@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using k8s;
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
+using Pole.Observation;
 using Pole.Testing.Kubernetes;
 using Xunit;
 
@@ -194,39 +197,118 @@ public sealed class KubernetesNativeWatchTests
     }
 
     [Fact]
-    public async Task Healthy_idle_watch_expiry_reconnects_promptly_without_bookmark_or_first_frame()
+    public async Task Early_end_of_a_watch_is_an_outage_and_is_retried_after_a_growing_delay()
     {
         var clock = new NativeWatchTestClock();
-        using var first = new NativeWatchTestStream();
-        using var second = new NativeWatchTestStream();
-        using var third = new NativeWatchTestStream();
-        var opened = 0;
-        using var handler = new NativeWatchTestHandler(
-            _ => NativeWatchTestClient.DeploymentList("list"),
-            _ => ++opened switch { 1 => first, 2 => second, _ => third });
-        using var client = NativeWatchTestClient.Create(handler);
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var changes = Changes(client, "first", cancellation.Token, clock).GetAsyncEnumerator();
-        await changes.MoveNextAsync();
-        await changes.MoveNextAsync();
-        first.Complete(); // Immediate EOF grows retry; bare200 does not reset it.
-        await changes.MoveNextAsync();
-        Assert.Equal(KubernetesListWatchChangeKind.Unavailable, changes.Current.Kind);
-        var reconnect = changes.MoveNextAsync().AsTask();
+        await using var watch = new RenewedWatch(clock);
+        await watch.NextAsync(KubernetesListWatchChangeKind.Listed);
+        await watch.NextAsync(KubernetesListWatchChangeKind.Ready);
+        foreach (var delay in new[] { 500, 1000, 2000 })
+        {
+            clock.Advance(TimeSpan.FromSeconds(29));
+            watch.Latest.Complete();
+            await watch.NextAsync(KubernetesListWatchChangeKind.Unavailable);
+            var opened = watch.Opened;
+            var reconnect = watch.NextAsync(KubernetesListWatchChangeKind.Ready);
+            clock.Advance(TimeSpan.FromMilliseconds(delay - 1));
+            Assert.Equal(opened, watch.Opened);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            await reconnect;
+            Assert.Equal(opened + 1, watch.Opened);
+        }
+    }
+
+    [Fact]
+    public async Task Normal_end_of_a_watch_continues_from_the_last_version_without_a_coverage_change()
+    {
+        var clock = new NativeWatchTestClock();
+        await using var watch = new RenewedWatch(clock);
+        await watch.NextAsync(KubernetesListWatchChangeKind.Listed);
+        await watch.NextAsync(KubernetesListWatchChangeKind.Ready);
+        // The last end has neither an event nor a bookmark, so it repeats the version before it.
+        foreach (var (written, resumed) in new[] { ("BOOKMARK", "one"), ("MODIFIED", "two"), (null, "two") })
+        {
+            if (written is not null)
+                watch.Latest.Write(Frame(written, resumed));
+            if (written == "MODIFIED")
+                await watch.NextAsync(KubernetesListWatchChangeKind.Changed);
+            var next = watch.NextAsync(KubernetesListWatchChangeKind.Changed);
+            clock.Advance(TimeSpan.FromSeconds(300));
+            var opened = watch.Opened;
+            watch.Latest.Complete();
+            await watch.WaitForOpenedAsync(opened + 1);
+            Assert.Contains($"resourceVersion={resumed}", watch.LatestQuery);
+            Assert.False(next.IsCompleted);
+            // An event from the time between the two watches arrives first, and only once.
+            watch.Latest.Write(Frame("MODIFIED", resumed + "-missed"));
+            Assert.Equal(resumed + "-missed", (await next).Item!.Metadata.ResourceVersion);
+            watch.Latest.Write(Frame("BOOKMARK", resumed));
+        }
+
+        Assert.Equal(1, watch.Lists);
+    }
+
+    [Fact]
+    public async Task Observation_keeps_its_coverage_for30_minutes_while_every_watch_ends_after300s()
+    {
+        var clock = new NativeWatchTestClock();
+        await using var watch = new RenewedWatch(clock);
+        var session = new WatchSession(watch);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var run = new ObservationOwner(session, clock).RunAsync(0, stop.Token);
+        for (var opened = 1; opened <= 6; opened++)
+        {
+            await watch.WaitForOpenedAsync(opened);
+            // The server sees the request before the watch accepts the answer; only then may the time pass.
+            watch.Latest.Write(Frame("MODIFIED", $"version-{opened}"));
+            await session.WaitForChangeAsync();
+            clock.Advance(TimeSpan.FromSeconds(300));
+            watch.Latest.Complete();
+        }
+
+        await watch.WaitForOpenedAsync(7);
+        Assert.False(run.IsCompleted);
+        Assert.Equal(["controller"], session.Sources);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, 1)]
+    [InlineData(HttpStatusCode.Gone, 2)]
+    public async Task Failed_reopening_after_a_normal_end_reports_the_outage(HttpStatusCode status, int lists)
+    {
+        var clock = new NativeWatchTestClock();
+        await using var watch = new RenewedWatch(clock);
+        await watch.NextAsync(KubernetesListWatchChangeKind.Listed);
+        await watch.NextAsync(KubernetesListWatchChangeKind.Ready);
+        clock.Advance(TimeSpan.FromSeconds(300));
+        watch.NextStatus = status;
+        watch.Latest.Complete();
+        await watch.NextAsync(KubernetesListWatchChangeKind.Unavailable);
+        var recovered = watch.NextAsync(
+            lists == 1 ? KubernetesListWatchChangeKind.Ready : KubernetesListWatchChangeKind.Listed);
         clock.Advance(TimeSpan.FromMilliseconds(500));
-        await reconnect.WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.Equal(KubernetesListWatchChangeKind.Ready, changes.Current.Kind);
-        clock.Advance(TimeSpan.FromSeconds(30));
-        second.Complete(); // Healthy idle expiry has no first native frame or discretionary bookmark.
-        await changes.MoveNextAsync();
-        Assert.Equal(KubernetesListWatchChangeKind.Unavailable, changes.Current.Kind);
-        reconnect = changes.MoveNextAsync().AsTask();
-        clock.Advance(TimeSpan.FromMilliseconds(500));
-        await reconnect.WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.Equal(KubernetesListWatchChangeKind.Ready, changes.Current.Kind);
-        Assert.Equal(3, opened);
-        cancellation.Cancel();
-        await changes.DisposeAsync();
+        await recovered;
+        Assert.Equal(lists, watch.Lists);
+    }
+
+    [Fact]
+    public async Task Stalled_reopening_after_a_normal_end_reports_the_outage_after15s()
+    {
+        var clock = new NativeWatchTestClock();
+        await using var watch = new RenewedWatch(clock);
+        await watch.NextAsync(KubernetesListWatchChangeKind.Listed);
+        await watch.NextAsync(KubernetesListWatchChangeKind.Ready);
+        clock.Advance(TimeSpan.FromSeconds(300));
+        watch.NextStatus = null;
+        watch.Latest.Complete();
+        var outage = watch.NextAsync(KubernetesListWatchChangeKind.Unavailable);
+        await watch.Stalled.WaitAsync(TimeSpan.FromSeconds(2));
+        clock.Advance(TimeSpan.FromSeconds(14));
+        Assert.False(outage.IsCompleted);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await outage;
     }
 
     [Fact]
@@ -289,6 +371,141 @@ public sealed class KubernetesNativeWatchTests
         item => item.Metadata.ResourceVersion,
         clock ?? TimeProvider.System,
         cancellationToken: ct);
+
+    private sealed class WatchSession(
+        RenewedWatch watch
+    ) : IObservationSession
+    {
+        private readonly Channel<bool> changed = Channel.CreateUnbounded<bool>();
+        private long version;
+
+        public List<string?> Sources { get; } = [];
+
+        public async Task WaitForChangeAsync() =>
+            await changed.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+        public async IAsyncEnumerable<ObservationChange> WatchAsync([EnumeratorCancellation] CancellationToken ct)
+        {
+            await foreach (var change in watch.ReadAsync(ct))
+            {
+                yield return change.Kind switch
+                {
+                    KubernetesListWatchChangeKind.Ready => new ObservationSourceReady("controller"),
+                    KubernetesListWatchChangeKind.Unavailable => new ObservationSourceLost(),
+                    _ => new ObservationInvalidated(),
+                };
+                // The owner has handled the change when it asks for the next one.
+                if (change.Kind == KubernetesListWatchChangeKind.Changed)
+                    changed.Writer.TryWrite(true);
+            }
+        }
+
+        public Task<long?> SetSourceAsync(
+            long expected,
+            string? sourceId,
+            CancellationToken ct)
+        {
+            Sources.Add(sourceId);
+            return Task.FromResult<long?>(++version);
+        }
+
+        public Task<ObservationSampleResult> SampleAsync(ObservationCut cut, CancellationToken ct) =>
+            Task.FromResult(ObservationSampleResult.Accepted);
+
+        public Task<bool> RenewAsync(CancellationToken ct) => Task.FromResult(true);
+
+        public void RecordSource(bool healthy)
+        {
+        }
+
+        public void RecordSample(ObservationSampleMetric outcome, TimeSpan elapsed)
+        {
+        }
+    }
+
+    /// <summary>One watch whose streams the test ends; the next opening can fail or get no answer.</summary>
+    private sealed class RenewedWatch : DelegatingHandler, IAsyncDisposable
+    {
+        private readonly CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
+        private readonly IAsyncEnumerator<KubernetesListWatchChange<V1Deployment>> changes;
+        private readonly IKubernetes client;
+        private readonly TimeProvider clock;
+        private readonly SemaphoreSlim opening = new(0);
+        private readonly TaskCompletionSource stalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly List<NativeWatchTestStream> streams = [];
+
+        public RenewedWatch(TimeProvider clock)
+        {
+            client = NativeWatchTestClient.Create(this);
+            this.clock = clock;
+            changes = ReadAsync(cancellation.Token).GetAsyncEnumerator();
+        }
+
+        public int Lists { get; private set; }
+        public int Opened { get; private set; }
+        public NativeWatchTestStream Latest => streams[^1];
+        public string LatestQuery { get; private set; } = "";
+        public Task Stalled => stalled.Task;
+
+        /// <summary>The answer to the next opening only; null means none.</summary>
+        public HttpStatusCode? NextStatus { get; set; } = HttpStatusCode.OK;
+
+        async ValueTask IAsyncDisposable.DisposeAsync()
+        {
+            await cancellation.CancelAsync();
+            await changes.DisposeAsync();
+            client.Dispose();
+            streams.ForEach(stream => stream.Dispose());
+            cancellation.Dispose();
+            opening.Dispose();
+        }
+
+        public IAsyncEnumerable<KubernetesListWatchChange<V1Deployment>> ReadAsync(CancellationToken ct) =>
+            Changes(client, "renewed", ct, clock);
+
+        public async Task<KubernetesListWatchChange<V1Deployment>> NextAsync(KubernetesListWatchChangeKind expected)
+        {
+            Assert.True(await changes.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(expected, changes.Current.Kind);
+            return changes.Current;
+        }
+
+        public async Task WaitForOpenedAsync(int count)
+        {
+            while (Opened < count)
+                Assert.True(await opening.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            if (!NativeWatchTestClient.IsWatch(request.RequestUri!))
+            {
+                Lists++;
+                return Answer(new StringContent(NativeWatchTestClient.DeploymentList("list")));
+            }
+
+            var status = NextStatus;
+            NextStatus = HttpStatusCode.OK;
+            if (status is null)
+            {
+                stalled.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+
+            if (status != HttpStatusCode.OK)
+                return Answer(new StringContent("{}"), status!.Value);
+            LatestQuery = Uri.UnescapeDataString(request.RequestUri!.Query);
+            streams.Add(new NativeWatchTestStream());
+            Opened++;
+            opening.Release();
+            return Answer(new StreamContent(Latest));
+
+            HttpResponseMessage Answer(HttpContent content, HttpStatusCode code = HttpStatusCode.OK) =>
+                new(code) { RequestMessage = request, Content = content };
+        }
+    }
 
     private sealed class TrackingContent(
         bool throws = false

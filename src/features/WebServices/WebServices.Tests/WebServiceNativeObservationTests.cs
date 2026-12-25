@@ -47,7 +47,6 @@ public sealed class WebServiceNativeObservationTests
                 null,
                 null,
                 WebServiceTestData.ComputeForTarget("target"))),
-        3,
         1);
 
     internal static readonly WorkloadIdentityLabels Identity = new(

@@ -129,6 +129,33 @@ One more cause is a browser clock that is more than 10 seconds behind: the serve
 renews it, about every five minutes.
 `pole.realtime.fallbacks` still includes the short loss of coverage during a planned renewal.
 
+### End of an observation
+
+One server watches a workload or the storage of a target while somebody looks at it. The console calls this coverage;
+without it, the console polls. These ends are normal and are not logged. From that moment the server gives out no result
+of the old observation, and its watches close within about a second, or within 10 s when only the viewer is gone:
+
+- nobody looks any more, or the interest of the viewer expired;
+- the deployment has a new generation, resource revision or placement, or is deleted;
+- the target is disabled, being deleted or has a new connection;
+- another server took over the lease, or this server stops.
+
+A periodic verification does not end an observation. The API server ends every watch after 300 s: it is opened again
+from its last version and coverage stays (`pole.kubernetes.watch.outcomes` counts it as EOF). If the reopening fails or
+brings no answer in 15 s, coverage is lost until a watch is open again, and the observation itself goes on. The same
+happens after an error of a watch or an end within its first 30 s. A read that overlaps a change of the watched
+controller also loses coverage, until the next change or for at most 30 s.
+
+A failure ends the observation with one warning, and a new observation starts while somebody still looks:
+
+`Observation owner stopped (<part>: <cause>); coverage returns to polling.`
+
+- The part is `Watch`, `Sample` (a read of the current state), `LeaseRenewal`, or `Start` for an error before these.
+- The cause is `timed out`, `no complete answer`, or the type of the error with its HTTP status, if it has one. The text
+  of the error is left out, because it can contain names and addresses.
+
+A read that fails in the second in which its target is switched off can still be logged as a failure.
+
 ### Delay of a change
 
 `pole.realtime.commit_to_delivery.duration` shows how long a change waited before the server sent it to the browsers.

@@ -24,7 +24,7 @@ using Xunit;
 namespace Pole.Tests.Integration.ResourceDeployments;
 
 [Collection(IntegrationTestCollection.Global)]
-public sealed class ResourceDeploymentObservationStoreTests(
+public sealed partial class ResourceDeploymentObservationStoreTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)
 {
@@ -577,7 +577,6 @@ public sealed class ResourceDeploymentObservationStoreTests(
     }
 
     [Theory]
-    [InlineData("revision")]
     [InlineData("generation")]
     [InlineData("resource-revision")]
     [InlineData("resource")]
@@ -609,7 +608,6 @@ public sealed class ResourceDeploymentObservationStoreTests(
         {
             var change = mutation switch
             {
-                "revision" => Builders<ResourceDeployment>.Update.Inc(item => item.Revision, 1),
                 "generation" => Builders<ResourceDeployment>.Update.Inc(item => item.DesiredGeneration, 1),
                 "resource-revision" => Builders<ResourceDeployment>.Update.Inc(item => item.ResourceRevision, 1),
                 "resource" => Builders<ResourceDeployment>.Update.Set(
@@ -732,7 +730,7 @@ public sealed class ResourceDeploymentObservationStoreTests(
             DateTime.UtcNow,
             resourceRevision: old.ResourceRevision + 1);
         await Fixture.DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == old.Id, next);
-        var context = new ResourceDeploymentObservationContext(next.ToReconciliationSnapshot(), next.Revision, 1);
+        var context = new ResourceDeploymentObservationContext(next.ToReconciliationSnapshot(), 1);
         await Store().PutDemandAsync(seeded.Demand, context);
         var control = await Store()
             .LoadControlAsync(new ObservationIdentity(owner.Lease.TenantId, owner.Lease.DeploymentId));
@@ -1149,7 +1147,6 @@ public sealed class ResourceDeploymentObservationStoreTests(
             });
         var context = new ResourceDeploymentObservationContext(
             deployment.ToReconciliationSnapshot(),
-            deployment.Revision,
             1);
         return new SeededObservation(
             context,

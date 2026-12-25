@@ -11,8 +11,13 @@ provider selectors or serialized integration events. It is not a monitoring/hist
 - `ObservationOwner` consumes source transitions separately from native sampling. Positive hints
   coalesce; only one sample runs at a time, and hints arriving during a sample cause one trailing
   sample. Source loss persists its fence before cancellation, without waiting for a native GET.
+  A sample that finds another binding withdraws the source; the next hint tries the same source again,
+  at the latest the 30-second confirmation, unless the watch reported a loss or another source.
+  It returns after a [normal end](../../../docs/observability.md#end-of-an-observation) and throws
+  `ObservationFailedException` with the failed part after a failure.
 - `IObservationCoordination` and `IObservationSession` are feature adapters. A workload adapter
-  owns placement/revision/generation and native controller identity; a storage adapter owns target
+  owns placement/generation and native controller identity, but not the deployment revision, which a
+  periodic verification raises without a change of the workload; a storage adapter owns target
   connection versions and the complete StorageClass/PV/PVC inventory. Adapters also own metrics.
 - `ObservationReadBudget` is one process-wide budget used by native HTTP reads and initial LISTs.
   It checks cancellation after noncooperating reads and includes queue time in the deadline.
@@ -65,7 +70,7 @@ against old owners, changed contexts and late responses even when a provider ign
 No Orleans/Hangfire ownership layer is involved. `ResourceDeployments:Observation:Enabled` and
 `StorageProfiles:Observation:Enabled` retain their existing rollback behavior: disabling shared
 ownership removes acknowledged coverage and callers use the existing bounded live-read fallback.
-HTTP routes, SignalR topics, BSON shapes and polling intervals are unchanged; no migration is needed.
+HTTP routes, SignalR topics and polling intervals are unchanged.
 
 ## Verification
 

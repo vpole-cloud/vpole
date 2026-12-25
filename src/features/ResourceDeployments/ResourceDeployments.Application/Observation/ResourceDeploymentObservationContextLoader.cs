@@ -40,7 +40,6 @@ public sealed class ResourceDeploymentObservationContextLoader(
         } current
             ? new ResourceDeploymentObservationContext(
                 deployment.ToReconciliationSnapshot(),
-                deployment.Revision,
                 current.ConnectionVersion)
             : null;
     }

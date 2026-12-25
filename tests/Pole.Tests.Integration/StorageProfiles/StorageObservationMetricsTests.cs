@@ -239,10 +239,15 @@ public sealed class StorageObservationOwnerMetricsTests(
                 await Fixture.Database
                     .GetCollection<BsonDocument>(MongoStorageObservationStore.SnapshotsCollection)
                     .CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
-            if (mode == "failed")
+            if (mode is "failed" or "native_unavailable")
+            {
+                var failure = await Assert.ThrowsAsync<ObservationFailedException>(() => running);
+                Assert.Equal(ObservationPart.Sample, failure.Part);
                 Assert.Equal(
-                    "private-native-canary persistence failure",
-                    (await Assert.ThrowsAsync<InvalidOperationException>(() => running)).Message);
+                    mode == "failed" ? "private-native-canary persistence failure" : null,
+                    failure.InnerException?.Message);
+            }
+
             if (mode is "native_unavailable" or "cancelled")
             {
                 Assert.False((await store.LoadControlAsync(context.DeploymentTargetId))!.SourceHealthy);
@@ -263,7 +268,7 @@ public sealed class StorageObservationOwnerMetricsTests(
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
             {
             }
-            catch (InvalidOperationException) when (mode == "failed")
+            catch (ObservationFailedException) when (mode is "failed" or "native_unavailable")
             {
             }
         }

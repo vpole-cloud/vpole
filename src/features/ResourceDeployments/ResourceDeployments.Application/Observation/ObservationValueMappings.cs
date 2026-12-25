@@ -24,7 +24,6 @@ internal static class ObservationValueMappings
         context.Deployment.IsolationScopeId,
         context.Deployment.RuntimeCellId,
         context.Deployment.ResourceRevision,
-        context.DeploymentRevision,
         context.Deployment.DesiredGeneration,
         context.Deployment.Placement.DeploymentTargetId,
         context.TargetConnectionVersion,

@@ -145,7 +145,6 @@ public sealed class ResourceDeploymentObservationOwnerTests
                     [],
                     [],
                     null))),
-        1,
         1);
 
     private sealed class ControlledObserver(

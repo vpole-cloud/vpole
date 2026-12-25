@@ -261,8 +261,7 @@ internal sealed class MongoResourceDeploymentObservationStore(
     {
         ValidateObjectId(context.Deployment.TenantId);
         ValidateObjectId(context.Deployment.Id);
-        if (context.DeploymentRevision < 1 || context.TargetConnectionVersion < 1 ||
-            context.Deployment.DesiredGeneration < 1)
+        if (context.TargetConnectionVersion < 1 || context.Deployment.DesiredGeneration < 1)
             throw new ArgumentException("Observation context versions must be positive.", nameof(context));
     }
 
@@ -393,21 +392,32 @@ internal sealed class MongoResourceDeploymentObservationStore(
                 : new MongoObservationRejected(MongoObservationRejection.Superseded);
         }
 
-        public Task PublishAsync(
+        public async Task PublishAsync(
             ObservationControlDocument control,
             IClientSessionHandle session,
-            CancellationToken ct) => storeOutboxWrites(
-            session,
-            [
-                OutboxWrite.Create(
-                    new ResourceDeploymentObservationChangedEvent(
-                        control.Id,
-                        control.Pin.ResourceId,
-                        control.Pin.ResourceGroupId,
-                        control.Pin.DeploymentRevision,
-                        control.Pin.DesiredGeneration,
-                        control.ObservationVersion) { EventCore = EventCore.Create(control.TenantId) }),
-            ],
-            ct);
+            CancellationToken ct)
+        {
+            // The browser ignores a change that names another revision than the one it shows.
+            var revision = await deployments.Find(
+                    session,
+                    ResourceDeploymentFilters.ForTenantDeployment(control.TenantId, control.Id))
+                .Project(item => item.Revision)
+                .FirstOrDefaultAsync(ct);
+            if (revision == 0)
+                return; // The deployment is purged, so nobody can show it any more.
+            await storeOutboxWrites(
+                session,
+                [
+                    OutboxWrite.Create(
+                        new ResourceDeploymentObservationChangedEvent(
+                            control.Id,
+                            control.Pin.ResourceId,
+                            control.Pin.ResourceGroupId,
+                            revision,
+                            control.Pin.DesiredGeneration,
+                            control.ObservationVersion) { EventCore = EventCore.Create(control.TenantId) }),
+                ],
+                ct);
+        }
     }
 }

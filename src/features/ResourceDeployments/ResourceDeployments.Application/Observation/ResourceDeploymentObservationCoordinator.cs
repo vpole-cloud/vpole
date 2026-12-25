@@ -1,7 +1,9 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
 using System.Runtime.CompilerServices;
+using k8s.Autorest;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -32,10 +34,14 @@ public sealed class ResourceDeploymentObservationCoordinator(
         IObservationCoordination<ObservationIdentity, ResourceDeploymentObservationContext, ObservationOwnership>
         CreateAdapter(IServiceProvider provider) => new Adapter(provider, clock, metrics);
 
+    protected override HttpStatusCode? StatusOf(Exception exception) =>
+        exception is HttpOperationException { Response: { } response }
+            ? response.StatusCode
+            : base.StatusOf(exception);
+
     private static bool
         SameContext(ResourceDeploymentObservationContext? current, ResourceDeploymentObservationContext expected) =>
-        current is not null && current.DeploymentRevision == expected.DeploymentRevision &&
-        current.TargetConnectionVersion == expected.TargetConnectionVersion &&
+        current is not null && current.TargetConnectionVersion == expected.TargetConnectionVersion &&
         current.Deployment.Id == expected.Deployment.Id &&
         current.Deployment.TenantId == expected.Deployment.TenantId &&
         current.Deployment.ResourceType == expected.Deployment.ResourceType &&

@@ -92,7 +92,6 @@ public sealed class PostgresNativeObservationKubernetesTests(
                         PostgresTestData.DefaultStorageProfileId,
                         Target.StorageClassName),
                     compute)),
-            1,
             1);
         var settings = new PostgresSettings
         {
