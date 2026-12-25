@@ -45,7 +45,7 @@ accepts only a tenant-owned Succeeded release before the active revision. Every 
 creates a new revision and release, including rollback to an identical specification.
 
 Redeploy reapplies the current specification without rebuilding source. Rollback restores image
-reference, literal configuration, probes, autoscaling and logical connection/Secret references;
+reference, literal configuration, probes, autoscaling, the metrics setting and logical connection/Secret references;
 current dependency authority is revalidated. Current tags, desired targets, fixed replicas,
 compute, runtime cells, exposure and hostname snapshots are retained. It restores neither database
 contents nor Secret versions/values. Image digest is recorded provenance; rendering still uses
@@ -210,7 +210,8 @@ The setting opens nothing. It adds a container port with the name `metrics` (`We
 and neither the Service, the Ingress nor a NetworkPolicy changes. A port that is also in the port mappings stays as
 reachable as the mapping makes it, so metrics on the port of a `Public` service are public. Use a separate port for them.
 
-A rollback restores the setting together with the image that serves the port.
+When the metrics port is also in the port mappings, the container port has the name `metrics` instead of the generated one.
+Use port numbers in probes: the names of generated container ports are internal and can change.
 
 The pods also get two variables, which the OpenTelemetry SDKs read:
 

@@ -97,6 +97,8 @@ public sealed class WebServiceBoundarySerializationTests
         var declared = json.Deserialize<WebServiceSpecDto>(options)!.ToDomain();
         Assert.Equal(new WebServiceMetrics(9090, "/metrics"), declared.Metrics);
         Assert.Equal(new WebServiceMetricsDto(9090), declared.ToDto().Metrics);
+        Assert.Equal(new WebServiceMetricsSnapshot(9090, "/metrics"), declared.ToSnapshot().Metrics);
+        Assert.Equal(declared.Metrics, declared.ToSnapshot().ToDomain().Metrics);
 
         var stored = declared.ToBsonDocument();
         Assert.Equal(declared.Metrics, BsonSerializer.Deserialize<WebServiceSpec>(stored).Metrics);
