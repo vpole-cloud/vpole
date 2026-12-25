@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -143,6 +144,45 @@ public sealed class SecretProjectionTargetTests
         var bug = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest("value"), default));
         Assert.Equal("provider-bug", bug.Message);
+    }
+
+    [Theory]
+    [InlineData("get")]
+    [InlineData("create")]
+    [InlineData("update")]
+    [InlineData("delete")]
+    public async Task Unusable_answer_is_a_target_failure_that_the_next_attempt_can_repair(string verb)
+    {
+        using var fixture = new Fixture();
+        if (verb != "create")
+            Assert.IsType<SecretProjectionTargetSucceeded>((await ApplyAsync("initial")).Value);
+        var projection = fixture.Projection;
+        if (verb == "delete")
+            fixture.Secret = fixture.Secret.Detach(fixture.Binding.Id, DateTime.UtcNow);
+        fixture.Api.Respond(request => request.Is(verb, "secrets"), HttpStatusCode.OK, "{ private-password");
+
+        var failed = verb == "delete"
+            ? await fixture.Target.DeleteAsync(projection, default)
+            : await ApplyAsync("value");
+
+        Assert.IsType<SecretProjectionTransportUnavailable>(failed.Value);
+        Assert.IsType<SecretProjectionTargetSucceeded>(
+            (verb == "delete" ? await fixture.Target.DeleteAsync(projection, default) : await ApplyAsync("value")).Value);
+
+        Task<SecretProjectionTargetOutcome> ApplyAsync(string password) =>
+            fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest(password), default);
+    }
+
+    /// <summary>Stored values that cannot be read never become readable, so this is not a temporary target failure.</summary>
+    [Fact]
+    public async Task Unreadable_stored_values_propagate_instead_of_becoming_target_failure()
+    {
+        using var fixture = new Fixture();
+        await Assert.ThrowsAsync<JsonException>(() => fixture.Target.ApplyAsync(
+            fixture.Projection,
+            _ => throw new JsonException("stored values"),
+            default));
+        Assert.Null(fixture.Current);
     }
 
     [Fact]

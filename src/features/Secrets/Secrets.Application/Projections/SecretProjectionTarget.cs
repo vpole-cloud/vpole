@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Security.Cryptography;
+using System.Text.Json;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
@@ -169,7 +170,8 @@ internal sealed class KubernetesSecretProjectionTarget(
             // The SDK exception may own a decrypted HTTP body. Never retain it in the outcome.
             return MapKubernetesFailure(exception);
         }
-        catch (Exception exception) when (exception is HttpRequestException or TimeoutException ||
+        catch (Exception exception) when (exception is HttpRequestException or TimeoutException
+                                              or JsonException ||
                                           (exception is OperationCanceledException && !ct.IsCancellationRequested))
         {
             return new SecretProjectionTransportUnavailable();
@@ -194,7 +196,8 @@ internal sealed class KubernetesSecretProjectionTarget(
             // The SDK exception may own a decrypted HTTP body. Never retain it in the outcome.
             return MapKubernetesFailure(exception);
         }
-        catch (Exception exception) when (exception is HttpRequestException or TimeoutException ||
+        catch (Exception exception) when (exception is HttpRequestException or TimeoutException
+                                              or JsonException ||
                                           (exception is OperationCanceledException && !ct.IsCancellationRequested))
         {
             return new SecretProjectionTransportUnavailable();
