@@ -54,8 +54,6 @@ export interface ProtectedDatabase {
   /** The newest finished copy of `current` among the operations that were read. */
   lastCopy?: BackupOperation
   runningCopy?: BackupOperation
-  /** The last planned time without a good copy after it, when the state is `overdue`. */
-  missedAt?: number
   state: ProtectionState
 }
 
@@ -76,15 +74,15 @@ export interface ProtectionFacts {
 const isCopy = (operation: BackupOperation) => operation.kind !== 'Restore'
 export const isRunning = ({ state }: BackupOperation) => state === 'Pending' || state === 'Running'
 
-/** How long after its planned time a copy may take to appear before it counts as missed. */
+/** How long after its planned time a good copy may take to appear. */
 const grace = 60 * 60 * 1000
 
 function policyState(
   policy: BackupPolicy,
   lastCopy: BackupOperation | undefined,
   runningCopy: BackupOperation | undefined,
-  missedAt: number | undefined,
   operationsKnown: boolean,
+  now: number,
 ): ProtectionState {
   if (policy.deleting) return 'stopping'
   if (policy.failureCode) return 'setup-failed'
@@ -95,16 +93,24 @@ function policyState(
   if (policy.walArchivingStatus === 'Failing') return 'changes-missing'
   if (policy.suspended) return 'paused'
   // The failed operation may no longer be among the newest ones, but the policy shows the gap.
-  if (missedAt !== undefined && !runningCopy) return 'overdue'
+  if (!runningCopy && isOverdue(policy, now)) return 'overdue'
   return operationsKnown ? 'protected' : 'unknown'
 }
 
-/** The last planned time, when no good copy was completed since. */
-function missedCopy({ schedule, lastSuccessfulBackupAt }: BackupPolicy, now: number) {
+/**
+ * Whether the last good copy is older than the schedule allows. The API does not say when the schedule
+ * changed, so a time of the present schedule may never have been planned. It surely was when the last
+ * good copy followed this schedule. Otherwise that copy came from an earlier schedule or was made by
+ * hand, and only the second time without a good copy counts.
+ */
+function isOverdue({ schedule, lastSuccessfulBackupAt }: BackupPolicy, now: number) {
+  const lastSuccess = Date.parse(lastSuccessfulBackupAt ?? '')
   const planned = lastPlannedTime(schedule, now - grace)
-  return planned !== undefined && (Date.parse(lastSuccessfulBackupAt ?? '') || 0) < planned
-    ? planned
-    : undefined
+  if (planned === undefined || !(lastSuccess < planned)) return false
+  const followed = lastPlannedTime(schedule, lastSuccess)
+  if (followed !== undefined && lastSuccess - followed <= grace) return true
+  const before = lastPlannedTime(schedule, planned - 1)
+  return before !== undefined && lastSuccess < before
 }
 
 /** Joins policies, archives and databases by the ID of the database. */
@@ -136,7 +142,6 @@ export function protectedDatabases({
       )
       const lastCopy = copies.find((operation) => !isRunning(operation))
       const runningCopy = copies.find(isRunning)
-      const missedAt = policy && missedCopy(policy, now)
       return {
         id,
         name: cluster?.name ?? own[0]?.resourceName ?? id,
@@ -148,9 +153,8 @@ export function protectedDatabases({
         retired,
         lastCopy,
         runningCopy,
-        missedAt,
         state: policy
-          ? policyState(policy, lastCopy, runningCopy, missedAt, operations !== null)
+          ? policyState(policy, lastCopy, runningCopy, operations !== null, now)
           : !seesBackups(resourceGroupId)
             ? 'unknown'
             : retired.length

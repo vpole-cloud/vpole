@@ -566,9 +566,10 @@ the database; the ID of its policy leads to the same page.
 
 The API returns policies, archives, operations and databases separately. `protection.ts` joins them into one
 entry per database with exactly one status, and it alone decides the status. When a list cannot be read, the
-page says so: it never shows a database as protected, unprotected or deleted on a guess. A copy that is late
-by more than an hour counts as missing, calculated from the UTC schedule in `schedule.ts`, because the API
-returns only the newest operations of the tenant.
+page says so: it never shows a database as protected, unprotected or deleted on a guess. The API
+returns only the newest operations of the tenant, so a missing copy is also calculated from the UTC schedule
+(`schedule.ts`): it is missed an hour after its planned time when the last good copy followed the same
+schedule, otherwise after the second planned time, because the schedule may have changed.
 
 Storage inherits the resource group and isolation scope of the selected Secret, and a database uses only
 storage of its own group and scope. Completed copies are read from the storage on demand. A restore creates a

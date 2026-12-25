@@ -879,6 +879,19 @@ it('leaves the original profiles to the server when they cannot be read', async 
   // The panel with the reason opens by itself.
   expect(text()).toContain('Profiles unavailable')
   expect(field('Compute profile').disabled).toBe(true)
+  // It does not close while they are read again.
+  const again = deferred<Response>()
+  answers['GET /api/v1/compute-profiles/available'] = () => again.promise
+  answers['GET /api/v1/storage-profiles'] = () => again.promise
+  await act(async () => {
+    void session.client.refetchQueries({
+      predicate: ({ queryKey }) => JSON.stringify(queryKey).includes('eligib'),
+    })
+  })
+  await settle()
+  expect(text()).toContain('Profiles unavailable')
+  await act(async () => again.resolve(await problem('Profiles unavailable')))
+  await settle()
   await submit()
   await click('Create and restore')
   expect(writes).toHaveLength(1)

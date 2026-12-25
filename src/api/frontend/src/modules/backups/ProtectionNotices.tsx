@@ -18,11 +18,7 @@ export function ProtectionNotices({ database }: { database: ProtectedDatabase })
   )
 }
 
-function Problem({
-  database: { state, policy, lastCopy, missedAt, name },
-}: {
-  database: ProtectedDatabase
-}) {
+function Problem({ database: { state, policy, lastCopy, name } }: { database: ProtectedDatabase }) {
   const { navigation } = useAppServices()
   const next = policy?.nextScheduledAt && formatMoment(policy.nextScheduledAt)
   // An empty time alone does not mean that nothing is planned: the API also leaves it out until the
@@ -93,10 +89,8 @@ function Problem({
       return (
         <Notice tone="error">
           <p>
-            <strong>
-              No copy has succeeded since {formatMoment(new Date(missedAt!).toISOString())}.
-            </strong>{' '}
-            You can still restore the copy of {formatMoment(policy!.lastSuccessfulBackupAt!)}.{' '}
+            <strong>The last good copy is older than the schedule allows.</strong> You can still
+            restore the copy of {formatMoment(policy!.lastSuccessfulBackupAt!)}.{' '}
             {next
               ? `The next copy is planned for ${next}. Choose “Back up now” to have it earlier.`
               : 'Choose “Back up now” to make one.'}

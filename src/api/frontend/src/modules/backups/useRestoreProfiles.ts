@@ -68,7 +68,7 @@ export function useRestoreProfiles(
         id: item.id,
         label: computeProfileLabel({ name: item.displayName, ...item.resources.requests }),
       })) ?? null,
-      compute.error,
+      compute.failure,
       selection.computeProfileId,
     ),
     storage: restoreProfileChoice(
@@ -80,7 +80,7 @@ export function useRestoreProfiles(
         id: item.id,
         label: storageProfileLabel({ ...item, name: item.displayName }),
       })) ?? null,
-      storage.error,
+      storage.failure,
       selection.storageProfileId,
     ),
   }

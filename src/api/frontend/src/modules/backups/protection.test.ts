@@ -99,9 +99,59 @@ it('never calls a database protected when its failed copy is no longer among the
     operation({ id: `other-${index}`, archiveId: 'archive-of-another-database' }),
   )
   const old = { ...policy, lastSuccessfulBackupAt: '2026-11-11T03:10:00Z' }
-  const database = only({ policies: [old], operations: others })
-  expect(protectionWords[database.state].label).toBe('No recent copy')
-  expect(new Date(database.missedAt!).toISOString()).toBe('2026-11-12T03:00:00.000Z')
+  expect(word({ policies: [old], operations: others })).toBe('No recent copy')
+})
+
+/** The word at a time for a schedule and the last good copy. November 1, 8 and 15, 2026 are Sundays. */
+const scheduled = (schedule: string, lastSuccessfulBackupAt: string, time: string) =>
+  word({
+    policies: [{ ...policy, schedule, lastSuccessfulBackupAt }],
+    operations: [],
+    now: Date.parse(time),
+  })
+
+it.each([
+  ['daily', '0 3 * * *', '2026-11-11T03:10:00Z', '2026-11-12T03:59:00Z', '2026-11-12T04:00:00Z'],
+  ['weekly', '0 3 * * 0', '2026-11-01T03:10:00Z', '2026-11-08T03:59:00Z', '2026-11-08T04:00:00Z'],
+])('finds a missed %s copy an hour after its time', (_, schedule, last, before, after) => {
+  expect(scheduled(schedule, last, before)).toBe('Protected')
+  expect(scheduled(schedule, last, after)).toBe('No recent copy')
+})
+
+it.each([
+  // Weekly on Sunday, moved to Monday on Tuesday the 3rd: the next copy is on Monday the 9th.
+  [
+    '0 3 * * 1',
+    '2026-11-01T03:10:00Z',
+    ['2026-11-03T12:00:00Z', '2026-11-08T12:00:00Z', '2026-11-09T03:59:00Z'],
+    '2026-11-09T04:00:00Z',
+  ],
+  // Daily at 14:00, moved to 10:00 of the same day at 15:00: the next copy is at 10:00 tomorrow.
+  [
+    '0 10 * * *',
+    '2026-11-11T14:10:00Z',
+    ['2026-11-11T15:00:00Z', '2026-11-12T09:00:00Z'],
+    '2026-11-13T11:00:00Z',
+  ],
+  // Daily at 03:00, moved to 10:00 at noon: 31 hours pass until the next copy, and none is missed.
+  [
+    '0 10 * * *',
+    '2026-11-11T03:10:00Z',
+    ['2026-11-11T12:00:00Z', '2026-11-12T08:00:00Z', '2026-11-12T10:59:00Z'],
+    '2026-11-12T11:00:00Z',
+  ],
+])(
+  'does not miss a copy that a changed schedule never planned: %s',
+  (schedule, last, times, missed) => {
+    for (const time of times) expect(scheduled(schedule, last, time), time).toBe('Protected')
+    expect(scheduled(schedule, last, missed)).toBe('No recent copy')
+  },
+)
+
+it('waits for the second planned time after a copy made by hand', () => {
+  const last = '2026-11-11T20:00:00Z'
+  expect(scheduled('0 3 * * *', last, '2026-11-12T12:00:00Z')).toBe('Protected')
+  expect(scheduled('0 3 * * *', last, '2026-11-13T04:00:00Z')).toBe('No recent copy')
 })
 
 it('gives a planned copy an hour and does not count a running one as missed', () => {
