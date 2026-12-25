@@ -30,6 +30,8 @@ import {
 export type CoordinationMessage = {
   type: 'renewed' | 'session-revoked' | 'access-revoked'
   tenantId?: string
+  /** The end of the shared session, with `renewed`. */
+  expiresAtUtc?: string
 }
 interface Dependencies {
   bootstrap: (signal: AbortSignal, credential?: string) => Promise<{ expiresAtUtc: string }>
@@ -437,7 +439,34 @@ export class RealtimeController {
     this.connection = undefined
     return old?.stop().catch(() => {}) ?? Promise.resolve()
   }
-  async renew(bootstrap = true) {
+  private scheduleRenewal(
+    expiresAtUtc: string,
+    credentialExpiry: number | undefined,
+    margin: number,
+  ) {
+    const sessionExpiresAt = Date.parse(expiresAtUtc)
+    const remaining = sessionExpiresAt - Date.now()
+    // A session limited by the access token gains nothing from an early renewal with the same
+    // token. Keep it until it expires; a new token replaces it before or after that. Both
+    // expiry times come from the server side, so the clock of this computer does not matter.
+    const limitedByCredential =
+      credentialExpiry !== undefined && sessionExpiresAt >= credentialExpiry
+    clearTimeout(this.expiry)
+    this.expiry = setTimeout(
+      () => {
+        void this.renew()
+      },
+      Math.max(1000, !limitedByCredential && remaining > margin ? remaining - margin : remaining),
+    )
+  }
+  // Another tab renewed the shared session and normally renews it again 10 seconds before its end;
+  // its message then replaces this timer. If that tab is gone, the first remaining one takes over.
+  // The random part keeps several tabs from doing so at once. A message never causes a message.
+  private scheduleTakeover(expiresAtUtc: string) {
+    if (Date.parse(expiresAtUtc) - Date.now() > 10000)
+      this.scheduleRenewal(expiresAtUtc, this.credentialExpiry, 3000 + Math.random() * 2000)
+  }
+  async renew(bootstrap = true, sharedExpiresAtUtc?: string) {
     if (this.revoked || this.cookieMismatch || !this.session.isActive()) return
     const stopped = this.disconnect()
     const epoch = this.epoch
@@ -478,20 +507,9 @@ export class RealtimeController {
             this.changedInterests()
           }
         }
-        const sessionExpiresAt = Date.parse(session.expiresAtUtc)
-        const remaining = sessionExpiresAt - Date.now()
-        // A session limited by the access token gains nothing from an early renewal with the same
-        // token. Keep it until it expires; a new token replaces it before or after that. Both
-        // expiry times come from the server side, so the clock of this computer does not matter.
-        const limitedByCredential = expiresAt !== undefined && sessionExpiresAt >= expiresAt
-        this.expiry = setTimeout(
-          () => {
-            void this.renew()
-          },
-          Math.max(1000, !limitedByCredential && remaining > 10000 ? remaining - 10000 : remaining),
-        )
-        this.dependencies.broadcast?.({ type: 'renewed' })
-      }
+        this.scheduleRenewal(session.expiresAtUtc, expiresAt, 10000)
+        this.dependencies.broadcast?.({ type: 'renewed', expiresAtUtc: session.expiresAtUtc })
+      } else if (sharedExpiresAtUtc) this.scheduleTakeover(sharedExpiresAtUtc)
       const connection = this.dependencies.connection()
       this.connection = connection
       connection.onChanged((change) => {
@@ -914,7 +932,7 @@ export class RealtimeController {
   }
   receive(message: CoordinationMessage) {
     if (message.type === 'renewed') {
-      void this.renew(false)
+      void this.renew(false, message.expiresAtUtc)
       return
     }
     if (message.type === 'access-revoked' && !message.tenantId) this.revokePlatformAccess(false)

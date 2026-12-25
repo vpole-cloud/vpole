@@ -437,7 +437,9 @@ transport without a tenant header. The hub uses cookies with credentials enabled
 logout deletes that session before IdP logout. Tokens never enter hub URLs or notification data.
 Credential renewal reconnects without replacing workspace tabs or drafts. Revocation cancels and
 clears affected metadata and revalidates tenant discovery; credential-free BroadcastChannel messages
-coordinate renewal and revocation among tabs for the same API/account. A cookie owned by another
+coordinate renewal and revocation among tabs for the same API/account. A renewal message carries the
+end of the shared session, so when the renewing tab is hidden or closed, another visible tab renews
+3–5 seconds before that end. Hidden tabs do not renew. A cookie owned by another
 account leaves realtime offline with bearer HTTP fallback until that browser session is resolved.
 Production requires the same-site reverse proxy described by the Realtime feature; local HTTP
 development must use the same hostname for UI and API so its Lax cookie is available.

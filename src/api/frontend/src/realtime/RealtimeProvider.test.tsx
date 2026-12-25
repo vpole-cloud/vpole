@@ -269,10 +269,13 @@ it('uses acknowledged 60-second safety reads, falls back to the original interva
   load.mockClear()
   await act(async () => vi.advanceTimersByTimeAsync(60000))
   expect(load).not.toHaveBeenCalled()
+  vi.mocked(createRealtimeSession).mockClear()
   await act(async () => {
     hidden = false
     document.dispatchEvent(new Event('visibilitychange'))
   })
+  // A visible page always asks for a session: another account can own the cookie by now.
+  expect(createRealtimeSession).toHaveBeenCalledTimes(1)
   await act(async () => vi.advanceTimersByTimeAsync(250))
   expect(load).toHaveBeenCalled()
   const current = connections.at(-1)!
