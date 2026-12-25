@@ -139,7 +139,8 @@ Timer work is pull-based inside Pole but not inside user Agents:
 4. The dispatcher acquires the revision admission lease, activates the revision if needed, and
    reserves/executes an attempt on one Agent Pod.
 5. Terminal state and metering facts are written to Mongo. Retryable failures become
-   `RetryScheduled` according to the revision's backoff policy.
+   `RetryScheduled` according to the revision's backoff policy. A try that no Pod accepted is only postponed and
+   counts as no attempt, except [on a replaced revision](#drain-limit-of-a-replaced-revision).
 6. Expired leases make abandoned work eligible for recovery by another server instance.
 7. A terminal state also sets `ExpiresAtUtc`, 7 days ahead, and a TTL index removes the record then. A manual
    retry clears the field.
@@ -192,6 +193,42 @@ aborted and admissions reopen.
 
 An inactive draining revision scales to zero. It becomes retired only after Kubernetes has
 converged to zero and it has no durable invocation left to process.
+
+### Drain limit of a replaced revision
+
+A Pod that is silent, not ready or always reports work must not keep a replaced revision for ever, because the quota
+counts only the new one. `FunctionDrainLimit` is the longest time an HTTP request to the revision can need:
+
+| Part                                          | Default | Largest |
+| --------------------------------------------- | ------- | ------- |
+| `Functions:Gateway:RequestBodyTimeoutSeconds` | 30 s    | 300 s   |
+| `activationTimeoutSeconds` of the revision    | per app | 120 s   |
+| `Functions:Gateway:ExecutionTimeoutSeconds`   | 120 s   | 900 s   |
+| Reserve                                       | 30 s    | 30 s    |
+
+It starts at the stored `drainingSinceUtc`, so a server restart or a replaced Pod does not start it again. A revision
+without that moment was replaced before Pole stored it and has already reached the limit.
+
+After the limit:
+
+- The scaler does not ask the Pods, and neither their readiness nor `scaleDownDelaySeconds` matters. Only admissions
+  and timer runs that Pole knows keep the revision. The stop itself is the usual one, with quiescing and a new
+  generation. It also works while the app's `ResourceDeployment` has failed.
+- A running timer attempt continues until it ends or its lease expires.
+- A timer try that no Pod answers, or for which no Pod becomes ready, counts as an attempt. So the run ends with its
+  retry policy. A refusal, such as no free capacity, still counts as no attempt.
+- 24 hours after the replacement no new timer attempt starts. Runs that still wait fail with `revision_unavailable`.
+  A revision without a stored moment has no such end.
+
+So a replaced revision can lose timer runs that no Pod answers, timer runs that still wait after 24 hours, and
+handler code that runs on after its deadline, when the caller already has its 504.
+
+The settings are read when a server starts. While a rolling restart changes the two gateway timeouts, a server with
+the shorter ones can stop a request that another server accepted with the longer ones. Do not update Function Apps
+during such a restart.
+
+Writing the usage record before a request starts has no deadline of its own. So a stalled database can push a request
+past the limit, and the stop can then end it.
 
 ## State and storage
 
@@ -286,7 +323,8 @@ pieces explicitly.
 - A coordination failure before user code starts fails closed instead of bypassing distributed
   admission.
 - Scale-to-zero favors safety over speed: incomplete Agent observations, active admissions, or an
-  unresolved scale intent postpone scale-down.
+  unresolved scale intent postpone scale-down. For a replaced revision, Agent observations do so only until its
+  [drain limit](#drain-limit-of-a-replaced-revision).
 - HTTP bodies are buffered and bounded before dispatch. Default request and response limits are 1
   MiB; only an allowlist of request headers is forwarded, and hop-by-hop headers are removed.
 - Agent deadline cancellation is cooperative. Kubernetes termination is the final boundary for user

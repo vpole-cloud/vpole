@@ -217,7 +217,7 @@ public sealed class FunctionSecretActivationKubernetesTests(
                 provider.GetRequiredService<IKubernetesClientProvider>(),
                 NullLogger<FunctionFinishedRevisionCleanup>.Instance);
             var updatedApp = subject.App with { ActiveRevisionId = null, PendingRevisionId = null };
-            currentRevision = currentRevision.Drain();
+            currentRevision = currentRevision.Drain(DateTimeOffset.UtcNow);
             await finishedRevisionCleanup.RunAsync(updatedApp, subject.Placement, ct);
             var draining = await Kubernetes.AppsV1.ReadNamespacedDeploymentAsync(
                 subject.DeploymentName,

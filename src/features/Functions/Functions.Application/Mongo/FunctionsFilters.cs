@@ -479,7 +479,10 @@ internal static class FunctionInvocationDispatchSubjectFilters
             Builders<FunctionApp>.Filter.Eq(app => app.Id, invocation.FunctionAppId),
             Builders<FunctionApp>.Filter.Eq(app => app.DesiredState, FunctionAppDesiredState.Enabled));
 
-    public static FilterDefinition<FunctionRevision> DispatchableRevision(FunctionInvocation invocation) =>
+    /// <remarks>A replaced revision without a stored moment has no end for its timer runs.</remarks>
+    public static FilterDefinition<FunctionRevision> DispatchableRevision(
+        FunctionInvocation invocation,
+        DateTimeOffset nowUtc) =>
         Builders<FunctionRevision>.Filter.And(
             Builders<FunctionRevision>.Filter.Eq(revision => revision.TenantId, invocation.TenantId),
             Builders<FunctionRevision>.Filter.Eq(revision => revision.FunctionAppId, invocation.FunctionAppId),
@@ -488,7 +491,13 @@ internal static class FunctionInvocationDispatchSubjectFilters
                 Builders<FunctionRevision>.Filter
                     .OfType<FunctionRevisionStatus, ActiveFunctionRevisionStatus>(revision => revision.Status),
                 Builders<FunctionRevision>.Filter
-                    .OfType<FunctionRevisionStatus, DrainingFunctionRevisionStatus>(revision => revision.Status)));
+                    .OfType<FunctionRevisionStatus, DrainingFunctionRevisionStatus>(
+                        new ExpressionFieldDefinition<FunctionRevision, FunctionRevisionStatus>(revision =>
+                            revision.Status),
+                        Builders<DrainingFunctionRevisionStatus>.Filter.Not(
+                            Builders<DrainingFunctionRevisionStatus>.Filter.Lte(
+                                status => status.DrainingSinceUtc,
+                                nowUtc - FunctionRevision.TimerAttemptsWhileDraining)))));
 }
 
 internal static class FunctionTimerOccurrenceFilters

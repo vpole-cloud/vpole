@@ -12,6 +12,7 @@ using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Agent;
 using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Endpoints;
+using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Scaling;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -287,7 +288,7 @@ public sealed class FunctionScalerTests
     {
         var harness = CreateHarness(
             scaling: new FunctionScalingPolicy(0, 5, 4, 8, 10, 30),
-            status: new DrainingFunctionRevisionStatus(Now),
+            status: new DrainingFunctionRevisionStatus(Now, DrainingSinceUtc: Now),
             isServing: false,
             replicaState: new FunctionReplicaState(1, 1, 1, 1),
             endpoints: [Endpoint("pod-1")]);
@@ -307,6 +308,130 @@ public sealed class FunctionScalerTests
 
         Assert.Single(harness.TargetSource.Retired);
         Assert.Equal(harness.Target.Revision.Id, harness.TargetSource.Retired[0].Revision.Id);
+    }
+
+    [Theory]
+    [InlineData("the only pod is silent")]
+    [InlineData("one of three pods is silent")]
+    [InlineData("a pod answers now and then")]
+    [InlineData("a pod always reports work")]
+    [InlineData("one pod is not ready")]
+    [InlineData("no pod is ready")]
+    [InlineData("idle, with a long scale-down delay")]
+    [InlineData("the deployment failed")]
+    public async Task Replaced_revision_stops_at_the_drain_limit_and_not_before(string state)
+    {
+        var harness = CreateDrainingHarness(state);
+
+        // 30 s upload, 30 s activation, 120 s execution and 30 s reserve.
+        harness.Time.Advance(TimeSpan.FromSeconds(209));
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+        Assert.Empty(harness.Kubernetes.ScaleRequests);
+
+        harness.Time.Advance(TimeSpan.FromSeconds(1));
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+        Assert.Equal([0], harness.Kubernetes.ScaleRequests);
+        Assert.True(harness.Coordinator.Quiescing);
+        Assert.Equal(harness.Coordinator.Generation, Assert.Single(harness.Kubernetes.ScaleGenerations));
+
+        harness.Kubernetes.ReplicaState = harness.Kubernetes.ReplicaState with
+        {
+            Current = 0, Ready = 0, Available = 0, GenerationObserved = true,
+        };
+        harness.Endpoints.Endpoints = [];
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+        Assert.Single(harness.TargetSource.Retired);
+    }
+
+    [Fact]
+    public async Task New_scaler_does_not_start_the_drain_limit_again()
+    {
+        var first = CreateDrainingHarness("the only pod is silent");
+        first.Time.Advance(TimeSpan.FromSeconds(200));
+        await first.Scaler.RunOnceAsync(CancellationToken.None);
+
+        var second = CreateDrainingHarness("the only pod is silent");
+        second.Time.Advance(TimeSpan.FromSeconds(210));
+        await second.Scaler.RunOnceAsync(CancellationToken.None);
+
+        Assert.Empty(first.Kubernetes.ScaleRequests);
+        Assert.Equal([0], second.Kubernetes.ScaleRequests);
+    }
+
+    [Fact]
+    public async Task Revision_replaced_before_the_moment_was_stored_has_reached_the_drain_limit()
+    {
+        var harness = CreateDrainingHarness(
+            "the only pod is silent",
+            new DrainingFunctionRevisionStatus(Now, DrainingSinceUtc: null));
+
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal([0], harness.Kubernetes.ScaleRequests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Work_that_Pole_knows_keeps_a_replaced_revision_after_the_drain_limit(bool timerRun)
+    {
+        var harness = CreateDrainingHarness("the only pod is silent", timerRuns: timerRun ? 1 : 0);
+        harness.Coordinator.AdmissionRequests = timerRun ? 0 : 1;
+        harness.Time.Advance(TimeSpan.FromHours(1));
+
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+        Assert.Empty(harness.Kubernetes.ScaleRequests);
+
+        harness.Coordinator.AdmissionRequests = 0;
+        harness.TargetSource.Targets =
+        [
+            harness.Target with { DurableDemandByHandler = new Dictionary<string, int>(StringComparer.Ordinal) },
+        ];
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+        Assert.Equal([0], harness.Kubernetes.ScaleRequests);
+    }
+
+    [Fact]
+    public async Task Timer_run_that_appears_behind_the_barrier_aborts_the_stop_after_the_drain_limit()
+    {
+        var harness = CreateDrainingHarness("the only pod is silent");
+        harness.Time.Advance(TimeSpan.FromHours(1));
+        harness.Coordinator.BeginningQuiescing = () => harness.TargetSource.Targets =
+        [
+            harness.Target with { DurableDemandByHandler = new Dictionary<string, int> { ["webhook"] = 1 } },
+        ];
+
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+
+        Assert.Empty(harness.Kubernetes.ScaleRequests);
+        Assert.Equal([FunctionQuiescingCompletionOutcome.Aborted], harness.Coordinator.QuiescingCompletions);
+    }
+
+    [Fact]
+    public async Task Failed_deployment_starts_no_pods_for_a_timer_run_of_a_replaced_revision()
+    {
+        var harness = CreateDrainingHarness("the deployment failed", timerRuns: 20);
+        harness.Time.Advance(TimeSpan.FromHours(1));
+
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+
+        Assert.Empty(harness.Kubernetes.ScaleRequests);
+    }
+
+    [Fact]
+    public async Task Silent_serving_revision_is_never_stopped_by_the_drain_limit()
+    {
+        var harness = CreateHarness(
+            scaling: new FunctionScalingPolicy(0, 5, 4, 8, 0, 30),
+            replicaState: new FunctionReplicaState(1, 1, 1, 1),
+            endpoints: [Endpoint("pod-1")]);
+        harness.Agent.StatusFactory = _ => null;
+
+        harness.Time.Advance(TimeSpan.FromDays(2));
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+
+        Assert.Empty(harness.Kubernetes.ScaleRequests);
     }
 
     [Fact]
@@ -585,6 +710,44 @@ public sealed class FunctionScalerTests
         Revision = target.Revision with { Id = index.ToString("x24"), TenantId = tenantId },
     };
 
+    private static Harness CreateDrainingHarness(
+        string state,
+        DrainingFunctionRevisionStatus? status = null,
+        int timerRuns = 0)
+    {
+        var harness = CreateHarness(
+            scaling: new FunctionScalingPolicy(1, 5, 4, 8, state.StartsWith("idle", StringComparison.Ordinal) ? 3600 : 0, 30),
+            status: status ?? new DrainingFunctionRevisionStatus(Now.AddDays(-1), DrainingSinceUtc: Now),
+            isServing: false,
+            replicaState: state switch
+            {
+                "one of three pods is silent" => new FunctionReplicaState(3, 3, 3, 3),
+                "one pod is not ready" => new FunctionReplicaState(2, 2, 1, 1),
+                "no pod is ready" => new FunctionReplicaState(1, 1, 0, 0),
+                _ => new FunctionReplicaState(1, 1, 1, 1),
+            },
+            endpoints: state switch
+            {
+                "one of three pods is silent" => [Endpoint("pod-1"), Endpoint("pod-2"), Endpoint("pod-3")],
+                "no pod is ready" => [],
+                _ => [Endpoint("pod-1")],
+            },
+            durableDemand: timerRuns == 0 ? null : new Dictionary<string, int> { ["webhook"] = timerRuns },
+            placementResolver: state == "the deployment failed"
+                ? DeploymentPlacements.Resolver(ResourceDeploymentStatus.Failed)
+                : null);
+        var answers = 0;
+        harness.Agent.StatusFactory = endpoint => state switch
+        {
+            "the only pod is silent" => null,
+            "one of three pods is silent" => endpoint.TargetUid == "pod-3" ? null : ValidStatus(endpoint),
+            "a pod answers now and then" => answers++ % 2 == 0 ? ValidStatus(endpoint) : null,
+            "a pod always reports work" => ValidStatus(endpoint, appReserved: 1),
+            _ => ValidStatus(endpoint),
+        };
+        return harness;
+    }
+
     private static Harness CreateHarness(
         FunctionScalingPolicy scaling,
         FunctionReplicaState replicaState,
@@ -616,6 +779,7 @@ public sealed class FunctionScalerTests
             placementResolver ?? new FixedPlacementResolver(),
             kubernetes,
             new FunctionScalerOptions { AgentStatusTimeoutSeconds = 1 },
+            new FunctionGatewayOptions(),
             time,
             NullLogger<FunctionScaler>.Instance);
         return new Harness(target, targetSource, endpointRegistry, agent, coordinator, kubernetes, time, scaler);
@@ -746,6 +910,10 @@ public sealed class FunctionScalerTests
     private sealed class FixedPlacementResolver : IFunctionResourcePlacementResolver
     {
         public Task<FunctionResourcePlacementOutcome> ResolveForStartAsync(
+            FunctionApp app,
+            CancellationToken cancellationToken = default) => ResolveForServingAsync(app, cancellationToken);
+
+        public Task<FunctionResourcePlacementOutcome> ResolveForStopAsync(
             FunctionApp app,
             CancellationToken cancellationToken = default) => ResolveForServingAsync(app, cancellationToken);
 

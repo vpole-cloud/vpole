@@ -15,14 +15,14 @@ App status summarizes the user-visible operation (`Provisioning`, `Ready`, `Upda
 `Suspended`, `Failed`, or `Deleting`). Detailed revision state uses a polymorphic
 `FunctionRevisionStatus` hierarchy:
 
-| Status         | Required data            | Meaning                                                   |
-| -------------- | ------------------------ | --------------------------------------------------------- |
-| `provisioning` | optional failed checks   | Kubernetes and Agent contract are not yet validated       |
-| `ready`        | `readyAtUtc`             | Agent metadata is valid; revision may be promoted         |
-| `active`       | `readyAtUtc`             | New traffic is pinned to this revision                    |
-| `draining`     | `readyAtUtc`             | No new traffic is assigned; durable work may still finish |
-| `retired`      | `readyAtUtc`             | Revision is at zero and has no durable work               |
-| `failed`       | failure code and message | Provisioning or pre-promotion validation failed           |
+| Status         | Required data                    | Meaning                                                   |
+| -------------- | -------------------------------- | --------------------------------------------------------- |
+| `provisioning` | optional failed checks           | Kubernetes and Agent contract are not yet validated       |
+| `ready`        | `readyAtUtc`                     | Agent metadata is valid; revision may be promoted         |
+| `active`       | `readyAtUtc`                     | New traffic is pinned to this revision                    |
+| `draining`     | `readyAtUtc`, `drainingSinceUtc` | No new traffic is assigned; durable work may still finish |
+| `retired`      | `readyAtUtc`                     | Revision is at zero and has no durable work               |
+| `failed`       | failure code and message         | Provisioning or pre-promotion validation failed           |
 
 The explicit hierarchy prevents invalid combinations such as a provisioning revision with a ready
 timestamp or a failed revision without failure details. API JSON uses the `type` discriminator on
@@ -83,7 +83,8 @@ revision may already be active and running requests when a late handler has chec
 only the [scaler](runtime-architecture.md#scaling-and-scale-to-zero) lowers the instance count, after closing
 admissions, and it restores `minInstances` if there are fewer. So with `minInstances: 0` a new revision keeps its
 first pod until it has been idle for `scaleDownDelaySeconds`. A handler that is late in the activation itself can
-wake an idle revision once more; that pod also stops after the idle delay.
+wake an idle revision once more. The scaler stops that pod like any other idle one, but it can do so before
+`scaleDownDelaySeconds` has passed again, because the revision was already idle.
 
 `ready` is a durable boundary rather than a transient local flag. If the consumer is redelivered
 after readiness was stored, provisioning resumes at promotion instead of repeating metadata
@@ -136,7 +137,7 @@ Promotion is a Mongo transaction and is safe to retry:
 
 - the candidate must still be the app's pending revision and have `ready` status;
 - the candidate becomes `active`;
-- the previous active revision, if any, becomes `draining`;
+- the previous active revision, if any, becomes `draining` and stores the moment in `drainingSinceUtc`;
 - `ActiveRevisionId` switches to the candidate and `PendingRevisionId` becomes null;
 - the route binding switches to the new immutable revision and handler routes;
 - timer states are reconciled to the new revision and removed triggers are disabled;
@@ -161,7 +162,16 @@ The scaler treats the active revision as serving and the previous revision as no
 draining revision receives no new HTTP admissions or newly reconciled timer schedule, but already
 materialized durable invocations remain pinned to their original revision.
 
-The scaler quiesces and scales a draining revision to zero. Retirement is allowed only when:
+The scaler quiesces and scales a draining revision to zero as soon as its pods report no work and it has been idle
+for `scaleDownDelaySeconds`. The quota counts only the new revision, so this wait has an end: after the
+[drain limit](runtime-architecture.md#drain-limit-of-a-replaced-revision), at most 5 minutes with the default
+settings, the pods are not asked any more. Then only requests before their start and timer runs keep the revision,
+and 24 hours after the replacement it starts no more timer attempts.
+
+Several old revisions can drain side by side: an app can have as many as it had updates within the limit. Until
+they stop, a tenant can exceed its quota by one old revision per app and update.
+
+Retirement is allowed only when:
 
 - Kubernetes has converged to zero ready/available replicas; and
 - no invocation for the revision is pending, dispatching, running, or retry-scheduled.

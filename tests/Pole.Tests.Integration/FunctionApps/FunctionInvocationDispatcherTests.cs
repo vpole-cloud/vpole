@@ -14,6 +14,7 @@ using Pole.Features.Functions.Runtime.Activation;
 using Pole.Features.Functions.Runtime.Agent;
 using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Endpoints;
+using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Timers;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -357,6 +358,125 @@ public sealed class FunctionInvocationDispatcherTests(
         Assert.Single(admission.ReleaseRequests);
     }
 
+    [Theory]
+    // The drain limit of this revision is 210 seconds.
+    [InlineData("silent", 209, FunctionInvocationState.Pending, 1)]
+    [InlineData("silent", 210, FunctionInvocationState.RetryScheduled, 1)]
+    [InlineData("invalid answer", 210, FunctionInvocationState.RetryScheduled, 1)]
+    [InlineData("never ready", 210, FunctionInvocationState.RetryScheduled, 1)]
+    // These say nothing about the revision, or it did answer.
+    [InlineData("coordinator unavailable", 210, FunctionInvocationState.Pending, 1)]
+    [InlineData("full", 210, FunctionInvocationState.Pending, 1)]
+    [InlineData("one silent, one full", 210, FunctionInvocationState.Pending, 2)]
+    public async Task Unanswered_try_counts_as_an_attempt_only_after_the_drain_limit(
+        string state,
+        int secondsAfterReplacement,
+        FunctionInvocationState expected,
+        int endpoints)
+    {
+        var subject = CreateReplacedSubject(Now.AddSeconds(-secondsAfterReplacement));
+        var invocation = CreateInvocation(subject, retry: new FunctionRetryPolicy(2, [5]));
+        await InsertAsync(subject, invocation);
+        var never = state is "never ready" or "coordinator unavailable";
+
+        await CreateDispatcher(
+                CreateRefusingAgent(state),
+                never ? [] : new[] { FirstEndpoint, SecondEndpoint }.Take(endpoints).ToArray(),
+                activator: state == "never ready"
+                    ? new FailingActivator(new FunctionActivationTimedOut("No pod became ready."))
+                    : new FailingActivator())
+            .RunOnceAsync(CancellationToken.None);
+
+        var persisted = await LoadAsync(invocation);
+        Assert.Equal(expected, persisted.State);
+        Assert.Equal(1, persisted.AttemptNumber);
+        Assert.Equal(Now.AddSeconds(5), persisted.NextAttemptAtUtc);
+        Assert.Null(persisted.Lease);
+    }
+
+    [Fact]
+    public async Task Pod_that_accepts_the_connection_and_never_answers_counts_as_an_attempt_after_the_drain_limit()
+    {
+        var subject = CreateReplacedSubject(DateTimeOffset.UtcNow.AddMinutes(-10));
+        var invocation = CreateInvocation(subject, retry: new FunctionRetryPolicy(1, []));
+        await InsertAsync(subject, invocation);
+        var agent = new RecordingAgentClient { BlockReservationUntilCancellation = true };
+
+        await CreateDispatcher(agent, options: DeadlineTestOptions(), timeProvider: TimeProvider.System)
+            .RunOnceAsync(CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        var persisted = await LoadAsync(invocation);
+        Assert.Equal(FunctionInvocationState.Failed, persisted.State);
+        Assert.Equal("execution_deadline_exceeded", persisted.Error?.Code);
+    }
+
+    [Fact]
+    public async Task Run_of_a_silent_replaced_revision_ends_with_its_retry_policy()
+    {
+        var subject = CreateReplacedSubject(Now.AddMinutes(-10));
+        var invocation = CreateInvocation(subject, retry: new FunctionRetryPolicy(3, [5]));
+        await InsertAsync(subject, invocation);
+        var agent = CreateRefusingAgent("silent");
+
+        for (var pass = 0; pass < 4; pass++)
+            await CreateDispatcher(agent, timeProvider: new FixedTimeProvider(Now.AddSeconds(10 * pass)))
+                .RunOnceAsync(CancellationToken.None);
+
+        var persisted = await LoadAsync(invocation);
+        Assert.Equal(FunctionInvocationState.Failed, persisted.State);
+        Assert.Equal(3, persisted.AttemptNumber);
+        Assert.Equal(3, agent.ReserveRequests.Count);
+    }
+
+    [Theory]
+    [InlineData(-1, true, FunctionInvocationState.Succeeded)]
+    [InlineData(0, true, FunctionInvocationState.Failed)]
+    // Replaced before the moment was stored.
+    [InlineData(0, false, FunctionInvocationState.Succeeded)]
+    public async Task Replaced_revision_starts_no_attempt_24_hours_later(
+        int secondsFromTheEnd,
+        bool momentIsStored,
+        FunctionInvocationState expected)
+    {
+        var subject = CreateReplacedSubject(Now.AddHours(-24).AddSeconds(-secondsFromTheEnd));
+        var invocation = CreateInvocation(subject);
+        await InsertAsync(subject, invocation);
+        if (!momentIsStored)
+            await DbContext.FunctionRevisions.UpdateOneAsync(
+                revision => revision.Id == subject.Revision.Id,
+                Builders<FunctionRevision>.Update.Unset("Status.DrainingSinceUtc"));
+        var agent = new RecordingAgentClient();
+
+        await CreateDispatcher(agent).RunOnceAsync(CancellationToken.None);
+
+        var persisted = await LoadAsync(invocation);
+        Assert.Equal(expected, persisted.State);
+        if (expected == FunctionInvocationState.Failed)
+        {
+            Assert.Equal("revision_unavailable", persisted.Error?.Code);
+            Assert.Empty(agent.ReserveRequests);
+        }
+    }
+
+    [Fact]
+    public async Task Long_backoff_does_not_keep_a_replaced_revision_longer_than_24_hours()
+    {
+        var replacedAt = Now.AddHours(-23);
+        var subject = CreateReplacedSubject(replacedAt);
+        var invocation = CreateInvocation(subject, retry: new FunctionRetryPolicy(10, [86_400]));
+        await InsertAsync(subject, invocation);
+        var agent = CreateRefusingAgent("full");
+
+        await CreateDispatcher(agent).RunOnceAsync(CancellationToken.None);
+        Assert.Equal(replacedAt.AddHours(24), (await LoadAsync(invocation)).NextAttemptAtUtc);
+
+        await CreateDispatcher(agent, timeProvider: new FixedTimeProvider(replacedAt.AddHours(24)))
+            .RunOnceAsync(CancellationToken.None);
+        Assert.Equal(FunctionInvocationState.Failed, (await LoadAsync(invocation)).State);
+        Assert.Single(agent.ReserveRequests);
+    }
+
     [Fact]
     public async Task Blocking_agent_reservation_is_cancelled_at_execution_deadline_and_deferred()
     {
@@ -535,7 +655,7 @@ public sealed class FunctionInvocationDispatcherTests(
         return new FunctionInvocationDispatcher(
             new MongoLoadExpiredFunctionInvocations(DbContext.FunctionInvocations).InvokeAsync,
             new MongoClaimNextFunctionInvocation(DbContext.FunctionInvocations, time).InvokeAsync,
-            new MongoLoadFunctionInvocationDispatchSubject(DbContext.FunctionApps, DbContext.FunctionRevisions)
+            new MongoLoadFunctionInvocationDispatchSubject(DbContext.FunctionApps, DbContext.FunctionRevisions, time)
                 .InvokeAsync,
             new MongoPersistFunctionInvocationTransition(
                 Fixture.Client,
@@ -553,9 +673,44 @@ public sealed class FunctionInvocationDispatcherTests(
                 DispatchLeaseSeconds = 180,
                 ExecutionTimeoutSeconds = 10,
             },
+            new FunctionGatewayOptions(),
             time,
             NullLogger<FunctionInvocationDispatcher>.Instance);
     }
+
+    private Task<FunctionInvocation> LoadAsync(FunctionInvocation invocation) =>
+        DbContext.FunctionInvocations.Find(candidate => candidate.Id == invocation.Id).SingleAsync();
+
+    private FunctionSubject CreateReplacedSubject(DateTimeOffset replacedAtUtc)
+    {
+        var subject = CreateSubject();
+        return subject with { Revision = subject.Revision.Drain(replacedAtUtc) };
+    }
+
+    private static RecordingAgentClient CreateRefusingAgent(string state) => new()
+    {
+        ReserveHandler = (endpoint, request) =>
+            state == "silent" || (state == "one silent, one full" && endpoint == FirstEndpoint)
+                ? throw new HttpRequestException("No answer.")
+                : Task.FromResult(
+                    state == "invalid answer"
+                        ? new FunctionAgentProtocolResponse<ReserveFunctionAttemptResponse>(
+                            HttpStatusCode.OK,
+                            new ReserveFunctionAttemptResponse(
+                                "another-attempt",
+                                "reservation-token",
+                                Now,
+                                Now.AddSeconds(5),
+                                IsReplay: false),
+                            Error: null)
+                        : new FunctionAgentProtocolResponse<ReserveFunctionAttemptResponse>(
+                            HttpStatusCode.TooManyRequests,
+                            Value: null,
+                            Error: new FunctionProtocolError(
+                                PoleFunctionProtocolErrors.CapacityExhausted,
+                                "Agent capacity is exhausted.",
+                                Retryable: true))),
+    };
 
     private async Task InsertAsync(FunctionSubject subject, FunctionInvocation invocation)
     {
@@ -694,6 +849,10 @@ public sealed class FunctionInvocationDispatcherTests(
             FunctionApp app,
             CancellationToken cancellationToken = default) => ResolveForServingAsync(app, cancellationToken);
 
+        public Task<FunctionResourcePlacementOutcome> ResolveForStopAsync(
+            FunctionApp app,
+            CancellationToken cancellationToken = default) => ResolveForServingAsync(app, cancellationToken);
+
         public Task<FunctionResourcePlacementOutcome> ResolveForServingAsync(
             FunctionApp app,
             CancellationToken cancellationToken = default) => Task.FromResult<FunctionResourcePlacementOutcome>(
@@ -719,13 +878,15 @@ public sealed class FunctionInvocationDispatcherTests(
             throw new InvalidOperationException("A ready endpoint snapshot should not activate the revision.");
     }
 
-    private sealed class FailingActivator : IFunctionRevisionActivator
+    private sealed class FailingActivator(
+        FunctionRevisionActivationError? error = null
+    ) : IFunctionRevisionActivator
     {
         public Task<FunctionRevisionActivationOutcome> EnsureActiveAsync(
             FunctionRevisionInKubernetes subject,
             CancellationToken cancellationToken = default,
             bool forceScaleFence = false) => Task.FromResult<FunctionRevisionActivationOutcome>(
-            new FunctionRevisionActivationError(
+            error ?? new FunctionRevisionActivationError(
                 new FunctionActivationCoordinatorUnavailable("Function activation is temporarily unavailable.")));
     }
 

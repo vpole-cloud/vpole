@@ -81,7 +81,7 @@ internal sealed class MongoPromoteFunctionRevision(
                             var now = timeProvider.GetUtcNow();
                             if (state.App.ActiveRevisionId is not null)
                             {
-                                var drainingRevision = state.ActiveRevision!.Drain();
+                                var drainingRevision = state.ActiveRevision!.Drain(now);
                                 var previousUpdate = await functionRevisions.UpdateOneAsync(
                                     transaction.Session,
                                     FunctionRevisionLifecycleFilters.RevisionInStatus<ActiveFunctionRevisionStatus>(

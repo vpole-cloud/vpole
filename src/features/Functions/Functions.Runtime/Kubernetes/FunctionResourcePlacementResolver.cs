@@ -45,6 +45,14 @@ public interface IFunctionResourcePlacementResolver
     Task<FunctionResourcePlacementOutcome> ResolveForServingAsync(
         FunctionApp app,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Where a replaced revision may be stopped: always, unless the deployment is being deleted, which removes the
+    ///     revision itself. Do not start pods there: the deployment may have failed.
+    /// </summary>
+    Task<FunctionResourcePlacementOutcome> ResolveForStopAsync(
+        FunctionApp app,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class FunctionResourcePlacementResolver(
@@ -65,6 +73,10 @@ public sealed class FunctionResourcePlacementResolver(
         placement => placement.Status is ResourceDeploymentStatus.Applied or ResourceDeploymentStatus.Pending
             or ResourceDeploymentStatus.Reconciling,
         cancellationToken);
+
+    public Task<FunctionResourcePlacementOutcome> ResolveForStopAsync(
+        FunctionApp app,
+        CancellationToken cancellationToken = default) => ResolveAsync(app, _ => true, cancellationToken);
 
     private async Task<FunctionResourcePlacementOutcome> ResolveAsync(
         FunctionApp app,

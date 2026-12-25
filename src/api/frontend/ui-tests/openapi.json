@@ -14420,7 +14420,7 @@
         }
       },
       "FunctionRevisionStatusDrainingFunctionRevisionStatus": {
-        "required": ["readyAtUtc"],
+        "required": ["readyAtUtc", "drainingSinceUtc"],
         "type": "object",
         "properties": {
           "type": {
@@ -14429,6 +14429,10 @@
           },
           "readyAtUtc": {
             "type": "string",
+            "format": "date-time"
+          },
+          "drainingSinceUtc": {
+            "type": ["null", "string"],
             "format": "date-time"
           }
         }

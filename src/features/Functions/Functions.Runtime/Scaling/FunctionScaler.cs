@@ -13,6 +13,7 @@ using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Agent;
 using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Endpoints;
+using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Functions.Protocol;
 
@@ -52,6 +53,7 @@ public sealed class FunctionScaler(
     IFunctionResourcePlacementResolver placementResolver,
     IFunctionRevisionKubernetesManager kubernetesManager,
     FunctionScalerOptions options,
+    FunctionGatewayOptions gatewayOptions,
     TimeProvider timeProvider,
     ILogger<FunctionScaler> logger
 ) : IFunctionScaler, IDisposable
@@ -129,7 +131,10 @@ public sealed class FunctionScaler(
                 StringComparison.Ordinal))
             return;
 
+        var drainLimitReached = IsDrainLimitReached(target);
         var resolvedPlacement = await placementResolver.ResolveForServingAsync(target.App, cancellationToken);
+        if (resolvedPlacement is not FunctionResourcePlacement && drainLimitReached && !NeedsPods(target, coordination))
+            resolvedPlacement = await placementResolver.ResolveForStopAsync(target.App, cancellationToken);
         if (resolvedPlacement is not FunctionResourcePlacement placement)
             return;
 
@@ -210,14 +215,17 @@ public sealed class FunctionScaler(
             return;
         }
 
-        if (!observation.Complete || !IsFullyReady(replicas, readyReplicas))
-            return;
+        if (!drainLimitReached)
+        {
+            if (!observation.Complete || !IsFullyReady(replicas, readyReplicas))
+                return;
 
-        var now = timeProvider.GetUtcNow();
-        state.IdleSinceUtc ??= now;
-        var scaleDownDelay = TimeSpan.FromSeconds(target.Revision.Spec.Scaling.ScaleDownDelaySeconds);
-        if (now - state.IdleSinceUtc < scaleDownDelay)
-            return;
+            var now = timeProvider.GetUtcNow();
+            state.IdleSinceUtc ??= now;
+            var scaleDownDelay = TimeSpan.FromSeconds(target.Revision.Spec.Scaling.ScaleDownDelaySeconds);
+            if (now - state.IdleSinceUtc < scaleDownDelay)
+                return;
+        }
 
         var idleDesired = target.IsServing ? target.Revision.Spec.Scaling.MinInstances : 0;
         var current = replicas.Desired;
@@ -459,9 +467,10 @@ public sealed class FunctionScaler(
             state,
             quiescing,
             cancellationToken);
-        if (guarded is null || !guarded.Demand.Complete || guarded.Demand.Total != 0 || !IsFullyReady(
+        if (guarded is null || !guarded.Demand.Complete || guarded.Demand.Total != 0 ||
+            (!IsDrainLimitReached(guarded.Target) && !IsFullyReady(
                 guarded.Replicas,
-                guarded.Endpoints.Endpoints.Length))
+                guarded.Endpoints.Endpoints.Length)))
         {
             state.IdleSinceUtc = null;
             if (pendingScale is not null)
@@ -787,6 +796,10 @@ public sealed class FunctionScaler(
         foreach (var (handlerName, handlerPending) in admission.HandlerRequests)
             durableHandlerDemand[handlerName]
                 = checked(durableHandlerDemand.GetValueOrDefault(handlerName) + handlerPending);
+        // The pods are not asked any more: whatever they report is past its deadline.
+        if (IsDrainLimitReached(target))
+            return new DemandObservation(pending, 0, durableHandlerDemand, Complete: true);
+
         if (snapshot.Endpoints.IsDefaultOrEmpty)
         {
             var complete = state.LastRequestedReplicas is null or 0;
@@ -849,6 +862,17 @@ public sealed class FunctionScaler(
             return null;
         }
     }
+
+    private bool IsDrainLimitReached(FunctionScaleTarget target) => FunctionDrainLimit.IsReached(
+        target.Revision,
+        gatewayOptions,
+        timeProvider.GetUtcNow());
+
+    /// <summary>Known work, or a scale-up that was started and not finished. A failed deployment allows neither.</summary>
+    private bool NeedsPods(FunctionScaleTarget target, FunctionRevisionCoordinatorSnapshot coordination) =>
+        coordination.Admissions.Requests > 0 || target.DurableDemandByHandler.Values.Sum() > 0 ||
+        (coordination.PendingScaleIntent is { QuiescingEpoch: null } scaleUp &&
+            scaleUp.ExpiresAtUtc > timeProvider.GetUtcNow());
 
     private static int DivideRoundUp(int value, int divisor) => checked((value + divisor - 1) / divisor);
 
