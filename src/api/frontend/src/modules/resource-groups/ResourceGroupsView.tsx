@@ -148,14 +148,13 @@ export function ResourceGroupsView() {
           items={inventory.items}
           page={inventory.page}
           status={usableStatus(inventory)}
-          error={inventory.error}
+          read={inventory}
           pageNumber={route.pageNumber}
           pageSize={route.pageSize}
           search={route.search}
           onPage={(pageNumber) => setInventory({ pageNumber })}
           onPageSize={(pageSize) => setInventory({ pageSize, pageNumber: 1 })}
           onSearch={(search) => setInventory({ search, pageNumber: 1 })}
-          canCreate={canCreate}
           canWrite={(group) =>
             tenant.can(resourceGroupPermissions.write, { resourceGroupId: group.id })
           }

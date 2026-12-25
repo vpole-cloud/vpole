@@ -327,7 +327,7 @@ async function open(section = 'Overview') {
 
 it('creates write-only values, persists only navigation and clears a hidden form', async () => {
   await render()
-  await click('New Secret')
+  await click('New secret')
   expect(requiredLabels(container)).toEqual([
     'Name',
     'Resource group',
@@ -606,7 +606,7 @@ it('offers groups from later choice pages and submits their selected isolation s
     return baseline(input, init)
   })
   await render()
-  await click('New Secret')
+  await click('New secret')
   expect(field('Resource group').textContent).toContain('Secondary')
   await fill('Resource group', 'group2')
   await fill('Name', 'secondary-key')

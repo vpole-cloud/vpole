@@ -5,7 +5,9 @@ import { useState } from 'react'
 import { fetchSecrets } from '../../api'
 import { useSecretQuery } from './queries'
 import { useAppServices } from '../../shell/AppContext'
-import { Button, DataTable, EmptyState, Notice, StatusBadge } from '../../ui/components'
+import { Button, StatusBadge } from '../../ui/components'
+import { listState, mayCreate, showsListTools, type ListKind } from '../../ui/listState'
+import { ResourceList } from '../../ui/ResourceList'
 import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { NewSecretView } from './SecretCreate'
 import { SecretResourceView } from './SecretResourceView'
@@ -13,12 +15,20 @@ import { secretSections, type SecretSection } from './workspaceState'
 import { inAnyGroup } from '../../shell/permissions'
 import { secretPermissions } from './permissions'
 
+const secrets = {
+  one: 'secret',
+  many: 'secrets',
+  purpose: 'A secret keeps passwords and keys out of the configuration of services.',
+  read: secretPermissions.read,
+  create: { label: 'New secret', permission: secretPermissions.write, context: inAnyGroup },
+} satisfies ListKind
+
 export function SecretsView() {
   return (
     <ResourceWorkspace
       id="secrets"
       label="Secrets"
-      newLabel="New Secret"
+      newLabel={secrets.create.label}
       sections={secretSections}
       defaultSection="overview"
       Catalog={SecretCatalog}
@@ -44,6 +54,9 @@ function SecretCatalog({
     (token, signal) => fetchSecrets(api.baseUrl, cursor, token, api.tenantId, signal),
     { active },
   )
+  const laterPage = cursors.length > 1
+  const state = listState(list, list.resource?.items.length ?? 0, { laterPage })
+  const tools = showsListTools(state, list, laterPage)
   return (
     <section className="panel">
       <header className="ui-page-header">
@@ -59,31 +72,25 @@ function SecretCatalog({
           <Button onClick={() => void list.refresh()} disabled={list.status === 'loading'}>
             Refresh Secrets
           </Button>
-          {tenant.can(secretPermissions.write, inAnyGroup) && (
+          {tools && mayCreate(tenant, secrets) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
-              New Secret
+              {secrets.create.label}
             </Button>
           )}
         </div>
       </header>
-      {list.error && <Notice tone="error">{list.error} Last fetched metadata is shown.</Notice>}
-      {!list.resource?.items.length ? (
-        <EmptyState
-          title={
-            list.status === 'loading'
-              ? 'Loading Secrets…'
-              : list.status === 'error'
-                ? 'Unable to load Secrets.'
-                : 'No Secrets on this page.'
-          }
-        />
-      ) : (
-        <DataTable
-          label="Secrets"
-          items={list.resource.items}
-          itemKey={(item) => item.id}
-          rowTestId={(item) => `resource-row-${item.id}`}
-          columns={[
+      <ResourceList
+        kind={secrets}
+        state={state}
+        read={list}
+        items={list.resource?.items}
+        onFirstPage={() => setCursors([undefined])}
+        create={{ onClick: () => actions.open('create') }}
+        table={{
+          label: 'Secrets',
+          itemKey: (item) => item.id,
+          rowTestId: (item) => `resource-row-${item.id}`,
+          columns: [
             {
               id: 'name',
               label: 'Secret',
@@ -115,24 +122,26 @@ function SecretCatalog({
                 <StatusBadge>{item.managedBy ? 'Provider managed' : 'Tenant managed'}</StatusBadge>
               ),
             },
-          ]}
-        />
+          ],
+        }}
+      />
+      {(state === 'rows' || laterPage) && (
+        <div className="row-actions" aria-label="Secret pages">
+          <Button
+            disabled={cursors.length === 1 || list.status === 'loading'}
+            onClick={() => setCursors((items) => items.slice(0, -1))}
+          >
+            Previous page
+          </Button>
+          <span>Page {cursors.length}</span>
+          <Button
+            disabled={!list.resource?.nextCursor || list.status !== 'success'}
+            onClick={() => setCursors((items) => [...items, list.resource!.nextCursor!])}
+          >
+            Next page
+          </Button>
+        </div>
       )}
-      <div className="row-actions" aria-label="Secret pages">
-        <Button
-          disabled={cursors.length === 1 || list.status === 'loading'}
-          onClick={() => setCursors((items) => items.slice(0, -1))}
-        >
-          Previous page
-        </Button>
-        <span>Page {cursors.length}</span>
-        <Button
-          disabled={!list.resource?.nextCursor || list.status !== 'success'}
-          onClick={() => setCursors((items) => [...items, list.resource!.nextCursor!])}
-        >
-          Next page
-        </Button>
-      </div>
     </section>
   )
 }

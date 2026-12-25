@@ -4,16 +4,20 @@
 import { imageDescription } from '../modules/web-services/imageModel'
 import { canEditDesiredConfiguration } from '../data/gitOps'
 import { useState } from 'react'
-import { Button, ConfirmationDialog, DataTable, EmptyState, StatusBadge } from '../ui/components'
+import { Button, ConfirmationDialog, EmptyState, StatusBadge } from '../ui/components'
 import { InventorySearch, Pagination } from '../ui/InventoryControls'
+import { listState, mayCreate, showsListTools, type ListRead } from '../ui/listState'
 import { ResourceLink } from '../ui/ResourceLink'
+import { ResourceList } from '../ui/ResourceList'
+import { useAppServices } from '../shell/AppContext'
+import { webServiceList } from '../modules/web-services/listKind'
 import type { LoadStatus, PaginatedResponse, ResourceGroup, WebService } from '../types'
 
 export function WebServicesPage({
   items,
   resourceGroups,
   status,
-  error,
+  read,
   page,
   pageNumber,
   pageSize,
@@ -23,7 +27,6 @@ export function WebServicesPage({
   onSearch,
   deletingId,
   deleteError,
-  canCreate,
   canWrite,
   canDelete,
   onRefresh,
@@ -35,7 +38,8 @@ export function WebServicesPage({
   items: WebService[]
   resourceGroups: ResourceGroup[]
   status: LoadStatus
-  error?: string
+  /** The read behind `items`. */
+  read: ListRead
   deletingId: string | null
   page: PaginatedResponse<WebService> | null
   pageNumber: number
@@ -45,7 +49,6 @@ export function WebServicesPage({
   onPageSize: (pageSize: number) => void
   onSearch: (search: string) => void
   deleteError?: string
-  canCreate: boolean
   /** Whether the reader may change or delete this one, in its own group. */
   canWrite: (item: WebService) => boolean
   canDelete: (item: WebService) => boolean
@@ -56,6 +59,13 @@ export function WebServicesPage({
   onDelete: (item: WebService) => Promise<void>
 }) {
   const [deleteCandidate, setDeleteCandidate] = useState<WebService | null>(null)
+  const { tenant } = useAppServices()
+  const state = listState(read, items.length, {
+    filtered: Boolean(search),
+    laterPage: pageNumber > 1,
+    total: page?.totalCount,
+  })
+  const tools = showsListTools(state, read, Boolean(search))
 
   return (
     <div className="web-service-catalog">
@@ -68,9 +78,11 @@ export function WebServicesPage({
           <Button aria-label="Refresh web services" onClick={onRefresh}>
             Refresh
           </Button>
-          <Button variant="primary" disabled={!canCreate} onClick={onCreate}>
-            New service
-          </Button>
+          {tools && mayCreate(tenant, webServiceList) && (
+            <Button variant="primary" onClick={onCreate}>
+              {webServiceList.create.label}
+            </Button>
+          )}
         </div>
       </header>
       <section className="panel resource-groups-list-panel">
@@ -80,33 +92,27 @@ export function WebServicesPage({
             {page ? `${page.totalCount} service${page.totalCount === 1 ? '' : 's'}` : 'Inventory'}
           </span>
         </div>
-        <InventorySearch
-          search={search}
-          placeholder="Find by name or service ID"
-          onSearch={onSearch}
-        />
-        {status === 'loading' && (
-          <p role="status">Loading web services…{page && ' Showing the last loaded results.'}</p>
+        {tools && (
+          <InventorySearch
+            search={search}
+            placeholder="Find by name or service ID"
+            onSearch={onSearch}
+          />
         )}
-        {status === 'error' && (
-          <EmptyState title="Unable to load web services." error>
-            {error}
-            {page && <p>Showing the last loaded results.</p>}
-            <Button onClick={onRefresh}>Retry inventory</Button>
-          </EmptyState>
-        )}
-        {status === 'success' && items.length === 0 && (
-          <EmptyState title={search ? 'No matching services.' : 'No web services yet.'}>
-            {!search && 'Create your first service using a container image.'}
-          </EmptyState>
-        )}
-        {items.length > 0 && (
-          <DataTable
-            label="Web service inventory"
-            items={items}
-            itemKey={(item) => item.id}
-            rowTestId={(item) => `resource-row-${item.id}`}
-            columns={[
+        <ResourceList
+          kind={webServiceList}
+          state={state}
+          read={read}
+          items={items}
+          filter={search}
+          onClearFilters={() => onSearch('')}
+          onFirstPage={() => onPage(1)}
+          create={{ onClick: onCreate }}
+          table={{
+            label: 'Web service inventory',
+            itemKey: (item) => item.id,
+            rowTestId: (item) => `resource-row-${item.id}`,
+            columns: [
               {
                 id: 'name',
                 label: 'Service',
@@ -168,17 +174,19 @@ export function WebServicesPage({
                   </div>
                 ),
               },
-            ]}
+            ],
+          }}
+        />
+        {(state === 'rows' || pageNumber > 1) && (
+          <Pagination
+            label="Services"
+            page={page}
+            pageNumber={pageNumber}
+            pageSize={pageSize}
+            onPage={onPage}
+            onPageSize={onPageSize}
           />
         )}
-        <Pagination
-          label="Services"
-          page={page}
-          pageNumber={pageNumber}
-          pageSize={pageSize}
-          onPage={onPage}
-          onPageSize={onPageSize}
-        />
       </section>
       {deleteCandidate && (
         <ConfirmationDialog

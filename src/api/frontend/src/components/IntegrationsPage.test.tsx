@@ -6,6 +6,8 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { GitIntegrationsManager } from '../modules/platform/useGitIntegrationsManager'
 import { gitProviderPermissions } from '../modules/platform/permissions'
+import { AppContext } from '../shell/AppContext'
+import type { AppServices } from '../shell/contracts'
 import { canFor } from '../test/permissionCatalog'
 import { createTestApp } from '../test/TestApp'
 import type { TenantRole } from '../types'
@@ -18,6 +20,7 @@ const manager = {
   actionStatus: 'idle',
   actionError: '',
   analysisStale: false,
+  connectionsRead: { resource: [], isCurrent: true, status: 'success', error: '' },
   connections: [
     {
       id: 'connection',
@@ -105,13 +108,15 @@ async function render(role: TenantRole) {
   const can = canFor(role)
   await act(async () =>
     app.root.render(
-      <IntegrationsPage
-        manager={manager}
-        notice={null}
-        onDismissNotice={() => {}}
-        canManageProviders={can(gitProviderPermissions.manage)}
-        canAnalyze={can(gitProviderPermissions.read)}
-      />,
+      <AppContext.Provider value={{ tenant: { can } } as unknown as AppServices}>
+        <IntegrationsPage
+          manager={manager}
+          notice={null}
+          onDismissNotice={() => {}}
+          canManageProviders={can(gitProviderPermissions.manage)}
+          canAnalyze={can(gitProviderPermissions.read)}
+        />
+      </AppContext.Provider>,
     ),
   )
 }

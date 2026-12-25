@@ -5,13 +5,23 @@ import { gitOpsSourceResourceType } from '../../data/gitOps'
 import { useState } from 'react'
 import type { GitOpsSource, Page } from './types'
 import { useAppServices } from '../../shell/AppContext'
-import { Button, DataTable, EmptyState, Notice, StatusBadge } from '../../ui/components'
+import { Button, StatusBadge } from '../../ui/components'
+import { listState, mayCreate, showsListTools, type ListKind } from '../../ui/listState'
+import { ResourceList } from '../../ui/ResourceList'
 import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { fetchSources } from './api'
 import { PageControls } from './PageControls'
 import { sourceExecuting, sourceLabel, type GitOpsSection } from './model'
 import { useGitOpsQuery } from './useGitOpsQuery'
 import { gitOpsPermissions } from './permissions'
+
+const sources = {
+  one: 'Git source',
+  many: 'Git sources',
+  purpose: 'A Git source keeps resources equal to the files in a repository.',
+  create: { label: 'New source', permission: gitOpsPermissions.manage },
+} satisfies ListKind
+
 export function GitOpsCatalog({
   active,
   actions,
@@ -27,6 +37,8 @@ export function GitOpsCatalog({
     (value) => (value?.items.some(sourceExecuting) ? 5000 : 20000),
     (api, signal) => fetchSources(api, page, signal),
   )
+  const state = listState(query, query.resource?.items.length ?? 0, { laterPage: page > 1 })
+  const tools = showsListTools(state, query, page > 1)
   return (
     <section className="panel">
       <header className="ui-page-header">
@@ -37,29 +49,25 @@ export function GitOpsCatalog({
         </div>
         <div className="row-actions">
           <Button onClick={() => void query.refresh()}>Refresh sources</Button>
-          {tenant.can(gitOpsPermissions.manage) && (
+          {tools && mayCreate(tenant, sources) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
-              New source
+              {sources.create.label}
             </Button>
           )}
         </div>
       </header>
-      {query.error && (
-        <Notice tone="error">{query.error} Previously loaded rows remain visible.</Notice>
-      )}
-      {!query.resource && (
-        <EmptyState
-          title={query.status === 'error' ? 'Sources unavailable.' : 'Loading sources…'}
-        />
-      )}
-      {query.resource?.items.length === 0 && <EmptyState title="No GitOps sources yet." />}
-      {query.resource && (
-        <DataTable
-          label="GitOps sources"
-          items={query.resource.items}
-          itemKey={(item) => item.id}
-          rowTestId={(item) => `resource-row-${item.id}`}
-          columns={[
+      <ResourceList
+        kind={sources}
+        state={state}
+        read={query}
+        items={query.resource?.items}
+        onFirstPage={() => setPage(1)}
+        create={{ onClick: () => actions.open('create') }}
+        table={{
+          label: 'GitOps sources',
+          itemKey: (item) => item.id,
+          rowTestId: (item) => `resource-row-${item.id}`,
+          columns: [
             {
               id: 'source',
               label: 'Source',
@@ -97,10 +105,12 @@ export function GitOpsCatalog({
               label: 'Owned / pending removal',
               render: (source) => `${source.inventory.owned} / ${source.inventory.pendingRemoval}`,
             },
-          ]}
-        />
+          ],
+        }}
+      />
+      {(state === 'rows' || page > 1) && (
+        <PageControls label="sources" page={page} value={query.resource} onPage={setPage} />
       )}
-      <PageControls label="sources" page={page} value={query.resource} onPage={setPage} />
     </section>
   )
 }

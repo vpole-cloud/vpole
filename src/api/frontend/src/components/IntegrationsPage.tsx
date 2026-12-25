@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Button, Field, FieldAction, Notice, RequiredFieldsNote } from '../ui/components'
+import { listState, type ListKind } from '../ui/listState'
+import { ResourceList } from '../ui/ResourceList'
+import { gitProviderPermissions } from '../modules/platform/permissions'
 import { useState } from 'react'
 import type { GitHubConnectionNotice } from '../modules/platform/integrationsState'
 import type { GitIntegrationsManager } from '../modules/platform/useGitIntegrationsManager'
@@ -32,6 +35,17 @@ const callbackErrors: Record<string, string> = {
   'git-providers.connections.name-mismatch':
     'This installation is already connected with a different immutable name.',
 }
+
+const accounts = {
+  one: 'GitHub account',
+  many: 'GitHub accounts',
+  purpose: 'Connect GitHub to build services from your repositories.',
+  create: {
+    label: 'Connect GitHub account',
+    verb: 'connect',
+    permission: gitProviderPermissions.manage,
+  },
+} satisfies ListKind
 
 const shortSha = (value: string) => value.slice(0, 10)
 
@@ -94,38 +108,42 @@ export function IntegrationsPage({
           <button className="button" onClick={() => void manager.refresh()} type="button">
             Refresh
           </button>
-          <Field
-            label="Connection technical name"
-            required
-            hint="Immutable, tenant-unique lowercase name."
-          >
-            <input
-              className="field__control"
-              value={manager.technicalName}
-              onChange={(event) => manager.setTechnicalName(event.target.value)}
-              disabled={!canManageProviders || manager.actionStatus === 'loading'}
-              maxLength={63}
-              pattern="[a-z]([a-z0-9-]*[a-z0-9])?"
-              placeholder="production-git"
-            />
-          </Field>
-          <FieldAction>
-            <button
-              className="button button--primary"
-              disabled={
-                !canManageProviders ||
-                !manager.connectionNameValid ||
-                manager.actionStatus === 'loading'
-              }
-              onClick={() => void manager.connectGitHub()}
-              type="button"
-            >
-              Connect GitHub
-            </button>
-          </FieldAction>
+          {canManageProviders && (
+            <>
+              <Field
+                label="Connection technical name"
+                required
+                hint="Immutable, tenant-unique lowercase name."
+              >
+                <input
+                  className="field__control"
+                  value={manager.technicalName}
+                  onChange={(event) => manager.setTechnicalName(event.target.value)}
+                  disabled={!canManageProviders || manager.actionStatus === 'loading'}
+                  maxLength={63}
+                  pattern="[a-z]([a-z0-9-]*[a-z0-9])?"
+                  placeholder="production-git"
+                />
+              </Field>
+              <FieldAction>
+                <button
+                  className="button button--primary"
+                  disabled={
+                    !canManageProviders ||
+                    !manager.connectionNameValid ||
+                    manager.actionStatus === 'loading'
+                  }
+                  onClick={() => void manager.connectGitHub()}
+                  type="button"
+                >
+                  {accounts.create.label}
+                </button>
+              </FieldAction>
+            </>
+          )}
         </div>
       </header>
-      <RequiredFieldsNote />
+      {canManageProviders && <RequiredFieldsNote />}
 
       {notice && (
         <div className="ui-notification">
@@ -213,45 +231,46 @@ export function IntegrationsPage({
             <span className="panel__meta">{manager.connections.length} total</span>
           </div>
 
-          {manager.status === 'loading' && (
-            <div className="integration-compact-state">Loading accounts...</div>
-          )}
-          {manager.status === 'success' && manager.connections.length === 0 && (
-            <div className="integration-compact-state">No GitHub accounts connected.</div>
-          )}
-          <div className="integration-account-list">
-            {manager.connections.map((connection) => (
-              <div
-                className={`integration-account-row${connection.id === manager.selection.connectionId ? ' is-selected' : ''}`}
-                key={connection.id}
-              >
-                <button
-                  className="integration-account-row__select"
-                  onClick={() => manager.selectConnection(connection.id)}
-                  type="button"
+          <ResourceList
+            kind={accounts}
+            state={listState(manager.connectionsRead, manager.connections.length)}
+            read={manager.connectionsRead}
+            hint="Enter a connection name at the top of this page and choose “Connect GitHub account”."
+          >
+            <div className="integration-account-list">
+              {manager.connections.map((connection) => (
+                <div
+                  className={`integration-account-row${connection.id === manager.selection.connectionId ? ' is-selected' : ''}`}
+                  key={connection.id}
                 >
-                  <span className="integration-provider-mark" aria-hidden="true">
-                    GH
-                  </span>
-                  <span>
-                    <strong>{connection.technicalName}</strong>
-                    <small>
-                      {connection.accountLogin} · {connection.accountType} ·{' '}
-                      {connection.repositorySelection} repositories
-                    </small>
-                  </span>
-                </button>
-                <button
-                  className="button button--danger"
-                  disabled={!canManageProviders || manager.actionStatus === 'loading'}
-                  onClick={() => void disconnect(connection.id)}
-                  type="button"
-                >
-                  Disconnect
-                </button>
-              </div>
-            ))}
-          </div>
+                  <button
+                    className="integration-account-row__select"
+                    onClick={() => manager.selectConnection(connection.id)}
+                    type="button"
+                  >
+                    <span className="integration-provider-mark" aria-hidden="true">
+                      GH
+                    </span>
+                    <span>
+                      <strong>{connection.technicalName}</strong>
+                      <small>
+                        {connection.accountLogin} · {connection.accountType} ·{' '}
+                        {connection.repositorySelection} repositories
+                      </small>
+                    </span>
+                  </button>
+                  <button
+                    className="button button--danger"
+                    disabled={!canManageProviders || manager.actionStatus === 'loading'}
+                    onClick={() => void disconnect(connection.id)}
+                    type="button"
+                  >
+                    Disconnect
+                  </button>
+                </div>
+              ))}
+            </div>
+          </ResourceList>
         </section>
 
         <section className="panel integrations-linked">

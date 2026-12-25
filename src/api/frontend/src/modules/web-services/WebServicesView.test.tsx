@@ -669,7 +669,7 @@ it('ignores a late prior-page response and keeps loaded results when refresh fai
   expect(visibleText()).toContain('Inventory temporarily unavailable.')
   expect(visibleText()).toContain('sample')
   fail = false
-  await click('Retry inventory')
+  await click('Try again')
   expect(visibleText()).not.toContain('Inventory temporarily unavailable.')
 })
 
@@ -1123,7 +1123,7 @@ it('allows a viewer to inspect each section without showing mutation forms', asy
   await act(async () => {
     render('alpha', 'Viewer')
   })
-  expect(button('New service').disabled).toBe(true)
+  expect(button('New service')).toBeUndefined()
   await click('Inspect')
   await click('Configuration')
   expect(visibleText()).toContain('Your access does not allow changing this.')

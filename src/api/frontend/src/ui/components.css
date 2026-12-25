@@ -274,6 +274,71 @@ form:not([class]) > * + * {
 .empty-state--error > .ui-icon {
   color: var(--color-attention);
 }
+/* The content of a list, and the message in place of its rows */
+.resource-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.resource-list > * {
+  margin: 0;
+}
+.list-message {
+  padding: var(--space-6) var(--space-5);
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner);
+  background: var(--color-surface);
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-soft);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.list-message--picture {
+  padding-block: calc(2 * var(--space-5)) calc(2 * var(--space-5));
+}
+.list-message > strong {
+  color: var(--color-text);
+  font-family: var(--font-heading);
+  font-size: var(--text-heading);
+}
+.list-message > p {
+  max-width: 52ch;
+  margin: 0;
+}
+.list-message > .button {
+  margin-top: var(--space-3);
+}
+/* The panel around a list already has a border. */
+.panel .list-message {
+  border: 0;
+}
+.list-message__field {
+  width: 260px;
+  max-width: 100%;
+  margin-bottom: var(--space-3);
+  fill: color-mix(in srgb, var(--color-line) 75%, var(--color-surface));
+}
+.list-message__place {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 3;
+}
+.list-message__plus {
+  stroke: var(--color-text);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.skeleton {
+  display: block;
+  width: 60%;
+  min-width: 48px;
+  height: 12px;
+  border-radius: var(--corner-inner);
+  background: var(--color-line);
+}
 .integration-compact-state {
   min-height: 64px;
   padding: var(--space-4);
@@ -382,11 +447,11 @@ form:not([class]) > * + * {
 /* Blocks that follow each other in a panel without a grid of their own */
 .panel
   :where(
-    :is(.row-actions, .button, .ui-page-header) + .ui-table-scroll,
+    :is(.row-actions, .button, .ui-page-header) + :is(.ui-table-scroll, .resource-list),
     .panel__title + :is(.choice-cards, .field__hint),
     :is(.choice-cards, .field-pair, .create-summary, .field-error) + *,
     .web-service-facts + :is(details, .field__hint),
-    .ui-table-scroll + *,
+    :is(.ui-table-scroll, .resource-list) + *,
     .field + .row-actions
   ) {
   margin-top: var(--space-3);

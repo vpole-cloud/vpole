@@ -5,6 +5,7 @@ import { groupPermission } from '../../shell/permissions'
 
 // Mirrors the backend SeaweedFSPermissions IDs; see shell/permissions.ts.
 export const seaweedFSPermissions = {
+  read: groupPermission('pole/seaweedfs.read'),
   write: groupPermission('pole/seaweedfs.write'),
   delete: groupPermission('pole/seaweedfs.delete'),
   credentialsRead: groupPermission('pole/seaweedfs.credentials.read'),

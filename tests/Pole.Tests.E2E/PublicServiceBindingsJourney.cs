@@ -120,7 +120,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = "Secrets", Exact = true })
                 .WaitForAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.List, "Secrets");
-            await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "New Secret", Exact = true })
+            await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "New secret", Exact = true })
                 .ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
             await content.GetByLabel("Name", new LocatorGetByLabelOptions { Exact = true }).FillAsync(name);

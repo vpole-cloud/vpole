@@ -42,7 +42,7 @@ public sealed partial class DatabaseBrowserE2ETests
             await page.MenuEntry("SeaweedFS").ClickAsync();
             var content = page.Locator("#app-content");
             ILocator Button(string label) => content.GetByRole(AriaRole.Button, new() { Name = label, Exact = true });
-            await Button("New SeaweedFS instance").ClickAsync();
+            await Button("New storage").ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
             await content.GetByLabel("Deployment target").SelectOptionAsync(placement.TargetId);
             await content.GetByLabel("Storage profile").SelectOptionAsync(placement.ProfileId);

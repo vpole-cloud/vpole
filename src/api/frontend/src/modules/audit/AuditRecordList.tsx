@@ -6,6 +6,8 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, EmptyState, Notice } from '../../ui/components'
+import { listState, type ListKind } from '../../ui/listState'
+import { ResourceList } from '../../ui/ResourceList'
 import {
   actionLabel,
   actorLabel,
@@ -40,6 +42,7 @@ export function AuditRecordList({
   load,
   deniedMessage,
   emptyMessage,
+  list,
 }: {
   label: string
   queryKey: readonly unknown[]
@@ -48,7 +51,9 @@ export function AuditRecordList({
   live?: boolean
   load: (after: string | undefined, signal: AbortSignal) => Promise<AuditPageResult<ListedRecord>>
   deniedMessage: string
-  emptyMessage: string
+  emptyMessage?: string
+  /** For the main list of a page: its words, and its filters when some are set. */
+  list?: { kind: ListKind; onClearFilters?: () => void }
 }) {
   const { api } = useAppServices()
   const [cursors, setCursors] = useState<string[]>([])
@@ -62,6 +67,13 @@ export function AuditRecordList({
   })
   const result = records.resource
   const page = result?.kind === 'page' ? result.page : null
+  const rows = page && page.items.length > 0 && (
+    <ol className="audit-records__list" aria-label={label}>
+      {page.items.map((record) => (
+        <AuditRecordItem key={record.id} record={record} />
+      ))}
+    </ol>
+  )
   return (
     <div className="audit-records">
       <div className="panel__header">
@@ -75,28 +87,39 @@ export function AuditRecordList({
       <p className="field__hint">
         Each entry is a change vPole accepted. It does not confirm that the change has been applied.
       </p>
-      {records.error && (
+      {!list && records.error && (
         <Notice tone="error">
           {records.error} {page && 'The activity shown may be out of date.'}{' '}
           {live && <Button onClick={() => void records.refresh()}>Try again</Button>}
         </Notice>
       )}
-      {records.status === 'loading' && !result && <p className="field__hint">Loading activity…</p>}
+      {!list && records.status === 'loading' && !result && (
+        <p className="field__hint">Loading activity…</p>
+      )}
       {result?.kind === 'denied' && (
         <EmptyState title="Activity unavailable">{deniedMessage}</EmptyState>
       )}
-      {page && page.items.length === 0 && (
+      {!list && page && page.items.length === 0 && (
         <EmptyState title="No activity">
           {cursors.length ? 'No older activity.' : emptyMessage}
         </EmptyState>
       )}
-      {page && page.items.length > 0 && (
-        <ol className="audit-records__list" aria-label={label}>
-          {page.items.map((record) => (
-            <AuditRecordItem key={record.id} record={record} />
-          ))}
-        </ol>
-      )}
+      {!list
+        ? rows
+        : result?.kind !== 'denied' && (
+            <ResourceList
+              kind={list.kind}
+              state={listState(records, page?.items.length ?? 0, {
+                filtered: Boolean(list.onClearFilters),
+                laterPage: cursors.length > 0,
+              })}
+              read={records}
+              onClearFilters={list.onClearFilters}
+              onFirstPage={() => setCursors([])}
+            >
+              {rows}
+            </ResourceList>
+          )}
       {(cursors.length > 0 || page?.nextCursor) && (
         <div className="row-actions">
           <Button

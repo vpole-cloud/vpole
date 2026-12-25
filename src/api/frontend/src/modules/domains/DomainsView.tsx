@@ -21,14 +21,15 @@ import type { DomainZoneBindingUsage, TenantDomainZone } from '../../types'
 import {
   Button,
   ConfirmationDialog,
-  DataTable,
   EmptyState,
   Field,
   Notice,
   StatusBadge,
   RequiredFieldsNote,
 } from '../../ui/components'
+import { listState, mayCreate, showsListTools, type ListKind } from '../../ui/listState'
 import { PlacementStatus } from '../../ui/PlacementSummary'
+import { ResourceList } from '../../ui/ResourceList'
 import { ResourceWorkspace, type WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { TenantAccessGate } from '../../ui/TenantAccessGate'
 import { TabPanel, Tabs } from '../../ui/Tabs'
@@ -41,13 +42,21 @@ type Actions = WorkspaceActions<Section>
 const domainZoneType = 'pole/domain-zone'
 const date = (value: string) => new Date(value).toLocaleString()
 
+const zones = {
+  one: 'domain zone',
+  many: 'domain zones',
+  purpose:
+    'A zone reserves a name under the domain of the cluster, for the addresses of your services.',
+  create: { label: 'Reserve zone', verb: 'reserve', permission: domainPermissions.write },
+} satisfies ListKind
+
 export function DomainsView() {
   return (
     <TenantAccessGate title="Domains" permission={domainPermissions.read}>
       <ResourceWorkspace
         id="domain-zones"
         label="zones"
-        newLabel="Reserve zone"
+        newLabel={zones.create.label}
         sections={sections}
         defaultSection="overview"
         Catalog={ZoneCatalog}
@@ -75,6 +84,11 @@ function ZoneCatalog({ actions, active }: { actions: Actions; active: boolean })
   const [search, setSearch] = useState('')
   const items =
     list.resource?.filter((zone) => zone.domain.includes(search.trim().toLowerCase())) ?? []
+  const state = listState(list, items.length, {
+    // The whole list is here, so an empty one is empty with any filter.
+    filtered: Boolean(search.trim() && list.resource?.length),
+  })
+  const tools = showsListTools(state, list)
   return (
     <section className="panel">
       <header className="ui-page-header">
@@ -92,46 +106,41 @@ function ZoneCatalog({ actions, active }: { actions: Actions; active: boolean })
           >
             Refresh zones
           </Button>
-          {tenant.can(domainPermissions.write) && (
+          {tools && mayCreate(tenant, zones) && (
             <Button variant="primary" onClick={() => actions.open('create')}>
-              Reserve zone
+              {zones.create.label}
             </Button>
           )}
         </div>
       </header>
-      <Field label="Find zone">
-        <input
-          className="field__control"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Filter by domain"
-        />
-      </Field>
-      {list.error && (
-        <Notice tone="error">{list.error} Last fetched reservations are shown.</Notice>
+      {tools && (
+        <Field label="Find zone">
+          <input
+            className="field__control"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Filter by domain"
+          />
+        </Field>
       )}
       {targets.error && (
         <Notice tone="error">
           Target names could not be loaded. Zone ownership remains available.
         </Notice>
       )}
-      {!items.length ? (
-        <EmptyState
-          title={
-            list.status === 'loading'
-              ? 'Loading zones…'
-              : list.status === 'error'
-                ? 'Unable to load zones.'
-                : 'No matching zones.'
-          }
-        />
-      ) : (
-        <DataTable
-          label="Domain zones"
-          items={items}
-          itemKey={(zone) => zone.id}
-          rowTestId={(zone) => `resource-row-${zone.id}`}
-          columns={[
+      <ResourceList
+        kind={zones}
+        state={state}
+        read={list}
+        items={items}
+        filter={search.trim()}
+        onClearFilters={() => setSearch('')}
+        create={{ onClick: () => actions.open('create') }}
+        table={{
+          label: 'Domain zones',
+          itemKey: (zone) => zone.id,
+          rowTestId: (zone) => `resource-row-${zone.id}`,
+          columns: [
             {
               id: 'domain',
               label: 'Domain',
@@ -176,9 +185,9 @@ function ZoneCatalog({ actions, active }: { actions: Actions; active: boolean })
               render: (zone) => zone.technicalName ?? 'System identity',
             },
             { id: 'updated', label: 'Updated', render: (zone) => date(zone.updatedAtUtc) },
-          ]}
-        />
-      )}
+          ],
+        }}
+      />
       <p className="field__hint">
         Reservations record ownership under configured target domains. External DNS automation and
         domain verification are separate.

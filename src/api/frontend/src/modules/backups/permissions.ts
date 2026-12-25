@@ -5,6 +5,7 @@ import { groupPermission } from '../../shell/permissions'
 
 // Mirrors the backend BackupsPermissions IDs; see shell/permissions.ts.
 export const backupPermissions = {
+  read: groupPermission('pole/backups.read'),
   write: groupPermission('pole/backups.write'),
   delete: groupPermission('pole/backups.delete'),
   restore: groupPermission('pole/backups.restore'),

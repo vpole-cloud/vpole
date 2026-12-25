@@ -6,6 +6,7 @@ import { groupPermission } from '../../shell/permissions'
 // Mirror the backend WebServicesPermissions, SourceBuildsPermissions and
 // ResourceConnectionsPermissions IDs; see shell/permissions.ts.
 export const webServicePermissions = {
+  read: groupPermission('pole/web-services.read'),
   write: groupPermission('pole/web-services.write'),
   delete: groupPermission('pole/web-services.delete'),
 }

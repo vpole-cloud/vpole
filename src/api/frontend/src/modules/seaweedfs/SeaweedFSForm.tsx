@@ -145,7 +145,7 @@ export function NewSeaweedFSView({
       mode !== 'SingleNode',
     )
   const onDirty = actions.dirty
-  useUnsavedChanges(dirty, 'New SeaweedFS instance')
+  useUnsavedChanges(dirty, 'New storage')
   useEffect(() => {
     onDirty('create', dirty)
     return () => onDirty('create', false)

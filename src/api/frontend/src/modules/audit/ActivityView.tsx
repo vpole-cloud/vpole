@@ -5,11 +5,17 @@ import { useState, type FormEvent } from 'react'
 import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, EmptyState, Field, FieldAction } from '../../ui/components'
+import type { ListKind } from '../../ui/listState'
 import { auditApi } from './api'
 import { AuditRecordList } from './AuditRecordList'
 import type { AuditActorKind, TenantAuditFilter } from './types'
 import { auditPermissions } from './permissions'
 
+const changes: ListKind = {
+  one: 'change',
+  many: 'changes',
+  purpose: 'Changes made by people, Git and vPole appear here.',
+}
 const actorKinds: readonly AuditActorKind[] = ['User', 'Credential', 'Automation', 'System']
 
 /** Tenant-wide audit history for readers with `pole/audit.tenant.read`, including deleted resources until records expire. */
@@ -39,18 +45,29 @@ function TenantActivity({ administratorRecords }: { administratorRecords: boolea
   const { api, resourceTypes } = useAppServices()
   const scope = useApiScope(api)
   const [filter, setFilter] = useState<TenantAuditFilter>({})
+  /** Counts the resets, so that the form starts again with empty fields. */
+  const [resets, setResets] = useState(0)
+  const filtered = Object.values(filter).some(Boolean)
   const client = auditApi(api.baseUrl, scope.credential, api.tenantId)
   return (
     <section className="panel" aria-label="Tenant activity">
       <h1>Activity</h1>
-      <ActivityFilters onApply={setFilter} subjectTypes={resourceTypes} />
+      <ActivityFilters key={resets} onApply={setFilter} subjectTypes={resourceTypes} />
       <AuditRecordList
         key={JSON.stringify(filter)}
         label="Tenant activity"
         queryKey={['tenant', administratorRecords, filter]}
         load={(after, signal) => client.tenant(filter, after, signal)}
         deniedMessage="Your access does not include tenant activity."
-        emptyMessage="No accepted changes match these filters."
+        list={{
+          kind: changes,
+          onClearFilters: filtered
+            ? () => {
+                setFilter({})
+                setResets(resets + 1)
+              }
+            : undefined,
+        }}
       />
     </section>
   )

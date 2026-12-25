@@ -70,9 +70,9 @@ test('sources show a loading state until the server answers', async ({ page, api
 
   await page.goto('/gitops')
 
-  await expect(page.getByText('Loading sources…')).toBeVisible()
+  await expect(page.getByText('Loading Git sources…')).toBeVisible()
   await expect(page.getByTestId(`resource-row-${applied.id}`)).toBeVisible()
-  await expect(page.getByText('Loading sources…')).toHaveCount(0)
+  await expect(page.getByText('Loading Git sources…')).toHaveCount(0)
 })
 
 test('a tenant without sources is told so', async ({ page, api }) => {
@@ -81,8 +81,9 @@ test('a tenant without sources is told so', async ({ page, api }) => {
 
   await page.goto('/gitops')
 
-  await expect(page.getByText('No GitOps sources yet.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Next sources' })).toBeDisabled()
+  await expect(page.getByText('No Git sources yet')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New source' })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Next sources' })).toHaveCount(0)
 })
 
 test('a failed listing explains the failure without leaking server detail', async ({
@@ -94,7 +95,7 @@ test('a failed listing explains the failure without leaking server detail', asyn
 
   await page.goto('/gitops')
 
-  await expect(page.getByText('Sources unavailable.')).toBeVisible()
+  await expect(page.getByText('Git sources could not be loaded')).toBeVisible()
   await expect(
     page.getByText('GitOps request failed. Refresh the current server state.'),
   ).toBeVisible()
@@ -110,7 +111,7 @@ test('refreshing after a failure keeps the rows already loaded', async ({ page, 
   api.problem('GET', sources, 503, { detail: 'unavailable' })
   await page.getByRole('button', { name: 'Refresh sources' }).click()
 
-  await expect(page.getByText(/Previously loaded rows remain visible/)).toBeVisible()
+  await expect(page.getByText(/The Git sources shown may be out of date\./)).toBeVisible()
   await expect(page.getByTestId(`resource-row-${applied.id}`)).toBeVisible()
 })
 
