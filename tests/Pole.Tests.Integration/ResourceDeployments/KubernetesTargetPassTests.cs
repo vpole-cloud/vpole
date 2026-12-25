@@ -56,18 +56,30 @@ public sealed class KubernetesTargetPassTests
     }
 
     [Fact]
-    public async Task New_removal_goes_first_and_an_item_that_was_gone_is_new_again()
+    public async Task New_removal_goes_first()
     {
-        var limit = KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit;
         Item[] known = [new("slow", "a"), new("slow", "b")];
         await RunAsync(known, TimeSpan.Zero);
-        await RunAsync(known[1..], TimeSpan.Zero);
         _started.Clear();
 
-        await RunAsync([.. known, new("slow", "removal", true)], limit);
-        await RunAsync([.. known, new("slow", "removal", true)], limit);
+        await RunAsync(
+            [.. known, new("slow", "removal", true)],
+            KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit);
 
-        Assert.Equal(["removal", "a"], _started);
+        Assert.Equal(["removal"], _started);
+    }
+
+    [Fact]
+    public async Task Item_that_was_gone_is_new_again()
+    {
+        var limit = KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit;
+        Item a = new("slow", "a"), b = new("slow", "b"), c = new("slow", "c");
+
+        // Each pass has time for one item. In the last one, b has waited longest, but a was gone in between.
+        foreach (var items in new Item[][] { [b], [a, b], [c, b], [a, b] })
+            await RunAsync(items, limit);
+
+        Assert.Equal(["b", "a", "c", "a"], _started);
     }
 
     [Fact]
