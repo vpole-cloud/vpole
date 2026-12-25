@@ -58,8 +58,12 @@ export function AuditRecordList({
   const { api } = useAppServices()
   // The pages of one filter mean nothing for another. The list itself stays, and keeps the focus.
   const source = JSON.stringify(queryKey)
-  const [paging, setPaging] = useState<{ source: string; cursors: string[] }>()
-  const cursors = paging?.source === source ? paging.cursors : []
+  const [paging, setPaging] = useState<{ source: string; cursors: string[] }>({
+    source,
+    cursors: [],
+  })
+  if (paging.source !== source) setPaging({ source, cursors: [] })
+  const cursors = paging.source === source ? paging.cursors : []
   const setCursors = (next: string[]) => setPaging({ source, cursors: next })
   const cursor = cursors.at(-1)
   const records = useScopedQuery({

@@ -61,7 +61,8 @@ export function listState(
     total?: number
   } = {},
 ): ListState {
-  if (count > 0) return 'rows'
+  // During the retry of a failed page or filter the rows are those of the one before it.
+  if (count > 0 && (read.isCurrent || !read.failure)) return 'rows'
   if (read.status === 'error' || read.failure) return 'failed'
   // Not `status`, which is "loading" during every background read of an answered list.
   if (read.resource === null || !read.isCurrent || read.isUnconfirmed) return 'loading'

@@ -107,7 +107,8 @@ export function useScopedQuery<T>({
           status: query.error instanceof ApiError ? query.error.status : known?.status,
           message: query.error.message,
         }
-      : query.isSuccess
+      : // The rows of another page or filter are shown meanwhile, but say nothing about this one.
+        query.isSuccess && !query.isPlaceholderData
         ? undefined
         : known
   if (

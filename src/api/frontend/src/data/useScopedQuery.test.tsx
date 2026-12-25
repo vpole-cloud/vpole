@@ -368,3 +368,31 @@ it('keeps a failure during the next read and marks cached data until it is read 
   await answer('Rows')
   expect(state).toMatchObject({ resource: 'Rows', isUnconfirmed: false })
 })
+
+it('keeps the failure of a filter while the rows of the one before stand in for it', async () => {
+  let pending = deferred<string>()
+  let state!: ReturnType<typeof useScopedQuery<string>>
+  function Probe({ filter }: { filter: string }) {
+    const value = useScopedQuery({
+      scope: ['api', 'tenant'],
+      key: ['list', filter],
+      keepPrevious: true,
+      load: () => pending.promise,
+    })
+    useLayoutEffect(() => {
+      state = value
+    })
+    return null
+  }
+  await act(async () => root.render(<Probe filter="" />))
+  await act(async () => pending.resolve('All rows'))
+  pending = deferred<string>()
+  await act(async () => root.render(<Probe filter="orders" />))
+  expect(state).toMatchObject({ resource: 'All rows', isCurrent: false, failure: '' })
+  await act(async () => pending.reject(new Error('Offline')))
+  pending = deferred<string>()
+  await act(async () => void state.refresh())
+  expect(state).toMatchObject({ status: 'loading', isCurrent: false, failure: 'Offline' })
+  await act(async () => pending.resolve('Matching rows'))
+  expect(state).toMatchObject({ resource: 'Matching rows', isCurrent: true, failure: '' })
+})

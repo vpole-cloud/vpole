@@ -34,6 +34,13 @@ describe('listState', () => {
       'rows',
     ],
     ['rows of the page before, while the next one loads', { isCurrent: false }, 2, {}, 'rows'],
+    [
+      'rows of the filter before, while a failed filter is read again',
+      { isCurrent: false, status: 'loading', failure: 'Down.' },
+      2,
+      { filtered: true },
+      'failed',
+    ],
     ['no answer yet', pending, 0, {}, 'loading'],
     ['a read that is turned off', { ...pending, status: 'idle' }, 0, {}, 'loading'],
     ['a failed first read', { ...pending, status: 'error', failure: 'Down.' }, 0, {}, 'failed'],

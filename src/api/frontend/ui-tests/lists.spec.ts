@@ -6,7 +6,13 @@ import type { Locator } from '@playwright/test'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
-import { redisService, resourceGroup, serviceWorkspace } from './support/resources'
+import {
+  auditRecord,
+  redisService,
+  resourceGroup,
+  serviceWorkspace,
+  webService,
+} from './support/resources'
 import {
   ada,
   alpha,
@@ -296,6 +302,51 @@ test('filters of Activity that match nothing can be cleared with the form', asyn
   await expect(page.getByLabel('Actor type')).toHaveValue('')
   // The button is gone, so focus stays with the list instead of returning to the top of the page.
   await expect(page.locator('.resource-list')).toBeFocused()
+})
+
+test('clearing the filters of Activity leads to its newest records', async ({ page, api }) => {
+  memberOf(api, alpha)
+  newTenant(api)
+  const service = webService('svc-orders', apps, { name: 'orders' })
+  api.on('GET', '/api/v1/audit-records', (request) => {
+    if (request.query.get('actorType')) return { body: { items: [], nextCursor: null } }
+    return request.query.get('after')
+      ? { body: { items: [auditRecord(service, { id: 'older' })], nextCursor: null } }
+      : { body: { items: [auditRecord(service, { id: 'newest' })], nextCursor: 'next' } }
+  })
+
+  await page.goto('/activity')
+  await page.getByRole('button', { name: 'Older activity' }).click()
+  await expect(page.getByTestId('audit-record-older')).toBeVisible()
+  await page.getByLabel('Actor type').selectOption({ index: 1 })
+  await page.getByRole('button', { name: 'Apply filters' }).click()
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+
+  await expect(page.getByTestId('audit-record-newest')).toBeVisible()
+  await expect(page.getByTestId('audit-record-older')).toHaveCount(0)
+})
+
+test('a failed search stays visible while it is tried again', async ({ page, api }) => {
+  memberOf(api, alpha)
+  newTenant(api)
+  api.on('GET', '/api/v1/redis-services', (request) => ({ body: pageOf(request, [sessions]) }))
+
+  await page.goto('/redis')
+  await expect(page.getByTestId(`resource-row-${sessions.id}`)).toBeVisible()
+  api.problem('GET', '/api/v1/redis-services', 503, { detail: 'Unavailable.' })
+  await page.getByRole('textbox', { name: 'Search' }).fill('orders')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(page.getByText('Redis services could not be loaded')).toBeVisible()
+  const reads = api.holdReads()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(reads.count).toBeGreaterThan(0)
+
+  // The rows of the list without a search must not look like its result.
+  await expect(page.getByText('Redis services could not be loaded')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Trying again…' })).toBeVisible()
+  await expect(page.getByTestId(`resource-row-${sessions.id}`)).toHaveCount(0)
+  reads.release()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
 
 test('a later page that became empty leads back to the first one', async ({ page, api }) => {

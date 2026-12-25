@@ -88,7 +88,7 @@ function ZoneCatalog({ actions, active }: { actions: Actions; active: boolean })
     // The whole list is here, so an empty one is empty with any filter.
     filtered: Boolean(search.trim() && list.resource?.length),
   })
-  const tools = showsListTools(state, list)
+  const tools = showsListTools(state, list, Boolean(search.trim()))
   return (
     <section className="panel">
       <header className="ui-page-header">
