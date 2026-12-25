@@ -119,7 +119,8 @@ selectors, payloads, URLs, credentials and raw exception messages.
 
 Histograms are in seconds and set their own bucket boundaries through `DurationBuckets`, so an exporter needs no
 views. `Short` gives useful percentiles from 1 ms to 10 s, `Long` up to one hour. The default boundaries of
-OpenTelemetry suit milliseconds and put every value up to 5 s into one bucket.
+OpenTelemetry suit milliseconds and put every value up to 5 s into one bucket. Only `pole.outbox.retry.delay` keeps the
+defaults, because retries wait for seconds to minutes.
 
 `pole.realtime.reconnects` counts only lost connections: the transport broke, the server closed it, or a heartbeat
 failed. Renewing a session, a new access token and a page that becomes visible again also open a new connection, but
