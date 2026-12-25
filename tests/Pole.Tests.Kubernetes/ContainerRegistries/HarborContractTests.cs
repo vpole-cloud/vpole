@@ -1,6 +1,9 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pole.Features.ContainerRegistries.Application.Common;
@@ -26,7 +29,7 @@ public sealed class HarborContractTests(
         var options = fixture.HarborOptions;
         using var handler = new HttpClientHandler { UseCookies = false };
         using var httpClient = new HttpClient(handler);
-        var client = new HarborContainerRegistryClient(httpClient, options);
+        var client = CreateClient(httpClient, options);
         var projectName = $"pole-contract-{Guid.NewGuid():N}"[..30];
         var attemptId = Guid.NewGuid().ToString("N");
         await using var resources = new TestResourceScope("Harbor provisioning contract");
@@ -50,6 +53,67 @@ public sealed class HarborContractTests(
         Assert.NotEqual(created.BuildCredential.Username, created.PullCredential.Username);
     }
 
+    [HarborContractFact]
+    [Trait("Category", "HarborContract")]
+    public async Task RobotCleanupByName_DeletesOnlyTheRobotsOfItsProject()
+    {
+        var options = fixture.HarborOptions;
+        using var handler = new HttpClientHandler { UseCookies = false };
+        using var httpClient = new HttpClient(handler);
+        var client = CreateClient(httpClient, options);
+        // Both projects use one attempt ID, so their robots have the same names.
+        var attemptId = Guid.NewGuid().ToString("N");
+        var projectName = $"pole-cleanup-{Guid.NewGuid():N}"[..30];
+        var otherProjectName = $"pole-cleanup-{Guid.NewGuid():N}"[..30];
+        await using var resources = new TestResourceScope("Harbor robot cleanup contract");
+        foreach (var name in new[] { projectName, otherProjectName })
+            // Harbor deletes the robots of a project together with it.
+            resources.Defer(
+                $"delete Harbor project '{name}'",
+                async token => Assert.IsType<RegistryProjectDeleted>(
+                    (await client.DeleteProjectAsync(name, token)).Value));
+        var project = await ProvisionAsync(projectName);
+        var otherProject = await ProvisionAsync(otherProjectName);
+        var robotNames = RegistryRobotNames.ForAttempt(attemptId);
+
+        Assert.Equal(2, await CleanUpByNameAsync(projectName));
+
+        Assert.Equal(HttpStatusCode.NotFound, await GetRobotStatusAsync(project.BuildCredential));
+        Assert.Equal(HttpStatusCode.NotFound, await GetRobotStatusAsync(project.PullCredential));
+        Assert.Equal(HttpStatusCode.OK, await GetRobotStatusAsync(otherProject.BuildCredential));
+        Assert.Equal(HttpStatusCode.OK, await GetRobotStatusAsync(otherProject.PullCredential));
+        Assert.Equal(0, await CleanUpByNameAsync(projectName));
+        Assert.Equal(0, await CleanUpByNameAsync($"{projectName}-missing"));
+
+        async Task<ProvisionedRegistryProject> ProvisionAsync(string name) =>
+            Assert.IsType<ProvisionedRegistryProject>(
+                (await client.ProvisionProjectAsync(
+                    new RegistryProjectProvisioningRequest("cleanup-contract-test", name, attemptId))).Value);
+
+        async Task<int> CleanUpByNameAsync(string name)
+        {
+            var result = await client.DeleteRobotCredentialsAsync(
+            [
+                new RegistryRobotCleanupTarget(name, robotNames.Build, null),
+                new RegistryRobotCleanupTarget(name, robotNames.Pull, null),
+            ]);
+            return Assert.IsType<RegistryRobotCleanupResult>(result.Value).MatchedByNameCount;
+        }
+
+        // Asks Harbor directly, so that the check does not depend on the search under test.
+        async Task<HttpStatusCode> GetRobotStatusAsync(RegistryRobotCredential credential)
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"{options.BaseUrl}/api/v2.0/robots/{credential.ExternalRobotId}");
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Basic",
+                Convert.ToBase64String(Encoding.UTF8.GetBytes($"{options.Username}:{options.Password}")));
+            using var response = await httpClient.SendAsync(request);
+            return response.StatusCode;
+        }
+    }
+
     [HarborBuildKitContractFact]
     [Trait("Category", "HarborBuildKitContract")]
     public async Task ProvisionedBuildRobot_PushesAnImageWithBuildKit()
@@ -57,7 +121,7 @@ public sealed class HarborContractTests(
         var options = fixture.HarborOptions;
         using var handler = new HttpClientHandler { UseCookies = false };
         using var httpClient = new HttpClient(handler);
-        var registryClient = new HarborContainerRegistryClient(httpClient, options);
+        var registryClient = CreateClient(httpClient, options);
         var projectName = $"pole-buildkit-contract-{Guid.NewGuid():N}"[..30];
         var attemptId = Guid.NewGuid().ToString("N");
         using var context = new TemporaryDirectory();
@@ -106,6 +170,9 @@ public sealed class HarborContractTests(
         Assert.StartsWith("sha256:", build.Digest, StringComparison.Ordinal);
         completed = true;
     }
+
+    private static HarborContainerRegistryClient CreateClient(HttpClient httpClient, HarborOptions options) =>
+        new(httpClient, options, NullLogger<HarborContainerRegistryClient>.Instance);
 }
 
 public sealed class HarborBuildKitContractFactAttribute : FactAttribute

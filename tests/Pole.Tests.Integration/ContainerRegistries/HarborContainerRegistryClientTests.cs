@@ -3,6 +3,8 @@
 
 using System.Net;
 using System.Text;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Pole.Features.ContainerRegistries.Application.Common;
 using Pole.Features.ContainerRegistries.Application.Harbor;
 using Pole.Features.ContainerRegistries.Contracts;
@@ -14,6 +16,7 @@ namespace Pole.Tests.Integration.ContainerRegistries;
 public sealed class HarborContainerRegistryClientTests
 {
     private const string AttemptId = "0123456789abcdef0123456789abcdef";
+    private const string BuildRobotName = $"pole-build-{AttemptId}";
 
     [Fact]
     public async Task Provisioning_CreatesPrivateProjectAndLeastPrivilegeRobots()
@@ -192,51 +195,152 @@ public sealed class HarborContainerRegistryClientTests
     }
 
     [Fact]
-    public async Task RobotCleanup_DiscoversRobotByDeterministicNameWhenCreateResponseWasLost()
+    public async Task RobotCleanupByName_SearchesOnlyTheRequestedProject()
     {
-        var robotName = $"pole-build-{AttemptId}";
-        var calls = new List<string>();
-        var handler = new DelegateHandler(request =>
-        {
-            var path = request.RequestUri!.AbsolutePath;
-            calls.Add($"{request.Method} {path}{request.RequestUri.Query}");
-            return Task.FromResult(
-                (request.Method, path) switch
-                {
-                    ({ } method, "/api/v2.0/robots") when method == HttpMethod.Get => Json(
-                        HttpStatusCode.OK,
-                        $$"""
-                          [
-                            {
-                              "id": 21,
-                              "name": "custom-prefix-project+{{robotName}}",
-                              "permissions": [{ "namespace": "project" }]
-                            },
-                            {
-                              "id": 22,
-                              "name": "custom-prefix-other-project+{{robotName}}",
-                              "permissions": [{ "namespace": "other-project" }]
-                            }
-                          ]
-                          """),
-                    ({ } method, "/api/v2.0/robots/21") when method == HttpMethod.Delete => new HttpResponseMessage(
-                        HttpStatusCode.NoContent),
-                    _ => throw new XunitException($"Unexpected Harbor request: {request.Method} {path}"),
-                });
-        });
-        var client = CreateClient(handler);
+        using var harbor = new FakeHarborApi();
+        harbor.AddProject(17, "project");
+        harbor.AddProject(18, "other-project");
+        harbor.AddProjectRobot(21, projectId: 17, BuildRobotName);
+        harbor.AddProjectRobot(22, projectId: 18, BuildRobotName);
 
-        var result = await client.DeleteRobotCredentialsAsync(
-            [new RegistryRobotCleanupTarget("project", robotName, null)]);
+        var result = await DeleteByNameAsync(harbor, "project", BuildRobotName);
 
-        var cleanup = Assert.IsType<RegistryRobotCleanupResult>(result.Value);
-        Assert.Equal(1, cleanup.MatchedByNameCount);
+        Assert.Equal(1, Assert.IsType<RegistryRobotCleanupResult>(result.Value).MatchedByNameCount);
+        Assert.Equal([22], harbor.RobotIds);
         Assert.Equal(
             [
-                $"GET /api/v2.0/robots?q=name%3D{robotName}&page=1&page_size=100",
+                "GET /api/v2.0/projects?name=project&page=1&page_size=100",
+                $"GET /api/v2.0/robots?q=Level%3Dproject%2CProjectID%3D17%2Cname%3D~{BuildRobotName}&page=1&page_size=100",
                 "DELETE /api/v2.0/robots/21",
             ],
-            calls);
+            harbor.Calls);
+    }
+
+    [Fact]
+    public async Task RobotCleanupByName_ReadsEveryPageBeforeTheFirstDeletionAndDeletesOnlyTheExactName()
+    {
+        using var harbor = new FakeHarborApi();
+        harbor.AddProject(17, "project");
+        for (var index = 0; index < 150; index++)
+            harbor.AddProjectRobot(1000 + index, projectId: 17, $"a{index:000}-{BuildRobotName}");
+        harbor.AddProjectRobot(21, projectId: 17, BuildRobotName);
+
+        var result = await DeleteByNameAsync(harbor, "project", BuildRobotName);
+
+        Assert.Equal(1, Assert.IsType<RegistryRobotCleanupResult>(result.Value).MatchedByNameCount);
+        Assert.Equal(150, harbor.RobotIds.Count);
+        Assert.DoesNotContain(21, harbor.RobotIds);
+        Assert.Equal(["GET", "GET", "GET", "DELETE"], harbor.Calls.Select(call => call.Split(' ')[0]));
+    }
+
+    [Fact]
+    public async Task RobotCleanupByName_FindsTheProjectOnALaterPage()
+    {
+        using var harbor = new FakeHarborApi();
+        for (var index = 0; index < 100; index++)
+            harbor.AddProject(1000 + index, $"a{index:000}-project");
+        harbor.AddProject(17, "project");
+        harbor.AddProjectRobot(21, projectId: 17, BuildRobotName);
+
+        var result = await DeleteByNameAsync(harbor, "project", BuildRobotName);
+
+        Assert.Equal(1, Assert.IsType<RegistryRobotCleanupResult>(result.Value).MatchedByNameCount);
+        Assert.Empty(harbor.RobotIds);
+    }
+
+    [Fact]
+    public async Task RobotCleanupByName_TreatsARobotDeletedAfterTheSearchAsDeleted()
+    {
+        using var harbor = new FakeHarborApi();
+        harbor.AddProject(17, "project");
+        harbor.AddProjectRobot(21, projectId: 17, BuildRobotName);
+        harbor.BeforeRobotDeletion = harbor.RemoveRobot;
+
+        var result = await DeleteByNameAsync(harbor, "project", BuildRobotName);
+
+        Assert.Equal(1, Assert.IsType<RegistryRobotCleanupResult>(result.Value).MatchedByNameCount);
+        Assert.Equal("DELETE /api/v2.0/robots/21", harbor.Calls[^1]);
+    }
+
+    [Fact]
+    public async Task RobotCleanupByName_FindsNothingWhenTheProjectIsMissingAndLogsItOnce()
+    {
+        using var harbor = new FakeHarborApi();
+        harbor.AddProject(18, "other-project");
+        harbor.AddProjectRobot(22, projectId: 18, BuildRobotName);
+        var logger = new RecordingLogger();
+
+        var result = await CreateClient(harbor, logger)
+            .DeleteRobotCredentialsAsync(
+            [
+                new RegistryRobotCleanupTarget("project", BuildRobotName, null),
+                new RegistryRobotCleanupTarget("project", $"pole-runtime-{AttemptId}", null),
+            ]);
+
+        Assert.Equal(0, Assert.IsType<RegistryRobotCleanupResult>(result.Value).MatchedByNameCount);
+        Assert.Equal([22], harbor.RobotIds);
+        var (level, message) = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Information, level);
+        Assert.Contains("Harbor project project was not found", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("admin", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RobotCleanupByName_ReportsAFailedProjectSearchInsteadOfAMissingProject()
+    {
+        using var harbor = new FakeHarborApi { ProjectListFailure = HttpStatusCode.Forbidden };
+        harbor.AddProject(17, "project");
+        harbor.AddProjectRobot(21, projectId: 17, BuildRobotName);
+
+        var result = await DeleteByNameAsync(harbor, "project", BuildRobotName);
+
+        var failed = Assert.IsType<ContainerRegistryProviderError>(result.Value);
+        Assert.IsType<ContainerRegistryProviderUnavailable>(failed.Value);
+        Assert.Equal([21], harbor.RobotIds);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task RobotCleanupByName_DeletesNothingAndReportsAFailureWhenARobotPageFails(int failingPage)
+    {
+        using var harbor = new FakeHarborApi { FailingRobotPage = failingPage };
+        harbor.AddProject(17, "project");
+        harbor.AddProjectRobot(21, projectId: 17, BuildRobotName);
+        for (var index = 0; index < 100; index++)
+            harbor.AddProjectRobot(1000 + index, projectId: 17, $"{BuildRobotName}-{index}");
+
+        var result = await DeleteByNameAsync(harbor, "project", BuildRobotName);
+
+        var failed = Assert.IsType<ContainerRegistryProviderError>(result.Value);
+        Assert.IsType<ContainerRegistryProviderUnavailable>(failed.Value);
+        Assert.Equal(101, harbor.RobotIds.Count);
+    }
+
+    [Theory]
+    [InlineData("~build")]
+    [InlineData("buil")]
+    [InlineData("a_b")]
+    [InlineData("a+build")]
+    [InlineData("[1~2]")]
+    [InlineData("{build axb}")]
+    [InlineData("build,Level=system")]
+    [InlineData("build,ProjectID=18")]
+    [InlineData("a,b")]
+    [InlineData("a%2Cb")]
+    public async Task RobotCleanupByName_DeletesNothingForANameWithAMeaningInHarborQueries(string requestedName)
+    {
+        using var harbor = new FakeHarborApi();
+        harbor.AddProject(17, "project");
+        harbor.AddProject(18, "other-project");
+        harbor.AddProjectRobot(21, projectId: 17, "build");
+        harbor.AddProjectRobot(22, projectId: 17, "axb");
+        harbor.AddProjectRobot(23, projectId: 18, "build");
+        harbor.AddSystemRobot(24, "build");
+
+        await DeleteByNameAsync(harbor, "project", requestedName);
+
+        Assert.Equal([21, 22, 23, 24], harbor.RobotIds.Order());
     }
 
     [Fact]
@@ -294,7 +398,15 @@ public sealed class HarborContainerRegistryClientTests
         Assert.DoesNotContain("admin-secret", failed.ToString(), StringComparison.Ordinal);
     }
 
-    private static HarborContainerRegistryClient CreateClient(HttpMessageHandler handler) => new(
+    private static Task<DeleteRegistryRobotCredentialsOutcome> DeleteByNameAsync(
+        FakeHarborApi harbor,
+        string projectName,
+        string robotName) => CreateClient(harbor)
+        .DeleteRobotCredentialsAsync([new RegistryRobotCleanupTarget(projectName, robotName, null)]);
+
+    private static HarborContainerRegistryClient CreateClient(
+        HttpMessageHandler handler,
+        ILogger<HarborContainerRegistryClient>? logger = null) => new(
         new HttpClient(handler),
         new HarborOptions
         {
@@ -303,12 +415,31 @@ public sealed class HarborContainerRegistryClientTests
             RegistryHost = "harbor.test",
             Username = "admin",
             Password = "admin-secret",
-        });
+        },
+        logger ?? NullLogger<HarborContainerRegistryClient>.Instance);
 
     private static HttpResponseMessage Json(HttpStatusCode statusCode, string json) => new(statusCode)
     {
         Content = new StringContent(json, Encoding.UTF8, "application/json"),
     };
+
+    private sealed class RecordingLogger : ILogger<HarborContainerRegistryClient>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception) + exception));
+    }
 
     private sealed class DelegateHandler(
         Func<HttpRequestMessage, Task<HttpResponseMessage>> responseFactory
