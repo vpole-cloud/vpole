@@ -166,6 +166,16 @@ changing a foreign or newer policy. Periodic recovery retries failed work and re
 policies for drift. A new generation supersedes older work. Connections are independently applied
 per target; there is no atomic operation across clusters.
 
+Closing access does not depend on opening other access. Egress policies are written first and the ingress policy last.
+When the baseline is not ready or Kubernetes refuses a write, the attempt opens nothing more for that source, but still:
+
+- narrows the ingress policy to the sources whose egress is open, and to those it already allows on the same port. With
+  no source left it deletes the policy, because Kubernetes reads an empty `from` as every source;
+- deletes the egress policies of removed sources and those that still open an old port or destination.
+
+The first failure is reported and retried. A changed desired state stops the whole attempt. So does a transport error or
+a timeout, which postpones closing access to the next attempt.
+
 Deleting either logical resource marks its connections `Deleting` within the resource-deletion
 transaction before requesting workload deletion. This also holds for a resource that can be restored, such as a SeaweedFS
 instance: a restore does not bring its connections back. Cleanup uses complete retained placement

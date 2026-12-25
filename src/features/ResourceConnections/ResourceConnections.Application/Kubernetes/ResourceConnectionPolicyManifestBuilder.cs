@@ -26,6 +26,9 @@ public static class ResourceConnectionPolicyManifestBuilder
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(snapshot);
+        // Kubernetes reads an empty "from" as every source.
+        if (snapshot.Sources is not { Count: > 0 })
+            throw new ArgumentException("An ingress policy requires at least one source.", nameof(snapshot));
 
         return new V1NetworkPolicy
         {
@@ -98,15 +101,10 @@ public static class ResourceConnectionPolicyManifestBuilder
     }
 
     /// <summary>
-    ///     The policies that let each source deployment reach this destination. NetworkPolicy filters both ends, so
-    ///     the ingress policy alone does not open a connection.
+    ///     The policy that lets one source deployment reach this destination. NetworkPolicy filters both ends, so the
+    ///     ingress policy alone does not open a connection.
     /// </summary>
-    public static ImmutableList<V1NetworkPolicy> BuildEgress(
-        ResourceConnection connection,
-        ConnectionTargetSnapshot snapshot) =>
-        [.. snapshot.Sources.Select(source => BuildEgress(connection, snapshot, source))];
-
-    private static V1NetworkPolicy BuildEgress(
+    public static V1NetworkPolicy BuildEgress(
         ResourceConnection connection,
         ConnectionTargetSnapshot snapshot,
         ConnectionSourcePlacement source) => new()
@@ -199,21 +197,35 @@ public static class ResourceConnectionPolicyManifestBuilder
         if (current.Metadata?.Annotations is not { } annotations ||
             !annotations.TryGetValue(GenerationAnnotation, out var actualGeneration) ||
             actualGeneration != desired.Metadata.Annotations[GenerationAnnotation] ||
-            !SameLabels(current.Metadata.Labels, desired.Metadata.Labels) || current.Spec is null ||
-            current.Spec.PolicyTypes?.SequenceEqual(desired.Spec.PolicyTypes) != true ||
+            !SameLabels(current.Metadata.Labels, desired.Metadata.Labels) ||
+            current.Spec?.PolicyTypes?.SequenceEqual(desired.Spec.PolicyTypes) != true ||
             !SameLabels(current.Spec.PodSelector?.MatchLabels, desired.Spec.PodSelector.MatchLabels) ||
-            !NoExpressions(current.Spec.PodSelector) || Rules(current.Spec) is not [var rule] ||
-            Rules(desired.Spec) is not [var desiredRule] || rule.Ports is not { Count: 1 } ports ||
-            ports[0].Protocol != "TCP" || ports[0].Port?.Value != desiredRule.Ports![0].Port.Value ||
-            ports[0].EndPort is not null || rule.Peers is not { } peers || peers.Count != desiredRule.Peers!.Count)
+            !NoExpressions(current.Spec.PodSelector) || !AllowsOnlyPort(current, desired) ||
+            Rules(current.Spec)[0].Peers is not { } peers || Rules(desired.Spec)[0].Peers is not { } desiredPeers ||
+            peers.Count != desiredPeers.Count)
             return false;
 
-        return peers.Zip(desiredRule.Peers)
-            .All(pair => pair.First.IpBlock is null && NoExpressions(pair.First.NamespaceSelector) &&
-                NoExpressions(pair.First.PodSelector) &&
-                SameLabels(pair.First.NamespaceSelector?.MatchLabels, pair.Second.NamespaceSelector.MatchLabels) &&
-                SameLabels(pair.First.PodSelector?.MatchLabels, pair.Second.PodSelector.MatchLabels));
+        return peers.Zip(desiredPeers).All(pair => SamePeer(pair.First, pair.Second));
     }
+
+    private static bool AllowsOnlyPort(V1NetworkPolicy current, V1NetworkPolicy desired) => current.Spec is not null &&
+        Rules(current.Spec) is [{ Ports: { Count: 1 } ports }] && ports[0].Protocol == "TCP" &&
+        ports[0].Port?.Value == Rules(desired.Spec)[0].Ports![0].Port.Value && ports[0].EndPort is null;
+
+    /// <summary>
+    ///     Whether the existing policy selects the same pods and already allows them the only peer of
+    ///     <paramref name="desired" /> on the same port.
+    /// </summary>
+    public static bool AlreadyAllows(V1NetworkPolicy current, V1NetworkPolicy desired) =>
+        AllowsOnlyPort(current, desired) &&
+        SameLabels(current.Spec.PodSelector?.MatchLabels, desired.Spec.PodSelector.MatchLabels) &&
+        NoExpressions(current.Spec.PodSelector) && Rules(desired.Spec) is [{ Peers: [var desiredPeer] }] &&
+        Rules(current.Spec)[0].Peers?.Any(peer => SamePeer(peer, desiredPeer)) == true;
+
+    private static bool SamePeer(V1NetworkPolicyPeer current, V1NetworkPolicyPeer desired) => current.IpBlock is null &&
+        NoExpressions(current.NamespaceSelector) && NoExpressions(current.PodSelector) &&
+        SameLabels(current.NamespaceSelector?.MatchLabels, desired.NamespaceSelector.MatchLabels) &&
+        SameLabels(current.PodSelector?.MatchLabels, desired.PodSelector.MatchLabels);
 
     private static ImmutableList<(IList<V1NetworkPolicyPort>? Ports, IList<V1NetworkPolicyPeer>? Peers)> Rules(
         V1NetworkPolicySpec spec) =>
