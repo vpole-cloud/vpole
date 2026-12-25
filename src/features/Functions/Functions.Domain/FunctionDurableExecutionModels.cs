@@ -280,9 +280,16 @@ public sealed record FunctionInvocation(
     DateTimeOffset? AttemptStartedAtUtc,
     DateTimeOffset? CompletedAtUtc,
     DateTimeOffset? NextAttemptAtUtc,
-    FunctionInvocationError? Error
+    FunctionInvocationError? Error,
+    DateTime? ExpiresAtUtc
 ) : ITenantOwned
 {
+    /// <summary>
+    ///     How long a finished invocation is kept. A TTL index removes it at <see cref="ExpiresAtUtc" />, so a new
+    ///     value here applies to invocations that finish afterwards and needs no index change.
+    /// </summary>
+    public static readonly TimeSpan FinishedRetention = TimeSpan.FromDays(7);
+
     public bool CanRetry =>
         State is FunctionInvocationState.Dispatching or FunctionInvocationState.Running &&
         AttemptNumber < Retry.MaxAttempts;
@@ -323,7 +330,8 @@ public sealed record FunctionInvocation(
         AttemptStartedAtUtc: null,
         CompletedAtUtc: null,
         NextAttemptAtUtc: null,
-        Error: null);
+        Error: null,
+        ExpiresAtUtc: null);
 
     public FunctionInvocation AcquireDispatchLease(
         string ownerId,
@@ -516,6 +524,7 @@ public sealed record FunctionInvocation(
                 "manual_retry",
                 "The invocation was queued for a manual retry.",
                 retryable: true),
+            ExpiresAtUtc = null,
         };
     }
 
@@ -525,7 +534,8 @@ public sealed record FunctionInvocation(
             string.IsNullOrWhiteSpace(FunctionAppId) || string.IsNullOrWhiteSpace(RevisionId) ||
             string.IsNullOrWhiteSpace(TriggerId) || string.IsNullOrWhiteSpace(HandlerName) || ScheduleVersion <= 0 ||
             AttemptNumber <= 0 || MissedOccurrenceCount < 0 || ScheduledForUtc.Offset != TimeSpan.Zero ||
-            CreatedAtUtc.Offset != TimeSpan.Zero || UpdatedAtUtc.Offset != TimeSpan.Zero)
+            CreatedAtUtc.Offset != TimeSpan.Zero || UpdatedAtUtc.Offset != TimeSpan.Zero ||
+            (ExpiresAtUtc is not null && State.IsNonTerminal()))
             return false;
 
         return State switch
@@ -553,6 +563,13 @@ public sealed record FunctionInvocation(
         FunctionInvocationError? error)
     {
         FunctionDurableModelGuard.Utc(completedAtUtc, nameof(completedAtUtc));
+
+        // The completion time can come from the clock of the pod. A clock that is behind must not remove the
+        // invocation early, so the retention starts at the lease of the attempt at the earliest; a clock that is
+        // ahead only keeps the invocation longer.
+        var retainedFromUtc = Lease is { } lease && lease.AcquiredAtUtc > completedAtUtc
+            ? lease.AcquiredAtUtc
+            : completedAtUtc;
         return this with
         {
             State = state,
@@ -561,6 +578,7 @@ public sealed record FunctionInvocation(
             CompletedAtUtc = completedAtUtc,
             NextAttemptAtUtc = null,
             Error = error,
+            ExpiresAtUtc = retainedFromUtc.Add(FinishedRetention).UtcDateTime,
         };
     }
 

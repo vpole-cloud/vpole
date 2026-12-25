@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.Extensions.Logging.Abstractions;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Functions.Application.Runtime.Timers;
 using Pole.Features.Functions.Domain;
+using Pole.Features.Functions.Migrations;
 using Pole.Features.Functions.Runtime.Timers;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -63,8 +65,10 @@ public sealed class FunctionTimerSchedulerTests(
             .Find(candidate => candidate.TriggerId == timer.TriggerId)
             .ToListAsync();
         Assert.Equal(2, invocations.Count);
-        Assert.Single(invocations, invocation => invocation.State == FunctionInvocationState.Pending);
-        Assert.Single(invocations, invocation => invocation.State == FunctionInvocationState.Skipped);
+        var skipped = Assert.Single(invocations, invocation => invocation.State == FunctionInvocationState.Skipped);
+        Assert.Equal(Now.AddDays(7).UtcDateTime, skipped.ExpiresAtUtc);
+        Assert.Null(
+            Assert.Single(invocations, invocation => invocation.State == FunctionInvocationState.Pending).ExpiresAtUtc);
         var meters = await DbContext.FunctionMeterEvents.Find(FilterDefinition<FunctionMeterEvent>.Empty).ToListAsync();
         Assert.Equal(2, meters.Count);
         var meter = Assert.Single(meters, candidate => candidate.Phase == FunctionMeterEventPhase.Completed);
@@ -88,9 +92,69 @@ public sealed class FunctionTimerSchedulerTests(
         Assert.True(advanced.NextOccurrenceUtc > Now);
     }
 
-    private FunctionTimerScheduler CreateScheduler()
+    [Fact]
+    public async Task Removed_invocation_is_not_created_again()
     {
-        var time = new FixedTimeProvider(Now);
+        var timer = CreateTimer(Now.AddSeconds(-30));
+        await DbContext.FunctionTimerStates.InsertOneAsync(timer);
+        await CreateScheduler().RunOnceAsync(CancellationToken.None);
+        var first = await DbContext.FunctionInvocations
+            .Find(FilterDefinition<FunctionInvocation>.Empty)
+            .SingleAsync();
+        Assert.Equal(timer.NextOccurrenceUtc, first.ScheduledForUtc);
+
+        await DbContext.FunctionInvocations.DeleteOneAsync(candidate => candidate.Id == first.Id);
+        await CreateScheduler().RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(
+            0,
+            await DbContext.FunctionInvocations.CountDocumentsAsync(FilterDefinition<FunctionInvocation>.Empty));
+
+        // The next claim of the same timer continues with the following occurrence.
+        await CreateScheduler(Now.AddMinutes(1)).RunOnceAsync(CancellationToken.None);
+
+        var next = await DbContext.FunctionInvocations.Find(FilterDefinition<FunctionInvocation>.Empty).SingleAsync();
+        Assert.NotEqual(first.Id, next.Id);
+        Assert.Equal(timer.NextOccurrenceUtc.AddMinutes(1), next.ScheduledForUtc);
+    }
+
+    [Fact]
+    public async Task Server_that_was_off_longer_than_the_retention_catches_up_once_without_repeating_removed_runs()
+    {
+        var timer = CreateTimer(Now.AddSeconds(-30));
+        await DbContext.FunctionTimerStates.InsertOneAsync(timer);
+        await CreateScheduler().RunOnceAsync(CancellationToken.None);
+        await DbContext.FunctionInvocations.DeleteManyAsync(FilterDefinition<FunctionInvocation>.Empty);
+
+        var backAtUtc = Now.AddDays(8);
+        await CreateScheduler(backAtUtc).RunOnceAsync(CancellationToken.None);
+        await CreateScheduler(backAtUtc).RunOnceAsync(CancellationToken.None);
+
+        var late = await DbContext.FunctionInvocations.Find(FilterDefinition<FunctionInvocation>.Empty).SingleAsync();
+        Assert.Equal(timer.NextOccurrenceUtc.AddMinutes(1), late.ScheduledForUtc);
+        Assert.Equal(FunctionInvocationState.Pending, late.State);
+        Assert.True(late.IsPastDue);
+        Assert.Null(late.ExpiresAtUtc);
+        var advanced = await DbContext.FunctionTimerStates.Find(candidate => candidate.Id == timer.Id).SingleAsync();
+        Assert.True(advanced.NextOccurrenceUtc > backAtUtc);
+    }
+
+    [Fact]
+    public async Task Finished_invocations_expire_at_their_stored_date()
+    {
+        var index = (await Fixture.Database
+                .GetCollection<BsonDocument>(FunctionInvocationExpiryMigration.CollectionName)
+                .Indexes.List()
+                .ToListAsync())
+            .Single(candidate => candidate["name"] == FunctionInvocationExpiryMigration.ExpiryIndexName);
+
+        Assert.Equal(new BsonDocument(nameof(FunctionInvocation.ExpiresAtUtc), 1), index["key"].AsBsonDocument);
+        Assert.Equal(0, index["expireAfterSeconds"].ToInt32());
+    }
+
+    private FunctionTimerScheduler CreateScheduler(DateTimeOffset? nowUtc = null)
+    {
+        var time = new FixedTimeProvider(nowUtc ?? Now);
         return new FunctionTimerScheduler(
             new MongoClaimNextFunctionTimer(DbContext.FunctionTimerStates, time).InvokeAsync,
             new MongoMaterializeFunctionTimerOccurrence(

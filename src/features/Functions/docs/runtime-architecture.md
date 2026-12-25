@@ -141,6 +141,12 @@ Timer work is pull-based inside Pole but not inside user Agents:
 5. Terminal state and metering facts are written to Mongo. Retryable failures become
    `RetryScheduled` according to the revision's backoff policy.
 6. Expired leases make abandoned work eligible for recovery by another server instance.
+7. A terminal state also sets `ExpiresAtUtc`, 7 days ahead, and a TTL index removes the record then. A manual
+   retry clears the field.
+
+`FunctionTimerState.NextOccurrenceUtc` alone remembers which occurrences were already created. It moves forward in
+the transaction of step 2, so removed records are never created again, also after a server was off for longer than
+the retention. A changed schedule gets a new version and continues with its first occurrence after the change.
 
 This provides at-least-once execution. A process can fail after user code starts but before Pole
 durably records completion, so user handlers must tolerate a repeated occurrence.

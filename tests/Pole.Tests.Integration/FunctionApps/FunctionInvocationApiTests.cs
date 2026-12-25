@@ -73,6 +73,8 @@ public sealed class FunctionInvocationApiTests(
         var stored = await DbContext.FunctionInvocations.Find(candidate => candidate.Id == failed.Id).SingleAsync();
         Assert.Equal(FunctionInvocationState.RetryScheduled, stored.State);
         Assert.Equal("manual_retry", stored.Error?.Code);
+        Assert.NotNull(failed.ExpiresAtUtc);
+        Assert.Null(stored.ExpiresAtUtc);
 
         // The hidden retry was rejected and left nothing; the accepted retry names the invocation.
         var record = Assert.Single(
@@ -83,6 +85,53 @@ public sealed class FunctionInvocationApiTests(
             record.Subjects.Select(subject => (subject.Type, subject.Id)));
         Assert.Equal(Data.User.UserId, Assert.IsType<UserAuditActorRecord>(record.Actor).UserId);
         Assert.Empty(record.Changes);
+    }
+
+    [Fact]
+    public async Task Invocation_stored_without_an_expiry_is_listed_and_can_be_retried_until_it_is_removed()
+    {
+        var (appId, revisionId, timer) = await CreatePromotedAppAsync();
+        var failed = FunctionInvocation
+            .CreateTimer(
+                Data.TenantId,
+                appId,
+                revisionId,
+                timer.TriggerId,
+                timer.HandlerName,
+                timer.ScheduleVersion,
+                timer.NextOccurrenceUtc,
+                timer.Retry,
+                timer.UpdatedAtUtc)
+            .AcquireDispatchLease("dispatcher", "lease", timer.UpdatedAtUtc, timer.UpdatedAtUtc.AddMinutes(5))
+            .Fail(
+                "lease",
+                FunctionInvocationError.Create("failed", "Failed.", retryable: false),
+                timer.UpdatedAtUtc.AddSeconds(1));
+        await DbContext.FunctionInvocations.InsertOneAsync(failed);
+        await DbContext.FunctionInvocations.UpdateOneAsync(
+            candidate => candidate.Id == failed.Id,
+            Builders<FunctionInvocation>.Update.Unset(candidate => candidate.ExpiresAtUtc));
+
+        var history = await Mediator.Send(new GetFunctionInvocationsRequest(appId, 50, Data.TenantId));
+        Assert.Equal(failed.Id, Assert.Single(history.RequireSuccess()).Id);
+        var retry = new RetryFunctionInvocationRequest(appId, failed.Id, Data.TenantId, Data.User);
+        Assert.Equal(2, (await Mediator.Send(retry)).RequireSuccess().NextAttemptNumber);
+
+        await DbContext.FunctionInvocations.DeleteOneAsync(candidate => candidate.Id == failed.Id);
+
+        var emptyHistory = await Mediator.Send(new GetFunctionInvocationsRequest(appId, 50, Data.TenantId));
+        Assert.Empty(emptyHistory.RequireSuccess());
+        var removed = await Mediator.Send(retry);
+        Assert.IsType<FunctionInvocationNotFound>(
+            removed.HandlerOutcome() switch
+            {
+                RetryFunctionInvocationError error => error switch
+                {
+                    FunctionInvocationNotFound notFound => notFound,
+                    _ => throw new InvalidOperationException("Expected a Function invocation not-found outcome."),
+                },
+                _ => throw new InvalidOperationException("Expected a Function App retry failure outcome."),
+            });
     }
 
     [Fact]
