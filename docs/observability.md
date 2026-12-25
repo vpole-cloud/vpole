@@ -156,6 +156,18 @@ A failure ends the observation with one warning, and a new observation starts wh
 
 A read that fails in the second in which its target is switched off can still be logged as a failure.
 
+An observation can also end by itself, although somebody still looks and nothing changed: after a failure, or because
+there is nothing to watch yet. A PostgreSQL cluster in the state `Prepared`, which waits for its complete configuration,
+is such a case.
+
+- If it ended within 30 s of its start, the same server starts the next one 30 s after that start. If it ran longer, the
+  next one starts at once. With several servers, each makes its own attempt.
+- A new generation, resource revision, placement or connection of the target ends the wait: the observation starts within
+  about a second. So a prepared cluster gets its live observation about a second after its configuration, without a
+  reload of the page.
+- During the wait the page has no live updates, and the console reads the state every 20 s. The log has nothing about a
+  source that ended normally, and at most one warning in 30 s from each server for a failure that repeats.
+
 ### Delay of a change
 
 `pole.realtime.commit_to_delivery.duration` shows how long a change waited before the server sent it to the browsers.

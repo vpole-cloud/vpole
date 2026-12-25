@@ -213,6 +213,8 @@ public sealed class ObservationEndTests
 
         public Task<string?> LoadAsync(string key, CancellationToken ct) => Task.FromResult<string?>("context");
 
+        public bool IsSameContext(string current, string expected) => current == expected;
+
         public Task<string?> ClaimAsync(
             string context,
             string instanceId,
@@ -223,10 +225,10 @@ public sealed class ObservationEndTests
             string owner,
             CancellationToken ct) => new ObservationOwner(session, clock).RunAsync(0, ct);
 
-        public Task ReleaseAsync(string owner, CancellationToken ct)
+        public Task<bool> ReleaseAsync(string owner, CancellationToken ct)
         {
             Released.TrySetResult();
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
     }
 }

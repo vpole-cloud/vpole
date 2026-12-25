@@ -15,6 +15,11 @@ provider selectors or serialized integration events. It is not a monitoring/hist
   at the latest the 30-second confirmation, unless the watch reported a loss or another source.
   It returns after a [normal end](../../../docs/observability.md#end-of-an-observation) and throws
   `ObservationFailedException` with the failed part after a failure.
+- An observation that ended by itself soon after its start waits before it starts again
+  (`ObservationPolicy.RestartInterval`, counted from its previous start). The coordinator remembers this in memory, so
+  each server makes its own attempts. "By itself" means that nobody stopped it and that it still had its lease when it
+  released it; a release that fails counts too. Another context, or a context that was gone in between, ends the wait.
+  A waiting observation holds no lease and takes no place of the maximum number of sources.
 - `IObservationCoordination` and `IObservationSession` are feature adapters. A workload adapter
   owns placement/generation and native controller identity, but not the deployment revision, which a
   periodic verification raises without a change of the workload; a storage adapter owns target
@@ -61,7 +66,8 @@ metadata, credentials, Secret values or logs belong in these snapshots/outbox no
 ## Timing and behavior
 
 `ObservationPolicy` owns the existing timing contract: 250 ms coalescing, 30-second leases renewed
-every 10 seconds, 30-second confirmation, 45-second freshness, 60-second demand heartbeat bound,
+every 10 seconds, 30-second confirmation, 30 seconds between the starts of an observation that ends by
+itself, 45-second freshness, 60-second demand heartbeat bound,
 five-minute idle payload retention, and four native reads with a 15-second total budget.
 Mongo uses `$$NOW` for persistence deadlines; `TimeProvider` drives local scheduling only.
 An older sample cannot withdraw a newly recovered source. Persistence CAS remains the final guard

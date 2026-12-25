@@ -69,14 +69,17 @@ public sealed class StorageObservationCoordinator(
         public Task<StorageObservationContext?> LoadAsync(string key, CancellationToken ct) =>
             contexts.LoadAsync(key, ct);
 
+        public bool IsSameContext(StorageObservationContext current, StorageObservationContext expected) =>
+            current == expected;
+
         public async Task<StorageObservationOwnership?> ClaimAsync(
             StorageObservationContext context,
             string instanceId,
             CancellationToken ct) =>
             (await store.ClaimLeaseAsync(context, instanceId, ct)).Value as StorageObservationOwnership;
 
-        public async Task ReleaseAsync(StorageObservationOwnership owner, CancellationToken ct) =>
-            await store.ReleaseLeaseAsync(owner.Lease, ct);
+        public async Task<bool> ReleaseAsync(StorageObservationOwnership owner, CancellationToken ct) =>
+            (await store.ReleaseLeaseAsync(owner.Lease, ct)).Value is StorageObservationMutationAccepted;
 
         public Task RunAsync(
             StorageObservationContext context,
