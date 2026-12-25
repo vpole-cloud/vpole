@@ -39,6 +39,8 @@ const archive = seaweedFSBucket(media, 'archive', {
 })
 
 const path = (item: SeaweedFSInstance, suffix = '') => `/api/v1/seaweedfs/${item.id}${suffix}`
+/** Its change, deletion and restore. */
+const named = (item: SeaweedFSInstance, suffix = '') => `/api/v1/seaweedfs/${item.name}${suffix}`
 const workspace = (item: SeaweedFSInstance) => `/seaweedfs/${item.id}`
 const tenantOf = (headers: Record<string, string>) => headers['x-pole-tenant-id']
 
@@ -62,6 +64,16 @@ const world = (
   for (const item of instances) {
     api.json('GET', path(item), item)
     api.json('GET', path(item, '/buckets'), buckets[item.id] ?? [])
+    api.json('GET', named(item, '/deletion'), {
+      confirmation: 'reviewed',
+      visible: Array.from({ length: 12 }, (_, index) => ({
+        id: `connection-${index}`,
+        name: `objects-of-${'the-storefront-'.repeat(3)}${index}`,
+        source: { resourceType: 'pole/web-service', resourceId: 'web', name: 'storefront' },
+        destination: { resourceType: 'pole/seaweedfs', resourceId: item.id, name: item.name },
+      })),
+      hiddenCount: 3,
+    })
     running(api, 'pole/seaweedfs', item, group.id, item.placement ? [item.placement] : [], [
       s3Endpoint,
     ])
@@ -100,7 +112,12 @@ test.describe('every SeaweedFS screen fits desktop and phone', () => {
 
   const screens: Record<
     string,
-    { url: string; heading: string; ready?: (page: Page) => Promise<void> }
+    {
+      url: string
+      heading: string
+      open?: (page: Page) => Promise<void>
+      ready?: (page: Page) => Promise<void>
+    }
   > = {
     catalog: { url: '/seaweedfs', heading: 'SeaweedFS instances' },
     create: {
@@ -131,6 +148,14 @@ test.describe('every SeaweedFS screen fits desktop and phone', () => {
         await expect(page.getByText('Configuration is pending.')).toBeVisible()
       },
     },
+    'the deletion of a connected instance': {
+      url: workspace(media),
+      heading: `Delete ${media.name}?`,
+      open: (page) => page.getByRole('button', { name: 'Delete instance' }).click(),
+      ready: async (page) => {
+        await expect(page.getByText('and 3 connections in groups you cannot see.')).toBeVisible()
+      },
+    },
     'an instance retained after deletion': {
       url: workspace(deleting),
       heading: deleting.name,
@@ -147,6 +172,7 @@ test.describe('every SeaweedFS screen fits desktop and phone', () => {
         world(api, [media, metadata, prepared, deleting], { [media.id]: [assets, archive] })
 
         await page.goto(screen.url)
+        await screen.open?.(page)
         await expect(
           page
             .getByRole('main')
@@ -251,7 +277,7 @@ test('bucket deletion, restore and key rotation send the revision the console sh
     expect(tenantOf(request.headers)).toBe(alpha.id)
 })
 
-test('an instance is changed and restored by its name, at the version the console showed', async ({
+test('an instance is changed, deleted and restored by its name, at the version the console showed', async ({
   page,
   api,
 }) => {
@@ -261,9 +287,9 @@ test('an instance is changed and restored by its name, at the version the consol
     deletionDeadlineUtc: retainedUntil,
   })
   world(api, [media, retired])
-  const named = (item: SeaweedFSInstance, suffix = '') => `/api/v1/seaweedfs/${item.name}${suffix}`
   for (const [method, item, suffix] of [
     ['PUT', media, ''],
+    ['DELETE', media, ''],
     ['POST', retired, '/restore'],
   ] as const)
     api.on(method, named(item, suffix), () => ({
@@ -275,9 +301,14 @@ test('an instance is changed and restored by its name, at the version the consol
   await page.getByLabel('Tags').fill('archive, private')
   await page.getByRole('button', { name: 'Save tags' }).click()
   await expect(page.getByRole('button', { name: 'Discard tag changes' })).toHaveCount(0)
+  const dialog = page.getByRole('dialog')
+  await page.getByRole('button', { name: 'Delete instance' }).click()
+  await expect(dialog.getByText('A restore does not bring connections back.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog).toHaveCount(0)
   await page.goto(workspace(retired))
   await page.getByRole('button', { name: 'Restore instance' }).click()
-  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Its connections do not come back')).toBeVisible()
   await dialog.getByRole('button', { name: 'Restore' }).click()
   await expect(dialog).toHaveCount(0)
 
@@ -286,7 +317,11 @@ test('an instance is changed and restored by its name, at the version the consol
   expect(change.headers['if-match']).toBe(`"${media.id}.${media.revision}"`)
   const [restore] = api.requestsTo('POST', named(retired, '/restore'))
   expect(restore.headers['if-match']).toBe(`"${retired.id}.3"`)
-  for (const request of [change, restore]) expect(tenantOf(request.headers)).toBe(alpha.id)
+  const [deletion] = api.requestsTo('DELETE', named(media))
+  expect(deletion.query.get('confirmedConnections')).toBe('reviewed')
+  expect(deletion.headers['if-match']).toBe(`"${media.id}.${media.revision}"`)
+  for (const request of [change, deletion, restore])
+    expect(tenantOf(request.headers)).toBe(alpha.id)
 })
 
 test('a Git-owned instance keeps bucket operations but not its desired configuration', async ({

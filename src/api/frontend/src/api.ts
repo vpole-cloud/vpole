@@ -145,6 +145,7 @@ export {
   updateSeaweedFSTags,
   listSeaweedFSBuckets,
   createSeaweedFSBucket,
+  fetchSeaweedFSDeletion,
   deleteSeaweedFS,
   restoreSeaweedFS,
   updateSeaweedFSBucketLifecycle,

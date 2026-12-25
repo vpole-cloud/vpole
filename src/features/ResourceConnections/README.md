@@ -167,7 +167,8 @@ policies for drift. A new generation supersedes older work. Connections are inde
 per target; there is no atomic operation across clusters.
 
 Deleting either logical resource marks its connections `Deleting` within the resource-deletion
-transaction before requesting workload deletion. Cleanup uses complete retained placement
+transaction before requesting workload deletion. This also holds for a resource that can be restored, such as a SeaweedFS
+instance: a restore does not bring its connections back. Cleanup uses complete retained placement
 snapshots, so it does not need the deleted resource, endpoint catalog, or deployment rows.
 Unavailable targets keep cleanup pending. An absent policy or namespace is already cleaned.
 

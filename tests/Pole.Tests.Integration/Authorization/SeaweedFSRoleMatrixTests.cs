@@ -68,7 +68,13 @@ public sealed class SeaweedFSRoleMatrixTests(
         new GuardedAction(
             "delete service",
             "DELETE",
-            $"/api/v1/seaweedfs/{ServicePlaceholder}?expectedRevision=1",
+            $"/api/v1/seaweedfs/{ServiceName}",
+            SeaweedFSPermissions.Delete,
+            TenantRole.Member),
+        new GuardedAction(
+            "read the connections of a deletion",
+            "GET",
+            $"/api/v1/seaweedfs/{ServiceName}/deletion",
             SeaweedFSPermissions.Delete,
             TenantRole.Member),
     };

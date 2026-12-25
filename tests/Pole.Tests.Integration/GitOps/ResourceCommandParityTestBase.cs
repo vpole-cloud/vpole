@@ -8,10 +8,17 @@ using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Domain;
+using Pole.Features.GitOps.Application.Jobs;
+using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
+using Pole.Features.GitOps.Compiler;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
+using Pole.Features.GitOps.Primitives;
 using Pole.Features.Outbox.Domain;
 using Pole.Features.Quotas.Domain;
+using Pole.Features.ResourceConnections.Application.Connections;
+using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Mediator;
 using Pole.Tests.Integration.Infrastructure;
@@ -132,6 +139,65 @@ public abstract class ResourceCommandParityTestBase(
     {
         var id = (await ResourceAsync(name))["_id"].ToString();
         return await DbContext.ResourceDeployments.Find(item => item.ResourceId == id).SingleAsync();
+    }
+
+    /// <summary>Records what the reconciler does when the network policies of the resource's connections are gone.</summary>
+    private protected async Task CleanUpConnectionsAsync(string destination)
+    {
+        var id = (await ResourceAsync(destination))["_id"].ToString();
+        foreach (var connection in await Connections.Find(item => item.DestinationResourceId == id).ToListAsync())
+        foreach (var target in Assert.IsType<DeletingResourceConnection>(connection.Lifecycle).Targets)
+            await Services.GetRequiredService<RecordResourceConnectionCleanup>()(
+                connection.TenantId,
+                connection.Id,
+                target.Snapshot.PolicyLocation,
+                connection.Generation,
+                null);
+    }
+
+    /// <summary>Leaves only the given kinds in the repository, and approves the plan that removes the rest.</summary>
+    private protected async Task<GitReconciliationRun> RemoveFromRepositoryAsync(
+        ManifestFile[] files,
+        params string[] keptKinds)
+    {
+        var run = await RunRemovalAsync(files, keptKinds);
+        Assert.True(run.State is GitRunWaitingCleanup, string.Join(",", run.Diagnostics.Select(item => item.Code)));
+        return run;
+    }
+
+    /// <summary>The run after its first pass, with a change that somebody makes after the approval.</summary>
+    private protected async Task<GitReconciliationRun> RunRemovalAsync(
+        ManifestFile[] files,
+        string[] keptKinds,
+        Func<Task>? afterApproval = null)
+    {
+        var sources = Services.GetRequiredService<GitRepositorySources>();
+        var owner = (await sources.LoadAsync(Data.TenantId, source, default))!;
+        var identity = new GitSourceIdentity(owner.TenantId, owner.Id);
+        repository.Publish(
+            owner.Repository.ExternalRepositoryId,
+            [.. keptKinds.Select(kind => AdoptionManifest(kind, files) with { Path = $"{kind}.yaml" })],
+            "removed");
+        var previews = Services.GetRequiredService<GitLifecyclePreviews>();
+        var reviewed = (await previews.CreateAsync(
+            new CreateLifecyclePreview(
+                identity,
+                owner.Revision,
+                new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Remove)),
+            default)).Value;
+        Assert.True(
+            reviewed is GitOperationPreview,
+            reviewed is GitPreviewRejected rejected ? rejected.Failure.ToString() : reviewed.ToString());
+        var preview = (GitOperationPreview)reviewed;
+        var scheduled = Assert.IsType<GitLifecycleScheduled>(
+            (await previews.ConfirmAsync(
+                new ConfirmLifecyclePreview(identity, preview.Id, preview.Revision, Data.UserId),
+                TestAuditActors.User,
+                default)).Value);
+        if (afterApproval is not null)
+            await afterApproval();
+        await Services.GetRequiredService<RepositorySourceJob>().ProcessAsync(identity, default);
+        return (await sources.RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
     }
 
     private protected async Task AssertSameStateAsync()

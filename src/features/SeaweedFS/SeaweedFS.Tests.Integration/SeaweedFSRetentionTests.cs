@@ -154,8 +154,8 @@ public sealed class SeaweedFSRetentionTests(
             Json);
         Assert.True(createdBucket.StatusCode == HttpStatusCode.OK, await createdBucket.Content.ReadAsStringAsync());
         var bucketId = (await createdBucket.Content.ReadFromJsonAsync<SeaweedFSBucketDto>(Json))!.Id;
-        using var deleted = await client.DeleteAsync(Route + serviceId + "?expectedRevision=2");
-        Assert.True(deleted.StatusCode == HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+        using var deleted = await SeaweedFSTestCase.DeleteAsync(client, "seaweedfs-main");
+        Assert.True(deleted.StatusCode == HttpStatusCode.Accepted, await deleted.Content.ReadAsStringAsync());
 
         Clock.Now = Clock.Now.AddSeconds(2);
         using var scope = Case.Host.Services.CreateScope();
@@ -242,8 +242,8 @@ public sealed class SeaweedFSRetentionTests(
             body.Spec.ExistingPostgresId,
             Assert.IsType<ExistingPostgresSeaweedFSMetadata>(service.Spec.Metadata).PostgresId);
         Assert.Equal(new SeaweedFSQuotaCharge(3000, 3072, 12, 18), service.QuotaCharge);
-        using var deleted = await client.DeleteAsync(Route + serviceId + "?expectedRevision=1");
-        Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+        using var deleted = await SeaweedFSTestCase.DeleteAsync(client, service.Name);
+        Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
         Clock.Now = Clock.Now.AddSeconds(2);
         using var scope = Case.Host.Services.CreateScope();
         var retention = scope.ServiceProvider.GetRequiredService<SeaweedFSRetentionJob>();

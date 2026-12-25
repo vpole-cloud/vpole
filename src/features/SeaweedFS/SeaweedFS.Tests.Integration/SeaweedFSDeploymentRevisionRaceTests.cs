@@ -29,7 +29,7 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
 
     public static TheoryData<string> Operations =>
     [
-        "delete", "create-bucket", "delete-bucket", "restore-bucket", "rotate-bucket",
+        "create-bucket", "delete-bucket", "restore-bucket", "rotate-bucket",
     ];
 
     [Theory]
@@ -41,13 +41,13 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
 
         var result = await ChangeAsync(operation, target, AfterRead(_ => AdvanceRevisionAsync(target), times: 1));
 
-        Assert.True(result is SeaweedFSServiceDto or SeaweedFSBucketDto, $"Unexpected result: {result}");
+        Assert.True(result is SeaweedFSBucketDto, $"Unexpected result: {result}");
         Assert.Equal(2, _reads);
         Assert.Equal(
             before with
             {
                 InstanceRevision = before.InstanceRevision + 1,
-                BucketRevisions = before.BucketRevisions + (operation.EndsWith("bucket", StringComparison.Ordinal) ? 1 : 0),
+                BucketRevisions = before.BucketRevisions + 1,
                 Events = before.Events + 1,
                 AuditRecords = before.AuditRecords + 1,
             },
@@ -88,7 +88,7 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
 
                 // Somebody else makes the same change first, so the revision that the client sent is outdated.
                 var other = await ChangeAsync(operation, target, Case.Create<SeaweedFSInstanceChanges>());
-                Assert.True(other is SeaweedFSServiceDto or SeaweedFSBucketDto, $"Unexpected result: {other}");
+                Assert.True(other is SeaweedFSBucketDto, $"Unexpected result: {other}");
                 afterOther = await ReadWritesAsync(target);
             },
             times: 2);
@@ -105,7 +105,7 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
     [Fact]
     public async Task A_change_is_not_repeated_when_the_placement_cannot_take_it()
     {
-        var target = await SeedAsync("delete");
+        var target = await SeedAsync("delete-bucket");
         var before = await ReadWritesAsync(target);
         var load = Case.Service<LoadResourceDeployment>();
         LoadResourceDeployment counted = (request, ct) =>
@@ -119,7 +119,7 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
                     new ResourceDeploymentPendingDeletion(request.ResourceId, request.ResourceDeploymentId)));
 
         var result = await ChangeAsync(
-            "delete",
+            "delete-bucket",
             target,
             Case.Create<SeaweedFSInstanceChanges>(counted, deleting));
 
@@ -142,7 +142,7 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
         if (preparation is null)
             return target;
         var prepared = await ChangeAsync(preparation, target, Case.Create<SeaweedFSInstanceChanges>());
-        Assert.True(prepared is SeaweedFSServiceDto or SeaweedFSBucketDto, $"Unexpected result: {prepared}");
+        Assert.True(prepared is SeaweedFSBucketDto, $"Unexpected result: {prepared}");
         return await ReloadAsync(instance.Id, bucket.Id);
     }
 
@@ -153,12 +153,9 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
     private async Task<object?> ChangeAsync(string operation, Target target, SeaweedFSInstanceChanges changes)
     {
         var (instance, bucket) = target;
-        var instances = Case.Create<SeaweedFSServiceMutations>(changes);
         var buckets = Case.Create<SeaweedFSBucketMutations>(changes);
         return operation switch
         {
-            "delete" => (await Case.Create<DeleteSeaweedFSServiceHandler>(instances)
-                .HandleAsync(new(instance.Id, instance.Revision, Case.TenantId, Case.User))).Value,
             "create-bucket" => (await Case.Create<CreateSeaweedFSBucketHandler>(buckets)
                 .HandleAsync(new(instance.Id, new("second"), Case.TenantId, Case.User))).Value,
             "delete-bucket" => (await Case.Create<DeleteSeaweedFSBucketHandler>(buckets)

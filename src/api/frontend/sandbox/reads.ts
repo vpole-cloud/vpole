@@ -88,6 +88,41 @@ const byId = <T extends { id: string }>(
   })
 }
 
+/**
+ * What the deletion dialog of a kind asks to confirm. Only the first resource has connections, so both forms of the
+ * dialog can be seen.
+ */
+const deletionConnections = (
+  api: FakePoleApi,
+  root: string,
+  resourceType: string,
+  items: readonly { id: string; name: string }[],
+  source: { id: string; name: string },
+) =>
+  api.on('GET', new RegExp(`^${root}/[^/]+/deletion$`), (request) => {
+    const item = items.find(({ name }) => `${root}/${name}/deletion` === request.path)
+    if (!item) return notFound
+    if (item !== items[0]) return { body: { confirmation: null, visible: [], hiddenCount: 0 } }
+    return {
+      body: {
+        confirmation: 'sandbox-connections',
+        visible: [
+          {
+            id: `connection-${item.id}`,
+            name: `${source.name}-data`,
+            source: {
+              resourceType: 'pole/web-service',
+              resourceId: source.id,
+              name: source.name,
+            },
+            destination: { resourceType, resourceId: item.id, name: item.name },
+          },
+        ],
+        hiddenCount: 2,
+      },
+    }
+  })
+
 /** Beta has no resources, but the sandbox's owner is a Viewer there, so somebody else owns it. */
 const betaMembers = [
   { ...member('m-beta-owner', 'katherine@example.com', 'Owner'), tenantId: beta.id },
@@ -376,34 +411,10 @@ export const tenantReads = (
   )
   api.on('GET', `${v1}/redis-services`, (request) => ({ body: listing(request, listed.redis) }))
   byId(api, `${v1}/redis-services`, known.redis)
-  const deletion = `${v1}/redis-services/`
-  api.on('GET', new RegExp(`^${deletion}[^/]+/deletion$`), (request) => {
-    const redis = known.redis.find((item) => `${deletion}${item.name}/deletion` === request.path)
-    if (!redis) return notFound
-    // Only the first service has connections, so both forms of the deletion dialog can be seen.
-    if (redis !== known.redis[0])
-      return { body: { confirmation: null, visible: [], hiddenCount: 0 } }
-    return {
-      body: {
-        confirmation: 'sandbox-connections',
-        visible: [
-          {
-            id: 'connection-sessions',
-            name: 'checkout-sessions',
-            source: {
-              resourceType: 'pole/web-service',
-              resourceId: checkout.id,
-              name: checkout.name,
-            },
-            destination: { resourceType: 'pole/redis', resourceId: redis.id, name: redis.name },
-          },
-        ],
-        hiddenCount: 2,
-      },
-    }
-  })
+  deletionConnections(api, `${v1}/redis-services`, 'pole/redis', known.redis, checkout)
   api.on('GET', `${v1}/seaweedfs`, (request) => ({ body: listing(request, listed.seaweedFS) }))
   byId(api, `${v1}/seaweedfs`, known.seaweedFS)
+  deletionConnections(api, `${v1}/seaweedfs`, 'pole/seaweedfs', known.seaweedFS, checkout)
   byId(
     api,
     `${v1}/seaweedfs`,

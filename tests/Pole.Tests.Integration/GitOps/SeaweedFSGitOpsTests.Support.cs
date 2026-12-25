@@ -5,13 +5,16 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FSharp.Core;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Actors;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Domain;
+using Pole.Mediator;
 using Pole.Tests.Integration.Infrastructure;
 using Pole.Tests.Integration.ResourceDeployments;
 using Xunit;
@@ -78,6 +81,17 @@ public abstract partial class DeclarativePipelineTestBase
                 ResourceDeploymentFactory.DefaultOptions with { FixedReplicas = 3 }));
         await session.CommitTransactionAsync();
         return cluster;
+    }
+
+    /// <summary>Deletes the instance as a signed-in user, in the scope of one request.</summary>
+    private protected async Task<SeaweedFSCommandOutcome> DeleteSeaweedFSAsync(string name)
+    {
+        await using var request = Services.CreateAsyncScope();
+        request.ServiceProvider.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(TestAuditActors.UserId, null, IsPlatformAdministrator: false));
+        var sent = await request.ServiceProvider.GetRequiredService<IMediator>()
+            .Send(new DeleteSeaweedFS(Data.TenantId, name), CancellationToken.None);
+        return Assert.IsType<SeaweedFSCommandOutcome>(sent.Value);
     }
 
     private protected static ManifestFile[] SeaweedFSSnapshot(

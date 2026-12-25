@@ -8,6 +8,7 @@ import {
   sendJson,
   sendWithoutResponse,
 } from '../../api/transport'
+import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import type { PaginatedResponse, ResourcePlacement } from '../../types'
 import type { SeaweedFSBucket, SeaweedFSInput, SeaweedFSInstance, SeaweedFSMode } from './types'
 
@@ -57,7 +58,7 @@ export function createSeaweedFS(api: SeaweedFSApi, input: SeaweedFSInput, signal
   )
 }
 
-/** Reads, deletion and buckets take the instance's ID, a change and a restore its name. */
+/** Reads and buckets take the instance's ID, its change, deletion and restore its name. */
 function instancePath(api: SeaweedFSApi, idOrName: string) {
   return `${api.baseUrl}/api/v1/seaweedfs/${encodeURIComponent(idOrName)}`
 }
@@ -100,19 +101,6 @@ export function createSeaweedFSBucket(
     method: 'POST',
     headers: { ...buildHeaders(api.token, api.tenantId), 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
-    signal,
-  })
-}
-
-export function deleteSeaweedFS(
-  api: SeaweedFSApi,
-  id: string,
-  expectedRevision: number,
-  signal: AbortSignal,
-) {
-  return sendWithoutResponse(`${instancePath(api, id)}?expectedRevision=${expectedRevision}`, {
-    method: 'DELETE',
-    headers: buildHeaders(api.token, api.tenantId),
     signal,
   })
 }
@@ -183,6 +171,29 @@ type ReadSeaweedFS = Pick<SeaweedFSInstance, 'id' | 'name' | 'revision'>
  * otherwise the server answers 412. The value is the `ETag` that a read returns.
  */
 const ifUnchanged = ({ id, revision }: ReadSeaweedFS) => ({ 'If-Match': `"${id}.${revision}"` })
+
+/** What the user must confirm before the instance is deleted. */
+export function fetchSeaweedFSDeletion(api: SeaweedFSApi, name: string, signal: AbortSignal) {
+  return fetchJson<ResourceDeletionConnections>(`${instancePath(api, name)}/deletion`, {
+    headers: buildHeaders(api.token, api.tenantId),
+    signal,
+  })
+}
+
+/** The server answers 409 when `confirmedConnections` no longer covers exactly the instance's connections. */
+export function deleteSeaweedFS(
+  api: SeaweedFSApi,
+  instance: ReadSeaweedFS,
+  confirmedConnections: string | null,
+  signal: AbortSignal,
+) {
+  const query = confirmedConnections ? `?${new URLSearchParams({ confirmedConnections })}` : ''
+  return sendWithoutResponse(`${instancePath(api, instance.name)}${query}`, {
+    method: 'DELETE',
+    headers: { ...buildHeaders(api.token, api.tenantId), ...ifUnchanged(instance) },
+    signal,
+  })
+}
 
 export function updateSeaweedFSTags(
   api: SeaweedFSApi,

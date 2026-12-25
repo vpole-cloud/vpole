@@ -41,10 +41,8 @@ public sealed class SeaweedFSAuditTests(
             Assert.Equal(HttpStatusCode.Conflict, repeated.StatusCode);
         await Ok(client.PostAsJsonAsync(bucketRoute + "/restore", new { expectedRevision = 3 }, Json));
 
-        var revision = (await Case.LoadInstanceAsync(id)).Revision;
-        await Ok(client.DeleteAsync(instance + "?expectedRevision=" + revision));
-        using (var repeated = await client.DeleteAsync(instance + "?expectedRevision=" + (revision + 1)))
-            Assert.Equal(HttpStatusCode.Conflict, repeated.StatusCode);
+        await Accepted(SeaweedFSTestCase.DeleteAsync(client, "seaweedfs-main"));
+        await Accepted(SeaweedFSTestCase.DeleteAsync(client, "seaweedfs-main"));
         await Accepted(SeaweedFSTestCase.RestoreAsync(client, "seaweedfs-main"));
 
         var records = await Case.AuditRecordsAsync();

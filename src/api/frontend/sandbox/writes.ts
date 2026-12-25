@@ -321,7 +321,12 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       202,
       (r) => ({ id: at(known.seaweedFS, r).id, placement: pending(at(known.seaweedFS, r).id) }),
     ],
-    ['DELETE', '/seaweedfs/*', 200, (r) => ({ ...updated(at(known.seaweedFS, r)), ...retained })],
+    [
+      'DELETE',
+      '/seaweedfs/*',
+      202,
+      (r) => ({ id: at(known.seaweedFS, r).id, placement: pending(at(known.seaweedFS, r).id) }),
+    ],
     [
       'POST',
       '/seaweedfs/*/restore',

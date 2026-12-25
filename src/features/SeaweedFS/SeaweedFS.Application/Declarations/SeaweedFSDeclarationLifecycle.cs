@@ -1,16 +1,24 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using Pole.Actors;
+using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.Postgres.Contracts;
+using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Mongo;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
-using Pole.Features.SeaweedFS.Events;
+using Pole.Features.Secrets.Contracts;
+using Pole.Features.StorageProfiles.Contracts;
+using Pole.Mediator;
 using static Pole.Features.SeaweedFS.Application.Declarations.SeaweedFSDeclarations;
 
 namespace Pole.Features.SeaweedFS.Application.Declarations;
@@ -21,15 +29,10 @@ namespace Pole.Features.SeaweedFS.Application.Declarations;
 /// </summary>
 internal sealed class SeaweedFSDeclarationLifecycle(
     IMongoCollection<SeaweedFSService> resources,
-    IGitOpsMutations git,
-    SeaweedFSInstanceChanges changes,
     LoadResourceDeploymentPlanningSnapshot loadPlacements,
-    FenceResourceDeploymentPlanningSnapshot fencePlacements,
     IGitLifecyclePlanGuard lifecycleGuard,
     LoadResourceConnectionCascadePlanning loadCascade,
-    IOptions<SeaweedFSSettings> settings,
-    TimeProvider clock,
-    AppendTenantAuditRecord appendAuditRecord
+    IMediator mediator
 )
 {
     public const string RetainedUntilDeadlineWarning = "SeaweedFSDataRetainedUntilDeletionDeadline";
@@ -76,80 +79,10 @@ internal sealed class SeaweedFSDeclarationLifecycle(
         var snapshot = (GitLifecycleResourceSnapshot)read.Value;
         if (!SameLifecycleVersions(snapshot.Version, request.Expected))
             return new DeclarationPreconditionsChanged();
-        if (!await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(
-                    request.Authority.TenantId,
-                    Kind,
-                    request.Resource.ResourceId,
-                    Lifecycle: request.Authority,
-                    LifecycleEffect: GitLifecycleMutationEffect.Remove),
-                session,
-                ct))
-            return new StaleGitExecution();
-        if (snapshot.Presence == GitLifecyclePresence.Deleting)
-            return new GitLifecycleRemovalRequested();
-
-        if (await ReviewConnectionCascadeAsync(request, session, ct) is { } cascadeOutcome)
-            return cascadeOutcome;
-
-        var current = await resources
-            .Find(session, SeaweedFSFilters.ById(request.Authority.TenantId, request.Resource.ResourceId))
-            .SingleAsync(ct);
-        if (await loadPlacements(
-                new ResourceDeploymentPlanningRequest(current.TenantId, ResourceType, current.Id),
-                session,
-                ct) is not ResourceDeploymentPlanningSnapshot { Items.Count: 1 } placed)
-            return Blocked(SeaweedFSDeclarationError.PlacementUnavailable);
-        if (await fencePlacements(placed, session, ct) is not ResourceDeploymentPlanningFenced)
-            return new DeclarationPreconditionsChanged();
-
-        var deleting = current.BeginDeletion(clock.GetUtcNow().UtcDateTime, settings.Value.DeletionRetention);
-        var record = SeaweedFSAudit.Record(
-            deleting,
-            SeaweedFSAudit.DeletionRequested,
-            SeaweedFSAudit.GitOps(request.Authority.SourceId, request.Authority.RunId));
-        if (!current.IsActive)
-        {
-            if (await changes.CommitWithoutApplyAsync(
-                    session,
-                    current,
-                    deleting,
-                    SeaweedFSChangeOperations.Deleted,
-                    ct) is not null)
-                return new DeclarationPreconditionsChanged();
-            await appendAuditRecord(record, session, ct);
-            return new GitLifecycleRemovalRequested();
-        }
-
-        // An active instance closes its S3 gateway through an apply fenced on the placement read in this session.
-        var placement = placed.Items[0];
-        var committed = await changes.CommitAsync(
-            session,
-            current,
-            deleting,
-            new SeaweedFSApplyTarget(
-                placement.DeploymentId,
-                placement.Revision,
-                new ComputeProfileReference(placement.Compute.ComputeProfileId)),
-            SeaweedFSChangeOperations.Deleted,
-            null,
-            ct);
-        if (committed is not PlacementSummaryDto)
-            return new DeclarationPreconditionsChanged();
-        await appendAuditRecord(record, session, ct);
-        return new GitLifecycleRemovalRequested();
-    }
-
-    /// <summary>ResourceConnections to the instance must be removed by the same approved plan.</summary>
-    private async Task<RemoveLifecycleResourceOutcome?> ReviewConnectionCascadeAsync(
-        RemoveLifecycleResourceRequest request,
-        IClientSessionHandle session,
-        CancellationToken ct)
-    {
         var scope = await lifecycleGuard.ReadScopeAsync(request.Authority, session, ct);
         if (scope is StaleGitExecution stale)
             return stale;
-        var selected = ((GitLifecycleApprovedScope)scope.Value).Resources
+        var connections = ((GitLifecycleApprovedScope)scope.Value).Resources
             .Where(item => item.Resource.Address.Kind == "ResourceConnection" &&
                 item.Action is GitLifecycleAction.Remove or GitLifecycleAction.Replace)
             .Select(item => ResourceConnectionPlanningVersion.FromDocuments(
@@ -159,8 +92,9 @@ internal sealed class SeaweedFSDeclarationLifecycle(
                     value => value.Revision,
                     StringComparer.Ordinal)))
             .ToArray();
-        if (selected.Any(item => item is null))
+        if (connections.Any(item => item is null))
             return new DeclarationReadBlocked(new GitLifecycleApprovalStale());
+        // The approved plan may remove connections of other resources too; the command gets those of this one.
         var affected = await loadCascade(
             new LoadResourceConnectionCascadePlanningRequest(
                 request.Authority.TenantId,
@@ -168,10 +102,43 @@ internal sealed class SeaweedFSDeclarationLifecycle(
                 request.Resource.ResourceId),
             session,
             ct);
-        if (affected.Any(item => !selected.Contains(item)))
-            return new RemoveLifecycleResourceOutcome(new DeclarationReadBlocked(new GitLifecycleApprovalStale()));
-        return null;
+        if (snapshot.Presence != GitLifecyclePresence.Deleting && affected.Any(item => !connections.Contains(item)))
+            return new DeclarationReadBlocked(new GitLifecycleApprovalStale());
+
+        return await mediator.Send(
+            new DeleteSeaweedFS(
+                request.Authority.TenantId,
+                request.Resource.Address.Name,
+                Accepted: new AcceptedSeaweedFSRemoval(request.Resource.ResourceId, affected)),
+            ct) switch
+        {
+            SeaweedFSCommandOutcome outcome => outcome switch
+            {
+                SeaweedFSSaved => new GitLifecycleRemovalRequested(),
+                SeaweedFSCommandError error => Refused(error),
+            },
+            // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+            PipelineRejected => Blocked(SeaweedFSDeclarationError.UnexpectedOperation),
+        };
     }
+
+    private static RemoveLifecycleResourceOutcome Refused(SeaweedFSCommandError error) => error switch
+    {
+        ActorDeclined or SeaweedFSGitOwnedConfiguration => new StaleGitExecution(),
+        ResourceDeploymentMutationError { Value: ResourceDeploymentPlacementUnavailable } =>
+            Blocked(SeaweedFSDeclarationError.PlacementUnavailable),
+        SeaweedFSNameNotFound or SeaweedFSRevisionChanged or SeaweedFSUpdateConflict or
+            SeaweedFSConnectionsNotConfirmed or ResourceDeploymentMutationError => new DeclarationPreconditionsChanged(),
+        // Only a creation, a change or a restore has these answers.
+        SeaweedFSServiceNameAlreadyExists or SeaweedFSReferenceUnavailable or SeaweedFSRuntimeClassUnsupported or
+            DeploymentTargetNewWorkloadAdmissionError or ComputeProfileResolutionError or
+            StorageProfileResolutionError or ResourceRegistrationMutationError or CreateResourceDeploymentError or
+            PostgresManagedDatabaseUnavailable or PostgresManagedDatabaseIneligible or PostgresManagedDatabaseChanged or
+            PostgresManagedDatabaseProtectionUnavailable or ManagedSecretEncryptionUnavailable or
+            ManagedSecretReferenceRejected or ManagedSecretChanged or ManagedSecretUnavailable or
+            SeaweedFSUpdateUnavailable or SeaweedFSRestoreUnavailable or SeaweedFSFixedFieldChanged or
+            QuotaExecutionError => Blocked(SeaweedFSDeclarationError.UnexpectedOperation),
+    };
 
     /// <summary>Groups, isolation scopes and metadata clusters cannot be removed while an instance depends on them.</summary>
     public async Task<IReadOnlyList<GitLifecycleDependency>> ReadDependenciesAsync(

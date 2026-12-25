@@ -43,6 +43,8 @@ internal sealed record PlacedSeaweedFS(
 
 internal union SeaweedFSStepOutcome(PlacedSeaweedFS, SeaweedFSCommandError);
 
+internal union ApplySeaweedFSPlacementOutcome(PlacementSummaryDto, SeaweedFSCommandError);
+
 internal sealed record SeaweedFSActivation(
     SeaweedFSService Current,
     ImmutableHashSet<string> Tags,
@@ -236,31 +238,42 @@ internal sealed class SeaweedFSProvisioning(
             ? new PlacedSeaweedFS(current, placement, Changed: false)
             : new SeaweedFSCommandError(new SeaweedFSGitOwnedConfiguration(current.Id));
 
-    private async Task<SeaweedFSStepOutcome> ApplyAsync(
-        SeaweedFSChange change,
+    /// <summary>The placement is reconciled to this revision, so the runtime follows the lifecycle of the instance.</summary>
+    public async Task<ApplySeaweedFSPlacementOutcome> ApplyPlacementAsync(
+        SeaweedFSService instance,
+        SeaweedFSApplyTarget target,
         IClientSessionHandle session,
-        CancellationToken cancellationToken)
-    {
-        var (current, replacement, target, operation, metadataPostgresId) = change;
-        var applied = await applyPlacements(
+        CancellationToken cancellationToken) => await applyPlacements(
             new ResourceDeploymentSetApplyRequest(
-                current.TenantId,
+                instance.TenantId,
                 SeaweedFSResourceDeployment.ResourceType,
-                current.Id,
-                replacement.Revision,
+                instance.Id,
+                instance.Revision,
                 [
                     new ResourceDeploymentSetApplyItem(
                         target.DeploymentId,
                         target.DeploymentRevision,
                         target.Compute,
                         new PreserveIngress(),
-                        FixedReplicas: SeaweedFSResourceDeployment.Replicas(current.Spec.Mode)),
+                        FixedReplicas: SeaweedFSResourceDeployment.Replicas(instance.Spec.Mode)),
                 ]),
             session,
-            cancellationToken);
-        if (applied is ResourceDeploymentMutationError placementError)
-            return new SeaweedFSCommandError(placementError);
-        var placement = ((MutatedResourceDeployments)applied.Value).Placements.Single();
+            cancellationToken) switch
+        {
+            MutatedResourceDeployments applied => applied.Placements.Single(),
+            ResourceDeploymentMutationError error => new SeaweedFSCommandError(error),
+        };
+
+    private async Task<SeaweedFSStepOutcome> ApplyAsync(
+        SeaweedFSChange change,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken)
+    {
+        var (current, replacement, target, operation, metadataPostgresId) = change;
+        var applied = await ApplyPlacementAsync(replacement, target, session, cancellationToken);
+        if (applied is SeaweedFSCommandError notApplied)
+            return notApplied;
+        var placement = (PlacementSummaryDto)applied.Value;
 
         // Postgres accepts only a consumer whose placement is active, so the claim follows the apply above.
         if (metadataPostgresId is { } postgresId &&

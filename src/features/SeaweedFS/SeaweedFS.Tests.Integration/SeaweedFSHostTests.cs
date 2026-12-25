@@ -69,9 +69,9 @@ public sealed class SeaweedFSHostTests(
         var deployments = Case.Collection<ResourceDeployment>("ResourceDeployments");
         var placementRevision = (await deployments.Find(x => x.ResourceId == serviceId).SingleAsync()).Revision;
 
-        using var deleted = await client.DeleteAsync(Route + serviceId + "?expectedRevision=" + stored.Revision);
+        using var deleted = await SeaweedFSTestCase.DeleteAsync(client, stored.Name);
 
-        Assert.True(deleted.StatusCode == HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+        Assert.True(deleted.StatusCode == HttpStatusCode.Accepted, await deleted.Content.ReadAsStringAsync());
         var deleting = Assert.IsType<DeletingSeaweedFSLifecycle>(
             (await services.Find(x => x.Id == serviceId).SingleAsync()).Lifecycle);
         Assert.Equal(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc);
@@ -171,8 +171,11 @@ public sealed class SeaweedFSHostTests(
         Assert.Equal((bucket.Id, 3L, SeaweedFSLifecycleState.Active), (listed.Id, listed.Revision, listed.Lifecycle));
 
         // Tags and three bucket changes each advanced the instance revision.
-        using var deleted = await client.DeleteAsync(instance + "?expectedRevision=5");
-        Assert.Equal(SeaweedFSLifecycleState.Deleting, (await ReadInstanceAsync(deleted)).Lifecycle);
+        using var deleted = await SeaweedFSTestCase.DeleteAsync(client, "seaweedfs-main");
+        Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
+        using var closed = await client.GetAsync(instance);
+        var deleting = await ReadInstanceAsync(closed);
+        Assert.Equal((SeaweedFSLifecycleState.Deleting, 6L), (deleting.Lifecycle, deleting.Revision));
         using var restored = await SeaweedFSTestCase.RestoreAsync(client, "seaweedfs-main");
         Assert.Equal(HttpStatusCode.Accepted, restored.StatusCode);
         using var read = await client.GetAsync(instance);
@@ -192,7 +195,8 @@ public sealed class SeaweedFSHostTests(
     [InlineData("GET", "{id}/buckets", true)]
     [InlineData("POST", "", false)]
     [InlineData("PUT", "{name}", false)]
-    [InlineData("DELETE", "{id}?expectedRevision=2", false)]
+    [InlineData("GET", "{name}/deletion", false)]
+    [InlineData("DELETE", "{name}", false)]
     [InlineData("POST", "{name}/restore", false)]
     [InlineData("GET", "{id}/credentials", false)]
     [InlineData("POST", "{id}/buckets", false)]

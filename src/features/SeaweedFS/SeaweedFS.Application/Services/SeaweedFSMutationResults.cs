@@ -20,16 +20,9 @@ public sealed record SeaweedFSConflict(
     /// <summary>The placement moved after it was read. The reconciler does that too, so the change is repeated.</summary>
     public static SeaweedFSConflict DeploymentChanged { get; } = new("deployment-changed");
     public static SeaweedFSConflict BucketNameTaken { get; } = new("bucket-name-conflict");
-    public static SeaweedFSConflict GitOwned { get; } = new("git-owned-configuration");
 }
 
 public sealed record SeaweedFSCredentialFailure;
-
-/// <summary>Outcome of an operation on the instance itself.</summary>
-public union SeaweedFSServiceMutationOutcome(
-    SeaweedFSServiceDto,
-    SeaweedFSNotFound,
-    SeaweedFSConflict);
 
 /// <summary>Outcome of a bucket lifecycle operation that does not touch credentials.</summary>
 public union SeaweedFSBucketLifecycleOutcome(

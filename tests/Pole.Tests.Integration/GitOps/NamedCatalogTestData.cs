@@ -61,6 +61,9 @@ internal static class NamedCatalogTestData
         services.RemoveAll<AdmitDeploymentTargetForNewWorkload>();
         services.AddScoped<AdmitDeploymentTargetForNewWorkload>(provider =>
             provider.GetRequiredService<MongoAdmitDeploymentTargetForNewWorkload>().InvokeAsync);
+        services.RemoveAll<ListEligibleDeploymentTargetsForNewWorkload>();
+        services.AddScoped<ListEligibleDeploymentTargetsForNewWorkload>(provider =>
+            provider.GetRequiredService<MongoListEligibleDeploymentTargetsForNewWorkload>().InvokeAsync);
     }
 
     public static async Task SeedAsync(TestDatabaseScope fixture)

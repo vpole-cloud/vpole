@@ -150,12 +150,14 @@ internal sealed class ConfigureRedisHandler(
                 if (activated is not PlacedRedis active)
                     return activated;
 
+                // Git configures every service that it prepared, so that step alone is not worth a record. A user who starts
+                // a prepared service did something, even with the same values.
                 var changes = RedisAudit.UpdateChanges(
                     current,
                     active.Redis,
                     (placement.Compute.ComputeProfileId, placement.Compute.DisplayName),
                     (compute.ComputeProfileId, compute.DisplayName));
-                return changes.Count == 0
+                return changes.Count == 0 && authorizedId is null
                     ? active
                     : active with { AuditEntry = RedisAudit.Entry(active.Redis, RedisAudit.Updated, changes) };
             },

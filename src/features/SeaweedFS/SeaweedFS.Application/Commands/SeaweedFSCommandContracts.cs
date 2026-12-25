@@ -73,6 +73,11 @@ public sealed record SeaweedFSRestoreUnavailable(
     string SeaweedFSId
 );
 
+/// <summary>The instance has connections that the user did not confirm, or the confirmed list is outdated.</summary>
+public sealed record SeaweedFSConnectionsNotConfirmed(
+    string SeaweedFSId
+);
+
 public enum SeaweedFSFixedField
 {
     Mode,
@@ -115,6 +120,7 @@ public union SeaweedFSCommandError(
     SeaweedFSUpdateConflict,
     SeaweedFSUpdateUnavailable,
     SeaweedFSRestoreUnavailable,
+    SeaweedFSConnectionsNotConfirmed,
     SeaweedFSFixedFieldChanged,
     SeaweedFSGitOwnedConfiguration,
     QuotaExecutionError,

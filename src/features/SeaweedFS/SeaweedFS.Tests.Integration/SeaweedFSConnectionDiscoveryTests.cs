@@ -113,8 +113,8 @@ public sealed class SeaweedFSConnectionDiscoveryTests(
         using var foreignEndpoint = await client.SendAsync(foreignRequest);
         Assert.Equal(HttpStatusCode.NotFound, foreignEndpoint.StatusCode);
 
-        using var deleted = await client.DeleteAsync(Route + id + "?expectedRevision=1");
-        Assert.True(deleted.StatusCode == HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+        using var deleted = await SeaweedFSTestCase.DeleteAsync(client, resource.Name);
+        Assert.True(deleted.StatusCode == HttpStatusCode.Accepted, await deleted.Content.ReadAsStringAsync());
         var deleting = await cli.GetResourceGrantsAsync(
             Case.TenantId,
             "seaweedfs",

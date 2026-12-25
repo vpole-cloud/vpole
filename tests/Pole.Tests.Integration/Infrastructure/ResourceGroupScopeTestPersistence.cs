@@ -294,7 +294,7 @@ public static class ResourceGroupScopeTestPersistence
     public static IMongoCollection<ResourceConnection> ResourceConnections(this IMongoDatabase database) =>
         database.GetCollection<ResourceConnection>("ResourceConnections");
 
-    /// <summary>A web-service-to-Redis connection between two groups, with one placeholder target.</summary>
+    /// <summary>A connection from a web service in one group to a resource in another, with one placeholder target.</summary>
     public static async Task<ResourceConnection> InsertResourceConnectionAsync(
         this IMongoDatabase database,
         string tenantId,
@@ -302,7 +302,8 @@ public static class ResourceGroupScopeTestPersistence
         string sourceId,
         string sourceGroupId,
         string destinationId,
-        string destinationGroupId)
+        string destinationGroupId,
+        string destinationType = "pole/redis")
     {
         var connection = ResourceConnectionFactory.Create(
             ObjectId.GenerateNewId().ToString(),
@@ -311,7 +312,7 @@ public static class ResourceGroupScopeTestPersistence
             ResourceTypeId.Create("pole/web-service"),
             sourceId,
             sourceGroupId,
-            ResourceTypeId.Create("pole/redis"),
+            ResourceTypeId.Create(destinationType),
             destinationId,
             destinationGroupId,
             "redis",
