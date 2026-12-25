@@ -78,4 +78,8 @@ Before creating issues:
 - Verify every requested label and milestone exists; do not create metadata without separate approval.
 - Use the available GitHub connector when present, otherwise `gh`.
 - Create only the approved drafts.
+- Link every child issue to its epic as a GitHub sub-issue: `gh issue create --parent <epic>`, or
+  `gh issue edit <n> --parent <epic>` for an existing issue. Text such as “Part of #195” alone does not create the
+  link, so the issue is missing from the epic's progress and from views grouped by epic. An issue has one parent;
+  mention other related epics in the text.
 - Return created issue URLs and any skipped candidates with reasons.

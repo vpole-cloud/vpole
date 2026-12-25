@@ -117,9 +117,9 @@ public issue or a fix in the current pull request.
 Do not commit the test with `Skip`: the quality gate rejects skipped tests. The agent that fixes the issue adds
 the test first and sees it fail.
 
-The epic session decides whether its epic needs the fix. If so, it adds the issue to the epic, starts a session
-for it like for any child issue, and reports that. Otherwise the maintainer decides when to fix it. Outside an
-epic, finish the current task and give the maintainer the link.
+The epic session decides whether its epic needs the fix. If so, it adds the issue to the epic with
+`gh issue edit <n> --parent <epic>`, starts a session for it like for any child issue, and reports that. Otherwise
+the maintainer decides when to fix it. Outside an epic, finish the current task and give the maintainer the link.
 
 ## Vulnerabilities
 
