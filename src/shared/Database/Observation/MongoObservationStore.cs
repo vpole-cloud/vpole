@@ -137,8 +137,7 @@ public sealed class MongoObservationStore<TContext, TControl, TDemand, TSnapshot
             if (definition.HasPin(control, context) &&
                 await controls.Find(tx.Session, filters.BusyLease(scope)).AnyAsync(token))
                 return tx.Abort(Rejected(MongoObservationRejection.Busy));
-            var changed = control.SourceHealthy || sourceOf(control) is not null ||
-                !definition.HasPin(control, context);
+            var changed = HasCoverage(control) || !definition.HasPin(control, context);
             var updated = await controls.FindOneAndUpdateAsync(
                 tx.Session,
                 filters.Epoch(scope, control.Epoch),
@@ -183,6 +182,9 @@ public sealed class MongoObservationStore<TContext, TControl, TDemand, TSnapshot
         RunAsync<TControl>(
             async (tx, token) =>
             {
+                var control = await controls.Find(tx.Session, filters.LeaseIdentity(lease)).FirstOrDefaultAsync(token);
+                if (control is null)
+                    return tx.Abort(Rejected(MongoObservationRejection.LeaseLost));
                 var updated = await controls.FindOneAndUpdateAsync(
                     tx.Session,
                     filters.LeaseIdentity(lease),
@@ -191,7 +193,9 @@ public sealed class MongoObservationStore<TContext, TControl, TDemand, TSnapshot
                     token);
                 if (updated is null)
                     return tx.Abort(Rejected(MongoObservationRejection.LeaseLost));
-                await definition.PublishAsync(updated, tx.Session, token);
+                // Without coverage nothing changes for a viewer: its loss was already published.
+                if (HasCoverage(control))
+                    await definition.PublishAsync(updated, tx.Session, token);
                 await MarkIdleAsync(lease.Scope, tx.Session, token);
                 return tx.Commit(Success(updated));
             },
@@ -342,6 +346,8 @@ public sealed class MongoObservationStore<TContext, TControl, TDemand, TSnapshot
 
         return control;
     }
+
+    private bool HasCoverage(TControl control) => control.SourceHealthy || sourceOf(control) is not null;
 
     private MongoObservationLease LeaseOf(TControl control) => new(
         definition.ScopeOf(control),

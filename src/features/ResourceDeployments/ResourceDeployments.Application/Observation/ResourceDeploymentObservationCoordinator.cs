@@ -89,14 +89,18 @@ public sealed class ResourceDeploymentObservationCoordinator(
         public Task<ResourceDeploymentObservationContext?> LoadAsync(ObservationIdentity key, CancellationToken ct) =>
             contexts.LoadWatchAsync(key, ct);
 
+        public bool IsSameContext(
+            ResourceDeploymentObservationContext current,
+            ResourceDeploymentObservationContext expected) => SameContext(current, expected);
+
         public async Task<ObservationOwnership?> ClaimAsync(
             ResourceDeploymentObservationContext context,
             string instanceId,
             CancellationToken ct) =>
             (await store.ClaimLeaseAsync(context, instanceId, ct)).Value as ObservationOwnership;
 
-        public async Task ReleaseAsync(ObservationOwnership owner, CancellationToken ct) =>
-            await store.ReleaseLeaseAsync(owner.Lease, ct);
+        public async Task<bool> ReleaseAsync(ObservationOwnership owner, CancellationToken ct) =>
+            (await store.ReleaseLeaseAsync(owner.Lease, ct)).Value is ObservationMutationAccepted;
 
         public Task RunAsync(
             ResourceDeploymentObservationContext context,
