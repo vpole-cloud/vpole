@@ -1,10 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Net;
 using k8s.Models;
 using Microsoft.Extensions.Logging.Abstractions;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Agent;
@@ -485,25 +487,27 @@ public sealed class FunctionScalerTests
                 completion.Outcome == FunctionCoordinationCompletionOutcome.Applied);
     }
 
-    [Fact]
-    public async Task Stalled_target_does_not_keep_other_targets_waiting()
+    [Theory]
+    [InlineData("tenant-1", "507f1f77bcf86cd799439094")]
+    [InlineData("tenant-2", "507f1f77bcf86cd799439093")]
+    public async Task Stalled_revisions_do_not_keep_another_target_or_tenant_waiting(
+        string stalledTenantId,
+        string stalledTargetId)
     {
         var harness = CreateHarness(
             scaling: new FunctionScalingPolicy(0, 4, 2, 8, 30, 30),
             replicaState: new FunctionReplicaState(0, 0, 0));
         harness.Coordinator.AdmissionRequests = 2;
-        var stalled = OnTarget(harness.Target, "507f1f77bcf86cd799439094");
-        harness.TargetSource.Targets = [stalled, stalled, harness.Target];
+        // Many revisions, because the order of new items is random.
+        harness.TargetSource.Targets =
+        [
+            .. Enumerable.Range(0, 20).Select(index => Another(harness.Target, index, stalledTenantId, stalledTargetId)),
+            harness.Target,
+        ];
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var scaled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        harness.Kubernetes.Reading = async revision =>
-        {
-            if (revision.App.Placement.DeploymentTargetId != stalled.App.Placement.DeploymentTargetId)
-                return;
-            // The fake coordinator knows only one revision, and the real one has a lease for each.
-            harness.Coordinator.ForgetOwnership();
-            await release.Task;
-        };
+        harness.Kubernetes.Reading = revision =>
+            revision.Revision.Id == harness.Target.Revision.Id ? Task.CompletedTask : release.Task;
         harness.Kubernetes.Scaled = scaled.SetResult;
 
         var pass = harness.Scaler.RunOnceAsync(CancellationToken.None);
@@ -516,13 +520,53 @@ public sealed class FunctionScalerTests
         await pass.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
-    private static FunctionScaleTarget OnTarget(FunctionScaleTarget target, string deploymentTargetId) => target with
+    [Fact]
+    public async Task Turn_that_ends_between_the_scale_intent_and_the_write_is_continued_by_the_next_pass()
+    {
+        var harness = CreateHarness(
+            scaling: new FunctionScalingPolicy(0, 4, 2, 8, 30, 30),
+            replicaState: new FunctionReplicaState(0, 0, 0));
+        harness.Coordinator.AdmissionRequests = 2;
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Kubernetes.Scaling = async token =>
+        {
+            var stuck = Task.Delay(Timeout.InfiniteTimeSpan, token);
+            writing.SetResult();
+            await stuck;
+        };
+
+        var pass = harness.Scaler.RunOnceAsync(CancellationToken.None);
+        await writing.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        harness.Time.Advance(KubernetesTargetPass<FunctionScaler>.ItemLimit);
+        await pass.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var intent = Assert.IsType<FunctionScaleIntent>(harness.Coordinator.PendingScaleIntent);
+        Assert.Empty(harness.Kubernetes.ScaleRequests);
+        Assert.Empty(harness.Coordinator.ScaleCompletions);
+
+        harness.Kubernetes.Scaling = _ => Task.CompletedTask;
+        await harness.Scaler.RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal([1], harness.Kubernetes.ScaleRequests);
+        Assert.Equal([intent.Generation], harness.Kubernetes.ScaleGenerations);
+        Assert.Equal(
+            (intent.IntentId, FunctionCoordinationCompletionOutcome.Applied),
+            Assert.Single(harness.Coordinator.ScaleCompletions.Select(done => (done.IntentId, done.Outcome))));
+        Assert.Null(harness.Coordinator.PendingScaleIntent);
+    }
+
+    private static FunctionScaleTarget Another(
+        FunctionScaleTarget target,
+        int index,
+        string tenantId,
+        string deploymentTargetId) => target with
     {
         App = target.App with
         {
+            TenantId = tenantId,
             Placement = target.App.Placement with { DeploymentTargetId = deploymentTargetId },
         },
-        Revision = target.Revision with { Id = "507f1f77bcf86cd799439013" },
+        Revision = target.Revision with { Id = index.ToString("x24"), TenantId = tenantId },
     };
 
     private static Harness CreateHarness(
@@ -704,8 +748,8 @@ public sealed class FunctionScalerTests
         MutableTimeProvider time
     ) : IFunctionScalingCoordinator
     {
+        private readonly ConcurrentDictionary<FunctionRevisionCoordinationKey, FunctionScalerOwnershipToken> ownerships = new();
         private int intentSequence;
-        private FunctionScalerOwnershipToken? ownership;
         private int ownershipSequence;
 
         public string Incarnation { get; set; } = "coordinator-1";
@@ -730,14 +774,13 @@ public sealed class FunctionScalerTests
         public List<FunctionScaleCompleteRequest> ScaleCompletions { get; } = [];
         public List<FunctionQuiescingCompletionOutcome> QuiescingCompletions { get; } = [];
 
-        public void ForgetOwnership() => ownership = null;
-
         public Task<FunctionScalerOwnershipDecision> TryAcquireOwnershipAsync(
             FunctionRevisionCoordinationKey key,
             FunctionScalerOwnershipRequest request,
             CancellationToken cancellationToken = default)
         {
             OwnershipRequests.Add(request);
+            var ownership = ownerships.GetValueOrDefault(key);
             if (RejectOwnership)
                 return Task.FromResult(
                     new FunctionScalerOwnershipDecision(FunctionScalerOwnershipDecisionKind.Busy, null, 1));
@@ -760,6 +803,7 @@ public sealed class FunctionScalerTests
                         $"ownership-{++ownershipSequence}",
                         Incarnation,
                         time.GetUtcNow().AddSeconds(10));
+            ownerships[key] = ownership;
             return Task.FromResult(
                 new FunctionScalerOwnershipDecision(FunctionScalerOwnershipDecisionKind.Granted, ownership, 0));
         }
@@ -770,11 +814,11 @@ public sealed class FunctionScalerTests
             CancellationToken cancellationToken = default)
         {
             RenewalRequests.Add(token);
-            if (RejectRenewal || !Owns(token))
+            if (RejectRenewal || !Owns(key, token))
                 return Task.FromResult(
                     new FunctionScalerOwnershipDecision(FunctionScalerOwnershipDecisionKind.Rejected, null, 0));
 
-            ownership = ownership! with { ExpiresAtUtc = time.GetUtcNow().AddSeconds(10) };
+            var ownership = ownerships[key] = token with { ExpiresAtUtc = time.GetUtcNow().AddSeconds(10) };
             return Task.FromResult(
                 new FunctionScalerOwnershipDecision(FunctionScalerOwnershipDecisionKind.Granted, ownership, 0));
         }
@@ -784,9 +828,9 @@ public sealed class FunctionScalerTests
             FunctionScalerOwnershipToken token,
             CancellationToken cancellationToken = default)
         {
-            if (!Owns(token))
+            if (!Owns(key, token))
                 return Task.FromResult(FunctionScalerOwnershipReleaseDecision.Stale);
-            ownership = null;
+            ownerships.TryRemove(key, out _);
             return Task.FromResult(FunctionScalerOwnershipReleaseDecision.Released);
         }
 
@@ -796,7 +840,7 @@ public sealed class FunctionScalerTests
             CancellationToken cancellationToken = default)
         {
             BeginningQuiescing?.Invoke();
-            if (!Owns(request.ScalerToken))
+            if (!Owns(key, request.ScalerToken))
                 return Task.FromResult(new FunctionQuiescingDecision(FunctionQuiescingDecisionKind.Stale, null, 0));
             if (AdmissionRequests != 0)
                 return Task.FromResult(
@@ -829,7 +873,7 @@ public sealed class FunctionScalerTests
             FunctionQuiescingCompleteRequest request,
             CancellationToken cancellationToken = default)
         {
-            if (!Owns(request.ScalerToken) || QuiescingIntent is null || QuiescingIntent.LeaseId != request.LeaseId ||
+            if (!Owns(key, request.ScalerToken) || QuiescingIntent is null || QuiescingIntent.LeaseId != request.LeaseId ||
                 QuiescingIntent.Epoch != request.Epoch)
                 return Task.FromResult(FunctionQuiescingCompleteDecision.Stale);
             if (PendingScaleIntent is not null)
@@ -852,7 +896,7 @@ public sealed class FunctionScalerTests
             ScaleRequests.Add(request);
             if (ThrowOnBeginScale)
                 throw new InvalidOperationException("Coordinator unavailable.");
-            if (!Owns(request.ScalerToken))
+            if (!Owns(key, request.ScalerToken))
                 return Task.FromResult(ScaleDecision(FunctionScaleBeginDecisionKind.Stale));
             if (PendingScaleIntent is not null)
             {
@@ -895,7 +939,7 @@ public sealed class FunctionScalerTests
             CancellationToken cancellationToken = default)
         {
             ScaleCompletions.Add(request);
-            if (!Owns(request.ScalerToken) || PendingScaleIntent is null ||
+            if (!Owns(key, request.ScalerToken) || PendingScaleIntent is null ||
                 PendingScaleIntent.IntentId != request.IntentId || PendingScaleIntent.Generation != request.Generation)
                 return Task.FromResult(FunctionScaleCompleteDecision.Stale);
 
@@ -925,13 +969,13 @@ public sealed class FunctionScalerTests
                     null,
                     QuiescingIntent,
                     PendingScaleIntent,
-                    ownership));
+                    ownerships.GetValueOrDefault(key)));
         }
 
         public void RestartIncarnation(string incarnation)
         {
             Incarnation = incarnation;
-            ownership = null;
+            ownerships.Clear();
         }
 
         public void SeedPendingScale(int desiredReplicas, long? quiescingEpoch = null)
@@ -956,7 +1000,8 @@ public sealed class FunctionScalerTests
                 time.GetUtcNow().AddMinutes(5));
         }
 
-        private bool Owns(FunctionScalerOwnershipToken token) => ownership is not null &&
+        private bool Owns(FunctionRevisionCoordinationKey key, FunctionScalerOwnershipToken token) =>
+            ownerships.TryGetValue(key, out var ownership) &&
             ownership.ExpiresAtUtc > time.GetUtcNow() &&
             string.Equals(ownership.OperationId, token.OperationId, StringComparison.Ordinal) &&
             string.Equals(ownership.OwnerId, token.OwnerId, StringComparison.Ordinal) &&
@@ -986,6 +1031,7 @@ public sealed class FunctionScalerTests
 
         public bool ApplyScaleBeforeFailure { get; set; }
         public Func<FunctionRevisionInKubernetes, Task> Reading { get; set; } = _ => Task.CompletedTask;
+        public Func<CancellationToken, Task> Scaling { get; set; } = _ => Task.CompletedTask;
         public Action Scaled { get; set; } = () => { };
 
         public Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
@@ -1002,12 +1048,13 @@ public sealed class FunctionScalerTests
             CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("The scaler must use a fenced coordination generation.");
 
-        public Task<FunctionRevisionKubernetesMutationOutcome> ScaleAsync(
+        public async Task<FunctionRevisionKubernetesMutationOutcome> ScaleAsync(
             FunctionRevisionInKubernetes revision,
             int replicas,
             long coordinationGeneration,
             CancellationToken cancellationToken = default)
         {
+            await Scaling(cancellationToken);
             ScaleRequests.Add(replicas);
             ScaleGenerations.Add(coordinationGeneration);
             if (ScaleResult is FunctionRevisionKubernetesMutationCompleted || ApplyScaleBeforeFailure)
@@ -1018,7 +1065,7 @@ public sealed class FunctionScalerTests
                     CoordinationGeneration = coordinationGeneration,
                 };
             Scaled();
-            return Task.FromResult(ScaleResult);
+            return ScaleResult;
         }
 
         public async Task<FunctionReplicaStateOutcome> ReadReplicaStateAsync(
@@ -1085,10 +1132,46 @@ public sealed class FunctionScalerTests
         DateTimeOffset utcNow
     ) : TimeProvider
     {
+        private readonly ConcurrentQueue<(DateTimeOffset Due, Action Fire)> timers = new();
         private DateTimeOffset utcNow = utcNow;
 
         public override DateTimeOffset GetUtcNow() => utcNow;
 
-        public void Advance(TimeSpan duration) => utcNow += duration;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new ManualTimer(() => callback(state));
+            timers.Enqueue((utcNow + dueTime, timer.Fire));
+            return timer;
+        }
+
+        public void Advance(TimeSpan duration)
+        {
+            utcNow += duration;
+            foreach (var (_, fire) in timers.Where(timer => timer.Due <= utcNow))
+                fire();
+        }
+
+        private sealed class ManualTimer(
+            Action fire
+        ) : ITimer
+        {
+            private int done;
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => throw new NotSupportedException();
+
+            public void Dispose() => done = 1;
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+
+            public void Fire()
+            {
+                if (Interlocked.Exchange(ref done, 1) == 0)
+                    fire();
+            }
+        }
     }
 }
