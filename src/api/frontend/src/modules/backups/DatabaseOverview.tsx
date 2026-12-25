@@ -21,11 +21,9 @@ import { useBackupClient, useCopies, useDestinations, type Protection } from './
 export function DatabaseOverview({
   database,
   archives,
-  pageId,
 }: {
   database: ProtectedDatabase
   archives: Protection['archives']
-  pageId: string
 }) {
   const { tenant, navigation } = useAppServices()
   const { policy, current, retired, name } = database
@@ -103,8 +101,12 @@ export function DatabaseOverview({
                           : 'Changes between copies (WAL) may be missing'}
                       </span>
                     </>
-                  ) : (
+                  ) : copies ? (
                     'After the first copy'
+                  ) : catalog.failure ? (
+                    'Not known: the copies could not be read'
+                  ) : (
+                    'Reading copies…'
                   )}
                 </dd>
               </div>
@@ -131,13 +133,13 @@ export function DatabaseOverview({
                   Refresh
                 </Button>
               </div>
-              <CopiesTable archive={current} databaseId={pageId} />
+              <CopiesTable archive={current} databaseId={database.id} />
             </section>
             <section className="panel" aria-label="How they are kept">
               <div className="panel__header">
                 <h2 className="panel__title">How they are kept</h2>
                 {canEditDesiredConfiguration(canWrite && !policy.deleting, policy.gitOps) && (
-                  <a href={navigation.href('backups', pageId, 'configuration')}>Change</a>
+                  <a href={navigation.href('backups', database.id, 'configuration')}>Change</a>
                 )}
               </div>
               <dl className="create-summary">
@@ -172,7 +174,6 @@ export function DatabaseOverview({
           key={archive.id}
           archive={archive}
           archives={archives}
-          pageId={pageId}
           // Without a policy these copies are what the page is about.
           initiallyOpen={!policy && index === 0}
           storage={destinations.resource?.find((item) => item.id === archive.destinationId)?.name}
@@ -210,13 +211,11 @@ export function DatabaseOverview({
 function RetiredCopies({
   archive,
   archives,
-  pageId,
   initiallyOpen,
   storage,
 }: {
   archive: BackupArchive
   archives: Protection['archives']
-  pageId: string
   initiallyOpen: boolean
   storage?: string
 }) {
@@ -230,17 +229,19 @@ function RetiredCopies({
   })
   if (removing && !canRemove) setRemoving(undefined)
   return (
-    <Disclosure
-      title={`Earlier copies in ${storage ?? 'another storage'}`}
-      open={open}
-      onToggle={setOpen}
-    >
-      <p>
-        vPole adds no copies here and does not delete them. They can be restored until you remove
-        them from vPole.
-      </p>
-      <CopiesTable archive={archive} databaseId={pageId} />
-      {canRemove && <Button onClick={() => setRemoving(archive)}>Remove from vPole</Button>}
+    <>
+      <Disclosure
+        title={`Earlier copies in ${storage ?? 'another storage'}`}
+        open={open}
+        onToggle={setOpen}
+      >
+        <p>
+          vPole adds no copies here and does not delete them. They can be restored until you remove
+          them from vPole.
+        </p>
+        <CopiesTable archive={archive} databaseId={archive.resourceId} />
+        {canRemove && <Button onClick={() => setRemoving(archive)}>Remove from vPole</Button>}
+      </Disclosure>
       {removing && (
         <BackupConfirmation
           title={`Remove the earlier copies of ${archive.resourceName}?`}
@@ -264,6 +265,6 @@ function RetiredCopies({
           </p>
         </BackupConfirmation>
       )}
-    </Disclosure>
+    </>
   )
 }

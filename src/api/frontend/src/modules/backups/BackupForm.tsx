@@ -217,8 +217,8 @@ export function BackupChangeForm({
         {conflict && !locked && policy && (
           <Notice>
             <p>
-              Someone changed these backups while you were editing. They now run{' '}
-              {describeSchedule(policy.schedule)} and are kept for {policy.retentionDays} days.
+              Someone changed these backups while you were editing. The saved configuration now:{' '}
+              {describeSchedule(policy.schedule)}, kept for {policy.retentionDays} days.
             </p>
             <div className="row-actions">
               <Button

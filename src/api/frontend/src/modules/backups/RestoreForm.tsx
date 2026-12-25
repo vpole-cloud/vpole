@@ -48,14 +48,12 @@ export function RestoreForm({
   database,
   archives: archiveQuery,
   active,
-  pageId,
   onDirtyChange,
 }: {
   database: ProtectedDatabase
   archives: Protection['archives']
   /** The section is shown; it stays mounted to keep a draft. */
   active: boolean
-  pageId: string
   onDirtyChange: (dirty: boolean) => void
 }) {
   const { navigation } = useAppServices()
@@ -168,7 +166,7 @@ export function RestoreForm({
         // The history shows the progress and then the link to the new database.
         navigation.openResource({
           resourceTypeId: policyType,
-          resourceId: pageId,
+          resourceId: database.id,
           section: 'history',
         })
       },

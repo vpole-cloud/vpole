@@ -474,7 +474,7 @@ it('opens the page of a database also from the ID of its policy', async () => {
   await open('/backups/policy')
   expect(main().querySelector('h1')!.textContent).toBe('orders')
   await click('Configuration')
-  expect(window.location.pathname).toBe('/backups/policy/configuration')
+  expect(window.location.pathname).toBe('/backups/orders-id/configuration')
   expect(field('Cron schedule (UTC)').value).toBe('0 2 * * *')
 })
 
@@ -508,6 +508,20 @@ it('loads one page of the history and keeps the tenant in every request', async 
   }
 })
 
+it('stays on the copies when the policy of the address is stopped', async () => {
+  answers['DELETE /policies/policy'] = () => {
+    server.policies = []
+    server.archives[0].active = false
+    return Promise.resolve(new Response(null, { status: 204 }))
+  }
+  await open('/backups/policy')
+  expect(window.location.pathname).toBe('/backups/orders-id')
+  await choose('Stop backups')
+  await click('Stop backups')
+  expect(text()).toContain('Stopped')
+  expect(text()).toContain('Earlier copies in')
+})
+
 // --- Copies now, pause and stop ----------------------------------------------------------------
 
 it('sends the same key when a copy is asked for again after an unknown outcome', async () => {
@@ -522,6 +536,14 @@ it('sends the same key when a copy is asked for again after an unknown outcome',
   expect(keys[0]).toEqual(expect.any(String))
   expect(keys[1]).toBe(keys[0])
   expect(keys[2]).not.toBe(keys[0])
+  // Backups that were set up again are other backups, also after an unknown outcome.
+  answers['POST /policies/policy/runs'] = () => Promise.reject(new TypeError('Interrupted'))
+  await click('Back up now')
+  server.policies[0].id = 'second'
+  await reread('policies')
+  await click('Back up now')
+  expect(writes[4].path).toBe('/policies/second/runs')
+  expect(writes[4].body.idempotencyKey).not.toBe(writes[3].body.idempotencyKey)
 })
 
 it.each([true, false])('changes only the schedule when suspended is %s', async (suspended) => {
@@ -966,6 +988,14 @@ it('does not restore from a list of copies that can no longer be read', async ()
   await reread('catalog')
   expect(text()).toContain('Catalog unavailable')
   expect(control('Restore to a new database').disabled).toBe(true)
+})
+
+it('does not say that there is no copy when the copies cannot be read', async () => {
+  answers['GET /archives/archive/backups'] = () => problem('Catalog unavailable')
+  await open('/backups/orders-id')
+  expect(text()).toContain('Not known: the copies could not be read')
+  expect(text()).toContain('This does not mean that they are gone.')
+  expect(text()).not.toContain('After the first copy')
 })
 
 it('tells the two runs of the repeated hour of a clock change apart', async () => {

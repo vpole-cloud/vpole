@@ -126,6 +126,10 @@
 .row-actions {
   align-items: center;
 }
+/* A page that has no action for this user keeps no space for them. */
+.row-actions:empty {
+  display: none;
+}
 
 .storage-summary-grid {
   display: grid;

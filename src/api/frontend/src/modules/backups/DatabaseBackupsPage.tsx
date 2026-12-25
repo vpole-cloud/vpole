@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useAppServices } from '../../shell/AppContext'
@@ -14,7 +14,7 @@ import { BackupConfirmation } from './BackupConfirmation'
 import { stillHolds } from './confirmations'
 import { DatabaseHistory } from './DatabaseHistory'
 import { DatabaseOverview } from './DatabaseOverview'
-import { databaseSections, setupHref } from './pages'
+import { databaseSections, policyType, setupHref } from './pages'
 import { backupPermissions } from './permissions'
 import { protectionWords, type ProtectedDatabase } from './protection'
 import { ProtectionNotices } from './ProtectionNotices'
@@ -33,6 +33,20 @@ export function DatabaseBackupsPage({ id, section }: { id: string; section: stri
   const parent = parentOf(navigation.href('backups'))
   // Links from other pages know the policy and not its database.
   const database = databases?.find((item) => item.id === id || item.policy?.id === id)
+  const databaseId = database?.id ?? id
+  const { openResource } = navigation
+  useEffect(() => {
+    if (databaseId === id) return
+    // The policy can be stopped here, and the address has to outlive it.
+    openResource(
+      {
+        resourceTypeId: policyType,
+        resourceId: databaseId,
+        section: section === databaseSections[0].id ? undefined : section,
+      },
+      { replace: true },
+    )
+  }, [databaseId, id, openResource, section])
   if (database)
     return (
       <DatabaseBackups
@@ -40,7 +54,6 @@ export function DatabaseBackupsPage({ id, section }: { id: string; section: stri
         database={database}
         protection={protection}
         section={section}
-        pageId={id}
       />
     )
   const failure = read.failure || clusters.failure
@@ -68,12 +81,10 @@ function DatabaseBackups({
   database,
   protection: { read, policies, archives, operations },
   section,
-  pageId,
 }: {
   database: ProtectedDatabase
   protection: Protection
   section: string
-  pageId: string
 }) {
   const { tenant, navigation } = useAppServices()
   const { client } = useBackupClient()
@@ -81,7 +92,7 @@ function DatabaseBackups({
   const inGroup = { resourceGroupId }
   const writes = useBackupWrites(resourceGroupId)
   // The same key goes with every attempt of one copy, so a retry cannot start a second one.
-  const copyKey = useRef<string>(undefined)
+  const copyKey = useRef<{ policyId: string; key: string }>(undefined)
   const [stopping, setStopping] = useState<BackupPolicy>()
   const [visited, setVisited] = useState<readonly string[]>([section])
   const [configurationDirty, setConfigurationDirty] = useState(false)
@@ -100,8 +111,9 @@ function DatabaseBackups({
 
   const backUpNow = () => {
     if (!policy) return
-    copyKey.current ??= crypto.randomUUID()
-    const key = copyKey.current
+    if (copyKey.current?.policyId !== policy.id)
+      copyKey.current = { policyId: policy.id, key: crypto.randomUUID() }
+    const { key } = copyKey.current
     writes.run((signal) => client.run(policy.id, key, signal), {
       message: `vPole starts a copy of ${name}.`,
       accepted: () => {
@@ -143,7 +155,7 @@ function DatabaseBackups({
   const word = protectionWords[state]
   return (
     <ResourcePage
-      id={pageId}
+      id={database.id}
       parent={parentOf(navigation.href('backups'))}
       title={name}
       description={
@@ -226,9 +238,7 @@ function DatabaseBackups({
             (item.id === 'restore' && restoreDirty),
         }))}
     >
-      {section === 'overview' && (
-        <DatabaseOverview database={database} archives={archives} pageId={pageId} />
-      )}
+      {section === 'overview' && <DatabaseOverview database={database} archives={archives} />}
       {/* The two forms stay mounted, so a draft survives a look at another section. */}
       {visited.includes('restore') && (
         <div hidden={section !== 'restore'}>
@@ -237,7 +247,7 @@ function DatabaseBackups({
               database={database}
               archives={archives}
               active={section === 'restore'}
-              pageId={pageId}
+
               onDirtyChange={setRestoreDirty}
             />
           ) : (
