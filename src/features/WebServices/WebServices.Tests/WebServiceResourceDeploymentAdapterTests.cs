@@ -314,7 +314,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Equal([8080], policyRequests[0].AllowedTcpPorts.Select(port => port.Value));
         Assert.Equal([8089], policyRequests[1].AllowedTcpPorts.Select(port => port.Value));
         Assert.Equal([(TenantId, ResourceId, DeploymentId, 1L, 1L)], reader.ApplyRequests);
-        Assert.Equal(7, api.Requests.Count);
+        Assert.Equal(6, api.Requests.Count);
         Assert.Equal(
             2,
             api.Requests.Count(request => request.Is("get", "horizontalpodautoscalers")));
@@ -739,7 +739,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
 
         var succeeded = Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(result);
         Assert.Empty(succeeded.Endpoints);
-        Assert.Equal(7, api.Requests.Count);
+        Assert.Equal(6, api.Requests.Count);
         var autoscalerRead = Assert.Single(api.Requests, request => request.Verb == "get");
         Assert.Contains("/horizontalpodautoscalers/", autoscalerRead.Path, StringComparison.Ordinal);
         Assert.Equal([(TenantId, ResourceId)], reader.DeleteRequests);
@@ -898,8 +898,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
     }
 
     private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi()
-        .AddNamespace(KubernetesNamespace)
-        .RegisterCustomResource("monitoring.coreos.com", "v1", "servicemonitors", "ServiceMonitor");
+        .AddNamespace(KubernetesNamespace);
 
     /// <summary>Stores the ingress an earlier apply of deployment generation 1 created.</summary>
     private static V1Ingress SeedOwnedIngress(FakeKubernetesApi api) => api.Seed(

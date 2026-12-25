@@ -103,7 +103,6 @@ public readonly record struct WebServiceInKubernetes(
     public string ServiceName => BuildServiceName(WebService.Name);
     public string DeploymentName => BuildDeploymentName(WebService.Name);
     public string TlsSecretName => BuildTlsSecretName(WebService.Name);
-    public string ServiceMonitorName => BuildServiceMonitorName(WebService.Name);
 
     public string AutoscalerName => BuildAutoscalerName(WebService.Name);
 
@@ -145,7 +144,6 @@ public readonly record struct WebServiceInKubernetes(
     public static string BuildServiceName(string webServiceName) => $"{webServiceName}-svc";
     public static string BuildDeploymentName(string webServiceName) => webServiceName;
     public static string BuildTlsSecretName(string webServiceName) => $"{webServiceName}-tls";
-    public static string BuildServiceMonitorName(string webServiceName) => $"{webServiceName}-sm";
 
     public V1Deployment ToDeployment(WebServiceDeploymentMetadata? deploymentMetadata = null) => new()
     {
@@ -464,40 +462,6 @@ public readonly record struct WebServiceInKubernetes(
             },
         };
     }
-
-    public object ToServiceMonitor() => new
-    {
-        apiVersion = "monitoring.coreos.com/v1",
-        kind = "ServiceMonitor",
-        metadata = new
-        {
-            name = ServiceMonitorName,
-            labels = IdentityLabels(),
-            annotations = _defaultAnnotations,
-            @namespace = Namespace,
-        },
-        spec = new
-        {
-            selector = new
-            {
-                matchLabels = IdentityLabels(),
-            },
-            namespaceSelector = new
-            {
-                matchNames = new[] { Namespace },
-            },
-            endpoints = new[]
-            {
-                new
-                {
-                    port = GetServicePortName(WebService, 0),
-                    path = "/metrics",
-                    interval = "30s",
-                    scrapeTimeout = "10s",
-                },
-            },
-        },
-    };
 
     /// <summary>
     ///     Everything here restarts the pods when it changes, so nothing about the release or its placement belongs here.

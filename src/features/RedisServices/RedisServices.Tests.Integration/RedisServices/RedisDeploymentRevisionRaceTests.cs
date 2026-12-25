@@ -63,7 +63,7 @@ public sealed class RedisDeploymentRevisionRaceTests(
 
         Assert.Equal(2, _reads);
         Assert.Equal(
-            new Writes(before.Revision + 1, before.Events + 1, before.AuditRecords + 1, CpuMillis: 500),
+            new Writes(before.Revision + 1, before.Events + 1, before.AuditRecords + 1, CpuMillis: 500 + 10),
             await ReadWritesAsync());
         // The first attempt gives its quota back; only the creation and the second attempt use theirs.
         await AssertReservationsAsync(cancelled: 1, committed: 2);
@@ -122,7 +122,7 @@ public sealed class RedisDeploymentRevisionRaceTests(
         return (await Mediator.Send(RedisTestData.CreateRedis(group.Name))).AssertSuccess().RedisId;
     }
 
-    /// <summary>A profile that needs twice the resources, so each attempt has to reserve quota.</summary>
+    /// <summary>A profile that needs twice the resources, so each attempt has to reserve quota. The metrics exporter adds 10m.</summary>
     private async Task<string> SeedLargerComputeProfileAsync()
     {
         var profile = RedisTestData.SeedComputeProfile(

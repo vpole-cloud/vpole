@@ -25,9 +25,9 @@ Testcontainers, and Aspire variables remain overrides.
 
 The default `full` profile contains:
 
-- a topology-capable `default` cluster with monitoring CRDs, cert-manager, CloudNativePG with the Barman Cloud plugin, SeaweedFS Community operator, Harbor,
+- a topology-capable `default` cluster with cert-manager, CloudNativePG with the Barman Cloud plugin, SeaweedFS Community operator, Harbor,
   and BuildKit;
-- `workload-a` and `workload-b` clusters with monitoring CRDs for multi-target tests;
+- `workload-a` and `workload-b` clusters for multi-target tests;
 - a shared local registry and pinned k3d, kubectl, Helm, and buildctl clients.
 
 BuildKit runs as a privileged pod inside the disposable lab cluster. This avoids unsupported nested
@@ -94,13 +94,13 @@ Smaller profiles remain available for focused local work:
 | `multi`    | `pole-lab-default`, `pole-lab-workload-a`, `pole-lab-workload-b` | Multi-target behavior.            |
 | `topology` | `pole-lab-topology` with three agents                            | Scheduling and topology behavior. |
 
-Focused profiles accept repeated `--overlay` values for `monitoring`, `cert-manager`, `cnpg`, and `seaweedfs`.
+Focused profiles accept repeated `--overlay` values for `cert-manager`, `cnpg`, and `seaweedfs`.
 Harbor and BuildKit are coupled shared services and belong only to the fixed `full` profile, which
 accepts no overlay flags.
 
 ```bash
-./infrastructure/kubernetes-lab/lab.sh up minimal --overlay monitoring
-./infrastructure/kubernetes-lab/lab.sh reset multi --overlay monitoring
+./infrastructure/kubernetes-lab/lab.sh up minimal --overlay cnpg
+./infrastructure/kubernetes-lab/lab.sh reset multi --overlay cert-manager
 ```
 
 When both `cnpg` and `cert-manager` are selected, `up` also installs the pinned Barman Cloud plugin

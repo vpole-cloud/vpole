@@ -33,7 +33,7 @@ public sealed class WebServiceKubernetesTests(
     private const string ResourceGroupId = "507f1f77bcf86cd799439023";
     private const string IsolationScopeId = "507f1f77bcf86cd799439024";
 
-    [KubernetesFact("monitoring")]
+    [KubernetesFact]
     public async Task Lifecycle_creates_a_reachable_web_service_and_deletes_its_resources()
     {
         var webService = BuildTestWebService();
@@ -50,12 +50,6 @@ public sealed class WebServiceKubernetesTests(
         var ingress = await Kubernetes.NetworkingV1.ReadNamespacedIngressAsync(
             WebServiceInKubernetes.BuildIngressName(webService.Name),
             NamespaceName);
-        var serviceMonitor = await Kubernetes.CustomObjects.GetNamespacedCustomObjectAsync(
-            group: "monitoring.coreos.com",
-            version: "v1",
-            namespaceParameter: NamespaceName,
-            plural: "servicemonitors",
-            name: $"{webService.Name}-sm");
 
         await WaitForDeploymentAvailableAsync(webService.Name);
         using var httpResponse = await WaitForIngressHttpResponseAsync(ingress);
@@ -65,7 +59,6 @@ public sealed class WebServiceKubernetesTests(
         Assert.Equal("docker.io/nginxinc/nginx-unprivileged:1.27.5-alpine", deployment.Spec.Template.Spec.Containers.Single().Image);
         Assert.Equal(80, service.Spec.Ports.Single().Port);
         Assert.Equal(BuildIngressHost(), ingress.Spec.Rules.Single().Host);
-        Assert.NotNull(serviceMonitor);
         Assert.Equal(HttpStatusCode.OK, httpResponse.StatusCode);
         Assert.Contains("nginx", await httpResponse.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
 
@@ -87,16 +80,10 @@ public sealed class WebServiceKubernetesTests(
                 NamespaceName)),
             AssertResourceDeletedAsync(() => Kubernetes.NetworkingV1.ReadNamespacedIngressAsync(
                 WebServiceInKubernetes.BuildIngressName(webService.Name),
-                NamespaceName)),
-            AssertResourceDeletedAsync(() => Kubernetes.CustomObjects.GetNamespacedCustomObjectAsync(
-                group: "monitoring.coreos.com",
-                version: "v1",
-                namespaceParameter: NamespaceName,
-                plural: "servicemonitors",
-                name: $"{webService.Name}-sm")));
+                NamespaceName)));
     }
 
-    [KubernetesFact("monitoring")]
+    [KubernetesFact]
     public async Task Non_root_image_listens_on_port_80_without_an_api_token()
     {
         var webService = BuildTestWebService(
@@ -117,7 +104,7 @@ public sealed class WebServiceKubernetesTests(
     ///     The API server fills defaults into the Deployment and its ReplicaSet. Only a real one proves that their
     ///     templates still compare as equal.
     /// </summary>
-    [KubernetesFact("monitoring")]
+    [KubernetesFact]
     public async Task Pods_survive_a_hostname_change_and_are_replaced_by_a_new_configuration_hash()
     {
         var manifest = ToKubernetes(BuildTestWebService()) with { ConfigurationHash = "first" };
@@ -184,12 +171,12 @@ public sealed class WebServiceKubernetesTests(
         throw await CreateTimeoutExceptionAsync($"Generation {generation} was not reported as ready.");
     }
 
-    [KubernetesFact("monitoring")]
+    [KubernetesFact]
     public Task Root_image_does_not_start_and_reports_a_fixed_reason() => AssertImageRejectedAsync(
         new ImageInfo("docker.io", "library/nginx", "1.27.5-alpine", SecretName: null),
         KubernetesWorkloadObservation.ImageRunsAsRoot);
 
-    [KubernetesFact("monitoring")]
+    [KubernetesFact]
     public Task Image_with_a_named_user_does_not_start_and_reports_a_fixed_reason() => AssertImageRejectedAsync(
         new ImageInfo("docker.io", "curlimages/curl", "8.10.1", SecretName: null),
         KubernetesWorkloadObservation.ImageUserNotNumeric);

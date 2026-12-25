@@ -185,6 +185,18 @@ public sealed class SeaweedFSClusterManifestsTests
         }
     }
 
+    [Theory]
+    [InlineData(SeaweedFSMode.SingleNode)]
+    [InlineData(SeaweedFSMode.Replicated)]
+    public void Every_component_serves_metrics_without_service_monitors(SeaweedFSMode mode)
+    {
+        var spec = Json(SeaweedFSClusterManifests.Build(Options(mode)).Seaweed).GetProperty("spec");
+
+        Assert.False(spec.GetProperty("serviceMonitor").GetProperty("enabled").GetBoolean());
+        foreach (var (component, port) in new[] { ("master", 9324), ("volume", 9325), ("filer", 9326), ("s3", 9327) })
+            Assert.Equal(port, spec.GetProperty(component).GetProperty("metricsPort").GetInt32());
+    }
+
     [Fact]
     public void Credentials_are_redacted_and_exist_only_in_separate_owned_secret_payloads()
     {

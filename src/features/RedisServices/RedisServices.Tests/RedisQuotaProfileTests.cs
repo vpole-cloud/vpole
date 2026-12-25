@@ -10,7 +10,7 @@ namespace Pole.Features.RedisServices.Tests;
 public sealed class RedisQuotaProfileTests
 {
     [Fact]
-    public void Calculate_UsesResolvedRequestsAndInstanceCount()
+    public void Calculate_ChargesResolvedRequestsAndMetricsExporterPerInstance()
     {
         var subject = new RedisQuotaProfile(
             new CpuQuota(),
@@ -21,8 +21,8 @@ public sealed class RedisQuotaProfileTests
         var result = subject.Calculate(
             RedisQuotaInput.Create(requestedCpuMillis: 375, requestedMemoryMi: 640, instances: 2));
 
-        Assert.Equal(750, result[CpuQuota.QuotaKey]);
-        Assert.Equal(1280, result[RamQuota.QuotaKey]);
+        Assert.Equal(2 * (375 + 10), result[CpuQuota.QuotaKey]);
+        Assert.Equal(2 * (640 + 32), result[RamQuota.QuotaKey]);
         Assert.Equal(2, result[WorkloadInstancesQuota.QuotaKey]);
         Assert.Equal(1, result[RedisServiceCountQuota.QuotaKey]);
     }

@@ -101,6 +101,9 @@ TCP 5432. CloudNativePG mode also requires an explicit target `PostgresOperator`
 and grants that source TCP 5432 and 8000. Missing operator identity or a failed policy write
 blocks reconciliation with a retryable status; Pole does not open an entire platform namespace.
 
+CloudNativePG serves Prometheus metrics of every instance on TCP 9187 at `/metrics` without any configuration by Pole.
+No NetworkPolicy opens this port.
+
 ## Replication and shared metadata hosting
 
 Replication defaults to `Asynchronous`. Three asynchronous replicas do not qualify as a SeaweedFS

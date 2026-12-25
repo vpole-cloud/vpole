@@ -18,7 +18,7 @@ All persisted quota quantities use `long`. Units belong to the quota definition,
 
 `Quota<TInput>` calculates one quota for a typed input. Shared CPU, RAM, and instance definitions consume `WorkloadQuotaInput`. A feature-specific quota input combines its logical scaling values with the resolved `ComputeProfile` requests; CPU and memory no longer come from WebService, Redis, or PostgreSQL domain specifications.
 
-For example, `RedisQuotaProfile` combines the resolved per-instance CPU/memory request with one admitted Redis instance and `RedisServiceCountQuota`. PostgreSQL multiplies the resolved per-instance requests by its instance count exactly once. WebService admission uses the maximum admitted replica count. Handlers do not calculate quota vectors or know how admission persistence works.
+For example, `RedisQuotaProfile` combines the resolved per-instance CPU/memory request and the fixed request of the metrics exporter with one admitted Redis instance and `RedisServiceCountQuota`. PostgreSQL multiplies the resolved per-instance requests by its instance count exactly once. WebService admission uses the maximum admitted replica count. Handlers do not calculate quota vectors or know how admission persistence works.
 
 `AddQuotasFeature` registers the shared quotas. Each workload feature registers its own `Quota` and `IQuotaProfile` services in its feature registration. `QuotaCatalog` fails fast for duplicate quota keys, duplicate profiles, unregistered profile keys, and values returned under undeclared keys.
 

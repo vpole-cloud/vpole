@@ -81,6 +81,12 @@ Create a bucket on the instance page. Its workload Secret contains `accessKey` a
 
 An authorized Private Access grant permits local access using `pole forward seaweedfs/<instance-name>`. Use the forwarded S3 URL with path-style addressing. The grant authorizes network access. S3 authenticates the caller using its own credentials.
 
+## Metrics and rollouts
+
+Every component serves Prometheus metrics at `/metrics`: master on port 9324, volume on 9325, filer on 9326 and the S3 gateway on 9327 (`SeaweedFSMetrics`). No NetworkPolicy opens these ports, and the operator is told not to create `ServiceMonitor` objects for them.
+
+A replicated instance needs three nodes that match its compute profile. Its gateways may not share a node, so with exactly three nodes a rollout that starts a new pod first never finishes. The operator leaves the rollout strategy to Kubernetes, which does exactly that. `SeaweedFSGatewayRollout` therefore sets the gateway Deployment to stop one pod before it starts the next, and the operator keeps that setting. A rollout leaves two gateways serving. `SeaweedFS.Tests.Kubernetes` checks both behaviors on a cluster.
+
 ## Resource-group read scope
 
 SeaweedFS follows the [resource-group read scope](../../../docs/multitenancy.md#resource-group-read-scope). Instances are the group-owned roots; buckets have no group of their own and belong to their instance's group. An instance's group never changes, and a bucket never moves to another instance: every replacement goes through `SeaweedFSReplacements`, which rejects either change.

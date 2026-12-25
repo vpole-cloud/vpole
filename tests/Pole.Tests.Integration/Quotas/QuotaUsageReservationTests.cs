@@ -18,8 +18,8 @@ public sealed class QuotaUsageReservationTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
-    private static readonly RedisQuotaInput Small = RedisQuotaInput.Create(100, 512);
-    private static readonly RedisQuotaInput Large = RedisQuotaInput.Create(300, 256);
+    private static readonly RedisQuotaInput Small = Charging(100, 512);
+    private static readonly RedisQuotaInput Large = Charging(300, 256);
 
     private IMongoCollection<QuotaReservation> Reservations =>
         Fixture.Database.GetCollection<QuotaReservation>("QuotaReservations");
@@ -252,7 +252,12 @@ public sealed class QuotaUsageReservationTests(
             default);
 
     private static UpdateQuotaMutation<RedisQuotaInput> Change(long cpu, long memory) =>
-        new(Small, RedisQuotaInput.Create(100 + cpu, 512 + memory));
+        new(Small, Charging(100 + cpu, 512 + memory));
+
+    /// <summary>The input of a service that is charged these totals, including its metrics exporter.</summary>
+    private static RedisQuotaInput Charging(long cpu, long memory) => RedisQuotaInput.Create(
+        cpu - RedisMetricsExporter.RequestedCpuMillis,
+        memory - RedisMetricsExporter.RequestedMemoryMi);
 
     private Task SeedLimitsAsync(long cpu, long memory) => Fixture.Database
         .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")

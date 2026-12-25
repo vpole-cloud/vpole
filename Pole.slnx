@@ -304,5 +304,6 @@
         <Project Path="src/features/SeaweedFS/SeaweedFS.Migrations/SeaweedFS.Migrations.csproj"/>
         <Project Path="src/features/SeaweedFS/SeaweedFS.Tests/SeaweedFS.Tests.csproj"/>
         <Project Path="src/features/SeaweedFS/SeaweedFS.Tests.Integration/SeaweedFS.Tests.Integration.csproj"/>
+        <Project Path="src/features/SeaweedFS/SeaweedFS.Tests.Kubernetes/SeaweedFS.Tests.Kubernetes.csproj"/>
     </Folder>
 </Solution>

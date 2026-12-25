@@ -109,7 +109,6 @@ public sealed class WebServicePodRestartTests
 
     private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi()
         .AddNamespace(Namespace)
-        .RegisterCustomResource("monitoring.coreos.com", "v1", "servicemonitors", "ServiceMonitor")
         .SimulateControllers();
 
     private static WebServiceResourceDeploymentMetadata Metadata(string releaseId, long generation = 1, long revision = 1) =>

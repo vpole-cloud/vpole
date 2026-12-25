@@ -81,7 +81,6 @@ public sealed class RedisManifestTests
     public void ToStatefulSet_MeetsRestrictedPodSecurity_WithReadOnlyRootFilesystem()
     {
         var pod = CreateSubject().ToStatefulSet().Spec.Template.Spec;
-        var container = Assert.Single(pod.Containers);
 
         Assert.False(pod.AutomountServiceAccountToken);
         Assert.True(pod.SecurityContext.RunAsNonRoot);
@@ -89,9 +88,37 @@ public sealed class RedisManifestTests
         Assert.Equal(1000, pod.SecurityContext.RunAsGroup);
         Assert.Equal(1000, pod.SecurityContext.FsGroup);
         Assert.Equal("RuntimeDefault", pod.SecurityContext.SeccompProfile.Type);
-        Assert.False(container.SecurityContext.AllowPrivilegeEscalation);
-        Assert.True(container.SecurityContext.ReadOnlyRootFilesystem);
-        Assert.Equal(["ALL"], container.SecurityContext.Capabilities.Drop);
+        Assert.Equal(["redis", "metrics"], pod.Containers.Select(container => container.Name));
+        Assert.All(
+            pod.Containers,
+            container =>
+            {
+                Assert.False(container.SecurityContext.AllowPrivilegeEscalation);
+                Assert.True(container.SecurityContext.ReadOnlyRootFilesystem);
+                Assert.Equal(["ALL"], container.SecurityContext.Capabilities.Drop);
+            });
+    }
+
+    [Fact]
+    public void ToStatefulSet_ServesMetricsFromAPinnedExporterWithItsOwnResources()
+    {
+        var manifest = CreateSubject();
+        var pod = manifest.ToStatefulSet().Spec.Template.Spec;
+        var exporter = Assert.Single(pod.Containers, container => container.Name == "metrics");
+        var port = Assert.Single(exporter.Ports);
+
+        Assert.Equal("docker.io/oliver006/redis_exporter:v1.100.0", exporter.Image);
+        Assert.Equal(("metrics", 9121), (port.Name, port.ContainerPort));
+        Assert.Contains("--redis.addr=redis://localhost:6379", exporter.Args);
+        Assert.Contains("--disable-scrape-endpoint", exporter.Args);
+        Assert.Equal("10m", exporter.Resources.Requests["cpu"].ToString());
+        Assert.Equal("32Mi", exporter.Resources.Requests["memory"].ToString());
+        Assert.Equal("100m", exporter.Resources.Limits["cpu"].ToString());
+        Assert.Equal("64Mi", exporter.Resources.Limits["memory"].ToString());
+        Assert.Null(exporter.ReadinessProbe);
+        Assert.Null(exporter.VolumeMounts);
+        // The Service leads clients to Redis only.
+        Assert.Equal("redis", Assert.Single(manifest.ToService().Spec.Ports).Name);
     }
 
     [Fact]
@@ -106,7 +133,7 @@ public sealed class RedisManifestTests
                 "507f1f77bcf86cd799439033",
                 desiredGeneration: 4,
                 new DateTime(2026, 7, 29, 14, 0, 0, DateTimeKind.Utc)));
-        var container = Assert.Single(statefulSet.Spec.Template.Spec.Containers);
+        var container = Assert.Single(statefulSet.Spec.Template.Spec.Containers, item => item.Name == "redis");
         var volumeClaim = Assert.Single(statefulSet.Spec.VolumeClaimTemplates);
 
         Assert.Equal("apps/v1", statefulSet.ApiVersion);

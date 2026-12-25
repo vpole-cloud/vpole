@@ -27,9 +27,9 @@ internal sealed class E2eKubernetes : IAsyncDisposable
 
     private static readonly (string Key, string[] Capabilities)[] StubTargets =
     [
-        ("default", ["api", "cert-manager", "cnpg", "dns", "ingress", "monitoring", "multi-cluster", "storage", "topology"]),
-        ("workload-a", ["api", "dns", "ingress", "monitoring", "multi-cluster", "storage"]),
-        ("workload-b", ["api", "dns", "ingress", "monitoring", "multi-cluster", "storage"]),
+        ("default", ["api", "cert-manager", "cnpg", "dns", "ingress", "multi-cluster", "storage", "topology"]),
+        ("workload-a", ["api", "dns", "ingress", "multi-cluster", "storage"]),
+        ("workload-b", ["api", "dns", "ingress", "multi-cluster", "storage"]),
     ];
 
     private readonly IReadOnlyDictionary<string, FakeKubernetesServer> _servers;
@@ -176,8 +176,6 @@ internal sealed class E2eKubernetes : IAsyncDisposable
                 Metadata = new V1ObjectMeta { Name = "traefik" },
                 Spec = new V1IngressClassSpec { Controller = "traefik.io/ingress-controller" },
             });
-        if (capabilities.Contains("monitoring"))
-            api.RegisterCustomResource("monitoring.coreos.com", "v1", "servicemonitors", "ServiceMonitor");
         if (capabilities.Contains("cnpg"))
         {
             api.AddNamespace("pole-lab-cnpg");

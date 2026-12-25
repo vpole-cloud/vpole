@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using k8s;
 using Microsoft.FSharp.Core;
 using Pole.Features.Core.Kubernetes;
@@ -156,6 +157,17 @@ public sealed class PostgresResourceDeploymentAdapterTests
         Assert.Same(kubernetes, delete.Kubernetes);
         Assert.Equal(ResourceId, delete.ClusterId);
         Assert.Equal(KubernetesNamespace, delete.NamespaceName);
+    }
+
+    [Fact]
+    public void Ingress_policies_do_not_admit_the_metrics_port()
+    {
+        static ImmutableList<NetworkPort> Ports(params int[] ports) => [.. ports.Select(NetworkPort.Create)];
+
+        Assert.True(PostgresIngressPolicyDefinitions.Replication.AllowsPorts(Ports(5432)));
+        Assert.False(PostgresIngressPolicyDefinitions.Replication.AllowsPorts(Ports(5432, 9187)));
+        Assert.True(PostgresIngressPolicyDefinitions.Operator.AllowsPorts(Ports(5432, 8000)));
+        Assert.False(PostgresIngressPolicyDefinitions.Operator.AllowsPorts(Ports(5432, 8000, 9187)));
     }
 
     [Theory]

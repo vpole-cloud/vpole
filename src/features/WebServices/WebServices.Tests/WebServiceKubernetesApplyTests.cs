@@ -39,11 +39,6 @@ public sealed class WebServiceKubernetesApplyTests
         Assert.Equal(2, deployment.Spec.Replicas);
         Assert.Equal(80, Assert.Single(nativeService.Spec.Ports).Port);
         Assert.Equal("api.example.test", Assert.Single(ingress.Spec.Rules).Host);
-        Assert.NotNull(api.Get(
-            "monitoring.coreos.com/v1",
-            "servicemonitors",
-            Namespace,
-            service.ServiceMonitorName));
         Assert.Null(api.Get<V2HorizontalPodAutoscaler>(Namespace, service.AutoscalerName));
         foreach (var resource in new IKubernetesObject<V1ObjectMeta>[] { configMap, deployment, nativeService, ingress })
             Assert.Equal(service.PlacementIdentity.ToDictionary(), resource.Metadata.Labels);
@@ -111,8 +106,7 @@ public sealed class WebServiceKubernetesApplyTests
     }
 
     private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi()
-        .AddNamespace(Namespace)
-        .RegisterCustomResource("monitoring.coreos.com", "v1", "servicemonitors", "ServiceMonitor");
+        .AddNamespace(Namespace);
 
     private static WebServiceResourceDeploymentMetadata Metadata(string releaseId) =>
         WebServiceResourceDeploymentMetadata.Create(releaseId, "deployment", "cell", "target", 1, 1, DateTime.UnixEpoch);

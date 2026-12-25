@@ -56,8 +56,9 @@ public sealed class RedisQuotaAdmissionTests(
         await SeedPolicyAsync(
             RedisTestData.TenantId,
             [
-                new QuotaValue(CpuQuota.QuotaKey, 2000),
-                new QuotaValue(RamQuota.QuotaKey, 512),
+                // Exactly the replacement profile and the metrics exporter.
+                new QuotaValue(CpuQuota.QuotaKey, 2010),
+                new QuotaValue(RamQuota.QuotaKey, 544),
                 new QuotaValue(WorkloadInstancesQuota.QuotaKey, 1),
                 new QuotaValue(RedisServiceCountQuota.QuotaKey, 1),
             ]);
@@ -80,8 +81,8 @@ public sealed class RedisQuotaAdmissionTests(
             RedisTestData.ConfigureRedis() with { ComputeProfile = "profile-" + replacementComputeId })).AssertSuccess();
 
         var updatedUsage = await GetUsageAsync(RedisTestData.TenantId);
-        Assert.Equal(2000, QuotaValues.GetValue(updatedUsage.Values, CpuQuota.QuotaKey));
-        Assert.Equal(512, QuotaValues.GetValue(updatedUsage.Values, RamQuota.QuotaKey));
+        Assert.Equal(2010, QuotaValues.GetValue(updatedUsage.Values, CpuQuota.QuotaKey));
+        Assert.Equal(544, QuotaValues.GetValue(updatedUsage.Values, RamQuota.QuotaKey));
         Assert.Equal(1, QuotaValues.GetValue(updatedUsage.Values, WorkloadInstancesQuota.QuotaKey));
         Assert.Equal(1, QuotaValues.GetValue(updatedUsage.Values, RedisServiceCountQuota.QuotaKey));
 

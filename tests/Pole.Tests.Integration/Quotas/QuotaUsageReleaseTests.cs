@@ -30,7 +30,7 @@ public sealed class QuotaUsageReleaseTests(
         session.StartTransaction();
         await Services.GetRequiredService<IQuotaUsageRelease>()
             .ReleaseAsync(
-                new ReleaseQuotaUsageRequest<RedisQuotaInput>(initial.TenantId, RedisQuotaInput.Create(100, 128)),
+                new ReleaseQuotaUsageRequest<RedisQuotaInput>(initial.TenantId, Released),
                 session,
                 default);
         await session.AbortTransactionAsync();
@@ -42,7 +42,7 @@ public sealed class QuotaUsageReleaseTests(
         session.StartTransaction();
         await Services.GetRequiredService<IQuotaUsageRelease>()
             .ReleaseAsync(
-                new ReleaseQuotaUsageRequest<RedisQuotaInput>(initial.TenantId, RedisQuotaInput.Create(100, 128)),
+                new ReleaseQuotaUsageRequest<RedisQuotaInput>(initial.TenantId, Released),
                 session,
                 default);
         await session.CommitTransactionAsync();
@@ -71,7 +71,7 @@ public sealed class QuotaUsageReleaseTests(
                         .ReleaseAsync(
                             new ReleaseQuotaUsageRequest<RedisQuotaInput>(
                                 Data.TenantId,
-                                RedisQuotaInput.Create(100, 128)),
+                                Released),
                             tx.Session,
                             ct);
                     return tx.Commit(true);
@@ -85,6 +85,11 @@ public sealed class QuotaUsageReleaseTests(
         Assert.Equal(8, Value(current, RedisServiceCountQuota.QuotaKey));
         Assert.Equal(2, current.AdmissionRevision);
     }
+
+    /// <summary>A service that is charged 100m CPU and 128 MiB, including its metrics exporter.</summary>
+    private static readonly RedisQuotaInput Released = RedisQuotaInput.Create(
+        100 - RedisMetricsExporter.RequestedCpuMillis,
+        128 - RedisMetricsExporter.RequestedMemoryMi);
 
     private static TenantQuotaUsage Seed(string tenant) => QuotaDomainFactory.CreateUsage(tenant, DateTime.UtcNow) with
     {

@@ -57,8 +57,7 @@ public sealed class WebServiceSecretRotationTests(
         var api = _clusters.Add(
             deployment.ResolvedPlacement.DeploymentTargetId,
             new FakeKubernetesApi()
-                .AddNamespace(deployment.ResolvedPlacement.KubernetesNamespace)
-                .RegisterCustomResource("monitoring.coreos.com", "v1", "servicemonitors", "ServiceMonitor"));
+                .AddNamespace(deployment.ResolvedPlacement.KubernetesNamespace));
 
         var first = await ApplyAsync(api, deployment);
         var verified = await ApplyAsync(api, deployment);

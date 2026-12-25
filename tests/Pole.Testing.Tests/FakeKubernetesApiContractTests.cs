@@ -12,7 +12,7 @@ namespace Pole.Testing.Tests;
 public sealed class FakeKubernetesApiContractTests : KubernetesApiContract, IAsyncLifetime, IDisposable
 {
     private readonly k8s.Kubernetes _client = new FakeKubernetesApi()
-        .RegisterCustomResource("monitoring.coreos.com", "v1", "servicemonitors", "ServiceMonitor")
+        .RegisterCustomResource(SampleGroup, SampleVersion, SamplePlural, SampleKind)
         .CreateClient();
 
     protected override IKubernetes Client => _client;

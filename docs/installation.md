@@ -39,7 +39,6 @@ clusters work too.
 | Default storage class                                                  | Volumes for PostgreSQL and Redis                     | Included (`local-path`)             |
 | [cert-manager](https://cert-manager.io)                                | TLS certificates for hostnames                       | Install                             |
 | `letsencrypt-prod` `ClusterIssuer`                                     | The issuer that web service ingresses reference      | Install from `infrastructure/chart` |
-| Prometheus Operator CRDs (`ServiceMonitor`)                            | Web services create a `ServiceMonitor`               | Install                             |
 | [CloudNativePG](https://cloudnative-pg.io) and its Barman Cloud plugin | PostgreSQL clusters and their backups                | Install                             |
 
 Install the issuer after cert-manager:
