@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
@@ -15,6 +16,7 @@ using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceConnections;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -70,17 +72,12 @@ public abstract partial class DeclarativePipelineTestBase
                         ? Builders<Redis>.Update.Inc(item => item.Revision, 1)
                         : Builders<Redis>.Update.Inc(item => item.PlanningFence, 1));
             else if (change == "reference")
-                Assert.IsType<ResourceConnection>(
-                    (await Services.GetRequiredService<PersistResourceConnectionCreation>()(
-                        new CreateResourceConnectionCommand(
-                            owner.TenantId,
-                            "manual-redis",
-                            RedisResourceDeployment.ResourceType,
-                            redis.Id,
-                            RedisResourceDeployment.ResourceType,
-                            redis.Id,
-                            RedisConnectionEndpoints.Redis.Id),
-                        Data.Actor)).Value);
+                await Services.ConnectAsync(
+                    Data,
+                    "manual-redis",
+                    new ResourceReference("RedisService", redis.Name),
+                    new ResourceReference("RedisService", redis.Name),
+                    RedisConnectionEndpoints.Redis.Id);
             else
                 await ChangeRuntimeApprovalAsync(change, owner, redis.Id);
         };

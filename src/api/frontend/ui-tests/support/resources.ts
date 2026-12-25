@@ -194,11 +194,20 @@ export const defaultIsolationScope = (group: { id: string }) => ({
   gitOps: null,
 })
 
+const kinds: Record<string, string> = {
+  'pole/web-service': 'WebService',
+  'pole/function-app': 'FunctionApp',
+  'pole/postgresql': 'PostgresCluster',
+  'pole/redis': 'RedisService',
+  'pole/seaweedfs': 'SeaweedFSService',
+}
+
 /** A resource as its group lists it. */
 export const registration = (resourceTypeId: string, resource: { id: string; name: string }) => ({
   registrationId: `registration-${resource.id}`,
   resourceId: resource.id,
   resourceTypeId,
+  kind: kinds[resourceTypeId] ?? null,
   displayName: resource.name,
   owningPluginId: null,
   createdAtUtc: created,

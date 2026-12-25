@@ -66,10 +66,12 @@ public static class GetResourceConnectionEndpoint
                         CancellationToken cancellationToken) =>
                     (await mediator.Send(request, cancellationToken)).ToHttpResult(outcome => outcome switch
                     {
-                        ResourceConnectionDto response => Results.Ok(response),
+                        ResourceConnectionDto response => Results.Ok(response)
+                            .WithETag(new ResourceVersion(response.Id, response.Generation)),
                         ResourceConnectionNotFound error => MapNotFound(error),
                     }))
             .WithName("GetResourceConnection")
+            .WithDescription("Gets a connection by its ID. The ETag is its version, for If-Match in a deletion.")
             .Produces<ResourceConnectionDto>();
         return app;
     }

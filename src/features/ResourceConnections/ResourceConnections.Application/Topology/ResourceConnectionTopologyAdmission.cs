@@ -27,15 +27,15 @@ internal sealed class ResourceConnectionTopologyAdmission(
 )
 {
     public async Task<ReadResourceConnectionTopologyOutcome> ReadAsync(
-        CreateResourceConnectionCommand command,
+        ResourceConnectionDefinition definition,
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
         var published = await endpoints.ResolveAsync(
-            command.TenantId,
-            command.DestinationResourceType,
-            command.DestinationResourceId,
-            command.EndpointId,
+            definition.TenantId,
+            definition.DestinationResourceType,
+            definition.DestinationResourceId,
+            definition.EndpointId,
             session,
             cancellationToken);
         return published switch
@@ -50,17 +50,17 @@ internal sealed class ResourceConnectionTopologyAdmission(
         {
             var sources = (await loadPlacements(
                     new LoadResourceDeploymentConnectionPlacementsRequest(
-                        command.TenantId,
-                        command.SourceResourceType,
-                        command.SourceResourceId),
+                        definition.TenantId,
+                        definition.SourceResourceType,
+                        definition.SourceResourceId),
                     session,
                     cancellationToken)).Where(item => !item.DeletionRequested)
                 .ToArray();
             var destinations = (await loadPlacements(
                     new LoadResourceDeploymentConnectionPlacementsRequest(
-                        command.TenantId,
-                        command.DestinationResourceType,
-                        command.DestinationResourceId),
+                        definition.TenantId,
+                        definition.DestinationResourceType,
+                        definition.DestinationResourceId),
                     session,
                     cancellationToken)).Where(item => !item.DeletionRequested)
                 .ToArray();

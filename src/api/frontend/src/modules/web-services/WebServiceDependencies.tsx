@@ -17,7 +17,6 @@ import { useEffect, useState } from 'react'
 import {
   bindSecret,
   createResourceConnection,
-  deleteResourceConnection,
   detachSecret,
   fetchAvailableDeploymentTargets,
   fetchResourceConnections,
@@ -30,9 +29,11 @@ import {
   updateWebServiceDependencies,
 } from '../../api'
 import { useWebServiceQuery } from './useWebServiceQuery'
+import { ApiError } from '../../api/transport'
 import { useApiScope } from '../../data/useApiScope'
 import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
 import { invalidateWebServiceState } from './invalidate'
+import { DisconnectDialog } from './DisconnectDialog'
 import { useWebServiceMutation } from './useWebServiceMutation'
 import { useAppServices } from '../../shell/AppContext'
 import type {
@@ -99,7 +100,7 @@ export function WebServiceDependencies({
   const { api, navigation, tenant } = useAppServices()
   const inGroup = { resourceGroupId: service.resourceGroupId }
   const apiScope = useApiScope(api)
-  const { credential, isCurrent } = apiScope
+  const { credential } = apiScope
   const scope = `${apiScope.identity}:${service.id}`
   const targets = useWebServiceQuery(
     eligibilityKeys.targets('pole/web-service', service.isolationScopeId, false),
@@ -250,8 +251,17 @@ export function WebServiceDependencies({
       ),
     },
   )
-  const network = useWebServiceMutation(scope, can.connect || can.disconnect)
-  const [disconnecting, setDisconnecting] = useState<ResourceConnection | null>(null)
+  const network = useWebServiceMutation(scope, can.connect)
+  const [disconnectingId, setDisconnectingId] = useState<string | null>(null)
+  // Always the listed version, so a second confirmation covers what the reader sees now.
+  const disconnecting = connections.resource?.find(
+    (connection) => connection.id === disconnectingId && connection.status !== 'Deleting',
+  )
+  const connectionsChanged = async (guard: () => void) => {
+    await connections.refreshAfterWrite()
+    guard()
+    await invalidateWebServiceState(apiScope, [['connections']])
+  }
   const refreshConnections = connections.refresh
   const pending =
     connections.resource?.some(
@@ -426,7 +436,7 @@ export function WebServiceDependencies({
                 ) &&
                 !connection.gitOps &&
                 connection.status !== 'Deleting' && (
-                  <Button variant="danger" onClick={() => setDisconnecting(connection)}>
+                  <Button variant="danger" onClick={() => setDisconnectingId(connection.id)}>
                     Disconnect network access
                   </Button>
                 )}
@@ -443,7 +453,8 @@ export function WebServiceDependencies({
             className="database-form"
             onSubmit={(event) => {
               event.preventDefault()
-              if (!destination || !canCreate || network.busy) return
+              if (!destination?.kind || !canCreate || network.busy) return
+              const destinationReference = { kind: destination.kind, name: destination.displayName }
               void network
                 .run(
                   (signal) =>
@@ -451,11 +462,9 @@ export function WebServiceDependencies({
                       api.baseUrl,
                       {
                         name: name.trim(),
-                        sourceResourceType: sourceType,
-                        sourceResourceId: service.id,
-                        destinationResourceType: destination.resourceTypeId,
-                        destinationResourceId: destination.resourceId,
-                        endpointId,
+                        source: { kind: 'WebService', name: service.name },
+                        destination: destinationReference,
+                        endpoint: endpointId,
                       },
                       credential(),
                       api.tenantId,
@@ -465,9 +474,7 @@ export function WebServiceDependencies({
                     setName('')
                     setDestinationId('')
                     setEndpointId('')
-                    await connections.refreshAfterWrite()
-                    guard()
-                    await invalidateWebServiceState(apiScope, [['connections']])
+                    await connectionsChanged(guard)
                   },
                 )
                 .catch(() => {})
@@ -571,8 +578,9 @@ export function WebServiceDependencies({
             )}
             {Boolean(network.error) && (
               <Notice tone="error">
-                The network request failed. Refresh the persisted declarations before retrying; an
-                accepted request may already exist.
+                {network.error instanceof ApiError && network.error.status < 500
+                  ? network.error.message
+                  : 'The network request failed. Refresh the persisted declarations before retrying; an accepted request may already exist.'}
               </Notice>
             )}
             <Button type="submit" variant="primary" disabled={!canCreate || network.busy}>
@@ -602,38 +610,14 @@ export function WebServiceDependencies({
         onChanged={onChanged}
       />
       {disconnecting && (
-        <ConfirmationDialog
-          title="Disconnect network access?"
-          confirmLabel="Disconnect network"
-          busy={network.busy}
-          onCancel={() => setDisconnecting(null)}
-          onConfirm={() => {
-            void network
-              .run(
-                (signal) =>
-                  deleteResourceConnection(
-                    api.baseUrl,
-                    disconnecting.id,
-                    credential(),
-                    api.tenantId,
-                    signal,
-                  ),
-                async (_value, guard) => {
-                  setDisconnecting(null)
-                  await connections.refreshAfterWrite()
-                  guard()
-                  await invalidateWebServiceState(apiScope, [['connections']])
-                },
-              )
-              .catch(() => {
-                if (isCurrent()) setDisconnecting(null)
-              })
-          }}
-        >
-          This deletes the connection declaration and requests policy cleanup on its targets. The
-          database, Secret bindings and saved application configuration remain. Connection
-          references become unavailable; update application configuration separately.
-        </ConfirmationDialog>
+        <DisconnectDialog
+          key={disconnecting.id}
+          connection={disconnecting}
+          allowed={can.disconnect}
+          onClose={() => setDisconnectingId(null)}
+          onDeleted={connectionsChanged}
+          onOutdated={connections.refresh}
+        />
       )}
     </div>
   )

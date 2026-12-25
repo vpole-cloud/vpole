@@ -17,7 +17,8 @@ using Pole.Workloads;
 
 namespace Pole.Features.ResourceConnections.Application.Connections;
 
-public sealed record CreateResourceConnectionCommand(
+/// <summary>What a new connection joins, with the IDs of both resources.</summary>
+public sealed record ResourceConnectionDefinition(
     string TenantId,
     string Name,
     ResourceTypeId SourceResourceType,
@@ -59,44 +60,17 @@ public union CreateResourceConnectionPersistenceOutcome(
     ConnectionDestinationTargetAmbiguous,
     ConnectionNameAlreadyExists);
 
-public delegate Task<CreateResourceConnectionPersistenceOutcome> PersistResourceConnectionCreation(
-    CreateResourceConnectionCommand command,
-    AuditActor actor,
-    CancellationToken cancellationToken = default);
-
 internal sealed class MongoCreateResourceConnection(
-    RunMongoOutcomeTransaction<CreateResourceConnectionPersistenceOutcome> transactions,
     FenceRegisteredResource fenceRegistration,
     ResourceConnectionTopologyAdmission admission,
     IMongoCollection<ResourceConnection> connections,
-    StoreOutboxWrites storeOutboxWrites,
-    ResourceConnectionAuditEntries auditEntries,
-    AppendTenantAuditRecords appendAuditRecords
+    StoreOutboxWrites storeOutboxWrites
 )
 {
-    public Task<CreateResourceConnectionPersistenceOutcome> InvokeAsync(
-        CreateResourceConnectionCommand command,
-        AuditActor actor,
-        CancellationToken cancellationToken = default) => transactions(
-        async (transaction, ct) =>
-        {
-            var result = await CreateAsync(ObjectId.GenerateNewId().ToString(), command, transaction.Session, ct);
-            if (result is not ResourceConnection connection)
-                return transaction.Abort(result);
-            var mutation = await auditEntries.MutationAsync(
-                connection,
-                ResourceConnectionAudit.Created,
-                transaction.Session,
-                ct);
-            await appendAuditRecords(mutation.RecordsOf(actor), transaction.Session, ct);
-            return transaction.Commit(result);
-        },
-        cancellationToken);
-
     /// <summary>Writes the connection and its event. The caller records the audit entry in the same transaction.</summary>
     public async Task<CreateResourceConnectionPersistenceOutcome> CreateAsync(
         string connectionId,
-        CreateResourceConnectionCommand command,
+        ResourceConnectionDefinition definition,
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
@@ -106,13 +80,13 @@ internal sealed class MongoCreateResourceConnection(
         var references = new[]
             {
                 new FenceRegisteredResourceRequest(
-                    command.TenantId,
-                    command.SourceResourceType,
-                    command.SourceResourceId),
+                    definition.TenantId,
+                    definition.SourceResourceType,
+                    definition.SourceResourceId),
                 new FenceRegisteredResourceRequest(
-                    command.TenantId,
-                    command.DestinationResourceType,
-                    command.DestinationResourceId),
+                    definition.TenantId,
+                    definition.DestinationResourceType,
+                    definition.DestinationResourceId),
             }.Distinct()
             .OrderBy(item => item.ResourceTypeId.Value, StringComparer.Ordinal)
             .ThenBy(item => item.ResourceId, StringComparer.Ordinal);
@@ -124,7 +98,7 @@ internal sealed class MongoCreateResourceConnection(
             resources.Add(resource);
         }
 
-        var admitted = await admission.ReadAsync(command, session, cancellationToken);
+        var admitted = await admission.ReadAsync(definition, session, cancellationToken);
         return admitted switch
         {
             ResolvedResourceConnectionTopology topology => await PersistAsync(topology),
@@ -142,15 +116,15 @@ internal sealed class MongoCreateResourceConnection(
             // the owners' locators, because a resource's group never changes, and the connection keeps them.
             var connection = ResourceConnectionFactory.Create(
                 connectionId,
-                command.TenantId,
-                command.Name,
-                command.SourceResourceType,
-                command.SourceResourceId,
-                GroupOf(command.SourceResourceType, command.SourceResourceId),
-                command.DestinationResourceType,
-                command.DestinationResourceId,
-                GroupOf(command.DestinationResourceType, command.DestinationResourceId),
-                command.EndpointId,
+                definition.TenantId,
+                definition.Name,
+                definition.SourceResourceType,
+                definition.SourceResourceId,
+                GroupOf(definition.SourceResourceType, definition.SourceResourceId),
+                definition.DestinationResourceType,
+                definition.DestinationResourceId,
+                GroupOf(definition.DestinationResourceType, definition.DestinationResourceId),
+                definition.EndpointId,
                 topology.Targets);
             try
             {
@@ -161,7 +135,7 @@ internal sealed class MongoCreateResourceConnection(
                                                             ResourceConnectionIndexes.TenantName,
                                                             connections.CollectionNamespace.CollectionName))
             {
-                return new ConnectionNameAlreadyExists(command.Name);
+                return new ConnectionNameAlreadyExists(definition.Name);
             }
 
             await storeOutboxWrites(
@@ -173,7 +147,7 @@ internal sealed class MongoCreateResourceConnection(
                             connection.Generation,
                             connection.SourceResourceGroupId,
                             connection.DestinationResourceGroupId)
-                            { EventCore = EventCore.Create(command.TenantId) }),
+                            { EventCore = EventCore.Create(definition.TenantId) }),
                 ],
                 cancellationToken);
             return connection;

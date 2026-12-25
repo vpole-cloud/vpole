@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Declarations;
@@ -138,20 +139,14 @@ public sealed class ResourceConnectionAdoptionPreviewTests(
     private async Task<ResourceConnection> CreateConnection()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var source = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "caller"))).AssertSuccess();
-        var destination = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "receiver"))).AssertSuccess();
-        var creation = Services.GetRequiredService<PersistResourceConnectionCreation>();
-        return Assert.IsType<ResourceConnection>(
-            (await creation(
-                new CreateResourceConnectionCommand(
-                    Data.TenantId,
-                    "caller-to-receiver",
-                    WebServiceResourceDeployment.ResourceType,
-                    source.WebServiceId,
-                    WebServiceResourceDeployment.ResourceType,
-                    destination.WebServiceId,
-                    "http"),
-                Data.Actor)).Value);
+        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "caller"))).AssertSuccess();
+        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "receiver"))).AssertSuccess();
+        return await Services.ConnectAsync(
+            Data,
+            "caller-to-receiver",
+            new ResourceReference("WebService", "caller"),
+            new ResourceReference("WebService", "receiver"),
+            "http");
     }
 
     private static PreviewLifecycleAdoptionRequest Request(ResourceConnection connection)

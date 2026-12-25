@@ -89,7 +89,7 @@ public sealed class AuditWriterRedactionTests(
             groupA.Id,
             destination.Id,
             groupB.Id);
-        using (var deleted = await Client.DeleteAsync($"/api/v1/resource-connections/{connection.Id}"))
+        using (var deleted = await Client.DeleteAsync($"/api/v1/resource-connections/{connection.Name}"))
             Assert.True(deleted.StatusCode == HttpStatusCode.Accepted, await deleted.Content.ReadAsStringAsync());
 
         // The tenant history is a tenant-wide view that shows every subject as recorded.

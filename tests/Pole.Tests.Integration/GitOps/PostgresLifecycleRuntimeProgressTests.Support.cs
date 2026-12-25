@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
@@ -15,6 +16,7 @@ using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceConnections;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -74,17 +76,12 @@ public abstract partial class DeclarativePipelineTestBase
                         ? Builders<PostgresCluster>.Update.Inc(item => item.Revision, 1)
                         : Builders<PostgresCluster>.Update.Inc(item => item.PlanningFence, 1));
             else if (change == "reference")
-                Assert.IsType<ResourceConnection>(
-                    (await Services.GetRequiredService<PersistResourceConnectionCreation>()(
-                        new CreateResourceConnectionCommand(
-                            owner.TenantId,
-                            "manual-postgres",
-                            PostgresResourceDeployment.ResourceType,
-                            postgres.Id,
-                            PostgresResourceDeployment.ResourceType,
-                            postgres.Id,
-                            "postgres"),
-                        Data.Actor)).Value);
+                await Services.ConnectAsync(
+                    Data,
+                    "manual-postgres",
+                    new ResourceReference("PostgresCluster", postgres.Name),
+                    new ResourceReference("PostgresCluster", postgres.Name),
+                    "postgres");
             else
                 await ChangeRuntimeApprovalAsync(change, owner, postgres.Id);
         };

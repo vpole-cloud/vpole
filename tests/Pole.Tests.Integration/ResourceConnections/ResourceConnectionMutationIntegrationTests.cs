@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Contracts;
@@ -451,19 +452,14 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
     private async Task<ResourceConnection> CreateWebConnectionAsync()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var source = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "caller"))).AssertSuccess();
-        var destination = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "receiver"))).AssertSuccess();
-        var outcome = await Services.GetRequiredService<PersistResourceConnectionCreation>()(
-            new CreateResourceConnectionCommand(
-                Data.TenantId,
-                "caller-to-receiver",
-                WebServiceResourceDeployment.ResourceType,
-                source.WebServiceId,
-                WebServiceResourceDeployment.ResourceType,
-                destination.WebServiceId,
-                "http"),
-            Data.Actor);
-        return Assert.IsType<ResourceConnection>(outcome.Value);
+        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "caller"))).AssertSuccess();
+        _ = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "receiver"))).AssertSuccess();
+        return await Services.ConnectAsync(
+            Data,
+            "caller-to-receiver",
+            new ResourceReference("WebService", "caller"),
+            new ResourceReference("WebService", "receiver"),
+            "http");
     }
 
     private Task<ResourceConnection> LoadConnectionAsync(string id) =>

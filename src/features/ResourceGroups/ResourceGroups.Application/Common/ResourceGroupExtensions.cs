@@ -25,10 +25,11 @@ public static class ResourceGroupExtensions
         ResourceCount: resourceCount,
         Tags: rg.Tags);
 
-    public static ResourceRegistrationDto ToDto(this ResourceRegistration registration) => new(
+    public static ResourceRegistrationDto ToDto(this ResourceRegistration registration, string? kind) => new(
         registration.Id,
         registration.ResourceId,
         registration.ResourceTypeId,
+        kind,
         registration.DisplayName,
         registration.OwningPluginId,
         registration.CreatedAtUtc,

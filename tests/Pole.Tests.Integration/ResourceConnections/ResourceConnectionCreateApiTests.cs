@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using System.Text;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
@@ -61,13 +62,12 @@ public sealed class ResourceConnectionCreateApiTests(
 
         using var response = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
-            Body(sourceId, destinationId));
+            Body());
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var accepted = await response.Content.ReadFromJsonAsync<CreateResourceConnectionResponse>();
         Assert.NotNull(accepted);
         Assert.Equal("Pending", accepted.Status);
-        Assert.Equal([targetId], accepted.TargetIds);
         var connection = await Connections.Find(item => item.Id == accepted.Id).SingleAsync();
         var active = Assert.IsType<ActiveResourceConnection>(connection.Lifecycle);
         var snapshot = Assert.Single(active.Targets).Snapshot;
@@ -88,7 +88,7 @@ public sealed class ResourceConnectionCreateApiTests(
 
         using var duplicate = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
-            Body(sourceId, destinationId));
+            Body());
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         Assert.Equal(1, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
         Assert.Equal(1, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, CreatedEventType));
@@ -114,7 +114,7 @@ public sealed class ResourceConnectionCreateApiTests(
 
         using var response = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
-            Body(sourceId, destinationId));
+            Body());
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
@@ -158,7 +158,7 @@ public sealed class ResourceConnectionCreateApiTests(
 
         using var response = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
-            Body(sourceId, destinationId));
+            Body());
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var connection = await Connections.Find(item => item.Name == "orders-cache").SingleAsync();
@@ -183,7 +183,10 @@ public sealed class ResourceConnectionCreateApiTests(
 
         using var response = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
-            Body(sourceId, destinationId));
+            Body() with
+            {
+                Destination = new ResourceReference("RedisService", "foreign-group"),
+            });
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
@@ -200,7 +203,7 @@ public sealed class ResourceConnectionCreateApiTests(
 
         using var response = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
-            Body(sourceId, destinationId));
+            Body());
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
@@ -234,7 +237,7 @@ public sealed class ResourceConnectionCreateApiTests(
 
         using var response = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
-            Body(sourceId, destinationId));
+            Body());
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
@@ -263,14 +266,14 @@ public sealed class ResourceConnectionCreateApiTests(
         await SetTenantRoleAsync(TenantRole.Viewer);
         using var rejected = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
-            Body(sourceId, destinationId, "viewer-link"));
+            Body("viewer-link"));
         Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
         foreach (var role in new[] { TenantRole.Member, TenantRole.Admin, TenantRole.Owner })
         {
             await SetTenantRoleAsync(role);
             using var accepted = await Client.PostAsJsonAsync(
                 "/api/v1/resource-connections",
-                Body(sourceId, destinationId, $"{role.ToString().ToLowerInvariant()}-link"));
+                Body($"{role.ToString().ToLowerInvariant()}-link"));
             Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
         }
     }
@@ -284,18 +287,18 @@ public sealed class ResourceConnectionCreateApiTests(
         await SeedReferenceAsync(RedisConnectionEndpoints.ResourceType, destinationId, "destination-group");
         using var unsupportedSource = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
-            Body(sourceId, destinationId) with
+            Body() with
             {
-                SourceResourceType = "third-party/widget",
+                Source = new ResourceReference("Widget", "source-group"),
             });
-        // Creation is authorized in the source's group, so a type without a named locator is rejected first.
+        // Creation is authorized in the source's group, so a kind that is not registered is rejected first.
         Assert.Equal(HttpStatusCode.BadRequest, unsupportedSource.StatusCode);
-        Assert.Contains("sourceResourceType", await unsupportedSource.Content.ReadAsStringAsync());
+        Assert.Contains("source.kind", await unsupportedSource.Content.ReadAsStringAsync());
         using var unsupportedEndpoint = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
-            Body(sourceId, destinationId) with
+            Body() with
             {
-                EndpointId = "arbitrary-port",
+                Endpoint = "arbitrary-port",
             });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, unsupportedEndpoint.StatusCode);
         Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
@@ -328,7 +331,7 @@ public sealed class ResourceConnectionCreateApiTests(
             destinationGroup,
             targetId,
             "destination-namespace");
-        using var created = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body(sourceId, destinationId));
+        using var created = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body());
         var accepted = await created.Content.ReadFromJsonAsync<CreateResourceConnectionResponse>();
         Assert.NotNull(accepted);
 
@@ -367,21 +370,85 @@ public sealed class ResourceConnectionCreateApiTests(
             $"/api/v1/resource-connections?pageNumber=1&pageSize=10&sourceResourceId={sourceId}");
         Assert.Equal(HttpStatusCode.BadRequest, incompleteFilter.StatusCode);
 
-        using var deniedDelete = await Client.DeleteAsync($"/api/v1/resource-connections/{accepted.Id}");
+        using var deniedDelete = await Client.DeleteAsync($"/api/v1/resource-connections/{accepted.Name}");
         Assert.Equal(HttpStatusCode.Forbidden, deniedDelete.StatusCode);
         await SetTenantRoleAsync(TenantRole.Member);
-        using var deletion = await Client.DeleteAsync($"/api/v1/resource-connections/{accepted.Id}");
+        using var deletion = await Client.DeleteAsync($"/api/v1/resource-connections/{accepted.Name}");
         Assert.Equal(HttpStatusCode.Accepted, deletion.StatusCode);
         var persisted = await Connections.Find(item => item.Id == accepted.Id).SingleAsync();
         var cleanup = Assert.IsType<DeletingResourceConnection>(persisted.Lifecycle);
         Assert.Equal("source-namespace", Assert.Single(cleanup.Targets).Snapshot.Sources[0].Namespace);
         Assert.Equal(1, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, DeletionEventType));
 
-        using var repeated = await Client.DeleteAsync($"/api/v1/resource-connections/{accepted.Id}");
+        using var repeated = await Client.DeleteAsync($"/api/v1/resource-connections/{accepted.Name}");
         Assert.Equal(HttpStatusCode.Accepted, repeated.StatusCode);
         Assert.Equal(1, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, DeletionEventType));
         using var deletingRead = await Client.GetAsync($"/api/v1/resource-connections/{accepted.Id}");
         Assert.Equal("Deleting", (await deletingRead.Content.ReadFromJsonAsync<ResourceConnectionDto>())!.Status);
+    }
+
+    [Fact]
+    public async Task Delete_with_the_read_ETag_removes_that_version_and_refuses_another()
+    {
+        await SeedConnectableAsync();
+        using var created = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body());
+        var accepted = (await created.Content.ReadFromJsonAsync<CreateResourceConnectionResponse>())!;
+        Assert.Equal($"/api/v1/resource-connections/{accepted.Id}", created.Headers.Location?.OriginalString);
+        using var read = await Client.GetAsync($"/api/v1/resource-connections/{accepted.Id}");
+        var tag = read.Headers.ETag!.Tag;
+        Assert.Equal($"\"{accepted.Id}.{accepted.Generation}\"", tag);
+
+        foreach (var outdated in new[] { $"\"{accepted.Id}.{accepted.Generation + 1}\"", $"\"{Id()}.1\"", "unreadable" })
+        {
+            using var refused = await DeleteAsync(accepted.Name, outdated);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
+            Assert.Contains("resource-connections.version-changed", await refused.Content.ReadAsStringAsync());
+        }
+
+        Assert.IsType<ActiveResourceConnection>(
+            (await Connections.Find(item => item.Id == accepted.Id).SingleAsync()).Lifecycle);
+        Assert.Equal(0, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, DeletionEventType));
+
+        using var deleted = await DeleteAsync(accepted.Name, tag);
+        Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
+        Assert.Equal(1, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, DeletionEventType));
+    }
+
+    [Fact]
+    public async Task Delete_answers_a_missing_name_and_an_ID_like_a_hidden_connection()
+    {
+        await SeedConnectableAsync();
+        using var created = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body());
+        var accepted = (await created.Content.ReadFromJsonAsync<CreateResourceConnectionResponse>())!;
+
+        foreach (var name in new[] { "missing", accepted.Id })
+        {
+            using var response = await DeleteAsync(name);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Contains("resource-connections.not-found", body);
+            Assert.Contains("resourceName", body);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{ "name": "orders-cache", "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData("""{ "name": "orders-cache", "source": null, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData("""{ "name": "orders-cache", "source": { "kind": "WebService", "name": "source\u0000group" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData("""{ "name": "orders-cache", "source": { "kind": "WebService" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData("""{ "name": "orders-cache", "source": { "name": "source-group" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData("""{ "name": "Orders", "source": { "kind": "WebService", "name": "source-group" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData("""{ "name": "orders-cache", "source": { "kind": "WebService", "name": "source-group" }, "destination": { "kind": "RedisService", "name": "destination-group" } }""")]
+    [InlineData("null")]
+    public async Task Create_refuses_an_incomplete_body(string json)
+    {
+        await SeedConnectableAsync();
+
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
+        using var response = await Client.PostAsync("/api/v1/resource-connections", content);
+
+        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
     }
 
     [Fact]
@@ -450,6 +517,31 @@ public sealed class ResourceConnectionCreateApiTests(
             read.Targets,
             target => target.Phase == "Apply" && target.Status == "Pending" &&
                 target.Host == "cache-svc.new-namespace.svc.cluster.local");
+    }
+
+    private async Task SeedConnectableAsync()
+    {
+        var (sourceId, destinationId, targetId) = (Id(), Id(), Id());
+        var source = await SeedReferenceAsync(SourceType, sourceId, "source-group");
+        var destination = await SeedReferenceAsync(
+            RedisConnectionEndpoints.ResourceType,
+            destinationId,
+            "destination-group");
+        await SeedDeploymentAsync(SourceType, sourceId, source, targetId, "source-namespace");
+        await SeedDeploymentAsync(
+            RedisConnectionEndpoints.ResourceType,
+            destinationId,
+            destination,
+            targetId,
+            "destination-namespace");
+    }
+
+    private async Task<HttpResponseMessage> DeleteAsync(string name, string? ifMatch = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/resource-connections/{name}");
+        if (ifMatch is not null)
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        return await Client.SendAsync(request);
     }
 
     private async Task SetTenantRoleAsync(TenantRole role)
@@ -537,15 +629,11 @@ public sealed class ResourceConnectionCreateApiTests(
         return deployment;
     }
 
-    private static CreateResourceConnectionBody Body(
-        string sourceId,
-        string destinationId,
-        string name = "orders-cache") => new(
+    /// <summary>The seeded resources have the names of their groups.</summary>
+    private static CreateResourceConnectionBody Body(string name = "orders-cache") => new(
         name,
-        SourceType.Value,
-        sourceId,
-        RedisConnectionEndpoints.ResourceType.Value,
-        destinationId,
+        new ResourceReference("WebService", "source-group"),
+        new ResourceReference("RedisService", "destination-group"),
         RedisConnectionEndpoints.Redis.Id);
 
     private static string Id() => ObjectId.GenerateNewId().ToString();

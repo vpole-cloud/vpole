@@ -217,7 +217,8 @@ beforeEach(() => {
             registrationId: 'registration',
             resourceTypeId: 'example/queue',
             resourceId: 'destination',
-            displayName: 'Orders queue',
+            kind: 'Queue',
+            displayName: 'orders-queue',
           },
         ],
         totalCount: 1,
@@ -362,10 +363,11 @@ it('creates a custom provider declaration, then prevents duplicate declarations 
   connectionItems = [connection]
   await click('Create network access')
   const write = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
-  expect(JSON.parse(String(write[1]?.body))).toMatchObject({
-    destinationResourceType: 'example/queue',
-    endpointId: 'orders',
-    sourceResourceId: 'app',
+  expect(JSON.parse(String(write[1]?.body))).toEqual({
+    name: 'orders-network',
+    source: { kind: 'WebService', name: service.name },
+    destination: { kind: 'Queue', name: 'orders-queue' },
+    endpoint: 'orders',
   })
   await input(controls('Destination resource')[0], 'registration')
   await input(controls('Connection endpoint')[0], 'orders')
@@ -434,6 +436,49 @@ it('hides disconnecting a connection without the delete permission in its destin
 it('offers disconnecting a connection with the delete permission in both of its groups', async () => {
   await render(service, true, 'alpha', true, false, deleteOnlyInGroup)
   expect(button('Disconnect network access')).toBeDefined()
+})
+const deletions = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+it('deletes a connection by name, at the version the list shows', async () => {
+  await render()
+  await click('Disconnect network access')
+  connectionItems = []
+  await click('Disconnect network')
+  const [[url, init]] = deletions()
+  expect(new URL(String(url)).pathname).toBe('/api/v1/resource-connections/Orders%20network')
+  expect(new Headers(init?.headers).get('If-Match')).toBe('"connection.2"')
+  expect(container.querySelector('dialog')).toBeNull()
+})
+it('loads a changed connection again and deletes it only after another confirmation', async () => {
+  const answer = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === 'DELETE' && new Headers(init.headers).get('If-Match') !== '"connection.3"'
+      ? json({ title: 'Connection changed after you read it', status: 412 }, 412)
+      : answer(input, init),
+  )
+  await render()
+  await click('Disconnect network access')
+  connectionItems = [{ ...connection, generation: 3 }]
+  await click('Disconnect network')
+  expect(deletions()).toHaveLength(1)
+  expect(container.querySelector('dialog')?.textContent).toContain('changed after you opened it')
+  await click('Disconnect network')
+  expect(deletions().map(([, init]) => new Headers(init?.headers).get('If-Match'))).toEqual([
+    '"connection.2"',
+    '"connection.3"',
+  ])
+  expect(container.querySelector('dialog')).toBeNull()
+})
+it('closes the confirmation when another connection has the name by now', async () => {
+  const answer = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === 'DELETE' ? json({ title: 'Changed', status: 412 }, 412) : answer(input, init),
+  )
+  await render()
+  await click('Disconnect network access')
+  connectionItems = [{ ...connection, id: 'replacement', generation: 1 }]
+  await click('Disconnect network')
+  expect(deletions()).toHaveLength(1)
+  expect(container.querySelector('dialog')).toBeNull()
 })
 it('viewer access cannot mutate or start configuration drafts', async () => {
   await render(service, false)

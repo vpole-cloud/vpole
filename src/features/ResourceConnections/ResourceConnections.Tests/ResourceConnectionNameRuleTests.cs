@@ -6,8 +6,8 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
+using Pole.Features.ResourceConnections.Application.Commands;
 using Pole.Features.ResourceConnections.Application.Declarations;
-using Pole.Features.ResourceConnections.Application.Endpoints;
 using Pole.Features.ResourceConnections.Application.Topology;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
@@ -75,18 +75,20 @@ public sealed class ResourceConnectionNameRuleTests
 
     [Theory]
     [MemberData(nameof(Names))]
-    public void Rest_follows_the_name_rule(string name, bool valid)
+    public void The_command_follows_the_name_rule(string name, bool valid)
     {
         var result = new CreateResourceConnectionValidator().Validate(
-            new CreateResourceConnectionRequest(
-                new CreateResourceConnectionBody(name, "pole/web-service", ValidId, "pole/redis", ValidId, "redis"),
+            new CreateResourceConnection(
                 "tenant",
-                new CurrentUser("user", "user@example.test")));
+                name,
+                new ResourceReference("WebService", "orders"),
+                new ResourceReference("RedisService", "cache"),
+                "redis"));
 
         if (valid)
             Assert.True(result.IsValid);
         else
-            Assert.Equal("Body.Name", Assert.Single(result.Errors).PropertyName);
+            Assert.Equal("Name", Assert.Single(result.Errors).PropertyName);
     }
 
     [Theory]

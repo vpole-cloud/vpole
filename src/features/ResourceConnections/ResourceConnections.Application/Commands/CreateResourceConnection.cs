@@ -99,7 +99,7 @@ internal sealed class CreateResourceConnectionHandler(
         if (!endpoints.SupportsSource(sourceType))
             return new ResourceConnectionCommandError(new ConnectionSourceUnsupported());
 
-        var definition = new CreateResourceConnectionCommand(
+        var definition = new ResourceConnectionDefinition(
             command.TenantId,
             command.Name,
             sourceType,

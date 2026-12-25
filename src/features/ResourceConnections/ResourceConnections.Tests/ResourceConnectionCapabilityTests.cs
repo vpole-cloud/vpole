@@ -22,36 +22,14 @@ public sealed class ResourceConnectionCapabilityTests
     private static readonly ResourceTypeId CustomType = ResourceTypeId.Create("example/queue");
 
     [Fact]
-    public async Task ProviderOutsideBuiltInSet_IsAcceptedByCreateHandler()
+    public void ProviderOutsideBuiltInSet_IsSupported()
     {
-        var called = false;
         var catalog = new ResourceConnectionEndpointCatalog(
             [new ResourceConnectionSourceCapability(CustomType)],
             [new CustomDestinationCapability()]);
-        var handler = new CreateResourceConnectionHandler(
-            (command, _, _) =>
-            {
-                called = true;
-                Assert.Equal(CustomType, command.SourceResourceType);
-                Assert.Equal(CustomType, command.DestinationResourceType);
-                return Task.FromResult<CreateResourceConnectionPersistenceOutcome>(new ConnectionResourceMissing());
-            },
-            catalog);
 
-        var result = await handler.HandleAsync(
-            new CreateResourceConnectionRequest(
-                new CreateResourceConnectionBody(
-                    "queue-link",
-                    CustomType.Value,
-                    "source-id",
-                    CustomType.Value,
-                    "destination-id",
-                    "queue"),
-                "tenant-id",
-                new CurrentUser("test-user", null)));
-
-        Assert.True(called);
-        Assert.IsType<ConnectionResourceMissing>(result.Value);
+        Assert.True(catalog.SupportsSource(CustomType));
+        Assert.True(catalog.SupportsDestination(CustomType));
     }
 
     [Fact]

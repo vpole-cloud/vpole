@@ -4,6 +4,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
@@ -16,6 +17,7 @@ using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.WebServices.Application.Lifecycle;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceConnections;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -200,17 +202,12 @@ public sealed class ConnectionLifecycleGraphTests(
             .SingleAsync();
         var backend = await WebServices.Find(item => item.TenantId == Data.TenantId && item.Name == "backend")
             .SingleAsync();
-        var added = Assert.IsType<ResourceConnection>(
-            (await Services.GetRequiredService<PersistResourceConnectionCreation>()(
-                new CreateResourceConnectionCommand(
-                    owner.TenantId,
-                    "unreviewed",
-                    ResourceTypeId.Create("pole/web-service"),
-                    web.Id,
-                    ResourceTypeId.Create("pole/web-service"),
-                    backend.Id,
-                    "http"),
-                Data.Actor)).Value);
+        var added = await Services.ConnectAsync(
+            Data,
+            "unreviewed",
+            new ResourceReference("WebService", web.Name),
+            new ResourceReference("WebService", backend.Name),
+            "http");
         await Services.GetRequiredService<RepositorySourceJob>()
             .ProcessAsync(new GitSourceIdentity(owner.TenantId, owner.Id), default);
         var run = (await sources.RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;

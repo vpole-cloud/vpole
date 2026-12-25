@@ -9,9 +9,9 @@ adds a narrow Kubernetes ingress allowance over the runtime cell's default-deny 
 A connection has an immutable `Name`, source resource, destination resource, and endpoint ID.
 Names are unique within the tenant and this resource kind. A new name is a technical name of at most 30 characters
 (`ResourceConnectionName`): lowercase letters, digits and hyphens, starting with a letter and ending with a letter or
-digit. REST, GitOps and the console use this one rule. References use stable resource IDs;
-deleting and recreating a resource with the same name never reconnects an old declaration.
-This preserves the future IaC address model of `kind/name` without implementing an IaC engine.
+digit. REST, GitOps and the console use this one rule. A request and a manifest name resources by kind and name; the
+connection stores their stable IDs, so deleting and recreating a resource with the same name never reconnects an old
+declaration.
 
 The built-in providers register WebServices, Redis services, PostgreSQL clusters, and Function Apps
 as sources. Functions are source-only. Any provider can register a source capability when its pods
@@ -102,11 +102,11 @@ connection is not visible.
 
 | Method and path                                  | Behavior                                                                                                                                                                                                         |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /`                                         | Validate and persist a directed declaration; return `202 Accepted` with pending targets                                                                                                                          |
-| `GET /{id}`                                      | Read current connection and per-target reconciliation state                                                                                                                                                      |
+| `POST /`                                         | Create a connection between two resources named by kind and name; return `202 Accepted` while its policies are pending                                                                                           |
+| `GET /{id}`                                      | Read current connection and per-target reconciliation state. The `ETag` is its version                                                                                                                           |
 | `GET /?pageNumber=1&pageSize=10`                 | List the tenant's connections; optional `sourceResourceType` and `sourceResourceId` filter an exact consumer and must be supplied together; page size is bounded to 100 and the offset must fit a 32-bit integer |
 | `GET /endpoints?resourceType=...&resourceId=...` | Discover published endpoint identity, display name, application protocol, TCP service port and non-secret configuration                                                                                          |
-| `DELETE /{id}`                                   | Request cleanup; return `202 Accepted` while deletion is pending                                                                                                                                                 |
+| `DELETE /{name}`                                 | Request cleanup; return `202 Accepted` while deletion is pending. `If-Match` is optional; another version is a 412                                                                                               |
 
 Discovery optionally accepts the paired `sourceResourceType` and `sourceResourceId` query
 fields. Its topology is `NotEvaluated`, `Eligible`, or `Ineligible` with a fixed reason code.
@@ -127,18 +127,24 @@ Discovery uses read-only registration and deployment snapshots. Creation and mut
 their transaction fences and share the same target-cardinality evaluator, so a stale eligible
 response never authorizes a connection after topology changes.
 
-Example creation body:
+Example creation body, with the shape of a `ResourceConnection` manifest:
 
 ```json
 {
     "name": "orders-cache",
-    "sourceResourceType": "pole/web-service",
-    "sourceResourceId": "507f1f77bcf86cd799439011",
-    "destinationResourceType": "pole/redis",
-    "destinationResourceId": "507f1f77bcf86cd799439012",
-    "endpointId": "redis"
+    "source": { "kind": "WebService", "name": "orders" },
+    "destination": { "kind": "RedisService", "name": "cache" },
+    "endpoint": "redis"
 }
 ```
+
+An unknown kind is a 400 for `source.kind` or `destination.kind`. A missing resource, or one in a group that the user
+cannot read, is the 404 of the feature that owns it; the source is checked first. The list of a resource group's resources
+returns the `kind` of each one.
+
+The `ETag` is the connection's ID and `Generation`. `Generation` changes with the desired policy, not when a policy is
+applied. This also happens without a user's change: when a resource moves or its provider changes the published port,
+`RefreshResolvedTargets` raises it. A client that then gets a 412 reads the connection again and asks the user again.
 
 There is no update operation for declaration identity. Create a new connection when those
 references change. An accepted declaration has not yet established network access. `Applied`
@@ -198,8 +204,7 @@ generate cleanup reads; there is currently no garbage-collection policy.
 ### Shared commands
 
 `CreateResourceConnection` and `DeleteResourceConnection` in the `Commands` folder change a connection for a user and for
-Git. GitOps sends them. The API still has its own handlers, which write through the same steps, until it moves to the
-commands in [#350](https://github.com/vpole-cloud/vpole/issues/350).
+Git. The endpoints and the GitOps provider only translate to them and back; `ResourceCommandBoundaryTests` checks it.
 
 - The creation names both resources by kind and name. A user needs `pole/resource-connections.write` in the group of each
   one. The handler connects the IDs that were authorized, and Git the IDs of its accepted plan. Neither looks a name up
@@ -207,7 +212,8 @@ commands in [#350](https://github.com/vpole-cloud/vpole/issues/350).
 - The deletion addresses the connection by name and needs `pole/resource-connections.delete` in both groups. A user can
   accept a version: the connection's ID and `Generation`. `Revision` also grows when a policy is applied. Git accepts the
   revision and planning fence of its approved plan.
-- A repeated deletion answers like the first one and changes nothing.
+- A repeated deletion without a version answers like the first one and changes nothing. With the version of the first
+  request it is refused, because the deletion raised `Generation`.
 - `ResourceConnectionCommandError` lists every refusal, and each entry translates it.
 
 ### Deletion confirmation

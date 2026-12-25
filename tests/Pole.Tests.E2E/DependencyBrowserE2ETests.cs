@@ -296,7 +296,7 @@ public sealed class DependencyBrowserE2ETests(
                 $"postgres-{suffix}");
             resources.Defer(
                 "delete PostgreSQL network declaration",
-                cleanup => DeleteIfPresentAsync($"/api/v1/resource-connections/{pgConnectionId}", cleanup));
+                cleanup => DeleteIfPresentAsync($"/api/v1/resource-connections/postgres-{suffix}", cleanup));
             // Persisted partial success must not create another PostgreSQL declaration.
             await ReloadDependenciesAsync(page, appId);
             await content.GetByText($"postgres-{suffix}", new LocatorGetByTextOptions { Exact = true }).WaitForAsync();
@@ -309,7 +309,7 @@ public sealed class DependencyBrowserE2ETests(
                 $"redis-{suffix}");
             resources.Defer(
                 "delete Redis network declaration",
-                cleanup => DeleteIfPresentAsync($"/api/v1/resource-connections/{redisConnectionId}", cleanup));
+                cleanup => DeleteIfPresentAsync($"/api/v1/resource-connections/redis-{suffix}", cleanup));
             await WaitProbeAsync(groupId, appName, "Succeeded", "Succeeded", ct);
             // Remove the test's bootstrapped literal addresses before explicitly choosing provider-owned references.
             var latest = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{appId}", null, ct);

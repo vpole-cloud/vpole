@@ -27,8 +27,6 @@ internal static class ResourceConnectionAudit
             new TenantAuditAction(DeletionRequested, AuditVisibility.ResourceReaders, []),
         ]);
 
-    public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
-
     /// <summary>
     ///     An entry of <paramref name="actionId" /> for <paramref name="connection" />, naming its source and
     ///     destination from <paramref name="resources" />. A connection of a resource to itself names it once.

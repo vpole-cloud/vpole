@@ -4,6 +4,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Pole.Actors;
 using Pole.Features.Audit.Domain;
+using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceConnections.Application.Commands;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Endpoints;
 using Pole.Features.WebServices.Application.Common;
@@ -21,26 +23,20 @@ public sealed partial class ResourceConnectionMutationIntegrationTests
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("connection-audit"));
         var source = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "caller"))).AssertSuccess();
         var destination = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "receiver"))).AssertSuccess();
-        var create = new CreateResourceConnectionRequest(
-            new CreateResourceConnectionBody(
-                "audited-link",
-                WebServiceResourceDeployment.ResourceType.Value,
-                source.WebServiceId,
-                WebServiceResourceDeployment.ResourceType.Value,
-                destination.WebServiceId,
-                "http"),
+        var create = new CreateResourceConnection(
             Data.TenantId,
-            Data.User);
-        var created = Assert.IsType<CreateResourceConnectionResponse>(
-            (await Mediator.Send(create)).AssertHandlerOutcome().Value);
-        Assert.IsType<ConnectionNameAlreadyExists>((await Mediator.Send(create)).AssertHandlerOutcome().Value);
-        Services.GetRequiredService<ActorContext>()
-            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
-        var delete = new DeleteResourceConnectionRequest(created.Id, Data.TenantId, Data.User);
-        Assert.IsType<DeleteResourceConnectionResponse>((await Mediator.Send(delete)).AssertHandlerOutcome().Value);
-        Assert.IsType<DeleteResourceConnectionResponse>((await Mediator.Send(delete)).AssertHandlerOutcome().Value);
+            "audited-link",
+            new ResourceReference("WebService", "caller"),
+            new ResourceReference("WebService", "receiver"),
+            "http");
+        var created = Assert.IsType<ResourceConnectionSaved>((await Services.SendAsUserAsync(Data, create)).Value);
+        Assert.IsType<ConnectionNameAlreadyExists>(
+            Assert.IsType<ResourceConnectionCommandError>((await Services.SendAsUserAsync(Data, create)).Value).Value);
+        var delete = new DeleteResourceConnection(Data.TenantId, "audited-link");
+        Assert.IsType<ResourceConnectionSaved>((await Services.SendAsUserAsync(Data, delete)).Value);
+        Assert.IsType<ResourceConnectionSaved>((await Services.SendAsUserAsync(Data, delete)).Value);
 
-        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, created.Id);
+        var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, created.ConnectionId);
         Assert.Equal(
             ["pole/resource-connection.created", "pole/resource-connection.deletion-requested"],
             records.Select(record => record.ActionId));
@@ -53,7 +49,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests
                     [
                         new AuditSubjectRecord("pole/web-service", source.WebServiceId, "caller", group.Id, null),
                         new AuditSubjectRecord("pole/web-service", destination.WebServiceId, "receiver", group.Id, null),
-                        new AuditSubjectRecord("pole/resource-connection", created.Id, "audited-link", group.Id, null),
+                        new AuditSubjectRecord("pole/resource-connection", created.ConnectionId, "audited-link", group.Id, null),
                     ],
                     record.Subjects);
                 Assert.Empty(record.Changes);

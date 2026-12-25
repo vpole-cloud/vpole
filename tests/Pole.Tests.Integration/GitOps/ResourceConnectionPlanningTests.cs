@@ -5,14 +5,17 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Features.Audit.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.ResourceConnections.Application.Commands;
 using Pole.Features.ResourceConnections.Application.Connections;
 using Pole.Features.ResourceConnections.Application.Declarations;
 using Pole.Features.ResourceConnections.Application.Endpoints;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceConnections;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -50,13 +53,10 @@ public sealed class ResourceConnectionPlanningTests(
             .OperationsAsync(Data.TenantId, source, unchanged.Context!.RunId, 1, 30, default))!.Items;
         Assert.Equal(GitPlannedAction.NoOp, operations.Single(item => item.Kind == "ResourceConnection").Plan!.Action);
 
-        Services.GetRequiredService<ActorContext>()
-            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
-        var deletion = await Services.GetRequiredService<BeginResourceConnectionDeletion>()(
-            connection.TenantId,
-            connection.Id,
-            Data.Actor);
-        Assert.IsType<ResourceConnectionGitOwned>(deletion.Value);
+        var deletion = await Services.SendAsUserAsync(
+            Data,
+            new DeleteResourceConnection(connection.TenantId, connection.Name));
+        Assert.IsType<ResourceConnectionGitOwned>(Assert.IsType<ResourceConnectionCommandError>(deletion.Value).Value);
         // The run records the creation once; a loopback names its resource once. A refused deletion records nothing.
         var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, connection.Id));
         Assert.Equal("pole/resource-connection.created", record.ActionId);

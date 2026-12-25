@@ -248,9 +248,8 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
         name: 'connection',
         endpointId: 'primary',
         generation: 1,
-        status: 'Active',
-        targetIds: ['target-1'],
-        ...echo(r, 'name', 'endpointId'),
+        status: 'Pending',
+        ...echo(r, 'name'),
       }),
     ],
     [

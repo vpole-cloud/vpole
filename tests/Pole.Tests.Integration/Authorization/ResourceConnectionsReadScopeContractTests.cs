@@ -119,10 +119,11 @@ public sealed class ResourceConnectionsReadScopeContractTests(
         {
             var before = await StoredStateAsync(id);
             var read = await AssertNotFoundAsync(HttpMethod.Get, $"{Route}/{id}");
-            var delete = await AssertNotFoundAsync(HttpMethod.Delete, $"{Route}/{id}");
+            var delete = await AssertNotFoundAsync(HttpMethod.Delete, $"{Route}/{await NameAsync(id)}");
             Assert.Contains(NotFound, read);
             // A hidden and a missing connection answer alike, and the answer names no group.
             Assert.Equal(Problem(read), Problem(await AssertNotFoundAsync(HttpMethod.Get, $"{Route}/{GuardedAction.NewId()}")));
+            Assert.Equal(Problem(delete), Problem(await AssertNotFoundAsync(HttpMethod.Delete, $"{Route}/missing")));
             Assert.DoesNotContain(hidden.Id, read + delete);
             Assert.Equal(before, await StoredStateAsync(id));
         }
@@ -140,7 +141,11 @@ public sealed class ResourceConnectionsReadScopeContractTests(
             using (var read = await Client.GetAsync($"{Route}/{id}"))
                 Assert.True(read.StatusCode == HttpStatusCode.OK, await read.Content.ReadAsStringAsync());
             var before = await StoredStateAsync(id);
-            await AssertForbiddenAsync(HttpMethod.Delete, $"{Route}/{id}", null, ResourceConnectionsPermissions.Delete);
+            await AssertForbiddenAsync(
+                HttpMethod.Delete,
+                $"{Route}/{await NameAsync(id)}",
+                null,
+                ResourceConnectionsPermissions.Delete);
             Assert.Equal(before, await StoredStateAsync(id));
         }
 
@@ -148,7 +153,7 @@ public sealed class ResourceConnectionsReadScopeContractTests(
             Data.TenantId,
             new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Member, [visibleC.Id] = TenantRole.Member });
         var granted = Between(visibleA, visibleC).Single();
-        using var accepted = await Client.DeleteAsync($"{Route}/{granted}");
+        using var accepted = await Client.DeleteAsync($"{Route}/{await NameAsync(granted)}");
         Assert.True(accepted.StatusCode == HttpStatusCode.Accepted, await accepted.Content.ReadAsStringAsync());
     }
 
@@ -238,19 +243,20 @@ public sealed class ResourceConnectionsReadScopeContractTests(
     private IReadOnlyList<string> Between(ResourceGroup source, ResourceGroup destination) =>
         connections.GetValueOrDefault((source.Id, destination.Id)) ?? [];
 
-    private object CreateBody(ResourceGroup source, ResourceGroup destination) => new
+    private static object CreateBody(ResourceGroup source, ResourceGroup destination) => new
     {
         name = $"new-{ObjectId.GenerateNewId().ToString()[^10..]}",
-        sourceResourceType = "pole/web-service",
-        sourceResourceId = resources[source.Id].WebServiceId,
-        destinationResourceType = "pole/redis",
-        destinationResourceId = resources[destination.Id].RedisId,
-        endpointId = "redis",
+        source = new { kind = "WebService", name = $"source-{source.Name}" },
+        destination = new { kind = "RedisService", name = $"cache-{destination.Name}" },
+        endpoint = "redis",
     };
 
     private string Discovery(ResourceGroup destination, ResourceGroup source) =>
         $"{Route}/endpoints?resourceType=pole%2Fredis&resourceId={resources[destination.Id].RedisId}" +
         $"&sourceResourceType=pole%2Fweb-service&sourceResourceId={resources[source.Id].WebServiceId}";
+
+    private async Task<string> NameAsync(string id) =>
+        (await Fixture.Database.ResourceConnections().Find(item => item.Id == id).SingleAsync()).Name;
 
     private async Task<string> StoredStateAsync(string id)
     {

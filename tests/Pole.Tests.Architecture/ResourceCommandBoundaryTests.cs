@@ -17,7 +17,7 @@ namespace Pole.Tests.Architecture;
 public sealed class ResourceCommandBoundaryTests
 {
     /// <summary>Features whose REST and GitOps mutations are already shared.</summary>
-    private static readonly string[] Features = ["RedisServices", "SeaweedFS"];
+    private static readonly string[] Features = ["RedisServices", "SeaweedFS", "ResourceConnections"];
 
     /// <summary>Endpoints of operations that only a user has: Git declares neither buckets nor credentials.</summary>
     private static readonly string[] UserOnlyEndpoints =
@@ -35,7 +35,7 @@ public sealed class ResourceCommandBoundaryTests
     ///     service is added here deliberately.
     /// </summary>
     private const string AllowedService =
-        @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction)$";
+        @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission)$";
 
     [Fact]
     public void Entries_change_resources_only_through_commands()

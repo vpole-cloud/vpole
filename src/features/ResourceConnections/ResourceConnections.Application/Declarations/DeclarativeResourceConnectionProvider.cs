@@ -74,7 +74,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
             return new DeclarationReadBlocked(
                 new DeclarationReferenceUnavailable(sourceId is null ? spec.Source : spec.Destination));
 
-        var command = new CreateResourceConnectionCommand(
+        var command = new ResourceConnectionDefinition(
             request.TenantId,
             request.Declaration.Address.Name,
             sourceType,
@@ -83,7 +83,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
             destinationId,
             spec.Endpoint);
         var projection = Project(
-            new CreateResourceConnectionCommand(
+            new ResourceConnectionDefinition(
                 current.TenantId,
                 current.Name,
                 ResourceTypeId.Create(current.SourceResourceTypeId),
@@ -281,7 +281,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
     private static RemoveLifecycleResourceOutcome Refused(ResourceConnectionCommandError error) => error switch
     {
         ActorDeclined or ResourceConnectionGitOwned => new StaleGitExecution(),
-        // The refusal aborted the transaction, so Git reads the connection again before it records a removal.
+        // The refusal aborted the transaction, so nothing can be recorded; the run needs a new preview.
         ResourceConnectionNameNotFound or ResourceConnectionDeletionConflict or ResourceConnectionVersionChanged =>
             new DeclarationPreconditionsChanged(),
         // Only a creation has these answers.
@@ -457,7 +457,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
                     current.Revision),
             ]),
             Project(
-                new CreateResourceConnectionCommand(
+                new ResourceConnectionDefinition(
                     current.TenantId,
                     current.Name,
                     ResourceTypeId.Create(current.SourceResourceTypeId),
@@ -529,7 +529,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
         return new DeclarationFenced();
     }
 
-    private static DeclarationProjection Project(CreateResourceConnectionCommand command) => new(
+    private static DeclarationProjection Project(ResourceConnectionDefinition command) => new(
         DeclarationJson.Write(
             new
             {
@@ -565,7 +565,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
         return source is null || destination is null
             ? null
             : new ResolvedDeclaration(
-                new CreateResourceConnectionCommand(
+                new ResourceConnectionDefinition(
                     tenantId,
                     declaration.Address.Name,
                     TypeOf(spec.Source.Kind)!.Value,
@@ -628,7 +628,7 @@ internal sealed class DeclarativeResourceConnectionProvider(
     );
 
     private sealed record ResolvedDeclaration(
-        CreateResourceConnectionCommand Command,
+        ResourceConnectionDefinition Command,
         IReadOnlyList<ResourceRegistrationPlanningSnapshot> Registrations
     )
     {

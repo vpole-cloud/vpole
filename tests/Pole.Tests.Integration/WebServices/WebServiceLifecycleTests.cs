@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Application.Admission;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.DeploymentTargets.Domain;
@@ -28,6 +29,7 @@ using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.GitOps;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceConnections;
 using Xunit;
 using Xunit.Sdk;
 
@@ -187,18 +189,12 @@ public sealed class WebServiceLifecycleTests(
     public async Task Unreviewed_connection_blocks_cascade_and_all_owner_changes()
     {
         var current = await CreateService();
-        var create = Services.GetRequiredService<PersistResourceConnectionCreation>();
-        var connection = Assert.IsType<ResourceConnection>(
-            (await create(
-                new CreateResourceConnectionCommand(
-                    current.TenantId,
-                    "self",
-                    WebServiceResourceDeployment.ResourceType,
-                    current.Id,
-                    WebServiceResourceDeployment.ResourceType,
-                    current.Id,
-                    "http"),
-                Data.Actor)).Value);
+        var connection = await Services.ConnectAsync(
+            Data,
+            "self",
+            new ResourceReference("WebService", current.Name),
+            new ResourceReference("WebService", current.Name),
+            "http");
         var before = await State();
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
