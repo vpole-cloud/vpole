@@ -70,6 +70,8 @@ export interface WebServiceSpec {
     }
   } | null
   internetAccess: boolean
+  /** Off when absent. The console has no field for it yet, but must send it back on every save. */
+  metrics?: { port: number; path: string } | null
 }
 
 export interface ConnectionEnvironmentReference {
@@ -161,6 +163,7 @@ export interface WebServiceInput {
     value: string
   }>
   autoscaling?: WebServiceSpec['autoscaling']
+  metrics?: WebServiceSpec['metrics']
   /** Used only at creation; without a target the API takes the only eligible one. */
   deploymentTargetId?: string
   /** At creation an omitted profile means the target's default, in an update it keeps the current one. */

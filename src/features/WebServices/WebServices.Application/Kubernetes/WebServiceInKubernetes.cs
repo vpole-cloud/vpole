@@ -83,12 +83,22 @@ public readonly record struct WebServiceInKubernetes(
     public const string ConfigurationHashAnnotation = PoleMetadataKeys.Prefix + "configuration-hash";
     public const string RestartRevisionAnnotation = PoleMetadataKeys.Prefix + "restart-revision";
 
+    /// <summary>Service port names start with <c>p</c> and an index, so they cannot take this name.</summary>
+    public const string MetricsPortName = "metrics";
+
     private readonly ImmutableDictionary<string, string> _defaultAnnotations = new Dictionary<string, string>
     {
         { "app.kubernetes.io/managed-by", "pole-server" },
     }.ToImmutableDictionary();
 
     public ImmutableList<V1EnvVar> ResolvedEnvironment { get; init; } = [];
+
+    private WorkloadTelemetryIdentity TelemetryIdentity => new(
+        WebService.Name,
+        PlacementIdentity.TenantId,
+        PlacementIdentity.ResourceGroupId,
+        PlacementIdentity.ResourceId,
+        PlacementIdentity.ResourceDeploymentId);
 
     public string ConfigMapName => BuildConfigMapName(WebService.Name);
     public string IngressName => BuildIngressName(WebService.Name);
@@ -212,7 +222,10 @@ public readonly record struct WebServiceInKubernetes(
                             },
                         },
                     ],
-                    Env = ResolvedEnvironment.ToList(),
+                    // These entries win over the ConfigMap, so they must leave out what the user has set there.
+                    Env = [.. ResolvedEnvironment, .. TelemetryIdentity.ToEnvironment(
+                        WebService.Spec.Config.EnvironmentVariables,
+                        expectedNames)],
                     StartupProbe = WebService.Spec.Probes.Startup.ToV1Probe(),
                     LivenessProbe = WebService.Spec.Probes.Liveness.ToV1Probe(),
                     ReadinessProbe = WebService.Spec.Probes.Readiness.ToV1Probe(),
@@ -226,15 +239,15 @@ public readonly record struct WebServiceInKubernetes(
     }
 
     /// <summary>
-    ///     Declares each numeric target port once per protocol. A named target port has no number to declare.
+    ///     Declares each numeric target port once per protocol. A named target port has no number to declare. The metrics
+    ///     port comes first, so it keeps its own name when a port mapping uses the same port.
     /// </summary>
-    private List<V1ContainerPort> BuildContainerPorts() => WebService.Spec
-        .Config
-        .PortMappings
-        .Select((mapping, index) => (
-            Name: PortName(index, mapping),
-            Port: NetworkPort.TryParse(mapping.TargetPort, out var port) ? port.Value : (int?)null,
-            mapping.Protocol))
+    private List<V1ContainerPort> BuildContainerPorts() => MetricsPort()
+        .Concat(
+            WebService.Spec.Config.PortMappings.Select((mapping, index) => (
+                Name: PortName(index, mapping),
+                Port: NetworkPort.TryParse(mapping.TargetPort, out var port) ? port.Value : (int?)null,
+                mapping.Protocol)))
         .Where(item => item.Port is not null)
         .DistinctBy(item => (item.Port, item.Protocol))
         .Select(item => new V1ContainerPort
@@ -244,6 +257,9 @@ public readonly record struct WebServiceInKubernetes(
             Protocol = item.Protocol,
         })
         .ToList();
+
+    private IEnumerable<(string Name, int? Port, string Protocol)> MetricsPort() =>
+        WebService.Spec.Metrics is { } metrics ? [(MetricsPortName, metrics.Port, "TCP")] : [];
 
     private static string PortName(int index, PortMapping mapping) => $"p{index}-{mapping.ServicePort}";
 

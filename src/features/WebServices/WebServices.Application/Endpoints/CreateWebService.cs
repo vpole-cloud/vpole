@@ -489,6 +489,8 @@ public sealed class WebServiceSpecDtoValidator : AbstractValidator<WebServiceSpe
 
         RuleFor(spec => spec.Probes).NotNull().SetValidator(new WebServiceProbeSpecDtoValidator());
 
+        RuleFor(spec => spec.Metrics!).SetValidator(new WebServiceMetricsDtoValidator()).When(spec => spec.Metrics is not null);
+
         RuleFor(spec => spec.Config).NotNull();
         When(
             spec => spec.Config is not null,
@@ -551,6 +553,18 @@ public sealed class WebServiceProbeConfigDtoValidator : AbstractValidator<ProbeC
         RuleFor(probe => probe.TimeoutSeconds).InclusiveBetween(1, 60);
         RuleFor(probe => probe.FailureThreshold).InclusiveBetween(1, 10);
         RuleFor(probe => probe.SuccessThreshold).InclusiveBetween(1, 10);
+    }
+}
+
+public sealed class WebServiceMetricsDtoValidator : AbstractValidator<WebServiceMetricsDto>
+{
+    public WebServiceMetricsDtoValidator()
+    {
+        RuleFor(metrics => metrics.Port).InclusiveBetween(1, 65535);
+        RuleFor(metrics => metrics.Path)
+            .Must(WebServiceMetrics.IsValidPath)
+            .WithMessage(
+                $"Use a URL path that starts with / and has no query, up to {WebServiceMetrics.MaximumPathLength} characters.");
     }
 }
 

@@ -230,6 +230,7 @@ describe('web service placement API', () => {
       resourceGroupId: '507f1f77bcf86cd799439014',
       exposure: 'Private',
       internetAccess: true,
+      metrics: { port: 9090, path: '/metrics' },
       isolationScopeId: '507f1f77bcf86cd799439015',
       imageServer: 'docker.io',
       imageName: 'library/nginx',
@@ -255,6 +256,7 @@ describe('web service placement API', () => {
     expect(body.replicas).toBe(2)
     expect(body.exposure).toBe('Private')
     expect(body.spec.internetAccess).toBe(true)
+    expect(body.spec.metrics).toEqual({ port: 9090, path: '/metrics' })
     expect(body).not.toHaveProperty('expectedRevision')
     expect(body.spec).not.toHaveProperty('replicas')
     expect(body).not.toHaveProperty('domainName')

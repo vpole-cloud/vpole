@@ -230,6 +230,132 @@ public sealed class WebServiceManifestTests
     }
 
     [Fact]
+    public void Metrics_setting_names_a_container_port_and_opens_nothing()
+    {
+        var without = CreateSubject();
+        var with = WithMetrics(without, 9464);
+
+        Assert.DoesNotContain(Ports(without), port => port.Name == WebServiceInKubernetes.MetricsPortName);
+        var metrics = Assert.Single(Ports(with), port => port.Name == WebServiceInKubernetes.MetricsPortName);
+        Assert.Equal((9464, "TCP"), (metrics.ContainerPort, metrics.Protocol));
+        Assert.Equal(Ports(without).Count + 1, Ports(with).Count);
+        Assert.Equal(Json(without.ToService()), Json(with.ToService()));
+        Assert.Equal(Json(without.ToIngress()), Json(with.ToIngress()));
+    }
+
+    [Fact]
+    public void Metrics_port_that_is_also_mapped_is_declared_once_under_its_own_name()
+    {
+        var without = CreateSubject();
+        var mapped = Ports(without)[0];
+
+        var with = WithMetrics(without, mapped.ContainerPort);
+
+        var port = Assert.Single(
+            Ports(with),
+            port => port.ContainerPort == mapped.ContainerPort && port.Protocol == "TCP");
+        Assert.Equal(WebServiceInKubernetes.MetricsPortName, port.Name);
+        Assert.Equal(Ports(without).Count, Ports(with).Count);
+        Assert.Equal(Json(without.ToService()), Json(with.ToService()));
+    }
+
+    [Fact]
+    public void Metrics_path_alone_does_not_restart_the_pods()
+    {
+        var subject = WithMetrics(CreateSubject(), 9464);
+        var spec = subject.WebService.Spec;
+        var moved = subject with
+        {
+            WebService = subject.WebService with
+            {
+                Spec = spec with { Metrics = spec.Metrics! with { Path = "/other" } },
+            },
+        };
+
+        Assert.Equal(Json(subject.ToDeployment().Spec.Template), Json(moved.ToDeployment().Spec.Template));
+    }
+
+    [Fact]
+    public void ToDeployment_NamesTheServiceAndItsIdsForOpenTelemetry()
+    {
+        var subject = CreateSubject();
+        var identity = subject.PlacementIdentity;
+
+        var environment = TelemetryEnvironment(subject);
+
+        Assert.Equal(subject.WebService.Name, environment["OTEL_SERVICE_NAME"]);
+        Assert.Equal(
+            $"vpole.tenant.id={identity.TenantId},vpole.resource_group.id={identity.ResourceGroupId}," +
+            $"vpole.resource.id={identity.ResourceId},vpole.resource_deployment.id={identity.ResourceDeploymentId}",
+            environment["OTEL_RESOURCE_ATTRIBUTES"]);
+    }
+
+    [Theory]
+    [InlineData("OTEL_SERVICE_NAME", "mine", "OTEL_RESOURCE_ATTRIBUTES")]
+    [InlineData("OTEL_RESOURCE_ATTRIBUTES", "team=shop", "OTEL_SERVICE_NAME")]
+    [InlineData("OTEL_RESOURCE_ATTRIBUTES", "team=shop, service.name=mine", "")]
+    public void OpenTelemetry_variables_of_the_user_win(string name, string value, string remaining)
+    {
+        var subject = CreateSubject();
+        var config = subject.WebService.Spec.Config;
+        subject = WithConfig(
+            subject,
+            config with { EnvironmentVariables = config.EnvironmentVariables.SetItem(name, value) });
+
+        // The container's own list would override the ConfigMap, so the user's name must not be in it.
+        Assert.Equal(value, subject.ToConfigMap().Data[name]);
+        Assert.Equal(remaining, string.Join(',', TelemetryEnvironment(subject).Keys));
+    }
+
+    [Fact]
+    public void OpenTelemetry_variable_from_a_Secret_is_declared_once()
+    {
+        const string name = WorkloadTelemetryIdentity.ServiceNameVariable;
+        var subject = CreateSubject();
+        subject = WithConfig(
+            subject,
+            subject.WebService.Spec.Config with
+            {
+                SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty.Add(
+                    name,
+                    new SecretEnvironmentReference("logical-secret", "name")),
+            }) with
+        {
+            ResolvedEnvironment = [new V1EnvVar { Name = name, Value = "resolved" }],
+        };
+
+        Assert.Equal("resolved", TelemetryEnvironment(subject)[name]);
+    }
+
+    private static WebServiceInKubernetes WithConfig(WebServiceInKubernetes subject, WebServiceConfig config) =>
+        subject with
+        {
+            WebService = subject.WebService with { Spec = subject.WebService.Spec with { Config = config } },
+        };
+
+    private static WebServiceInKubernetes WithMetrics(WebServiceInKubernetes subject, int port) => subject with
+    {
+        WebService = subject.WebService with
+        {
+            Spec = subject.WebService.Spec with
+            {
+                Metrics = new WebServiceMetrics(port, WebServiceMetrics.DefaultPath),
+            },
+        },
+    };
+
+    private static IList<V1ContainerPort> Ports(WebServiceInKubernetes subject) =>
+        Assert.Single(subject.ToDeployment().Spec.Template.Spec.Containers).Ports;
+
+    private static Dictionary<string, string> TelemetryEnvironment(WebServiceInKubernetes subject) => Assert
+        .Single(subject.ToDeployment().Spec.Template.Spec.Containers)
+        .Env
+        .Where(item => item.Name.StartsWith("OTEL_", StringComparison.Ordinal))
+        .ToDictionary(item => item.Name, item => item.Value);
+
+    private static string Json(object? manifest) => JsonSerializer.Serialize(manifest);
+
+    [Fact]
     public void ToDeployment_WithDeploymentMetadata_AddsReleaseAnnotationsToTheDeployment()
     {
         var manifest = CreateSubject();

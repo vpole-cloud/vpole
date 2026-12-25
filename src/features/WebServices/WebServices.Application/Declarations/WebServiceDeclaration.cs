@@ -9,6 +9,7 @@ using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.WebServices.Application.Common;
+using Pole.Features.WebServices.Domain;
 using Pole.Workloads;
 using static Pole.Features.WebServices.Application.Declarations.WebServiceDeclarationRules;
 
@@ -48,6 +49,8 @@ public sealed record WebServiceDeclaration
     public string Exposure { get; init; } = PrivateExposure;
 
     public bool InternetAccess { get; init; }
+
+    public WebServiceMetricsDto? Metrics { get; init; }
 
     public int? Replicas { get; init; }
 
@@ -209,6 +212,10 @@ internal static class WebServiceDeclarations
             value.Probes.Liveness.SuccessThreshold == RequiredLivenessSuccessThreshold &&
             ValidProbe(value.Probes.Readiness),
             "spec.probes");
+        DeclarationJson.Require(
+            value.Metrics is null || (value.Metrics.Port is >= MinimumPort and <= MaximumPort &&
+                WebServiceMetrics.IsValidPath(value.Metrics.Path)),
+            "spec.metrics");
         DeclarationJson.Require(
             value.Environment is not null && value.SecretEnvironment is not null &&
             value.Environment.Count + value.SecretEnvironment.Count <= MaximumEnvironmentEntries &&

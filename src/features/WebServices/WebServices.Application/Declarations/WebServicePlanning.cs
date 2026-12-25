@@ -43,6 +43,7 @@ internal static class WebServicePlanning
                 probes = spec.Probes,
                 autoscaling = spec.Autoscaling,
                 internetAccess = spec.InternetAccess,
+                metrics = spec.Metrics,
                 tags = tags.Select(tag => tag.Trim()).Distinct().Order(StringComparer.Ordinal).ToArray(),
                 exposure,
                 ingress,
@@ -176,7 +177,8 @@ internal static class WebServicePlanning
         },
         value.Autoscaling?.ToDomain(),
         value.Probes.ToDomain(),
-        value.InternetAccess);
+        value.InternetAccess,
+        value.Metrics?.ToDomain());
 
     internal static GitPreviewResolvedReference? PreviewReference(
         IReadOnlyList<GitPreviewResolvedReference> references,
@@ -225,6 +227,7 @@ internal static class WebServicePlanning
             current.Spec.Probes,
             current.Spec.Autoscaling,
             current.Spec.InternetAccess,
+            current.Spec.Metrics,
             tags = current.Tags.Order(StringComparer.Ordinal),
             current.Exposure.Mode,
             lifecycle = current.Lifecycle.GetType().Name,

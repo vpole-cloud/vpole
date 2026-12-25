@@ -106,7 +106,13 @@ public sealed record WebServiceSpecDto(
     AutoscalingSpecDto? Autoscaling,
     ProbeSpecDto Probes,
     WebServiceImageAuthorityDto? ImageAuthority = null,
-    bool InternetAccess = false
+    bool InternetAccess = false,
+    WebServiceMetricsDto? Metrics = null
+);
+
+public sealed record WebServiceMetricsDto(
+    int Port,
+    string Path = WebServiceMetrics.DefaultPath
 );
 
 public sealed record WebServiceImageAuthorityDto(
@@ -310,7 +316,10 @@ public static class WebServiceDtoExtensions
                 delivered.Generation,
                 delivered.Digest),
         },
-        spec.InternetAccess);
+        spec.InternetAccess,
+        spec.Metrics?.ToDto());
+
+    public static WebServiceMetricsDto ToDto(this WebServiceMetrics metrics) => new(metrics.Port, metrics.Path);
 
     public static AutoscalingSpecDto ToDto(this AutoscalingSpec autoscaling) => new(
         autoscaling.MinReplicas,
@@ -359,7 +368,10 @@ public static class WebServiceDtoExtensions
         dto.Config.ToDomain(),
         dto.Autoscaling?.ToDomain(),
         dto.Probes.ToDomain(),
-        dto.InternetAccess);
+        dto.InternetAccess,
+        dto.Metrics?.ToDomain());
+
+    public static WebServiceMetrics ToDomain(this WebServiceMetricsDto dto) => new(dto.Port, dto.Path);
 
     public static AutoscalingSpec ToDomain(this AutoscalingSpecDto dto) => new(
         dto.MinReplicas,

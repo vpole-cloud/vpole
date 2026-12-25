@@ -84,6 +84,57 @@ public sealed class WebServiceBoundarySerializationTests
         Assert.Empty(absent.ToDomain().SecretEnvironmentReferences);
     }
 
+    [Fact]
+    public void Metrics_are_off_when_absent_and_use_the_default_path()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var json = JsonSerializer.SerializeToNode(WebServiceTestData.CreateSpec(), options)!.AsObject();
+        json.Remove("metrics");
+        var absent = json.Deserialize<WebServiceSpecDto>(options)!.ToDomain();
+        Assert.Null(absent.Metrics);
+
+        json["metrics"] = new JsonObject { ["port"] = 9090 };
+        var declared = json.Deserialize<WebServiceSpecDto>(options)!.ToDomain();
+        Assert.Equal(new WebServiceMetrics(9090, "/metrics"), declared.Metrics);
+        Assert.Equal(new WebServiceMetricsDto(9090), declared.ToDto().Metrics);
+
+        var stored = declared.ToBsonDocument();
+        Assert.Equal(declared.Metrics, BsonSerializer.Deserialize<WebServiceSpec>(stored).Metrics);
+        stored.Remove("Metrics");
+        Assert.Null(BsonSerializer.Deserialize<WebServiceSpec>(stored).Metrics);
+    }
+
+    [Theory]
+    [InlineData(0, "/metrics", "Metrics.Port")]
+    [InlineData(65536, "/metrics", "Metrics.Port")]
+    [InlineData(9090, null, "Metrics.Path")]
+    [InlineData(9090, "", "Metrics.Path")]
+    [InlineData(9090, "metrics", "Metrics.Path")]
+    [InlineData(9090, "/metrics?format=text", "Metrics.Path")]
+    [InlineData(9090, "/metrics#top", "Metrics.Path")]
+    [InlineData(9090, "/my metrics", "Metrics.Path")]
+    [InlineData(9090, "/metrics\n", "Metrics.Path")]
+    public void Metrics_need_a_real_port_and_a_plain_path(int port, string? path, string field)
+    {
+        var result = new WebServiceSpecDtoValidator().Validate(
+            WebServiceTestData.CreateSpec() with { Metrics = new WebServiceMetricsDto(port, path!) });
+
+        Assert.Equal(field, Assert.Single(result.Errors).PropertyName);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(200, true)]
+    [InlineData(201, false)]
+    public void Metrics_path_length_is_limited(int length, bool valid) => Assert.Equal(
+        valid,
+        new WebServiceSpecDtoValidator().Validate(
+                WebServiceTestData.CreateSpec() with
+                {
+                    Metrics = new WebServiceMetricsDto(9090, "/" + new string('a', length - 1)),
+                })
+            .IsValid);
+
     [Theory]
     [InlineData("collision")]
     [InlineData("native-name")]

@@ -121,7 +121,7 @@ public sealed class WebServiceReleaseDomainTests
                     SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
                 },
                 null,
-                new ProbeSpec(probe, probe, probe), InternetAccess: false),
+                new ProbeSpec(probe, probe, probe), InternetAccess: false, Metrics: null),
             WebServiceExposure.Create(WebServiceExposureMode.Public),
             WebServiceFactory.DefaultOptions with
             {

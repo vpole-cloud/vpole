@@ -21907,6 +21907,21 @@
           }
         }
       },
+      "WebServiceMetricsDto": {
+        "required": ["port"],
+        "type": "object",
+        "properties": {
+          "port": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "path": {
+            "type": "string",
+            "default": "/metrics"
+          }
+        }
+      },
       "WebServicePlacementRequest": {
         "type": "object",
         "properties": {
@@ -22151,6 +22166,16 @@
           "internetAccess": {
             "type": "boolean",
             "default": false
+          },
+          "metrics": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceMetricsDto"
+              }
+            ]
           }
         }
       },
