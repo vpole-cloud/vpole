@@ -83,8 +83,8 @@ revision may already be active and running requests when a late handler has chec
 only the [scaler](runtime-architecture.md#scaling-and-scale-to-zero) lowers the instance count, after closing
 admissions, and it restores `minInstances` if there are fewer. So with `minInstances: 0` a new revision keeps its
 first pod until it has been idle for `scaleDownDelaySeconds`. A handler that is late in the activation itself can
-wake an idle revision once more; that pod also stops, at the latest after the idle
-delay.
+wake an idle revision once more. The scaler stops that pod like any other idle one, but it can do so before
+`scaleDownDelaySeconds` has passed again, because the revision was already idle.
 
 `ready` is a durable boundary rather than a transient local flag. If the consumer is redelivered
 after readiness was stored, provisioning resumes at promotion instead of repeating metadata

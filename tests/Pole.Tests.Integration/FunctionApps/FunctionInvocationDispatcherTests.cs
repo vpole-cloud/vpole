@@ -395,6 +395,23 @@ public sealed class FunctionInvocationDispatcherTests(
     }
 
     [Fact]
+    public async Task Pod_that_accepts_the_connection_and_never_answers_counts_as_an_attempt_after_the_drain_limit()
+    {
+        var subject = CreateReplacedSubject(DateTimeOffset.UtcNow.AddMinutes(-10));
+        var invocation = CreateInvocation(subject, retry: new FunctionRetryPolicy(1, []));
+        await InsertAsync(subject, invocation);
+        var agent = new RecordingAgentClient { BlockReservationUntilCancellation = true };
+
+        await CreateDispatcher(agent, options: DeadlineTestOptions(), timeProvider: TimeProvider.System)
+            .RunOnceAsync(CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        var persisted = await LoadAsync(invocation);
+        Assert.Equal(FunctionInvocationState.Failed, persisted.State);
+        Assert.Equal("execution_deadline_exceeded", persisted.Error?.Code);
+    }
+
+    [Fact]
     public async Task Run_of_a_silent_replaced_revision_ends_with_its_retry_policy()
     {
         var subject = CreateReplacedSubject(Now.AddMinutes(-10));

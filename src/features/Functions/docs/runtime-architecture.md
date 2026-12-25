@@ -218,6 +218,7 @@ After the limit:
 - A timer try that no Pod answers, or for which no Pod becomes ready, counts as an attempt. So the run ends with its
   retry policy. A refusal, such as no free capacity, still counts as no attempt.
 - 24 hours after the replacement no new timer attempt starts. Runs that still wait fail with `revision_unavailable`.
+  A revision without a stored moment has no such end.
 
 So a replaced revision can lose timer runs that no Pod answers, timer runs that still wait after 24 hours, and
 handler code that runs on after its deadline, when the caller already has its 504.
@@ -225,6 +226,9 @@ handler code that runs on after its deadline, when the caller already has its 50
 The settings are read when a server starts. While a rolling restart changes the two gateway timeouts, a server with
 the shorter ones can stop a request that another server accepted with the longer ones. Do not update Function Apps
 during such a restart.
+
+Writing the usage record before a request starts has no deadline of its own. So a stalled database can push a request
+past the limit, and the stop can then end it.
 
 ## State and storage
 

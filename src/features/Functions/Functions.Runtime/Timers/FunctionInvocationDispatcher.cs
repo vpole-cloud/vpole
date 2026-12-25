@@ -730,8 +730,8 @@ public sealed class FunctionInvocationDispatcher(
         CancellationToken cancellationToken) => await persistTransition(current, next, meter, cancellationToken);
 
     /// <remarks>
-    ///     A run of a replaced revision is due at the latest when the revision starts no more attempts. The next claim
-    ///     then fails it, so a long backoff does not keep the revision any longer.
+    ///     A run of a replaced revision is due at the latest when the revision starts no more attempts. A claim from
+    ///     then on fails it, so a long backoff does not keep the revision any longer.
     /// </remarks>
     private TimeSpan RetryDelay(FunctionInvocation invocation, FunctionRevision? revision)
     {
