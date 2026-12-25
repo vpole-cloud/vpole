@@ -3,6 +3,7 @@
 
 using k8s;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Contracts;
@@ -94,12 +95,12 @@ internal static class KubernetesStorageDiscovery
 
     private static KubernetesStorageOwnerDto
         OwnerFromMetadata(IDictionary<string, string>? labels, IDictionary<string, string>? annotations) => new(
-        StorageOwnerValueRules.MongoIdentity(GetMetadataValue(PoleStorageLabels.TenantId, labels, annotations)),
-        StorageOwnerValueRules.MongoIdentity(GetMetadataValue(PoleStorageLabels.ResourceGroupId, labels, annotations)),
-        StorageOwnerValueRules.OptionalText(GetMetadataValue(PoleStorageLabels.ResourceType, annotations, labels), 253),
-        StorageOwnerValueRules.ResourceIdentity(GetMetadataValue(PoleStorageLabels.ResourceId, labels, annotations)),
+        StorageOwnerValueRules.MongoIdentity(GetMetadataValue(PoleMetadataKeys.TenantId, labels, annotations)),
+        StorageOwnerValueRules.MongoIdentity(GetMetadataValue(PoleMetadataKeys.ResourceGroupId, labels, annotations)),
+        StorageOwnerValueRules.OptionalText(GetMetadataValue(PoleMetadataKeys.ResourceType, annotations, labels), 253),
+        StorageOwnerValueRules.ResourceIdentity(GetMetadataValue(PoleMetadataKeys.ResourceId, labels, annotations)),
         StorageOwnerValueRules.OptionalText(
-            GetMetadataValue(PoleStorageLabels.ResourceName, labels, annotations),
+            GetMetadataValue(PoleMetadataKeys.ResourceName, labels, annotations),
             253));
 
     private static string? GetMetadataValue(

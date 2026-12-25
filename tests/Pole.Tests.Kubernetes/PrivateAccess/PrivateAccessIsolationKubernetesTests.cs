@@ -4,6 +4,7 @@
 using System.Net;
 using k8s;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.PrivateAccess.Contracts;
 using Pole.Features.PrivateAccess.Runtime;
@@ -252,9 +253,9 @@ public sealed class PrivateAccessIsolationKubernetesTests : KubernetesIntegratio
 
     private static Dictionary<string, string> WorkloadLabels(string tenantId, string deployment) => new()
     {
-        [PrivateAccessGatewayManifest.TenantLabel] = tenantId,
-        [PrivateAccessGatewayManifest.RuntimeCellLabel] = CellId,
-        [PrivateAccessGatewayManifest.DeploymentLabel] = deployment,
+        [PoleMetadataKeys.TenantId] = tenantId,
+        [PoleMetadataKeys.RuntimeCellId] = CellId,
+        [PoleMetadataKeys.ResourceDeploymentId] = deployment,
     };
 
     private static Dictionary<string, string> GatewayLabels(PrivateAccessGatewayIdentity identity) =>

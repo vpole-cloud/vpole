@@ -4,18 +4,16 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceConnections.Domain;
 
 namespace Pole.Features.ResourceConnections.Application.Kubernetes;
 
 public static class ResourceConnectionPolicyManifestBuilder
 {
-    public const string TenantLabel = "vpole.cloud/tenant-id";
-    public const string RuntimeCellLabel = "vpole.cloud/runtime-cell-id";
-    public const string DeploymentLabel = "vpole.cloud/resource-deployment-id";
-    public const string ConnectionLabel = "vpole.cloud/resource-connection-id";
-    public const string DestinationRuntimeCellLabel = "vpole.cloud/destination-runtime-cell-id";
-    public const string GenerationAnnotation = "vpole.cloud/resource-connection-generation";
+    public const string ConnectionLabel = PoleMetadataKeys.Prefix + "resource-connection-id";
+    public const string DestinationRuntimeCellLabel = PoleMetadataKeys.Prefix + "destination-runtime-cell-id";
+    public const string GenerationAnnotation = PoleMetadataKeys.Prefix + "resource-connection-generation";
 
     public static string PolicyName(string connectionId) => $"pole-connection-{connectionId}";
 
@@ -36,9 +34,9 @@ public static class ResourceConnectionPolicyManifestBuilder
                 NamespaceProperty = snapshot.DestinationNamespace,
                 Labels = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    [TenantLabel] = connection.TenantId,
+                    [PoleMetadataKeys.TenantId] = connection.TenantId,
                     [ConnectionLabel] = connection.Id,
-                    [RuntimeCellLabel] = snapshot.DestinationRuntimeCellId,
+                    [PoleMetadataKeys.RuntimeCellId] = snapshot.DestinationRuntimeCellId,
                 },
                 Annotations = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
@@ -52,9 +50,9 @@ public static class ResourceConnectionPolicyManifestBuilder
                 {
                     MatchLabels = new Dictionary<string, string>(StringComparer.Ordinal)
                     {
-                        [TenantLabel] = connection.TenantId,
-                        [RuntimeCellLabel] = snapshot.DestinationRuntimeCellId,
-                        [DeploymentLabel] = snapshot.DestinationResourceDeploymentId,
+                        [PoleMetadataKeys.TenantId] = connection.TenantId,
+                        [PoleMetadataKeys.RuntimeCellId] = snapshot.DestinationRuntimeCellId,
+                        [PoleMetadataKeys.ResourceDeploymentId] = snapshot.DestinationResourceDeploymentId,
                     },
                 },
                 Ingress =
@@ -77,16 +75,16 @@ public static class ResourceConnectionPolicyManifestBuilder
                                 {
                                     MatchLabels = new Dictionary<string, string>(StringComparer.Ordinal)
                                     {
-                                        [TenantLabel] = connection.TenantId,
-                                        [RuntimeCellLabel] = snapshot.Source.RuntimeCellId,
+                                        [PoleMetadataKeys.TenantId] = connection.TenantId,
+                                        [PoleMetadataKeys.RuntimeCellId] = snapshot.Source.RuntimeCellId,
                                     },
                                 },
                                 PodSelector = new V1LabelSelector
                                 {
                                     MatchLabels = new Dictionary<string, string>(StringComparer.Ordinal)
                                     {
-                                        [TenantLabel] = connection.TenantId,
-                                        [DeploymentLabel] = snapshot.Source.ResourceDeploymentId,
+                                        [PoleMetadataKeys.TenantId] = connection.TenantId,
+                                        [PoleMetadataKeys.ResourceDeploymentId] = snapshot.Source.ResourceDeploymentId,
                                     },
                                 },
                             },
@@ -113,9 +111,9 @@ public static class ResourceConnectionPolicyManifestBuilder
             NamespaceProperty = snapshot.Source.Namespace,
             Labels = new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                [TenantLabel] = connection.TenantId,
+                [PoleMetadataKeys.TenantId] = connection.TenantId,
                 [ConnectionLabel] = connection.Id,
-                [RuntimeCellLabel] = snapshot.Source.RuntimeCellId,
+                [PoleMetadataKeys.RuntimeCellId] = snapshot.Source.RuntimeCellId,
                 [DestinationRuntimeCellLabel] = snapshot.DestinationRuntimeCellId,
             },
             Annotations = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -130,9 +128,9 @@ public static class ResourceConnectionPolicyManifestBuilder
             {
                 MatchLabels = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    [TenantLabel] = connection.TenantId,
-                    [RuntimeCellLabel] = snapshot.Source.RuntimeCellId,
-                    [DeploymentLabel] = snapshot.Source.ResourceDeploymentId,
+                    [PoleMetadataKeys.TenantId] = connection.TenantId,
+                    [PoleMetadataKeys.RuntimeCellId] = snapshot.Source.RuntimeCellId,
+                    [PoleMetadataKeys.ResourceDeploymentId] = snapshot.Source.ResourceDeploymentId,
                 },
             },
             Egress =
@@ -148,16 +146,16 @@ public static class ResourceConnectionPolicyManifestBuilder
                             {
                                 MatchLabels = new Dictionary<string, string>(StringComparer.Ordinal)
                                 {
-                                    [TenantLabel] = connection.TenantId,
-                                    [RuntimeCellLabel] = snapshot.DestinationRuntimeCellId,
+                                    [PoleMetadataKeys.TenantId] = connection.TenantId,
+                                    [PoleMetadataKeys.RuntimeCellId] = snapshot.DestinationRuntimeCellId,
                                 },
                             },
                             PodSelector = new V1LabelSelector
                             {
                                 MatchLabels = new Dictionary<string, string>(StringComparer.Ordinal)
                                 {
-                                    [TenantLabel] = connection.TenantId,
-                                    [DeploymentLabel] = snapshot.DestinationResourceDeploymentId,
+                                    [PoleMetadataKeys.TenantId] = connection.TenantId,
+                                    [PoleMetadataKeys.ResourceDeploymentId] = snapshot.DestinationResourceDeploymentId,
                                 },
                             },
                         },
@@ -176,15 +174,15 @@ public static class ResourceConnectionPolicyManifestBuilder
         string tenantId,
         string connectionId,
         ConnectionPolicyLocation location) => policy.Metadata?.Labels is { } labels &&
-        HasLabel(labels, TenantLabel, tenantId) && HasLabel(labels, ConnectionLabel, connectionId) &&
-        HasLabel(labels, RuntimeCellLabel, location.DestinationRuntimeCellId) &&
+        HasLabel(labels, PoleMetadataKeys.TenantId, tenantId) && HasLabel(labels, ConnectionLabel, connectionId) &&
+        HasLabel(labels, PoleMetadataKeys.RuntimeCellId, location.DestinationRuntimeCellId) &&
         policy.Metadata.NamespaceProperty == location.DestinationNamespace;
 
     /// <summary>
     ///     Whether this connection wrote the egress policy, for any destination: a moved destination replaces it.
     /// </summary>
     public static bool IsOwnedEgress(V1NetworkPolicy policy, string tenantId, string connectionId) =>
-        policy.Metadata?.Labels is { } labels && HasLabel(labels, TenantLabel, tenantId) &&
+        policy.Metadata?.Labels is { } labels && HasLabel(labels, PoleMetadataKeys.TenantId, tenantId) &&
         HasLabel(labels, ConnectionLabel, connectionId) && labels.ContainsKey(DestinationRuntimeCellLabel) &&
         policy.Metadata.Name?.StartsWith(EgressPolicyName(connectionId, ""), StringComparison.Ordinal) == true;
 

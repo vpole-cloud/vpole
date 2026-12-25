@@ -70,11 +70,11 @@ public sealed class RedisManifestTests
             service.Spec.Selector["vpole.cloud/resource-id"],
             replacement.ToStatefulSet().Spec.Template.Metadata.Labels["vpole.cloud/resource-id"]);
         Assert.DoesNotContain("app", service.Spec.Selector.Keys);
-        Assert.Equal(subject.Redis.Name, service.Metadata.Annotations[PoleStorageLabels.ResourceName]);
-        Assert.Equal(subject.Redis.Name, replacement.ToService().Metadata.Annotations[PoleStorageLabels.ResourceName]);
+        Assert.Equal(subject.Redis.Name, service.Metadata.Annotations[PoleMetadataKeys.ResourceName]);
+        Assert.Equal(subject.Redis.Name, replacement.ToService().Metadata.Annotations[PoleMetadataKeys.ResourceName]);
         var claim = Assert.Single(replacement.ToStatefulSet().Spec.VolumeClaimTemplates);
-        Assert.Equal(subject.Redis.Name, claim.Metadata.Annotations[PoleStorageLabels.ResourceName]);
-        Assert.DoesNotContain(PoleStorageLabels.ResourceName, workload.Spec.Selector.MatchLabels.Keys);
+        Assert.Equal(subject.Redis.Name, claim.Metadata.Annotations[PoleMetadataKeys.ResourceName]);
+        Assert.DoesNotContain(PoleMetadataKeys.ResourceName, workload.Spec.Selector.MatchLabels.Keys);
     }
 
     [Fact]
@@ -128,9 +128,6 @@ public sealed class RedisManifestTests
 
         var statefulSet = manifest.ToStatefulSet(
             RedisResourceDeploymentMetadata.Create(
-                "507f1f77bcf86cd799439031",
-                "507f1f77bcf86cd799439032",
-                "507f1f77bcf86cd799439033",
                 desiredGeneration: 4,
                 new DateTime(2026, 7, 29, 14, 0, 0, DateTimeKind.Utc)));
         var container = Assert.Single(statefulSet.Spec.Template.Spec.Containers, item => item.Name == "redis");
@@ -149,7 +146,7 @@ public sealed class RedisManifestTests
         Assert.Equal(6379, Assert.Single(container.Ports).ContainerPort);
         Assert.Equal("/data", Assert.Single(container.VolumeMounts).MountPath);
         Assert.Equal("redis-data", volumeClaim.Metadata.Name);
-        Assert.Equal(manifest.Redis.Name, volumeClaim.Metadata.Annotations[PoleStorageLabels.ResourceName]);
+        Assert.Equal(manifest.Redis.Name, volumeClaim.Metadata.Annotations[PoleMetadataKeys.ResourceName]);
         Assert.Equal("fast-cache", volumeClaim.Spec.StorageClassName);
         Assert.Equal(TenantId, volumeClaim.Metadata.Labels["vpole.cloud/tenant-id"]);
         Assert.Equal("rg-1", volumeClaim.Metadata.Labels["vpole.cloud/resource-group-id"]);
@@ -179,11 +176,8 @@ public sealed class RedisManifestTests
         Assert.Equal(60, preferredTerm.Weight);
         Assert.Equal("node.kubernetes.io/instance-type", Assert.Single(preferredTerm.Preference.MatchExpressions).Key);
         Assert.Equal("pole-server", statefulSet.Spec.Template.Metadata.Annotations["app.kubernetes.io/managed-by"]);
-        Assert.Equal("redis-1", statefulSet.Spec.Template.Metadata.Annotations["vpole.cloud/redis-id"]);
+        Assert.Equal("redis-1", statefulSet.Spec.Template.Metadata.Labels["vpole.cloud/resource-id"]);
         var release = statefulSet.Metadata.Annotations;
-        Assert.Equal("507f1f77bcf86cd799439031", release["vpole.cloud/resource-deployment-id"]);
-        Assert.Equal("507f1f77bcf86cd799439032", release["vpole.cloud/runtime-cell-id"]);
-        Assert.Equal("507f1f77bcf86cd799439033", release["vpole.cloud/deployment-target-id"]);
         Assert.Equal("4", release["vpole.cloud/deployment-generation"]);
         // A release that leaves the pod alone must not change its template.
         Assert.Equal(
@@ -211,7 +205,7 @@ public sealed class RedisManifestTests
         Assert.Equal("6379", port.TargetPort.Value);
         Assert.Equal("TCP", port.Protocol);
         Assert.Equal("pole-server", service.Metadata.Annotations["app.kubernetes.io/managed-by"]);
-        Assert.Equal("redis-1", service.Metadata.Annotations["vpole.cloud/redis-id"]);
+        Assert.Equal("redis-1", service.Metadata.Labels["vpole.cloud/resource-id"]);
         Assert.Equal("Redis", service.Metadata.Labels["vpole.cloud/resource-type"]);
         Assert.Equal("pole/redis", service.Metadata.Annotations["vpole.cloud/resource-type"]);
     }

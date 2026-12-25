@@ -17,7 +17,7 @@ namespace Pole.Testing.Tests;
 public sealed class FakeKubernetesControllerTests : IDisposable
 {
     private const string Namespace = "workloads";
-    private const string Key = KubernetesWorkloadObservation.GenerationAnnotation;
+    private const string Key = PoleMetadataKeys.DeploymentGeneration;
 
     private static readonly WorkloadIdentityLabels Identity = new(
         "tenant",

@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Pole.ASP.Helpers;
 using Pole.Database;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Application.Admission;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.StorageProfiles.Application.Observation;
@@ -238,10 +239,10 @@ public sealed class StorageObservationApiTests(
         var json = JsonNode.Parse(claims)!;
         json["items"]![0]!["metadata"]!["annotations"] = new JsonObject
         {
-            [PoleStorageLabels.ResourceName] = "Мій кластер",
-            [PoleStorageLabels.ResourceId] = "native-canary" + new string('x', 300),
-            [PoleStorageLabels.TenantId] = "malformed\nidentity",
-            [PoleStorageLabels.ResourceGroupId] = Data.TenantId.ToUpperInvariant(),
+            [PoleMetadataKeys.ResourceName] = "Мій кластер",
+            [PoleMetadataKeys.ResourceId] = "native-canary" + new string('x', 300),
+            [PoleMetadataKeys.TenantId] = "malformed\nidentity",
+            [PoleMetadataKeys.ResourceGroupId] = Data.TenantId.ToUpperInvariant(),
             ["vpole.cloud/arbitrary"] = "native-canary",
         };
         return json.ToJsonString();

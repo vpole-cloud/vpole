@@ -33,7 +33,7 @@ public sealed class KubernetesWorkloadDiagnosticsTests
         NamespaceProperty = "owned",
         Labels = Identity.ToDictionary(),
         Annotations = new Dictionary<string, string>
-            { [KubernetesWorkloadObservation.GenerationAnnotation] = "1" },
+            { [PoleMetadataKeys.DeploymentGeneration] = "1" },
         OwnerReferences = owner is null
             ? []
             :

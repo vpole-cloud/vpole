@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.StorageProfiles.Application.Discovery;
 using Pole.Features.StorageProfiles.Contracts;
 using Xunit;
@@ -37,7 +38,7 @@ public sealed class KubernetesStorageDiscoveryTests
             ? null
             : new Dictionary<string, string>
             {
-                [PoleStorageLabels.ResourceType] = resourceTypeAnnotation,
+                [PoleMetadataKeys.ResourceType] = resourceTypeAnnotation,
             };
         return new V1PersistentVolumeClaim
         {
@@ -47,8 +48,8 @@ public sealed class KubernetesStorageDiscoveryTests
                 NamespaceProperty = "pole-test",
                 Labels = new Dictionary<string, string>
                 {
-                    [PoleStorageLabels.ResourceType] = resourceTypeLabel,
-                    [PoleStorageLabels.ResourceId] = "resource-1",
+                    [PoleMetadataKeys.ResourceType] = resourceTypeLabel,
+                    [PoleMetadataKeys.ResourceId] = "resource-1",
                 },
                 Annotations = annotations,
             },

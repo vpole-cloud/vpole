@@ -55,7 +55,7 @@ public sealed class RedisResourceDeploymentAdapterTests
                 RedisResourceDeployment.KubernetesResourceTypeLabel,
                 ResourceId,
                 DeploymentId));
-        var metadata = RedisResourceDeploymentMetadata.Create(DeploymentId, RuntimeCellId, TargetId, 1, NowUtc);
+        var metadata = RedisResourceDeploymentMetadata.Create(1, NowUtc);
         using var handler = new RecordingKubernetesHandler();
         using var kubernetes = CreateKubernetes(handler);
 
@@ -122,9 +122,10 @@ public sealed class RedisResourceDeploymentAdapterTests
                 .GetProperty("storageClassName")
                 .GetString());
         var annotations = root.GetProperty("metadata").GetProperty("annotations");
-        Assert.Equal(DeploymentId, annotations.GetProperty("vpole.cloud/resource-deployment-id").GetString());
-        Assert.Equal(RuntimeCellId, annotations.GetProperty("vpole.cloud/runtime-cell-id").GetString());
-        Assert.Equal(TargetId, annotations.GetProperty("vpole.cloud/deployment-target-id").GetString());
+        var labels = root.GetProperty("metadata").GetProperty("labels");
+        Assert.Equal(DeploymentId, labels.GetProperty("vpole.cloud/resource-deployment-id").GetString());
+        Assert.Equal(RuntimeCellId, labels.GetProperty("vpole.cloud/runtime-cell-id").GetString());
+        Assert.Equal(TargetId, labels.GetProperty("vpole.cloud/deployment-target-id").GetString());
         Assert.Equal("1", annotations.GetProperty("vpole.cloud/deployment-generation").GetString());
         var podSpec = root.GetProperty("spec").GetProperty("template").GetProperty("spec");
         var resources = podSpec.GetProperty("containers")[0].GetProperty("resources");

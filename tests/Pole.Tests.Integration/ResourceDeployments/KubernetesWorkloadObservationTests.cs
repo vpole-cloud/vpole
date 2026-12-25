@@ -49,7 +49,7 @@ public sealed class KubernetesWorkloadObservationTests
         };
         controller.Metadata.Annotations["deployment.kubernetes.io/revision"] = "7";
         if (scenario == "previous-generation")
-            controller.Metadata.Annotations[KubernetesWorkloadObservation.GenerationAnnotation] = "1";
+            controller.Metadata.Annotations[PoleMetadataKeys.DeploymentGeneration] = "1";
         if (scenario == "counters-behind")
             controller.Status.UpdatedReplicas = 0;
         var replica = ReplicaSet("replica", controller, "7");
@@ -218,7 +218,7 @@ public sealed class KubernetesWorkloadObservationTests
         switch (scenario)
         {
             case "previous-generation":
-                controller.Metadata.Annotations[KubernetesWorkloadObservation.GenerationAnnotation] = "1";
+                controller.Metadata.Annotations[PoleMetadataKeys.DeploymentGeneration] = "1";
                 break;
             case "previous-revision":
                 pod.Metadata.Labels["controller-revision-hash"] = "previous";
@@ -282,7 +282,7 @@ public sealed class KubernetesWorkloadObservationTests
         Generation = 3,
         Labels = Identity.ToDictionary(),
         Annotations = new Dictionary<string, string>
-            { [KubernetesWorkloadObservation.GenerationAnnotation] = generation.ToString() },
+            { [PoleMetadataKeys.DeploymentGeneration] = generation.ToString() },
         OwnerReferences = parent is null
             ? []
             :

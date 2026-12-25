@@ -7,24 +7,15 @@ using Pole.Features.ResourceGroups.Domain;
 
 namespace Pole.Features.ResourceGroups.Application.Kubernetes;
 
-public static class RuntimeCellNamespaceLabels
-{
-    public const string TenantId = "vpole.cloud/tenant-id";
-    public const string ResourceGroupId = "vpole.cloud/resource-group-id";
-    public const string IsolationScopeId = "vpole.cloud/isolation-scope-id";
-    public const string RuntimeCellId = "vpole.cloud/runtime-cell-id";
-    public const string DeploymentTargetId = "vpole.cloud/deployment-target-id";
-}
-
 public static class RuntimeCellNamespaceManifestBuilder
 {
     private static IReadOnlySet<string> ReservedLabelKeys { get; } = new HashSet<string>(
         [
-            RuntimeCellNamespaceLabels.TenantId,
-            RuntimeCellNamespaceLabels.ResourceGroupId,
-            RuntimeCellNamespaceLabels.IsolationScopeId,
-            RuntimeCellNamespaceLabels.RuntimeCellId,
-            RuntimeCellNamespaceLabels.DeploymentTargetId,
+            PoleMetadataKeys.TenantId,
+            PoleMetadataKeys.ResourceGroupId,
+            PoleMetadataKeys.IsolationScopeId,
+            PoleMetadataKeys.RuntimeCellId,
+            PoleMetadataKeys.DeploymentTargetId,
         ],
         StringComparer.Ordinal);
 
@@ -60,10 +51,10 @@ public static class RuntimeCellNamespaceManifestBuilder
     internal static Dictionary<string, string> ExpectedOwnershipLabels(RuntimeCell runtimeCell) =>
         new(StringComparer.Ordinal)
         {
-            [RuntimeCellNamespaceLabels.TenantId] = runtimeCell.TenantId,
-            [RuntimeCellNamespaceLabels.ResourceGroupId] = runtimeCell.ResourceGroupId,
-            [RuntimeCellNamespaceLabels.IsolationScopeId] = runtimeCell.IsolationScopeId,
-            [RuntimeCellNamespaceLabels.RuntimeCellId] = runtimeCell.Id,
-            [RuntimeCellNamespaceLabels.DeploymentTargetId] = runtimeCell.DeploymentTargetId,
+            [PoleMetadataKeys.TenantId] = runtimeCell.TenantId,
+            [PoleMetadataKeys.ResourceGroupId] = runtimeCell.ResourceGroupId,
+            [PoleMetadataKeys.IsolationScopeId] = runtimeCell.IsolationScopeId,
+            [PoleMetadataKeys.RuntimeCellId] = runtimeCell.Id,
+            [PoleMetadataKeys.DeploymentTargetId] = runtimeCell.DeploymentTargetId,
         };
 }

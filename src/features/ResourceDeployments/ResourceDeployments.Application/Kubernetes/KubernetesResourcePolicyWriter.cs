@@ -6,6 +6,7 @@ using System.Net;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Placements;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -222,7 +223,7 @@ internal sealed class KubernetesResourcePolicyWriter(
         var annotations = existing.Metadata?.Annotations;
         if (annotations is null ||
             !annotations.TryGetValue(
-                ResourcePolicyMetadata.DeploymentGenerationAnnotation,
+                PoleMetadataKeys.DeploymentGeneration,
                 out var generationValue) ||
             !annotations.TryGetValue(
                 ResourcePolicyMetadata.TargetConfigurationRevisionAnnotation,

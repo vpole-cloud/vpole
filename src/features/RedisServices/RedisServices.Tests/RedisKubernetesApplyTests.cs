@@ -149,9 +149,6 @@ public sealed class RedisKubernetesApplyTests
             compute,
             Identity),
         RedisResourceDeploymentMetadata.Create(
-            "deployment",
-            "cell",
-            "target",
             generation,
             DateTime.UnixEpoch.AddDays(generation)));
 

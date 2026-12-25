@@ -5,6 +5,7 @@ namespace Pole.Features.Postgres.Application.Backups
 
 open System
 open System.Text.Json.Nodes
+open Pole.Features.Core.Kubernetes
 open Pole.Features.Backups.Contracts
 open Pole.Features.Postgres.Application.Kubernetes
 
@@ -26,9 +27,10 @@ module internal PostgresBackupPolicy =
     type PolicyDisposition = Active | Retired
 
     // This annotation group belongs to this provider. Ordinary Cluster updates preserve it.
-    let private policyKey = "backups.vpole.cloud/policy-id"
-    let private revisionKey = "backups.vpole.cloud/policy-revision"
-    let private retiredKey = "backups.vpole.cloud/retired"
+    let private keyPrefix = "backups." + PoleMetadataKeys.Prefix
+    let private policyKey = keyPrefix + "policy-id"
+    let private revisionKey = keyPrefix + "policy-revision"
+    let private retiredKey = keyPrefix + "retired"
 
     let private annotation current key = value current ["metadata"; "annotations"; key]
 

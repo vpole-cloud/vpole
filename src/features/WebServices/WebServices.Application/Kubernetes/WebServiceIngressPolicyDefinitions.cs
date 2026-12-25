@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.WebServices.Application.Common;
@@ -32,7 +33,7 @@ internal static class WebServiceIngressPolicyDefinitions
 
     private static ImmutableDictionary<string, string> WorkloadLabels(ResourceIngressPolicyRequest request) =>
         ImmutableDictionary<string, string>.Empty
-            .Add("vpole.cloud/tenant-id", request.TenantId)
-            .Add("vpole.cloud/runtime-cell-id", request.RuntimeCellId)
-            .Add("vpole.cloud/resource-deployment-id", request.ResourceDeploymentId);
+            .Add(PoleMetadataKeys.TenantId, request.TenantId)
+            .Add(PoleMetadataKeys.RuntimeCellId, request.RuntimeCellId)
+            .Add(PoleMetadataKeys.ResourceDeploymentId, request.ResourceDeploymentId);
 }

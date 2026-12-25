@@ -4,6 +4,7 @@
 using System.Net;
 using System.Net.Sockets;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 
@@ -48,9 +49,9 @@ internal static class ResourceEgressPolicyManifestBuilder
     {
         var podLabels = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["vpole.cloud/tenant-id"] = identity.TenantId,
-            ["vpole.cloud/runtime-cell-id"] = identity.RuntimeCellId,
-            ["vpole.cloud/resource-deployment-id"] = identity.ResourceDeploymentId,
+            [PoleMetadataKeys.TenantId] = identity.TenantId,
+            [PoleMetadataKeys.RuntimeCellId] = identity.RuntimeCellId,
+            [PoleMetadataKeys.ResourceDeploymentId] = identity.ResourceDeploymentId,
         };
         var egress = new List<V1NetworkPolicyEgressRule>();
         if (rules is not null)

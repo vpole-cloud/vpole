@@ -4,12 +4,18 @@
 using System.Globalization;
 using System.Text;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.Secrets.Domain;
 
 namespace Pole.Features.Secrets.Application.Projections;
 
 public static class SecretProjectionManifest
 {
+    public const string SecretIdLabel = PoleMetadataKeys.Prefix + "secret-id";
+    public const string BindingIdLabel = PoleMetadataKeys.Prefix + "secret-binding-id";
+    public const string VersionAnnotation = PoleMetadataKeys.Prefix + "secret-version";
+    public const string RevisionAnnotation = PoleMetadataKeys.Prefix + "secret-revision";
+
     public static V1Secret Create(
         SecretProjection projection,
         SecretBinding binding,
@@ -31,21 +37,21 @@ public static class SecretProjectionManifest
                 NamespaceProperty = projection.KubernetesNamespace,
                 Labels = new Dictionary<string, string>
                 {
-                    ["vpole.cloud/tenant-id"] = projection.TenantId,
-                    ["vpole.cloud/resource-group-id"] = projection.ResourceGroupId,
-                    ["vpole.cloud/isolation-scope-id"] = projection.IsolationScopeId,
-                    ["vpole.cloud/secret-id"] = projection.SecretId,
-                    ["vpole.cloud/secret-binding-id"] = projection.BindingId,
-                    ["vpole.cloud/resource-id"] = projection.ConsumerId,
-                    ["vpole.cloud/resource-deployment-id"] = projection.DeploymentId,
-                    ["vpole.cloud/runtime-cell-id"] = projection.RuntimeCellId,
-                    ["vpole.cloud/deployment-target-id"] = projection.DeploymentTargetId,
+                    [PoleMetadataKeys.TenantId] = projection.TenantId,
+                    [PoleMetadataKeys.ResourceGroupId] = projection.ResourceGroupId,
+                    [PoleMetadataKeys.IsolationScopeId] = projection.IsolationScopeId,
+                    [SecretIdLabel] = projection.SecretId,
+                    [BindingIdLabel] = projection.BindingId,
+                    [PoleMetadataKeys.ResourceId] = projection.ConsumerId,
+                    [PoleMetadataKeys.ResourceDeploymentId] = projection.DeploymentId,
+                    [PoleMetadataKeys.RuntimeCellId] = projection.RuntimeCellId,
+                    [PoleMetadataKeys.DeploymentTargetId] = projection.DeploymentTargetId,
                 },
                 Annotations = new Dictionary<string, string>
                 {
-                    ["vpole.cloud/secret-version"] = projection.DesiredVersion.ToString(CultureInfo.InvariantCulture),
-                    ["vpole.cloud/secret-revision"] = projection.DesiredRevision.ToString(CultureInfo.InvariantCulture),
-                    ["vpole.cloud/resource-type"] = projection.ConsumerType,
+                    [VersionAnnotation] = projection.DesiredVersion.ToString(CultureInfo.InvariantCulture),
+                    [RevisionAnnotation] = projection.DesiredRevision.ToString(CultureInfo.InvariantCulture),
+                    [PoleMetadataKeys.ResourceType] = projection.ConsumerType,
                 },
             },
             Data = data,

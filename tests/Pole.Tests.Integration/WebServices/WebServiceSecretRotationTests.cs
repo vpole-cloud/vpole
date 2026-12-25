@@ -73,8 +73,8 @@ public sealed class WebServiceSecretRotationTests(
             first.Spec.Template.Metadata.Annotations[HashAnnotation],
             rotated.Spec.Template.Metadata.Annotations[HashAnnotation]);
         Assert.Equal(
-            first.Metadata.Annotations[KubernetesWorkloadObservation.GenerationAnnotation],
-            rotated.Metadata.Annotations[KubernetesWorkloadObservation.GenerationAnnotation]);
+            first.Metadata.Annotations[PoleMetadataKeys.DeploymentGeneration],
+            rotated.Metadata.Annotations[PoleMetadataKeys.DeploymentGeneration]);
         Assert.All(
             [first, rotated],
             applied =>

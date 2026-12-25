@@ -27,22 +27,27 @@ module PostgresClusterKubernetesBuilder =
         PostgresConnectionEndpoints.buildReadWriteServiceName clusterId
 
     let buildLabels (cluster: PostgresCluster) (metadata: PostgresResourceDeploymentMetadata) =
-        dict
-            [ "app", cluster.Id
-              "component", "postgres"
-              PoleStorageLabels.TenantId, cluster.TenantId
-              PoleStorageLabels.ResourceGroupId, cluster.ResourceGroupId
-              PoleStorageLabels.ResourceType, "Postgres"
-              PoleStorageLabels.ResourceId, cluster.Id
-              PoleStorageLabels.ResourceName, cluster.Name
-              "vpole.cloud/resource-deployment-id", metadata.DeploymentId
-              "vpole.cloud/isolation-scope-id", metadata.IsolationScopeId
-              "vpole.cloud/runtime-cell-id", metadata.RuntimeCellId
-              "vpole.cloud/deployment-target-id", metadata.DeploymentTargetId
-              "vpole.cloud/deployment-generation", string metadata.Generation ]
+        let labels =
+            WorkloadIdentityLabels(
+                cluster.TenantId,
+                cluster.ResourceGroupId,
+                metadata.IsolationScopeId,
+                metadata.RuntimeCellId,
+                metadata.DeploymentTargetId,
+                "Postgres",
+                cluster.Id,
+                metadata.DeploymentId
+            )
+                .ToDictionary()
+
+        labels["app"] <- cluster.Id
+        labels["component"] <- "postgres"
+        labels[PoleMetadataKeys.ResourceName] <- cluster.Name
+        labels[PoleMetadataKeys.DeploymentGeneration] <- string metadata.Generation
+        labels
 
     let buildAnnotations () =
-        dict [ PoleStorageLabels.ResourceType, PostgresResourceDeployment.ResourceType.Value ]
+        dict [ PoleMetadataKeys.ResourceType, PostgresResourceDeployment.ResourceType.Value ]
 
     let private toResourceDictionary (resources: IDictionary<string, ResourceQuantity>) =
         let values = Dictionary<string, string>()

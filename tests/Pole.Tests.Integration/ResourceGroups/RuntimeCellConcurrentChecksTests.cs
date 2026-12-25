@@ -97,11 +97,11 @@ public sealed class RuntimeCellConcurrentChecksTests
         _api.Modify<V1NetworkPolicy>(
             _cell.KubernetesNamespace,
             Ingress,
-            policy => policy.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId] = "another-cell");
+            policy => policy.Metadata.Labels[PoleMetadataKeys.RuntimeCellId] = "another-cell");
         gate.Release();
 
         Assert.IsType<RuntimeCellNetworkPolicyOwnershipConflict>(await check);
-        Assert.Equal("another-cell", Policy(Ingress).Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
+        Assert.Equal("another-cell", Policy(Ingress).Metadata.Labels[PoleMetadataKeys.RuntimeCellId]);
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public sealed class RuntimeCellConcurrentChecksTests
             null,
             _cell.KubernetesNamespace,
             item => item.Metadata.Labels[
-                foreign ? RuntimeCellNamespaceLabels.RuntimeCellId : "example.com/changed"] = "changed");
+                foreign ? PoleMetadataKeys.RuntimeCellId : "example.com/changed"] = "changed");
         gate.Release();
 
         var outcome = await check;

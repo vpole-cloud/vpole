@@ -13,31 +13,19 @@ using Pole.Features.StorageProfiles.Contracts;
 namespace Pole.Features.RedisServices.Application.Kubernetes;
 
 public sealed record RedisResourceDeploymentMetadata(
-    string ResourceDeploymentId,
-    string RuntimeCellId,
-    string DeploymentTargetId,
     long DesiredGeneration,
     DateTime RequestedAtUtc
 )
 {
     public static RedisResourceDeploymentMetadata Create(
-        string resourceDeploymentId,
-        string runtimeCellId,
-        string deploymentTargetId,
         long desiredGeneration,
         DateTime requestedAtUtc)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(resourceDeploymentId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(runtimeCellId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(deploymentTargetId);
         ArgumentOutOfRangeException.ThrowIfLessThan(desiredGeneration, 1);
         if (requestedAtUtc == default)
             throw new ArgumentException("The request time is required.", nameof(requestedAtUtc));
 
         return new RedisResourceDeploymentMetadata(
-            resourceDeploymentId.Trim(),
-            runtimeCellId.Trim(),
-            deploymentTargetId.Trim(),
             desiredGeneration,
             requestedAtUtc);
     }
@@ -64,9 +52,8 @@ public readonly record struct RedisInKubernetes(
         new Dictionary<string, string>
         {
             { "app.kubernetes.io/managed-by", "pole-server" },
-            { "vpole.cloud/redis-id", Redis.Id },
-            { PoleStorageLabels.ResourceName, Redis.Name },
-            { PoleStorageLabels.ResourceType, RedisResourceDeployment.ResourceType.Value },
+            { PoleMetadataKeys.ResourceName, Redis.Name },
+            { PoleMetadataKeys.ResourceType, RedisResourceDeployment.ResourceType.Value },
         }.ToImmutableDictionary();
 
     public static RedisInKubernetes Create(
@@ -118,7 +105,7 @@ public readonly record struct RedisInKubernetes(
                 {
                     MatchLabels = new Dictionary<string, string>
                     {
-                        { "vpole.cloud/resource-id", Redis.Id },
+                        { PoleMetadataKeys.ResourceId, Redis.Id },
                     },
                 },
                 Template = new V1PodTemplateSpec
@@ -179,7 +166,7 @@ public readonly record struct RedisInKubernetes(
                 ClusterIP = "None", // Headless service for StatefulSet
                 Selector = new Dictionary<string, string>
                 {
-                    { "vpole.cloud/resource-id", Redis.Id },
+                    { PoleMetadataKeys.ResourceId, Redis.Id },
                 },
                 Ports = new List<V1ServicePort>
                 {
@@ -207,12 +194,9 @@ public readonly record struct RedisInKubernetes(
         if (deploymentMetadata is null)
             return annotations;
 
-        annotations["vpole.cloud/resource-deployment-id"] = deploymentMetadata.ResourceDeploymentId;
-        annotations["vpole.cloud/runtime-cell-id"] = deploymentMetadata.RuntimeCellId;
-        annotations["vpole.cloud/deployment-target-id"] = deploymentMetadata.DeploymentTargetId;
-        annotations["vpole.cloud/deployment-generation"]
+        annotations[PoleMetadataKeys.DeploymentGeneration]
             = deploymentMetadata.DesiredGeneration.ToString(CultureInfo.InvariantCulture);
-        annotations["vpole.cloud/deployment-requested-at"] = deploymentMetadata.RequestedAtUtc
+        annotations[PoleMetadataKeys.DeploymentRequestedAt] = deploymentMetadata.RequestedAtUtc
             .ToUniversalTime()
             .ToString("O", CultureInfo.InvariantCulture);
         return annotations;

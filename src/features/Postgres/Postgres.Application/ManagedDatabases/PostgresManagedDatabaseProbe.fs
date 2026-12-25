@@ -20,9 +20,9 @@ open Pole.Features.Secrets.Contracts
 [<RequireQualifiedAccess>]
 module PostgresManagedDatabaseProbeManifests =
     [<Literal>]
-    let ProbeLabel = "vpole.cloud/postgres-database-probe"
+    let ProbeLabel = PoleMetadataKeys.Prefix + "postgres-database-probe"
     [<Literal>]
-    let TokenAnnotation = "vpole.cloud/postgres-database-probe-token"
+    let TokenAnnotation = PoleMetadataKeys.Prefix + "postgres-database-probe-token"
     let name (claim: PostgresManagedDatabase) = $"pole-db-probe-{claim.Id}"
     let policyName (claim: PostgresManagedDatabase) = $"pole-db-probe-access-{claim.Id}"
     let token (placement: ResourceDeploymentRuntimePlacementDto) clusterUid nativeGeneration runtimeEpoch secretResourceVersion (projection: SecretProjectionReference) =
@@ -34,17 +34,17 @@ module PostgresManagedDatabaseProbeManifests =
                 Labels = PostgresManagedDatabaseManifests.labels claim, Annotations = PostgresManagedDatabaseManifests.annotations claim),
             Spec = V1NetworkPolicySpec(PolicyTypes = ResizeArray [ "Ingress" ],
                 PodSelector = V1LabelSelector(MatchLabels = dict [
-                    "vpole.cloud/tenant-id", claim.TenantId; "vpole.cloud/runtime-cell-id", claim.Target.RuntimeCellId
-                    "vpole.cloud/resource-deployment-id", claim.Target.DeploymentId ]),
+                    PoleMetadataKeys.TenantId, claim.TenantId; PoleMetadataKeys.RuntimeCellId, claim.Target.RuntimeCellId
+                    PoleMetadataKeys.ResourceDeploymentId, claim.Target.DeploymentId ]),
                 Ingress = ResizeArray [ V1NetworkPolicyIngressRule(
                     Ports = ResizeArray [ V1NetworkPolicyPort(Protocol = "TCP", Port = IntOrString.op_Implicit(5432)) ],
                     FromProperty = ResizeArray [ V1NetworkPolicyPeer(
                         NamespaceSelector = V1LabelSelector(MatchLabels = dict [
                             "kubernetes.io/metadata.name", claim.Target.KubernetesNamespace
-                            "vpole.cloud/tenant-id", claim.TenantId; "vpole.cloud/runtime-cell-id", claim.Target.RuntimeCellId ]),
+                            PoleMetadataKeys.TenantId, claim.TenantId; PoleMetadataKeys.RuntimeCellId, claim.Target.RuntimeCellId ]),
                         PodSelector = V1LabelSelector(MatchLabels = dict [
-                            "vpole.cloud/tenant-id", claim.TenantId; "vpole.cloud/runtime-cell-id", claim.Target.RuntimeCellId
-                            "vpole.cloud/resource-deployment-id", claim.Target.DeploymentId; ProbeLabel, claim.Id ])) ] ) ]))
+                            PoleMetadataKeys.TenantId, claim.TenantId; PoleMetadataKeys.RuntimeCellId, claim.Target.RuntimeCellId
+                            PoleMetadataKeys.ResourceDeploymentId, claim.Target.DeploymentId; ProbeLabel, claim.Id ])) ] ) ]))
 
     let job (claim: PostgresManagedDatabase) (cluster: PostgresCluster) (placement: ResourceDeploymentRuntimePlacementDto)
             clusterUid nativeGeneration runtimeEpoch secretResourceVersion (projection: SecretProjectionReference) (settings: PostgresSettings) =
@@ -52,7 +52,7 @@ module PostgresManagedDatabaseProbeManifests =
            claim.Database <> $"pole_db_{claim.Id}" || claim.Username <> $"pole_role_{claim.Id}" then
             invalidOp "Managed database names do not match their retained claim authority."
         let labels = Dictionary<string, string>(PostgresManagedDatabaseManifests.labels claim)
-        labels["vpole.cloud/resource-id"] <- claim.ClusterId
+        labels[PoleMetadataKeys.ResourceId] <- claim.ClusterId
         labels[ProbeLabel] <- claim.Id
         let annotations = Dictionary<string, string>(PostgresManagedDatabaseManifests.annotations claim)
         annotations[TokenAnnotation] <- token placement clusterUid nativeGeneration runtimeEpoch secretResourceVersion projection

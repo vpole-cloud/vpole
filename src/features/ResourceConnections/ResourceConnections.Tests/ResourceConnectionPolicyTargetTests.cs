@@ -7,6 +7,7 @@ using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceConnections.Application;
 using Pole.Features.ResourceConnections.Application.Connections;
@@ -569,7 +570,7 @@ public sealed class ResourceConnectionPolicyTargetTests
                 .Ingress
                 .Single()
                 .FromProperty
-                .Select(peer => peer.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.DeploymentLabel]);
+                .Select(peer => peer.PodSelector.MatchLabels[PoleMetadataKeys.ResourceDeploymentId]);
 
         public string EgressKey(string sourceNamespace, string sourceDeployment) =>
             $"{sourceNamespace}/{ResourceConnectionPolicyManifestBuilder.EgressPolicyName(Connection.Id, sourceDeployment)}";

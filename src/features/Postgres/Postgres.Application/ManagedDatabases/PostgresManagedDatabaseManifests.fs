@@ -7,31 +7,34 @@ open System
 open System.Collections.Generic
 open System.Globalization
 open k8s.Models
+open Pole.Features.Core.Kubernetes
 open Pole.Features.Postgres.Domain
 open Pole.Features.ResourceDeployments.Contracts
 
 [<RequireQualifiedAccess>]
 module PostgresManagedDatabaseManifests =
     [<Literal>]
-    let ClaimLabel = "vpole.cloud/postgres-database-claim-id"
+    let ClaimLabel = PoleMetadataKeys.Prefix + "postgres-database-claim-id"
     [<Literal>]
-    let RevisionAnnotation = "vpole.cloud/postgres-database-claim-revision"
+    let ClusterLabel = PoleMetadataKeys.Prefix + "postgres-cluster-id"
+    [<Literal>]
+    let RevisionAnnotation = PoleMetadataKeys.Prefix + "postgres-database-claim-revision"
     let resourceName (claim: PostgresManagedDatabase) = $"pole-db-{claim.Id}"
     let policyName (claim: PostgresManagedDatabase) = $"pole-pg-database-{claim.Id}"
     let egressPolicyName (claim: PostgresManagedDatabase) = $"pole-pg-database-egress-{claim.Id}"
     let clusterName (claim: PostgresManagedDatabase) = $"pg-{claim.ClusterId}"
 
     let labels (claim: PostgresManagedDatabase) =
-        dict [ "vpole.cloud/tenant-id", claim.TenantId
-               "vpole.cloud/runtime-cell-id", claim.Target.RuntimeCellId
-               "vpole.cloud/resource-deployment-id", claim.Target.DeploymentId
-               "vpole.cloud/postgres-cluster-id", claim.ClusterId
+        dict [ PoleMetadataKeys.TenantId, claim.TenantId
+               PoleMetadataKeys.RuntimeCellId, claim.Target.RuntimeCellId
+               PoleMetadataKeys.ResourceDeploymentId, claim.Target.DeploymentId
+               ClusterLabel, claim.ClusterId
                ClaimLabel, claim.Id ]
 
     let podLabels (claim: PostgresManagedDatabase) =
-        dict [ "vpole.cloud/tenant-id", claim.TenantId
-               "vpole.cloud/runtime-cell-id", claim.Target.RuntimeCellId
-               "vpole.cloud/resource-deployment-id", claim.Target.DeploymentId ]
+        dict [ PoleMetadataKeys.TenantId, claim.TenantId
+               PoleMetadataKeys.RuntimeCellId, claim.Target.RuntimeCellId
+               PoleMetadataKeys.ResourceDeploymentId, claim.Target.DeploymentId ]
 
     let annotations (claim: PostgresManagedDatabase) =
         dict [ RevisionAnnotation, claim.Revision.ToString(CultureInfo.InvariantCulture) ]
@@ -81,10 +84,10 @@ module PostgresManagedDatabaseManifests =
                schemas = [| {| name = "public"; owner = claim.Username; ensure = "present" |} |] |} |}
 
     let private sourceLabels (claim: PostgresManagedDatabase) (source: ResourceDeploymentRuntimePlacementDto) =
-        dict [ "vpole.cloud/tenant-id", claim.TenantId
-               "vpole.cloud/runtime-cell-id", source.RuntimeCellId
-               "vpole.cloud/resource-deployment-id", source.DeploymentId
-               "vpole.cloud/resource-id", claim.Owner.ResourceId
+        dict [ PoleMetadataKeys.TenantId, claim.TenantId
+               PoleMetadataKeys.RuntimeCellId, source.RuntimeCellId
+               PoleMetadataKeys.ResourceDeploymentId, source.DeploymentId
+               PoleMetadataKeys.ResourceId, claim.Owner.ResourceId
                "app.kubernetes.io/component", claim.Source.Component ]
 
     let private postgresPort () = ResizeArray [ V1NetworkPolicyPort(Protocol = "TCP", Port = IntOrString.op_Implicit(5432)) ]
@@ -95,8 +98,8 @@ module PostgresManagedDatabaseManifests =
             peers.Add(V1NetworkPolicyPeer(
                 NamespaceSelector = V1LabelSelector(MatchLabels = dict [
                     "kubernetes.io/metadata.name", source.KubernetesNamespace
-                    "vpole.cloud/tenant-id", claim.TenantId
-                    "vpole.cloud/runtime-cell-id", source.RuntimeCellId ]),
+                    PoleMetadataKeys.TenantId, claim.TenantId
+                    PoleMetadataKeys.RuntimeCellId, source.RuntimeCellId ]),
                 PodSelector = V1LabelSelector(MatchLabels = sourceLabels claim source)))
         let ingress = V1NetworkPolicyIngressRule(
             Ports = postgresPort (),
@@ -115,8 +118,8 @@ module PostgresManagedDatabaseManifests =
         let cluster = V1NetworkPolicyPeer(
             NamespaceSelector = V1LabelSelector(MatchLabels = dict [
                 "kubernetes.io/metadata.name", claim.Target.KubernetesNamespace
-                "vpole.cloud/tenant-id", claim.TenantId
-                "vpole.cloud/runtime-cell-id", claim.Target.RuntimeCellId ]),
+                PoleMetadataKeys.TenantId, claim.TenantId
+                PoleMetadataKeys.RuntimeCellId, claim.Target.RuntimeCellId ]),
             PodSelector = V1LabelSelector(MatchLabels = podLabels claim))
         V1NetworkPolicy(
             ApiVersion = "networking.k8s.io/v1", Kind = "NetworkPolicy",

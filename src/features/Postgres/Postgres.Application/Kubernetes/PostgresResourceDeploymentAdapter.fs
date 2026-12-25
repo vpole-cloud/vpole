@@ -5,6 +5,7 @@ namespace Pole.Features.Postgres.Application.Kubernetes
 
 open System
 open System.Collections.Immutable
+open Pole.Features.Core.Kubernetes
 open Pole.Features.DeploymentTargets.Contracts
 open Pole.Features.Postgres.Domain
 open Pole.Features.Postgres.Application.Common
@@ -26,9 +27,9 @@ module PostgresIngressPolicyDefinitions =
 
     let private workloadLabels (request: ResourceIngressPolicyRequest) =
         ImmutableDictionary<string, string>.Empty
-            .Add("vpole.cloud/tenant-id", request.TenantId)
-            .Add("vpole.cloud/runtime-cell-id", request.RuntimeCellId)
-            .Add("vpole.cloud/resource-deployment-id", request.ResourceDeploymentId)
+            .Add(PoleMetadataKeys.TenantId, request.TenantId)
+            .Add(PoleMetadataKeys.RuntimeCellId, request.RuntimeCellId)
+            .Add(PoleMetadataKeys.ResourceDeploymentId, request.ResourceDeploymentId)
 
     let Replication =
         ResourceIngressPolicyDefinition(
@@ -42,9 +43,9 @@ module PostgresIngressPolicyDefinitions =
                     ResourceIngressPolicyPodSource(
                         request.KubernetesNamespace,
                         ImmutableDictionary<string, string>.Empty
-                            .Add("vpole.cloud/tenant-id", request.TenantId)
-                            .Add("vpole.cloud/resource-id", request.ResourceId)
-                            .Add("vpole.cloud/resource-deployment-id", request.ResourceDeploymentId)
+                            .Add(PoleMetadataKeys.TenantId, request.TenantId)
+                            .Add(PoleMetadataKeys.ResourceId, request.ResourceId)
+                            .Add(PoleMetadataKeys.ResourceDeploymentId, request.ResourceDeploymentId)
                     ))
         )
 

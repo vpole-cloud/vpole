@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
@@ -42,7 +43,7 @@ internal sealed class SeaweedFSDeploymentObserver(
         var observed = replicas.Sum(key => (int?)status[key]?["replicas"] ?? 0);
         var ready = replicas.Sum(key => (int?)status[key]?["readyReplicas"] ?? 0);
         var current = (long?)cluster["metadata"]?["generation"] == (long?)status["observedGeneration"] &&
-            (string?)cluster["metadata"]?["annotations"]?["vpole.cloud/desired-generation"] ==
+            (string?)cluster["metadata"]?["annotations"]?[SeaweedFSCustomObjects.GenerationAnnotation] ==
             deployment.DesiredGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (service.Spec.Metadata is DedicatedPostgresSeaweedFSMetadata)
         {

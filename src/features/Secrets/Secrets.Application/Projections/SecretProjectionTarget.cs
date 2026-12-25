@@ -7,6 +7,7 @@ using System.Text.Json;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Secrets.Application.Secrets;
@@ -230,9 +231,9 @@ internal sealed class KubernetesSecretProjectionTarget(
     }
 
     private static bool IsOwned(V1Secret current, SecretProjection projection) =>
-        MetadataValue(current.Metadata.Labels, "vpole.cloud/tenant-id") == projection.TenantId &&
-        MetadataValue(current.Metadata.Labels, "vpole.cloud/secret-id") == projection.SecretId &&
-        MetadataValue(current.Metadata.Labels, "vpole.cloud/resource-deployment-id") == projection.DeploymentId;
+        MetadataValue(current.Metadata.Labels, PoleMetadataKeys.TenantId) == projection.TenantId &&
+        MetadataValue(current.Metadata.Labels, SecretProjectionManifest.SecretIdLabel) == projection.SecretId &&
+        MetadataValue(current.Metadata.Labels, PoleMetadataKeys.ResourceDeploymentId) == projection.DeploymentId;
 
     private static async Task<SecretProjectionRead> ReadAsync(
         IKubernetes client,

@@ -450,7 +450,7 @@ public sealed class WebServiceNativeObservationTests
         Labels = Identity.ToDictionary(),
         Annotations = new Dictionary<string, string>
         {
-            [KubernetesWorkloadObservation.GenerationAnnotation] = "2",
+            [PoleMetadataKeys.DeploymentGeneration] = "2",
         },
         OwnerReferences = parent is null
             ? []

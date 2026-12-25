@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Bson;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceConnections.Application.Kubernetes;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Workloads;
@@ -40,13 +41,13 @@ public sealed class ResourceConnectionPolicyManifestTests
 
         Assert.Equal($"pole-connection-{connection.Id}", policy.Metadata.Name);
         Assert.Equal("destination-namespace", policy.Metadata.NamespaceProperty);
-        Assert.Equal("tenant-id", policy.Metadata.Labels[ResourceConnectionPolicyManifestBuilder.TenantLabel]);
+        Assert.Equal("tenant-id", policy.Metadata.Labels[PoleMetadataKeys.TenantId]);
         Assert.Equal(
             "destination-cell",
-            policy.Spec.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.RuntimeCellLabel]);
+            policy.Spec.PodSelector.MatchLabels[PoleMetadataKeys.RuntimeCellId]);
         Assert.Equal(
             "destination-deployment",
-            policy.Spec.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.DeploymentLabel]);
+            policy.Spec.PodSelector.MatchLabels[PoleMetadataKeys.ResourceDeploymentId]);
         Assert.Equal(["Ingress"], policy.Spec.PolicyTypes);
         var ingress = Assert.Single(policy.Spec.Ingress);
         var port = Assert.Single(ingress.Ports);
@@ -55,14 +56,14 @@ public sealed class ResourceConnectionPolicyManifestTests
         var peer = Assert.Single(ingress.FromProperty);
         Assert.Equal(
             "tenant-id",
-            peer.NamespaceSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.TenantLabel]);
+            peer.NamespaceSelector.MatchLabels[PoleMetadataKeys.TenantId]);
         Assert.Equal(
             "source-cell",
-            peer.NamespaceSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.RuntimeCellLabel]);
-        Assert.Equal("tenant-id", peer.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.TenantLabel]);
+            peer.NamespaceSelector.MatchLabels[PoleMetadataKeys.RuntimeCellId]);
+        Assert.Equal("tenant-id", peer.PodSelector.MatchLabels[PoleMetadataKeys.TenantId]);
         Assert.Equal(
             "source-deployment",
-            peer.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.DeploymentLabel]);
+            peer.PodSelector.MatchLabels[PoleMetadataKeys.ResourceDeploymentId]);
         Assert.True(
             ResourceConnectionPolicyManifestBuilder.IsOwned(
                 policy,
@@ -81,18 +82,18 @@ public sealed class ResourceConnectionPolicyManifestTests
         Assert.Equal(["Egress"], egress.Spec.PolicyTypes);
         Assert.Equal(
             "source-deployment",
-            egress.Spec.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.DeploymentLabel]);
+            egress.Spec.PodSelector.MatchLabels[PoleMetadataKeys.ResourceDeploymentId]);
         var rule = Assert.Single(egress.Spec.Egress);
         Assert.Equal("8080", Assert.Single(rule.Ports).Port.Value);
         var destination = Assert.Single(rule.To);
         Assert.Equal(
             "destination-cell",
-            destination.NamespaceSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.RuntimeCellLabel]);
+            destination.NamespaceSelector.MatchLabels[PoleMetadataKeys.RuntimeCellId]);
         Assert.Equal(
             "destination-deployment",
-            destination.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.DeploymentLabel]);
+            destination.PodSelector.MatchLabels[PoleMetadataKeys.ResourceDeploymentId]);
         Assert.Equal(
             "tenant-id",
-            destination.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.TenantLabel]);
+            destination.PodSelector.MatchLabels[PoleMetadataKeys.TenantId]);
     }
 }

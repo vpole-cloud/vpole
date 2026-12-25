@@ -6,6 +6,7 @@ namespace Pole.Features.Postgres.Application.Backups
 open System.Text.Json
 open System.Text.Json.Nodes
 open Pole.Features.Backups.Contracts
+open Pole.Features.Core.Kubernetes
 open Pole.Features.Postgres.Application.Kubernetes
 open Pole.Features.StorageProfiles.Contracts
 open Pole.Scheduling
@@ -16,13 +17,13 @@ module PostgresBackupManifests =
     let clusterName (archive: BackupArchiveContext) = PostgresClusterKubernetesBuilder.buildResourceName archive.Source.ResourceId
 
     let sourceLabels (archive: BackupArchiveContext) =
-        [ PoleStorageLabels.TenantId, archive.Source.TenantId
-          PoleStorageLabels.ResourceId, archive.Source.ResourceId
-          PoleStorageLabels.ResourceGroupId, archive.Placement.ResourceGroupId
-          "vpole.cloud/resource-deployment-id", archive.Placement.DeploymentId
-          "vpole.cloud/deployment-target-id", archive.Placement.DeploymentTargetId
-          "vpole.cloud/runtime-cell-id", archive.Placement.RuntimeCellId
-          "vpole.cloud/isolation-scope-id", archive.Placement.IsolationScopeId ]
+        [ PoleMetadataKeys.TenantId, archive.Source.TenantId
+          PoleMetadataKeys.ResourceId, archive.Source.ResourceId
+          PoleMetadataKeys.ResourceGroupId, archive.Placement.ResourceGroupId
+          PoleMetadataKeys.ResourceDeploymentId, archive.Placement.DeploymentId
+          PoleMetadataKeys.DeploymentTargetId, archive.Placement.DeploymentTargetId
+          PoleMetadataKeys.RuntimeCellId, archive.Placement.RuntimeCellId
+          PoleMetadataKeys.IsolationScopeId, archive.Placement.IsolationScopeId ]
 
     let node value = JsonSerializer.SerializeToNode(value)
     let private resource api kind name (archive: BackupArchiveContext) spec =

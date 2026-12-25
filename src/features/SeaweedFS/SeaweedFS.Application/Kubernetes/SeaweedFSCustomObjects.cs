@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 
 namespace Pole.Features.SeaweedFS.Application.Kubernetes;
 
@@ -34,7 +35,7 @@ internal sealed class SeaweedFSCustomObjects(
     long generation
 )
 {
-    private const string Generation = "vpole.cloud/desired-generation";
+    public const string GenerationAnnotation = PoleMetadataKeys.Prefix + "desired-generation";
 
     public async Task<JsonObject?> ReadAsync(
         SeaweedFSObjectKind kind,
@@ -54,7 +55,7 @@ internal sealed class SeaweedFSCustomObjects(
             var labels = document["metadata"]?["labels"];
             if (ownership.Any(label => (string?)labels?[label.Key] != label.Value))
                 throw new InvalidOperationException("SeaweedFS Kubernetes object ownership changed.");
-            var recorded = (string?)document["metadata"]?["annotations"]?[Generation];
+            var recorded = (string?)document["metadata"]?["annotations"]?[GenerationAnnotation];
             if (long.TryParse(recorded, out var prior) && prior > generation)
                 throw new InvalidOperationException("SeaweedFS deployment generation has advanced.");
             return document;
@@ -74,7 +75,7 @@ internal sealed class SeaweedFSCustomObjects(
         var metadata = desired["metadata"]!.AsObject();
         var name = (string)metadata["name"]!;
         var annotations = metadata["annotations"] as JsonObject ?? new JsonObject();
-        annotations[Generation] = generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        annotations[GenerationAnnotation] = generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
         metadata["annotations"] = annotations;
         var current = await ReadAsync(kind, name, ct);
         if (current is null)

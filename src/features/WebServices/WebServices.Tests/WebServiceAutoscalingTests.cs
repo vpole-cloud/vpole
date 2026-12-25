@@ -216,9 +216,6 @@ public sealed class WebServiceAutoscalingTests
 
     private static WebServiceResourceDeploymentMetadata Metadata() => WebServiceResourceDeploymentMetadata.Create(
         "release",
-        "deployment",
-        "cell",
-        "target",
         1,
         1,
         DateTime.UnixEpoch);

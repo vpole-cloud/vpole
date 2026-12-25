@@ -153,15 +153,6 @@ public delegate Task<FenceStorageProfileResolutionOutcome> FenceStorageProfileRe
     IClientSessionHandle session,
     CancellationToken cancellationToken = default);
 
-public static class PoleStorageLabels
-{
-    public const string TenantId = "vpole.cloud/tenant-id";
-    public const string ResourceGroupId = "vpole.cloud/resource-group-id";
-    public const string ResourceType = "vpole.cloud/resource-type";
-    public const string ResourceId = "vpole.cloud/resource-id";
-    public const string ResourceName = "vpole.cloud/resource-name";
-}
-
 public union ResolveStorageProfileOutcome(ResolvedStorageProfile, StorageProfileResolutionError);
 
 public sealed record StorageProfileResolutionFenced;

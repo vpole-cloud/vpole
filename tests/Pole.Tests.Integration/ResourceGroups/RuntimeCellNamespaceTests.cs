@@ -108,15 +108,15 @@ public sealed class RuntimeCellNamespaceTests
         Assert.Equal(runtimeCell.KubernetesNamespace, manifest.Metadata.Name);
         Assert.Equal(6, manifest.Metadata.Labels.Count);
         Assert.Equal("restricted", manifest.Metadata.Labels["pod-security.kubernetes.io/enforce"]);
-        Assert.Equal(runtimeCell.TenantId, manifest.Metadata.Labels[RuntimeCellNamespaceLabels.TenantId]);
-        Assert.Equal(runtimeCell.ResourceGroupId, manifest.Metadata.Labels[RuntimeCellNamespaceLabels.ResourceGroupId]);
+        Assert.Equal(runtimeCell.TenantId, manifest.Metadata.Labels[PoleMetadataKeys.TenantId]);
+        Assert.Equal(runtimeCell.ResourceGroupId, manifest.Metadata.Labels[PoleMetadataKeys.ResourceGroupId]);
         Assert.Equal(
             runtimeCell.IsolationScopeId,
-            manifest.Metadata.Labels[RuntimeCellNamespaceLabels.IsolationScopeId]);
-        Assert.Equal(runtimeCell.Id, manifest.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
+            manifest.Metadata.Labels[PoleMetadataKeys.IsolationScopeId]);
+        Assert.Equal(runtimeCell.Id, manifest.Metadata.Labels[PoleMetadataKeys.RuntimeCellId]);
         Assert.Equal(
             runtimeCell.DeploymentTargetId,
-            manifest.Metadata.Labels[RuntimeCellNamespaceLabels.DeploymentTargetId]);
+            manifest.Metadata.Labels[PoleMetadataKeys.DeploymentTargetId]);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class RuntimeCellNamespaceTests
 
         Assert.Equal(RuntimeCellNetworkPolicyManifestBuilder.Name, policy.Metadata.Name);
         Assert.Equal(runtimeCell.KubernetesNamespace, policy.Metadata.NamespaceProperty);
-        Assert.Equal(runtimeCell.Id, policy.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
+        Assert.Equal(runtimeCell.Id, policy.Metadata.Labels[PoleMetadataKeys.RuntimeCellId]);
         Assert.Empty(policy.Spec.PodSelector.MatchLabels ?? new Dictionary<string, string>());
         Assert.Empty(policy.Spec.Ingress);
         Assert.Equal(["Ingress"], policy.Spec.PolicyTypes);
@@ -143,7 +143,7 @@ public sealed class RuntimeCellNamespaceTests
         var policy = RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell)[1];
 
         Assert.Equal(RuntimeCellNetworkPolicyManifestBuilder.EgressName, policy.Metadata.Name);
-        Assert.Equal(runtimeCell.Id, policy.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
+        Assert.Equal(runtimeCell.Id, policy.Metadata.Labels[PoleMetadataKeys.RuntimeCellId]);
         Assert.Empty(policy.Spec.PodSelector.MatchLabels ?? new Dictionary<string, string>());
         Assert.Equal(["Egress"], policy.Spec.PolicyTypes);
         var dns = Assert.Single(policy.Spec.Egress);
@@ -169,13 +169,13 @@ public sealed class RuntimeCellNamespaceTests
         Assert.Equal(8, manifest.Metadata.Labels.Count);
         Assert.Equal("pole-tests", manifest.Metadata.Labels["vpole.cloud/owned-by"]);
         Assert.Equal("run-123", manifest.Metadata.Labels["test.vpole.cloud/test-run-id"]);
-        Assert.Equal(runtimeCell.Id, manifest.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
+        Assert.Equal(runtimeCell.Id, manifest.Metadata.Labels[PoleMetadataKeys.RuntimeCellId]);
     }
 
     [Theory]
     [InlineData("not a label", "value")]
     [InlineData("vpole.cloud/example", "not a value!")]
-    [InlineData(RuntimeCellNamespaceLabels.RuntimeCellId, "replacement")]
+    [InlineData(PoleMetadataKeys.RuntimeCellId, "replacement")]
     [InlineData("pod-security.kubernetes.io/enforce", "privileged")]
     [InlineData("pod-security.kubernetes.io/enforce-version", "v1.0")]
     public async Task InvalidAdditionalNamespaceLabels_PreventHostStartup(string key, string value)
@@ -236,7 +236,7 @@ public sealed class RuntimeCellNamespaceTests
         Assert.Equal(runtimeCell.KubernetesNamespace, handler.CreatedNamespace.Metadata.Name);
         Assert.Equal(
             runtimeCell.Id,
-            handler.CreatedNamespace.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
+            handler.CreatedNamespace.Metadata.Labels[PoleMetadataKeys.RuntimeCellId]);
         Assert.Equal(2, handler.PolicyCreateRequests);
         Assert.Equal(runtimeCell.KubernetesNamespace, handler.CreatedPolicy!.Metadata.NamespaceProperty);
     }
@@ -290,7 +290,7 @@ public sealed class RuntimeCellNamespaceTests
         Assert.Equal("restricted", labels[RestrictedPodSecurity.EnforceLabel]);
         Assert.DoesNotContain(RestrictedPodSecurity.EnforceVersionLabel, labels.Keys);
         Assert.Equal("yes", labels["example.com/kept"]);
-        Assert.Equal(runtimeCell.Id, labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
+        Assert.Equal(runtimeCell.Id, labels[PoleMetadataKeys.RuntimeCellId]);
     }
 
     [Fact]
@@ -399,7 +399,7 @@ public sealed class RuntimeCellNamespaceTests
     {
         var runtimeCell = CreateRuntimeCell();
         var foreign = RuntimeCellNetworkPolicyManifestBuilder.Build(runtimeCell)[0];
-        foreign.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId] = "another-cell";
+        foreign.Metadata.Labels[PoleMetadataKeys.RuntimeCellId] = "another-cell";
         using var handler = new NamespaceApiHandler
         {
             PolicyCreateStatusCode = HttpStatusCode.Conflict,
@@ -436,7 +436,7 @@ public sealed class RuntimeCellNamespaceTests
     {
         var runtimeCell = CreateRuntimeCell();
         var existing = RuntimeCellNamespaceManifestBuilder.Build(runtimeCell);
-        existing.Metadata.Labels.Remove(RuntimeCellNamespaceLabels.RuntimeCellId);
+        existing.Metadata.Labels.Remove(PoleMetadataKeys.RuntimeCellId);
         using var handler = new NamespaceApiHandler
         {
             CreateStatusCode = HttpStatusCode.Conflict,
@@ -531,7 +531,7 @@ public sealed class RuntimeCellNamespaceTests
     {
         var runtimeCell = CreateRuntimeCell();
         var existing = RuntimeCellNamespaceManifestBuilder.Build(runtimeCell);
-        existing.Metadata.Labels[RuntimeCellNamespaceLabels.DeploymentTargetId] = "507f1f77bcf86cd799439099";
+        existing.Metadata.Labels[PoleMetadataKeys.DeploymentTargetId] = "507f1f77bcf86cd799439099";
         using var handler = new NamespaceApiHandler
         {
             ExistingNamespace = existing,

@@ -541,8 +541,8 @@ public static class WebServiceKubernetesResourceManager
             return true;
 
         var key = metadata is WebServiceResourceDeploymentMetadata
-            ? "vpole.cloud/deployment-generation"
-            : "vpole.cloud/revision";
+            ? PoleMetadataKeys.DeploymentGeneration
+            : WebServiceInKubernetes.RevisionAnnotation;
         var requested = metadata is WebServiceResourceDeploymentMetadata placement
             ? placement.DesiredGeneration
             : metadata.Revision;
@@ -761,7 +761,7 @@ public static class WebServiceKubernetesResourceManager
     {
         generation = 0;
         return ingress.Metadata.Annotations is not null &&
-            ingress.Metadata.Annotations.TryGetValue("vpole.cloud/deployment-generation", out var value) &&
+            ingress.Metadata.Annotations.TryGetValue(PoleMetadataKeys.DeploymentGeneration, out var value) &&
             long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out generation);
     }
 

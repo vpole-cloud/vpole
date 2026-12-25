@@ -109,7 +109,7 @@ public sealed class WebServiceKubernetesApplyTests
         .AddNamespace(Namespace);
 
     private static WebServiceResourceDeploymentMetadata Metadata(string releaseId) =>
-        WebServiceResourceDeploymentMetadata.Create(releaseId, "deployment", "cell", "target", 1, 1, DateTime.UnixEpoch);
+        WebServiceResourceDeploymentMetadata.Create(releaseId, 1, 1, DateTime.UnixEpoch);
 
     private static WebServiceInKubernetes Subject(string targetId = "target")
     {

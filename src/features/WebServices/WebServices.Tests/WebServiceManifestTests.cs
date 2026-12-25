@@ -158,7 +158,7 @@ public sealed class WebServiceManifestTests
         Assert.Equal("pole-apps", configMap.Metadata.NamespaceProperty);
         Assert.Equal("Development", configMap.Data["ASPNETCORE_ENVIRONMENT"]);
         Assert.Equal("pole-server", configMap.Metadata.Annotations["app.kubernetes.io/managed-by"]);
-        Assert.Equal(WebServiceId, configMap.Metadata.Annotations["vpole.cloud/web-service-id"]);
+        Assert.Equal(WebServiceId, configMap.Metadata.Labels["vpole.cloud/resource-id"]);
     }
 
     [Fact]
@@ -238,7 +238,7 @@ public sealed class WebServiceManifestTests
         var deployment = manifest.ToDeployment(WebServiceReleaseDeploymentMetadata.Create("release-7", 7, requestedAt));
 
         var annotations = deployment.Metadata.Annotations;
-        Assert.Equal(WebServiceId, annotations["vpole.cloud/web-service-id"]);
+        Assert.Equal(WebServiceId, deployment.Metadata.Labels["vpole.cloud/resource-id"]);
         Assert.Equal("release-7", annotations["vpole.cloud/release-id"]);
         Assert.Equal("7", annotations["vpole.cloud/revision"]);
         Assert.Equal("2026-07-07T12:30:00.0000000Z", annotations["vpole.cloud/deployment-requested-at"]);
@@ -251,9 +251,6 @@ public sealed class WebServiceManifestTests
         var requestedAt = new DateTime(2026, 7, 7, 12, 30, 0, DateTimeKind.Utc);
         var metadata = WebServiceResourceDeploymentMetadata.Create(
             "release-4",
-            "deployment-7",
-            "runtime-cell-7",
-            "target-7",
             desiredGeneration: 9,
             logicalRevision: 4,
             requestedAt);
@@ -261,12 +258,11 @@ public sealed class WebServiceManifestTests
         var deployment = manifest.ToDeployment(metadata);
 
         var annotations = deployment.Metadata.Annotations;
-        Assert.Equal("deployment-7", annotations["vpole.cloud/resource-deployment-id"]);
         Assert.Equal("release-4", annotations["vpole.cloud/release-id"]);
-        Assert.Equal("runtime-cell-7", annotations["vpole.cloud/runtime-cell-id"]);
-        Assert.Equal("target-7", annotations["vpole.cloud/deployment-target-id"]);
         Assert.Equal("9", annotations["vpole.cloud/deployment-generation"]);
         Assert.Equal("4", annotations["vpole.cloud/revision"]);
+        // The labels already carry the identity of the placement.
+        Assert.Empty(annotations.Keys.Intersect(deployment.Metadata.Labels.Keys));
     }
 
     [Fact]
@@ -286,11 +282,10 @@ public sealed class WebServiceManifestTests
             .Metadata
             .Annotations;
 
-        Assert.Equal(["app.kubernetes.io/managed-by", "vpole.cloud/web-service-id"], plain.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["app.kubernetes.io/managed-by"], plain.Keys.Order(StringComparer.Ordinal));
         Assert.Equal(
             [
                 "app.kubernetes.io/managed-by", "vpole.cloud/configuration-hash", "vpole.cloud/restart-revision",
-                "vpole.cloud/web-service-id",
             ],
             full.Keys.Order(StringComparer.Ordinal));
         Assert.Equal("hash", full["vpole.cloud/configuration-hash"]);
@@ -352,6 +347,9 @@ public sealed class WebServiceManifestTests
         Assert.Equal("regcred", secret.Metadata.Name);
         Assert.Equal("pole-apps", secret.Metadata.NamespaceProperty);
         Assert.Equal("kubernetes.io/dockerconfigjson", secret.Type);
+        Assert.All(
+            manifest.PlacementIdentity.ToDictionary(),
+            pair => Assert.Equal(pair.Value, secret.Metadata.Labels[pair.Key]));
 
         var dockerConfig
             = JsonSerializer.Deserialize<JsonElement>(Encoding.UTF8.GetString(secret.Data[".dockerconfigjson"]));

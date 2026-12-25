@@ -342,9 +342,10 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         var annotations = deployment.RootElement
             .GetProperty("metadata")
             .GetProperty("annotations");
-        Assert.Equal(DeploymentId, annotations.GetProperty("vpole.cloud/resource-deployment-id").GetString());
-        Assert.Equal(RuntimeCellId, annotations.GetProperty("vpole.cloud/runtime-cell-id").GetString());
-        Assert.Equal(TargetId, annotations.GetProperty("vpole.cloud/deployment-target-id").GetString());
+        var labels = deployment.RootElement.GetProperty("metadata").GetProperty("labels");
+        Assert.Equal(DeploymentId, labels.GetProperty("vpole.cloud/resource-deployment-id").GetString());
+        Assert.Equal(RuntimeCellId, labels.GetProperty("vpole.cloud/runtime-cell-id").GetString());
+        Assert.Equal(TargetId, labels.GetProperty("vpole.cloud/deployment-target-id").GetString());
         Assert.Equal("1", annotations.GetProperty("vpole.cloud/deployment-generation").GetString());
         var resources = deployment.RootElement
             .GetProperty("spec")

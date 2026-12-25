@@ -8,6 +8,7 @@ open System.Net
 open k8s
 open k8s.Autorest
 open Pole.Features.Backups.Contracts
+open Pole.Features.Core.Kubernetes
 open Pole.Features.Postgres.Application.Clusters
 open Pole.Features.Postgres.Application.Common
 open Pole.Features.Postgres.Application.Creation
@@ -63,10 +64,10 @@ module private RecoveryObservation =
             if isNull native then return Ok Pending
             else
                 let labels =
-                    [ "vpole.cloud/tenant-id", cluster.TenantId
-                      "vpole.cloud/resource-id", cluster.Id
-                      "vpole.cloud/runtime-cell-id", placement.RuntimeCellId
-                      "vpole.cloud/resource-deployment-id", placement.DeploymentId ]
+                    [ PoleMetadataKeys.TenantId, cluster.TenantId
+                      PoleMetadataKeys.ResourceId, cluster.Id
+                      PoleMetadataKeys.RuntimeCellId, placement.RuntimeCellId
+                      PoleMetadataKeys.ResourceDeploymentId, placement.DeploymentId ]
                 if not (labelsMatch native labels) then return Error IdentityConflict
                 elif not (matchesNativeTarget request native) then return Error TargetMismatch
                 else
