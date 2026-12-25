@@ -4,6 +4,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using MongoDB.Driver;
 using Pole.Features.GitOps.Primitives;
 using Pole.Workloads;
@@ -193,6 +194,7 @@ public static class DeclarationJson
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         PropertyNameCaseInsensitive = false,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { RequireDiscriminator } },
     };
 
     public static T Read<T>(JsonElement value)
@@ -204,6 +206,23 @@ public static class DeclarationJson
     {
         if (!condition)
             throw new DeclarationSchemaException(field);
+    }
+
+    /// <summary>
+    /// Makes a missing type discriminator invalid JSON, like an unknown one. The serializer creates the abstract base
+    /// type only when it found no discriminator, and otherwise fails with a <see cref="NotSupportedException" />,
+    /// which looks like an infrastructure failure. Writing does not create objects.
+    /// </summary>
+    private static void RequireDiscriminator(JsonTypeInfo info)
+    {
+        if (info.Type.IsAbstract && info is
+            {
+                Kind: JsonTypeInfoKind.Object, CreateObject: null, PolymorphismOptions: { } polymorphism,
+            })
+        {
+            var discriminator = polymorphism.TypeDiscriminatorPropertyName;
+            info.CreateObject = () => throw new JsonException($"The type discriminator '{discriminator}' is required.");
+        }
     }
 }
 

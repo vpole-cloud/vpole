@@ -316,6 +316,7 @@ public sealed class FunctionDriftTests(
     [InlineData("reserved-route")]
     [InlineData("reserved-environment")]
     [InlineData("missing-exposure")]
+    [InlineData("missing-trigger-type")]
     public async Task FunctionInvalidSchemaRejectsWholeSnapshotBeforeMutations(string invalid)
     {
         await SeedFunctionPlanningCatalog();
@@ -335,6 +336,7 @@ public sealed class FunctionDriftTests(
                 "functionRoute: api"),
             "reserved-environment" => content.Replace("APP_MODE: production", "PoleFunctions__TenantId: unsafe"),
             "missing-exposure" => content.Replace("exposure: Internal, ", ""),
+            "missing-trigger-type" => content.Replace(", type: http", ""),
             _ => throw new ArgumentOutOfRangeException(nameof(invalid)),
         };
         files[1] = files[1] with { Content = content };
