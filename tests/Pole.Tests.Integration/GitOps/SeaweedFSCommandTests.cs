@@ -30,7 +30,7 @@ public sealed class SeaweedFSCommandTests(
 {
     private const string PostgresWrite = "pole/postgres.write";
 
-    private readonly Interruption _interruption = new();
+    private readonly CommandInterruption _interruption = new();
     private int _reads;
 
     protected override void ConfigureServices(IServiceCollection services)
@@ -38,7 +38,7 @@ public sealed class SeaweedFSCommandTests(
         base.ConfigureServices(services);
         // Registered last, so it runs after the authorization and before the handler.
         services.AddSingleton(_interruption);
-        services.AddScoped(typeof(IPipelineBehavior<,>), typeof(InterruptionBehavior<,>));
+        services.AddScoped(typeof(IPipelineBehavior<,>), typeof(CommandInterruptionBehavior<,>));
 
         var load = services.Last(item => item.ServiceType == typeof(LoadResourceDeploymentPlanningSnapshot))
             .ImplementationFactory!;
@@ -608,29 +608,5 @@ public sealed class SeaweedFSCommandTests(
     private sealed record Automation : AutomationActor
     {
         public override bool Covers(ResourceCommandTarget target) => true;
-    }
-
-    private sealed class Interruption
-    {
-        public Func<object, Task>? AfterAuthorization { get; set; }
-
-        public Func<int, Task>? AfterPlacementRead { get; set; }
-    }
-
-    private sealed class InterruptionBehavior<TRequest, TResponse>(
-        Interruption interruption
-    ) : IPipelineBehavior<TRequest, TResponse>
-        where TRequest : IMediatorRequest<TResponse>
-        where TResponse : notnull
-    {
-        public async Task<MediatorResult<TResponse>> Handle(
-            TRequest request,
-            RequestHandlerDelegate<TResponse> next,
-            CancellationToken cancellationToken)
-        {
-            if (interruption.AfterAuthorization is { } interrupt)
-                await interrupt(request);
-            return await next();
-        }
     }
 }
