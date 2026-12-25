@@ -168,7 +168,8 @@ Functions that were scaled before. An installation that starts with an empty dat
   Nothing else changes.
 - **Several installations share it:** stop the old version, copy the counters to the configured database,
   here `vpole`, and only then start the new version. Side by side, the two versions would scale Functions
-  without seeing each other's requests.
+  without seeing each other's requests. `Functions_` is the default `Functions:Orleans:CollectionPrefix`;
+  use your own if you set one, because the command reports no error when it finds nothing.
 
     ```sh
     mongosh "mongodb://mongo.example:27017/pole-orleans?replicaSet=rs0" --eval '
