@@ -13,7 +13,9 @@ theme. The pictures show the light theme unless the name says otherwise.
 | `web-service.html` | Web service: Overview, Deployments, Logs, Connections, connecting a resource, Configuration |
 | `create-group-integrations.html` | Resource group, new resource, web service from Git, new database, YAML, Integrations |
 | `entry-and-empty.html` | Sign-in, signed out, session ended, sign-in unavailable, invitation, no tenant, new tenant, states and texts of empty lists |
-| `administration.html` | Administration: first start, overview, tenants, new tenant, one tenant, cluster, network isolation, compute profiles, storage |
+| `administration.html` | Administration: first start, connecting the cluster, overview, tenants, new tenant, one tenant, cluster, its credentials, network isolation, compute profiles, storage, and a tenant's form while new applications are paused |
+
+One installation manages one cluster ([#356](https://github.com/vpole-cloud/vpole/issues/356)), so no screen names or offers a cluster to choose.
 
 All names and data are invented. The mockups show layout, wording and style; an issue decides what is built and when, and wins
 where it differs. Some screens need data that the API does not return yet.
