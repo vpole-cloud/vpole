@@ -15,7 +15,7 @@ import { groupInterests } from '../../realtime/resourceInterests'
 import { isPageVisible, usePageVisible } from '../../realtime/usePageVisible'
 import type { AvailableComputeProfile, LoadStatus } from '../../types'
 
-// The form may select several targets. Keep each requested profile query observed while
+// The user may switch between targets. Keep each requested profile query observed while
 // choices are visible, rather than copying completed imperative reads into local arrays.
 export function useWebServiceEligibility(
   api: { baseUrl: string; tenantId?: string; token?: string },

@@ -87,26 +87,6 @@ public static class WebServiceHttpMappings
         QuotaExecutionError quota => QuotaContractHttpMappings.MapExecutionError(quota),
     };
 
-    public static HttpProblem MapError(AddWebServiceDeploymentError error) => error switch
-    {
-        AddWebServiceDeploymentStateError state => MapStateError(state),
-        DeploymentTargetPublicIngressAdmissionError target => DeploymentTargetContractHttpMappings
-            .MapPublicIngressAdmissionError(target),
-        DeploymentTargetNewWorkloadAdmissionError target => DeploymentTargetContractHttpMappings
-            .MapNewWorkloadAdmissionError(target),
-        ComputeProfileResolutionError compute => ComputeProfileContractHttpMappings.MapResolutionError(compute),
-        GeneratedDomainZoneError zone => DomainContractHttpMappings.MapGeneratedZoneError(zone),
-        GeneratedHostnameBindingError binding => DomainContractHttpMappings.MapGeneratedBindingError(binding),
-        CreateResourceDeploymentError deployment => ResourceDeploymentContractHttpMappings.MapDeploymentError(
-            deployment),
-        AdvanceResourceDeploymentRevisionError revision => ResourceDeploymentContractHttpMappings.MapRevisionError(
-            revision),
-        WebServiceConnectionConflict conflict => MapError(conflict),
-        WebServiceDependencyUnavailable unavailable => MapError(unavailable),
-        WebServiceUpdateConflict conflict => MapError(conflict),
-        QuotaExecutionError quota => QuotaContractHttpMappings.MapExecutionError(quota),
-    };
-
     public static HttpProblem MapError(UpdateWebServiceError error) => error switch
     {
         WebServiceLifecycleMutationStateError state => MapLifecycleMutationStateError(state),
@@ -183,19 +163,6 @@ public static class WebServiceHttpMappings
     {
         WebServiceDeploymentMutationStateError state => MapDeploymentMutationStateError(state),
         ComputeProfileResolutionError compute => ComputeProfileContractHttpMappings.MapResolutionError(compute),
-        ResourceDeploymentMutationError deployment => ResourceDeploymentContractHttpMappings.MapMutationError(
-            deployment),
-        AdvanceResourceDeploymentRevisionError revision => ResourceDeploymentContractHttpMappings.MapRevisionError(
-            revision),
-        WebServiceConnectionConflict conflict => MapError(conflict),
-        WebServiceDependencyUnavailable unavailable => MapError(unavailable),
-        WebServiceUpdateConflict conflict => MapError(conflict),
-        QuotaExecutionError quota => QuotaContractHttpMappings.MapExecutionError(quota),
-    };
-
-    public static HttpProblem MapError(DeleteWebServiceDeploymentError error) => error switch
-    {
-        DeleteWebServiceDeploymentStateError state => MapDeleteDeploymentStateError(state),
         ResourceDeploymentMutationError deployment => ResourceDeploymentContractHttpMappings.MapMutationError(
             deployment),
         AdvanceResourceDeploymentRevisionError revision => ResourceDeploymentContractHttpMappings.MapRevisionError(
@@ -312,28 +279,6 @@ public static class WebServiceHttpMappings
                 ("resourceDeploymentId", notFound.ResourceDeploymentId)),
         };
 
-    private static HttpProblem MapDeleteDeploymentStateError(DeleteWebServiceDeploymentStateError error) => error switch
-    {
-        WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
-        WebServiceResourceDeploymentNotFound notFound => Problem(
-            HttpStatusCode.NotFound,
-            "web-services.deployments.not-found",
-            "Web service deployment not found",
-            ("webServiceId", notFound.WebServiceId),
-            ("resourceDeploymentId", notFound.ResourceDeploymentId)),
-        WebServiceDeploymentAlreadyDeleting deleting => Problem(
-            HttpStatusCode.Conflict,
-            "web-services.deployments.already-deleting",
-            "Web service deployment is already being removed",
-            ("webServiceId", deleting.WebServiceId),
-            ("resourceDeploymentId", deleting.ResourceDeploymentId)),
-        WebServiceLastDeploymentCannotBeRemoved last => Problem(
-            HttpStatusCode.Conflict,
-            "web-services.deployments.last-cannot-be-removed",
-            "The last web service deployment cannot be removed",
-            ("webServiceId", last.WebServiceId)),
-    };
-
     private static HttpProblem MapDeleteStateError(DeleteWebServiceStateError error) => error switch
     {
         WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
@@ -389,22 +334,6 @@ public static class WebServiceHttpMappings
             "Web service has no active resource deployments",
             ("webServiceId", empty.WebServiceId)),
         WebServiceImageTagAuthorizationError authorization => MapImageTagAuthorizationError(authorization),
-    };
-
-    private static HttpProblem MapStateError(AddWebServiceDeploymentStateError error) => error switch
-    {
-        WebServiceDeploymentNotFound notFound => NotFoundProblem(notFound.WebServiceId),
-        WebServiceDeploymentUpdateUnavailable unavailable => Problem(
-            HttpStatusCode.Conflict,
-            "web-services.deployments.update-unavailable",
-            "Web service deployments cannot be updated",
-            ("webServiceId", unavailable.WebServiceId)),
-        WebServiceDeploymentTargetAlreadyExists existing => Problem(
-            HttpStatusCode.Conflict,
-            "web-services.deployments.target-exists",
-            "Web service already has a deployment on this target",
-            ("webServiceId", existing.WebServiceId),
-            ("deploymentTargetId", existing.DeploymentTargetId)),
     };
 
     private static HttpProblem MapCreatePlacementError(CreateWebServicePlacementError error) => error switch

@@ -140,7 +140,8 @@ public sealed class DependencyBrowserE2ETests(
                         autoscaling = (object?)null,
                         probes = new { startup = Probe(), liveness = Probe(), readiness = Probe() },
                     },
-                    placement = new { targets = new[] { new { fixedReplicas = 1 } } },
+                    placement = new { },
+                    replicas = 1,
                 },
                 ct);
             var appId = Text(app, "webServiceId");

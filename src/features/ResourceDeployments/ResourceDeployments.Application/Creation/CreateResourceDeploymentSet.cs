@@ -6,6 +6,7 @@ using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Admission;
 using Pole.Features.ResourceDeployments.Application.Common;
+using Pole.Features.ResourceDeployments.Application.Reconciliation;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
@@ -22,7 +23,8 @@ internal sealed class MongoCreateResourceDeploymentSet(
     FenceStorageProfileResolution fenceStorageProfileResolution,
     ResourceDeploymentConnectionGuard connectionGuard,
     TimeProvider timeProvider,
-    ResourceDeploymentIsolationProjection isolation
+    ResourceDeploymentIsolationProjection isolation,
+    ResourceDeploymentAdapterCatalog adapters
 )
 {
     public Task<CreateResourceDeploymentSetOutcome> InvokeAsync(
@@ -66,6 +68,11 @@ internal sealed class MongoCreateResourceDeploymentSet(
                 item.PlacementCapability != first.PlacementCapability))
             throw new ArgumentException(
                 "A deployment set must belong to one tenant, resource, resource revision, resource group, isolation scope, and placement capability.",
+                nameof(request));
+        // The capability is part of the placement key: another one would let a resource with one placement get a second.
+        if (first.PlacementCapability != adapters.GetRequired(first.ResourceType.Value).PlacementCapability)
+            throw new ArgumentException(
+                $"Resource type '{first.ResourceType.Value}' is not registered with placement capability '{first.PlacementCapability}'.",
                 nameof(request));
         if (request.Deployments.Any(item => !string.Equals(
                 item.Compute.DeploymentTargetId,

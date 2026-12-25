@@ -46,7 +46,8 @@ public sealed class MultiClusterWebServiceE2ETests(
         await resources.RunAsync(async () =>
         {
             var targetBEnabled = true;
-            var serviceName = $"multi-{Guid.NewGuid():N}"[..24];
+            var serviceNameA = $"multi-a-{Guid.NewGuid():N}"[..24];
+            var serviceNameB = $"multi-b-{Guid.NewGuid():N}"[..24];
 
             var targetA = await resources.CreateAsync(
                 $"delete deployment target '{labA.Key}'",
@@ -73,26 +74,32 @@ public sealed class MultiClusterWebServiceE2ETests(
                 CreateResourceGroupAsync,
                 (id, token) => DeleteTenantResourceAsync($"/api/v1/resource-groups/{id}", token),
                 cancellationToken);
-            var webServiceCleanup = resources.CreateCleanupSequence("multi-cluster WebService");
-            var webServiceId = await webServiceCleanup.CreateAsync(
-                "delete multi-cluster WebService",
-                token => CreateWebServiceAsync(
-                    serviceName,
-                    resourceGroupId,
-                    computeProfile.Id,
-                    targetA.Id,
-                    targetB.Id,
-                    token),
-                (id, token) => DeleteTenantResourceAsync($"/api/v1/web-services/{id}", token),
-                cancellationToken);
-            webServiceCleanup.Defer(
-                "wait for multi-cluster WebService deletion",
-                token => WaitForNotFoundAsync($"/api/v1/web-services/{webServiceId}", token));
+            async Task<string> CreateServiceAsync(string name, string targetId)
+            {
+                var cleanup = resources.CreateCleanupSequence($"WebService '{name}'");
+                var id = await cleanup.CreateAsync(
+                    $"delete WebService '{name}'",
+                    token => CreateWebServiceAsync(name, resourceGroupId, computeProfile.Id, targetId, token),
+                    (created, token) => DeleteTenantResourceAsync($"/api/v1/web-services/{created}", token),
+                    cancellationToken);
+                cleanup.Defer(
+                    $"wait for deletion of WebService '{name}'",
+                    token => WaitForNotFoundAsync($"/api/v1/web-services/{id}", token));
+                return id;
+            }
 
-            var applied = await WaitForPlacementsAsync(
-                webServiceId,
-                placements => placements.Length == 2 && placements.All(IsApplied),
-                cancellationToken);
+            var webServiceA = await CreateServiceAsync(serviceNameA, targetA.Id);
+            var webServiceB = await CreateServiceAsync(serviceNameB, targetB.Id);
+            Assert.Equal(
+                targetA.Id,
+                RequiredString(
+                    await WaitForPlacementAsync(webServiceA, IsApplied, cancellationToken),
+                    "deploymentTargetId"));
+            Assert.Equal(
+                targetB.Id,
+                RequiredString(
+                    await WaitForPlacementAsync(webServiceB, IsApplied, cancellationToken),
+                    "deploymentTargetId"));
             var cells = await WaitForRuntimeCellsAsync(resourceGroupId, targetA.Id, targetB.Id, cancellationToken);
             var namespaceA = cells[targetA.Id];
             var namespaceB = cells[targetB.Id];
@@ -104,10 +111,10 @@ public sealed class MultiClusterWebServiceE2ETests(
                 token => WaitForNamespaceDeletionAsync(clientB, namespaceB, token));
             await AssertNamespaceOwnershipAsync(clientA, namespaceA, cancellationToken);
             await AssertNamespaceOwnershipAsync(clientB, namespaceB, cancellationToken);
-            await WaitForDeploymentAvailableAsync(clientA, serviceName, namespaceA, cancellationToken);
-            await WaitForDeploymentAvailableAsync(clientB, serviceName, namespaceB, cancellationToken);
+            await WaitForDeploymentAvailableAsync(clientA, serviceNameA, namespaceA, cancellationToken);
+            await WaitForDeploymentAvailableAsync(clientB, serviceNameB, namespaceB, cancellationToken);
 
-            var initialB = await clientB.AppsV1.ReadNamespacedDeploymentAsync(serviceName, namespaceB);
+            var initialB = await clientB.AppsV1.ReadNamespacedDeploymentAsync(serviceNameB, namespaceB);
             var initialBRelease = RequiredReleaseId(initialB.Metadata.Annotations);
 
             resources.Defer(
@@ -126,26 +133,27 @@ public sealed class MultiClusterWebServiceE2ETests(
                 });
             targetBEnabled = false;
             targetB = await UpdateTargetAsync(targetB, enabled: false, cancellationToken);
-            await SendAsync(
-                fixture.CreateAuthenticatedRequest(
-                    HttpMethod.Post,
-                    $"/api/v1/web-services/{webServiceId}/redeploy?expectedRevision=1",
-                    fixture.Alpha,
-                    fixture.Alpha.DefaultTenantId),
-                cancellationToken);
+            foreach (var webServiceId in new[] { webServiceA, webServiceB })
+                await SendAsync(
+                    fixture.CreateAuthenticatedRequest(
+                        HttpMethod.Post,
+                        $"/api/v1/web-services/{webServiceId}/redeploy?expectedRevision=1",
+                        fixture.Alpha,
+                        fixture.Alpha.DefaultTenantId),
+                    cancellationToken);
 
-            var partial = await WaitForPlacementsAsync(
-                webServiceId,
-                placements => placements.Any(item => IsTarget(item, targetA.Id) && IsApplied(item)) &&
-                    placements.Any(item => IsTarget(item, targetB.Id) &&
-                        RequiredString(item, "status") == "Failed" &&
-                        RequiredString(item, "failureCode") == "DeploymentTargetDisabled"),
+            var failedB = await WaitForPlacementAsync(
+                webServiceB,
+                item => RequiredString(item, "status") == "Failed" &&
+                    RequiredString(item, "failureCode") == "DeploymentTargetDisabled",
                 cancellationToken);
-            var failedB = partial.Single(item => IsTarget(item, targetB.Id));
-            var healthyPlacementBeforeRetry = partial.Single(item => IsTarget(item, targetA.Id));
-            var healthyDesiredGeneration = healthyPlacementBeforeRetry.GetProperty("desiredGeneration").GetInt64();
-            var healthyObservedGeneration = healthyPlacementBeforeRetry.GetProperty("observedGeneration").GetInt64();
-            var healthyBeforeRetry = await clientA.AppsV1.ReadNamespacedDeploymentAsync(serviceName, namespaceA);
+            var healthyBeforeRetryPlacement = await WaitForPlacementAsync(
+                webServiceA,
+                item => IsApplied(item) && item.GetProperty("resourceRevision").GetInt64() == 2,
+                cancellationToken);
+            var healthyDesiredGeneration = healthyBeforeRetryPlacement.GetProperty("desiredGeneration").GetInt64();
+            var healthyObservedGeneration = healthyBeforeRetryPlacement.GetProperty("observedGeneration").GetInt64();
+            var healthyBeforeRetry = await clientA.AppsV1.ReadNamespacedDeploymentAsync(serviceNameA, namespaceA);
             var healthyRelease = RequiredReleaseId(healthyBeforeRetry.Metadata.Annotations);
 
             string browserEndpoint;
@@ -166,11 +174,11 @@ public sealed class MultiClusterWebServiceE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
             await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
-            await page.GotoAsync(fixture.ConsoleUrl("web-services", webServiceId, "operations"));
+            await page.GotoAsync(fixture.ConsoleUrl("web-services", webServiceB, "operations"));
             var failedTarget = page.GetByTestId($"operation-row-{RequiredString(failedB, "deploymentId")}");
             await Assertions.Expect(failedTarget).ToHaveCountAsync(1);
             await Assertions.Expect(failedTarget).ToContainTextAsync("DeploymentTargetDisabled");
-            Assert.Equal(2, await page.Locator("[data-testid^='operation-row-']:visible").CountAsync());
+            Assert.Equal(1, await page.Locator("[data-testid^='operation-row-']:visible").CountAsync());
 
             await failedTarget.GetByRole(
                     AriaRole.Button,
@@ -187,7 +195,7 @@ public sealed class MultiClusterWebServiceE2ETests(
                         new LocatorGetByRoleOptions { Name = "Retry selected operation", Exact = true })
                     .ClickAsync(),
                 response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath ==
-                    $"/api/v1/web-services/{webServiceId}/deployments/{RequiredString(failedB, "deploymentId")}/retry");
+                    $"/api/v1/web-services/{webServiceB}/deployments/{RequiredString(failedB, "deploymentId")}/retry");
             Assert.True(retryResponse.Ok, $"Selected target retry returned HTTP {retryResponse.Status}.");
             using var retryBody = JsonDocument.Parse(retryResponse.Request.PostData!);
             Assert.Equal(
@@ -195,24 +203,20 @@ public sealed class MultiClusterWebServiceE2ETests(
                 retryBody.RootElement.GetProperty("expectedDeploymentRevision").GetInt64());
             Assert.Equal("Apply", RequiredString(retryBody.RootElement, "expectedOperation"));
 
-            var retried = await WaitForPlacementsAsync(
-                webServiceId,
-                placements => placements.Any(item => IsTarget(item, targetB.Id) && IsApplied(item)),
-                cancellationToken);
-            await WaitForDeploymentAvailableAsync(clientB, serviceName, namespaceB, cancellationToken);
-            var healthyAfterRetry = await clientA.AppsV1.ReadNamespacedDeploymentAsync(serviceName, namespaceA);
-            var retriedB = await clientB.AppsV1.ReadNamespacedDeploymentAsync(serviceName, namespaceB);
+            await WaitForPlacementAsync(webServiceB, IsApplied, cancellationToken);
+            await WaitForDeploymentAvailableAsync(clientB, serviceNameB, namespaceB, cancellationToken);
+            var healthyAfterRetry = await clientA.AppsV1.ReadNamespacedDeploymentAsync(serviceNameA, namespaceA);
+            var retriedB = await clientB.AppsV1.ReadNamespacedDeploymentAsync(serviceNameB, namespaceB);
 
-            var healthyPlacementAfterRetry = retried.Single(item => IsTarget(item, targetA.Id));
+            var healthyAfterRetryPlacement = await WaitForPlacementAsync(webServiceA, IsApplied, cancellationToken);
             Assert.Equal(
                 healthyDesiredGeneration,
-                healthyPlacementAfterRetry.GetProperty("desiredGeneration").GetInt64());
+                healthyAfterRetryPlacement.GetProperty("desiredGeneration").GetInt64());
             Assert.Equal(
                 healthyObservedGeneration,
-                healthyPlacementAfterRetry.GetProperty("observedGeneration").GetInt64());
+                healthyAfterRetryPlacement.GetProperty("observedGeneration").GetInt64());
             Assert.Equal(healthyRelease, RequiredReleaseId(healthyAfterRetry.Metadata.Annotations));
             Assert.NotEqual(initialBRelease, RequiredReleaseId(retriedB.Metadata.Annotations));
-            Assert.Equal(2, applied.Select(item => RequiredString(item, "deploymentTargetId")).Distinct().Count());
         });
     }
 
@@ -367,8 +371,7 @@ public sealed class MultiClusterWebServiceE2ETests(
         string name,
         string resourceGroupId,
         string computeProfileId,
-        string targetAId,
-        string targetBId,
+        string deploymentTargetId,
         CancellationToken cancellationToken)
     {
         using var request = fixture.CreateAuthenticatedRequest(
@@ -397,20 +400,18 @@ public sealed class MultiClusterWebServiceE2ETests(
                 placement = new
                 {
                     isolationScopeId = (string?)null,
-                    targets = new[]
-                    {
-                        new { deploymentTargetId = targetAId, fixedReplicas = 1, computeProfileId },
-                        new { deploymentTargetId = targetBId, fixedReplicas = 1, computeProfileId },
-                    },
+                    deploymentTargetId,
+                    computeProfileId,
                 },
+                replicas = 1,
                 tags = new[] { "e2e", "multi-target" },
             });
         return RequiredString(await SendJsonAsync(request, cancellationToken), "webServiceId");
     }
 
-    private async Task<JsonElement[]> WaitForPlacementsAsync(
+    private async Task<JsonElement> WaitForPlacementAsync(
         string webServiceId,
-        Func<JsonElement[], bool> completed,
+        Func<JsonElement, bool> completed,
         CancellationToken cancellationToken)
     {
         using var timing = _timings.Measure("e2e.readiness.WaitForPlacementsAsync");
@@ -423,9 +424,9 @@ public sealed class MultiClusterWebServiceE2ETests(
                 fixture.Alpha,
                 fixture.Alpha.DefaultTenantId);
             var json = await SendJsonAsync(request, cancellationToken);
-            var placements = json.EnumerateArray().Select(item => item.Clone()).ToArray();
-            if (completed(placements))
-                return placements;
+            var placement = Assert.Single(json.EnumerateArray());
+            if (completed(placement))
+                return placement;
             await Task.Delay(PollInterval, cancellationToken);
         }
     }
@@ -581,11 +582,6 @@ public sealed class MultiClusterWebServiceE2ETests(
             throw new HttpRequestException(
                 $"Pole API returned {(int)response.StatusCode} for {request.Method} {request.RequestUri}.");
     }
-
-    private static bool IsTarget(JsonElement placement, string targetId) => string.Equals(
-        RequiredString(placement, "deploymentTargetId"),
-        targetId,
-        StringComparison.Ordinal);
 
     private static bool IsApplied(JsonElement placement) => RequiredString(placement, "status") == "Applied" &&
         placement.GetProperty("observedGeneration").GetInt64() >= placement.GetProperty("desiredGeneration").GetInt64();

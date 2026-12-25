@@ -54,7 +54,8 @@ public sealed class HealthBrowserE2ETests(
                     exposure = "Private",
                     tags = new[] { "e2e" },
                     spec = Spec(false),
-                    placement = new { targets = new[] { new { deploymentTargetId = targetId, fixedReplicas = 1 } } },
+                    placement = new { deploymentTargetId = targetId },
+                    replicas = 1,
                 },
                 ct);
             var id = Text(app, "webServiceId");
@@ -173,7 +174,8 @@ public sealed class HealthBrowserE2ETests(
                 {
                     name = $"health-peer-{suffix}", resourceGroupId = groupId, exposure = "Private",
                     tags = new[] { "e2e" }, spec = Spec(true),
-                    placement = new { targets = new[] { new { deploymentTargetId = targetId, fixedReplicas = 1 } } },
+                    placement = new { deploymentTargetId = targetId },
+                    replicas = 1,
                 },
                 ct);
             var peerId = Text(peer, "webServiceId");

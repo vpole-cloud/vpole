@@ -10,14 +10,31 @@ import type { WebService } from '../types'
 import { requiredLabels } from '../test/requiredLabels'
 import { WebServiceForm } from './WebServiceForm'
 
-it('selects an asynchronously loaded default target but preserves an explicit deselection', async () => {
+const clusterTarget = (id: string, displayName: string) => ({
+  id,
+  technicalName: id,
+  displayName,
+  workloadConfigurationRevision: 1,
+  hasPublicIngress: true,
+})
+const choose = (select: HTMLSelectElement, value: string) =>
+  act(async () => {
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+const targetSelect = (container: HTMLElement) =>
+  [...container.querySelectorAll('select')].find(
+    (select) => select.options[0]?.textContent === 'Select a target',
+  )
+
+it('waits for the choice between two targets and drops a choice that is no longer eligible', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   const container = document.createElement('div')
   const root = createRoot(container)
   const onLoadComputeProfiles = vi.fn().mockResolvedValue([])
   const props = {
     mode: 'create' as const,
-    resourceGroups: [],
+    resourceGroups: [{ id: 'group', name: 'Group', description: '', resourceCount: 0, tags: [] }],
     targetsStatus: 'success' as const,
     computeProfilesByTarget: {},
     submitStatus: 'idle' as const,
@@ -25,42 +42,71 @@ it('selects an asynchronously loaded default target but preserves an explicit de
     onLoadComputeProfiles,
     onSubmit: vi.fn(),
   }
-  const target = {
-    id: 'target',
-    technicalName: 'target',
-    displayName: 'Target',
-    workloadConfigurationRevision: 1,
-    hasPublicIngress: true,
-  }
+  const first = clusterTarget('first', 'First cluster')
+  const second = clusterTarget('second', 'Second cluster')
+  const third = clusterTarget('third', 'Third cluster')
+  const create = () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!
   try {
-    await act(async () => {
-      root.render(<WebServiceForm {...props} availableTargets={[]} />)
-    })
-    await act(async () => {
-      root.render(<WebServiceForm {...props} availableTargets={[target]} />)
-    })
-    expect(onLoadComputeProfiles).toHaveBeenCalledWith('target')
-    const options = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Placement options',
-    )!
-    await act(async () => {
-      options.click()
-    })
-    const checkbox = container.querySelector<HTMLInputElement>(
-      'input[type="checkbox"]:not(.toggle-row input)',
-    )!
-    expect(checkbox.checked).toBe(true)
-    await act(async () => {
-      checkbox.click()
-    })
-    await act(async () => {
-      root.render(<WebServiceForm {...props} availableTargets={[{ ...target }]} />)
-    })
-    expect(checkbox.checked).toBe(false)
+    await act(async () => root.render(<WebServiceForm {...props} availableTargets={[]} />))
+    await act(async () =>
+      root.render(<WebServiceForm {...props} availableTargets={[first, second]} />),
+    )
+    expect(targetSelect(container)!.value).toBe('')
+    expect(onLoadComputeProfiles).not.toHaveBeenCalled()
+    expect(create().disabled).toBe(true)
+
+    await choose(targetSelect(container)!, 'second')
+    expect(onLoadComputeProfiles).toHaveBeenCalledWith('second')
+    expect(create().disabled).toBe(false)
+
+    await act(async () =>
+      root.render(<WebServiceForm {...props} availableTargets={[first, third]} />),
+    )
+    expect(targetSelect(container)!.value).toBe('')
+    expect(create().disabled).toBe(true)
+
+    // A profile chosen on one target is not sent for the target that replaces it.
+    const profile = {
+      id: 'large',
+      technicalName: 'large',
+      displayName: 'Large',
+      description: '',
+      isDefault: false,
+      architecture: 'amd64',
+      extendedResources: [],
+      revision: 1,
+      resources: {
+        requests: { cpuMillis: 100, memoryMi: 128 },
+        limits: { cpuMillis: 200, memoryMi: 256 },
+      },
+    }
+    const profiles = {
+      first: [{ ...profile, id: 'default', isDefault: true }],
+      second: [{ ...profile, id: 'default', isDefault: true }, profile],
+    }
+    const statuses = { first: 'success' as const, second: 'success' as const }
+    const withProfiles = {
+      ...props,
+      computeProfilesByTarget: profiles,
+      computeProfilesStatusByTarget: statuses,
+    }
+    const computeSelect = () =>
+      [...container.querySelectorAll('select')].find(
+        (select) => select.options[0]?.textContent === 'Target default',
+      )!
+    await act(async () =>
+      root.render(<WebServiceForm {...withProfiles} availableTargets={[first, second]} />),
+    )
+    await choose(targetSelect(container)!, 'second')
+    await choose(computeSelect(), 'large')
+    expect(computeSelect().value).toBe('large')
+    await act(async () =>
+      root.render(<WebServiceForm {...withProfiles} availableTargets={[first]} />),
+    )
+    expect(computeSelect().value).toBe('')
+    expect(create().disabled).toBe(false)
   } finally {
-    await act(async () => {
-      root.unmount()
-    })
+    await act(async () => root.unmount())
   }
 })
 
@@ -113,11 +159,7 @@ it('replaces private target selections with the refreshed public placement befor
         input.dispatchEvent(new Event('input', { bubbles: true }))
       })
     }
-    await act(async () => {
-      container
-        .querySelector<HTMLInputElement>('input[type="checkbox"]:not(.toggle-row input)')!
-        .click()
-    })
+    await choose(targetSelect(container)!, 'private')
     const exposure = [...container.querySelectorAll('select')].find(
       (select) => select.value === 'Private',
     )!
@@ -145,9 +187,7 @@ it('replaces private target selections with the refreshed public placement befor
         .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     })
     expect(onSubmit).toHaveBeenCalledOnce()
-    expect(onSubmit.mock.calls[0][0].targets).toEqual([
-      { deploymentTargetId: 'public', fixedReplicas: 1 },
-    ])
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ deploymentTargetId: 'public', replicas: 1 })
     expect(disabledWhileLoading).toBe(true)
   } finally {
     await act(async () => {
@@ -205,11 +245,6 @@ it('blocks creation without eligible compute profiles and recovers once an eligi
     expect(container.textContent).not.toContain('No eligible compute profile is available.')
     expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
       false,
-    )
-    await act(async () =>
-      [...container.querySelectorAll('button')]
-        .find((item) => item.textContent === 'Placement options')!
-        .click(),
     )
     expect(requiredLabels(container)).not.toContain('Compute profile')
     await act(async () =>

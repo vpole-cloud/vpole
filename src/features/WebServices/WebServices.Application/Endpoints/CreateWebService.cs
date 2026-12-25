@@ -83,11 +83,11 @@ public sealed class CreateWebServiceHandler(
     GetResourceGroupOwnership getResourceGroupOwnership,
     ListEligibleDeploymentTargetsForNewWorkload listEligibleWorkloads,
     ListEligiblePublicIngressDeploymentTargetsForNewWorkload listEligibleTargets,
-    ResolveComputeProfiles resolveComputeProfiles,
+    ResolveComputeProfile resolveComputeProfile,
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
     GetOrCreateGeneratedDomainZones getOrCreateGeneratedDomainZones,
     CreateGeneratedHostnameBindings createGeneratedHostnameBindings,
-    CreateResourceDeploymentSet createResourceDeploymentSet,
+    CreateResourceDeployment createResourceDeployment,
     IResourceRegistrar resourceRegistrar,
     PersistCreatedWebService persistCreatedWebService,
     PersistCurrentWebServiceRelease persistCurrentWebServiceRelease,
@@ -109,35 +109,27 @@ public sealed class CreateWebServiceHandler(
         var resourceGroup = (ResourceGroupOwnership)ownership.Value;
 
         var isolationScopeId = request.Body.Placement.IsolationScopeId ?? resourceGroup.DefaultIsolationScopeId;
-        var targetsResult = await ResolveTargetsAsync(
+        var targetResult = await ResolveTargetAsync(
             request.TenantId,
             isolationScopeId,
-            request.Body.Placement.Targets,
+            request.Body.Placement.DeploymentTargetId?.Trim(),
             request.Body.Exposure,
             cancellationToken);
-        if (targetsResult is CreateWebServicePlacementError targetsError)
-            return Error(new CreateWebServiceError(targetsError));
+        if (targetResult is CreateWebServicePlacementError targetError)
+            return Error(new CreateWebServiceError(targetError));
 
-        var targets = (IReadOnlyList<ResolvedTargetRequest>)targetsResult.Value;
-        var computeResult = await resolveComputeProfiles(
-            new ComputeProfileBatchResolutionRequest(
+        var target = (ResolvedResourceDeploymentTarget)targetResult.Value;
+        var computeResult = await resolveComputeProfile(
+            new ComputeProfileResolutionRequest(
+                request.Body.Placement.ComputeProfileId,
+                target.DeploymentTargetId,
                 request.TenantId,
-                WebServiceResourceDeployment.ResourceType,
-                targets.Select(target => new ComputeProfileTargetResolutionRequest(
-                        target.Target.DeploymentTargetId,
-                        target.Request.ComputeProfileId))
-                    .ToArray()),
+                WebServiceResourceDeployment.ResourceType),
             cancellationToken);
         if (computeResult is ComputeProfileResolutionError computeError)
             return Error(new CreateWebServiceError(computeError));
 
-        var computes = (IReadOnlyList<ResolvedComputeProfile>)computeResult.Value;
-        var computeByTarget = computes.ToDictionary(compute => compute.DeploymentTargetId, StringComparer.Ordinal);
-        if (computeByTarget.Count != targets.Count || targets.Any(target =>
-                !computeByTarget.ContainsKey(target.Target.DeploymentTargetId)))
-            throw new InvalidOperationException(
-                "Compute profile batch resolution did not return one result for every selected deployment target.");
-
+        var compute = ((ResolvedComputeProfile)computeResult.Value).ToResourceDeploymentConfiguration();
         var options = WebServiceFactory.DefaultOptions with
         {
             Tags = request.Body.Tags,
@@ -147,9 +139,7 @@ public sealed class CreateWebServiceHandler(
         };
         var spec = request.Body.Spec.ToDomain();
         var quotaInput = WebServiceDeploymentWorkflow.ToQuotaInput(
-            targets.Select(target => (
-                computeByTarget[target.Target.DeploymentTargetId].ToResourceDeploymentConfiguration(),
-                target.Request.FixedReplicas)),
+            [(compute, request.Body.Replicas)],
             spec);
 
         return await quotaAdmissionExecutor.ExecuteOutcomeAsync<WebServiceQuotaInput, CreateWebServiceOutcome>(
@@ -163,17 +153,17 @@ public sealed class CreateWebServiceHandler(
                     isolationScopeId,
                     spec,
                     options,
-                    targets,
-                    computeByTarget,
+                    target,
+                    compute,
                     transaction,
                     ct)),
             cancellationToken: cancellationToken);
     }
 
-    private async Task<ResolveTargetsOutcome> ResolveTargetsAsync(
+    private async Task<ResolveTargetOutcome> ResolveTargetAsync(
         string tenantId,
         string isolationScopeId,
-        IReadOnlyList<WebServiceDeploymentTargetRequest> requestedTargets,
+        string? requestedTargetId,
         WebServiceExposureMode exposureMode,
         CancellationToken cancellationToken)
     {
@@ -186,7 +176,7 @@ public sealed class CreateWebServiceHandler(
                     ExplicitDeploymentTargetId: null,
                     DeploymentTargetRequiredCapabilities.PublicIngress),
                 cancellationToken))
-            .Select(target => new EligibleTarget(
+            .Select(target => new ResolvedResourceDeploymentTarget(
                 target.DeploymentTargetId,
                 target.WorkloadConfigurationRevision,
                 ResourceDeploymentIngressConfiguration.Create(
@@ -197,125 +187,91 @@ public sealed class CreateWebServiceHandler(
             .ToArray()
             : (await listEligibleWorkloads(cancellationToken))
             .Where(target => target.AcceptsWorkloads && !target.DeletionRequested && target.Enabled)
-            .Select(target => new EligibleTarget(target.Id, target.WorkloadConfiguration.Revision, null))
+            .Select(target => new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null))
             .ToArray();
 
-        var byId = eligible.ToDictionary(target => target.DeploymentTargetId, StringComparer.Ordinal);
-        var resolved = new List<ResolvedTargetRequest>(requestedTargets.Count);
-        foreach (var requested in requestedTargets)
+        if (!string.IsNullOrEmpty(requestedTargetId))
+            return eligible.SingleOrDefault(target => target.DeploymentTargetId == requestedTargetId) is { } requested
+                ? requested
+                : new CreateWebServicePlacementError(new CreateWebServiceTargetUnavailable(requestedTargetId));
+
+        return eligible switch
         {
-            EligibleTarget target;
-            if (string.IsNullOrWhiteSpace(requested.DeploymentTargetId))
-            {
-                if (requestedTargets.Count != 1)
-                    return PlacementError(
-                        new DeploymentTargetSelectionRequired(
-                            eligible.Select(item => item.DeploymentTargetId).ToArray()));
-                if (eligible.Length == 0)
-                    return exposureMode is WebServiceExposureMode.Public
-                        ? PlacementError(new NoDeploymentTargetAcceptsPublicWorkloads())
-                        : PlacementError(new NoDeploymentTargetAcceptsWorkloads());
-                if (eligible.Length > 1)
-                    return PlacementError(
-                        new DeploymentTargetSelectionRequired(
-                            eligible.Select(item => item.DeploymentTargetId).ToArray()));
-                target = eligible[0];
-            }
-            else if (!byId.TryGetValue(requested.DeploymentTargetId.Trim(), out target!))
-            {
-                return PlacementError(new CreateWebServiceTargetUnavailable(requested.DeploymentTargetId.Trim()));
-            }
-
-            resolved.Add(
-                new ResolvedTargetRequest(
-                    requested,
-                    new ResolvedResourceDeploymentTarget(
-                        target.DeploymentTargetId,
-                        target.WorkloadConfigurationRevision,
-                        target.Ingress)));
-        }
-
-        return resolved;
+            [var only] => only,
+            [] when exposureMode is WebServiceExposureMode.Public => new CreateWebServicePlacementError(
+                new NoDeploymentTargetAcceptsPublicWorkloads()),
+            [] => new CreateWebServicePlacementError(new NoDeploymentTargetAcceptsWorkloads()),
+            _ => new CreateWebServicePlacementError(
+                new DeploymentTargetSelectionRequired(eligible.Select(target => target.DeploymentTargetId).ToArray())),
+        };
     }
 
-    private async Task<CreateDeploymentRequestsOutcome> CreateDeploymentRequestsAsync(
+    private async Task<CreateDeploymentRequestOutcome> CreateDeploymentRequestAsync(
         WebService webService,
-        IReadOnlyList<ResolvedTargetRequest> targets,
-        IReadOnlyDictionary<string, ResolvedComputeProfile> computeByTarget,
+        ResolvedResourceDeploymentTarget target,
+        ResourceDeploymentComputeConfiguration compute,
+        int replicas,
         IClientSessionHandle session,
         CancellationToken cancellationToken)
     {
-        var deployments = targets.Select(target => new PendingDeploymentRequest(
-                target,
-                ObjectId.GenerateNewId().ToString()))
-            .ToArray();
-        IReadOnlyList<HostnameBindingSnapshot> bindings = [];
-        if (webService.Exposure.Mode is WebServiceExposureMode.Public)
+        var deploymentId = ObjectId.GenerateNewId().ToString();
+        if (target.Ingress is { } ingress)
         {
-            var zoneRequests = deployments.Select(pending =>
-                {
-                    var target = pending.Target.Target;
-                    var ingress = target.Ingress!;
-                    return new GetOrCreateGeneratedZoneRequest(
+            var zonesResult = await getOrCreateGeneratedDomainZones(
+                [
+                    new GetOrCreateGeneratedZoneRequest(
                         webService.TenantId,
                         target.DeploymentTargetId,
                         ingress.PublicBaseDomain!,
-                        target.WorkloadConfigurationRevision);
-                })
-                .ToArray();
-            var zonesResult = await getOrCreateGeneratedDomainZones(zoneRequests, session, cancellationToken);
+                        target.WorkloadConfigurationRevision),
+                ],
+                session,
+                cancellationToken);
             if (zonesResult is GeneratedDomainZoneError zonesError)
                 return new CreateWebServiceError(zonesError);
 
-            var zones = (IReadOnlyList<TenantDomainZoneSnapshot>)zonesResult.Value;
-            var bindingRequests = deployments.Select((pending, index) => new CreateGeneratedHostnameBindingRequest(
-                    webService.TenantId,
-                    zones[index].Id,
-                    pending.Target.Target.DeploymentTargetId,
-                    WebServiceResourceDeployment.ResourceType,
-                    webService.Id,
-                    pending.DeploymentId,
-                    webService.Exposure.GeneratedHostnameLabel(webService.Id)))
-                .ToArray();
-            var bindingsResult = await createGeneratedHostnameBindings(bindingRequests, session, cancellationToken);
+            var zone = ((IReadOnlyList<TenantDomainZoneSnapshot>)zonesResult.Value).Single();
+            var bindingsResult = await createGeneratedHostnameBindings(
+                [
+                    new CreateGeneratedHostnameBindingRequest(
+                        webService.TenantId,
+                        zone.Id,
+                        target.DeploymentTargetId,
+                        WebServiceResourceDeployment.ResourceType,
+                        webService.Id,
+                        deploymentId,
+                        webService.Exposure.GeneratedHostnameLabel(webService.Id)),
+                ],
+                session,
+                cancellationToken);
             if (bindingsResult is GeneratedHostnameBindingError bindingsError)
                 return new CreateWebServiceError(bindingsError);
-            bindings = (IReadOnlyList<HostnameBindingSnapshot>)bindingsResult.Value;
+
+            var binding = ((IReadOnlyList<HostnameBindingSnapshot>)bindingsResult.Value).Single();
+            target = target with
+            {
+                Ingress = ResourceDeploymentIngressConfiguration.Create(
+                    ingress.IngressClassName,
+                    ingress.ClusterIssuerName,
+                    ingress.PublicBaseDomain,
+                    [binding.Hostname]),
+            };
         }
 
-        var requests = new List<CreateResourceDeploymentRequest>(deployments.Length);
-        for (var index = 0; index < deployments.Length; index++)
-        {
-            var pending = deployments[index];
-            var target = pending.Target;
-            var ingress = target.Target.Ingress;
-            requests.Add(
-                new CreateResourceDeploymentRequest(
-                    pending.DeploymentId,
-                    webService.TenantId,
-                    WebServiceResourceDeployment.ResourceType,
-                    webService.Id,
-                    webService.ResourceGroupId,
-                    webService.IsolationScopeId,
-                    target.Target with
-                    {
-                        Ingress = ingress is null
-                            ? null
-                            : ResourceDeploymentIngressConfiguration.Create(
-                                ingress.IngressClassName,
-                                ingress.ClusterIssuerName,
-                                ingress.PublicBaseDomain,
-                                [bindings[index].Hostname]),
-                    },
-                    computeByTarget[target.Target.DeploymentTargetId].ToResourceDeploymentConfiguration(),
-                    Storage: null,
-                    ResourcePlacementCapability.MultiTarget,
-                    target.Request.FixedReplicas,
-                    webService.ActiveRevision,
-                    DeferredActivation: webService.Lifecycle is PreparedWebServiceLifecycle));
-        }
-
-        return requests;
+        return new CreateResourceDeploymentRequest(
+            deploymentId,
+            webService.TenantId,
+            WebServiceResourceDeployment.ResourceType,
+            webService.Id,
+            webService.ResourceGroupId,
+            webService.IsolationScopeId,
+            target,
+            compute,
+            Storage: null,
+            ResourcePlacementCapability.SingleTarget,
+            replicas,
+            webService.ActiveRevision,
+            DeferredActivation: webService.Lifecycle is PreparedWebServiceLifecycle);
     }
 
     private async Task<QuotaAdmissionTransactionDecision<CreateWebServiceOutcome>> PersistAsync(
@@ -323,8 +279,8 @@ public sealed class CreateWebServiceHandler(
         string isolationScopeId,
         WebServiceSpec spec,
         WebServiceFactory.CreateOptions options,
-        IReadOnlyList<ResolvedTargetRequest> targets,
-        IReadOnlyDictionary<string, ResolvedComputeProfile> computeByTarget,
+        ResolvedResourceDeploymentTarget target,
+        ResourceDeploymentComputeConfiguration compute,
         QuotaAdmissionTransactionContext<CreateWebServiceOutcome> transaction,
         CancellationToken cancellationToken)
     {
@@ -337,16 +293,17 @@ public sealed class CreateWebServiceHandler(
             WebServiceExposure.Create(request.Body.Exposure),
             options);
 
-        var deploymentRequestsResult = await CreateDeploymentRequestsAsync(
+        var deploymentRequestResult = await CreateDeploymentRequestAsync(
             webService,
-            targets,
-            computeByTarget,
+            target,
+            compute,
+            request.Body.Replicas,
             transaction.Session,
             cancellationToken);
-        if (deploymentRequestsResult is CreateWebServiceError requestsError)
-            return Abort(transaction, requestsError);
+        if (deploymentRequestResult is CreateWebServiceError requestError)
+            return Abort(transaction, requestError);
 
-        var deploymentRequests = (IReadOnlyList<CreateResourceDeploymentRequest>)deploymentRequestsResult.Value;
+        var deploymentRequest = (CreateResourceDeploymentRequest)deploymentRequestResult.Value;
         var registration = await resourceRegistrar.RegisterAsync(
             new RegisterResourceRequest(
                 TenantId: webService.TenantId,
@@ -360,13 +317,13 @@ public sealed class CreateWebServiceHandler(
         if (registration is ResourceRegistrationMutationError registrationError)
             return Abort(transaction, new CreateWebServiceError(registrationError));
 
-        var deploymentsResult = await createResourceDeploymentSet(
-            new CreateResourceDeploymentSetRequest(deploymentRequests),
+        var deploymentResult = await createResourceDeployment(
+            deploymentRequest,
             transaction.Session,
             cancellationToken);
-        if (deploymentsResult is CreateResourceDeploymentError deploymentsError)
-            return Abort(transaction, new CreateWebServiceError(deploymentsError));
-        var deployments = ((CreatedResourceDeployments)deploymentsResult.Value).Placements;
+        if (deploymentResult is CreateResourceDeploymentError deploymentError)
+            return Abort(transaction, new CreateWebServiceError(deploymentError));
+        IReadOnlyList<PlacementSummaryDto> deployments = [(PlacementSummaryDto)deploymentResult.Value];
 
         var eventCore = EventCore.Create(webService.TenantId);
         var createdEvent = webService.ToCreateEvent(WebServiceDeploymentWorkflow.ToEventDeployments(deployments));
@@ -418,39 +375,9 @@ public sealed class CreateWebServiceHandler(
         QuotaAdmissionTransactionContext<CreateWebServiceOutcome> transaction,
         CreateWebServiceError error) => transaction.Abort(Error(error));
 
-    private static ResolveTargetsOutcome PlacementError(NoDeploymentTargetAcceptsWorkloads error) =>
-        new CreateWebServicePlacementError(error);
+    private union ResolveTargetOutcome(ResolvedResourceDeploymentTarget, CreateWebServicePlacementError);
 
-    private static ResolveTargetsOutcome PlacementError(NoDeploymentTargetAcceptsPublicWorkloads error) =>
-        new CreateWebServicePlacementError(error);
-
-    private static ResolveTargetsOutcome PlacementError(DeploymentTargetSelectionRequired error) =>
-        new CreateWebServicePlacementError(error);
-
-    private static ResolveTargetsOutcome PlacementError(CreateWebServiceTargetUnavailable error) =>
-        new CreateWebServicePlacementError(error);
-
-    private union ResolveTargetsOutcome(IReadOnlyList<ResolvedTargetRequest>, CreateWebServicePlacementError);
-
-    private union CreateDeploymentRequestsOutcome(
-        IReadOnlyList<CreateResourceDeploymentRequest>,
-        CreateWebServiceError);
-
-    private sealed record ResolvedTargetRequest(
-        WebServiceDeploymentTargetRequest Request,
-        ResolvedResourceDeploymentTarget Target
-    );
-
-    private sealed record PendingDeploymentRequest(
-        ResolvedTargetRequest Target,
-        string DeploymentId
-    );
-
-    private sealed record EligibleTarget(
-        string DeploymentTargetId,
-        long WorkloadConfigurationRevision,
-        ResourceDeploymentIngressConfiguration? Ingress
-    );
+    private union CreateDeploymentRequestOutcome(CreateResourceDeploymentRequest, CreateWebServiceError);
 }
 
 [RequiresTenantPermission(WebServicesPermissions.Write)]
@@ -471,7 +398,8 @@ public sealed record CreateWebServiceRequestBody(
     ImmutableHashSet<string> Tags,
     [property: JsonConverter(typeof(WebServiceExposureModeJsonConverter))]
     WebServiceExposureMode Exposure = WebServiceExposureMode.Private,
-    WebServiceCreationMode CreationMode = WebServiceCreationMode.Image
+    WebServiceCreationMode CreationMode = WebServiceCreationMode.Image,
+    int Replicas = 1
 );
 
 public enum WebServiceCreationMode { Image, SourceBuild }
@@ -483,14 +411,12 @@ public sealed class WebServiceExposureModeJsonConverter : JsonStringEnumConverte
     }
 }
 
+/// <summary>
+///     The one place where a web service runs. Without a deployment target, the only eligible target is used.
+/// </summary>
 public sealed record WebServicePlacementRequest(
-    string? IsolationScopeId,
-    ImmutableList<WebServiceDeploymentTargetRequest> Targets
-);
-
-public sealed record WebServiceDeploymentTargetRequest(
-    string? DeploymentTargetId,
-    int FixedReplicas = 1,
+    string? IsolationScopeId = null,
+    string? DeploymentTargetId = null,
     string? ComputeProfileId = null
 );
 
@@ -524,6 +450,7 @@ public sealed class CreateWebServiceRequestBodyValidator : AbstractValidator<Cre
                 (spec.Config.SecretEnvironmentReferences?.Count ?? 0) == 0))
             .WithMessage("Create the web service before authorizing dependency references.");
         RuleFor(body => body.Placement).NotNull().SetValidator(new WebServicePlacementRequestValidator());
+        RuleFor(body => body.Replicas).InclusiveBetween(1, 1000);
         RuleFor(body => body.Exposure).IsInEnum();
         RuleFor(body => body)
             .Must(body => body.Exposure is not WebServiceExposureMode.Public ||
@@ -544,35 +471,8 @@ public sealed class WebServicePlacementRequestValidator : AbstractValidator<WebS
     public WebServicePlacementRequestValidator()
     {
         RuleFor(placement => placement.IsolationScopeId).OptionalMongoObjectId("Isolation scope ID");
-        RuleFor(placement => placement.Targets)
-            .NotNull()
-            .Must(targets => targets.Count > 0)
-            .WithMessage("At least one deployment target is required.");
-        RuleForEach(placement => placement.Targets).SetValidator(new WebServiceDeploymentTargetRequestValidator());
-        RuleFor(placement => placement.Targets)
-            .Must(HaveDistinctExplicitTargetIds)
-            .WithMessage("Deployment target IDs must be unique.");
-    }
-
-    private static bool HaveDistinctExplicitTargetIds(ImmutableList<WebServiceDeploymentTargetRequest>? targets)
-    {
-        if (targets is null)
-            return true;
-        var ids = targets.Select(target => target.DeploymentTargetId?.Trim())
-            .Where(id => !string.IsNullOrWhiteSpace(id))
-            .Cast<string>()
-            .ToArray();
-        return ids.Distinct(StringComparer.Ordinal).Count() == ids.Length;
-    }
-}
-
-public sealed class WebServiceDeploymentTargetRequestValidator : AbstractValidator<WebServiceDeploymentTargetRequest>
-{
-    public WebServiceDeploymentTargetRequestValidator()
-    {
-        RuleFor(target => target.DeploymentTargetId).OptionalMongoObjectId("Deployment target ID");
-        RuleFor(target => target.ComputeProfileId).OptionalMongoObjectId("Compute profile ID");
-        RuleFor(target => target.FixedReplicas).InclusiveBetween(1, 1000);
+        RuleFor(placement => placement.DeploymentTargetId).OptionalMongoObjectId("Deployment target ID");
+        RuleFor(placement => placement.ComputeProfileId).OptionalMongoObjectId("Compute profile ID");
     }
 }
 

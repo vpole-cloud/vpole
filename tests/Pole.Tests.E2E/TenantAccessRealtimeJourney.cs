@@ -528,10 +528,8 @@ public sealed class TenantAccessRealtimeJourney(
                 exposure = "Private",
                 tags = new[] { "e2e" },
                 spec = Spec("initial"),
-                placement = new
-                {
-                    targets = new[] { new { deploymentTargetId = targetId, fixedReplicas = 1 } },
-                },
+                placement = new { deploymentTargetId = targetId },
+                replicas = 1,
             },
             ct,
             owner);

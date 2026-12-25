@@ -7106,90 +7106,6 @@
             }
           }
         }
-      },
-      "post": {
-        "tags": ["WebServices"],
-        "operationId": "AddWebServiceDeployment",
-        "parameters": [
-          {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WebServiceDeploymentTargetRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Accepted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlacementSummaryDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/api/v1/web-services/{Id}/releases": {
@@ -7286,48 +7202,6 @@
           },
           "required": true
         },
-        "responses": {
-          "202": {
-            "description": "Accepted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlacementSummaryDto"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": ["WebServices"],
-        "operationId": "DeleteWebServiceDeployment",
-        "parameters": [
-          {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "DeploymentId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "responses": {
           "202": {
             "description": "Accepted",
@@ -13038,6 +12912,12 @@
           },
           "creationMode": {
             "$ref": "#/components/schemas/WebServiceCreationMode"
+          },
+          "replicas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32",
+            "default": 1
           }
         }
       },
@@ -21789,24 +21669,6 @@
         "enum": ["Image", "SourceBuild"],
         "default": "Image"
       },
-      "WebServiceDeploymentTargetRequest": {
-        "required": ["deploymentTargetId"],
-        "type": "object",
-        "properties": {
-          "deploymentTargetId": {
-            "type": ["null", "string"]
-          },
-          "fixedReplicas": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int32",
-            "default": 1
-          },
-          "computeProfileId": {
-            "type": ["null", "string"]
-          }
-        }
-      },
       "WebServiceDeploymentTokenDto": {
         "required": [
           "id",
@@ -22036,17 +21898,16 @@
         }
       },
       "WebServicePlacementRequest": {
-        "required": ["isolationScopeId", "targets"],
         "type": "object",
         "properties": {
           "isolationScopeId": {
             "type": ["null", "string"]
           },
-          "targets": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/WebServiceDeploymentTargetRequest"
-            }
+          "deploymentTargetId": {
+            "type": ["null", "string"]
+          },
+          "computeProfileId": {
+            "type": ["null", "string"]
           }
         }
       },

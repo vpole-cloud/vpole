@@ -668,16 +668,10 @@ public sealed class SourceBuildE2ETests(
                 placement = new
                 {
                     isolationScopeId = (string?)null,
-                    targets = new[]
-                    {
-                        new
-                        {
-                            deploymentTargetId = (string?)null,
-                            fixedReplicas = 1,
-                            computeProfileId = (string?)null,
-                        },
-                    },
+                    deploymentTargetId = (string?)null,
+                    computeProfileId = (string?)null,
                 },
+                replicas = 1,
             });
         using var response = await fixture.Api.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();

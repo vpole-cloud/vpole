@@ -66,13 +66,7 @@ public sealed class WebServicesReadScopeContractTests(
                 "POST",
                 $"{Route}/{resourceId}/rollback",
                 body: new { targetRevision = 1, expectedRevision = StaleRevision }),
-            Write(
-                "add deployment",
-                "POST",
-                $"{Route}/{resourceId}/deployments",
-                body: new { deploymentTargetId = TestData.DefaultDeploymentTargetId, fixedReplicas = 1 }),
             Write("update deployment", "PUT", deployment, body: new { fixedReplicas = 1 }),
-            Write("delete deployment", "DELETE", deployment),
             Write(
                 "retry deployment",
                 "POST",
@@ -160,16 +154,10 @@ public sealed class WebServicesReadScopeContractTests(
             placement = new
             {
                 isolationScopeId = (string?)null,
-                targets = new[]
-                {
-                    new
-                    {
-                        deploymentTargetId = TestData.DefaultDeploymentTargetId,
-                        fixedReplicas = 1,
-                        computeProfileId = (string?)null,
-                    },
-                },
+                deploymentTargetId = TestData.DefaultDeploymentTargetId,
+                computeProfileId = (string?)null,
             },
+            replicas = 1,
             spec = TestData.ValidWebServiceSpec(),
         });
 

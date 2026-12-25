@@ -37,23 +37,20 @@ internal sealed class CreateWebServicePlatform(
         services.AddSingleton<ListEligibleDeploymentTargetsForNewWorkload>(Targets.ListEligibleAsync);
         services.AddSingleton<ListEligiblePublicIngressDeploymentTargetsForNewWorkload>(
             Targets.ListEligiblePublicIngressForNewWorkloadAsync);
-        services.AddSingleton<ResolveComputeProfiles>((request, _) => Task.FromResult(
-            new ResolveComputeProfilesOutcome(
-                request.Targets
-                    .Select(target => new ResolvedComputeProfile(
-                        "507f1f77bcf86cd799439097",
-                        target.DeploymentTargetId,
-                        "General purpose",
-                        new ComputeResourceValues(250, 256),
-                        new ComputeResourceValues(1000, 1024),
-                        ComputeArchitecture.Any,
-                        [],
-                        [],
-                        [],
-                        [],
-                        [],
-                        null))
-                    .ToArray())));
+        services.AddSingleton<ResolveComputeProfile>((request, _) => Task.FromResult<ResolveComputeProfileOutcome>(
+            new ResolvedComputeProfile(
+                "507f1f77bcf86cd799439097",
+                request.DeploymentTargetId,
+                "General purpose",
+                new ComputeResourceValues(250, 256),
+                new ComputeResourceValues(1000, 1024),
+                ComputeArchitecture.Any,
+                [],
+                [],
+                [],
+                [],
+                [],
+                null)));
         services.AddSingleton<IQuotaAdmissionExecutor>(new AdmittedQuota(new MongoRunTransaction(client)));
         services.AddSingleton<GetOrCreateGeneratedDomainZones>((
             requests, _,
@@ -145,14 +142,14 @@ internal sealed class CreateWebServicePlatform(
             Placements[request.ResourceId] = updated;
             return Task.FromResult<ResourceDeploymentSetMutationOutcome>(new MutatedResourceDeployments(updated));
         });
-        services.AddSingleton<CreateResourceDeploymentSet>((
+        services.AddSingleton<CreateResourceDeployment>((
             request, _,
             _) =>
         {
-            Deployments.AddRange(request.Deployments);
-            var placements = request.Deployments.Select(Placement).ToArray();
-            Placements.Add(request.Deployments[0].ResourceId, placements);
-            return Task.FromResult<CreateResourceDeploymentSetOutcome>(new CreatedResourceDeployments(placements));
+            Deployments.Add(request);
+            var placement = Placement(request);
+            Placements.Add(request.ResourceId, [placement]);
+            return Task.FromResult<CreateResourceDeploymentOutcome>(placement);
         });
     }
 

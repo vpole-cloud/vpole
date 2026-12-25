@@ -1,10 +1,16 @@
 # Web services
 
 The WebServices feature owns the logical desired state, release history, deployment tokens, and
-lifecycle of tenant-scoped web services. One WebService can have several physical
-`ResourceDeployment` instances, each bound to a deployment target with its own fixed replica
-count, resolved compute snapshot, runtime cell, generation, operational status, and optional
-hostnames.
+lifecycle of tenant-scoped web services. A WebService has exactly one physical `ResourceDeployment`,
+bound at creation to one deployment target, with its replica count, resolved compute snapshot,
+runtime cell, generation, operational status, and optional hostnames. To run an application on
+another target, create another service there. Responses, releases and events still carry the
+deployment as a list with one item.
+
+`POST /web-services` takes the placement choices in `placement` (`isolationScopeId`,
+`deploymentTargetId`, `computeProfileId`) and `replicas` beside it. Without a `deploymentTargetId`
+the only eligible target is used; several eligible targets need a choice.
+
 MongoDB remains the source of truth, but application consumers do not receive a feature-wide
 database context.
 
@@ -12,11 +18,11 @@ CPU, memory, extended resources, and Kubernetes scheduling are resolved from a
 [`ComputeProfile`](../ComputeProfiles/README.md) and persisted as an immutable
 `ResourceDeployment` snapshot. Create uses the default profile when no ID is supplied. Update
 without an ID, or with the ID already in use, preserves the snapshot; another ID selects that profile,
-which must be available. A placement on another target is always a new selection.
+which must be available.
 Rollback preserves the currently deployed compute policy. Quota admission measures resolved
-requests across every desired target deployment and its admitted replica count. A target stops
-consuming quota when deletion is requested, even while its deployment record remains for cleanup;
-pending and failed desired targets still consume quota. See
+requests of the deployment and its admitted replica count. The service stops consuming quota when
+deletion is requested, even while its deployment record remains for cleanup; a pending or failed
+deployment still consumes quota. See
 [tenant quotas](../../../docs/quotas.md#placement-aware-accounting). Generated Kubernetes Deployments
 consume only the persisted physical snapshot.
 
@@ -62,7 +68,7 @@ completion from one target masking the state of another.
 
 Web Services default to `Private`: creation does not reserve a public hostname or create an Ingress,
 and no public endpoint is advertised. `Public` is an explicit exposure choice that requires a
-configured ingress source and public ingress settings on every selected target. Public hostname
+configured ingress source and public ingress settings on the selected target. Public hostname
 ownership belongs to the Domains feature. Each Public physical deployment receives one immutable
 generated hostname under its target's public base domain and may have additional aliases under
 tenant-owned zones. Its resolved ingress class, issuer, base domain, and complete hostname set are

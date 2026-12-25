@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { WebService, WebServiceDeploymentInput } from '../../types'
+import type { WebService } from '../../types'
 
 export const parseEnvironmentVariables = (value: string) =>
   value
@@ -13,17 +13,6 @@ export const parseEnvironmentVariables = (value: string) =>
       return { key: key?.trim() ?? '', value: rest.join('=').trim() }
     })
     .filter((item) => item.key)
-
-export type SelectedDeploymentInput = WebServiceDeploymentInput & { deploymentTargetId: string }
-
-export const deploymentConfiguration = (
-  targetId: string,
-  current?: WebServiceDeploymentInput,
-): SelectedDeploymentInput => ({
-  deploymentTargetId: targetId,
-  fixedReplicas: current?.fixedReplicas ?? 1,
-  computeProfileId: current?.computeProfileId,
-})
 
 export const fieldsFor = (service: WebService) => ({
   name: service.name,

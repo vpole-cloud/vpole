@@ -75,7 +75,7 @@
     "MongoStartupTests.Oversized_native_lines_are_ignored": "Retain the complete original infrastructure-free/helper assertion set and exact frozen Theory display identity/multiplicity for MongoStartupTests.Oversized_native_lines_are_ignored.",
     "MongoStartupTests.Running_mongo_that_exits_while_the_API_is_waiting_fails_startup_promptly": "Retain the complete original infrastructure-free/helper assertion set and exact frozen Theory display identity/multiplicity for MongoStartupTests.Running_mongo_that_exits_while_the_API_is_waiting_fails_startup_promptly.",
     "MongoStartupTests.String_errors_and_missing_native_codes_are_supported_without_exposing_the_payload": "Retain the complete original infrastructure-free/helper assertion set and exact frozen Theory display identity/multiplicity for MongoStartupTests.String_errors_and_missing_native_codes_are_supported_without_exposing_the_payload.",
-    "MultiClusterWebServiceE2ETests.Two_target_reconciliation_isolates_failure_and_retries_only_failed_target": "Two real cluster identities/owned namespaces/currentReady; disabled B yields partial failure; UI confirms only failedB retry with exact deploymentrevision/Apply; healthyA generations/native release unchanged and B receives newrelease; restore target and verify native cleanup.",
+    "MultiClusterWebServiceE2ETests.Two_target_reconciliation_isolates_failure_and_retries_only_failed_target": "Two real cluster identities/owned namespaces, one service on each/currentReady; both redeploy while B is disabled and only the service on B fails; UI confirms its retry with exact deploymentrevision/Apply; the service on A keeps its generations and native release and B receives newrelease; restore target and verify native cleanup.",
     "NativeDeploymentReadinessTests.Current_rollout_with_literals_from_the_owned_config_map_is_ready": "Retain the complete original infrastructure-free/helper assertion set and exact frozen Theory display identity/multiplicity for NativeDeploymentReadinessTests.Current_rollout_with_literals_from_the_owned_config_map_is_ready.",
     "NativeDeploymentReadinessTests.Initial_readiness_without_expected_values_needs_no_config_map": "Retain the complete original infrastructure-free/helper assertion set and exact frozen Theory display identity/multiplicity for NativeDeploymentReadinessTests.Initial_readiness_without_expected_values_needs_no_config_map.",
     "NativeDeploymentReadinessTests.Rejects_a_wrong_config_map_reference_identity_or_old_value": "Retain the complete original infrastructure-free/helper assertion set and exact frozen Theory display identity/multiplicity for NativeDeploymentReadinessTests.Rejects_a_wrong_config_map_reference_identity_or_old_value.",
@@ -1497,9 +1497,7 @@
         "displaySha256": "a1df4332ad938a06c49da990497b608a781454dd196712eb8a1937c948a73940"
       },
       "phase": "test.Oversized_native_lines_are_ignored",
-      "guarantees": [
-        "MongoStartupTests.Oversized_native_lines_are_ignored"
-      ],
+      "guarantees": ["MongoStartupTests.Oversized_native_lines_are_ignored"],
       "baselineSeconds": 0.0002865
     },
     {
@@ -2724,9 +2722,7 @@
         "displaySha256": "677f23ce4b7a614ff4b380ffc61fcdd603e39c450c0d8a3e3504a066199e9659"
       },
       "phase": "test.Only_not_found_completes_deletion",
-      "guarantees": [
-        "TestLifecycleTests.Only_not_found_completes_deletion"
-      ],
+      "guarantees": ["TestLifecycleTests.Only_not_found_completes_deletion"],
       "baselineSeconds": 0.0002058
     },
     {

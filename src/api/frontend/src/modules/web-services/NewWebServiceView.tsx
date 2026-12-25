@@ -97,7 +97,7 @@ export function NewWebServiceView({
     notifications.publish(
       mode === 'git'
         ? 'Git build queued. Inspect Builds for progress and Deployments for reconciliation results.'
-        : 'Service configuration accepted. Each deployment reconciles independently.',
+        : 'Service configuration accepted.',
     )
     onCreated(id, true, mode === 'git' ? 'builds' : undefined)
   })

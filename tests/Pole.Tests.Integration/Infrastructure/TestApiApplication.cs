@@ -36,6 +36,7 @@ using Pole.Features.Functions.Application;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Migrations;
 using Pole.Features.Functions.Runtime.Consumers;
+using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.GitOps.Application;
 using Pole.Features.GitProviders.Application;
 using Pole.Features.GitProviders.Application.Common;
@@ -230,6 +231,8 @@ public sealed class TestApiApplication : IAsyncDisposable
         builder.Services.AddOutboxPersistence();
         builder.Services.AddGitOpsFeature();
         builder.Services.AddFunctionAppsFeature();
+        // Placement creation checks the registered adapter; the rest of the function runtime is not needed here.
+        builder.Services.AddSingleton(FunctionResourceDeploymentAdapterRegistration.Descriptor);
         builder.Services.AddResourceDeploymentsFeature(builder.Configuration);
         builder.Services.AddResourceGroupsFeature(builder.Configuration);
         builder.Services.AddResourceConnectionsFeature();

@@ -66,15 +66,10 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 placement = new
                 {
                     isolationScopeId = group.GetProperty("defaultIsolationScopeId").GetString(),
-                    targets = new[]
-                    {
-                        new
-                        {
-                            deploymentTargetId = target.GetProperty("id").GetString(), fixedReplicas = 1,
-                            computeProfileId = compute.GetProperty("id").GetString(),
-                        },
-                    },
+                    deploymentTargetId = target.GetProperty("id").GetString(),
+                    computeProfileId = compute.GetProperty("id").GetString(),
                 },
+                replicas = 1,
             },
             ct);
         var webId = web.GetProperty("webServiceId").GetString()!;

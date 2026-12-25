@@ -60,16 +60,17 @@ public sealed class WebServiceAuditTests(
                 profile => profile.Id == TestData.DefaultComputeProfileId,
                 TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, secondTargetId]));
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
-
-        var added = (await Mediator.Send(
-                new AddWebServiceDeploymentRequest(
-                    created.WebServiceId,
-                    new WebServiceDeploymentTargetRequest(secondTargetId, 3),
-                    Data.TenantId,
-                    Data.User)))
-            .AssertSuccess<AddWebServiceDeploymentOutcome>();
-        var deployment = Assert.IsType<PlacementSummaryDto>(added.Value);
+        var request = Data.CreateWebServiceRequest(group.Id);
+        var created = (await Mediator.Send(
+            request with
+            {
+                Body = request.Body with
+                {
+                    Placement = new WebServicePlacementRequest(DeploymentTargetId: secondTargetId),
+                    Replicas = 3,
+                },
+            })).AssertSuccess();
+        var deployment = Assert.Single(created.Deployments);
         (await Mediator.Send(
                 new UpdateWebServiceDeploymentRequest(
                     created.WebServiceId,
@@ -78,29 +79,18 @@ public sealed class WebServiceAuditTests(
                     Data.TenantId,
                     Data.User)))
             .AssertSuccess();
-        (await Mediator.Send(
-                new DeleteWebServiceDeploymentRequest(
-                    created.WebServiceId,
-                    deployment.DeploymentId,
-                    Data.TenantId,
-                    Data.User)))
-            .AssertSuccess();
 
-        var records = (await RecordsAsync(created.WebServiceId)).Skip(1).ToArray();
+        var records = await RecordsAsync(created.WebServiceId);
         Assert.Equal(
-            [
-                "pole/web-service.deployment-added",
-                "pole/web-service.deployment-updated",
-                "pole/web-service.deployment-removed",
-            ],
+            ["pole/web-service.created", "pole/web-service.deployment-updated"],
             records.Select(record => record.ActionId));
-        var subject = new AuditSubjectRecord("pole/resource-deployment", deployment.DeploymentId, secondTargetId, group.Id, null);
-        Assert.All(records, record => Assert.Equal(subject, record.Subjects[1]));
         Assert.Contains(new AuditChangeRecord("replicas", new AuditChangeValuesRecord(null, "3")), records[0].Changes);
+        Assert.Equal(
+            new AuditSubjectRecord("pole/resource-deployment", deployment.DeploymentId, secondTargetId, group.Id, null),
+            records[1].Subjects[1]);
         Assert.Equal(
             [new AuditChangeRecord("replicas", new AuditChangeValuesRecord("3", "4"))],
             records[1].Changes);
-        Assert.Empty(records[2].Changes);
     }
 
     [Fact]

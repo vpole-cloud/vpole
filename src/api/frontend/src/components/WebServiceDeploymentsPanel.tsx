@@ -2,30 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { needsComputeProfile } from '../modules/web-services/needsComputeProfile'
-import { Field, FieldAction, RequiredFieldsNote } from '../ui/components'
+import { Field, RequiredFieldsNote } from '../ui/components'
 import { PlacementFailure, PlacementStatus } from '../ui/PlacementSummary'
-import { useEffect, useMemo, useState } from 'react'
-import type {
-  AvailableComputeProfile,
-  AvailableDeploymentTarget,
-  WebService,
-  WebServiceDeploymentInput,
-} from '../types'
+import { useEffect, useState } from 'react'
+import type { AvailableComputeProfile, AvailableDeploymentTarget, WebService } from '../types'
 
 interface WebServiceDeploymentsPanelProps {
   webService: WebService
   availableTargets: AvailableDeploymentTarget[]
   computeProfilesByTarget: Record<string, AvailableComputeProfile[]>
   canWrite: boolean
-  onDirtyChange?: (dirty: boolean) => void
   onLoadComputeProfiles: (targetId: string) => Promise<AvailableComputeProfile[]>
-  onAddDeployment: (id: string, input: WebServiceDeploymentInput) => Promise<unknown>
   onUpdateDeployment: (
     id: string,
     deploymentId: string,
     input: { fixedReplicas: number; computeProfileId?: string },
   ) => Promise<unknown>
-  onRemoveDeployment: (id: string, deploymentId: string) => Promise<unknown>
   /** Only while the reader may retry and the server accepts it. */
   onRetryDeployment?: (
     id: string,
@@ -40,20 +32,10 @@ export function WebServiceDeploymentsPanel({
   availableTargets,
   computeProfilesByTarget,
   canWrite,
-  onDirtyChange,
   onLoadComputeProfiles,
-  onAddDeployment,
   onUpdateDeployment,
-  onRemoveDeployment,
   onRetryDeployment,
 }: WebServiceDeploymentsPanelProps) {
-  const [addTargetId, setAddTargetId] = useState('')
-  const [addReplicas, setAddReplicas] = useState('1')
-  const [addComputeProfileId, setAddComputeProfileId] = useState('')
-  const dirty = Boolean(addTargetId || addComputeProfileId || addReplicas !== '1')
-  useEffect(() => {
-    onDirtyChange?.(dirty)
-  }, [dirty, onDirtyChange])
   const [retrying, setRetrying] = useState(false)
   const run = (action: Promise<unknown>) => {
     void action.catch(() => {})
@@ -65,32 +47,6 @@ export function WebServiceDeploymentsPanel({
     })
   }, [onLoadComputeProfiles, webService.deployments, webService.id])
 
-  const unusedTargets = useMemo(
-    () =>
-      availableTargets.filter(
-        (target) =>
-          !webService.deployments.some((deployment) => deployment.deploymentTargetId === target.id),
-      ),
-    [availableTargets, webService.deployments],
-  )
-
-  const addProfiles = computeProfilesByTarget[addTargetId] ?? []
-  const addTarget = async () => {
-    if (!addTargetId) return
-    try {
-      await onAddDeployment(webService.id, {
-        deploymentTargetId: addTargetId,
-        fixedReplicas: Number(addReplicas),
-        computeProfileId: addComputeProfileId || undefined,
-      })
-      setAddTargetId('')
-      setAddComputeProfileId('')
-      setAddReplicas('1')
-    } catch {
-      /* Keep the draft; the manager exposes the API error. */
-    }
-  }
-
   return (
     <section className="panel web-service-deployments">
       <div className="panel__header">
@@ -98,13 +54,7 @@ export function WebServiceDeploymentsPanel({
           <p className="panel__eyebrow">Placement</p>
           <h2 className="panel__title">Physical deployments</h2>
         </div>
-        <span className="panel__meta">{webService.deployments.length} active</span>
       </div>
-
-      <p className="form-message">
-        Each target reconciles independently. A failed target does not block the other deployments
-        in this release.
-      </p>
 
       {canWrite && <RequiredFieldsNote />}
       <div className="list">
@@ -194,88 +144,11 @@ export function WebServiceDeploymentsPanel({
                 </Field>
               </div>
 
-              <p className="field__hint">
-                Manage exact-target hostname ownership in the Domains section.
-              </p>
-
-              <div className="row-actions">
-                <button
-                  className="button button--danger"
-                  disabled={!canWrite || webService.deployments.length <= 1}
-                  type="button"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        'Remove this physical deployment? The last deployment cannot be removed.',
-                      )
-                    )
-                      run(onRemoveDeployment(webService.id, deployment.deploymentId))
-                  }}
-                >
-                  Remove target
-                </button>
-              </div>
+              <p className="field__hint">Manage hostnames in the Domains section.</p>
             </article>
           )
         })}
       </div>
-
-      {canWrite && unusedTargets.length > 0 && (
-        <div className="form-grid form-grid--four">
-          <Field label="Deployment target" required>
-            <select
-              className="field__control"
-              value={addTargetId}
-              onChange={(event) => {
-                setAddTargetId(event.target.value)
-                setAddComputeProfileId('')
-                if (event.target.value) void onLoadComputeProfiles(event.target.value)
-              }}
-            >
-              <option value="">Add an eligible target</option>
-              {unusedTargets.map((target) => (
-                <option key={target.id} value={target.id}>
-                  {target.displayName}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Fixed replicas" required>
-            <input
-              className="field__control"
-              type="number"
-              min="1"
-              max="1000"
-              value={addReplicas}
-              onChange={(event) => setAddReplicas(event.target.value)}
-            />
-          </Field>
-          <Field label="Compute profile" required={needsComputeProfile(addProfiles)}>
-            <select
-              className="field__control"
-              value={addComputeProfileId}
-              onChange={(event) => setAddComputeProfileId(event.target.value)}
-            >
-              <option value="">Target default compute</option>
-              {addProfiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.displayName}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <FieldAction>
-            <button
-              className="button button--primary"
-              type="button"
-              disabled={!addTargetId}
-              onClick={() => void addTarget()}
-            >
-              Add target
-            </button>
-          </FieldAction>
-        </div>
-      )}
     </section>
   )
 }

@@ -53,16 +53,10 @@ public sealed class WebServiceDeploymentApiTests(
                 placement = new
                 {
                     isolationScopeId = (string?)null,
-                    targets = new[]
-                    {
-                        new
-                        {
-                            deploymentTargetId = TestData.DefaultDeploymentTargetId,
-                            fixedReplicas = 2,
-                            computeProfileId = (string?)null,
-                        },
-                    },
+                    deploymentTargetId = TestData.DefaultDeploymentTargetId,
+                    computeProfileId = (string?)null,
                 },
+                replicas = 2,
                 spec = new
                 {
                     image = spec.Image,
@@ -96,7 +90,7 @@ public sealed class WebServiceDeploymentApiTests(
     }
 
     [Fact]
-    public async Task AddDeployment_ReturnsTypedQuotaProblem_AndAbortsTheMutation()
+    public async Task Create_ReturnsTypedQuotaProblem_AndLeavesNothingOnTheOtherTarget()
     {
         await Fixture.Database
             .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
@@ -126,17 +120,15 @@ public sealed class WebServiceDeploymentApiTests(
                 profile => profile.Id == TestData.DefaultComputeProfileId,
                 TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, secondTargetId]));
 
-        var addResponse = await Client.PostAsJsonAsync(
-            $"/api/v1/web-services/{created.WebServiceId}/deployments",
-            new
-            {
-                deploymentTargetId = secondTargetId,
-                fixedReplicas = 1,
-                computeProfileId = (string?)null,
-            });
+        var rejected = Data.CreateWebServiceRequest(group.Id, "typed-quota-second").Body with
+        {
+            Placement = new WebServicePlacementRequest(DeploymentTargetId: secondTargetId),
+            Replicas = 1,
+        };
+        var rejectedResponse = await Client.PostAsJsonAsync("/api/v1/web-services/", rejected);
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, addResponse.StatusCode);
-        using var problem = JsonDocument.Parse(await addResponse.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedResponse.StatusCode);
+        using var problem = JsonDocument.Parse(await rejectedResponse.Content.ReadAsStringAsync());
         var root = problem.RootElement;
         Assert.Equal("quotas.reservation.exceeded", root.GetProperty("code").GetString());
         Assert.Equal("CpuMillis", root.GetProperty("quota").GetString());
@@ -144,19 +136,21 @@ public sealed class WebServiceDeploymentApiTests(
         Assert.Single(
             await Fixture.DbContext
                 .ResourceDeployments
-                .Find(deployment => deployment.ResourceId == created.WebServiceId)
+                .Find(deployment => deployment.TenantId == Data.TenantId)
                 .ToListAsync());
         Assert.Single(
             await Fixture.Database
                 .WebServiceReleases()
-                .Find(release => release.WebServiceId == created.WebServiceId)
+                .Find(release => release.TenantId == Data.TenantId)
                 .ToListAsync());
         Assert.Empty(
             await Fixture.Database
                 .GetCollection<HostnameBinding>("HostnameBindings")
-                .Find(binding =>
-                    binding.ResourceId == created.WebServiceId && binding.DeploymentTargetId == secondTargetId)
+                .Find(binding => binding.DeploymentTargetId == secondTargetId)
                 .ToListAsync());
+        Assert.Equal(
+            created.WebServiceId,
+            (await Fixture.Database.WebServices().Find(item => item.TenantId == Data.TenantId).SingleAsync()).Id);
     }
 
     [Fact]
