@@ -12,7 +12,9 @@ using Pole.Features.Functions.Runtime.Activation;
 using Pole.Features.Functions.Runtime.Agent;
 using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Endpoints;
+using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Features.Functions.Runtime.Kubernetes;
+using Pole.Features.Functions.Runtime.Scaling;
 using Pole.Functions.Protocol;
 
 namespace Pole.Features.Functions.Runtime.Timers;
@@ -34,10 +36,13 @@ public sealed class FunctionInvocationDispatcher(
     IFunctionAgentClient agentClient,
     IFunctionAdmissionCoordinator admissionCoordinator,
     FunctionTimerOptions options,
+    FunctionGatewayOptions gatewayOptions,
     TimeProvider timeProvider,
     ILogger<FunctionInvocationDispatcher> logger
 ) : IFunctionInvocationDispatcher
 {
+    private static readonly TimeSpan MinimumRetryDelay = TimeSpan.FromSeconds(1);
+
     private readonly string ownerId = $"function-dispatcher-{Guid.NewGuid():N}";
 
     public async Task RunOnceAsync(CancellationToken cancellationToken)
@@ -100,6 +105,7 @@ public sealed class FunctionInvocationDispatcher(
             {
                 await CompleteFailureAsync(
                     invocation,
+                    revision: null,
                     FunctionInvocationError.Create(
                         "revision_unavailable",
                         "The pinned Function revision is no longer available.",
@@ -141,7 +147,7 @@ public sealed class FunctionInvocationDispatcher(
                         "function_coordination_unavailable",
                         "Function invocation coordination is temporarily unavailable.",
                         retryable: true),
-                    TimeSpan.FromSeconds(RetryDelaySeconds(invocation)),
+                    RetryDelay(invocation, revision),
                     cancellationToken);
                 return;
             }
@@ -150,7 +156,7 @@ public sealed class FunctionInvocationDispatcher(
             {
                 var retryDelay = admission.RetryAfterMilliseconds > 0
                     ? TimeSpan.FromMilliseconds(admission.RetryAfterMilliseconds)
-                    : TimeSpan.FromSeconds(RetryDelaySeconds(invocation));
+                    : RetryDelay(invocation, revision);
                 await DeferDispatchAsync(
                     invocation,
                     FunctionInvocationError.Create(
@@ -194,7 +200,7 @@ public sealed class FunctionInvocationDispatcher(
                             "function_placement_unavailable",
                             "The Function placement is temporarily unavailable.",
                             retryable: true),
-                        TimeSpan.FromSeconds(RetryDelaySeconds(invocation)),
+                        RetryDelay(invocation, revision),
                         cancellationToken);
                     return;
                 }
@@ -213,14 +219,18 @@ public sealed class FunctionInvocationDispatcher(
                         forceScaleFence: admission.RequiresActivationFence);
                     if (activation is FunctionRevisionActivationError activationFailure)
                     {
-                        await DeferDispatchAsync(
-                            invocation,
-                            FunctionInvocationError.Create(
-                                "activation_failed",
-                                activationFailure.Message(),
-                                retryable: true),
-                            TimeSpan.FromSeconds(RetryDelaySeconds(invocation)),
-                            cancellationToken);
+                        var error = FunctionInvocationError.Create(
+                            "activation_failed",
+                            activationFailure.Message(),
+                            retryable: true);
+                        if (activationFailure is FunctionActivationTimedOut)
+                            await DeferUnansweredAsync(invocation, revision, error, cancellationToken);
+                        else
+                            await DeferDispatchAsync(
+                                invocation,
+                                error,
+                                RetryDelay(invocation, revision),
+                                cancellationToken);
                         return;
                     }
 
@@ -235,7 +245,7 @@ public sealed class FunctionInvocationDispatcher(
             catch (OperationCanceledException) when
                 (admissionLease.IsLost && !cancellationToken.IsCancellationRequested)
             {
-                await DeferDispatchForCoordinationLossAsync(invocation, cancellationToken);
+                await DeferDispatchForCoordinationLossAsync(invocation, revision, cancellationToken);
                 return;
             }
 
@@ -262,6 +272,7 @@ public sealed class FunctionInvocationDispatcher(
                 deadlineUtc,
                 new FunctionInvocationTraceContext(null, null, invocation.Id));
 
+            var refused = false;
             foreach (var endpoint in endpointSelector.Order(snapshot))
             {
                 FunctionAgentProtocolResponse<ReserveFunctionAttemptResponse> reservation;
@@ -281,19 +292,19 @@ public sealed class FunctionInvocationDispatcher(
                 catch (Exception exception) when (IsTransportFailure(exception) && admissionLease.IsLost &&
                                                   !cancellationToken.IsCancellationRequested)
                 {
-                    await DeferDispatchForCoordinationLossAsync(invocation, cancellationToken);
+                    await DeferDispatchForCoordinationLossAsync(invocation, revision, cancellationToken);
                     return;
                 }
                 catch (Exception exception) when (IsTransportFailure(exception) &&
                                                   executionTimeout.IsCancellationRequested)
                 {
-                    await DeferDispatchAsync(
+                    await DeferUnansweredAsync(
                         invocation,
+                        revision,
                         FunctionInvocationError.Create(
                             "execution_deadline_exceeded",
                             "The Function Timer attempt deadline elapsed before the Agent accepted it.",
                             retryable: true),
-                        TimeSpan.FromSeconds(RetryDelaySeconds(invocation)),
                         cancellationToken);
                     return;
                 }
@@ -306,16 +317,20 @@ public sealed class FunctionInvocationDispatcher(
                 if (!reservation.IsSuccess || reservation.StatusCode != HttpStatusCode.OK)
                 {
                     if (IsCapacityRejection(reservation.Error))
+                    {
+                        refused = true;
                         continue;
+                    }
+
                     var error = ToInvocationError(reservation.Error, "agent_reservation_failed");
                     if (error.Retryable)
                         await DeferDispatchAsync(
                             invocation,
                             error,
-                            TimeSpan.FromSeconds(RetryDelaySeconds(invocation)),
+                            RetryDelay(invocation, revision),
                             cancellationToken);
                     else
-                        await CompleteFailureAsync(invocation, error, cancellationToken);
+                        await CompleteFailureAsync(invocation, revision, error, cancellationToken);
                     return;
                 }
 
@@ -323,20 +338,20 @@ public sealed class FunctionInvocationDispatcher(
                     !string.Equals(reservation.Value.AttemptId, attemptId, StringComparison.Ordinal) ||
                     string.IsNullOrWhiteSpace(reservation.Value.ReservationToken))
                 {
-                    await DeferDispatchAsync(
+                    await DeferUnansweredAsync(
                         invocation,
+                        revision,
                         FunctionInvocationError.Create(
                             "invalid_agent_response",
                             "The Function Agent returned an invalid reservation.",
                             retryable: true),
-                        TimeSpan.FromSeconds(RetryDelaySeconds(invocation)),
                         cancellationToken);
                     return;
                 }
 
                 if (admissionLease.IsLost)
                 {
-                    await DeferDispatchForCoordinationLossAsync(invocation, cancellationToken);
+                    await DeferDispatchForCoordinationLossAsync(invocation, revision, cancellationToken);
                     return;
                 }
 
@@ -381,16 +396,20 @@ public sealed class FunctionInvocationDispatcher(
                 if (started is not null && (!started.IsSuccess || started.StatusCode != HttpStatusCode.Accepted))
                 {
                     if (IsCapacityRejection(started.Error))
+                    {
+                        refused = true;
                         continue;
+                    }
+
                     var error = ToInvocationError(started.Error, "agent_execution_failed");
                     if (error.Retryable)
                         await DeferDispatchAsync(
                             invocation,
                             error,
-                            TimeSpan.FromSeconds(RetryDelaySeconds(invocation)),
+                            RetryDelay(invocation, revision),
                             cancellationToken);
                     else
-                        await CompleteFailureAsync(invocation, error, cancellationToken);
+                        await CompleteFailureAsync(invocation, revision, error, cancellationToken);
                     return;
                 }
 
@@ -441,14 +460,18 @@ public sealed class FunctionInvocationDispatcher(
                 return;
             }
 
-            await DeferDispatchAsync(
-                invocation,
-                FunctionInvocationError.Create(
-                    PoleFunctionProtocolErrors.CapacityExhausted,
-                    "No Function Agent instance could accept the Timer invocation.",
-                    retryable: true),
-                TimeSpan.FromSeconds(RetryDelaySeconds(invocation)),
-                cancellationToken);
+            var notAccepted = FunctionInvocationError.Create(
+                PoleFunctionProtocolErrors.CapacityExhausted,
+                "No Function Agent instance could accept the Timer invocation.",
+                retryable: true);
+            if (refused)
+                await DeferDispatchAsync(
+                    invocation,
+                    notAccepted,
+                    RetryDelay(invocation, revision),
+                    cancellationToken);
+            else
+                await DeferUnansweredAsync(invocation, revision, notAccepted, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -512,15 +535,29 @@ public sealed class FunctionInvocationDispatcher(
         await SaveTransitionAsync(invocation, deferred, meter: null, cancellationToken);
     }
 
+    /// <summary>
+    ///     No pod answered or became ready. Normally the run just waits. A revision that was replaced longer than the
+    ///     drain limit ago may never answer, so there the try counts as an attempt and the retry policy ends the run.
+    /// </summary>
+    private Task DeferUnansweredAsync(
+        FunctionInvocation invocation,
+        FunctionRevision revision,
+        FunctionInvocationError error,
+        CancellationToken cancellationToken) =>
+        FunctionDrainLimit.IsReached(revision, gatewayOptions, timeProvider.GetUtcNow())
+            ? CompleteFailureAsync(invocation, revision, error, cancellationToken)
+            : DeferDispatchAsync(invocation, error, RetryDelay(invocation, revision), cancellationToken);
+
     private Task DeferDispatchForCoordinationLossAsync(
         FunctionInvocation invocation,
+        FunctionRevision revision,
         CancellationToken cancellationToken) => DeferDispatchAsync(
         invocation,
         FunctionInvocationError.Create(
             "function_coordination_lost",
             "Function invocation coordination ownership was lost before the Agent accepted the attempt.",
             retryable: true),
-        TimeSpan.FromSeconds(RetryDelaySeconds(invocation)),
+        RetryDelay(invocation, revision),
         cancellationToken);
 
     private async Task ReconcileAmbiguousExecuteAsync(
@@ -572,7 +609,7 @@ public sealed class FunctionInvocationDispatcher(
             return;
         if (observation.Value.Status is CompletedFunctionAttemptStatus completedStatus)
         {
-            await CompleteObservedAsync(running, completedStatus, cancellationToken);
+            await CompleteObservedAsync(running, revision, completedStatus, cancellationToken);
             return;
         }
 
@@ -619,13 +656,14 @@ public sealed class FunctionInvocationDispatcher(
                 continue;
             }
 
-            await CompleteObservedAsync(running, completed, cancellationToken);
+            await CompleteObservedAsync(running, revision, completed, cancellationToken);
             return;
         }
     }
 
     private async Task CompleteObservedAsync(
         FunctionInvocation running,
+        FunctionRevision revision,
         CompletedFunctionAttemptStatus completed,
         CancellationToken cancellationToken)
     {
@@ -650,11 +688,12 @@ public sealed class FunctionInvocationDispatcher(
             completed.Failure?.Message ?? "The Function Timer attempt failed.",
             completed.Outcome is FunctionAttemptOutcome.RetryableFailure or FunctionAttemptOutcome.TimedOut
                 or FunctionAttemptOutcome.PlatformFailure);
-        await CompleteFailureAsync(running, failure, cancellationToken, completed.CompletedAtUtc, duration);
+        await CompleteFailureAsync(running, revision, failure, cancellationToken, completed.CompletedAtUtc, duration);
     }
 
     private async Task CompleteFailureAsync(
         FunctionInvocation invocation,
+        FunctionRevision? revision,
         FunctionInvocationError error,
         CancellationToken cancellationToken,
         DateTimeOffset? occurredAtUtc = null,
@@ -667,7 +706,7 @@ public sealed class FunctionInvocationDispatcher(
         {
             completed = invocation.ScheduleRetry(
                 invocation.Lease!.Token,
-                now.AddSeconds(RetryDelaySeconds(invocation)),
+                now + RetryDelay(invocation, revision),
                 error,
                 now);
             outcome = FunctionMeterOutcome.RetryableFailure;
@@ -690,12 +729,24 @@ public sealed class FunctionInvocationDispatcher(
         FunctionMeterEvent? meter,
         CancellationToken cancellationToken) => await persistTransition(current, next, meter, cancellationToken);
 
-    private static int RetryDelaySeconds(FunctionInvocation invocation)
+    /// <remarks>
+    ///     A run of a replaced revision is due at the latest when the revision starts no more attempts. The next claim
+    ///     then fails it, so a long backoff does not keep the revision any longer.
+    /// </remarks>
+    private TimeSpan RetryDelay(FunctionInvocation invocation, FunctionRevision? revision)
     {
-        if (invocation.Retry.BackoffSeconds.Count == 0)
-            return 1;
-        var index = Math.Min(invocation.AttemptNumber - 1, invocation.Retry.BackoffSeconds.Count - 1);
-        return Math.Max(1, invocation.Retry.BackoffSeconds[index]);
+        var backoff = invocation.Retry.BackoffSeconds;
+        var delay = backoff.Count == 0
+            ? TimeSpan.Zero
+            : TimeSpan.FromSeconds(backoff[Math.Min(invocation.AttemptNumber - 1, backoff.Count - 1)]);
+        if (revision?.Status is DrainingFunctionRevisionStatus { DrainingSinceUtc: { } since })
+        {
+            var untilNoAttempts = since + FunctionRevision.TimerAttemptsWhileDraining - timeProvider.GetUtcNow();
+            if (untilNoAttempts < delay)
+                delay = untilNoAttempts;
+        }
+
+        return delay < MinimumRetryDelay ? MinimumRetryDelay : delay;
     }
 
     private static FunctionInvocationError ToInvocationError(FunctionProtocolError? error, string fallbackCode) =>

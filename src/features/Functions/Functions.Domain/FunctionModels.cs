@@ -90,6 +90,12 @@ public sealed record FunctionRevision(
     /// </summary>
     public static readonly TimeSpan SameStartCheck = TimeSpan.FromMinutes(2);
 
+    /// <summary>
+    ///     How long after its replacement a revision still starts attempts of its waiting timer runs. This is the
+    ///     longest allowed backoff, so every run that waits at the replacement gets its next attempt.
+    /// </summary>
+    public static readonly TimeSpan TimerAttemptsWhileDraining = TimeSpan.FromHours(24);
+
     public static FunctionRevision CreateProvisioning(
         string id,
         string tenantId,
@@ -122,12 +128,12 @@ public sealed record FunctionRevision(
         return this with { Status = new ActiveFunctionRevisionStatus(ready.ReadyAtUtc) };
     }
 
-    public FunctionRevision Drain()
+    public FunctionRevision Drain(DateTimeOffset replacedAtUtc)
     {
         if (Status is not ActiveFunctionRevisionStatus active)
             throw new InvalidOperationException(
                 $"Cannot drain Function revision from status '{Status.GetType().Name}'.");
-        return this with { Status = new DrainingFunctionRevisionStatus(active.ReadyAtUtc) };
+        return this with { Status = new DrainingFunctionRevisionStatus(active.ReadyAtUtc, replacedAtUtc) };
     }
 
     public FunctionRevision Retire()
@@ -216,9 +222,13 @@ public sealed record ActiveFunctionRevisionStatus(
     DateTimeOffset ReadyAtUtc
 ) : FunctionRevisionStatus;
 
+/// <param name="DrainingSinceUtc">
+///     When another revision replaced this one. Null if that happened before Pole stored the moment.
+/// </param>
 [BsonDiscriminator("draining")]
 public sealed record DrainingFunctionRevisionStatus(
-    DateTimeOffset ReadyAtUtc
+    DateTimeOffset ReadyAtUtc,
+    DateTimeOffset? DrainingSinceUtc
 ) : FunctionRevisionStatus;
 
 [BsonDiscriminator("retired")]

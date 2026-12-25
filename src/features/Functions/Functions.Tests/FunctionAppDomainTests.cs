@@ -240,8 +240,9 @@ public sealed class FunctionAppDomainTests
         Assert.IsType<ReadyFunctionRevisionStatus>(ready.Status);
         var active = ready.Activate();
         Assert.IsType<ActiveFunctionRevisionStatus>(active.Status);
-        var draining = active.Drain();
-        Assert.IsType<DrainingFunctionRevisionStatus>(draining.Status);
+        var replacedAt = DateTimeOffset.Parse("2026-07-17T11:00:00Z");
+        var draining = active.Drain(replacedAt);
+        Assert.Equal(replacedAt, Assert.IsType<DrainingFunctionRevisionStatus>(draining.Status).DrainingSinceUtc);
         Assert.IsType<RetiredFunctionRevisionStatus>(draining.Retire().Status);
         var failed = created.Revision.Fail(new FunctionRevisionFailure("startup", "failed"));
         Assert.IsType<FailedFunctionRevisionStatus>(failed.Status);

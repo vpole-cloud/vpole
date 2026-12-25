@@ -164,6 +164,10 @@ public sealed class FunctionRevisionStartRetryTests
             FunctionApp app,
             CancellationToken cancellationToken = default) => ResolveForServingAsync(app, cancellationToken);
 
+        public Task<FunctionResourcePlacementOutcome> ResolveForStopAsync(
+            FunctionApp app,
+            CancellationToken cancellationToken = default) => ResolveForServingAsync(app, cancellationToken);
+
         public Task<FunctionResourcePlacementOutcome> ResolveForServingAsync(
             FunctionApp app,
             CancellationToken cancellationToken = default) => Task.FromResult<FunctionResourcePlacementOutcome>(

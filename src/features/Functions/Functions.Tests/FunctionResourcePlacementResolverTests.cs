@@ -36,6 +36,7 @@ public sealed class FunctionResourcePlacementResolverTests
 
         AssertOutcome(mayStart, await resolver.ResolveForStartAsync(app));
         AssertOutcome(mayServe, await resolver.ResolveForServingAsync(app));
+        AssertOutcome(ready: true, await resolver.ResolveForStopAsync(app));
     }
 
     [Fact]
@@ -48,6 +49,7 @@ public sealed class FunctionResourcePlacementResolverTests
 
         AssertOutcome(ready: false, await resolver.ResolveForStartAsync(app));
         AssertOutcome(ready: false, await resolver.ResolveForServingAsync(app));
+        AssertOutcome(ready: false, await resolver.ResolveForStopAsync(app));
     }
 
     [Theory]
@@ -68,6 +70,7 @@ public sealed class FunctionResourcePlacementResolverTests
 
         Assert.IsType<FunctionResourcePlacementMismatch>((await resolver.ResolveForStartAsync(app)).Value);
         Assert.IsType<FunctionResourcePlacementMismatch>((await resolver.ResolveForServingAsync(app)).Value);
+        Assert.IsType<FunctionResourcePlacementMismatch>((await resolver.ResolveForStopAsync(app)).Value);
     }
 
     private static void AssertOutcome(bool ready, FunctionResourcePlacementOutcome outcome)

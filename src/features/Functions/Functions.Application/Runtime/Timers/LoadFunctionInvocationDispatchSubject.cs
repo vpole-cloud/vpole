@@ -18,7 +18,8 @@ public delegate Task<FunctionInvocationDispatchSubject?> LoadFunctionInvocationD
 
 public sealed class MongoLoadFunctionInvocationDispatchSubject(
     IMongoCollection<FunctionApp> functionApps,
-    IMongoCollection<FunctionRevision> functionRevisions
+    IMongoCollection<FunctionRevision> functionRevisions,
+    TimeProvider timeProvider
 )
 {
     public async Task<FunctionInvocationDispatchSubject?> InvokeAsync(
@@ -31,7 +32,7 @@ public sealed class MongoLoadFunctionInvocationDispatchSubject(
             return null;
 
         var revision = await functionRevisions.Find(
-                FunctionInvocationDispatchSubjectFilters.DispatchableRevision(invocation))
+                FunctionInvocationDispatchSubjectFilters.DispatchableRevision(invocation, timeProvider.GetUtcNow()))
             .FirstOrDefaultAsync(cancellationToken);
         return revision is null ? null : new FunctionInvocationDispatchSubject(app, revision);
     }
