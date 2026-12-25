@@ -302,7 +302,7 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', to
 }
 const visible = (element: Element) => !element.closest('[hidden]')
 const text = () =>
-  [...container.querySelectorAll('#app-content *, dialog[open] *')]
+  [...container.querySelectorAll('#app-content *, dialog[open] *, .ui-notification *')]
     .filter(visible)
     .map((item) => item.textContent)
     .join(' ')
@@ -777,4 +777,23 @@ it('treats keys that Git changed as a conflict and keeps the values of the remai
   expect(field('password').value).toBe('private-canary')
   expect(field('user').value).toBe('')
   expect(button('Supply values').disabled).toBe(false)
+})
+
+it('does not call its own accepted replacement a change by somebody else', async () => {
+  await open('Values')
+  await fill('Value 1', 'private-canary')
+  await submit()
+  const baseline = fetchMock.getMockImplementation()!
+  let answer!: (response: Response) => void
+  const reread = new Promise<Response>((resolve) => {
+    answer = resolve
+  })
+  fetchMock.mockImplementation((input, init) =>
+    String(input).endsWith('/secrets/secret') ? reread : baseline(input, init),
+  )
+  await click('Replace values')
+  expect(text()).not.toContain('The secret was changed after you opened this form.')
+  await act(async () => answer(new Response(JSON.stringify(secret))))
+  expect(text()).toContain('Version 2 was saved.')
+  expect(text()).not.toContain('The secret was changed after you opened this form.')
 })

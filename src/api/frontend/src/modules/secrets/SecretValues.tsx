@@ -91,9 +91,10 @@ function ReplaceValues({
     setBase({ version: secret.currentVersion, keys: secret.keyNames })
     values.restart(secret.keyNames)
   }
-  const conflict =
-    changed ||
-    (mutation.error instanceof SecretApiError && mutation.error.code === 'secrets.version-conflict')
+  const refused =
+    mutation.error instanceof SecretApiError && mutation.error.code === 'secrets.version-conflict'
+  // Only a draft can be in conflict; after an accepted replacement the form is empty again.
+  const conflict = dirty && (changed || refused)
   const missing = Boolean(secret.missingValueKeys?.length)
   const someStored = (secret.missingValueKeys?.length ?? 0) < secret.keyNames.length
   // The keys of a secret from Git are declared there, and the API refuses any other set.
@@ -158,7 +159,7 @@ function ReplaceValues({
           />
         </fieldset>
         {validation && <Notice tone="warning">{validation}</Notice>}
-        {!conflict && mutation.error instanceof Error && (
+        {!refused && mutation.error instanceof Error && (
           <Notice tone="error">{mutation.error.message}</Notice>
         )}
         <div className="row-actions">
