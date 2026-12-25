@@ -140,10 +140,14 @@ database, as in `mongodb://mongo.example:27017/vpole?replicaSet=rs0`. Without a 
 `pole-database`. MongoDB also looks for the user in the named database, so add `authSource=admin` if the
 user is defined in `admin`.
 
-| Data                                                   | Database                                                           |
-| ------------------------------------------------------ | ------------------------------------------------------------------ |
-| Everything vPole stores, and Hangfire's jobs and locks | The one the connection string names                                |
-| Orleans cluster membership and Functions coordination  | `Functions:Orleans:DatabaseName`, `pole-orleans` unless you set it |
+| Data                                                   | Database                                                                            |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Everything vPole stores, and Hangfire's jobs and locks | The one the connection string names                                                 |
+| Orleans cluster membership and Functions coordination  | The one the connection string names, unless `Functions:Orleans:DatabaseName` is set |
+
+Several installations can share a MongoDB server when each has its own database. Give each its own RabbitMQ
+virtual host too, because the queue names are fixed, and its own Redis server for realtime, because Redis
+channels ignore the database number.
 
 **Upgrading an installation whose connection string names another database.** Earlier versions kept
 the Hangfire data in `pole-database` even then.
@@ -155,6 +159,27 @@ the Hangfire data in `pole-database` even then.
   repeat the source builds, GitOps synchronizations, backups and runtime cell checks that were waiting.
 - The `hangfire.*` collections in `pole-database` are no longer used. Delete them if no other
   installation uses them.
+
+**Upgrading an installation that keeps its data.** Earlier versions kept the Orleans data in `pole-orleans`
+by default. It holds a scale counter for each Function revision; without it, vPole refuses to start
+Functions that were scaled before. An installation that starts with an empty database needs no step.
+
+- **Only this installation uses `pole-orleans`:** set `Functions:Orleans:DatabaseName` to `pole-orleans`.
+  Nothing else changes.
+- **Several installations share it:** stop the old version, copy the counters to the configured database,
+  here `vpole`, and only then start the new version. Side by side, the two versions would scale Functions
+  without seeing each other's requests. `Functions_` is the default `Functions:Orleans:CollectionPrefix`;
+  use your own if you set one, because the command reports no error when it finds nothing.
+
+    ```sh
+    mongosh "mongodb://mongo.example:27017/pole-orleans?replicaSet=rs0" --eval '
+      db.getCollection("Functions_function-revision-coordination").aggregate([{ $merge: {
+        into: { db: "vpole", coll: "Functions_function-revision-coordination" },
+        whenMatched: "keepExisting"
+      } }])'
+    ```
+
+- vPole does not delete `pole-orleans`. Delete it when no installation uses it.
 
 ## Optional features
 

@@ -5,6 +5,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Net;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using MongoDB.Driver;
 using Orleans.Configuration;
 using Orleans.Providers.MongoDB.Configuration;
 using Orleans.Providers.MongoDB.StorageProviders.Serializers;
@@ -64,19 +65,22 @@ public static class FunctionOrleansHosting
             siloBuilder.Configure<SiloMessagingOptions>(messagingOptions =>
                 messagingOptions.ResponseTimeout = TimeSpan.FromSeconds(options.ResponseTimeoutSeconds));
 
-            siloBuilder.UseMongoDBClustering(mongoOptions =>
-            {
-                mongoOptions.DatabaseName = options.DatabaseName;
-                mongoOptions.CollectionPrefix = options.CollectionPrefix;
-                mongoOptions.Strategy = MongoDBMembershipStrategy.Multiple;
-            });
+            siloBuilder.UseMongoDBClustering();
+            siloBuilder.Services
+                .AddOptions<MongoDBMembershipTableOptions>()
+                .Configure<IServiceProvider>((mongoOptions, services) =>
+                {
+                    mongoOptions.DatabaseName = DatabaseName(options, services);
+                    mongoOptions.CollectionPrefix = options.CollectionPrefix;
+                    mongoOptions.Strategy = MongoDBMembershipStrategy.Multiple;
+                });
             siloBuilder.AddMongoDBGrainStorage(
                 FunctionCoordinationStorage.ProviderName,
-                mongoOptions =>
+                optionsBuilder => optionsBuilder.Configure<IServiceProvider>((mongoOptions, services) =>
                 {
-                    mongoOptions.DatabaseName = options.DatabaseName;
+                    mongoOptions.DatabaseName = DatabaseName(options, services);
                     mongoOptions.CollectionPrefix = options.CollectionPrefix;
-                });
+                }));
 
 #pragma warning disable ORLEANSEXP003 // Selected explicitly for multi-silo grain ownership.
             siloBuilder.AddDistributedGrainDirectory();
@@ -85,6 +89,10 @@ public static class FunctionOrleansHosting
 
         return builder;
     }
+
+    // Installations that share one MongoDB server differ only in the configured database.
+    private static string DatabaseName(FunctionOrleansOptions options, IServiceProvider services) =>
+        options.DatabaseName ?? services.GetRequiredService<IMongoDatabase>().DatabaseNamespace.DatabaseName;
 }
 
 public sealed class FunctionOrleansOptions
@@ -103,11 +111,12 @@ public sealed class FunctionOrleansOptions
         ErrorMessage = "ClusterId must contain only letters, digits, dots, underscores, or hyphens.")]
     public string ClusterId { get; set; } = "pole-functions-local";
 
-    [Required]
+    /// <summary>The database of the membership and grain state; the configured vPole database when not set.</summary>
+    [MinLength(1)]
     [RegularExpression(
         "^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$",
         ErrorMessage = "DatabaseName must contain only letters, digits, underscores, or hyphens.")]
-    public string DatabaseName { get; set; } = "pole-orleans";
+    public string? DatabaseName { get; set; }
 
     [Required]
     [RegularExpression(

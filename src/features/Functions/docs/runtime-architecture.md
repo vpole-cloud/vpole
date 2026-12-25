@@ -265,13 +265,19 @@ past the limit, and the stop can then end it.
 
 ## State and storage
 
-The same MongoDB server can host both categories, but they have different ownership and default
-logical databases:
+Both categories are in the vPole database that the connection string names, `pole-database` when it names
+none, but they have different owners and collections:
 
-| State                                                                    | Owner                                    | Default database |
-| ------------------------------------------------------------------------ | ---------------------------------------- | ---------------- |
-| Apps, revisions, routes, timers, invocations, meter facts, usage buckets | Pole repositories using `MongoDB.Driver` | `pole-database`  |
-| Orleans membership and revision coordination state                       | Orleans Mongo providers                  | `pole-orleans`   |
+| State                                                                    | Owner                                    | Collections                                    |
+| ------------------------------------------------------------------------ | ---------------------------------------- | ---------------------------------------------- |
+| Apps, revisions, routes, timers, invocations, meter facts, usage buckets | Pole repositories using `MongoDB.Driver` | `FunctionApps`, `FunctionRevisions` and others |
+| Orleans membership and revision coordination state                       | Orleans Mongo providers                  | Prefix `Functions_`                            |
+
+`Functions:Orleans:DatabaseName` moves the Orleans collections to another database. Installations with different
+databases on one MongoDB server are separate Orleans clusters, although they have the same service and cluster ID:
+a silo connects only to the members in its own membership collection. See
+[MongoDB databases](../../../../docs/installation.md#mongodb-databases) for an upgrade from a version that used
+`pole-orleans`.
 
 Domain state stays in Pole collections because it is queried transactionally by endpoints,
 schedulers, migrations, usage aggregation, and lifecycle services. Orleans storage is used for
@@ -319,7 +325,7 @@ mean listener exposure, not caller identity. The gateway strips sensitive header
 - `Functions:Scaler` controls reconciliation and Agent status polling.
 - `Functions:Timers` controls schedule sweep, schedule/dispatch leases, execution deadline, and
   batch size, which is also the number of [places for timer runs](#places-and-order-of-timer-runs) on one server.
-- `Functions:Orleans` controls service/cluster identity, Mongo database and collection prefix,
+- `Functions:Orleans` controls service/cluster identity, an optional Mongo database, the collection prefix,
   Kubernetes hosting, silo endpoints, and response timeout.
 - `Functions:AgentAuthentication` configures issuer, audience, active key ID, RSA private-key path,
   token lifetime, and optional trusted public keys for rotation.
@@ -332,8 +338,8 @@ short-lived JWTs to the tenant, app, revision, target Pod, operation, and attemp
 ### Infrastructure prerequisites
 
 - MongoDB must support transactions for Function lifecycle and timer materialization.
-- Mongo credentials used by `Pole.Server` must be able to access both the control-plane database and
-  the configured Orleans database.
+- Mongo credentials used by `Pole.Server` must be able to access the vPole database, and the Orleans
+  database when `Functions:Orleans:DatabaseName` names another one.
 - RabbitMQ and the outbox processor must be available for the revision-created provisioning
   consumer and lifecycle event delivery.
 - `Pole.Server` needs Kubernetes permissions for Function Deployments, Services, scale operations,
