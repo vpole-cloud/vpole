@@ -50,3 +50,17 @@ public sealed class CompleteSourceBuildOnDeploymentConsumer(
                 timeProvider.GetUtcNow().UtcDateTime),
             cancellationToken);
 }
+
+/// <summary>
+///     A release reports its end once, so a short database error must not lose it: the build job would stay in
+///     <c>Deploying</c>.
+/// </summary>
+public sealed class CompleteSourceBuildOnDeploymentConsumerDefinition
+    : ConsumerDefinition<CompleteSourceBuildOnDeploymentConsumer>
+{
+    protected override void ConfigureConsumer(
+        IReceiveEndpointConfigurator endpointConfigurator,
+        IConsumerConfigurator<CompleteSourceBuildOnDeploymentConsumer> consumerConfigurator,
+        IRegistrationContext context) => endpointConfigurator.UseMessageRetry(retry =>
+        retry.Intervals(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)));
+}

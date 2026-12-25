@@ -119,6 +119,11 @@ reports how the release ended through `CompleteSourceBuildJobOnDeployment`, and 
 - a newer change replaced the release, for example new replicas or the next build: the job fails with
   `ReleaseSuperseded`. The built image can still run as part of the newer release.
 
+A release reports its end only once, so the consumer repeats a failed delivery after 2, 10 and 30 seconds. A repeated
+delivery changes nothing when an earlier attempt was already stored. After the last attempt the message goes to the
+RabbitMQ queue `CompleteSourceBuildOnDeployment_error`, like the failed messages of other consumers, and the job stays
+in `Deploying` until an operator moves the message back to `CompleteSourceBuildOnDeployment`.
+
 While the deployment repeats a temporary failure, the job keeps waiting and blocks the deletions above. A redeploy
 of the WebService replaces the release and so ends the job.
 

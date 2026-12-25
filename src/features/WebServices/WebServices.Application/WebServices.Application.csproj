@@ -58,5 +58,6 @@
     <ItemGroup>
         <PackageReference Include="FluentValidation"/>
         <PackageReference Include="KubernetesClient"/>
+        <PackageReference Include="MassTransit"/>
     </ItemGroup>
 </Project>
