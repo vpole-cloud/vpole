@@ -95,11 +95,13 @@ public sealed class FunctionRevisionProvisionerTests
         var failed = Assert.IsType<FunctionRevisionProvisioningFailed>(outcome.Value);
         Assert.Equal("promotion", failed.Code);
         Assert.Equal("Function revision is not ready for promotion.", failed.Message);
-        Assert.Equal([0], manager.ScaleRequests);
+        Assert.True(failed.AfterReady);
+        // The caller stops the revision after it has stored the failure.
+        Assert.Empty(manager.ScaleRequests);
     }
 
     [Fact]
-    public async Task Metadata_identity_mismatch_returns_revision_to_zero_without_promotion()
+    public async Task Metadata_identity_mismatch_fails_without_scaling_or_promotion()
     {
         var subject = CreateSubject();
         var endpoint = new FunctionEndpoint("10.0.0.1", 8080, "pod-1");
@@ -117,7 +119,8 @@ public sealed class FunctionRevisionProvisionerTests
 
         var failed = Assert.IsType<FunctionRevisionProvisioningFailed>(outcome.Value);
         Assert.Equal("agent-metadata", failed.Code);
-        Assert.Equal([0], manager.ScaleRequests);
+        Assert.False(failed.AfterReady);
+        Assert.Empty(manager.ScaleRequests);
         Assert.Null(lifecycle.PromotedRevisionId);
     }
 

@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Net;
 using k8s;
+using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Driver;
@@ -15,6 +16,7 @@ using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.Functions.Application.Lifecycle;
+using Pole.Features.Functions.Application.Revisions;
 using Pole.Features.Functions.Application.Runtime.Provisioning;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Events;
@@ -259,7 +261,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     }
 
     [Fact]
-    public async Task Ready_revision_without_runtime_authentication_is_stopped_before_failure()
+    public async Task Ready_revision_without_runtime_authentication_fails_and_is_stopped()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
@@ -520,8 +522,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
 
         await Consumer(manager, provisioner).HandleAsync(CreatedEvent(created));
 
-        if (!ownAttemptFails)
-            Assert.DoesNotContain(0, manager.BootstrapScaleRequests);
+        Assert.DoesNotContain(0, manager.BootstrapScaleRequests);
         Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
         Assert.Equal(FunctionAppStatus.Ready, (await AppAsync(created)).Status);
     }
@@ -820,7 +821,9 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         }
 
         await AssertFailedAsync(created, "start-retries-exhausted");
-        Assert.Equal([0], manager.BootstrapScaleRequests);
+        // The handler that lost the race also stops the failed revision, because it may have scaled it up itself.
+        Assert.All(manager.BootstrapScaleRequests, replicas => Assert.Equal(0, replicas));
+        Assert.NotEmpty(manager.BootstrapScaleRequests);
         Assert.Equal(
             1L,
             await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-revision-failed"));
@@ -839,6 +842,180 @@ public sealed class FunctionRevisionCreatedConsumerTests(
 
         Assert.IsType<FunctionRevisionStartSuperseded>(outcome.Value);
         await AssertWaitingAsync(created, FunctionRevision.StartChecks - 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Final_error_stops_the_revision_only_after_the_failure_is_stored(bool alreadyReady)
+    {
+        var created = await CreateStartingAtOneAsync("final-error");
+        if (alreadyReady)
+            await MarkReadyAsync(created);
+        FunctionRevisionStatus? statusWhenScaled = null;
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted())
+        {
+            OnScale = async () => statusWhenScaled = (await RevisionAsync(created)).Status,
+        };
+        // Without a free route the promotion of a ready revision fails.
+        if (alreadyReady)
+            await DbContext.FunctionRouteBindings.DeleteOneAsync(item => item.FunctionAppId == created.FunctionAppId);
+
+        await Consumer(manager, AgentProvisioner(manager, () => Task.CompletedTask, fails: true))
+            .HandleAsync(CreatedEvent(created));
+
+        await AssertFailedAsync(created, alreadyReady ? "promotion" : "agent-metadata");
+        Assert.Equal([0], manager.BootstrapScaleRequests);
+        Assert.IsType<FailedFunctionRevisionStatus>(statusWhenScaled);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Late_final_error_leaves_a_revision_that_another_handler_started(bool onlyReady)
+    {
+        var created = await CreateStartingAtOneAsync("late-final-error");
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var other = Consumer(manager, AgentProvisioner(manager, () => Task.CompletedTask, fails: false));
+        var late = Consumer(
+            manager,
+            AgentProvisioner(
+                manager,
+                async () =>
+                {
+                    if (onlyReady)
+                        await MarkReadyAsync(created);
+                    else
+                        await other.HandleAppliedAsync(AppliedEvent(created));
+                    throw new HttpRequestException("The connection was reset.");
+                },
+                fails: true));
+
+        await late.HandleAsync(CreatedEvent(created));
+
+        Assert.DoesNotContain(0, manager.BootstrapScaleRequests);
+        if (onlyReady)
+        {
+            Assert.IsType<ReadyFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+            // The next event continues at the promotion.
+            await other.HandleAppliedAsync(AppliedEvent(created));
+        }
+
+        Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+        Assert.Equal(FunctionAppStatus.Ready, (await AppAsync(created)).Status);
+        Assert.Equal(
+            0L,
+            await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.functions/v1/function-revision-failed"));
+    }
+
+    [Fact]
+    public async Task Handler_without_runtime_authentication_leaves_a_revision_that_another_handler_promoted()
+    {
+        var created = await CreateStartingAtOneAsync("late-unconfigured");
+        await MarkReadyAsync(created);
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var other = StartingConsumer(manager);
+        var loadPlacement = Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>();
+        var late = Consumer(
+            manager,
+            provisioner: null,
+            new FunctionResourcePlacementResolver(async (request, ct) =>
+            {
+                await other.HandleAppliedAsync(AppliedEvent(created), ct);
+                return await loadPlacement(request, cancellationToken: ct);
+            }));
+
+        await late.HandleAsync(CreatedEvent(created));
+
+        Assert.IsType<ActiveFunctionRevisionStatus>((await RevisionAsync(created)).Status);
+        Assert.Empty(manager.BootstrapScaleRequests);
+    }
+
+    [Fact]
+    public async Task Revision_that_a_handler_scales_up_after_its_failure_returns_to_zero()
+    {
+        var created = await CreateStartingAtOneAsync("failed-first");
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var failing = Consumer(manager, AgentProvisioner(manager, () => Task.CompletedTask, fails: true));
+        var starting = Consumer(
+            manager,
+            AgentProvisioner(manager, () => failing.HandleAppliedAsync(AppliedEvent(created)), fails: false));
+
+        await starting.HandleAsync(CreatedEvent(created));
+
+        await AssertFailedAsync(created, "agent-metadata");
+        Assert.Equal([0, 1, 0], manager.BootstrapScaleRequests);
+    }
+
+    [Theory]
+    [InlineData("deleting")]
+    [InlineData("app deleted")]
+    [InlineData("revision deleted")]
+    public async Task Late_final_error_never_scales_a_revision_of_a_deleted_app(string state)
+    {
+        var created = await CreateStartingAtOneAsync("late-deleted");
+        var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
+        var provisioner = AgentProvisioner(
+            manager,
+            () => state switch
+            {
+                "deleting" => DbContext.FunctionApps.UpdateOneAsync(
+                    item => item.Id == created.FunctionAppId,
+                    Builders<FunctionApp>.Update.Set(item => item.DesiredState, FunctionAppDesiredState.Deleting)),
+                "app deleted" => DbContext.FunctionApps.DeleteOneAsync(item => item.Id == created.FunctionAppId),
+                _ => DbContext.FunctionRevisions.DeleteOneAsync(item => item.Id == created.RevisionId),
+            },
+            fails: true);
+
+        await Consumer(manager, provisioner).HandleAsync(CreatedEvent(created));
+
+        Assert.Empty(manager.BootstrapScaleRequests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Failed_revision_that_could_not_be_stopped_is_removed_by_the_next_cleanup(bool unexpectedError)
+    {
+        var created = await CreateStartingAtOneAsync("failed-stop");
+        var api = await KubernetesApiAsync(created);
+        using var client = api.CreateClient();
+        var manager = KubernetesManager(client, () => new RuntimeCellIngressBaselineReady());
+        var app = await AppAsync(created);
+        var placement = Assert.IsType<FunctionResourcePlacement>(
+            (await new FunctionResourcePlacementResolver(
+                    Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>())
+                .ResolveForStartAsync(app)).Value);
+        var name = new FunctionRevisionInKubernetes(app, await RevisionAsync(created), placement).DeploymentName;
+        var provisioner = AgentProvisioner(
+            manager,
+            () =>
+            {
+                api.Modify<V1Deployment>(placement.KubernetesNamespace, name, item => item.Spec.Replicas = 1);
+                if (!unexpectedError)
+                    api.Fail(
+                        request => request.Method == "PUT" && request.Path.EndsWith("/scale", StringComparison.Ordinal),
+                        HttpStatusCode.ServiceUnavailable);
+                return Task.CompletedTask;
+            },
+            fails: true);
+
+        await Consumer(unexpectedError ? new ThrowingScaleManager(manager) : manager, provisioner)
+            .HandleAsync(CreatedEvent(created));
+
+        await AssertFailedAsync(created, "agent-metadata");
+        Assert.Equal(1, api.Get<V1Deployment>(placement.KubernetesNamespace, name)!.Spec.Replicas);
+
+        // The deployment runs this at each apply and at each periodic verification.
+        await new FunctionFinishedRevisionCleanup(
+            Services.GetRequiredService<LoadFunctionAppRevisions>(),
+            new FixedKubernetesClientProvider(client),
+            NullLogger<FunctionFinishedRevisionCleanup>.Instance).RunAsync(
+            await AppAsync(created),
+            placement,
+            CancellationToken.None);
+
+        Assert.Null(api.Get<V1Deployment>(placement.KubernetesNamespace, name));
     }
 
     private static FunctionRevisionKubernetesOperationError Unavailable() =>
@@ -946,6 +1123,37 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                 Data.User))).RequireSuccess();
     }
 
+    /// <summary>An app with an applied deployment, whose revision keeps at least one instance.</summary>
+    private async Task<CreateFunctionAppResponse> CreateStartingAtOneAsync(string name)
+    {
+        var created = await CreateAsync(
+            name,
+            RevisionRequest() with { Scaling = new FunctionScalingPolicy(1, 5, 4, 8, 60, 30) });
+        await ChangeDeploymentAsync(created, Applied);
+        return created;
+    }
+
+    private async Task MarkReadyAsync(CreateFunctionAppResponse created) =>
+        (await Services.GetRequiredService<MarkFunctionRevisionReady>()(
+            Data.TenantId,
+            created.FunctionAppId,
+            created.RevisionId)).RequireLifecycleSuccess();
+
+    /// <summary>
+    ///     The real provisioner. <paramref name="beforeAnswer" /> runs while it waits for the Agent, so a test can put the
+    ///     whole work of another handler there.
+    /// </summary>
+    private FunctionRevisionProvisioner AgentProvisioner(
+        IFunctionRevisionKubernetesManager manager,
+        Func<Task> beforeAnswer,
+        bool fails) => new(
+        new SingleEndpointActivator(),
+        new OvertakenAgentClient(beforeAnswer, fails),
+        manager,
+        Services.GetRequiredService<MarkFunctionRevisionReady>(),
+        Services.GetRequiredService<PromoteFunctionRevision>(),
+        NullLogger<FunctionRevisionProvisioner>.Instance);
+
     /// <summary>A consumer that reads the stored deployment, with a provisioner that promotes the revision.</summary>
     private FunctionRevisionCreatedConsumer StartingConsumer(IFunctionRevisionKubernetesManager manager) => Consumer(
         manager,
@@ -955,7 +1163,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
 
     private FunctionRevisionCreatedConsumer Consumer(
         IFunctionRevisionKubernetesManager manager,
-        IFunctionRevisionProvisioner provisioner)
+        IFunctionRevisionProvisioner? provisioner,
+        IFunctionResourcePlacementResolver? placementResolver = null)
     {
         var loadPlacement = Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>();
         return new FunctionRevisionCreatedConsumer(
@@ -963,11 +1172,11 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                 .InvokeAsync,
             Services.GetRequiredService<LoadFunctionAppById>(),
             loadPlacement,
-            new FunctionResourcePlacementResolver(loadPlacement),
+            placementResolver ?? new FunctionResourcePlacementResolver(loadPlacement),
             manager,
             Services.GetRequiredService<FailFunctionRevision>(),
             Services.GetRequiredService<RecordFunctionRevisionStartFailure>(),
-            [provisioner],
+            provisioner is null ? [] : [provisioner],
             NullLogger<FunctionRevisionCreatedConsumer>.Instance);
     }
 
@@ -1109,6 +1318,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         public int ApplyCalls { get; private set; }
         public FunctionRevisionKubernetesMutationOutcome ApplyResult { get; set; } = applyResult;
         public Func<Task>? OnApply { get; init; }
+        public Func<Task>? OnScale { get; init; }
         public List<int> BootstrapScaleRequests { get; } = [];
 
         public async Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
@@ -1127,14 +1337,15 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             Task.FromResult<FunctionRevisionKubernetesMutationOutcome>(
                 new FunctionRevisionKubernetesMutationCompleted());
 
-        public Task<FunctionRevisionKubernetesMutationOutcome> ScaleProvisioningAsync(
+        public async Task<FunctionRevisionKubernetesMutationOutcome> ScaleProvisioningAsync(
             FunctionRevisionInKubernetes revision,
             int replicas,
             CancellationToken cancellationToken = default)
         {
             BootstrapScaleRequests.Add(replicas);
-            return Task.FromResult<FunctionRevisionKubernetesMutationOutcome>(
-                new FunctionRevisionKubernetesMutationCompleted());
+            if (OnScale is not null)
+                await OnScale();
+            return new FunctionRevisionKubernetesMutationCompleted();
         }
 
         public Task<FunctionRevisionKubernetesMutationOutcome> ScaleAsync(
@@ -1147,6 +1358,35 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default) =>
             Task.FromResult<FunctionReplicaStateOutcome>(new FunctionReplicaState(0, 0, 0));
+    }
+
+    /// <summary>Applies the revision, but every scale ends with an exception that is not a Kubernetes error.</summary>
+    private sealed class ThrowingScaleManager(
+        IFunctionRevisionKubernetesManager inner
+    ) : IFunctionRevisionKubernetesManager
+    {
+        public Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
+            FunctionRevisionInKubernetes revision,
+            CancellationToken cancellationToken = default) => inner.ApplyAsync(revision, cancellationToken);
+
+        public Task<FunctionRevisionKubernetesMutationOutcome> DeleteAsync(
+            FunctionRevisionInKubernetes revision,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<FunctionRevisionKubernetesMutationOutcome> ScaleProvisioningAsync(
+            FunctionRevisionInKubernetes revision,
+            int replicas,
+            CancellationToken cancellationToken = default) => throw new InvalidOperationException("provider-bug");
+
+        public Task<FunctionRevisionKubernetesMutationOutcome> ScaleAsync(
+            FunctionRevisionInKubernetes revision,
+            int replicas,
+            long coordinationGeneration,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<FunctionReplicaStateOutcome> ReadReplicaStateAsync(
+            FunctionRevisionInKubernetes revision,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class RecordingProvisioner : IFunctionRevisionProvisioner

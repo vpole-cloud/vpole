@@ -9,11 +9,21 @@ using Pole.Features.Quotas.Contracts;
 
 namespace Pole.Features.Functions.Application.Lifecycle;
 
+/// <param name="tenantId">The tenant of the app.</param>
+/// <param name="functionAppId">The app of the revision.</param>
+/// <param name="revisionId">The pending revision.</param>
+/// <param name="failure">Why the revision failed.</param>
+/// <param name="onlyProvisioning">
+///     The failure happened before the revision was ready. It is outdated when another handler has made the revision
+///     ready meanwhile; the outcome is then <see cref="FunctionRevisionNotProvisioning" />.
+/// </param>
+/// <param name="cancellationToken">Cancels the operation.</param>
 public delegate Task<FunctionRevisionLifecycleOutcome> FailFunctionRevision(
     string tenantId,
     string functionAppId,
     string revisionId,
     FunctionRevisionFailure failure,
+    bool onlyProvisioning = false,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoFailFunctionRevision(
@@ -30,6 +40,7 @@ internal sealed class MongoFailFunctionRevision(
         string functionAppId,
         string revisionId,
         FunctionRevisionFailure failure,
+        bool onlyProvisioning = false,
         CancellationToken cancellationToken = default)
     {
         var loaded = await lifecycleStore.LoadAsync(tenantId, functionAppId, revisionId, cancellationToken);
@@ -54,6 +65,24 @@ internal sealed class MongoFailFunctionRevision(
             return new FunctionRevisionNotPending(functionAppId, revisionId);
         if (state.App.DesiredState != FunctionAppDesiredState.Enabled)
             return new FunctionAppIsNotEnabled(functionAppId);
+
+        if (onlyProvisioning)
+        {
+            if (state.Revision.Status is not ProvisioningFunctionRevisionStatus)
+                return new FunctionRevisionNotProvisioning(revisionId);
+            var outcome = await FailAsync(
+                state,
+                failure,
+                FunctionRevisionLifecycleFilters.RevisionInStatus<ProvisioningFunctionRevisionStatus>(
+                    tenantId,
+                    functionAppId,
+                    revisionId),
+                cancellationToken);
+            // The filter did not match any more: another handler made the revision ready after it was loaded.
+            return outcome is FunctionRevisionConcurrencyConflict
+                ? new FunctionRevisionNotProvisioning(revisionId)
+                : outcome;
+        }
 
         return await FailAsync(
             state,

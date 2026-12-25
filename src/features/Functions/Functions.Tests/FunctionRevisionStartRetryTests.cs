@@ -112,7 +112,7 @@ public sealed class FunctionRevisionStartRetryTests
             services.AddSingleton<LoadFunctionAppById>((_, _, _) => throw new NotSupportedException());
             services.AddSingleton<LoadExactResourceDeploymentRuntimePlacement>((_, _) =>
                 throw new NotSupportedException());
-            services.AddSingleton<FailFunctionRevision>((_, _, _, _, _) => throw new NotSupportedException());
+            services.AddSingleton<FailFunctionRevision>((_, _, _, _, _, _) => throw new NotSupportedException());
             services.AddSingleton<RecordFunctionRevisionStartFailure>((_, failure, _) =>
             {
                 StoredChecks.Add(failure);

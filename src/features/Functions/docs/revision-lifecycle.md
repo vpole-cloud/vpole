@@ -83,8 +83,15 @@ The provisioner then:
 after readiness was stored, provisioning resumes at promotion instead of repeating metadata
 validation as though the revision were new.
 
-If provisioning fails, Pole first attempts to return a provisioning or ready revision to zero, then
-stores `failed` and updates the app. A failed revision is never routable.
+If provisioning fails, Pole first stores `failed` and updates the app, and only then scales the revision to zero.
+The created and the applied event can be handled at the same time, so the failure is stored only while the revision
+still has the status that the handler knew: `provisioning`, or `ready` when the promotion failed. A handler whose
+error is outdated leaves a ready or active revision alone. It scales to zero only a revision that is stored as
+`failed`, because it may have scaled that revision up after another handler failed it.
+
+A failed revision is never routable. If Pole stops between the two steps, or Kubernetes refuses the scale, the
+revision keeps its pods until the [cleanup of finished revisions](#draining-and-retirement) deletes its Deployment:
+about five minutes, or longer while the app's `ResourceDeployment` is not applied.
 A permanent failure of the resource deployment, or a placement mismatch, only stores `failed`: Pole does not
 scale that revision down, because the deployment gives it no valid placement to act on.
 
@@ -111,8 +118,7 @@ The third failed check in a row, usually 11 to 13 minutes after the first error,
 `start-retries-exhausted`, because the app accepts no other update while a revision is pending. The created and the
 applied event of one start can fail together, so failures less than two minutes apart count once. A failed check is
 stored only while the revision is still pending, `provisioning` and has the count that the handler read: a late
-handler cannot fail or stop a revision that another one started. Here Pole stores `failed` first and scales to zero
-afterwards.
+handler cannot fail or stop a revision that another one started.
 
 The stored reason has only Pole's own text and the HTTP status, never a server answer or an exception message.
 While the deployment itself fails and is retried, it sends no applied event: the revision waits for it without a

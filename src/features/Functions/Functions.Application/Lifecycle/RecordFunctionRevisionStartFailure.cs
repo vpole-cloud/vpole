@@ -19,7 +19,7 @@ public sealed record FunctionRevisionStartAbandoned(
 
 /// <summary>
 ///     Another handler changed the revision after it was read: it counted the same check, or it started or failed the
-///     revision. The caller must leave the revision alone.
+///     revision. The caller must leave the revision alone, unless the stored revision has failed.
 /// </summary>
 public sealed record FunctionRevisionStartSuperseded;
 
