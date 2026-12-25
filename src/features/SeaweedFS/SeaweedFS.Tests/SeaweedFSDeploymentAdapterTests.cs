@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Text.Json.Nodes;
+using k8s.Models;
 using Pole.Features.Postgres.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Domain;
@@ -118,6 +119,40 @@ public sealed class SeaweedFSDeploymentAdapterTests
 
         Assert.Equal(before, scenario.Writes.Count());
         Assert.Equal(password, scenario.ReadSecret($"{scenario.Name}-metadata-auth", "password"));
+    }
+
+    [Fact]
+    public async Task A_replicated_gateway_replaces_its_pods_in_place_before_the_instance_changes()
+    {
+        using var scenario = new SeaweedFSKubernetesScenario(SeaweedFSMode.Replicated);
+        await scenario.ConvergeAsync(scenario.Adapter.ApplyAsync);
+        scenario.AddGatewayDeployment();
+        var before = scenario.Writes.Count();
+        scenario.Deployment = scenario.Deployment with { DesiredGeneration = 4 };
+
+        await scenario.Adapter.ApplyAsync(scenario.Context);
+
+        var strategy = scenario.Api.Get<V1Deployment>(Namespace, $"{scenario.Name}-s3")!.Spec.Strategy;
+        Assert.Equal("RollingUpdate", strategy.Type);
+        Assert.Equal(("0", "1"), (strategy.RollingUpdate.MaxSurge.Value, strategy.RollingUpdate.MaxUnavailable.Value));
+        var writes = scenario.Writes.Skip(before).Select(request => request.Resource).ToArray();
+        Assert.True(Array.IndexOf(writes, "deployments") < Array.IndexOf(writes, "seaweeds"));
+        Assert.Single(writes, "deployments");
+
+        scenario.Reconcile();
+        await scenario.Adapter.ApplyAsync(scenario.Context);
+        Assert.Single(scenario.Writes, request => request.Resource == "deployments");
+    }
+
+    [Fact]
+    public async Task A_gateway_of_another_deployment_keeps_its_rollout_strategy()
+    {
+        using var scenario = new SeaweedFSKubernetesScenario(SeaweedFSMode.Replicated);
+        scenario.AddGatewayDeployment(foreign: true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => scenario.Adapter.ApplyAsync(scenario.Context));
+
+        Assert.DoesNotContain(scenario.Writes, request => request.Resource is "deployments" or "seaweeds");
     }
 
     [Fact]

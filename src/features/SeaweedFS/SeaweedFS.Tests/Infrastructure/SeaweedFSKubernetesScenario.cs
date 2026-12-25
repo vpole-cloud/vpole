@@ -246,6 +246,32 @@ internal sealed class SeaweedFSKubernetesScenario : IDisposable
         return Api.Seed(document);
     }
 
+    /// <summary>The Deployment that the operator creates for the S3 gateway, without a rollout strategy.</summary>
+    public void AddGatewayDeployment(bool foreign = false)
+    {
+        var labels = Options.Identity.ToDictionary();
+        if (foreign)
+            labels["pole.io/resource-deployment-id"] = "foreign";
+        Api.Seed(
+            new V1Deployment
+            {
+                Metadata = new V1ObjectMeta { Name = $"{Name}-s3", NamespaceProperty = Namespace },
+                Spec = new V1DeploymentSpec
+                {
+                    Replicas = 3,
+                    Selector = new V1LabelSelector { MatchLabels = labels },
+                    Template = new V1PodTemplateSpec
+                    {
+                        Metadata = new V1ObjectMeta { Labels = labels },
+                        Spec = new V1PodSpec
+                        {
+                            Containers = [new V1Container { Name = "s3", Image = SeaweedFSClusterManifests.SeaweedImage }]
+                        },
+                    },
+                },
+            });
+    }
+
     public JsonObject? Get(string plural, string name) =>
         Api.Get(TypeOf(plural).ApiVersion, plural, NamespaceOf(plural), name);
 

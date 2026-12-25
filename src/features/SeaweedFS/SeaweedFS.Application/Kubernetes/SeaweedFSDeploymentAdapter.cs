@@ -101,7 +101,7 @@ internal sealed class SeaweedFSDeploymentAdapter(
                 "Waiting for the PostgreSQL database, role and network policy.");
         options = metadata.Options;
 
-        var clusterReady = await ApplyClusterAsync(instance, objects, storage, options, metadata.Password, ct);
+        var clusterReady = await ApplyClusterAsync(instance, client, objects, storage, options, metadata.Password, ct);
         if (clusterReady is { } clusterPending)
             return clusterPending;
 
@@ -190,6 +190,7 @@ internal sealed class SeaweedFSDeploymentAdapter(
     /// <summary>Applies credentials, dedicated metadata and the cluster; pending until it is ready.</summary>
     private async Task<ResourceDeploymentAdapterResult?> ApplyClusterAsync(
         SeaweedFSService instance,
+        IKubernetes client,
         SeaweedFSCustomObjects objects,
         SeaweedFSOwnedStorage storage,
         SeaweedFSClusterManifestOptions options,
@@ -220,6 +221,7 @@ internal sealed class SeaweedFSDeploymentAdapter(
         await storage.EnsureSecretAsync(
             SeaweedFSClusterManifests.FilerConfigurationSecret(options, metadataPassword),
             ct);
+        await SeaweedFSGatewayRollout.ReplaceInPlaceAsync(client, options, ct);
         var cluster = await objects.ApplyAsync(SeaweedFSObjectKind.Cluster, manifests.Seaweed, ct);
         if (manifests.RepairScript is not null)
             await objects.ApplyAsync(SeaweedFSObjectKind.Repair, manifests.RepairScript, ct);
