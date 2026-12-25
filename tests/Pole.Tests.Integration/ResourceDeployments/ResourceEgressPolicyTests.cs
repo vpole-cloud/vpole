@@ -3,8 +3,10 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using System.Text.Json.Nodes;
 using k8s;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -174,6 +176,141 @@ public sealed class ResourceEgressPolicyTests
     }
 
     [Fact]
+    public async Task UnchangedPolicy_IsNotWrittenAgain()
+    {
+        await ReconcileAsync(DatabaseRules);
+        await ReconcileAsync(DatabaseRules);
+
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(DatabaseRules)).Value);
+
+        Assert.Equal(0, Replacements);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnchangedPolicyWithoutRules_IsNotWrittenAgain(bool closing)
+    {
+        var rules = closing ? null : ResourceEgressRules.None;
+        await ReconcileAsync(rules);
+        // The API server returns an empty list of rules as a missing one.
+        _api.Modify<V1NetworkPolicy>(Namespace, PolicyName, policy => policy.Spec.Egress = null);
+
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(rules)).Value);
+
+        Assert.Equal(0, Replacements);
+    }
+
+    [Fact]
+    public async Task UnchangedPolicy_StillReportsAMissingDestination()
+    {
+        _destinations = DeploymentTargetNetworkDestinationsDto.None;
+        await ReconcileAsync(DatabaseRules);
+
+        var outcome = await ReconcileAsync(DatabaseRules);
+
+        Assert.IsType<ResourceEgressPolicyDestinationUnavailable>(outcome.Value);
+        Assert.Equal(0, Replacements);
+    }
+
+    [Theory]
+    [InlineData("rule")]
+    [InlineData("missing-rule")]
+    [InlineData("no-rules")]
+    [InlineData("rule-order")]
+    [InlineData("ingress-rule")]
+    [InlineData("port")]
+    [InlineData("port-range")]
+    [InlineData("protocol")]
+    [InlineData("no-protocol")]
+    [InlineData("no-ports")]
+    [InlineData("peer")]
+    [InlineData("empty-peers")]
+    [InlineData("policy-types")]
+    [InlineData("no-policy-types")]
+    [InlineData("selector")]
+    [InlineData("selector-expression")]
+    [InlineData("extra-label")]
+    [InlineData("extra-annotation")]
+    [InlineData("older-generation")]
+    [InlineData("older-target-revision")]
+    [InlineData("owner")]
+    [InlineData("finalizer")]
+    [InlineData("unknown-spec-field")]
+    [InlineData("unknown-rule-field")]
+    [InlineData("unknown-metadata-field")]
+    [InlineData("unknown-field")]
+    public async Task AnyDifference_IsRepairedWithOneWrite(string difference)
+    {
+        _targetRevision = 2;
+        await ReconcileAsync(DatabaseRules);
+        var expected = Stored();
+        ChangeStored(difference);
+        Assert.False(JsonNode.DeepEquals(expected, Stored()));
+
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(DatabaseRules)).Value);
+
+        Assert.Equal(1, Replacements);
+        Assert.True(JsonNode.DeepEquals(expected, Stored()));
+    }
+
+    [Fact]
+    public async Task ClosingRequest_ReplacesAnOpenPolicyOfTheSameRevision()
+    {
+        await ReconcileAsync(DatabaseRules);
+        Assert.NotEmpty(Policy().Spec.Egress);
+
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(null)).Value);
+
+        Assert.Equal(1, Replacements);
+        Assert.Empty(Policy().Spec.Egress ?? []);
+    }
+
+    [Theory]
+    [InlineData("foreign")]
+    [InlineData("newer-generation")]
+    [InlineData("newer-target-revision")]
+    public async Task EqualRules_DoNotHideAForeignOrNewerPolicy(string difference)
+    {
+        await ReconcileAsync(DatabaseRules);
+        ChangeStored(difference);
+
+        var outcome = await ReconcileAsync(DatabaseRules);
+
+        Assert.Equal(
+            difference == "foreign",
+            Assert.IsType<ResourceEgressPolicyNotApplied>(outcome.Value).OwnershipConflict);
+        Assert.Equal(0, Replacements);
+    }
+
+    [Fact]
+    public async Task DeploymentDeletedDuringTheRead_IsNotReportedAsApplied()
+    {
+        await ReconcileAsync(DatabaseRules);
+        var gate = _api.Gate(request => request.Method == "GET");
+        var check = ReconcileAsync(DatabaseRules);
+        await gate.Reached;
+        _deployment = _deployment.RequestDeletion(new DateTime(2026, 9, 27, 10, 1, 0, DateTimeKind.Utc));
+        gate.Release();
+
+        Assert.IsType<ResourceEgressPolicyNotApplied>((await check).Value);
+        Assert.Equal(0, Replacements);
+    }
+
+    [Theory]
+    [InlineData("{broken")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public async Task UnreadableAnswer_IsNeverTakenForAnUnchangedPolicy(string body)
+    {
+        await ReconcileAsync(DatabaseRules);
+        _api.Respond(request => request.Method == "GET", HttpStatusCode.OK, body);
+
+        Assert.IsType<ResourceEgressPolicyNotApplied>((await ReconcileAsync(DatabaseRules)).Value);
+        Assert.Equal(0, Replacements);
+    }
+
+    [Fact]
     public async Task ForeignPolicyWithReservedName_IsNeverReplaced()
     {
         _api.Seed(
@@ -199,6 +336,76 @@ public sealed class ResourceEgressPolicyTests
         var outcome = await ReconcileAsync(DatabaseRules);
 
         Assert.False(Assert.IsType<ResourceEgressPolicyNotApplied>(outcome.Value).OwnershipConflict);
+    }
+
+    private int Replacements => _api.Requests.Count(request => request.Method == "PUT");
+
+    /// <summary>The stored policy without the values that the API server changes on every write.</summary>
+    private JsonNode Stored()
+    {
+        var policy = _api.Modify("networking.k8s.io/v1", "networkpolicies", Namespace, PolicyName, _ => { })!;
+        policy["metadata"]!.AsObject().Remove("resourceVersion");
+        policy["metadata"]!.AsObject().Remove("generation");
+        return policy;
+    }
+
+    private void ChangeStored(string difference) => _api.Modify(
+        "networking.k8s.io/v1",
+        "networkpolicies",
+        Namespace,
+        PolicyName,
+        policy => Change(policy, difference));
+
+    private static void Change(JsonObject policy, string difference)
+    {
+        var metadata = policy["metadata"]!;
+        var annotations = metadata["annotations"]!;
+        var spec = policy["spec"]!;
+        var egress = spec["egress"]!.AsArray();
+        var port = egress[0]!["ports"]![0]!;
+        switch (difference)
+        {
+            case "rule": egress.Add(new JsonObject()); break;
+            case "missing-rule": egress.RemoveAt(1); break;
+            case "no-rules": spec.AsObject().Remove("egress"); break;
+            case "rule-order": spec["egress"] = new JsonArray(egress[1]!.DeepClone(), egress[0]!.DeepClone()); break;
+            case "ingress-rule": spec["ingress"] = new JsonArray(new JsonObject()); break;
+            case "port": port["port"] = 5433; break;
+            case "port-range": port["endPort"] = 65535; break;
+            case "protocol": port["protocol"] = "UDP"; break;
+            case "no-protocol": port.AsObject().Remove("protocol"); break;
+            case "no-ports": egress[0]!.AsObject().Remove("ports"); break;
+            case "peer": egress[1]!["to"]![0]!["ipBlock"]!["cidr"] = "0.0.0.0/0"; break;
+            case "empty-peers": egress[0]!["to"] = new JsonArray(); break;
+            case "policy-types": spec["policyTypes"] = new JsonArray("Ingress", "Egress"); break;
+            case "no-policy-types": spec.AsObject().Remove("policyTypes"); break;
+            case "selector": spec["podSelector"] = new JsonObject(); break;
+            case "selector-expression":
+                spec["podSelector"]!["matchExpressions"] = new JsonArray(
+                    new JsonObject { ["key"] = "app", ["operator"] = "DoesNotExist" });
+                break;
+            case "extra-label": metadata["labels"]!["example.com/extra"] = "yes"; break;
+            case "extra-annotation": annotations["example.com/extra"] = "yes"; break;
+            case "older-generation": annotations[PoleMetadataKeys.DeploymentGeneration] = "0"; break;
+            case "newer-generation": annotations[PoleMetadataKeys.DeploymentGeneration] = "99"; break;
+            case "older-target-revision":
+                annotations[ResourcePolicyMetadata.TargetConfigurationRevisionAnnotation] = "1";
+                break;
+            case "newer-target-revision":
+                annotations[ResourcePolicyMetadata.TargetConfigurationRevisionAnnotation] = "99";
+                break;
+            case "foreign": metadata["labels"]![ResourcePolicyMetadata.PolicyPurposeLabel] = "foreign"; break;
+            case "owner":
+                metadata["ownerReferences"] = new JsonArray(
+                    new JsonObject { ["apiVersion"] = "v1", ["kind"] = "ConfigMap", ["name"] = "owner", ["uid"] = "uid" });
+                break;
+            case "finalizer": metadata["finalizers"] = new JsonArray("example.com/keep"); break;
+            case "unknown-spec-field": spec["future"] = "x"; break;
+            case "unknown-rule-field": egress[0]!["future"] = "x"; break;
+            case "unknown-metadata-field": metadata["future"] = "x"; break;
+            case "unknown-field": policy["future"] = "x"; break;
+            default: throw new ArgumentOutOfRangeException(nameof(difference), difference, null);
+        }
     }
 
     private V1NetworkPolicy Policy() => _api.Get<V1NetworkPolicy>(Namespace, PolicyName)!;

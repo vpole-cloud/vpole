@@ -244,7 +244,8 @@ not match the previous instance's workload selectors or inherit its durable bind
 
 Every RuntimeCell namespace has two owned NetworkPolicies before any workload is applied. They deny
 all ingress and all egress, except DNS queries to the `kube-dns` pods in `kube-system`. Reconciliation checks the persisted tenant, cell, target, and namespace
-and repairs the baseline before applying a workload or positively scaling a Function revision.
+and repairs the baseline before applying a workload or positively scaling a Function revision. A baseline or deployment
+policy that already matches is not written again; any difference, also in a field that Pole does not know, is repaired.
 A failed policy write is a retryable reconciliation failure, never a Ready claim. The baseline selects all
 pods in the cell, including pods created later by other controllers. Workload policies select stable tenant/cell/deployment ID labels, so sharing an
 IsolationScope or RuntimeCell never grants traffic between resources.

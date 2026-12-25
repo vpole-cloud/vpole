@@ -248,13 +248,15 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
         }
         catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.Conflict)
         {
-            var existing = await kubernetes.NetworkingV1.ReadNamespacedNetworkPolicyAsync(
+            var stored = await StoredNetworkPolicy.ReadAsync(
+                kubernetes,
                 desired.Metadata.Name,
                 runtimeCell.KubernetesNamespace,
-                cancellationToken: cancellationToken);
+                cancellationToken);
+            var existing = stored.Policy;
             if (!HasExpectedOwnership(existing.Metadata?.Labels, runtimeCell))
                 return new RuntimeCellNetworkPolicyOwnershipConflict(runtimeCell.KubernetesNamespace);
-            if (RuntimeCellNetworkPolicyManifestBuilder.Matches(existing, desired))
+            if (stored.Matches(desired))
                 return Unit.Value;
 
             desired.Metadata.ResourceVersion = existing.Metadata!.ResourceVersion;

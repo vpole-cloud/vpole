@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using System.Text.Json.Nodes;
+using k8s;
 using k8s.Models;
 using MongoDB.Bson;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -62,11 +64,11 @@ public sealed class RuntimeCellConcurrentChecksTests
     {
         await CheckAsync();
         _api.Modify<V1NetworkPolicy>(_cell.KubernetesNamespace, name, policy => Change(policy, difference));
-        Assert.False(RuntimeCellNetworkPolicyManifestBuilder.Matches(Policy(name), Desired(name)));
+        Assert.False(Stored(name).Matches(Desired(name)));
 
         Assert.IsType<Unit>(await CheckAsync());
 
-        Assert.True(RuntimeCellNetworkPolicyManifestBuilder.Matches(Policy(name), Desired(name)));
+        Assert.True(Stored(name).Matches(Desired(name)));
         Assert.Single(_api.Requests, request => request.Method == "PUT");
     }
 
@@ -83,7 +85,7 @@ public sealed class RuntimeCellConcurrentChecksTests
         gate.Release();
 
         Assert.IsType<Unit>(await slow);
-        Assert.True(RuntimeCellNetworkPolicyManifestBuilder.Matches(Policy(Ingress), Desired(Ingress)));
+        Assert.True(Stored(Ingress).Matches(Desired(Ingress)));
     }
 
     [Fact]
@@ -116,7 +118,7 @@ public sealed class RuntimeCellConcurrentChecksTests
         gate.Release();
 
         Assert.IsType<Unit>(await check);
-        Assert.True(RuntimeCellNetworkPolicyManifestBuilder.Matches(Policy(Ingress), Desired(Ingress)));
+        Assert.True(Stored(Ingress).Matches(Desired(Ingress)));
     }
 
     [Fact]
@@ -199,6 +201,9 @@ public sealed class RuntimeCellConcurrentChecksTests
         return (await new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(client))
             .EnsureCreatedAsync(_cell)).Value;
     }
+
+    private StoredNetworkPolicy Stored(string name) =>
+        new(JsonNode.Parse(KubernetesJson.Serialize(Policy(name)))!.AsObject());
 
     private V1NetworkPolicy Policy(string name) => _api.Get<V1NetworkPolicy>(_cell.KubernetesNamespace, name)!;
 

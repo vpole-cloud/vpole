@@ -143,7 +143,26 @@ public sealed class ResourceEgressPolicyKubernetesTests : KubernetesIntegrationT
         await ExpectAsync([], ct);
         return;
 
-        async Task ApplyAsync(ResourceEgressRules? rules) => Assert.IsType<ResourceEgressPolicyApplied>(
+        async Task ApplyAsync(ResourceEgressRules? rules)
+        {
+            await WriteAsync(rules);
+            // Only a real API server shows whether its stored form of a correct policy still counts as correct.
+            var written = await VersionAsync();
+            for (var i = 0; i < 2; i++)
+                await WriteAsync(rules);
+            Assert.Equal(written, await VersionAsync());
+        }
+
+        async Task<(string, long?, string)> VersionAsync()
+        {
+            var policy = await Kubernetes.NetworkingV1.ReadNamespacedNetworkPolicyAsync(
+                $"pole-egress-{DeploymentId}",
+                NamespaceName,
+                cancellationToken: ct);
+            return (policy.Metadata.Uid, policy.Metadata.Generation, policy.Metadata.ResourceVersion);
+        }
+
+        async Task WriteAsync(ResourceEgressRules? rules) => Assert.IsType<ResourceEgressPolicyApplied>(
             (await subject.InvokeAsync(
                 new ResourceEgressPolicyRequest(
                     new ResourcePolicyIdentity(
