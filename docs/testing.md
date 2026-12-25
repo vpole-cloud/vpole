@@ -253,10 +253,20 @@ and the frontend tests, so parallel sessions queue instead of exhausting memory.
 structural checks and the small `ChangeProof` helper build, do not queue. `slot` is a personal tool outside this repository. The gate calls
 `slot hold <build|unit|integration|e2e> --label <text>`, waits for `acquired` on its standard output
 and closes its standard input to release the slot. Waiting is not counted in step durations. The gate
-runs unchanged without the command, in CI, or with `POLE_HOST_SLOTS=off`. Direct `dotnet test` runs do
-not queue; when the machine is busy, an agent may choose `slot run <class> -- <command>`, and
-`slot status` shows current work. Queued runs can outlast a foreground command limit, so start them in
-the background.
+runs unchanged without the command, in CI, or with `POLE_HOST_SLOTS=off`.
+
+A direct `dotnet test` run does not queue by itself. When `slot` is installed, start tests that need
+containers through it, also while the machine looks idle, because another session can start heavy work at any time:
+
+| Direct run                                                                     | Command                                             |
+| ------------------------------------------------------------------------------ | --------------------------------------------------- |
+| A few integration tests chosen with `--filter`                                 | `slot run test -- <command>`; waits only for memory |
+| Integration tests without a filter, or with one that selects most of a project | `slot run integration -- <command>`                 |
+| E2E or Kubernetes-backed tests                                                 | `slot run e2e -- <command>`                         |
+| Tests without containers                                                       | No queue                                            |
+
+`slot status` shows current work. A queued run can outlast a foreground command limit, so start a whole
+suite in the background.
 
 The primary agent tracks active heavy runs across its agents. The quality gate uses per-group
 project limits and runs groups in sequence. Each selected profile retains complete suite discovery.
