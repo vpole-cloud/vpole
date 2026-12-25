@@ -25,9 +25,13 @@ function Problem({
 }) {
   const { navigation } = useAppServices()
   const next = policy?.nextScheduledAt && formatMoment(policy.nextScheduledAt)
+  // An empty time alone does not mean that nothing is planned: the API also leaves it out until the
+  // cluster reports the schedule.
   const nextAttempt = next
     ? `vPole tries again on ${next}, or when you choose “Back up now”.`
-    : 'No other copy is scheduled. Choose “Back up now” after you remove the cause.'
+    : policy?.suspended
+      ? 'The schedule is paused, so no other copy is planned. Choose “Back up now” after you remove the cause.'
+      : 'vPole tries again at the next planned time, which is not known yet, or when you choose “Back up now”.'
   switch (state) {
     case 'setup-failed':
       return (
@@ -79,7 +83,9 @@ function Problem({
             <strong>{name} cannot be restored yet.</strong>{' '}
             {next
               ? `The first copy starts on ${next}. Choose “Back up now” to have it earlier.`
-              : 'No copy is scheduled. Choose “Back up now” to make the first one.'}
+              : policy!.suspended
+                ? 'The schedule is paused, so no copy is planned. Choose “Back up now” to make the first one.'
+                : 'The time of the first copy is not known yet. Choose “Back up now” to have it earlier.'}
           </p>
         </Notice>
       )
@@ -98,7 +104,17 @@ function Problem({
         </Notice>
       )
     case 'stopping':
-      return <Notice>vPole is stopping these backups. The copies that exist are kept.</Notice>
+      return (
+        <Notice tone={policy!.failureCode ? 'error' : 'info'}>
+          <p>vPole is stopping these backups. The copies that exist are kept.</p>
+          {policy!.failureCode && (
+            <p>
+              It has not succeeded yet: {failureText(policy!.failureCode)}{' '}
+              <code>{policy!.failureCode}</code> vPole keeps trying.
+            </p>
+          )}
+        </Notice>
+      )
     case 'paused':
       return (
         <Notice>

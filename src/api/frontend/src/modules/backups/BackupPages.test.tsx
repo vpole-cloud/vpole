@@ -522,6 +522,44 @@ it('stays on the copies when the policy of the address is stopped', async () => 
   expect(text()).toContain('Earlier copies in')
 })
 
+it.each([
+  [false, null, 'The time of the first copy is not known yet.'],
+  [true, null, 'The schedule is paused, so no copy is planned.'],
+  [false, 'Failed', 'the next planned time, which is not known yet'],
+  [true, 'Failed', 'The schedule is paused, so no other copy is planned.'],
+])('explains a missing next time: paused %s, last copy %s', async (suspended, state, expected) => {
+  Object.assign(server.policies[0], { suspended, lastSuccessfulBackupAt: null })
+  if (state)
+    server.operations = [
+      {
+        id: 'op',
+        archiveId: 'archive',
+        kind: 'Backup',
+        state,
+        createdAt: ago(1),
+        updatedAt: ago(1),
+      },
+    ]
+  await open('/backups/orders-id')
+  expect(text()).toContain(expected)
+})
+
+it('says why backups are not stopped yet', async () => {
+  Object.assign(server.policies[0], { deleting: true, failureCode: 'backup-storage-unreachable' })
+  await open('/backups/orders-id')
+  expect(text()).toContain('Stopping')
+  expect(text()).toContain('The storage could not be reached. backup-storage-unreachable')
+})
+
+it('reads the archives again for a policy that was set up elsewhere', async () => {
+  const [archive] = server.archives
+  server.archives = []
+  await open('/backups')
+  server.archives = [archive]
+  await click('orders')
+  expect(text()).toContain('Copies (2)')
+})
+
 // --- Copies now, pause and stop ----------------------------------------------------------------
 
 it('sends the same key when a copy is asked for again after an unknown outcome', async () => {
@@ -652,6 +690,8 @@ it('finds the copies of a deleted database, restores from them and removes them'
   expect(writes).toEqual([
     { method: 'DELETE', path: '/archives/old', query: '?confirmed=true', body: {} },
   ])
+  // Nothing is left on the page of the database.
+  expect(window.location.pathname).toBe('/backups')
 })
 
 it('offers new backups where only earlier copies are left', async () => {
@@ -804,8 +844,12 @@ it('sends only a profile that differs from the original one', async () => {
   await fill('Storage per instance (GiB)', '20')
   await submit()
   expect(dialog()!.textContent).toContain(
-    'Compute profile: Large · 2000 mCPU · 4096 MiB. Storage profile: Disk · SSD · Standard.',
+    'Compute profile: Large · 2000 mCPU · 4096 MiB. Storage profile: Disk · SSD · Standard, 20 GiB per instance.',
   )
+  await click('Cancel')
+  await click('More settings')
+  expect(text()).toContain('Changed from the original: 20 GiB per instance, Large')
+  await submit()
   await click('Create and restore')
   expect(writes[0].body).toMatchObject({ computeProfileId: 'large', storageGiB: 20 })
   expect(writes[0].body).not.toHaveProperty('storageProfileId')
@@ -832,6 +876,9 @@ it('leaves the original profiles to the server when they cannot be read', async 
   server.storage = null
   await open('/backups/orders-id/restore')
   await fill('Name', 'restored')
+  // The panel with the reason opens by itself.
+  expect(text()).toContain('Profiles unavailable')
+  expect(field('Compute profile').disabled).toBe(true)
   await submit()
   await click('Create and restore')
   expect(writes).toHaveLength(1)

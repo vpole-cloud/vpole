@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
+import { catalogId } from '../../shell/workspaceState'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, EmptyState } from '../../ui/components'
 import { Disclosure } from '../../ui/Disclosure'
@@ -10,7 +11,7 @@ import { RelativeTime } from '../../ui/RelativeTime'
 import { BackupConfirmation } from './BackupConfirmation'
 import { sameArchive, stillHolds } from './confirmations'
 import { CopiesTable } from './CopiesTable'
-import { setupHref } from './pages'
+import { policyType, setupHref } from './pages'
 import { backupPermissions } from './permissions'
 import type { ProtectedDatabase } from './protection'
 import { describeSchedule, formatMoment } from './texts'
@@ -38,6 +39,12 @@ export function DatabaseOverview({
     listedFor.current = lastCopyAt
     void readCopies()
   }, [lastCopyAt, readCopies])
+  // A policy that was set up elsewhere can arrive before its archive.
+  const incomplete = Boolean(policy && !current)
+  const readArchives = archives.refresh
+  useEffect(() => {
+    if (incomplete) void readArchives()
+  }, [incomplete, readArchives])
   const [detailsOpen, setDetailsOpen] = useState(false)
   const storage = destinations.resource?.find((item) => item.id === policy?.destinationId)
   const oldest = copies?.at(-1)
@@ -67,6 +74,7 @@ export function DatabaseOverview({
     )
   return (
     <>
+      {incomplete && <EmptyState title="Loading the copies of these backups…" />}
       {policy && current && (
         <>
           <section className="panel" aria-label="What you can get back">
@@ -174,6 +182,8 @@ export function DatabaseOverview({
           key={archive.id}
           archive={archive}
           archives={archives}
+          // Nothing of a deleted database is left to show after its last copies.
+          last={!policy && !database.cluster && retired.length === 1}
           // Without a policy these copies are what the page is about.
           initiallyOpen={!policy && index === 0}
           storage={destinations.resource?.find((item) => item.id === archive.destinationId)?.name}
@@ -211,15 +221,17 @@ export function DatabaseOverview({
 function RetiredCopies({
   archive,
   archives,
+  last,
   initiallyOpen,
   storage,
 }: {
   archive: BackupArchive
   archives: Protection['archives']
+  last: boolean
   initiallyOpen: boolean
   storage?: string
 }) {
-  const { tenant } = useAppServices()
+  const { tenant, navigation } = useAppServices()
   const [open, setOpen] = useState(initiallyOpen)
   const [removing, setRemoving] = useState<BackupArchive>()
   const { client } = useBackupClient()
@@ -254,7 +266,14 @@ function RetiredCopies({
           onConfirm={() =>
             writes.run((signal) => client.forgetArchive(removing.id, signal), {
               message: `The earlier copies of ${removing.resourceName} were removed from vPole.`,
-              accepted: () => setRemoving(undefined),
+              accepted: () => {
+                setRemoving(undefined)
+                if (last)
+                  navigation.openResource(
+                    { resourceTypeId: policyType, resourceId: catalogId },
+                    { replace: true },
+                  )
+              },
             })
           }
         >

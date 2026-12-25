@@ -41,6 +41,7 @@ interface PendingRestore {
   at: string
   compute: string
   storage: string
+  storageGiB: number
 }
 
 /** A new database from a copy, or from the state at a chosen time. */
@@ -131,6 +132,16 @@ export function RestoreForm({
     profiles.compute.ready &&
     profiles.storage.ready &&
     hasHealthyCurrentQueryData(catalog)
+  // What needs an answer or an explanation cannot stay in a closed panel.
+  const settingsOpen =
+    moreOpen ||
+    unavailable ||
+    !sizeAccepted ||
+    Boolean(profiles.compute.error || profiles.storage.error)
+  const asOriginal =
+    (!size || Number(size) === archive.storageGiB) &&
+    !profiles.compute.requestedId &&
+    !profiles.storage.requestedId
   const alive = database.cluster !== null
   const review = () => {
     if (!ready || !target || !base) return
@@ -152,6 +163,7 @@ export function RestoreForm({
       at: target,
       compute: profiles.compute.selected,
       storage: profiles.storage.selected,
+      storageGiB: Number(size) || archive.storageGiB,
     })
   }
   const restore = ({ archive, command }: PendingRestore) =>
@@ -311,11 +323,7 @@ export function RestoreForm({
             />
           </Field>
         </section>
-        <Disclosure
-          title="More settings"
-          open={moreOpen || unavailable || !sizeAccepted}
-          onToggle={setMoreOpen}
-        >
+        <Disclosure title="More settings" open={settingsOpen} onToggle={setMoreOpen}>
           <div className="field-pair">
             <Field
               label="Storage per instance (GiB)"
@@ -351,10 +359,11 @@ export function RestoreForm({
             />
           </div>
         </Disclosure>
-        {!moreOpen && !unavailable && (
+        {!settingsOpen && (
           <p className="field__hint">
-            As in the original: {size || archive.storageGiB} GiB per instance,{' '}
-            {profiles.compute.selected}, {profiles.storage.selected}.
+            {asOriginal ? 'As in the original' : 'Changed from the original'}:{' '}
+            {size || archive.storageGiB} GiB per instance, {profiles.compute.selected},{' '}
+            {profiles.storage.selected}.
           </p>
         )}
       </fieldset>
@@ -407,8 +416,8 @@ export function RestoreForm({
             from {formatMoment(pending.at)}.{alive && ` ${database.name} is not changed.`}
           </p>
           <p>
-            Compute profile: {pending.compute}. Storage profile: {pending.storage}. It counts
-            towards the quota of the tenant.
+            Compute profile: {pending.compute}. Storage profile: {pending.storage},{' '}
+            {pending.storageGiB} GiB per instance. It counts towards the quota of the tenant.
           </p>
         </BackupConfirmation>
       )}
