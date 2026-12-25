@@ -4,6 +4,7 @@
 using System.Diagnostics.Metrics;
 using Pole.Features.Outbox.Application;
 using Pole.Features.Realtime.Application;
+using Pole.Features.ResourceDeployments.Application.Common;
 using Pole.Features.ResourceDeployments.Application.Observation;
 using Pole.Features.StorageProfiles.Application.Observation;
 using Xunit;
@@ -30,6 +31,10 @@ public sealed class DurationHistogramTests
         // A percentile is interpolated inside one bucket, so its error is at most the width of that bucket.
         AssertCovers(boundaries, from: 0.001, to: 10, widestStep: 2.5);
     }
+
+    [Fact]
+    public void ReconciliationsAreSeparatedUpToTheLongestClaimLease() =>
+        AssertCovers(Boundaries("pole.resource_deployments.reconciliation.duration"), from: 0.1, to: 3600, widestStep: 5);
 
     private static void AssertCovers(
         IReadOnlyList<double> boundaries,
@@ -61,6 +66,7 @@ public sealed class DurationHistogramTests
         listener.Start();
         using var outbox = new OutboxMetrics();
         using var realtime = new RealtimeMetrics();
+        using var deployments = new ResourceDeploymentMetrics();
         using var observations = new ResourceDeploymentObservationMetrics();
         using var storage = new StorageObservationMetrics();
         lock (histograms)
