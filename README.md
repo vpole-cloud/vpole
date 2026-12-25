@@ -15,7 +15,7 @@ theme. The pictures show the light theme unless the name says otherwise.
 | `entry-and-empty.html` | Sign-in, signed out, session ended, sign-in unavailable, invitation, no tenant, new tenant, states and texts of empty lists |
 | `administration.html` | Administration: first start, connecting the cluster, overview, tenants, new tenant, one tenant, cluster, its credentials, network isolation, compute profiles, storage, and a tenant's form while new applications are paused |
 | `private-access-and-profile.html` | Private Access: own access, everyone's access, none; the Access section of a database with giving, given, nobody and turned off; a member's page; the user's profile |
-| `functions.html` | Functions: list, empty list, creation with a timer and with an HTTP handler, Overview, Runs, Deployments, Configuration, a function that did not start |
+| `functions.html` | Functions: list, empty list, creation with a timer and with an HTTP handler, Overview, Runs, Deployments, Configuration, a function that did not start; detecting the handlers of an image ([#367](https://github.com/vpole-cloud/vpole/issues/367)): start, reading, found, failed, a new image |
 
 One installation manages one cluster ([#356](https://github.com/vpole-cloud/vpole/issues/356)), so no screen names or offers a cluster to choose.
 
