@@ -427,7 +427,15 @@ internal static class FunctionScaleSubjectFilters
 
 internal static class FunctionInvocationClaimFilters
 {
-    public static FilterDefinition<FunctionInvocation> ReadyAt(DateTimeOffset nowUtc) =>
+    public static FilterDefinition<FunctionInvocation> ReadyAt(
+        DateTimeOffset nowUtc,
+        IReadOnlyCollection<string> excludedTenantIds) => excludedTenantIds.Count == 0
+        ? ReadyAt(nowUtc)
+        : Builders<FunctionInvocation>.Filter.And(
+            ReadyAt(nowUtc),
+            Builders<FunctionInvocation>.Filter.Nin(invocation => invocation.TenantId, excludedTenantIds));
+
+    private static FilterDefinition<FunctionInvocation> ReadyAt(DateTimeOffset nowUtc) =>
         Builders<FunctionInvocation>.Filter.Or(
             Builders<FunctionInvocation>.Filter.And(
                 Builders<FunctionInvocation>.Filter.Eq(invocation => invocation.State, FunctionInvocationState.Pending),
