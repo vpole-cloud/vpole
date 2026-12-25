@@ -19,6 +19,9 @@ theme. The pictures show the light theme unless the name says otherwise.
 | `activity-and-small-admin.html` | Activity of a tenant, of one resource as a member sees it, and without results; administration: Activity of the installation, public addresses, volumes, restoring the owner of a tenant |
 | `guide-and-introduction.html` | Guide ([#241](https://github.com/vpole-cloud/vpole/issues/241)): its page, two articles, an article without access, Guide without a tenant, articles in search, a link from an empty list; the introduction ([#242](https://github.com/vpole-cloud/vpole/issues/242)): the offer, five steps that work by click and keyboard, afterwards |
 | `telemetry.html` | Telemetry destinations ([#198](https://github.com/vpole-cloud/vpole/issues/198)): list, empty list, creation, a destination that is not used, delivers, fails or is in use, the reasons of failures; the choice of a service and of PostgreSQL, the metrics port of a web service, the default of a group |
+| `monitoring-sketch.html` | **Sketch**, details may change when the telemetry stack is chosen ([#200](https://github.com/vpole-cloud/vpole/issues/200)): live logs, logs of a period, metrics of a web service and of PostgreSQL, a list of traces, one trace, what to say when there is nothing to show |
+
+The section Monitoring of the sketch replaces the section Logs that `web-service.html` shows.
 
 One installation manages one cluster ([#356](https://github.com/vpole-cloud/vpole/issues/356)), so no screen names or offers a cluster to choose.
 
@@ -50,6 +53,7 @@ where it differs. Some screens need data that the API does not return yet.
 - A record in Activity is one sentence: who, what, which resource, when. It opens to the old and new values and the request.
 - Guide is in the top bar, because it belongs to every user, also without a tenant. The introduction is offered and never starts by itself.
 - The delivery state of telemetry belongs to the destination. It never changes the status of a service that sends data there.
+- Logs, metrics and traces of a resource are one section, Monitoring, with one period for all three.
 - One status beside the name of a resource. Internal details are under "Deployment details".
 
 The HTML files embed the Fixel font by MacPaw under the SIL Open Font License, see `Fixel-OFL.txt`.
