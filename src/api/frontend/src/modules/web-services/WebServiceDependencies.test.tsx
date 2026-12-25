@@ -59,15 +59,14 @@ const service = {
     autoscaling: null,
     internetAccess: true,
   },
-  deployments: [
-    {
-      deploymentId: 'deployment',
-      deploymentTargetId: 'target',
-      isolationScopeId: 'scope',
-      status: 'Applied',
-      desiredOperation: 'Apply',
-    },
-  ],
+  placement: {
+    deploymentId: 'deployment',
+    deploymentTargetId: 'target',
+    isolationScopeId: 'scope',
+    status: 'Applied',
+    desiredOperation: 'Apply',
+    fixedReplicas: 3,
+  },
 } as unknown as WebService
 const connection = {
   id: 'connection',
@@ -394,6 +393,7 @@ it('applies explicitly chosen references with current revision and preserves lit
   const write = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
   const body = JSON.parse(String(write[1]?.body))
   expect(body.expectedRevision).toBe(7)
+  expect(body.replicas).toBe(3)
   expect(body.tags).toEqual(['preserved'])
   expect(body.spec.config.environmentVariables).toEqual({ LITERAL: 'kept' })
   expect(body.spec.config.connectionEnvironmentReferences.ORDER_HOST).toEqual({

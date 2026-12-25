@@ -38,11 +38,11 @@ public sealed class DomainZoneApiTests(
             Data.CreateWebServiceRequest(group.Id).Body);
         Assert.Equal(HttpStatusCode.Accepted, create.StatusCode);
         var service = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!;
-        var placement = Assert.Single(service.Deployments);
+        var placement = service.Placement;
         foreach (var label in new[] { "alpha", "beta" })
         {
             using var attach = await Client.PostAsJsonAsync(
-                $"/api/v1/web-services/{service.WebServiceId}/deployments/{placement.DeploymentId}/hostnames",
+                "/api/v1/web-services/web-api/hostnames",
                 new { tenantDomainZoneId = zone.Id, relativeName = label, technicalName = label });
             Assert.Equal(HttpStatusCode.Accepted, attach.StatusCode);
         }

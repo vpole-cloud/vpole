@@ -59,13 +59,13 @@ public sealed class GetWebServiceByIdHandler(
         if (webService is null)
             return new WebServiceNotFound(request.Id);
 
-        var deployments = await loadResourceDeploymentSet(
+        var placements = await loadResourceDeploymentSet(
             new LoadResourceDeploymentSetRequest(
                 TenantId: webService.TenantId,
                 ResourceType: WebServiceResourceDeployment.ResourceType,
                 ResourceId: webService.Id),
             cancellationToken: cancellationToken);
-        return webService.ToDto(deployments) with
+        return webService.ToDto(placements.SingleOrDefault()) with
         {
             GitOps = await git.StatusAsync(
                 new LoadGitResourceStatusRequest(

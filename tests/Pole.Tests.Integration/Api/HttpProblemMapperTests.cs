@@ -31,7 +31,6 @@ using Pole.Features.Users.Application.Registration;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Application.Endpoints;
-using Pole.Features.WebServices.Application.Endpoints.Deployments;
 using Pole.Mediator;
 using Xunit;
 
@@ -506,8 +505,6 @@ public sealed class HttpProblemMapperTests
                 HttpStatusCode.Conflict, "resource-deployments.replacement-target-mismatch"),
             (new ResourceDeploymentMutationError(new ResourceDeploymentIngressConfigurationChanged("resource-1", "deployment-1")),
                 HttpStatusCode.Conflict, "resource-deployments.ingress-changed"),
-            (new ResourceDeploymentMutationError(new ResourceDeploymentRetryUnavailable("resource-1", "deployment-1")),
-                HttpStatusCode.Conflict, "resource-deployments.retry-unavailable"),
             (new ResourceDeploymentMutationError(new ResourceDeploymentComputeConfigurationChanged(["compute-1"])),
                 HttpStatusCode.Conflict, "resource-deployments.compute-profile-changed"),
             (new LoadCurrentResourceDeploymentComputeError(new CurrentResourceDeploymentComputeNotFound("resource-1")),

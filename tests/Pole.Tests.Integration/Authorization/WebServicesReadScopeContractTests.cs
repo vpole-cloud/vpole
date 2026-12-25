@@ -18,12 +18,16 @@ public sealed class WebServicesReadScopeContractTests(
     private const string Route = "/api/v1/web-services";
     private const long StaleRevision = 999;
 
+    // Hostname changes address the service by its name.
+    private readonly Dictionary<string, string> _names = [];
+
     protected override string CollectionRoute => Route;
 
     protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name)
     {
         var service = await Fixture.DbContext.InsertWebServiceAsync(
             Data.SeedWebService(resourceGroupId, tenantId, name, GuardedAction.NewId()));
+        _names.Add(service.Id, name);
         return service.Id;
     }
 
@@ -34,12 +38,9 @@ public sealed class WebServicesReadScopeContractTests(
     [
         $"{Route}/{resourceId}",
         $"{Route}/{resourceId}/releases",
-        $"{Route}/{resourceId}/deployments",
+        $"{Route}/{resourceId}/hostnames",
         $"{Route}/{resourceId}/deployment-tokens",
     ];
-
-    protected override IEnumerable<string> NestedReadRoutes(string resourceId) =>
-        [$"{Route}/{resourceId}/deployments/{GuardedAction.NewId()}/hostnames"];
 
     protected override string ResourceNotFoundCode => "web-services.not-found";
 
@@ -55,7 +56,7 @@ public sealed class WebServicesReadScopeContractTests(
 
     protected override IEnumerable<GuardedAction> Writes(string resourceId)
     {
-        var deployment = $"{Route}/{resourceId}/deployments/{GuardedAction.NewId()}";
+        var hostnames = $"{Route}/{_names[resourceId]}/hostnames";
         return
         [
             ProbeWrite(resourceId),
@@ -66,18 +67,12 @@ public sealed class WebServicesReadScopeContractTests(
                 "POST",
                 $"{Route}/{resourceId}/rollback",
                 body: new { targetRevision = 1, expectedRevision = StaleRevision }),
-            Write("update deployment", "PUT", deployment, body: new { fixedReplicas = 1 }),
-            Write(
-                "retry deployment",
-                "POST",
-                $"{deployment}/retry",
-                body: new { expectedDeploymentRevision = 1, expectedOperation = "Apply" }),
             Write(
                 "add hostname",
                 "POST",
-                $"{deployment}/hostnames",
+                hostnames,
                 body: new { tenantDomainZoneId = GuardedAction.NewId(), relativeName = "www", technicalName = "www" }),
-            Write("delete hostname", "DELETE", $"{deployment}/hostnames/{GuardedAction.NewId()}"),
+            Write("delete hostname", "DELETE", $"{hostnames}/{GuardedAction.NewId()}"),
             new GuardedAction(
                 "create deployment token",
                 "POST",
@@ -138,6 +133,7 @@ public sealed class WebServicesReadScopeContractTests(
                 spec,
                 tags = Array.Empty<string>(),
                 exposure = "Private",
+                replicas = 1,
                 expectedRevision = StaleRevision,
             });
     }

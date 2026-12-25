@@ -11,7 +11,6 @@ using Pole.Features.ResourceGroups.Application.ResourceGroups;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Deployments;
 using Pole.Features.WebServices.Application.Endpoints;
-using Pole.Features.WebServices.Application.Endpoints.Deployments;
 using Pole.Features.WebServices.Application.Endpoints.Releases;
 using Pole.Features.WebServices.Application.Lifecycle;
 using Pole.Mediator;
@@ -70,12 +69,6 @@ public static class ResultAssertionExtensions
     public static RollbackWebServiceError AssertFailure(this MediatorResult<RollbackWebServiceOutcome> result) =>
         result.AssertSuccess<RollbackWebServiceOutcome>().AssertFailure();
 
-    public static PlacementSummaryDto AssertSuccess(this MediatorResult<RetryWebServiceDeploymentOutcome> result) =>
-        result.AssertSuccess<RetryWebServiceDeploymentOutcome>().AssertSuccess();
-
-    public static PlacementSummaryDto AssertSuccess(this MediatorResult<UpdateWebServiceDeploymentOutcome> result) =>
-        result.AssertSuccess<UpdateWebServiceDeploymentOutcome>().AssertSuccess();
-
     public static WebServiceReleaseHistoryDto AssertSuccess(this MediatorResult<GetWebServiceReleasesOutcome> result) =>
         result.AssertSuccess<GetWebServiceReleasesOutcome>().AssertSuccess();
 
@@ -116,18 +109,6 @@ public static class ResultAssertionExtensions
         RollbackWebServiceResponse success => UnexpectedSuccess<RollbackWebServiceError>(success),
         RollbackWebServicePublicSpecIncompatible incompatible => UnexpectedError<RollbackWebServiceError>(incompatible),
         RollbackWebServiceError error => error,
-    };
-
-    public static PlacementSummaryDto AssertSuccess(this RetryWebServiceDeploymentOutcome outcome) => outcome switch
-    {
-        PlacementSummaryDto success => success,
-        RetryWebServiceDeploymentError error => UnexpectedError<PlacementSummaryDto>(error),
-    };
-
-    public static PlacementSummaryDto AssertSuccess(this UpdateWebServiceDeploymentOutcome outcome) => outcome switch
-    {
-        PlacementSummaryDto success => success,
-        UpdateWebServiceDeploymentError error => UnexpectedError<PlacementSummaryDto>(error),
     };
 
     public static WebServiceReleaseHistoryDto AssertSuccess(this GetWebServiceReleasesOutcome outcome) => outcome switch

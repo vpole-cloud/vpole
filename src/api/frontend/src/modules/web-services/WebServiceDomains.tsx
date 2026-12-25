@@ -3,7 +3,7 @@
 
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { eligibilityKeys } from '../../data/queryKeys'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   addWebServiceHostnameBinding,
   deleteWebServiceHostnameBinding,
@@ -32,7 +32,7 @@ import {
   Notice,
   RequiredFieldsNote,
 } from '../../ui/components'
-import { deploymentStatus, isUnsettled } from '../operations/deploymentStatus'
+import { isUnsettled } from '../operations/deploymentStatus'
 import { PlacementFailure, PlacementStatus } from '../../ui/PlacementSummary'
 import { domainInterests } from '../domains/realtime'
 import { accessDenied } from '../../shell/permissions'
@@ -78,22 +78,7 @@ export function WebServiceDomains({
   // A healthy background read retains usable metadata in this exact query scope.
   const zonesAvailable =
     zones.isCurrent && zones.resource !== null && zones.status !== 'error' && !zones.error
-  const [dirtyTargets, setDirtyTargets] = useState<Record<string, boolean>>({})
-  const setDirty = useCallback(
-    (id: string, dirty: boolean) =>
-      setDirtyTargets((current) => (current[id] === dirty ? current : { ...current, [id]: dirty })),
-    [],
-  )
-  const dirty = service.deployments.some((deployment) => dirtyTargets[deployment.deploymentId])
-  useEffect(() => {
-    onDirtyChange(dirty)
-    return () => onDirtyChange(false)
-  }, [dirty, onDirtyChange])
-  const counts: Record<string, number> = {}
-  for (const deployment of service.deployments) {
-    const { label } = deploymentStatus(deployment)
-    counts[label] = (counts[label] ?? 0) + 1
-  }
+  const { placement } = service
   return (
     <div className="web-service-domains">
       <section className="panel">
@@ -101,7 +86,7 @@ export function WebServiceDomains({
           <div>
             <p className="ui-page-eyebrow">Exposure</p>
             <h2>Domains and hostnames</h2>
-            <p>Every hostname belongs to one deployment target. Targets reconcile independently.</p>
+            <p>A hostname belongs to the deployment target of this service.</p>
           </div>
           {!zonesDenied && (
             <a className="button" href={navigation.href('domains')}>
@@ -109,11 +94,6 @@ export function WebServiceDomains({
             </a>
           )}
         </header>
-        <p>
-          {Object.entries(counts)
-            .map(([status, count]) => `${count} ${status}`)
-            .join(' · ')}
-        </p>
         {service.exposure.mode === 'Private' && (
           <Notice>
             This service is private.{' '}
@@ -162,20 +142,22 @@ export function WebServiceDomains({
           establish external DNS, certificate readiness or application reachability.
         </p>
       </section>
-      {service.deployments.map((deployment) => (
+      {placement ? (
         <DeploymentDomains
-          key={`${scope}:${deployment.deploymentId}`}
+          key={`${scope}:${placement.deploymentId}`}
           service={service}
-          deployment={deployment}
+          deployment={placement}
           active={active}
           canWrite={canEditDesiredConfiguration(canWrite, service.gitOps)}
           zones={zones.resource ?? []}
           zonesAvailable={zonesAvailable}
-          target={targets.resource?.find((target) => target.id === deployment.deploymentTargetId)}
-          onDirtyChange={setDirty}
+          target={targets.resource?.find((target) => target.id === placement.deploymentTargetId)}
+          onDirtyChange={onDirtyChange}
           onChanged={onChanged}
         />
-      ))}
+      ) : (
+        <EmptyState title="This service has no deployment." />
+      )}
     </div>
   )
 }
@@ -198,7 +180,7 @@ function DeploymentDomains({
   zones: TenantDomainZone[]
   zonesAvailable: boolean
   target?: AvailableDeploymentTarget
-  onDirtyChange: (id: string, dirty: boolean) => void
+  onDirtyChange: (dirty: boolean) => void
   onChanged: () => Promise<void>
 }) {
   const { api, navigation } = useAppServices()
@@ -215,14 +197,7 @@ function DeploymentDomains({
       deployment.desiredGeneration,
     ],
     (signal) =>
-      fetchWebServiceHostnameBindings(
-        api.baseUrl,
-        service.id,
-        deployment.deploymentId,
-        credential(),
-        api.tenantId,
-        signal,
-      ),
+      fetchWebServiceHostnameBindings(api.baseUrl, service.id, credential(), api.tenantId, signal),
     // Domain hints need a tenant-wide role, so a member of selected groups only polls.
     { active, interval: 20000, realtime: domainInterests(api.tenantId) },
   )
@@ -235,9 +210,9 @@ function DeploymentDomains({
   const [notice, setNotice] = useState('')
   const dirty = Boolean(zoneId || relativeName || technicalName || editing)
   useEffect(() => {
-    onDirtyChange(deployment.deploymentId, dirty)
-    return () => onDirtyChange(deployment.deploymentId, false)
-  }, [deployment.deploymentId, dirty, onDirtyChange])
+    onDirtyChange(dirty)
+    return () => onDirtyChange(false)
+  }, [dirty, onDirtyChange])
   const refreshBindings = bindings.refresh
   useVisibleRefresh(
     active && isUnsettled(deployment),
@@ -303,8 +278,7 @@ function DeploymentDomains({
           if (!draftMatches)
             await addWebServiceHostnameBinding(
               api.baseUrl,
-              service.id,
-              deployment.deploymentId,
+              service.name,
               {
                 tenantDomainZoneId: zoneId,
                 relativeName: relativeName.trim().toLowerCase(),
@@ -319,8 +293,7 @@ function DeploymentDomains({
             try {
               await deleteWebServiceHostnameBinding(
                 api.baseUrl,
-                service.id,
-                deployment.deploymentId,
+                service.name,
                 editing.id,
                 credential(),
                 api.tenantId,
@@ -550,8 +523,7 @@ function DeploymentDomains({
                 (signal) =>
                   deleteWebServiceHostnameBinding(
                     api.baseUrl,
-                    service.id,
-                    deployment.deploymentId,
+                    service.name,
                     binding.id,
                     credential(),
                     api.tenantId,
@@ -572,8 +544,8 @@ function DeploymentDomains({
               })
           }}
         >
-          This releases this custom hostname reservation and requests removal from this target’s
-          ingress. The application, zone and other targets remain.
+          This releases this custom hostname reservation and requests removal from the target’s
+          ingress. The application and the zone remain.
         </ConfirmationDialog>
       )}
     </section>

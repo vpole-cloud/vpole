@@ -72,7 +72,11 @@ public sealed class ReleaseBrowserE2ETests(
             await SendAsync(
                 HttpMethod.Put,
                 $"/api/v1/web-services/{id}",
-                new { spec = Spec("changed"), tags = new[] { "e2e" }, exposure = "Private", expectedRevision = 1 },
+                new
+                {
+                    spec = Spec("changed"), tags = new[] { "e2e" }, exposure = "Private", replicas = 1,
+                    expectedRevision = 1,
+                },
                 ct);
             await WaitForReleaseAsync(id, 2, "Succeeded", ct);
             string browserEndpoint;
@@ -185,7 +189,7 @@ public sealed class ReleaseBrowserE2ETests(
                     .GetProperty("APP_MODE")
                     .GetString());
             Assert.Equal("Private", Text(restored.GetProperty("exposure"), "mode"));
-            var placement = restored.GetProperty("deployments")[0];
+            var placement = restored.GetProperty("placement");
             Assert.Equal(targetId, Text(placement, "deploymentTargetId"));
             Assert.Equal(1, placement.GetProperty("fixedReplicas").GetInt32());
             await WaitForReadyAsync(id, ct);
@@ -248,7 +252,7 @@ public sealed class ReleaseBrowserE2ETests(
             async phase =>
             {
                 var service = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{id}", null, phase);
-                var placement = service.GetProperty("deployments")[0];
+                var placement = service.GetProperty("placement");
                 if (Text(placement, "status") == "Failed" &&
                     Text(placement, "failureCode") == "DeploymentTargetDisabled")
                     return true;
@@ -292,7 +296,7 @@ public sealed class ReleaseBrowserE2ETests(
             async phase =>
             {
                 var service = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{id}", null, phase);
-                var placement = service.GetProperty("deployments")[0];
+                var placement = service.GetProperty("placement");
                 var observed = await SendAsync(
                     HttpMethod.Get,
                     $"/api/v1/resource-deployments/{Text(placement, "deploymentId")}/observation",

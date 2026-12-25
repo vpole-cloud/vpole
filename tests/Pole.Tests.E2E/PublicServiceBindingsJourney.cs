@@ -355,14 +355,9 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             return;
         Assert.True(response.IsSuccessStatusCode, "Public consumer cleanup could not read its owned resource.");
         var service = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
-        foreach (var placement in service.GetProperty("deployments").EnumerateArray())
-        {
-            var deploymentId = Text(placement, "deploymentId");
-            var path = $"/api/v1/web-services/{id}/deployments/{deploymentId}/hostnames";
-            var bindings = await SendAsync(HttpMethod.Get, path, null, ct);
-            foreach (var binding in bindings.EnumerateArray().Where(item => Text(item, "kind") == "custom"))
-                await DeleteAsync($"{path}/{Text(binding, "id")}", ct);
-        }
+        var bindings = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{id}/hostnames", null, ct);
+        foreach (var binding in bindings.EnumerateArray().Where(item => Text(item, "kind") == "custom"))
+            await DeleteAsync($"/api/v1/web-services/{Text(service, "name")}/hostnames/{Text(binding, "id")}", ct);
 
         await DeleteResourceAsync("web-services", id, ct);
     }
@@ -436,7 +431,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
         var aliasTechnicalName = $"api-{suffix}";
         var replacementTechnicalName = $"next-{suffix}";
         var service = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{appId}", null, ct);
-        var placement = Assert.Single(service.GetProperty("deployments").EnumerateArray());
+        var placement = service.GetProperty("placement");
         var targetId = Text(placement, "deploymentTargetId");
         using (_timings.Measure("e2e.readiness.public-service"))
         {

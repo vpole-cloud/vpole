@@ -50,7 +50,6 @@ public sealed class ResourceDeploymentCreationContractTests(
         _ = Services.GetRequiredService<RequestResourceDeploymentSetApply>();
         _ = Services.GetRequiredService<RequestResourceDeploymentSetDeletion>();
         _ = Services.GetRequiredService<AdvanceResourceDeploymentRevision>();
-        _ = Services.GetRequiredService<RetryExactResourceDeployment>();
         _ = Services.GetRequiredService<LoadResourceDeployment>();
         _ = Services.GetRequiredService<LoadResourceDeployments>();
         _ = Services.GetRequiredService<LoadResourceDeploymentSet>();

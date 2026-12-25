@@ -17,7 +17,7 @@ import { accessFor } from '../../test/permissionCatalog'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { webServicesModule } from './WebServicesModule'
 import { WebServicesView } from './WebServicesView'
-import type { IsolationScope, WebService } from '../../types'
+import type { IsolationScope, WebService, WebServiceDeployment } from '../../types'
 
 const registry = createAppRegistry([
   {
@@ -110,7 +110,7 @@ beforeEach(() => {
       if (failCreate)
         return Promise.resolve(new Response('This name already exists.', { status: 409 }))
       created = true
-      return json({ webServiceId: service.id, deployments: service.deployments })
+      return json({ webServiceId: service.id, placement: service.placement })
     }
     if (path.endsWith('/web-services')) return json(page(created ? [...records.values()] : []))
     const match = path.match(/\/web-services\/([^/]+)$/)
@@ -143,7 +143,7 @@ beforeEach(() => {
         return json({
           id: updated.id,
           resourceRevision: updated.activeRevision,
-          deployments: updated.deployments,
+          placement: updated.placement,
         })
       }
       return json(resource)
@@ -260,15 +260,14 @@ const textInput = (placeholder: string) =>
   [...container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].find(
     (node) => visible(node) && node.placeholder === placeholder,
   )!
-async function fill(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+async function fill(
+  input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+  value: string,
+) {
   await act(async () => {
-    Object.getOwnPropertyDescriptor(
-      input instanceof HTMLTextAreaElement
-        ? HTMLTextAreaElement.prototype
-        : HTMLInputElement.prototype,
-      'value',
-    )!.set!.call(input, value)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value)
+    const type = input instanceof HTMLSelectElement ? 'change' : 'input'
+    input.dispatchEvent(new Event(type, { bubbles: true }))
   })
 }
 async function fillCreateForm() {
@@ -513,7 +512,7 @@ it('opens an exact tenant/resource/section URL before storage, deduplicates tabs
     'URL_DRAFT=private',
   )
   await traverseHistory(1)
-  expect(visibleText()).toContain('Physical deployments')
+  expect(visibleText()).toContain('Compute profile')
   expect(
     container.querySelectorAll('#web-services-workspace > [role="tablist"] [role="tab"]'),
   ).toHaveLength(3)
@@ -525,7 +524,7 @@ it('opens an exact tenant/resource/section URL before storage, deduplicates tabs
     root = createRoot(container)
     render('beta')
   })
-  expect(visibleText()).toContain('Physical deployments')
+  expect(visibleText()).toContain('Compute profile')
   await click('Configuration')
   expect(textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information').value).toBe('')
 })
@@ -737,9 +736,7 @@ it('keeps tabs and drafts opened while a creation request is completing', async 
   await click('Configuration')
   await fill(textInput('latest'), 'opened-during-create')
   await act(async () => {
-    finish(
-      new Response(JSON.stringify({ webServiceId: service.id, deployments: service.deployments })),
-    )
+    finish(new Response(JSON.stringify({ webServiceId: service.id, placement: service.placement })))
   })
   expect(visibleText()).toContain('Service overview')
   await selectTab('worker')
@@ -800,11 +797,11 @@ it('keeps the catalog separate, then creates an image with auth/tenant headers a
     replicas: 1,
   })
   expect(visibleText()).toContain('Service overview')
-  expect(visibleText()).not.toContain('Physical deployments')
+  expect(visibleText()).not.toContain('Compute profile')
   expect(container.textContent).toContain('Service configuration accepted.')
   expect(workspaceTab('New service')).toBeUndefined()
   await click('Deployments')
-  expect(visibleText()).toContain('Physical deployments')
+  expect(visibleText()).toContain('Compute profile')
   expect(visibleText()).toContain('Creating')
 })
 
@@ -1073,52 +1070,56 @@ it('restores a service outside the catalog page and stores no configuration draf
 })
 
 it.each([
-  ['Active', true],
-  ['Deleting', false],
-] as const)('for a web service that is %s, offers a retry: %s', async (lifecycle, offered) => {
-  created = true
-  const placement = {
-    ...service.deployments[0],
-    status: 'DeleteFailed',
-    desiredOperation: 'Delete' as const,
-    failureCode: 'TargetUnavailable',
-    failedAttempts: 1,
-    retryable: true,
-    retryNotBeforeUtc: '2026-12-24T10:00:00Z',
-  }
-  records.set(service.id, { ...service, lifecycle, deployments: [placement] })
-  const baseline = fetchMock.getMockImplementation()!
-  fetchMock.mockImplementation((input, init) => {
-    if (!new URL(String(input), 'http://localhost').pathname.endsWith('/operations'))
-      return baseline(input, init)
-    return json({
-      ...page([
-        {
-          deployment: {
-            id: placement.deploymentId,
-            resourceType: 'pole/web-service',
-            resourceId: service.id,
-            placement,
+  ['Active', 'Owner', true],
+  ['Deleting', 'Owner', true],
+  ['Deleting', 'Viewer', false],
+] as const)(
+  'for a web service that is %s, offers a retry to an %s: %s',
+  async (lifecycle, role, offered) => {
+    created = true
+    const placement = {
+      ...service.placement!,
+      status: 'DeleteFailed',
+      desiredOperation: 'Delete' as const,
+      failureCode: 'TargetUnavailable',
+      failedAttempts: 1,
+      retryable: true,
+      retryNotBeforeUtc: '2026-12-24T10:00:00Z',
+    }
+    records.set(service.id, { ...service, lifecycle, placement })
+    const baseline = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input, init) => {
+      if (!new URL(String(input), 'http://localhost').pathname.endsWith('/operations'))
+        return baseline(input, init)
+      return json({
+        ...page([
+          {
+            deployment: {
+              id: placement.deploymentId,
+              resourceType: 'pole/web-service',
+              resourceId: service.id,
+              placement,
+            },
+            phase: 'Failed',
+            retryable: true,
+            sinceUtc: '2026-01-01T00:00:00Z',
+            attemptCount: 1,
           },
-          phase: 'Failed',
-          retryable: true,
-          sinceUtc: '2026-01-01T00:00:00Z',
-          attemptCount: 1,
-        },
-      ]),
-      checkedAtUtc: new Date().toISOString(),
-      counts: { waiting: 0, accepted: 0, running: 0, applied: 0, retrying: 1, failed: 0 },
+        ]),
+        checkedAtUtc: new Date().toISOString(),
+        counts: { waiting: 0, accepted: 0, running: 0, applied: 0, retrying: 1, failed: 0 },
+      })
     })
-  })
-  await act(async () => render())
-  await click('sample')
-  await click('Deployments')
-  expect(visibleText()).toContain('TargetUnavailable')
-  expect(visibleText().includes('Retry now')).toBe(offered)
-  await click('Operations')
-  expect(visibleText()).toContain('Retrying  1')
-  expect(container.textContent?.includes('Retry this delete')).toBe(offered)
-})
+    await act(async () => render('alpha', role))
+    await click('sample')
+    await click('Deployments')
+    expect(visibleText()).toContain('TargetUnavailable')
+    expect(visibleText().includes('Retry now')).toBe(offered)
+    await click('Operations')
+    expect(visibleText()).toContain('Retrying  1')
+    expect(container.textContent?.includes('Retry this delete')).toBe(offered)
+  },
+)
 
 it('allows a viewer to inspect each section without showing mutation forms', async () => {
   created = true
@@ -1131,7 +1132,7 @@ it('allows a viewer to inspect each section without showing mutation forms', asy
   expect(visibleText()).toContain('Your access does not allow changing this.')
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
   await click('Deployments')
-  expect(visibleText()).toContain('Physical deployments')
+  expect(visibleText()).toContain('Compute profile')
   expect(visibleText()).not.toContain('Retry now')
 })
 
@@ -1668,9 +1669,120 @@ it.each([
   await click(first)
   await click(second)
   await click(first)
-  expect(container.querySelector('[data-testid="deployment-row-deployment"]')).not.toBeNull()
+  expect(container.querySelector('[data-testid="deployment-deployment"]')).not.toBeNull()
   expect(container.textContent).not.toContain('Unable to render this view')
   expect(container.textContent).toContain('Application dependencies')
+})
+
+const scaleForm = async () => {
+  created = true
+  const baseline = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((input, init) =>
+    new URL(String(input), 'http://localhost').pathname.endsWith('/compute-profiles/available')
+      ? json([
+          { id: 'small', displayName: 'Small', isDefault: true },
+          { id: 'large', displayName: 'Large', isDefault: false },
+        ])
+      : baseline(input, init),
+  )
+  await act(async () => render())
+  await click('sample')
+  await click('Deployments')
+}
+const scaleField = (label: string) =>
+  [...container.querySelectorAll<HTMLLabelElement>('label')]
+    .filter(visible)
+    .find((item) => item.textContent?.startsWith(label))!
+    .querySelector<HTMLInputElement | HTMLSelectElement>('input, select')!
+const puts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
+
+it('saves replicas and the compute profile together, only with the button', async () => {
+  await scaleForm()
+  expect(button('Save deployment').disabled).toBe(true)
+
+  await fill(scaleField('Replicas'), '3')
+  await fill(scaleField('Compute profile'), 'large')
+  expect(puts()).toHaveLength(0)
+  await click('Save deployment')
+
+  expect(puts()).toHaveLength(1)
+  expect(JSON.parse(puts()[0][1]!.body as string)).toEqual({
+    spec: service.spec,
+    exposure: 'Private',
+    tags: [],
+    expectedRevision: 1,
+    replicas: 3,
+    computeProfileId: 'large',
+  })
+  expect(container.textContent).toContain('Deployment change accepted for sample.')
+  expect(button('Save deployment').disabled).toBe(true)
+})
+
+it('keeps the current compute profile when only the replicas change', async () => {
+  await scaleForm()
+  await fill(scaleField('Replicas'), '2')
+  await click('Save deployment')
+  const body = JSON.parse(puts()[0][1]!.body as string)
+  expect(body.replicas).toBe(2)
+  expect(body).not.toHaveProperty('computeProfileId')
+})
+
+it.each(['', '0', '1001', '1.5'])('does not send %j replicas', async (replicas) => {
+  await scaleForm()
+  await fill(scaleField('Replicas'), replicas)
+  await click('Save deployment')
+  expect(puts()).toHaveLength(0)
+  expect(visibleText()).toContain('Replicas must be a whole number from 1 to 1000.')
+})
+
+it('keeps a scale draft that became outdated and saves nothing until it is discarded', async () => {
+  await scaleForm()
+  await fill(scaleField('Replicas'), '4')
+  records.set(service.id, {
+    ...service,
+    activeRevision: 2,
+    placement: { ...service.placement!, fixedReplicas: 7 },
+  })
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Refresh service details"]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true })),
+  )
+  expect(scaleField('Replicas').value).toBe('4')
+  expect(visibleText()).toContain('The service changed while this draft was open.')
+  expect(button('Save deployment').disabled).toBe(true)
+  await click('Discard changes')
+  expect(scaleField('Replicas').value).toBe('7')
+  expect(puts()).toHaveLength(0)
+})
+
+it('keeps the scale draft when the server rejects it', async () => {
+  failUpdate = true
+  await scaleForm()
+  await fill(scaleField('Replicas'), '4')
+  await click('Save deployment')
+  expect(visibleText()).toContain('Configuration changed. Refresh and retry.')
+  expect(scaleField('Replicas').value).toBe('4')
+  expect(button('Save deployment').disabled).toBe(false)
+})
+
+it('sends the current replicas with a configuration change', async () => {
+  records.set(service.id, {
+    ...service,
+    placement: { ...service.placement!, fixedReplicas: 5 },
+  })
+  created = true
+  await act(async () => render())
+  await click('sample')
+  await click('Configuration')
+  await fill(
+    textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information'),
+    'FEATURE=enabled',
+  )
+  await click('Save changes')
+  const body = JSON.parse(puts()[0][1]!.body as string)
+  expect(body.replicas).toBe(5)
+  expect(body).not.toHaveProperty('computeProfileId')
 })
 
 it('refreshes a mounted service and catalog after an accepted operational retry', async () => {
@@ -1678,21 +1790,19 @@ it('refreshes a mounted service and catalog after an accepted operational retry'
   let retried = false
   records.set(service.id, {
     ...service,
-    deployments: [
-      {
-        ...service.deployments[0],
-        status: 'Failed',
-        failureCode: 'TargetUnavailable',
-        failedAttempts: 1,
-        retryable: true,
-      },
-    ],
+    placement: {
+      ...service.placement!,
+      status: 'Failed',
+      failureCode: 'TargetUnavailable',
+      failedAttempts: 1,
+      retryable: true,
+    },
   })
   const baseline = fetchMock.getMockImplementation()!
   fetchMock.mockImplementation((input, init) => {
     const path = new URL(String(input), 'http://localhost').pathname
     if (path.endsWith('/resource-deployments/operations')) {
-      const placement = records.get(service.id)!.deployments[0]
+      const placement = records.get(service.id)!.placement!
       return json({
         ...page([
           {
@@ -1719,18 +1829,16 @@ it('refreshes a mounted service and catalog after an accepted operational retry'
         },
       })
     }
-    if (path.endsWith('/deployments/deployment/retry')) {
+    if (path.endsWith('/resource-deployments/deployment/retry')) {
       retried = true
       records.set(service.id, {
         ...service,
-        deployments: [
-          {
-            ...service.deployments[0],
-            status: 'Pending',
-            deploymentRevision: 2,
-            failedAttempts: 1,
-          },
-        ],
+        placement: {
+          ...service.placement!,
+          status: 'Pending',
+          deploymentRevision: 2,
+          failedAttempts: 1,
+        },
       })
       return json({ id: 'deployment' }, 202)
     }
@@ -1749,7 +1857,7 @@ it('refreshes a mounted service and catalog after an accepted operational retry'
   expect(
     fetchMock.mock.calls.some(
       ([input, init]) =>
-        String(input).includes('/deployments/deployment/retry') && init?.method === 'POST',
+        String(input).includes('/resource-deployments/deployment/retry') && init?.method === 'POST',
     ),
   ).toBe(true)
 })
@@ -1846,12 +1954,9 @@ it('allows manual Build for a Git-owned service awaiting an artifact while confi
 
 it('shows by itself that an automatic retry succeeded', async () => {
   created = true
-  const deployments = (changes: Partial<WebService['deployments'][number]>) =>
-    records.set(service.id, {
-      ...service,
-      deployments: [{ ...service.deployments[0], ...changes }],
-    })
-  deployments({
+  const deployment = (changes: Partial<WebServiceDeployment>) =>
+    records.set(service.id, { ...service, placement: { ...service.placement!, ...changes } })
+  deployment({
     status: 'Failed',
     failureCode: 'TargetUnavailable',
     failedAttempts: 1,
@@ -1863,7 +1968,7 @@ it('shows by itself that an automatic retry succeeded', async () => {
     await click('sample')
     const status = () => container.querySelector('[data-testid="deployment-status"]')?.textContent
     expect(status()).toBe('Retrying')
-    deployments({ status: 'Applied', observedGeneration: 1 })
+    deployment({ status: 'Applied', observedGeneration: 1 })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000)
     })

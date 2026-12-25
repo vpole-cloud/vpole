@@ -8,7 +8,6 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
-using Pole.Features.WebServices.Application.Endpoints.Deployments;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -65,7 +64,7 @@ public sealed class WebServiceMetadataUpdateTests(
         var result = await handler.HandleAsync(
             new UpdateWebServiceRequest(
                 service.Id,
-                new UpdateWebServiceRequestBody(spec, ["metadata"], service.Exposure.Mode, service.ActiveRevision),
+                new UpdateWebServiceRequestBody(spec, ["metadata"], service.Exposure.Mode, Replicas: 2, ExpectedRevision: service.ActiveRevision),
                 service.TenantId,
                 Data.User));
 
@@ -106,48 +105,34 @@ public sealed class WebServiceMetadataUpdateTests(
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Request_that_changes_nothing_records_only_an_audit_entry(bool deploymentSettings)
+    [InlineData(null)]
+    [InlineData(TestData.DefaultComputeProfileId)]
+    public async Task Request_that_changes_nothing_records_only_an_audit_entry(string? computeProfileId)
     {
         var service = await CreatePrivateServiceAsync();
         var deployment = await LoadDeploymentAsync(service.Id);
         var auditBefore = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.Id);
 
-        if (deploymentSettings)
-        {
-            var result = await Mediator.Send(
-                new UpdateWebServiceDeploymentRequest(
-                    service.Id,
-                    deployment.Id,
-                    new UpdateWebServiceDeploymentBody(
-                        deployment.FixedReplicas,
-                        deployment.ResolvedPlacement.Compute.ComputeProfileId),
-                    service.TenantId,
-                    Data.User));
-            Assert.Equal(deployment.DesiredGeneration, result.AssertSuccess().DesiredGeneration);
-        }
-        else
-        {
-            var result = await Mediator.Send(
-                new UpdateWebServiceRequest(
-                    service.Id,
-                    new UpdateWebServiceRequestBody(
-                        service.Spec.ToDto(),
-                        service.Tags,
-                        service.Exposure.Mode,
-                        service.ActiveRevision),
-                    service.TenantId,
-                    Data.User));
-            Assert.Equal(service.ActiveRevision, result.AssertSuccess().ResourceRevision);
-        }
+        var result = await Mediator.Send(
+            new UpdateWebServiceRequest(
+                service.Id,
+                new UpdateWebServiceRequestBody(
+                    service.Spec.ToDto(),
+                    service.Tags,
+                    service.Exposure.Mode,
+                    deployment.FixedReplicas,
+                    computeProfileId,
+                    service.ActiveRevision),
+                service.TenantId,
+                Data.User));
 
+        var unchanged = result.AssertSuccess();
+        Assert.Equal(service.ActiveRevision, unchanged.ResourceRevision);
+        Assert.Equal(deployment.DesiredGeneration, unchanged.Placement.DesiredGeneration);
         await AssertUnchangedAsync(service, deployment);
         var added = Assert.Single(
             (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.Id)).Skip(auditBefore.Count));
-        Assert.Equal(
-            deploymentSettings ? "pole/web-service.deployment-updated" : "pole/web-service.updated",
-            added.ActionId);
+        Assert.Equal("pole/web-service.updated", added.ActionId);
         Assert.Empty(added.Changes);
         Assert.Equal(0, await DbContext.CountOutboxMessagesAsync(Data.TenantId, Updated));
     }

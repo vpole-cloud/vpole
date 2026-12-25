@@ -7069,45 +7069,6 @@
         }
       }
     },
-    "/api/v1/web-services/{Id}/deployments": {
-      "get": {
-        "tags": ["WebServices"],
-        "operationId": "GetWebServiceResourceDeployments",
-        "parameters": [
-          {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PlacementSummaryDto"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/web-services/{Id}/releases": {
       "get": {
         "tags": ["WebServices"],
@@ -7162,129 +7123,13 @@
         }
       }
     },
-    "/api/v1/web-services/{Id}/deployments/{DeploymentId}": {
-      "put": {
-        "tags": ["WebServices"],
-        "operationId": "UpdateWebServiceDeployment",
-        "parameters": [
-          {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "DeploymentId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateWebServiceDeploymentBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Accepted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlacementSummaryDto"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/web-services/{Id}/deployments/{DeploymentId}/retry": {
-      "post": {
-        "tags": ["WebServices"],
-        "operationId": "RetryWebServiceDeployment",
-        "parameters": [
-          {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "DeploymentId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RetryWebServiceDeploymentBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "description": "Accepted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlacementSummaryDto"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/web-services/{Id}/deployments/{DeploymentId}/hostnames": {
+    "/api/v1/web-services/{Id}/hostnames": {
       "get": {
         "tags": ["WebServices"],
-        "operationId": "GetWebServiceDeploymentHostnames",
+        "operationId": "GetWebServiceHostnames",
         "parameters": [
           {
             "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "DeploymentId",
             "in": "path",
             "required": true,
             "schema": {
@@ -7315,21 +7160,15 @@
             }
           }
         }
-      },
+      }
+    },
+    "/api/v1/web-services/{Name}/hostnames": {
       "post": {
         "tags": ["WebServices"],
-        "operationId": "AddWebServiceDeploymentHostname",
+        "operationId": "AddWebServiceHostname",
         "parameters": [
           {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "DeploymentId",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -7349,7 +7188,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AddWebServiceDeploymentHostnameBody"
+                "$ref": "#/components/schemas/AddWebServiceHostnameBody"
               }
             }
           },
@@ -7369,21 +7208,13 @@
         }
       }
     },
-    "/api/v1/web-services/{Id}/deployments/{DeploymentId}/hostnames/{BindingId}": {
+    "/api/v1/web-services/{Name}/hostnames/{BindingId}": {
       "delete": {
         "tags": ["WebServices"],
-        "operationId": "DeleteWebServiceDeploymentHostname",
+        "operationId": "DeleteWebServiceHostname",
         "parameters": [
           {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "DeploymentId",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -10321,7 +10152,7 @@
   },
   "components": {
     "schemas": {
-      "AddWebServiceDeploymentHostnameBody": {
+      "AddWebServiceHostnameBody": {
         "required": ["tenantDomainZoneId", "relativeName", "technicalName"],
         "type": "object",
         "properties": {
@@ -12915,17 +12746,14 @@
         }
       },
       "CreateWebServiceResponse": {
-        "required": ["webServiceId", "deployments"],
+        "required": ["webServiceId", "placement"],
         "type": "object",
         "properties": {
           "webServiceId": {
             "type": "string"
           },
-          "deployments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlacementSummaryDto"
-            }
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },
@@ -13022,17 +12850,14 @@
         }
       },
       "DeleteWebServiceResponse": {
-        "required": ["id", "deployments"],
+        "required": ["id", "placement"],
         "type": "object",
         "properties": {
           "id": {
             "type": "string"
           },
-          "deployments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlacementSummaryDto"
-            }
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },
@@ -17283,7 +17108,7 @@
         }
       },
       "RedeployWebServiceResponse": {
-        "required": ["id", "resourceRevision", "releaseId", "deployments"],
+        "required": ["id", "resourceRevision", "releaseId", "placement"],
         "type": "object",
         "properties": {
           "id": {
@@ -17297,11 +17122,8 @@
           "releaseId": {
             "type": "string"
           },
-          "deployments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlacementSummaryDto"
-            }
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },
@@ -18883,20 +18705,6 @@
         },
         "additionalProperties": false
       },
-      "RetryWebServiceDeploymentBody": {
-        "required": ["expectedDeploymentRevision", "expectedOperation"],
-        "type": "object",
-        "properties": {
-          "expectedDeploymentRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
-          },
-          "expectedOperation": {
-            "type": "string"
-          }
-        }
-      },
       "RewrapDeploymentTargetCredentialsRequestBody": {
         "required": [
           "providerId",
@@ -18976,7 +18784,7 @@
         }
       },
       "RollbackWebServiceResponse": {
-        "required": ["id", "resourceRevision", "releaseId", "deployments"],
+        "required": ["id", "resourceRevision", "releaseId", "placement"],
         "type": "object",
         "properties": {
           "id": {
@@ -18990,11 +18798,8 @@
           "releaseId": {
             "type": "string"
           },
-          "deployments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlacementSummaryDto"
-            }
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },
@@ -21495,20 +21300,6 @@
           }
         }
       },
-      "UpdateWebServiceDeploymentBody": {
-        "required": ["fixedReplicas"],
-        "type": "object",
-        "properties": {
-          "fixedReplicas": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int32"
-          },
-          "computeProfileId": {
-            "type": ["null", "string"]
-          }
-        }
-      },
       "UpdateWebServiceImageTagRequestBody": {
         "required": ["tag", "source"],
         "type": "object",
@@ -21531,7 +21322,7 @@
         }
       },
       "UpdateWebServiceImageTagResponse": {
-        "required": ["id", "resourceRevision", "releaseId", "tag", "deployments"],
+        "required": ["id", "resourceRevision", "releaseId", "tag", "placement"],
         "type": "object",
         "properties": {
           "id": {
@@ -21548,16 +21339,13 @@
           "tag": {
             "type": "string"
           },
-          "deployments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlacementSummaryDto"
-            }
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },
       "UpdateWebServiceRequestBody": {
-        "required": ["spec", "tags", "exposure"],
+        "required": ["spec", "tags", "exposure", "replicas"],
         "type": "object",
         "properties": {
           "spec": {
@@ -21572,6 +21360,14 @@
           "exposure": {
             "$ref": "#/components/schemas/WebServiceExposureMode"
           },
+          "replicas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "computeProfileId": {
+            "type": ["null", "string"]
+          },
           "expectedRevision": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["null", "integer", "string"],
@@ -21580,7 +21376,7 @@
         }
       },
       "UpdateWebServiceResponse": {
-        "required": ["id", "resourceRevision", "deployments"],
+        "required": ["id", "resourceRevision", "placement"],
         "type": "object",
         "properties": {
           "id": {
@@ -21591,11 +21387,8 @@
             "type": ["integer", "string"],
             "format": "int64"
           },
-          "deployments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlacementSummaryDto"
-            }
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },
@@ -21745,7 +21538,7 @@
           "lifecycle",
           "spec",
           "exposure",
-          "deployments",
+          "placement",
           "tags"
         ],
         "type": "object",
@@ -21776,11 +21569,15 @@
           "exposure": {
             "$ref": "#/components/schemas/WebServiceExposureDto"
           },
-          "deployments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlacementSummaryDto"
-            }
+          "placement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlacementSummaryDto"
+              }
+            ]
           },
           "tags": {
             "type": "array",

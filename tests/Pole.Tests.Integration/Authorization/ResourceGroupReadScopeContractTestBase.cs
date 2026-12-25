@@ -50,12 +50,6 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     /// <summary>Every by-ID read of the resource, answered 200 when it is visible.</summary>
     protected abstract IEnumerable<string> ReadRoutes(string resourceId);
 
-    /// <summary>
-    ///     By-ID reads of nested children that a visible resource answers with a child-level 404 (for example an
-    ///     unknown deployment). A hidden resource must fail earlier, with <see cref="ResourceNotFoundCode" />.
-    /// </summary>
-    protected virtual IEnumerable<string> NestedReadRoutes(string resourceId) => [];
-
     /// <summary>The problem code of the resource's own 404, such as <c>web-services.not-found</c>.</summary>
     protected abstract string ResourceNotFoundCode { get; }
 
@@ -160,8 +154,6 @@ public abstract class ResourceGroupReadScopeContractTestBase(
             var before = await StoredStateAsync(Data.TenantId, id);
             foreach (var route in ReadRoutes(id))
                 await AssertNotFoundAsync(HttpMethod.Get, route);
-            foreach (var route in NestedReadRoutes(id))
-                Assert.Contains(ResourceNotFoundCode, await AssertNotFoundAsync(HttpMethod.Get, route));
             foreach (var write in Writes(id))
                 await AssertNotFoundAsync(new HttpMethod(write.Method), write.Route, write.Body);
             Assert.Equal(before, await StoredStateAsync(Data.TenantId, id));
@@ -185,9 +177,6 @@ public abstract class ResourceGroupReadScopeContractTestBase(
                     response.StatusCode == HttpStatusCode.OK,
                     $"{route}: {await response.Content.ReadAsStringAsync()}");
             }
-
-            foreach (var route in NestedReadRoutes(id))
-                Assert.DoesNotContain(ResourceNotFoundCode, await AssertNotFoundAsync(HttpMethod.Get, route));
 
             var before = await StoredStateAsync(Data.TenantId, id);
             foreach (var write in Writes(id).Where(write => write.MinimumRole > TenantRole.Viewer))

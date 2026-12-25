@@ -288,7 +288,6 @@ export const tenantReads = (
   const services = `${v1}/web-services`
   api.on('GET', services, (request) => ({ body: listing(request, listed.services) }))
   byId(api, services, known.services)
-  byId(api, services, known.services, (service) => service.deployments, '/deployments')
   byId(
     api,
     services,
@@ -310,13 +309,13 @@ export const tenantReads = (
       service.id === known.services[0].id
         ? [
             {
-              ...hostnameBinding(service, service.deployments[0]),
+              ...hostnameBinding(service, service.placement),
               hostname: `${service.name}.${known.zones[0].domain}`,
               gitOps: null,
             },
           ]
         : [],
-    '/deployments/[^/]+/hostnames',
+    '/hostnames',
   )
   const [checkout] = known.services
   const [orders] = known.postgres
@@ -478,7 +477,7 @@ export const tenantReads = (
         : id === managed.id
           ? [
               secretUsage(
-                { id: known.postgres[0].id, deployments: [known.postgres[0].placement] },
+                { id: known.postgres[0].id, placement: known.postgres[0].placement },
                 undefined,
                 { id: 'binding-owner', consumerType: 'pole/postgresql' },
               ),
@@ -492,9 +491,7 @@ export const tenantReads = (
     (secret) =>
       usedBy(secret.id).map(({ binding }) =>
         secretProjection(
-          binding.consumerId === checkout.id
-            ? checkout.deployments[0]
-            : known.postgres[0].placement,
+          binding.consumerId === checkout.id ? checkout.placement : known.postgres[0].placement,
           {
             bindingId: binding.id,
             ...(secret.currentVersion

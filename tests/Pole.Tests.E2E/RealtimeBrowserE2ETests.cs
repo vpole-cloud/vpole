@@ -526,7 +526,7 @@ public sealed class RealtimeBrowserE2ETests(
                         $"/api/v1/web-services/{owned.Id}",
                         null,
                         probeCancellation);
-                    var placement = value.GetProperty("deployments")[0];
+                    var placement = value.GetProperty("placement");
                     return Text(placement, "status") == "Failed" &&
                         Text(placement, "failureCode") == "DeploymentTargetDisabled";
                 },
@@ -1010,6 +1010,7 @@ public sealed class RealtimeBrowserE2ETests(
                 spec = Spec("initial"),
                 tags = new[] { "e2e", marker },
                 exposure = "Private",
+                replicas = 1,
                 expectedRevision,
             },
             ct,

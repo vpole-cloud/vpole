@@ -35,7 +35,7 @@ test.beforeEach(async ({ signIn }) => {
 test.describe('every Secret and domain zone screen fits desktop and phone', () => {
   const group = resourceGroup('group-apps', { name: 'Applications' })
   const service = webService('svc', group, { name: 'payments-gateway-for-the-europe-west-region' })
-  const [deployment] = service.deployments
+  const deployment = service.placement
   const secret = tenantSecret('secret-db', group, {
     name: 'payments-database-credentials-for-the-europe-west-cluster',
     keyNames: ['DATABASE_PASSWORD', 'DATABASE_USER_NAME_WITH_A_VERY_LONG_KEY'],
@@ -161,7 +161,7 @@ const world = (api: FakePoleApi, changes: Record<string, unknown> = {}) => {
   api.on('GET', `${root}/projections`, () => ({
     body: usage.length
       ? [
-          secretProjection(checkout.deployments[0], {
+          secretProjection(checkout.placement, {
             desiredVersion: secret.currentVersion,
             appliedVersion: secret.currentVersion,
             ...projection,

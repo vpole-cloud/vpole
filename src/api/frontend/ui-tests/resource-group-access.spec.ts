@@ -55,7 +55,7 @@ test('hostnames refresh without the domain hints that need a tenant-wide role', 
 }) => {
   const own = webService('svc-own', apps, { name: 'checkout' })
   serviceWorkspace(api, apps, [own])
-  const hostnames = `/api/v1/web-services/${own.id}/deployments/${own.deployments[0].deploymentId}/hostnames`
+  const hostnames = `/api/v1/web-services/${own.id}/hostnames`
   const reads = () => api.requestsTo('GET', hostnames).length
   await page.clock.install()
 

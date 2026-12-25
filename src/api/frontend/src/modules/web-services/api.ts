@@ -10,15 +10,38 @@ import {
   sendJson,
 } from '../../api/transport'
 import type { PaginatedResponse } from '../../types'
+import { currentReplicas } from './formModel'
 import type {
   WebService,
   WebServiceInput,
   WebServiceSpec,
   WebServiceDeployment,
-  WebServiceDeploymentUpdateInput,
+  WebServiceScale,
   WebServiceReleaseHistory,
   WebServiceRecoveryResponse,
 } from './types'
+
+/** An update replaces the whole desired state, so a partial change sends the rest as it was read. */
+function sendUpdate(
+  base: string,
+  id: string,
+  body: {
+    spec: unknown
+    exposure: WebService['exposure']['mode']
+    replicas: number
+    computeProfileId?: string
+    tags: string[]
+    expectedRevision?: number
+  },
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  return sendJson<{ id: string; resourceRevision: number; placement: WebServiceDeployment }>(
+    `${base}/api/v1/web-services/${encodeURIComponent(id)}`,
+    { method: 'PUT', headers: buildHeaders(token, tenantId), signal, body: JSON.stringify(body) },
+  )
+}
 
 export function updateWebServiceDependencies(
   base: string,
@@ -28,19 +51,40 @@ export function updateWebServiceDependencies(
   tenantId?: string,
   signal?: AbortSignal,
 ) {
-  return sendJson<{ id: string; resourceRevision: number }>(
-    `${base}/api/v1/web-services/${encodeURIComponent(service.id)}`,
+  return sendUpdate(
+    base,
+    service.id,
     {
-      method: 'PUT',
-      headers: buildHeaders(token, tenantId),
-      signal,
-      body: JSON.stringify({
-        spec: { ...service.spec, config },
-        exposure: service.exposure.mode,
-        tags: service.tags ?? [],
-        expectedRevision: service.activeRevision,
-      }),
+      spec: { ...service.spec, config },
+      exposure: service.exposure.mode,
+      replicas: currentReplicas(service),
+      tags: service.tags ?? [],
+      expectedRevision: service.activeRevision,
     },
+    token,
+    tenantId,
+    signal,
+  )
+}
+
+export function updateWebServiceScale(
+  base: string,
+  service: WebService,
+  scale: WebServiceScale,
+  token?: string,
+  tenantId?: string,
+) {
+  return sendUpdate(
+    base,
+    service.id,
+    {
+      spec: service.spec,
+      exposure: service.exposure.mode,
+      tags: service.tags ?? [],
+      ...scale,
+    },
+    token,
+    tenantId,
   )
 }
 
@@ -152,77 +196,32 @@ export async function createWebService(
         deploymentTargetId: input.deploymentTargetId || null,
         computeProfileId: input.computeProfileId || null,
       },
-      replicas: input.replicas ?? 1,
+      replicas: input.replicas,
       tags: input.tags ?? [],
     }),
   })
 }
 
-export async function updateWebService(
+export function updateWebService(
   apiBaseUrl: string,
   id: string,
   input: WebServiceInput,
   token?: string,
   tenantId?: string,
 ) {
-  return sendJson<{ id: string; resourceRevision: number }>(
-    `${apiBaseUrl}/api/v1/web-services/${id}`,
+  return sendUpdate(
+    apiBaseUrl,
+    id,
     {
-      method: 'PUT',
-      headers: buildHeaders(token, tenantId),
-      body: JSON.stringify({
-        expectedRevision: input.expectedRevision,
-        spec: buildWebServiceSpec(input),
-        exposure: input.exposure,
-        tags: input.tags ?? [],
-      }),
+      expectedRevision: input.expectedRevision,
+      spec: buildWebServiceSpec(input),
+      exposure: input.exposure,
+      replicas: input.replicas,
+      computeProfileId: input.computeProfileId,
+      tags: input.tags ?? [],
     },
-  )
-}
-
-export async function fetchWebServiceDeployments(
-  apiBaseUrl: string,
-  id: string,
-  token?: string,
-  tenantId?: string,
-  signal?: AbortSignal,
-) {
-  return fetchJson<WebServiceDeployment[]>(
-    `${apiBaseUrl}/api/v1/web-services/${encodeURIComponent(id)}/deployments`,
-    { headers: buildHeaders(token, tenantId), signal },
-  )
-}
-
-export async function updateWebServiceDeployment(
-  apiBaseUrl: string,
-  id: string,
-  deploymentId: string,
-  input: WebServiceDeploymentUpdateInput,
-  token?: string,
-  tenantId?: string,
-) {
-  return sendJson<WebServiceDeployment>(
-    `${apiBaseUrl}/api/v1/web-services/${encodeURIComponent(id)}/deployments/${encodeURIComponent(deploymentId)}`,
-    {
-      method: 'PUT',
-      headers: buildHeaders(token, tenantId),
-      body: JSON.stringify(input),
-    },
-  )
-}
-
-export async function retryWebServiceDeployment(
-  apiBaseUrl: string,
-  id: string,
-  deploymentId: string,
-  input: { expectedDeploymentRevision: number; expectedOperation: 'Apply' | 'Delete' },
-  token?: string,
-  tenantId?: string,
-  signal?: AbortSignal,
-) {
-  return sendJson<WebServiceDeployment>(
-    `${apiBaseUrl}/api/v1/web-services/${encodeURIComponent(id)}/deployments/${encodeURIComponent(deploymentId)}/retry`,
-    { method: 'POST', headers: buildHeaders(token, tenantId), body: JSON.stringify(input), signal },
+    token,
+    tenantId,
   )
 }
 

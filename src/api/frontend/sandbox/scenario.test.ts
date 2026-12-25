@@ -63,7 +63,7 @@ const details = [
   '/resource-groups/group-apps/isolation-scopes',
   '/web-services/svc-checkout',
   '/web-services/svc-checkout/releases?pageNumber=1&pageSize=20',
-  '/web-services/svc-checkout/deployments/svc-checkout-deployment/hostnames',
+  '/web-services/svc-checkout/hostnames',
   '/resource-deployments/operations?resourceType=pole/web-service&resourceId=svc-checkout',
   '/resource-deployments/svc-checkout-deployment/observation',
   '/resource-deployments/svc-checkout-deployment/diagnostics',

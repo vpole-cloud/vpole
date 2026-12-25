@@ -4,12 +4,19 @@ The WebServices feature owns the logical desired state, release history, deploym
 lifecycle of tenant-scoped web services. A WebService has exactly one physical `ResourceDeployment`,
 bound at creation to one deployment target, with its replica count, resolved compute snapshot,
 runtime cell, generation, operational status, and optional hostnames. To run an application on
-another target, create another service there. Responses, releases and events still carry the
-deployment as a list with one item.
+another target, create another service there. A response carries it as `placement`; releases and
+events still carry a list with one item.
 
 `POST /web-services` takes the placement choices in `placement` (`isolationScopeId`,
 `deploymentTargetId`, `computeProfileId`) and `replicas` beside it. Without a `deploymentTargetId`
 the only eligible target is used; several eligible targets need a choice.
+
+| Request                                                                                    | What it does                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUT /web-services/{id}`                                                                   | Replaces the specification, exposure and tags together with `replicas` (required) and `computeProfileId` (omitted: keep the current one). One request makes at most one revision and one release. |
+| `GET /web-services/{id}/hostnames`                                                         | Lists the hostnames of the service.                                                                                                                                                               |
+| `POST /web-services/{name}/hostnames`, `DELETE /web-services/{name}/hostnames/{bindingId}` | Adds or removes an alias. The service is named, so a name that moved to another service after authorization is refused as not found.                                                              |
+| `POST /resource-deployments/{deploymentId}/retry`                                          | Retries a failed apply or deletion, as for every other resource; needs `pole/resource-deployments.write`. The release that waits for the deployment completes, and no new release appears.        |
 
 MongoDB remains the source of truth, but application consumers do not receive a feature-wide
 database context.
@@ -53,18 +60,17 @@ a writer, explicit confirmation and a fresh revision. Polling and reconnect refr
 history; read failures retain the loaded page as stale, scope changes cancel and clear it, and
 conflict keeps the selected context until an explicit refresh and new confirmation.
 
-Shared desired-state changes advance one logical resource revision and transactionally fan out to
-the desired deployment set. Update, rollback, redeploy, image-tag and source-build releases exclude
-targets already being removed; inventory and finalization still retain those targets for cleanup.
-Configuration comparisons use values across serialization boundaries, including literal and logical
-environment references. Tags-only updates advance the logical revision without restarting physical
-reconciliation or replacing its current claim. A request with identical configuration, tags and exposure, or
-with the current deployment settings, creates neither a revision nor a release and records only an audit
-entry; redeploy remains the explicit request to reapply them.
-Reconciliation then proceeds independently per physical generation.
-Release entries identify the exact deployment, resource revision, generation, and operation they
-track, allowing an aggregate release to report success, failure, or partial failure without a
-completion from one target masking the state of another.
+Shared desired-state changes advance one logical resource revision and transactionally fan out to the
+desired deployment set. Update, rollback, redeploy, image-tag and source-build releases exclude targets
+already being removed; inventory and finalization still retain those targets for cleanup. Configuration
+comparisons use values across serialization boundaries, including literal and logical environment
+references. Tags-only updates advance the logical revision without restarting physical reconciliation or
+replacing its current claim. A request with identical configuration, tags, exposure, replicas and compute
+profile creates neither a revision nor a release and records only an audit entry; redeploy remains the
+explicit request to reapply them. Reconciliation then proceeds independently per physical generation.
+Release entries identify the exact deployment, resource revision, generation, and operation they track,
+allowing an aggregate release to report success, failure, or partial failure without a completion from one
+target masking the state of another.
 
 Web Services default to `Private`: creation does not reserve a public hostname or create an Ingress,
 and no public endpoint is advertised. `Public` is an explicit exposure choice that requires a

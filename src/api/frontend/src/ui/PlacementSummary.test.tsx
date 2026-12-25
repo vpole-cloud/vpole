@@ -20,7 +20,7 @@ afterEach(async () => {
 })
 const retryAt = new Date(2026, 11, 24, 10, 32, 15)
 const failing = (changes: Partial<ResourcePlacement>): ResourcePlacement => ({
-  ...webService().deployments[0],
+  ...webService().placement!,
   status: 'Failed',
   failureCode: 'TargetUnavailable',
   failedAttempts: 2,

@@ -270,7 +270,7 @@ or mutation caches, URLs or browser storage. Write-only values and bounded log b
 local state and clear on their ownership/visibility/permission boundaries. Runtime NDJSON parsing
 limits individual frames, unfinished tails and aggregate data independently of network chunks.
 
-E2E uses `resource-row-<id>`, `deployment-row-<id>`, `operation-row-<id>`, `health-target-<id>`,
+E2E uses `resource-row-<id>`, `deployment-<id>`, `operation-row-<id>`, `health-target-<id>`,
 `build-row-<id>` and `release-row-<id>` containers. Scope repeated status IDs to their container or
 visible panel. Buttons/fields/dialogs use role or label locators. Lint rejects incomplete union
 switches, floating promises, concrete module imports in shared data adapters, and raw fetch outside

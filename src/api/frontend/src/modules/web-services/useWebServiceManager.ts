@@ -1,30 +1,28 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { fetchScopedQuery } from '../../data/fetchScopedQuery'
 import { useWebServiceEligibility } from './useWebServiceEligibility'
 import { useAppServices } from '../../shell/AppContext'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { invalidateWebServiceState } from './invalidate'
 import { useApiScope } from '../../data/useApiScope'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import {
-  addWebServiceHostnameBinding,
   createWebService,
   deleteWebService,
-  deleteWebServiceHostnameBinding,
-  fetchWebServiceHostnameBindings,
-  retryWebServiceDeployment,
+  retryResourceDeployment,
   updateWebService,
-  updateWebServiceDeployment,
+  updateWebServiceScale,
 } from '../../api'
 import type {
-  HostnameBinding,
   LoadStatus,
-  WebServiceDeploymentUpdateInput,
+  WebService,
+  WebServiceDeployment,
   WebServiceInput,
+  WebServiceScale,
 } from '../../types'
 import { useWebServiceInventory } from './useWebServiceInventory'
+import { resourceDeploymentPermissions } from '../operations/permissions'
 import { webServicePermissions } from './permissions'
 
 interface UseWebServicesManagerOptions {
@@ -61,9 +59,12 @@ export function useWebServicesManager({
   const inGroup = { resourceGroupId }
   const canWrite = tenant.can(webServicePermissions.write, inGroup)
   const canDelete = tenant.can(webServicePermissions.delete, inGroup)
+  const canRetry = tenant.can(resourceDeploymentPermissions.write, inGroup)
   // A permission change in the service's group fences pending writes. The catalog has no one group: its
   // `remove` checks the row's group before it starts.
-  const mutation = useScopedMutation(`${scope.identity}:web-service-write:${canWrite}:${canDelete}`)
+  const mutation = useScopedMutation(
+    `${scope.identity}:web-service-write:${canWrite}:${canDelete}:${canRetry}`,
+  )
   const { items, page, isCurrentPage, isUnconfirmed, status, error, failure, refresh, removeItem } =
     useWebServiceInventory({ apiBaseUrl, token, tenantId, enabled, pageNumber, pageSize, search })
   const [submitStatus, setSubmitStatus] = useState<LoadStatus>('idle')
@@ -74,38 +75,6 @@ export function useWebServicesManager({
     active && canWrite,
     resourceGroupId,
   )
-  const [hostnameBindingsByDeployment, setHostnameBindingsByDeployment] = useState<
-    Record<string, HostnameBinding[]>
-  >({})
-
-  const loadHostnameBindings = useCallback(
-    async (webServiceId: string, deploymentId: string) => {
-      try {
-        const bindings = await fetchScopedQuery(
-          scope,
-          ['web-services', 'hostnames', webServiceId, deploymentId],
-          (signal) =>
-            fetchWebServiceHostnameBindings(
-              apiBaseUrl,
-              webServiceId,
-              deploymentId,
-              credential(),
-              tenantId,
-              signal,
-            ),
-        )
-        if (!isCurrent()) return []
-        setHostnameBindingsByDeployment((current) => ({ ...current, [deploymentId]: bindings }))
-        return bindings
-      } catch (loadError) {
-        if (!isCurrent()) return []
-        setSubmitError(errorMessage(loadError, 'Unable to load hostname bindings.'))
-        return []
-      }
-    },
-    [apiBaseUrl, tenantId, credential, scope, isCurrent],
-  )
-
   const submit = async <T>(action: () => Promise<T>, fallback: string, permitted = canWrite) => {
     if (!permitted) throw new Error('Your access does not allow changing this.')
     try {
@@ -147,73 +116,26 @@ export function useWebServicesManager({
     )
   }
 
-  const updateDeployment = (
-    id: string,
-    deploymentId: string,
-    input: WebServiceDeploymentUpdateInput,
-  ) =>
+  const updateScale = (service: WebService, scale: WebServiceScale) =>
     submit(
-      () => updateWebServiceDeployment(apiBaseUrl, id, deploymentId, input, credential(), tenantId),
+      () => updateWebServiceScale(apiBaseUrl, service, scale, credential(), tenantId),
       'Unable to update the deployment.',
     )
 
-  const retryDeployment = (
-    id: string,
-    deploymentId: string,
-    expectedDeploymentRevision: number,
-    expectedOperation: 'Apply' | 'Delete' = 'Apply',
-  ) =>
+  const retryDeployment = (placement: WebServiceDeployment) =>
     submit(
       () =>
-        retryWebServiceDeployment(
+        retryResourceDeployment(
           apiBaseUrl,
-          id,
-          deploymentId,
-          {
-            expectedDeploymentRevision,
-            expectedOperation,
-          },
+          placement.deploymentId,
+          placement.deploymentRevision,
+          placement.desiredOperation,
           credential(),
           tenantId,
         ),
       'Unable to retry the deployment.',
+      canRetry,
     )
-
-  const addHostname = async (
-    webServiceId: string,
-    deploymentId: string,
-    input: { tenantDomainZoneId: string; relativeName: string; technicalName: string },
-  ) => {
-    await submit(
-      () =>
-        addWebServiceHostnameBinding(
-          apiBaseUrl,
-          webServiceId,
-          deploymentId,
-          input,
-          credential(),
-          tenantId,
-        ),
-      'Unable to add the hostname alias.',
-    )
-    await loadHostnameBindings(webServiceId, deploymentId)
-  }
-
-  const removeHostname = async (webServiceId: string, deploymentId: string, bindingId: string) => {
-    await submit(
-      () =>
-        deleteWebServiceHostnameBinding(
-          apiBaseUrl,
-          webServiceId,
-          deploymentId,
-          bindingId,
-          credential(),
-          tenantId,
-        ),
-      'Unable to remove the hostname alias.',
-    )
-    await loadHostnameBindings(webServiceId, deploymentId)
-  }
 
   const remove = async (id: string, groupId = resourceGroupId) => {
     setDeletingId(id)
@@ -251,15 +173,11 @@ export function useWebServicesManager({
     submitError,
     deletingId,
     ...eligibility,
-    hostnameBindingsByDeployment,
     refresh,
-    loadHostnameBindings,
     create,
     update,
     remove,
-    updateDeployment,
+    updateScale,
     retryDeployment,
-    addHostname,
-    removeHostname,
   }
 }

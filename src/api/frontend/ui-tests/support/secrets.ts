@@ -27,9 +27,9 @@ export const tenantSecret = (
 })
 type TenantSecret = ReturnType<typeof tenantSecret>
 
-/** Every deployment of `service` gets DATABASE_PASSWORD under the name `variable`, or all keys without one. */
+/** The deployment of `service` gets DATABASE_PASSWORD under the name `variable`, or all keys without one. */
 export const secretUsage = (
-  service: { id: string; deployments: readonly { deploymentId: string }[] },
+  service: { id: string; placement: { deploymentId: string } },
   variable?: string,
   changes: Record<string, unknown> = {},
 ) => ({
@@ -43,7 +43,7 @@ export const secretUsage = (
     keyMappings: (variable ? { DATABASE_PASSWORD: variable } : {}) as Record<string, string>,
     ...changes,
   },
-  affectedDeploymentIds: service.deployments.map((deployment) => deployment.deploymentId),
+  affectedDeploymentIds: [service.placement.deploymentId],
 })
 
 /** The copy of a Secret that `deployment` reads, current unless `changes` say otherwise. */

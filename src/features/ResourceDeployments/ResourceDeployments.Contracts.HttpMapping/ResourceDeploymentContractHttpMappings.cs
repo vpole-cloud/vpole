@@ -135,12 +135,6 @@ public static class ResourceDeploymentContractHttpMappings
             "Resource deployment ingress configuration changed",
             ("resourceId", changed.ResourceId),
             ("resourceDeploymentId", changed.ResourceDeploymentId)),
-        ResourceDeploymentRetryUnavailable unavailable => Problem(
-            HttpStatusCode.Conflict,
-            "resource-deployments.retry-unavailable",
-            "Resource deployment operation is not retryable",
-            ("resourceId", unavailable.ResourceId),
-            ("resourceDeploymentId", unavailable.ResourceDeploymentId)),
         ResourceDeploymentComputeConfigurationChanged changed => Problem(
             HttpStatusCode.Conflict,
             "resource-deployments.compute-profile-changed",

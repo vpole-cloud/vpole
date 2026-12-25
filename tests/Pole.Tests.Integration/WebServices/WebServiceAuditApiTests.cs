@@ -46,7 +46,7 @@ public sealed class WebServiceAuditApiTests(
         };
         using var update = await Client.PutAsJsonAsync(
             $"/api/v1/web-services/{serviceId}",
-            new UpdateWebServiceRequestBody(changedSpec, ImmutableHashSet.Create("audited"), body.Exposure, 1));
+            new UpdateWebServiceRequestBody(changedSpec, ImmutableHashSet.Create("audited"), body.Exposure, Replicas: 2, ExpectedRevision: 1));
         Assert.Equal(HttpStatusCode.Accepted, update.StatusCode);
 
         using var tokenResponse = await Client.PostAsJsonAsync(

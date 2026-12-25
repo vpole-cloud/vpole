@@ -46,7 +46,7 @@ public sealed class RealtimeObservationBrowserE2ETests(
 
             await fixture.UseInteractiveClientTokenLifespanAsync(resources, TimeSpan.FromMinutes(5), ct);
             var service = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{owned.Id}", null, ct);
-            var placement = Assert.Single(service.GetProperty("deployments").EnumerateArray());
+            var placement = service.GetProperty("placement");
             var deploymentId = Text(placement, "deploymentId");
             var revision = placement.GetProperty("deploymentRevision").GetInt64();
             var generation = placement.GetProperty("desiredGeneration").GetInt64();

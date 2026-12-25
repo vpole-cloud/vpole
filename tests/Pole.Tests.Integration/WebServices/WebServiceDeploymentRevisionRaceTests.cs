@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Actors;
 using Pole.Features.Domains.Application.Endpoints;
 using Pole.Features.Domains.Contracts;
 using Pole.Features.Domains.Domain;
@@ -12,8 +13,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
-using Pole.Features.WebServices.Application.Endpoints.Deployments;
-using Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
+using Pole.Features.WebServices.Application.Endpoints.Hostnames;
 using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
@@ -33,6 +33,37 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     private const int MaxAttempts = 3;
     private const string Updated = "pole.web-services/v1/web-service-updated";
     private int _reads;
+    private int? _advanceTimes;
+
+    /// <summary>Lets a request through the Mediator see a revision that advances after its read.</summary>
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        var registered = services.Last(item => item.ServiceType == typeof(LoadResourceDeploymentSet));
+        services.Add(
+            new ServiceDescriptor(
+                typeof(LoadResourceDeploymentSet),
+                provider =>
+                {
+                    var load = (LoadResourceDeploymentSet)registered.ImplementationFactory!(provider);
+                    LoadResourceDeploymentSet advancing = async (request, ct) =>
+                    {
+                        var snapshot = await load(request, ct);
+                        if (_advanceTimes is { } times)
+                            await AdvanceRevisionAsync(request.ResourceId, times, ct);
+                        return snapshot;
+                    };
+                    return advancing;
+                },
+                registered.Lifetime));
+    }
+
+    /// <summary>A command that names its service reads the authorized ID of the actor of the scope.</summary>
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
+    }
 
     [Fact]
     public async Task Delete_service_accepts_a_revision_advanced_after_its_read()
@@ -70,27 +101,18 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     {
         var (service, deployment) = await CreatePublicServiceAsync();
         var zone = await CreateZoneAsync(deployment.DeploymentTargetId);
-        var add = ActivatorUtilities.CreateInstance<AddWebServiceDeploymentHostnameHandler>(
-            Services,
-            AdvanceAfterExactRead(times: 1));
+        _advanceTimes = 1;
 
-        var added = await add.HandleAsync(AddRequest(service.Id, deployment.DeploymentId, zone));
+        var added = (await Mediator.Send(AddRequest(service.Name, zone))).AssertHandlerOutcome();
 
         Assert.Equal(2, Assert.IsType<PlacementSummaryDto>(added.Value).Ingress!.Hostnames.Count());
         Assert.Equal(2, _reads);
         var custom = Assert.Single(await LoadCustomBindingsAsync(service.Id));
 
         _reads = 0;
-        var delete = ActivatorUtilities.CreateInstance<DeleteWebServiceDeploymentHostnameHandler>(
-            Services,
-            AdvanceAfterExactRead(times: 1));
-        var removed = await delete.HandleAsync(
-            new DeleteWebServiceDeploymentHostnameRequest(
-                service.Id,
-                deployment.DeploymentId,
-                custom.Id,
-                Data.TenantId,
-                Data.User));
+        var removed = (await Mediator.Send(
+                new DeleteWebServiceHostnameRequest(service.Name, custom.Id, Data.TenantId, Data.User)))
+            .AssertHandlerOutcome();
 
         Assert.Single(Assert.IsType<PlacementSummaryDto>(removed.Value).Ingress!.Hostnames);
         Assert.Equal(2, _reads);
@@ -102,13 +124,11 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     {
         var (service, deployment) = await CreatePublicServiceAsync();
         var zone = await CreateZoneAsync(deployment.DeploymentTargetId);
-        var add = ActivatorUtilities.CreateInstance<AddWebServiceDeploymentHostnameHandler>(
-            Services,
-            AdvanceAfterExactRead(times: int.MaxValue));
+        _advanceTimes = int.MaxValue;
 
-        var result = await add.HandleAsync(AddRequest(service.Id, deployment.DeploymentId, zone));
+        var result = (await Mediator.Send(AddRequest(service.Name, zone))).AssertHandlerOutcome();
 
-        var error = Assert.IsType<WebServiceDeploymentHostnameError>(result.Value);
+        var error = Assert.IsType<WebServiceHostnameError>(result.Value);
         AssertDeploymentChanged(error.Value);
         Assert.Equal(MaxAttempts, _reads);
         Assert.Empty(await LoadCustomBindingsAsync(service.Id));
@@ -119,13 +139,13 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     [InlineData("update", typeof(UpdateWebServiceResponse))]
     [InlineData("update-expected-revision", typeof(UpdateWebServiceResponse))]
     [InlineData("image-tag", typeof(UpdateWebServiceImageTagResponse))]
-    [InlineData("scale", typeof(PlacementSummaryDto))]
+    [InlineData("scale", typeof(UpdateWebServiceResponse))]
     public async Task Update_accepts_a_revision_advanced_after_its_read(string operation, Type accepted)
     {
-        var (service, deployment) = await CreatePublicServiceAsync();
+        var (service, _) = await CreatePublicServiceAsync();
         var before = await ReadWritesAsync(service.Id);
 
-        var result = await UpdateAsync(operation, service, deployment.DeploymentId, AdvanceAfterSetRead(times: 1));
+        var result = await UpdateAsync(operation, service, AdvanceAfterSetRead(times: 1));
 
         Assert.IsType(accepted, result);
         Assert.Equal(2, _reads);
@@ -141,13 +161,12 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     [InlineData("scale")]
     public async Task Update_reports_the_conflict_without_writes_after_its_last_attempt(string operation)
     {
-        var (service, deployment) = await CreatePublicServiceAsync();
+        var (service, _) = await CreatePublicServiceAsync();
         var before = await ReadWritesAsync(service.Id);
 
         var result = await UpdateAsync(
             operation,
             service,
-            deployment.DeploymentId,
             AdvanceAfterSetRead(times: int.MaxValue));
 
         AssertDeploymentChanged(ErrorOf(result));
@@ -158,17 +177,17 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     [Fact]
     public async Task Update_with_an_expected_revision_still_rejects_a_change_of_the_service()
     {
-        var (service, deployment) = await CreatePublicServiceAsync();
+        var (service, _) = await CreatePublicServiceAsync();
         var load = Services.GetRequiredService<LoadResourceDeploymentSet>();
         LoadResourceDeploymentSet scaleAfterRead = async (request, ct) =>
         {
             var snapshot = await load(request, ct);
             if (++_reads == 1)
-                (await Mediator.Send(ScaleRequest(service.Id, deployment.DeploymentId), ct)).AssertSuccess();
+                (await Mediator.Send(ScaleRequest(service), ct)).AssertSuccess();
             return snapshot;
         };
 
-        var result = await UpdateAsync("update-expected-revision", service, deployment.DeploymentId, scaleAfterRead);
+        var result = await UpdateAsync("update-expected-revision", service, scaleAfterRead);
 
         Assert.IsType<WebServiceUpdateConflict>(ErrorOf(result));
         var stored = await LoadServiceAsync(service.Id);
@@ -179,7 +198,6 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     private async Task<object?> UpdateAsync(
         string operation,
         WebService service,
-        string deploymentId,
         LoadResourceDeploymentSet load)
     {
         switch (operation)
@@ -201,8 +219,8 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
                             new UpdateWebServiceImageTagRequestBody("1.28", "test"),
                             Authorization: $"Bearer {issued.RawToken}"))).Value;
             case "scale":
-                return (await ActivatorUtilities.CreateInstance<UpdateWebServiceDeploymentHandler>(Services, load)
-                    .HandleAsync(ScaleRequest(service.Id, deploymentId))).Value;
+                return (await ActivatorUtilities.CreateInstance<UpdateWebServiceHandler>(Services, load)
+                    .HandleAsync(ScaleRequest(service))).Value;
             default:
                 var spec = service.Spec.ToDto();
                 spec = spec with
@@ -220,16 +238,20 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
                                 spec,
                                 service.Tags.ToImmutableHashSet(),
                                 service.Exposure.Mode,
-                                operation == "update-expected-revision" ? service.ActiveRevision : null),
+                                Replicas: 2,
+                                ExpectedRevision: operation == "update-expected-revision" ? service.ActiveRevision : null),
                             Data.TenantId,
                             Data.User))).Value;
         }
     }
 
-    private UpdateWebServiceDeploymentRequest ScaleRequest(string serviceId, string deploymentId) => new(
-        serviceId,
-        deploymentId,
-        new UpdateWebServiceDeploymentBody(3),
+    private UpdateWebServiceRequest ScaleRequest(WebService service) => new(
+        service.Id,
+        new UpdateWebServiceRequestBody(
+            service.Spec.ToDto(),
+            service.Tags.ToImmutableHashSet(),
+            service.Exposure.Mode,
+            Replicas: 3),
         Data.TenantId,
         Data.User);
 
@@ -237,7 +259,6 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     {
         UpdateWebServiceError error => error.Value,
         UpdateWebServiceImageTagError error => error.Value,
-        UpdateWebServiceDeploymentError error => error.Value,
         _ => result,
     };
 
@@ -268,17 +289,6 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
         };
     }
 
-    private LoadExactResourceDeployment AdvanceAfterExactRead(int times)
-    {
-        var load = Services.GetRequiredService<LoadExactResourceDeployment>();
-        return async (request, ct) =>
-        {
-            var snapshot = await load(request, ct);
-            await AdvanceRevisionAsync(request.ResourceId, times, ct);
-            return snapshot;
-        };
-    }
-
     private async Task AdvanceRevisionAsync(string serviceId, int times, CancellationToken ct)
     {
         if (++_reads > times)
@@ -299,7 +309,7 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
             {
                 Body = template.Body with { Exposure = WebServiceExposureMode.Public },
             })).AssertSuccess();
-        return (await LoadServiceAsync(created.WebServiceId), Assert.Single(created.Deployments));
+        return (await LoadServiceAsync(created.WebServiceId), created.Placement);
     }
 
     private async Task<string> CreateZoneAsync(string deploymentTargetId)
@@ -313,13 +323,11 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
         return Assert.IsType<TenantDomainZoneSnapshot>(outcome.AssertHandlerOutcome().Value).Id;
     }
 
-    private AddWebServiceDeploymentHostnameRequest AddRequest(string serviceId, string deploymentId, string zoneId) =>
-        new(
-            serviceId,
-            deploymentId,
-            new AddWebServiceDeploymentHostnameBody(zoneId, "api", "api-hostname"),
-            Data.TenantId,
-            Data.User);
+    private AddWebServiceHostnameRequest AddRequest(string serviceName, string zoneId) => new(
+        serviceName,
+        new AddWebServiceHostnameBody(zoneId, "api", "api-hostname"),
+        Data.TenantId,
+        Data.User);
 
     private Task<WebService> LoadServiceAsync(string id) =>
         Fixture.Database.WebServices().Find(item => item.Id == id).SingleAsync();

@@ -11,7 +11,7 @@ using Pole.Features.Domains.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.WebServices.Application.Endpoints;
-using Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
+using Pole.Features.WebServices.Application.Endpoints.Hostnames;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Http;
 using Pole.Tests.Integration.Infrastructure;
@@ -31,8 +31,8 @@ public sealed class HostnameEndpointTests(
         var services = Fixture.Database.GetCollection<WebService>("WebServices");
         var current = await services.Find(item => item.Id == created.WebServiceId).SingleAsync();
         Assert.IsType<PreparedWebServiceLifecycle>(current.Lifecycle);
-        var deployment = Assert.Single(created.Deployments);
-        using var preparedRejected = await AddAsync(zone.Id, created.WebServiceId, deployment.DeploymentId, "api");
+        var deployment = created.Placement;
+        using var preparedRejected = await AddAsync(zone.Id, "api");
         Assert.Equal(HttpStatusCode.Conflict, preparedRejected.StatusCode);
 
         // Seed the accepted owner configuration; artifact promotion is intentionally absent from this endpoint test.
@@ -49,7 +49,7 @@ public sealed class HostnameEndpointTests(
         var releases = Fixture.Database.GetCollection<WebServiceRelease>("WebServiceReleases");
         Assert.Equal(0, await releases.CountDocumentsAsync(item => item.WebServiceId == current.Id));
 
-        using var added = await AddAsync(zone.Id, current.Id, deployment.DeploymentId, "@");
+        using var added = await AddAsync(zone.Id, "@");
         Assert.Equal(HttpStatusCode.Accepted, added.StatusCode);
         var summary = (await added.Content.ReadFromJsonAsync<PlacementSummaryDto>())!;
         Assert.Equal(ResourceDeploymentStatus.Prepared, summary.Status);
@@ -62,11 +62,11 @@ public sealed class HostnameEndpointTests(
             (await services.Find(item => item.Id == current.Id).SingleAsync()).Lifecycle);
 
         var bindings = (await Client.GetFromJsonAsync<WebServiceHostnameBindingDto[]>(
-            $"/api/v1/web-services/{current.Id}/deployments/{deployment.DeploymentId}/hostnames"))!;
+            $"/api/v1/web-services/{current.Id}/hostnames"))!;
         var custom = Assert.Single(bindings, item => item.TechnicalName == "custom-hostname");
         Assert.Null(custom.GitOps);
         using var deleted = await Client.DeleteAsync(
-            $"/api/v1/web-services/{current.Id}/deployments/{deployment.DeploymentId}/hostnames/{custom.Id}");
+            $"/api/v1/web-services/{current.Name}/hostnames/{custom.Id}");
         Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
         var removed = await placements.Find(item => item.Id == original.Id).SingleAsync();
         Assert.IsType<PreparedResourceDeploymentState>(removed.State);
@@ -91,10 +91,9 @@ public sealed class HostnameEndpointTests(
     [Fact]
     public async Task HostnameLongerThanDnsLimitReturnsTypedBadRequestWithoutReservation()
     {
-        var (zone, created) = await CreateOwnerAsync(WebServiceCreationMode.Image);
-        var deployment = Assert.Single(created.Deployments);
+        var (zone, _) = await CreateOwnerAsync(WebServiceCreationMode.Image);
         var relative = string.Join('.', Enumerable.Repeat(new string('a', 63), 3).Append(new string('b', 50)));
-        using var invalid = await AddAsync(zone.Id, created.WebServiceId, deployment.DeploymentId, relative);
+        using var invalid = await AddAsync(zone.Id, relative);
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         Assert.Contains("domains.hostname.invalid-name", await invalid.Content.ReadAsStringAsync());
         Assert.Equal(
@@ -135,11 +134,9 @@ public sealed class HostnameEndpointTests(
 
     private Task<HttpResponseMessage> AddAsync(
         string zoneId,
-        string resourceId,
-        string deploymentId,
         string relative) => Client.PostAsJsonAsync(
-        $"/api/v1/web-services/{resourceId}/deployments/{deploymentId}/hostnames",
-        new AddWebServiceDeploymentHostnameBody(zoneId, relative, "custom-hostname"));
+        "/api/v1/web-services/web-api/hostnames",
+        new AddWebServiceHostnameBody(zoneId, relative, "custom-hostname"));
 }
 
 public sealed class HostnameEndpointValidationTests
@@ -157,12 +154,11 @@ public sealed class HostnameEndpointValidationTests
         bool valid)
     {
         var id = ObjectId.GenerateNewId().ToString();
-        var request = new AddWebServiceDeploymentHostnameRequest(
-            id,
-            id,
-            new AddWebServiceDeploymentHostnameBody(id, relative, name),
+        var request = new AddWebServiceHostnameRequest(
+            "web-api",
+            new AddWebServiceHostnameBody(id, relative, name),
             id,
             new CurrentUser("validation-user", null));
-        Assert.Equal(valid, new AddWebServiceDeploymentHostnameValidator().Validate(request).IsValid);
+        Assert.Equal(valid, new AddWebServiceHostnameValidator().Validate(request).IsValid);
     }
 }

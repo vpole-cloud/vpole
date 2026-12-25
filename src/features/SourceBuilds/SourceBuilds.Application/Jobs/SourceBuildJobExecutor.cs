@@ -424,7 +424,6 @@ public sealed class SourceBuildJobExecutor(
         SourceBuildResourceDeploymentPlacementUnavailable => "ResourceDeploymentPlacementUnavailable",
         SourceBuildResourceDeploymentReplacementTargetMismatch => "ResourceDeploymentReplacementTargetMismatch",
         SourceBuildResourceDeploymentIngressConfigurationChanged => "ResourceDeploymentIngressConfigurationChanged",
-        SourceBuildResourceDeploymentRetryUnavailable => "ResourceDeploymentRetryUnavailable",
         SourceBuildResourceDeploymentComputeConfigurationChanged => "ResourceDeploymentComputeConfigurationChanged",
     };
 

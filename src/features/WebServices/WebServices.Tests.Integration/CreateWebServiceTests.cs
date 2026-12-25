@@ -50,7 +50,7 @@ public sealed class CreateWebServiceTests(
         var service = await fixture.WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
         Assert.Equal(request.TenantId, service.TenantId);
         Assert.Equal(_platform.IsolationScopeId, service.IsolationScopeId);
-        var placement = Assert.Single(created.Deployments);
+        var placement = created.Placement;
         var deployment = Assert.Single(_platform.Deployments);
         Assert.Equal(ResourcePlacementCapability.SingleTarget, deployment.PlacementCapability);
         Assert.Equal(service.Id, deployment.ResourceId);
@@ -95,9 +95,9 @@ public sealed class CreateWebServiceTests(
         var outcome = await Send(Request());
         var created = Assert.IsType<CreateWebServiceResponse>(outcome.Value);
         var service = await fixture.WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
-        var deployment = Assert.Single(created.Deployments);
+        var deployment = created.Placement;
         Assert.Equal(WebServiceExposureMode.Private, service.Exposure.Mode);
-        Assert.Equal("Private", service.ToDto([deployment]).Exposure.Mode);
+        Assert.Equal("Private", service.ToDto(deployment).Exposure.Mode);
         Assert.Null(deployment.Ingress);
         Assert.Empty(_platform.Zones);
         Assert.Empty(_platform.Bindings);
@@ -127,7 +127,7 @@ public sealed class CreateWebServiceTests(
         var created = Assert.IsType<CreateWebServiceResponse>(outcome.Value);
         Assert.Equal(
             TestPlatformDefaults.DeploymentTargetId,
-            Assert.Single(created.Deployments).DeploymentTargetId);
+            created.Placement.DeploymentTargetId);
     }
 
     [Fact]

@@ -57,7 +57,7 @@ public sealed record RedeployWebServiceResponse(
     string Id,
     long ResourceRevision,
     string ReleaseId,
-    IReadOnlyList<PlacementSummaryDto> Deployments
+    PlacementSummaryDto Placement
 );
 
 public union RedeployWebServiceOutcome(RedeployWebServiceResponse, RedeployWebServiceError);
@@ -85,14 +85,13 @@ public sealed class RedeployWebServiceHandler(
         if (webService.Lifecycle is not ActiveWebServiceLifecycle)
             return Error(new WebServiceLifecycleMutationStateError(new WebServiceUpdateUnavailable(webService.Id)));
 
-        var deploymentInventory = await loadResourceDeploymentSet(
+        var placements = await loadResourceDeploymentSet(
             new LoadResourceDeploymentSetRequest(
                 TenantId: webService.TenantId,
                 ResourceType: WebServiceResourceDeployment.ResourceType,
                 ResourceId: webService.Id),
             cancellationToken: cancellationToken);
-        var deployments = deploymentInventory.Where(WebServiceDeploymentWorkflow.IsDesiredPlacement).ToArray();
-        if (deployments.Length == 0)
+        if (placements.SingleOrDefault(WebServiceDeploymentWorkflow.IsDesiredPlacement) is not { } placement)
             return Error(
                 new WebServiceLifecycleMutationStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
 
@@ -106,15 +105,14 @@ public sealed class RedeployWebServiceHandler(
                         WebServiceResourceDeployment.ResourceType,
                         webService.Id,
                         updated.ActiveRevision,
-                        deployments.Select(deployment => WebServiceDeploymentWorkflow.ToSetApplyItem(deployment))
-                            .ToArray()),
+                        [WebServiceDeploymentWorkflow.ToSetApplyItem(placement)]),
                     transaction.Session,
                     ct);
                 if (deploymentsResult is ResourceDeploymentMutationError deploymentsFailure)
                     return transaction.Abort(Error(new RedeployWebServiceError(deploymentsFailure)));
-                var updatedDeployments = ((MutatedResourceDeployments)deploymentsResult.Value).Placements;
+                var updatedPlacement = ((MutatedResourceDeployments)deploymentsResult.Value).Placements.Single();
                 var updatedEvent
-                    = updated.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployments(updatedDeployments));
+                    = updated.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployments([updatedPlacement]));
 
                 var persisted = await persistUpdatedWebService(
                     transaction.Session,
@@ -142,7 +140,7 @@ public sealed class RedeployWebServiceHandler(
                     request.User.UserId,
                     request.User.Email,
                     updated.Spec,
-                    WebServiceDeploymentWorkflow.ToReleaseDeployments(updatedDeployments),
+                    WebServiceDeploymentWorkflow.ToReleaseDeployments([updatedPlacement]),
                     traceId: updatedEvent.EventCore.TraceId,
                     correlationId: updatedEvent.EventCore.CorrelationId,
                     new WebServiceReleaseFactory.CreateOptions(
@@ -157,7 +155,7 @@ public sealed class RedeployWebServiceHandler(
                             updated.Id,
                             updated.ActiveRevision,
                             release.Id,
-                            updatedDeployments)));
+                            updatedPlacement)));
             },
             cancellationToken);
     }

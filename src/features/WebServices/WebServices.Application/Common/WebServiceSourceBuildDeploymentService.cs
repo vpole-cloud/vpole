@@ -214,10 +214,6 @@ public sealed class WebServiceSourceBuildDeploymentService(
             webServiceId,
             new SourceBuildResourceDeploymentRejection(
                 new SourceBuildResourceDeploymentIngressConfigurationChanged(ingressChanged.ResourceDeploymentId))),
-        ResourceDeploymentRetryUnavailable retryUnavailable => new SourceBuildWebServiceDeploymentRejected(
-            webServiceId,
-            new SourceBuildResourceDeploymentRejection(
-                new SourceBuildResourceDeploymentRetryUnavailable(retryUnavailable.ResourceDeploymentId))),
         ResourceDeploymentComputeConfigurationChanged => new SourceBuildWebServiceDeploymentRejected(
             webServiceId,
             new SourceBuildResourceDeploymentRejection(new SourceBuildResourceDeploymentComputeConfigurationChanged())),

@@ -517,7 +517,8 @@ public sealed class DeclarativePipelineCoreTests(
                     current.Spec.ToDto() with { Image = new ImageInfoDto("docker.io", "nginx", "manual") },
                     [],
                     WebServiceExposureMode.Private,
-                    current.ActiveRevision),
+                    Replicas: 2,
+                    ExpectedRevision: current.ActiveRevision),
                 current.TenantId,
                 Data.User));
         var error = Assert.IsType<UpdateWebServiceError>(result.AssertHandlerOutcome().Value);
@@ -993,7 +994,8 @@ public sealed class DeclarativePipelineCoreTests(
                     current.Spec.ToDto() with { Image = new ImageInfoDto("docker.io", "nginx", "manual-change") },
                     [],
                     WebServiceExposureMode.Private,
-                    current.ActiveRevision),
+                    Replicas: 2,
+                    ExpectedRevision: current.ActiveRevision),
                 service.TenantId,
                 Data.User));
         Assert.Equal(

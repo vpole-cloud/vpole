@@ -712,23 +712,21 @@ function DependencySecretAccess({
   const binding = usage.resource?.find(
     (item) => item.binding.consumerType === sourceType && item.binding.consumerId === service.id,
   )
-  const live = service.deployments.filter(
-    (item) => item.desiredOperation !== 'Delete' && item.status !== 'Deleted',
-  )
+  const { placement } = service
+  const live =
+    placement?.desiredOperation === 'Apply' && placement.status !== 'Deleted' ? placement : null
   const eligible = Boolean(
     secret &&
     secret.managedBy?.sharingPolicy !== 'OwnerOnly' &&
     secret.resourceGroupId === service.resourceGroupId &&
     secret.isolationScopeId === service.isolationScopeId &&
-    live.length &&
-    live.every((item) => item.isolationScopeId === secret.isolationScopeId),
+    live?.isolationScopeId === secret.isolationScopeId,
   )
   const covered = Boolean(
     binding &&
-    live.every(
-      (item) =>
-        binding.binding.allDeployments || binding.binding.deploymentIds.includes(item.deploymentId),
-    ),
+    (!live ||
+      binding.binding.allDeployments ||
+      binding.binding.deploymentIds.includes(live.deploymentId)),
   )
   const mutation = useWebServiceMutation(scope, canBind)
   const metadataCurrent = choicesCurrent && hasHealthyCurrentQueryData(usage)

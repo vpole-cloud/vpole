@@ -60,7 +60,7 @@ const actions: Record<
       api.json(
         'DELETE',
         `/api/v1/web-services/${service.id}`,
-        { id: service.id, deployments: [] },
+        { id: service.id, placement: service.placement },
         202,
       )
     },
@@ -144,7 +144,7 @@ const actions: Record<
       api.json('GET', `/api/v1/secrets/${secret.id}`, secret)
       api.json('GET', `/api/v1/secrets/${secret.id}/usage`, [])
       api.json('GET', `/api/v1/secrets/${secret.id}/projections`, [])
-      api.json('GET', '/api/v1/resource-deployments', service.deployments)
+      api.json('GET', '/api/v1/resource-deployments', [service.placement])
       api.json('POST', `/api/v1/secrets/${secret.id}/bindings`, secret)
     },
     prepare: async (page) => {

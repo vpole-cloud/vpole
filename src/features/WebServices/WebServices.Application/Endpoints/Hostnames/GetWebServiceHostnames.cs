@@ -18,25 +18,25 @@ using Pole.Validation;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
 using Pole.Features.WebServices.Domain;
 
-namespace Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
+namespace Pole.Features.WebServices.Application.Endpoints.Hostnames;
 
-public static class GetWebServiceDeploymentHostnames
+public static class GetWebServiceHostnames
 {
     extension(IEndpointRouteBuilder app)
     {
-        public IEndpointRouteBuilder MapGetWebServiceDeploymentHostnamesEndpoint()
+        public IEndpointRouteBuilder MapGetWebServiceHostnamesEndpoint()
         {
             app.MapGet(
-                    "/{Id}/deployments/{DeploymentId}/hostnames",
+                    "/{Id}/hostnames",
                     async (
-                            IMediator mediator, [AsParameters] GetWebServiceDeploymentHostnamesRequest request,
+                            IMediator mediator, [AsParameters] GetWebServiceHostnamesRequest request,
                             CancellationToken cancellationToken) =>
                         (await mediator.Send(request, cancellationToken)).ToHttpResult(outcome => outcome switch
                         {
                             IReadOnlyList<WebServiceHostnameBindingDto> value => Results.Ok(value),
-                            GetWebServiceDeploymentHostnamesError error => MapError(error),
+                            WebServiceNotFound error => MapError(error),
                         }))
-                .WithName("GetWebServiceDeploymentHostnames")
+                .WithName("GetWebServiceHostnames")
                 .Produces<IReadOnlyList<WebServiceHostnameBindingDto>>();
             return app;
         }
@@ -76,50 +76,45 @@ public sealed record WebServiceHostnameBindingDto(
         status);
 }
 
-public union GetWebServiceDeploymentHostnamesError(WebServiceNotFound, WebServiceResourceDeploymentNotFound);
-
-public union GetWebServiceDeploymentHostnamesOutcome(
+public union GetWebServiceHostnamesOutcome(
     IReadOnlyList<WebServiceHostnameBindingDto>,
-    GetWebServiceDeploymentHostnamesError);
+    WebServiceNotFound);
 
 [RequiresTenantPermission(WebServicesPermissions.Read)]
-public sealed record GetWebServiceDeploymentHostnamesRequest(
+public sealed record GetWebServiceHostnamesRequest(
     [FromRoute] string Id,
-    [FromRoute] string DeploymentId,
     [FromTenantHeader] string TenantId
-) : IMediatorRequest<GetWebServiceDeploymentHostnamesOutcome>, ITenantResourceByIdOperation<WebService>;
+) : IMediatorRequest<GetWebServiceHostnamesOutcome>, ITenantResourceByIdOperation<WebService>;
 
-public sealed class GetWebServiceDeploymentHostnamesHandler(
+public sealed class GetWebServiceHostnamesHandler(
     LoadWebServiceById loadWebService,
-    LoadExactResourceDeployment loadExactResourceDeployment,
+    LoadResourceDeploymentSet loadPlacements,
     LoadHostnameBindingsForDeployment loadHostnameBindingsForDeployment,
     IGitOpsMutations git
-) : IMediatorOutcomeHandler<GetWebServiceDeploymentHostnamesRequest, GetWebServiceDeploymentHostnamesOutcome>
+) : IMediatorOutcomeHandler<GetWebServiceHostnamesRequest, GetWebServiceHostnamesOutcome>
 {
-    public async Task<GetWebServiceDeploymentHostnamesOutcome> HandleAsync(
-        GetWebServiceDeploymentHostnamesRequest request,
+    public async Task<GetWebServiceHostnamesOutcome> HandleAsync(
+        GetWebServiceHostnamesRequest request,
         CancellationToken cancellationToken = default)
     {
         if (await loadWebService(request.TenantId, request.Id, cancellationToken) is null)
-            return new GetWebServiceDeploymentHostnamesError(new WebServiceNotFound(request.Id));
+            return new WebServiceNotFound(request.Id);
 
-        var deployment = await loadExactResourceDeployment(
-            new LoadExactResourceDeploymentRequest(
+        var placements = await loadPlacements(
+            new LoadResourceDeploymentSetRequest(
                 TenantId: request.TenantId,
                 ResourceType: WebServiceResourceDeployment.ResourceType,
-                ResourceId: request.Id,
-                DeploymentId: request.DeploymentId),
+                ResourceId: request.Id),
             cancellationToken: cancellationToken);
-        if (deployment is null)
-            return new GetWebServiceDeploymentHostnamesError(
-                new WebServiceResourceDeploymentNotFound(request.Id, request.DeploymentId));
+        if (placements.SingleOrDefault() is not { } placement)
+            return new GetWebServiceHostnamesOutcome([]);
 
         var snapshots = await loadHostnameBindingsForDeployment(
             new LoadHostnameBindingsForDeploymentRequest(
                 TenantId: request.TenantId,
                 ResourceType: WebServiceResourceDeployment.ResourceType,
                 ResourceId: request.Id,
-                ResourceDeploymentId: request.DeploymentId),
+                ResourceDeploymentId: placement.DeploymentId),
             cancellationToken: cancellationToken);
         var statuses = await git.StatusesAsync(
             new LoadGitResourceStatusesRequest(
@@ -127,19 +122,18 @@ public sealed class GetWebServiceDeploymentHostnamesHandler(
                 "HostnameBinding",
                 snapshots.Select(item => item.Id).ToArray()),
             cancellationToken);
-        return new GetWebServiceDeploymentHostnamesOutcome(
+        return new GetWebServiceHostnamesOutcome(
             snapshots.Select(item =>
                     WebServiceHostnameBindingDto.FromSnapshot(item, statuses.GetValueOrDefault(item.Id)))
                 .ToArray());
     }
 }
 
-public sealed class GetWebServiceDeploymentHostnamesValidator
-    : AbstractValidator<GetWebServiceDeploymentHostnamesRequest>
+public sealed class GetWebServiceHostnamesValidator
+    : AbstractValidator<GetWebServiceHostnamesRequest>
 {
-    public GetWebServiceDeploymentHostnamesValidator()
+    public GetWebServiceHostnamesValidator()
     {
         RuleFor(request => request.Id).MongoObjectId("Web service ID");
-        RuleFor(request => request.DeploymentId).MongoObjectId("Resource deployment ID");
     }
 }

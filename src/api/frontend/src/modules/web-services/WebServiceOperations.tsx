@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { buildTone, releaseTone } from './statusTones'
-import { fetchSourceBuildJobs, fetchWebServiceReleases, retryWebServiceDeployment } from '../../api'
+import { fetchSourceBuildJobs, fetchWebServiceReleases, retryResourceDeployment } from '../../api'
 import { invalidateWebServiceState } from './invalidate'
 import { useWebServiceQuery } from './useWebServiceQuery'
 import { useApiScope } from '../../data/useApiScope'
@@ -60,14 +60,11 @@ export function WebServiceOperations({
                 const desiredOperation = placement.desiredOperation
                 if (desiredOperation !== 'Apply' && desiredOperation !== 'Delete')
                   return Promise.reject(new Error('Refresh this operation before retrying.'))
-                return retryWebServiceDeployment(
+                return retryResourceDeployment(
                   api.baseUrl,
-                  id,
                   operation.deployment.id,
-                  {
-                    expectedDeploymentRevision: placement.deploymentRevision!,
-                    expectedOperation: desiredOperation,
-                  },
+                  placement.deploymentRevision!,
+                  desiredOperation,
                   credential(),
                   api.tenantId,
                   signal,

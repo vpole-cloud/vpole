@@ -326,6 +326,7 @@ public sealed class DependencyBrowserE2ETests(
                     spec,
                     tags = new[] { "e2e" },
                     exposure = "Private",
+                    replicas = 1,
                     expectedRevision = latest.GetProperty("activeRevision").GetInt64(),
                 },
                 ct);

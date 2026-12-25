@@ -25,8 +25,6 @@ internal static class WebServiceAudit
     public const string RolledBack = Namespace + ".rolled-back";
     public const string ImageTagChanged = Namespace + ".image-tag-changed";
     public const string SourceBuildPromoted = Namespace + ".source-build-promoted";
-    public const string DeploymentUpdated = Namespace + ".deployment-updated";
-    public const string DeploymentRetried = Namespace + ".deployment-retried";
     public const string HostnameAdded = Namespace + ".hostname-added";
     public const string HostnameRemoved = Namespace + ".hostname-removed";
     public const string DeploymentTokenCreated = Namespace + ".deployment-token-created";
@@ -53,8 +51,6 @@ internal static class WebServiceAudit
             ImageTagField, MinReplicasField, MaxReplicasField, ReplicasField, ComputeProfileField, InternetAccessField,
         ];
 
-    private static readonly string[] PlacementFields = [ReplicasField, ComputeProfileField];
-
     public static TenantAuditActions Actions { get; } = new(
         Namespace,
         [
@@ -65,8 +61,6 @@ internal static class WebServiceAudit
             Readers(RolledBack, ConfigurationFields),
             Readers(ImageTagChanged, ImageTagField),
             Readers(SourceBuildPromoted, ImageTagField),
-            Readers(DeploymentUpdated, PlacementFields),
-            Readers(DeploymentRetried),
             Readers(HostnameAdded, HostnameField),
             Readers(HostnameRemoved, HostnameField),
             Readers(DeploymentTokenCreated, TokenNameField),

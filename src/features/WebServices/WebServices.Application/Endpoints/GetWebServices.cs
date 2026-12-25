@@ -86,7 +86,7 @@ public sealed class GetWebServicesHandler(
                 ResourceIds: page.Items.Select(item => item.Id).ToArray()),
             ct: cancellationToken);
         return new PaginatedResponse<WebServiceDto>(
-            Items: page.Items.Select(service => service.ToDto(placements.GetValueOrDefault(service.Id)) with
+            Items: page.Items.Select(service => service.ToDto(placements.GetValueOrDefault(service.Id)?.SingleOrDefault()) with
             {
                 GitOps = statuses.GetValueOrDefault(service.Id),
             }),

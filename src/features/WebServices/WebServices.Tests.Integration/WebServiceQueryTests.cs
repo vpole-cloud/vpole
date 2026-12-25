@@ -51,7 +51,7 @@ public sealed class WebServiceQueryTests(
         var service = Assert.Single(page.Items);
         Assert.Equal(1, page.TotalCount);
         Assert.Equal("api-beta", service.Name);
-        Assert.Single(service.Deployments);
+        Assert.NotNull(service.Placement);
     }
 
     [Fact]

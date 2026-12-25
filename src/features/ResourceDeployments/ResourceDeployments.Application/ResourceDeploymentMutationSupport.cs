@@ -72,14 +72,6 @@ internal static class ResourceDeploymentMutationSupport
         string.Equals(current.ClusterIssuerName, replacement.ClusterIssuerName, StringComparison.Ordinal) &&
         string.Equals(current.PublicBaseDomain, replacement.PublicBaseDomain, StringComparison.Ordinal);
 
-    public static bool Matches(ResourceDeploymentRequestedOperation expected, ResourceDeploymentOperation current) =>
-        (expected, current) switch
-        {
-            (ResourceDeploymentRequestedOperation.Apply, ResourceDeploymentOperation.Apply) => true,
-            (ResourceDeploymentRequestedOperation.Delete, ResourceDeploymentOperation.Delete) => true,
-            _ => false,
-        };
-
     public static async Task<ResourceDeploymentMutationOutcome> ReplaceAndEnqueueAsync(
         IMongoCollection<ResourceDeployment> resourceDeployments,
         StoreOutboxWrites storeOutboxWrites,

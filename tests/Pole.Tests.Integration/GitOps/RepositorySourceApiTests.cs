@@ -560,7 +560,7 @@ public sealed class RepositorySourceApiCoreTests(
     [Theory]
     [InlineData("retry")]
     [InlineData("update")]
-    public async Task Prepared_service_manual_deployment_mutations_return_conflict_without_writes(string operation)
+    public async Task Prepared_service_manual_mutations_return_conflict_without_writes(string operation)
     {
         var source = await Create();
         await Sync(source.Id);
@@ -574,14 +574,22 @@ public sealed class RepositorySourceApiCoreTests(
             .SingleAsync();
         var outboxCount = await Fixture.DbContext.OutboxMessages.CountDocumentsAsync(
             Builders<OutboxMessage>.Filter.Eq(item => item.TenantId, Data.TenantId));
-        var path = $"/api/v1/web-services/{service.Id}/deployments/{placement.Id}";
         using var response = operation == "retry"
-            ? await Client.PostAsJsonAsync(
-                path + "/retry",
-                new { expectedDeploymentRevision = placement.Revision, expectedOperation = "Apply" })
-            : await Client.PutAsJsonAsync(path, new { fixedReplicas = 2 });
+            ? await Client.PostAsync(
+                $"/api/v1/resource-deployments/{placement.Id}/retry" +
+                $"?expectedRevision={placement.Revision}&expectedOperation=Apply",
+                content: null)
+            : await Client.PutAsJsonAsync(
+                $"/api/v1/web-services/{service.Id}",
+                new UpdateWebServiceRequestBody(
+                    TestData.ValidWebServiceSpec(),
+                    service.Tags,
+                    service.Exposure.Mode,
+                    Replicas: 2));
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Contains("web-services.update-unavailable", await response.Content.ReadAsStringAsync());
+        Assert.Contains(
+            operation == "retry" ? "resource-deployments.retry.not-retryable" : "web-services.update-unavailable",
+            await response.Content.ReadAsStringAsync());
         var retained = await services.Find(item => item.Id == service.Id).SingleAsync();
         Assert.Equal(service.Revision, retained.Revision);
         Assert.IsType<PreparedWebServiceLifecycle>(retained.Lifecycle);

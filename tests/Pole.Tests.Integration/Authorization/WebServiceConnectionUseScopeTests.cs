@@ -190,7 +190,7 @@ public sealed class WebServiceConnectionUseScopeTests(
         await AnswerAsync(
             await Client.PutAsJsonAsync(
                 $"/api/v1/web-services/{service.Id}",
-                new UpdateWebServiceRequestBody(Spec(references), [], WebServiceExposureMode.Private)));
+                new UpdateWebServiceRequestBody(Spec(references), [], WebServiceExposureMode.Private, Replicas: 2)));
 
     private async Task<Answer> RollbackAsync(WebService service) => await AnswerAsync(
         await Client.PostAsJsonAsync(

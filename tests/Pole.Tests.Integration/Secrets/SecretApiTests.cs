@@ -295,7 +295,7 @@ public sealed class SecretApiTests(
         Assert.Equal(HttpStatusCode.Accepted, createdConsumer.StatusCode);
         var consumer = await createdConsumer.Content.ReadFromJsonAsync<CreateWebServiceResponse>();
         Assert.NotNull(consumer);
-        var deployment = Assert.Single(consumer.Deployments);
+        var deployment = consumer.Placement;
         var unknownKeys = await Client.PostAsJsonAsync(
             $"/api/v1/secrets/{secret.Id}/bindings",
             new

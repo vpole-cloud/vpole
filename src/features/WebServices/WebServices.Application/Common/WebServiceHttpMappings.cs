@@ -18,8 +18,7 @@ using Pole.Features.ResourceGroups.Contracts.HttpMapping;
 using Pole.Features.SourceBuilds.Contracts;
 using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Application.Endpoints;
-using Pole.Features.WebServices.Application.Endpoints.Deployments;
-using Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
+using Pole.Features.WebServices.Application.Endpoints.Hostnames;
 using Pole.Features.WebServices.Application.Endpoints.Releases;
 using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Application.Tokens;
@@ -32,9 +31,6 @@ public static class WebServiceHttpMappings
 
     public static HttpProblem MapError(WebServiceDeploymentTokenNotFound error) =>
         MapWebServiceDeploymentTokenNotFound(error);
-
-    public static HttpProblem MapError(GetWebServiceDeploymentHostnamesError error) =>
-        MapGetDeploymentHostnamesError(error);
 
     // The connection may join a group the caller cannot read, so the answer does not identify it.
     public static HttpProblem MapError(WebServiceConnectionConflict error) => Problem(
@@ -92,6 +88,7 @@ public static class WebServiceHttpMappings
         WebServiceLifecycleMutationStateError state => MapLifecycleMutationStateError(state),
         DeploymentTargetPublicIngressAdmissionError target => DeploymentTargetContractHttpMappings
             .MapPublicIngressAdmissionError(target),
+        ComputeProfileResolutionError compute => ComputeProfileContractHttpMappings.MapResolutionError(compute),
         GeneratedDomainZoneError zone => DomainContractHttpMappings.MapGeneratedZoneError(zone),
         GeneratedHostnameBindingError binding => DomainContractHttpMappings.MapGeneratedBindingError(binding),
         ResourceDeploymentMutationError deployment => ResourceDeploymentContractHttpMappings.MapMutationError(
@@ -159,35 +156,15 @@ public static class WebServiceHttpMappings
         WebServiceUpdateConflict conflict => MapError(conflict),
     };
 
-    public static HttpProblem MapError(UpdateWebServiceDeploymentError error) => error switch
+    public static HttpProblem MapError(WebServiceHostnameError error) => error switch
     {
-        WebServiceDeploymentMutationStateError state => MapDeploymentMutationStateError(state),
-        ComputeProfileResolutionError compute => ComputeProfileContractHttpMappings.MapResolutionError(compute),
-        ResourceDeploymentMutationError deployment => ResourceDeploymentContractHttpMappings.MapMutationError(
-            deployment),
-        AdvanceResourceDeploymentRevisionError revision => ResourceDeploymentContractHttpMappings.MapRevisionError(
-            revision),
-        WebServiceConnectionConflict conflict => MapError(conflict),
-        WebServiceDependencyUnavailable unavailable => MapError(unavailable),
-        WebServiceUpdateConflict conflict => MapError(conflict),
-        QuotaExecutionError quota => QuotaContractHttpMappings.MapExecutionError(quota),
-    };
-
-    public static HttpProblem MapError(RetryWebServiceDeploymentError error) => error switch
-    {
-        WebServiceDeploymentMutationStateError state => MapDeploymentMutationStateError(state),
-        ResourceDeploymentMutationError deployment => ResourceDeploymentContractHttpMappings.MapMutationError(
-            deployment),
-        AdvanceResourceDeploymentRevisionError revision => ResourceDeploymentContractHttpMappings.MapRevisionError(
-            revision),
-        WebServiceConnectionConflict conflict => MapError(conflict),
-        WebServiceDependencyUnavailable unavailable => MapError(unavailable),
-        WebServiceUpdateConflict conflict => MapError(conflict),
-    };
-
-    public static HttpProblem MapError(WebServiceDeploymentHostnameError error) => error switch
-    {
-        WebServiceDeploymentMutationStateError state => MapDeploymentMutationStateError(state),
+        // The same 404 the Mediator returns for a name outside the read scope.
+        WebServiceNameNotFound missing => Problem(
+            HttpStatusCode.NotFound,
+            WebServiceGroupLocator.NotFound.Code,
+            WebServiceGroupLocator.NotFound.Title,
+            ("resourceName", missing.Name)),
+        WebServiceLifecycleMutationStateError state => MapLifecycleMutationStateError(state),
         WebServiceHostnameAttachmentUnavailable unavailable => Problem(
             HttpStatusCode.Conflict,
             "web-services.private-hostname-unavailable",
@@ -262,23 +239,6 @@ public static class WebServiceHttpMappings
             ("webServiceId", empty.WebServiceId)),
     };
 
-    private static HttpProblem MapDeploymentMutationStateError(WebServiceDeploymentMutationStateError error) =>
-        error switch
-        {
-            WebServiceUpdateUnavailable unavailable => Problem(
-                HttpStatusCode.Conflict,
-                "web-services.update-unavailable",
-                "Web service cannot be updated in its current lifecycle",
-                ("webServiceId", unavailable.WebServiceId)),
-            WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
-            WebServiceResourceDeploymentNotFound notFound => Problem(
-                HttpStatusCode.NotFound,
-                "web-services.deployments.not-found",
-                "Web service deployment not found",
-                ("webServiceId", notFound.WebServiceId),
-                ("resourceDeploymentId", notFound.ResourceDeploymentId)),
-        };
-
     private static HttpProblem MapDeleteStateError(DeleteWebServiceStateError error) => error switch
     {
         WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
@@ -295,18 +255,6 @@ public static class WebServiceHttpMappings
             "source-builds.web-service-has-active-jobs",
             "Wait for active source builds to finish before deleting this web service",
             ("webServiceId", error.WebServiceId));
-
-    private static HttpProblem MapGetDeploymentHostnamesError(GetWebServiceDeploymentHostnamesError error) =>
-        error switch
-        {
-            WebServiceNotFound notFound => NotFoundProblem(notFound.WebServiceId),
-            WebServiceResourceDeploymentNotFound notFound => Problem(
-                HttpStatusCode.NotFound,
-                "web-services.deployments.not-found",
-                "Web service deployment not found",
-                ("webServiceId", notFound.WebServiceId),
-                ("resourceDeploymentId", notFound.ResourceDeploymentId)),
-        };
 
     private static HttpProblem MapImageTagAuthorizationError(WebServiceImageTagAuthorizationError error) => error switch
     {

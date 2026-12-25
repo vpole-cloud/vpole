@@ -189,7 +189,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                 alphaTenant,
                 null,
                 ct);
-            var deploymentId = Text(service.GetProperty("deployments").EnumerateArray().Single(), "deploymentId");
+            var deploymentId = Text(service.GetProperty("placement"), "deploymentId");
             JsonElement ownedInstance = default;
             await TestWait.UntilAsync(
                 async phase =>

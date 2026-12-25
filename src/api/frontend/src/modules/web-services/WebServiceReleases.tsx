@@ -97,15 +97,13 @@ function ReleaseHistory({
   // A healthy background fetch does not invalidate this scoped revision context.
   const current =
     hasHealthyCurrentQueryData(history) && value?.activeRevision === service.activeRevision
-  const hasDesiredTarget = service.deployments.some(
-    (placement) => placement.desiredOperation !== 'Delete',
-  )
+  const hasDesiredPlacement = service.placement?.desiredOperation === 'Apply'
   const writable =
     canEditDesiredConfiguration(canWrite, service.gitOps) &&
     current &&
     !mutation.busy &&
     service.spec.image !== null &&
-    hasDesiredTarget
+    hasDesiredPlacement
   const resource = { resourceTypeId: 'pole/web-service', resourceId: service.id }
   const refresh = async () => {
     await Promise.all([history.refresh(), onChanged()])
@@ -142,7 +140,7 @@ function ReleaseHistory({
     writable &&
     (!selected.target || !hasBuildImageAuthority(service.spec)) &&
     current &&
-    hasDesiredTarget &&
+    hasDesiredPlacement &&
     selected.expectedRevision === value?.activeRevision &&
     (!selected.target ||
       (selected.target.outcome === 'Succeeded' &&

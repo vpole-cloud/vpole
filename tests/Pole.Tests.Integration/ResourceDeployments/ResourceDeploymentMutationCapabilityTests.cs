@@ -129,68 +129,6 @@ public sealed class ResourceDeploymentMutationCapabilityTests(
     }
 
     [Fact]
-    public async Task RequestExactRetry_FencesRevisionAndOperation_AndQueuesCurrentRequest()
-    {
-        const string claimId = "507f1f77bcf86cd799439019";
-        var (runtimeCell, deployment) = CreateAggregate(runtimeCellReady: true);
-        var claimed = deployment.Start(
-            expectedGeneration: 1,
-            ResourceDeploymentOperation.Apply,
-            claimId,
-            CreatedAtUtc.AddSeconds(30),
-            CreatedAtUtc.AddMinutes(1));
-        var failed = claimed.Fail(
-            expectedGeneration: 1,
-            ResourceDeploymentOperation.Apply,
-            claimId,
-            "ProviderUnavailable",
-            "The provider was unavailable.",
-            retryable: true,
-            CreatedAtUtc.AddMinutes(1),
-            CreatedAtUtc.AddMinutes(1));
-        await InsertAsync(runtimeCell, failed);
-        var mutations = CreateMutations();
-
-        var mismatch = await RunMutationAsync((session, cancellationToken) => mutations.Retry(
-            new ResourceDeploymentExactRetryRequest(
-                TenantId,
-                TestResourceType,
-                ResourceId,
-                DeploymentId,
-                failed.Revision,
-                ResourceDeploymentRequestedOperation.Delete),
-            session,
-            cancellationToken));
-
-        Assert.IsType<ResourceDeploymentRetryUnavailable>(
-            Assert.IsType<ResourceDeploymentMutationError>(mismatch.Value).Value);
-
-        var result = await RunMutationAsync((session, cancellationToken) => mutations.Retry(
-            new ResourceDeploymentExactRetryRequest(
-                TenantId,
-                TestResourceType,
-                ResourceId,
-                DeploymentId,
-                failed.Revision,
-                ResourceDeploymentRequestedOperation.Apply),
-            session,
-            cancellationToken));
-
-        var summary = Assert.IsType<PlacementSummaryDto>(result.Value);
-        Assert.Equal(1, summary.DesiredGeneration);
-        Assert.Equal(failed.Revision + 1, summary.DeploymentRevision);
-        var retried = await LoadDeploymentAsync();
-        var pending = Assert.IsType<PendingResourceDeploymentState>(retried.State);
-        Assert.Equal(ResourceDeploymentOperation.Apply, pending.Operation);
-        Assert.Equal(1, pending.AttemptCount);
-        var request = await Fixture.DbContext
-            .OutboxMessages
-            .Find(message => message.PendingKey == ResourceDeploymentPendingKey.Apply(DeploymentId, 1))
-            .SingleAsync();
-        Assert.Equal("pole.resource-deployments/v1/resource-deployment-reconciliation-requested", request.EventType);
-    }
-
-    [Fact]
     public async Task Mutation_IsTenantScoped()
     {
         var (runtimeCell, deployment) = CreateAggregate(runtimeCellReady: true);
@@ -537,11 +475,6 @@ public sealed class ResourceDeploymentMutationCapabilityTests(
                 connectionGuard,
                 timeProvider,
                 Services.GetRequiredService<ResourceDeploymentIsolationProjection>()).InvokeAsync,
-            new MongoRetryExactResourceDeployment(
-                Fixture.DbContext.ResourceDeployments,
-                storeOutboxWrites,
-                timeProvider,
-                Services.GetRequiredService<ResourceDeploymentIsolationProjection>()).InvokeAsync,
             new MongoRequestResourceDeploymentSetApply(
                 Fixture.DbContext.ResourceDeployments,
                 storeOutboxWrites,
@@ -677,7 +610,6 @@ public sealed class ResourceDeploymentMutationCapabilityTests(
     private sealed record MutationOperations(
         RequestResourceDeploymentApply Apply,
         RequestResourceDeploymentDeletion Deletion,
-        RetryExactResourceDeployment Retry,
         RequestResourceDeploymentSetApply SetApply,
         RequestResourceDeploymentSetDeletion SetDeletion
     );

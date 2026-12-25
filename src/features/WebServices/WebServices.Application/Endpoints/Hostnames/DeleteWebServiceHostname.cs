@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
+using Pole.Actors;
 using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
@@ -21,25 +22,25 @@ using Pole.Mediator;
 using Pole.Validation;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
 
-namespace Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
+namespace Pole.Features.WebServices.Application.Endpoints.Hostnames;
 
-public static class DeleteWebServiceDeploymentHostname
+public static class DeleteWebServiceHostname
 {
     extension(IEndpointRouteBuilder app)
     {
-        public IEndpointRouteBuilder MapDeleteWebServiceDeploymentHostnameEndpoint()
+        public IEndpointRouteBuilder MapDeleteWebServiceHostnameEndpoint()
         {
             app.MapDelete(
-                    "/{Id}/deployments/{DeploymentId}/hostnames/{BindingId}",
+                    "/{Name}/hostnames/{BindingId}",
                     async (
-                            IMediator mediator, [AsParameters] DeleteWebServiceDeploymentHostnameRequest request,
+                            IMediator mediator, [AsParameters] DeleteWebServiceHostnameRequest request,
                             CancellationToken cancellationToken) =>
                         (await mediator.Send(request, cancellationToken)).ToHttpResult(outcome => outcome switch
                         {
                             PlacementSummaryDto value => Results.Accepted(value: value),
-                            WebServiceDeploymentHostnameError error => MapError(error),
+                            WebServiceHostnameError error => MapError(error),
                         }))
-                .WithName("DeleteWebServiceDeploymentHostname")
+                .WithName("DeleteWebServiceHostname")
                 .WithAuditActions(WebServiceAudit.HostnameRemoved)
                 .Produces<PlacementSummaryDto>(StatusCodes.Status202Accepted);
             return app;
@@ -48,80 +49,82 @@ public static class DeleteWebServiceDeploymentHostname
 }
 
 [RequiresTenantPermission(WebServicesPermissions.Write)]
-public sealed record DeleteWebServiceDeploymentHostnameRequest(
-    [FromRoute] string Id,
-    [FromRoute] string DeploymentId,
+public sealed record DeleteWebServiceHostnameRequest(
+    [FromRoute] string Name,
     [FromRoute] string BindingId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DeleteWebServiceDeploymentHostnameOutcome>, ITenantResourceByIdOperation<WebService>;
+) : IMediatorRequest<DeleteWebServiceHostnameOutcome>, ITenantResourceByNameOperation<WebService>
+{
+    string ITenantResourceByNameOperation.ResourceName => Name;
+}
 
-public union DeleteWebServiceDeploymentHostnameOutcome(PlacementSummaryDto, WebServiceDeploymentHostnameError);
+public union DeleteWebServiceHostnameOutcome(PlacementSummaryDto, WebServiceHostnameError);
 
-public sealed class DeleteWebServiceDeploymentHostnameHandler(
+internal sealed class DeleteWebServiceHostnameHandler(
+    AuthorizedNames authorizedNames,
+    IActorContext actors,
     LoadWebServiceById loadWebService,
-    LoadExactResourceDeployment loadExactResourceDeployment,
+    LoadResourceDeploymentSet loadPlacements,
     DeleteCustomHostnameBinding deleteCustomHostnameBinding,
     LoadHostnameBindingsForDeploymentInTransaction loadHostnameBindingsForDeploymentInTransaction,
     RequestResourceDeploymentSetApply requestResourceDeploymentSetApply,
     AdvanceResourceDeploymentRevision advanceResourceDeploymentRevision,
     PersistUpdatedWebServiceOutcome persistWebService,
     PersistCurrentWebServiceRelease persistRelease,
-    RunMongoOutcomeTransaction<DeleteWebServiceDeploymentHostnameOutcome> runTransaction,
+    RunMongoOutcomeTransaction<DeleteWebServiceHostnameOutcome> runTransaction,
     AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
-) : IMediatorOutcomeHandler<DeleteWebServiceDeploymentHostnameRequest, DeleteWebServiceDeploymentHostnameOutcome>
+) : IMediatorOutcomeHandler<DeleteWebServiceHostnameRequest, DeleteWebServiceHostnameOutcome>
 {
-    public Task<DeleteWebServiceDeploymentHostnameOutcome> HandleAsync(
-        DeleteWebServiceDeploymentHostnameRequest request,
+    public Task<DeleteWebServiceHostnameOutcome> HandleAsync(
+        DeleteWebServiceHostnameRequest request,
         CancellationToken cancellationToken = default) => ResourceDeploymentRevisionRetry.RunAsync(
         ct => AttemptAsync(request, ct),
-        outcome => outcome.Value is WebServiceDeploymentHostnameError
+        outcome => outcome.Value is WebServiceHostnameError
         {
             Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
         },
         cancellationToken);
 
-    private async Task<DeleteWebServiceDeploymentHostnameOutcome> AttemptAsync(
-        DeleteWebServiceDeploymentHostnameRequest request,
+    private async Task<DeleteWebServiceHostnameOutcome> AttemptAsync(
+        DeleteWebServiceHostnameRequest request,
         CancellationToken cancellationToken)
     {
-        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new WebServiceDeploymentMutationStateError(new WebServiceNotFound(request.Id)));
+        // The authorized ID, not the name: the name may belong to another service by now.
+        if (authorizedNames.IdOf(request, actors.Current) is not { } webServiceId ||
+            await loadWebService(request.TenantId, webServiceId, cancellationToken) is not { } webService)
+            return Error(new WebServiceNameNotFound(request.Name));
 
         if (webService.Lifecycle is not (ActiveWebServiceLifecycle or AwaitingFirstArtifactWebServiceLifecycle))
             return Error(new WebServiceHostnameAttachmentUnavailable(webService.Id));
 
-        var deployment = await loadExactResourceDeployment(
-            new LoadExactResourceDeploymentRequest(
-                TenantId: request.TenantId,
+        var placements = await loadPlacements(
+            new LoadResourceDeploymentSetRequest(
+                TenantId: webService.TenantId,
                 ResourceType: WebServiceResourceDeployment.ResourceType,
-                ResourceId: request.Id,
-                DeploymentId: request.DeploymentId),
+                ResourceId: webService.Id),
             cancellationToken: cancellationToken);
-        if (deployment is null)
-            return Error(
-                new WebServiceDeploymentMutationStateError(
-                    new WebServiceResourceDeploymentNotFound(request.Id, request.DeploymentId)));
+        if (placements.SingleOrDefault(WebServiceDeploymentWorkflow.IsDesiredPlacement) is not { } placement)
+            return Error(new WebServiceLifecycleMutationStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
 
         return await runTransaction(
-            (session, ct) => DeleteAndApplySnapshotAsync(request, webService, deployment, session, ct),
+            (session, ct) => DeleteAndApplySnapshotAsync(request, webService, placement, session, ct),
             cancellationToken);
     }
 
-    private async Task<MongoTransactionDecision<DeleteWebServiceDeploymentHostnameOutcome>> DeleteAndApplySnapshotAsync(
-        DeleteWebServiceDeploymentHostnameRequest request,
+    private async Task<MongoTransactionDecision<DeleteWebServiceHostnameOutcome>> DeleteAndApplySnapshotAsync(
+        DeleteWebServiceHostnameRequest request,
         WebService webService,
-        PlacementSummaryDto deployment,
-        MongoTransactionContext<DeleteWebServiceDeploymentHostnameOutcome> transaction,
+        PlacementSummaryDto placement,
+        MongoTransactionContext<DeleteWebServiceHostnameOutcome> transaction,
         CancellationToken cancellationToken)
     {
         var bindingsRequest = new LoadHostnameBindingsForDeploymentInTransactionRequest(
             TenantId: request.TenantId,
             ResourceType: WebServiceResourceDeployment.ResourceType,
-            ResourceId: request.Id,
-            ResourceDeploymentId: request.DeploymentId);
+            ResourceId: webService.Id,
+            ResourceDeploymentId: placement.DeploymentId);
         var previousBindings = await loadHostnameBindingsForDeploymentInTransaction(
             bindingsRequest,
             session: transaction.Session,
@@ -131,15 +134,15 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
             new DeleteCustomHostnameBindingRequest(
                 request.TenantId,
                 WebServiceResourceDeployment.ResourceType,
-                request.Id,
-                request.DeploymentId,
+                webService.Id,
+                placement.DeploymentId,
                 request.BindingId),
             transaction.Session,
             cancellationToken);
         if (deleted is CustomHostnameBindingGitOwned owned)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(owned));
+            return Abort(transaction, new WebServiceHostnameError(owned));
         if (deleted is CustomHostnameBindingError deletedError)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(deletedError));
+            return Abort(transaction, new WebServiceHostnameError(deletedError));
 
         var currentBindings = await loadHostnameBindingsForDeploymentInTransaction(
             bindingsRequest,
@@ -150,16 +153,16 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
             new ResourceDeploymentSetApplyRequest(
                 request.TenantId,
                 WebServiceResourceDeployment.ResourceType,
-                request.Id,
+                webService.Id,
                 updated.ActiveRevision,
                 [
                     new ResourceDeploymentSetApplyItem(
-                        deployment.DeploymentId,
-                        deployment.DeploymentRevision,
-                        deployment.Compute.Profile,
+                        placement.DeploymentId,
+                        placement.DeploymentRevision,
+                        placement.Compute.Profile,
                         new ReplaceIngress(
                             WebServiceDeploymentWorkflow.WithHostnames(
-                                deployment,
+                                placement,
                                 currentBindings.Select(binding => binding.Hostname)))),
                 ],
                 updated.Lifecycle is AwaitingFirstArtifactWebServiceLifecycle
@@ -168,20 +171,20 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
             transaction.Session,
             cancellationToken);
         if (applied is ResourceDeploymentMutationError failure)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(failure));
+            return Abort(transaction, new WebServiceHostnameError(failure));
         var changed = ((MutatedResourceDeployments)applied.Value).Placements.Single(item =>
-            item.DeploymentId == request.DeploymentId);
+            item.DeploymentId == placement.DeploymentId);
 
         var advanced = await advanceResourceDeploymentRevision(
             new ResourceDeploymentResourceRevisionRequest(
                 request.TenantId,
                 WebServiceResourceDeployment.ResourceType,
-                request.Id,
+                webService.Id,
                 updated.ActiveRevision),
             transaction.Session,
             cancellationToken);
         if (advanced is AdvanceResourceDeploymentRevisionError revisionError)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(revisionError));
+            return Abort(transaction, new WebServiceHostnameError(revisionError));
         var deployments = ((MutatedResourceDeployments)advanced.Value).Placements;
 
         var persisted = await persistWebService(
@@ -191,11 +194,11 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
             updated.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployments(deployments)),
             cancellationToken);
         if (persisted is WebServiceUpdateConflict persistenceError)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(persistenceError));
+            return Abort(transaction, new WebServiceHostnameError(persistenceError));
         if (persisted is WebServiceConnectionConflict connectionConflict)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(connectionConflict));
+            return Abort(transaction, new WebServiceHostnameError(connectionConflict));
         if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(dependencyUnavailable));
+            return Abort(transaction, new WebServiceHostnameError(dependencyUnavailable));
 
         await appendAuditRecord(
             WebServiceAudit.DeploymentRecord(
@@ -229,24 +232,23 @@ public sealed class DeleteWebServiceDeploymentHostnameHandler(
             await persistRelease(transaction.Session, release, cancellationToken);
         }
 
-        return transaction.Commit(new DeleteWebServiceDeploymentHostnameOutcome(changed));
+        return transaction.Commit(new DeleteWebServiceHostnameOutcome(changed));
     }
 
-    private static DeleteWebServiceDeploymentHostnameOutcome Error(WebServiceDeploymentHostnameError error) =>
+    private static DeleteWebServiceHostnameOutcome Error(WebServiceHostnameError error) =>
         new(error);
 
-    private static MongoTransactionDecision<DeleteWebServiceDeploymentHostnameOutcome> Abort(
-        MongoTransactionContext<DeleteWebServiceDeploymentHostnameOutcome> transaction,
-        WebServiceDeploymentHostnameError error) => transaction.Abort(Error(error));
+    private static MongoTransactionDecision<DeleteWebServiceHostnameOutcome> Abort(
+        MongoTransactionContext<DeleteWebServiceHostnameOutcome> transaction,
+        WebServiceHostnameError error) => transaction.Abort(Error(error));
 }
 
-public sealed class DeleteWebServiceDeploymentHostnameValidator
-    : AbstractValidator<DeleteWebServiceDeploymentHostnameRequest>
+public sealed class DeleteWebServiceHostnameValidator
+    : AbstractValidator<DeleteWebServiceHostnameRequest>
 {
-    public DeleteWebServiceDeploymentHostnameValidator()
+    public DeleteWebServiceHostnameValidator()
     {
-        RuleFor(request => request.Id).MongoObjectId("Web service ID");
-        RuleFor(request => request.DeploymentId).MongoObjectId("Resource deployment ID");
+        RuleFor(request => request.Name).NotEmpty();
         RuleFor(request => request.BindingId).MongoObjectId("Hostname binding ID");
     }
 }

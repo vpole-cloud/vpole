@@ -4,6 +4,7 @@
 import { imageDescription } from '../modules/web-services/imageModel'
 import { canEditDesiredConfiguration } from '../data/gitOps'
 import { useState } from 'react'
+import { replicaCount } from '../modules/web-services/formModel'
 import { Button, ConfirmationDialog, EmptyState, StatusBadge } from '../ui/components'
 import { InventorySearch, Pagination } from '../ui/InventoryControls'
 import { listState, mayCreate, showsListTools, type ListRead } from '../ui/listState'
@@ -72,7 +73,7 @@ export function WebServicesPage({
       <header className="ui-page-header">
         <div>
           <h1>Web services</h1>
-          <p>Open a service to inspect its configuration, deployments and builds.</p>
+          <p>Open a service to inspect its configuration, deployment and builds.</p>
         </div>
         <div className="row-actions">
           <Button aria-label="Refresh web services" onClick={onRefresh}>
@@ -135,12 +136,10 @@ export function WebServicesPage({
               },
               {
                 id: 'placement',
-                label: 'Deployments',
+                label: 'Deployment',
                 render: (item) => (
                   <>
-                    <StatusBadge>
-                      {item.deployments.length} target{item.deployments.length === 1 ? '' : 's'}
-                    </StatusBadge>
+                    <StatusBadge>{replicaCount(item)}</StatusBadge>
                     <small>{item.exposure.mode}</small>
                   </>
                 ),
@@ -221,7 +220,7 @@ export function WebServicesPage({
           }}
         >
           <p>
-            This requests deletion of the service and its deployments. Any open draft for this
+            This requests deletion of the service and its deployment. Any open draft for this
             service will be discarded.
           </p>
           {deleteError && (
