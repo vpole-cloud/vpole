@@ -96,7 +96,9 @@ The sidebar holds the tenant menu, with the membership role and the default tena
 navigation. The header holds search and the user menu with the theme and sign-out. Below 1001 px the
 sidebar moves into a drawer that the **Menu** button opens, and the header names the tenant. A view names
 its group and icon in `navigation`; `navigationGroups` in `shell/contracts.ts` fixes the order of the
-groups. Icons are components in `ui/icons.tsx`.
+groups. Icons are components in `ui/icons.tsx`. A view that belongs to another one, such as the storages of
+Backups, names it with `navigation: { within: 'backups' }`: it has no entry of its own, the outer view links
+to it, and the menu marks the entry of the outer view.
 
 Actions are authorized only by the effective permissions of `GET /api/v1/tenants/{tenantId}/access`,
 read by `hooks/useTenantAccess.ts` and exposed to modules as `tenant.can(permission, { resourceGroupId })`.
@@ -557,14 +559,25 @@ server until their snapshotted retention deadline; output and cursor are not sav
 
 ## Backup workflows
 
-The Backups view connects tenant-owned S3 destinations through existing Secret references, configures
-UTC schedules and recovery-window retention, and observes backup/restore operations. Destinations
-inherit the selected Secret's resource group and isolation scope. PostgreSQL lists current completed
-copies on demand and supports either restoring a selected copy or choosing a recovery time. The
-browser converts local recovery time to an explicit UTC instant before requesting confirmation.
-The new cluster is manually managed on the source deployment target. Archive selection, restore
-inputs and pending commands belong to the current authenticated tenant. Metadata stays in scoped
-queries, while operational commands use stable idempotency keys across an uncertain retry.
+Backups answers one question first: which databases can be restored, and from when. `modules/backups` has
+three lists in one menu entry: the databases, the S3 storages and the history. A database has a page of its
+own, also after it was deleted, because its copies are found and restored there. The address holds the ID of
+the database; the ID of its policy leads to the same page.
+
+The API returns policies, archives, operations and databases separately. `protection.ts` joins them into one
+entry per database with exactly one status, and it alone decides the status. When a list cannot be read, the
+page says so: it never shows a database as protected, unprotected or deleted on a guess. The API
+returns only the newest operations of the tenant, so a missing copy is also calculated from the UTC schedule
+(`schedule.ts`): it is missed an hour after its planned time when the last good copy followed the same
+schedule, otherwise after the second planned time, because the schedule may have changed.
+
+Storage inherits the resource group and isolation scope of the selected Secret, and a database uses only
+storage of its own group and scope. Completed copies are read from the storage on demand. A restore creates a
+new, manually managed database on the same deployment target from a copy or from a chosen time, which the
+browser converts from local time to UTC. "Back up now" and a restore keep their idempotency key until the
+server accepts them, so a retry after an unknown outcome cannot run twice. Every confirmation is checked
+again when the data behind it changes (`BackupConfirmation.tsx`), and a changed policy keeps the draft and
+offers to reapply or discard it.
 
 ## Realtime query ownership
 

@@ -46,7 +46,13 @@ async function start() {
   window.__POLE_UI_TEST__ = { identity: identities[state.user] }
   const { appRegistry } = await import('../src/modules')
   window.__POLE_SANDBOX__ = {
-    views: appRegistry.views.map(({ id, label, path, access }) => ({ id, label, path, access })),
+    views: appRegistry.views.map(({ id, label, path, access, navigation }) => ({
+      id,
+      label,
+      path,
+      access,
+      ...('within' in navigation && { within: navigation.within }),
+    })),
     resourceTypes: appRegistry.resourceTypes.map(({ id, viewId }) => ({ id, viewId })),
   }
   await import('../src/main')

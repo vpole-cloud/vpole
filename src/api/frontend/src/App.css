@@ -126,6 +126,10 @@
 .row-actions {
   align-items: center;
 }
+/* A page that has no action for this user keeps no space for them. */
+.row-actions:empty {
+  display: none;
+}
 
 .storage-summary-grid {
   display: grid;
@@ -1181,4 +1185,18 @@
 .release-record details > summary {
   cursor: pointer;
   margin: var(--space-3) 0;
+}
+
+/* What the backups of a database can bring back */
+.backup-answer {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.backup-answer .field__hint {
+  display: block;
+  font-weight: 400;
+}
+@media (max-width: 860px) {
+  .backup-answer {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

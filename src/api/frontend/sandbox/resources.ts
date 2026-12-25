@@ -267,6 +267,10 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       name: 'analytics',
       placement: database('pg-analytics', data),
     }),
+    // One database for each state of backups; see `backups` below.
+    ...(['billing', 'inventory', 'staging'] as const).map((name) =>
+      postgresCluster(`pg-${name}`, data, { name, placement: database(`pg-${name}`, data) }),
+    ),
     ...more(count(40), (number) =>
       postgresCluster(`pg-tenant-${number}`, data, {
         name: `tenant-db-${number}`,
@@ -402,28 +406,137 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
   ]
   const runs = [run, ...more(count(60), (number) => ({ ...run, id: `run-old-${number}` }))]
 
+  // Copies are made at 03:00 UTC, so "Last good copy" is always from the last night.
+  const night = (daysAgo: number, minute = 0) => {
+    const day = new Date()
+    if (day.getUTCHours() < 4) daysAgo++
+    return new Date(
+      Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() - daysAgo, 3, minute),
+    ).toISOString()
+  }
   const destination = backupDestination('dest-s3', {
-    name: 'Offsite S3',
+    name: 'offsite-s3',
+    bucket: 'acme-backups',
+    prefix: 'alpha',
     resourceGroupId: data.id,
     isolationScopeId: data.defaultIsolationScopeId,
   })
-  const policy = backupPolicy('nightly', {
-    name: 'Nightly orders',
-    resourceGroupId: data.id,
-    resourceType: 'pole/postgresql',
-    resourceId: postgres[0].id,
-    destinationId: destination.id,
-  })
-  const archive = { resourceGroupId: data.id, resourceType: 'pole/postgresql' }
-  const operations = [
-    backupOperation('backup-running', { resourceGroupId: data.id }),
-    backupOperation('backup-failed', {
-      resourceGroupId: data.id,
-      state: 'Failed',
-      failureCode: 'BucketAccessDenied',
+  const destinations = [
+    destination,
+    backupDestination('dest-old', {
+      ...destination,
+      id: 'dest-old',
+      name: 'old-bucket',
+      endpoint: 'https://storage.example.net',
+      bucket: 'legacy-backups',
+      prefix: '',
     }),
+    backupDestination('dest-git', {
+      ...destination,
+      id: 'dest-git',
+      name: 'archive-eu',
+      bucket: 'archive-eu',
+      gitOps: {
+        sourceId: source.id,
+        sourceUrl: source.repository.displayUrl,
+        blocker: null,
+        pendingRemoval: false,
+        configurationApplied: true,
+      },
+    }),
+  ]
+  const [, analytics, billing, inventory] = postgres
+  const policyOf = (id: string, { id: resourceId }: { id: string }, changes = {}) =>
+    backupPolicy(id, {
+      name: id,
+      resourceGroupId: data.id,
+      resourceType: 'pole/postgresql',
+      resourceId,
+      destinationId: destination.id,
+      archiveId: `archive-${resourceId}`,
+      nextScheduledAt: night(-1),
+      lastSuccessfulBackupAt: night(0, 10),
+      walArchivingStatus: 'Healthy',
+      ...changes,
+    })
+  const policies = [
+    policyOf('nightly', postgres[0], { archiveId: 'archive-orders' }),
+    policyOf('analytics-backups', analytics, { lastSuccessfulBackupAt: night(2, 10) }),
+    policyOf('billing-backups', billing, {
+      suspended: true,
+      nextScheduledAt: null,
+      lastSuccessfulBackupAt: night(9, 10),
+    }),
+    policyOf('inventory-backups', inventory, { lastSuccessfulBackupAt: null }),
+  ]
+  const archiveOf = (id: string, changes = {}) =>
+    backupArchive(id, { resourceGroupId: data.id, resourceType: 'pole/postgresql', ...changes })
+  const archives = [
+    archiveOf('archive-orders', {
+      resourceId: postgres[0].id,
+      resourceName: postgres[0].name,
+      serverName: 'orders-primary-2',
+      storageGiB: 100,
+      active: true,
+    }),
+    archiveOf('archive-orders-old', {
+      resourceId: postgres[0].id,
+      resourceName: postgres[0].name,
+      destinationId: 'dest-old',
+      storageGiB: 100,
+    }),
+    ...[analytics, billing, inventory].map((cluster) =>
+      archiveOf(`archive-${cluster.id}`, {
+        resourceId: cluster.id,
+        resourceName: cluster.name,
+        serverName: `${cluster.name}-1`,
+        active: true,
+      }),
+    ),
+    archiveOf('archive-retired', {
+      resourceId: 'pg-legacy',
+      resourceName: 'legacy-billing',
+      serverName: 'legacy-billing-1',
+      destinationId: 'dest-old',
+    }),
+  ]
+  const nightlyCopies = (archiveId: string, first: number, last: number) =>
+    Array.from({ length: last - first + 1 }, (_, index) => ({
+      backupId: `${archiveId}-${night(first + index).slice(0, 10)}`,
+      completedAt: night(first + index, 10),
+    }))
+  const copies: Record<string, { backupId: string; completedAt: string }[]> = {
+    'archive-orders': nightlyCopies('orders', 0, 13),
+    'archive-orders-old': nightlyCopies('orders-old', 14, 20),
+    'archive-pg-analytics': nightlyCopies('analytics', 2, 13),
+    'archive-pg-billing': nightlyCopies('billing', 9, 20),
+    'archive-retired': nightlyCopies('legacy', 60, 66),
+  }
+  const operationOf = (id: string, archiveId: string, at: string, changes = {}) =>
+    backupOperation(id, {
+      resourceGroupId: data.id,
+      archiveId,
+      kind: 'ScheduledBackup',
+      state: 'Succeeded',
+      createdAt: at,
+      updatedAt: at,
+      ...changes,
+    })
+  const denied = { state: 'Failed', failureCode: 'backup-storage-access-denied' }
+  const operations = [
+    operationOf('backup-orders-0', 'archive-orders', night(0)),
+    operationOf('backup-failed', 'archive-pg-analytics', night(0), denied),
+    operationOf('restore-orders', 'archive-orders', night(1, 45), {
+      kind: 'Restore',
+      newResourceId: 'pg-staging',
+      targetTime: night(1, 30),
+    }),
+    operationOf('backup-orders-1', 'archive-orders', night(1)),
+    operationOf('backup-failed-1', 'archive-pg-analytics', night(1), denied),
+    operationOf('backup-orders-2', 'archive-orders', night(2)),
+    operationOf('backup-analytics-2', 'archive-pg-analytics', night(2), { kind: 'Backup' }),
     ...more(count(60), (number) =>
-      backupOperation(`backup-${number}`, { resourceGroupId: data.id, state: 'Succeeded' }),
+      operationOf(`backup-${number}`, 'archive-orders', night(2 + Number(number))),
     ),
   ]
 
@@ -461,23 +574,11 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     runs,
     previews: [{ ...previewFixture(3), id: 'preview-1' }],
     backups: {
-      destinations: [destination],
-      policies: [policy],
-      archives: [
-        backupArchive('archive-orders', {
-          ...archive,
-          resourceId: postgres[0].id,
-          resourceName: postgres[0].name,
-          active: true,
-        }),
-        backupArchive('archive-retired', {
-          ...archive,
-          resourceId: 'pg-legacy',
-          resourceName: 'legacy-billing',
-          serverName: 'legacy-billing-1',
-        }),
-      ],
+      destinations,
+      policies,
+      archives,
       operations,
+      copies,
     },
     members,
     invitations,

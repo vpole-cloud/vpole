@@ -1,118 +1,262 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { expect, test } from './support/fixtures'
-import type { FakePoleApi } from './support/fakePoleApi'
 import { backupArchive, backupDestination, backupOperation, backupPolicy } from './support/backups'
-import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
-import { availableComputeProfile, availableStorageProfile } from './support/resources'
-import { ada, alpha, beta, memberOf, noResourceGroups } from './support/world'
+import type { FakePoleApi } from './support/fakePoleApi'
+import { expect, test } from './support/fixtures'
+import {
+  desktop,
+  expectFitsViewport,
+  expectReadableText,
+  expectSelectedSectionVisible,
+  mobile,
+  namesSection,
+  useTheme,
+} from './support/layout'
+import {
+  availableComputeProfile,
+  availableStorageProfile,
+  postgresCluster,
+  resourceGroup,
+} from './support/resources'
+import { tenantSecret } from './support/secrets'
+import { ada, alpha, beta, memberOf, page as pageOf } from './support/world'
 
 const root = '/api/v1/backups'
-const view = '/backups'
-const at = '2026-11-01T09:00:00Z'
+const orders = resourceGroup('group-orders', { name: 'Orders' })
+const s3 = backupDestination('dest-s3', {
+  name: 'Offsite S3',
+  resourceGroupId: orders.id,
+  isolationScopeId: orders.defaultIsolationScopeId,
+})
+const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 60 * 60 * 1000).toISOString()
 
-const s3 = backupDestination('dest-s3', { name: 'Offsite S3' })
-const nightly = backupPolicy('nightly', { name: 'Nightly orders', suspended: true })
-
-const inventory = (
+/** One database with backups and one without; every list can be replaced. */
+const world = (
   api: FakePoleApi,
-  { destinations = [s3], policies = [nightly], operations = [backupOperation('op-1')] } = {},
+  {
+    destinations = [s3] as object[],
+    policies = [
+      backupPolicy('nightly', { walArchivingStatus: 'Healthy', lastSuccessfulBackupAt: at(0.2) }),
+    ] as object[],
+    archives = [backupArchive('archive-orders', { active: true })] as object[],
+    operations = [] as object[],
+    copies = [
+      { backupId: 'copy-new', completedAt: '2026-11-02T03:00:00Z' },
+      { backupId: 'copy-old', completedAt: '2026-11-01T03:00:00Z' },
+    ],
+    databases = [
+      postgresCluster('pg-orders', orders, { name: 'orders' }),
+      postgresCluster('pg-staging', orders, { name: 'staging' }),
+    ] as object[],
+  } = {},
 ) => {
-  api.json('GET', `${root}/destinations`, destinations)
-  api.json('GET', `${root}/policies`, policies)
-  api.json('GET', `${root}/archives`, [])
-  api.json('GET', `${root}/operations`, { items: operations, nextCursor: null })
+  const state = { destinations, policies, archives, operations, copies }
+  api.on('GET', '/api/v1/resource-groups', (request) => ({ body: pageOf(request, [orders]) }))
+  api.on('GET', '/api/v1/postgres', (request) => ({ body: pageOf(request, databases) }))
+  api.on('GET', `${root}/destinations`, () => ({ body: state.destinations }))
+  api.on('GET', `${root}/policies`, () => ({ body: state.policies }))
+  api.on('GET', `${root}/archives`, () => ({ body: state.archives }))
+  api.on('GET', `${root}/operations`, () => ({
+    body: { items: state.operations, nextCursor: null },
+  }))
+  api.on('GET', /^\/api\/v1\/backups\/archives\/[^/]+\/backups$/, () => ({ body: state.copies }))
+  api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
+  api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
+  api.json('GET', '/api/v1/secrets', {
+    items: [tenantSecret('secret-s3', orders, { name: 'storage-keys' })],
+    nextCursor: null,
+  })
+  return state
 }
 
-test.beforeEach(async ({ api, signIn }) => {
+test.beforeEach(async ({ signIn }) => {
   await signIn(ada)
-  noResourceGroups(api)
 })
 
-test('an owner sees destinations, policies and operations with their state', async ({
+test('an owner sees which databases are protected, the storage and the history', async ({
   page,
   api,
 }) => {
   memberOf(api, alpha)
-  inventory(api)
+  world(api, { operations: [backupOperation('op-1')] })
+  const main = page.getByRole('main')
 
-  await page.goto(view)
+  await page.goto('/backups')
+  await expect(page.getByTestId('backup-database-pg-orders')).toContainText('Protected')
+  await expect(page.getByTestId('backup-database-pg-staging')).toContainText('Not protected')
 
+  await main.getByRole('link', { name: 'Storage', exact: true }).click()
+  await expect(page).toHaveURL('/backups/storage')
   await expect(page.getByTestId(`backup-destination-${s3.id}`)).toContainText(
-    'https://s3.example.com · pole-backups/tenant-a',
+    's3.example.com/pole-backups/tenant-a',
   )
-  await expect(page.getByTestId(`backup-policy-${nightly.id}`)).toContainText('0 3 * * * · Paused')
+  await main.getByRole('link', { name: 'History', exact: true }).click()
   await expect(page.getByTestId('backup-operation-op-1')).toContainText('Running')
-  for (const action of ['Connect storage', 'New policy'])
-    await expect(page.getByRole('button', { name: action })).toBeVisible()
+  // The three lists share one entry of the menu.
+  await expect(
+    page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Backups' }),
+  ).toHaveAttribute('aria-current', 'page')
+  await page.goBack()
+  await expect(page).toHaveURL('/backups/storage')
 })
 
-test('a viewer cannot change backups', async ({ page, api }) => {
+test('a viewer sees the copies but no action', async ({ page, api }) => {
   memberOf(api, { ...beta, isDefault: true })
-  inventory(api)
+  world(api)
 
-  await page.goto(view)
+  await page.goto('/backups/pg-orders')
 
-  await expect(page.getByTestId(`backup-destination-${s3.id}`)).toBeVisible()
-  for (const action of ['Connect storage', 'New policy', 'Disconnect'])
+  await expect(page.getByTestId('backup-copy-copy-new')).toBeVisible()
+  for (const action of ['Back up now', 'More actions'])
     await expect(page.getByRole('button', { name: action })).toHaveCount(0)
+  await expect(page.getByRole('main').getByRole('link', { name: /^Restore/ })).toHaveCount(0)
+  await page.goto(`/backups/storage/${s3.id}`)
+  await expect(page.getByRole('heading', { name: s3.name })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Disconnect' })).toHaveCount(0)
 })
 
-test('a platform administrator who is a viewer cannot restore or forget archives', async ({
+test('a platform administrator who is a viewer cannot restore or remove copies', async ({
   page,
   api,
   signIn,
 }) => {
   await signIn({ ...ada, roles: ['pole-platform-admin'] })
   memberOf(api, { ...beta, isDefault: true })
-  inventory(api)
-  api.json('GET', `${root}/archives`, [backupArchive('archive-retired')])
-  api.json('GET', `${root}/archives/archive-retired/backups`, [
-    { backupId: 'backup-1', completedAt: at },
-  ])
+  world(api, { policies: [], archives: [backupArchive('archive-retired')], databases: [] })
 
-  await page.goto(view)
-  await page.getByLabel('Source archive').selectOption('archive-retired')
+  await page.goto('/backups/pg-orders')
 
-  await expect(page.getByRole('button', { name: 'Refresh backup list' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Forget retired archive' })).toHaveCount(0)
-  await expect(page.getByLabel('New cluster name')).toHaveCount(0)
+  await expect(page.getByTestId('backup-copy-copy-new')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Remove from vPole' })).toHaveCount(0)
+  await expect(page.getByRole('main').getByRole('link', { name: /^Restore/ })).toHaveCount(0)
+})
+
+test('every page of a database keeps its address through Reload and Back', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  world(api)
+  const sections = page.getByTestId('section-links')
+
+  await page.goto('/backups')
+  await page.getByRole('link', { name: 'orders', exact: true }).click()
+  await expect(page).toHaveURL('/backups/pg-orders')
+  await page
+    .getByTestId('backup-copy-copy-old')
+    .getByRole('link', { name: /^Restore/ })
+    .click()
+  await expect(page).toHaveURL('/backups/pg-orders/restore?from=archive-orders&copy=copy-old')
+  await expect(page.getByLabel('Copy', { exact: true })).toHaveValue('copy-old')
+  await page.reload()
+  await expect(page.getByLabel('Copy', { exact: true })).toHaveValue('copy-old')
+  await sections.getByRole('link', { name: 'Configuration' }).click()
+  await page.reload()
+  await expect(page.getByLabel('Cron schedule (UTC)')).toHaveValue('0 3 * * *')
+  await page.goBack()
+  await expect(page).toHaveURL(/\/restore\?/)
+  await page.goBack()
+  await page.goBack()
+  await expect(page).toHaveURL('/backups')
+})
+
+test('the keyboard is enough to set up backups', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const state = world(api)
+  const created = backupPolicy('created', { resourceId: 'pg-staging', archiveId: 'archive-new' })
+  api.on('POST', `${root}/policies`, () => {
+    state.policies = [...state.policies, created]
+    return { status: 201, body: created }
+  })
+
+  await page.goto('/backups')
+  await page
+    .getByTestId('backup-database-pg-staging')
+    .getByRole('link', { name: 'Set up backups' })
+    .focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByLabel('Database', { exact: true })).toHaveValue('pg-staging')
+  await page.getByLabel('Database', { exact: true }).focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('combobox', { name: 'Storage', exact: true })).toBeFocused()
+  await page.keyboard.type('Off')
+  await page.keyboard.press('Tab')
+  await expect(page.getByLabel('Cron schedule (UTC)')).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  await expect(page).toHaveURL('/backups/pg-staging')
+  const [request] = api.requestsTo('POST', `${root}/policies`)
+  expect(request.body).toMatchObject({
+    name: 'staging-backups',
+    resourceId: 'pg-staging',
+    destinationId: s3.id,
+  })
+  // Back leads to the list and not to the form that was sent.
+  await page.goBack()
+  await expect(page).toHaveURL('/backups')
+})
+
+test('stopping backups is asked first, and Escape cancels it', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const state = world(api)
+  api.on('DELETE', `${root}/policies/nightly`, () => {
+    state.policies = []
+    state.archives = [backupArchive('archive-orders')]
+    return { status: 204 }
+  })
+  const more = page.getByRole('button', { name: 'More actions' })
+  const dialog = page.getByRole('dialog', { name: 'Stop backups of orders?' })
+
+  await page.goto('/backups/pg-orders')
+  await more.focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'Stop backups' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toContainText('stay in the storage and can still be restored')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(api.requestsTo('DELETE', `${root}/policies/nightly`)).toHaveLength(0)
+
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Stop backups' }).click()
+  await dialog.getByRole('button', { name: 'Stop backups' }).click()
+  await expect(page.getByRole('main').getByText('Stopped', { exact: true })).toBeVisible()
+  // The copies are still there to restore, and new backups can be set up.
+  await expect(page.getByTestId('backup-copy-copy-new')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Set up backups' })).toBeVisible()
+  const [request] = api.requestsTo('DELETE', `${root}/policies/nightly`)
+  expect(request.query.get('expectedRevision')).toBe('1')
 })
 
 test('restoring asks for another profile when the original one is gone', async ({ page, api }) => {
   memberOf(api, alpha)
-  inventory(api)
   const archive = backupArchive('archive-orders', {
+    active: true,
     computeProfile: { id: 'retired', name: 'Retired', cpuMillis: 500, memoryMi: 1024 },
   })
+  world(api, { archives: [archive] })
   const restores = `${root}/archives/${archive.id}/restores`
-  api.json('GET', `${root}/archives`, [archive])
-  api.json('GET', `${root}/archives/${archive.id}/backups`, [
-    { backupId: 'backup-1', completedAt: at },
-  ])
-  api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
-  api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
   api.json('POST', restores, backupOperation('restore', { kind: 'Restore' }), 202)
+  const main = page.getByRole('main')
+  const restore = main.getByRole('button', { name: 'Restore to a new database' })
 
-  await page.goto(view)
-  await page.getByLabel('Source archive').selectOption(archive.id)
-  await page.getByLabel('New cluster name').fill('orders-copy')
-
+  await page.goto('/backups/pg-orders/restore')
+  await main.getByLabel('Name', { exact: true }).fill('orders-copy')
   await expect(
-    page.getByText('The original compute profile, Retired · 500 mCPU · 1024 MiB,'),
+    main.getByText('The original compute profile, Retired · 500 mCPU · 1024 MiB,'),
   ).toBeVisible()
-  await expect(page.getByLabel('Storage profile')).toHaveValue(availableStorageProfile.id)
-  const restore = page.getByTestId('backup-copy-backup-1').getByRole('button', { name: 'Restore' })
+  await expect(main.getByLabel('Storage profile')).toHaveValue(availableStorageProfile.id)
   await expect(restore).toBeDisabled()
-  await page.getByLabel('Compute profile').selectOption(availableComputeProfile.id)
+  await main.getByLabel('Compute profile').selectOption(availableComputeProfile.id)
   await restore.click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Create and restore' }).click()
 
-  await expect.poll(() => api.requestsTo('POST', restores).length).toBe(1)
+  await expect(page).toHaveURL('/backups/pg-orders/history')
   const [request] = api.requestsTo('POST', restores)
   expect(request.body).toMatchObject({
     name: 'orders-copy',
+    backupId: 'copy-new',
     computeProfileId: availableComputeProfile.id,
   })
   expect(request.body).not.toHaveProperty('storageProfileId')
@@ -120,24 +264,35 @@ test('restoring asks for another profile when the original one is gone', async (
 
 test('one failed list is reported while the others remain usable', async ({ page, api }) => {
   memberOf(api, alpha)
-  inventory(api)
+  world(api, { operations: [backupOperation('op-1')] })
   api.problem('GET', `${root}/policies`, 503, { detail: 'Policy store is unavailable.' })
+  const main = page.getByRole('main')
 
-  await page.goto(view)
-
-  await expect(page.getByRole('main').getByText('Policy store is unavailable.')).toBeVisible()
+  await page.goto('/backups')
+  await expect(main.getByText('Databases could not be loaded')).toBeVisible()
+  await expect(main.getByText('Policy store is unavailable.')).toBeVisible()
+  await main.getByRole('link', { name: 'Storage', exact: true }).click()
   await expect(page.getByTestId(`backup-destination-${s3.id}`)).toBeVisible()
+  await main.getByRole('link', { name: 'History', exact: true }).click()
   await expect(page.getByTestId('backup-operation-op-1')).toBeVisible()
 })
 
-test('a failed operation shows its failure code', async ({ page, api }) => {
+test('a failed copy is explained with its code', async ({ page, api }) => {
   memberOf(api, alpha)
-  inventory(api, {
-    operations: [backupOperation('op-failed', { state: 'Failed', failureCode: 'bucket-denied' })],
+  world(api, {
+    operations: [
+      backupOperation('op-failed', {
+        state: 'Failed',
+        failureCode: 'bucket-denied',
+        createdAt: at(0.1),
+      }),
+    ],
   })
 
-  await page.goto(view)
-
+  await page.goto('/backups/pg-orders')
+  await expect(page.getByRole('main').getByText('Last copy failed')).toBeVisible()
+  await expect(page.getByRole('main')).toContainText('bucket-denied')
+  await page.goto('/backups/history')
   await expect(page.getByTestId('backup-operation-op-failed')).toContainText('bucket-denied')
 })
 
@@ -153,13 +308,12 @@ test('storage owned by GitOps cannot be disconnected here', async ({ page, api }
       configurationApplied: true,
     },
   })
-  inventory(api, { destinations: [owned] })
+  world(api, { destinations: [owned] })
 
-  await page.goto(view)
+  await page.goto(`/backups/storage/${owned.id}`)
 
-  await expect(
-    page.getByTestId(`backup-destination-${owned.id}`).getByRole('button', { name: 'Disconnect' }),
-  ).toBeDisabled()
+  await expect(page.getByRole('main')).toContainText('Git manages this configuration.')
+  await expect(page.getByRole('button', { name: 'Disconnect' })).toHaveCount(0)
 })
 
 test('disconnecting storage is confirmed and sent with the reviewed revision', async ({
@@ -167,42 +321,79 @@ test('disconnecting storage is confirmed and sent with the reviewed revision', a
   api,
 }) => {
   memberOf(api, alpha)
-  inventory(api)
-  api.on('DELETE', `${root}/destinations/${s3.id}`, () => ({ status: 204 }))
+  const state = world(api, { policies: [], archives: [] })
+  api.on('DELETE', `${root}/destinations/${s3.id}`, () => {
+    state.destinations = []
+    return { status: 204 }
+  })
 
-  await page.goto(view)
-  await page
-    .getByTestId(`backup-destination-${s3.id}`)
-    .getByRole('button', { name: 'Disconnect' })
-    .click()
+  await page.goto(`/backups/storage/${s3.id}`)
+  await page.getByRole('button', { name: 'Disconnect' }).click()
   const dialog = page.getByRole('dialog', { name: 'Disconnect Offsite S3?' })
-  await expect(dialog).toContainText('Existing archives must retain an authorized destination.')
-  api.json('GET', `${root}/destinations`, [])
-  await dialog.getByRole('button', { name: 'Confirm' }).click()
+  await expect(dialog).toContainText('The bucket, its files and the secret stay.')
+  await dialog.getByRole('button', { name: 'Disconnect storage' }).click()
 
-  await expect(page.getByTestId(`backup-destination-${s3.id}`)).toHaveCount(0)
+  await expect(page).toHaveURL('/backups/storage')
+  await expect(page.getByText('No storages yet')).toBeVisible()
   const [request] = api.requestsTo('DELETE', `${root}/destinations/${s3.id}`)
   expect(request.query.get('expectedRevision')).toBe(String(s3.revision))
 })
 
-for (const theme of ['light', 'dark'] as const)
-  test(`long storage locations fit a phone and stay readable in the ${theme} theme`, async ({
-    page,
-    api,
-  }) => {
-    await page.setViewportSize(mobile)
-    await useTheme(page, theme)
-    memberOf(api, alpha)
-    const long = backupDestination('dest-long', {
-      name: 'Offsite '.repeat(8),
-      endpoint: `https://${'storage-gateway.'.repeat(5)}example.com`,
-      prefix: 'tenant/'.repeat(12),
-    })
-    inventory(api, { destinations: [long, s3] })
-
-    await page.goto(view)
-    await expect(page.getByTestId(`backup-destination-${long.id}`)).toBeVisible()
-
-    await expectFitsViewport(page)
-    await expectReadableText(page.getByRole('main'))
+test.describe('every Backups page fits desktop and phone', () => {
+  const name = 'orders-database-of-the-shop-in-the-europe-west-region'
+  const long = backupDestination('dest-s3', {
+    name: 'Offsite '.repeat(8).trim(),
+    endpoint: `https://${'storage-gateway.'.repeat(5)}example.com`,
+    prefix: 'tenant/'.repeat(12),
   })
+  const pages: Record<string, { url: string; heading: string }> = {
+    databases: { url: '/backups', heading: 'Backups' },
+    setup: { url: '/backups/new?database=pg-staging', heading: 'Set up backups' },
+    database: { url: '/backups/pg-orders', heading: name },
+    restore: { url: '/backups/pg-orders/restore', heading: name },
+    configuration: { url: '/backups/pg-orders/configuration', heading: name },
+    'history of a database': { url: '/backups/pg-orders/history', heading: name },
+    storages: { url: '/backups/storage', heading: 'Backup storage' },
+    storage: { url: '/backups/storage/dest-s3', heading: long.name },
+    'new storage': { url: '/backups/storage/new', heading: 'Connect storage' },
+    history: { url: '/backups/history', heading: 'Backup history' },
+  }
+  for (const theme of ['light', 'dark'] as const)
+    for (const [label, { url, heading }] of Object.entries(pages))
+      test(`${label} in the ${theme} theme`, async ({ page, api }) => {
+        await useTheme(page, theme)
+        memberOf(api, alpha)
+        world(api, {
+          destinations: [long],
+          archives: [
+            backupArchive('archive-orders', { active: true, resourceName: name }),
+            backupArchive('archive-retired', { resourceName: name }),
+          ],
+          databases: [
+            postgresCluster('pg-orders', orders, { name }),
+            postgresCluster('pg-staging', orders, { name: 'staging' }),
+          ],
+          operations: [
+            backupOperation('op-failed', {
+              state: 'Failed',
+              failureCode: 'backup-storage-access-denied',
+              createdAt: at(0.1),
+            }),
+          ],
+        })
+
+        await page.goto(url)
+        await expect(
+          page.getByRole('main').getByRole('heading', { name: heading, exact: true }).first(),
+        ).toBeVisible()
+        await expect(page.getByRole('main').getByText(/^(Loading|Reading).*…$/)).toHaveCount(0)
+
+        for (const viewport of [desktop, mobile]) {
+          await page.setViewportSize(viewport)
+          await expectFitsViewport(page)
+          await expectReadableText(page.getByRole('main'))
+          if (namesSection(url) && url.includes('pg-orders'))
+            await expectSelectedSectionVisible(page)
+        }
+      })
+})

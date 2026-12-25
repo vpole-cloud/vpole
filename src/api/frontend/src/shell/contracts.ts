@@ -91,8 +91,11 @@ export interface AppView {
   label: string
   /** The address of the view, such as `/postgres`. It is unique and not reserved; see `routes.ts`. */
   path: string
-  /** Its place in the navigation, with an icon of `ui/icons.tsx`. */
-  navigation: { group: NavigationGroup; icon: ComponentType }
+  /**
+   * Its place in the navigation, with an icon of `ui/icons.tsx`. A view `within` another one has no entry
+   * of its own: the pages of that view link to it, and the menu marks the entry of that view.
+   */
+  navigation: { group: NavigationGroup; icon: ComponentType } | { within: string }
   /** The view itself, or the list when the view has `pages`. */
   component: ComponentType
   /** The creation and resource pages below `path`: `new`, `<id>` and `<id>/<section>`. */

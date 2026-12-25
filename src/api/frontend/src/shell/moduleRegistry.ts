@@ -38,6 +38,15 @@ export function createAppRegistry(modules: readonly AppModule[]): AppRegistry {
       )
     }
   }
+  for (const { id, navigation } of views) {
+    if (!('within' in navigation)) continue
+    // The menu marks the entry of the outer view, so that one needs an entry of its own.
+    const outer = views.find((view) => view.id === navigation.within)
+    if (!outer || 'within' in outer.navigation)
+      throw new Error(
+        `App view ${id} is within ${navigation.within}, which has no entry in the menu.`,
+      )
+  }
   return {
     views,
     resourceTypes,

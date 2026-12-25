@@ -38,7 +38,7 @@ const nothing = (resources: SandboxResources): SandboxResources => ({
   ...(Object.fromEntries(
     Object.keys(resources).map((name) => [name, []]),
   ) as unknown as SandboxResources),
-  backups: { destinations: [], policies: [], archives: [], operations: [] },
+  backups: { destinations: [], policies: [], archives: [], operations: [], copies: {} },
 })
 
 /**

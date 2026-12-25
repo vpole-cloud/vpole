@@ -617,7 +617,7 @@ export const tenantReads = (
     api,
     `${backups}/archives`,
     known.backups.archives,
-    () => [{ backupId: 'backup-20261101T030000', completedAt: '2026-11-01T03:10:00Z' }],
+    ({ id }) => known.backups.copies[id] ?? [],
     '/backups',
   )
 

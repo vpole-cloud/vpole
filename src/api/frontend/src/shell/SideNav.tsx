@@ -5,6 +5,14 @@ import { useId, type ReactNode } from 'react'
 import { LogoMark } from '../ui/Logo'
 import { navigationGroups, type AppServices, type AppView } from './contracts'
 
+/** The entries of one group; a view within another one has none. */
+const entriesOf = (views: readonly AppView[], group: string) =>
+  views.flatMap(({ id, label, navigation }) =>
+    'group' in navigation && navigation.group === group
+      ? [{ id, label, Icon: navigation.icon }]
+      : [],
+  )
+
 /** The tenant menu and the grouped links to every view the user can open. */
 export function SideNav({
   views,
@@ -18,6 +26,8 @@ export function SideNav({
   tenantMenu: ReactNode
 }) {
   const labels = useId()
+  const currentId =
+    current && ('within' in current.navigation ? current.navigation.within : current.id)
   return (
     <div className="side-nav">
       <a className="side-nav__brand" href="/">
@@ -27,7 +37,7 @@ export function SideNav({
       {tenantMenu}
       <nav className="side-nav__menu" aria-label="Primary">
         {navigationGroups.map((group) => {
-          const items = views.filter((view) => view.navigation.group === group)
+          const items = entriesOf(views, group)
           if (!items.length) return null
           const labelId = `${labels}-${group}`
           return (
@@ -38,11 +48,11 @@ export function SideNav({
                 </p>
               )}
               <ul aria-labelledby={group === 'General' ? undefined : labelId}>
-                {items.map(({ id, label, navigation: { icon: Icon } }) => (
+                {items.map(({ id, label, Icon }) => (
                   <li key={id}>
                     <a
-                      className={`side-nav__item${id === current?.id ? ' is-active' : ''}`}
-                      aria-current={id === current?.id ? 'page' : undefined}
+                      className={`side-nav__item${id === currentId ? ' is-active' : ''}`}
+                      aria-current={id === currentId ? 'page' : undefined}
                       href={href(id)}
                     >
                       <Icon />

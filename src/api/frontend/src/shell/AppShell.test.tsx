@@ -627,6 +627,26 @@ describe('app module composition', () => {
     ).toThrow('references missing view missing')
   })
 
+  it('rejects a view within one that has no entry in the menu', () => {
+    const within = (id: string, outer: string) => ({
+      id,
+      label: id,
+      path: `/${id}`,
+      navigation: { within: outer },
+      component: () => null,
+      access: 'tenant' as const,
+    })
+    const rejected = 'App view inner is within outer, which has no entry in the menu.'
+    expect(() => createAppRegistry([{ id: 'broken', views: [within('inner', 'outer')] }])).toThrow(
+      rejected,
+    )
+    expect(() =>
+      createAppRegistry([
+        { id: 'broken', views: [within('inner', 'outer'), within('outer', 'missing')] },
+      ]),
+    ).toThrow(rejected)
+  })
+
   it('remounts tenant views and ignores previous-tenant results and notifications', async () => {
     window.history.replaceState({}, '', '/async')
     let completeOld!: () => void
