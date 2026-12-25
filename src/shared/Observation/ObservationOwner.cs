@@ -70,14 +70,17 @@ public sealed class ObservationOwner(
             }
         }
 
-        // False when nothing was changed, because the version is no longer current or the store refused.
-        async Task<bool> SetSourceAsync(string? sourceId, long? expectedVersion = null)
+        // False when nothing was changed, because the expected state is no longer current or the store refused.
+        async Task<bool> SetSourceAsync(
+            string? sourceId,
+            SourceState? expected = null,
+            string? retrySourceId = null)
         {
             await gate.WaitAsync(lifetime.Token);
             try
             {
                 // A failed old sample cannot withdraw a newly recovered source.
-                if (expectedVersion is not null && state.Version != expectedVersion)
+                if (expected is not null && !ReferenceEquals(state, expected))
                     return false;
                 var version = await session.SetSourceAsync(state.Version, sourceId, lifetime.Token);
                 if (version is null)
@@ -86,7 +89,8 @@ public sealed class ObservationOwner(
                     return false;
                 }
 
-                if (state.Version == version && (state as Connected)?.Cut.SourceId == sourceId)
+                if (state.Version == version && state is Connected == sourceId is not null &&
+                    state.SourceId == (sourceId ?? retrySourceId))
                     return true;
                 if (state is Connected != sourceId is not null)
                     session.RecordSource(sourceId is not null);
@@ -97,7 +101,7 @@ public sealed class ObservationOwner(
                 }
 
                 state = sourceId is null
-                    ? new Disconnected(version.Value)
+                    ? new Disconnected(version.Value, retrySourceId)
                     : new Connected(
                         new ObservationCut(version.Value, sourceId),
                         CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token));
@@ -127,8 +131,7 @@ public sealed class ObservationOwner(
                         bool matches;
                         try
                         {
-                            matches = invalidated.SourceId is null || (state is Connected connected &&
-                                connected.Cut.SourceId == invalidated.SourceId);
+                            matches = invalidated.SourceId is null || state.SourceId == invalidated.SourceId;
                             if (matches)
                                 hints.Writer.TryWrite(true);
                         }
@@ -152,21 +155,27 @@ public sealed class ObservationOwner(
                 {
                 }
 
-                Connected? captured;
+                SourceState current;
                 CancellationToken sampleToken;
                 await gate.WaitAsync(lifetime.Token);
                 try
                 {
-                    captured = state as Connected;
-                    sampleToken = captured?.Lifetime.Token ?? lifetime.Token;
+                    current = state;
+                    sampleToken = (current as Connected)?.Lifetime.Token ?? lifetime.Token;
                 }
                 finally
                 {
                     gate.Release();
                 }
 
-                if (captured is null)
+                if (current is not Connected captured)
+                {
+                    // The watch reports a source once, so nobody else would restore it. This hints the next sample.
+                    if (current.SourceId is { } retry)
+                        await SetSourceAsync(retry, current);
                     continue;
+                }
+
                 var started = Stopwatch.GetTimestamp();
                 var outcome = ObservationSampleMetric.Failed;
                 try
@@ -175,10 +184,11 @@ public sealed class ObservationOwner(
                     outcome = result == ObservationSampleResult.Accepted
                         ? ObservationSampleMetric.Accepted
                         : ObservationSampleMetric.Rejected;
-                    if (result is ObservationSampleResult.BindingLost or ObservationSampleResult.Unavailable)
+                    if (result == ObservationSampleResult.BindingLost)
+                        await SetSourceAsync(null, captured, captured.SourceId);
+                    else if (result == ObservationSampleResult.Unavailable)
                     {
-                        if (await SetSourceAsync(null, captured.Version) &&
-                            result == ObservationSampleResult.Unavailable)
+                        if (await SetSourceAsync(null, captured))
                             throw new ObservationFailedException(ObservationPart.Sample);
                     }
                     else if (result == ObservationSampleResult.OwnerLost)
@@ -225,15 +235,22 @@ public sealed class ObservationOwner(
     }
 
     private abstract record SourceState(
-        long Version
+        long Version,
+        string? SourceId
     );
 
+    /// <param name="Version">The version that the store returned.</param>
+    /// <param name="SourceId">
+    ///     The source to try again after a sample lost its binding: with the next change, or with the next confirmation.
+    ///     Null after the watch itself lost its source.
+    /// </param>
     private sealed record Disconnected(
-        long Version
-    ) : SourceState(Version);
+        long Version,
+        string? SourceId = null
+    ) : SourceState(Version, SourceId);
 
     private sealed record Connected(
         ObservationCut Cut,
         CancellationTokenSource Lifetime
-    ) : SourceState(Cut.SourceVersion);
+    ) : SourceState(Cut.SourceVersion, Cut.SourceId);
 }

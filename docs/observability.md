@@ -143,7 +143,8 @@ of the old observation, and its watches close within about a second, or within 1
 A periodic verification does not end an observation. The API server ends every watch after 300 s: it is opened again
 from its last version and coverage stays (`pole.kubernetes.watch.outcomes` counts it as EOF). If the reopening fails or
 brings no answer in 15 s, coverage is lost until a watch is open again, and the observation itself goes on. The same
-happens after an error of a watch or an end within its first 30 s.
+happens after an error of a watch or an end within its first 30 s. A read that overlaps a change of the watched
+controller also loses coverage, until the next change or for at most 30 s.
 
 A failure ends the observation with one warning, and a new observation starts while somebody still looks:
 
