@@ -262,9 +262,10 @@ containers through it, also while the machine looks idle, because another sessio
 | ------------------------------------------------------------------------------ | --------------------------------------------------- |
 | A few integration tests chosen with `--filter`                                 | `slot run test -- <command>`; waits only for memory |
 | Integration tests without a filter, or with one that selects most of a project | `slot run integration -- <command>`                 |
-| E2E or Kubernetes-backed tests                                                 | `slot run e2e -- <command>`                         |
+| E2E or Kubernetes-backed tests, also with a filter                             | `slot run e2e -- <command>`                         |
 | Tests without containers                                                       | No queue                                            |
 
+Put environment variables before `slot`, for example `POLE_E2E_KUBERNETES=lab slot run e2e -- <command>`.
 `slot status` shows current work. A queued run can outlast a foreground command limit, so start a whole
 suite in the background.
 

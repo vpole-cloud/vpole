@@ -48,8 +48,8 @@ Follow [test scheduling](../../../docs/testing.md#parallelism-across-worktrees).
   default for host capacity, not because their test resources collide. The primary agent coordinates
   overlap against the host's current CPU, memory, disk and other active work.
 - If `slot` is installed, `slot status` shows heavy work from every session on this machine. The gate
-  queues through it by itself, so run the gate in the background. Start direct runs that need containers
-  through it too: `slot run test -- <command>` for a few tests chosen with `--filter`, `integration`
+  queues through it by itself, so run the gate in the background. Start direct `dotnet test` runs that need
+  containers through it too: `slot run test -- <command>` for a few tests chosen with `--filter`, `integration`
   instead of `test` for a whole suite, and `e2e` for E2E or Kubernetes-backed tests.
 - Keep worktree/run ownership and scoped cleanup intact. Shared lab lifecycle operations retain their
   existing lock; do not stop/reset shared services during other tests.
