@@ -11,7 +11,8 @@ namespace Pole.Cli.Forwarding;
 public sealed class LocalForwarder(
     string tenantId,
     string grantId,
-    IPrivateAccessConnectionFactory connectionFactory
+    IPrivateAccessConnectionFactory connectionFactory,
+    Action<Exception>? onConnectionFailed = null
 )
 {
     private const int MaximumConnections = 128;
@@ -19,14 +20,15 @@ public sealed class LocalForwarder(
     public async Task RunAsync(
         int localPort,
         CancellationToken cancellationToken,
-        Action<IPEndPoint>? onListening = null)
+        Func<IPEndPoint, Task>? onListening = null)
     {
         if (localPort is < 0 or > 65535)
             throw new ArgumentOutOfRangeException(nameof(localPort), "Port must be between 0 and 65535.");
 
         using var listener = new TcpListener(IPAddress.Loopback, localPort);
         listener.Start(MaximumConnections);
-        onListening?.Invoke((IPEndPoint)listener.LocalEndpoint);
+        if (onListening is not null)
+            await onListening((IPEndPoint)listener.LocalEndpoint);
 
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var slots = new SemaphoreSlim(MaximumConnections);
@@ -107,6 +109,8 @@ public sealed class LocalForwarder(
                                           or WebSocketException or InvalidOperationException)
         {
             // A failed session closes only this local connection. Never log tickets or payloads.
+            if (connection is null)
+                onConnectionFailed?.Invoke(error);
         }
         finally
         {

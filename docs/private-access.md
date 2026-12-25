@@ -25,7 +25,7 @@ the commands.
    must renew its short lease; a revoked or expired identity loses its connection. One Server
    replica atomically owns each `(tenant, deployment target)` in MongoDB. Its lease epoch fences
    old owners after a takeover.
-4. `pole forward postgres/orders` uses the active tenant and an authorized grant. The CLI binds
+4. `pole forward` uses the active tenant and an authorized grant. The CLI binds
    `127.0.0.1` only. Every accepted TCP connection receives a separate short-lived one-use
    session ticket and opens an HTTPS WebSocket to the server. The ticket is sent in the Bearer
    header, never in the URL.
@@ -150,9 +150,11 @@ exact callback `http://127.0.0.1:48763/callback`. Do not configure a client secr
 
 ```sh
 pole login --server https://pole.example
-pole tenant select tenant-1
-pole forward postgres/orders --local-port 15432
+pole forward --local-port 15432
 ```
+
+`pole forward` offers the resources that the person can reach now, and `pole forward postgres/orders` names one
+directly. With several tenants, `pole tenant select` offers a list.
 
 Connect the database client to `127.0.0.1:15432` and provide its database credentials through
 its normal secure credential mechanism. `pole status`, `pole tenant list`, and `pole logout`

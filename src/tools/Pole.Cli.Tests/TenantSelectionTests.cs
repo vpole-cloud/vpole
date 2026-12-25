@@ -43,7 +43,7 @@ public sealed class TenantSelectionTests
     }
 
     [Fact]
-    public void Exact_id_takes_precedence_over_another_tenants_name()
+    public void An_id_that_is_also_another_tenants_name_matches_both_unless_only_ids_count()
     {
         var tenants = new[]
         {
@@ -51,8 +51,11 @@ public sealed class TenantSelectionTests
             new TenantDto("other", "target", "Member", false),
         };
 
-        var selected = Assert.IsType<TenantSelectionFound>(TenantSelection.Resolve("target", tenants));
+        var ambiguous = Assert.IsType<TenantSelectionAmbiguous>(TenantSelection.Resolve("target", tenants));
+        Assert.Equal(["target", "other"], ambiguous.Matches.Select(tenant => tenant.Id));
 
+        var selected = Assert.IsType<TenantSelectionFound>(TenantSelection.ResolveId("target", tenants));
         Assert.Equal("target", selected.Tenant.Id);
+        Assert.IsType<TenantSelectionNotFound>(TenantSelection.ResolveId("Other", tenants));
     }
 }

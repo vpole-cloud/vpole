@@ -57,7 +57,8 @@ one-use ticket once with `Cache-Control: no-store`. Only its SHA-256 hash is per
 
 Only the resources of the caller's own active grants are read, with one read of the registrations and one batched
 read of placements and endpoints per resource type. A short kind comes from `IResourceConnectionDestinationNameCapability` of the provider. It makes
-existing grants addressable by name; it does not decide who may create a grant.
+existing grants addressable by name; it does not decide who may create a grant. The lookup by name ignores case for
+`webservice`, whose names are unique without regard to case, and is exact for the other kinds.
 
 ## Authorization and lifecycle
 
