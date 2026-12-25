@@ -35,6 +35,7 @@ public sealed class GitLifecyclePreviewBuilder(
     IMongoCollection<ManagedDeclaration> inventory,
     IMongoCollection<GitAcceptedReference> references,
     GitLifecycleResources resources,
+    GitStartedRemovals startedRemovals,
     GitLifecyclePreviewReferences previewReferences,
     DeclarativeProviderRegistry providers,
     ManifestCompiler compiler,
@@ -140,7 +141,14 @@ public sealed class GitLifecyclePreviewBuilder(
             case GitPreviewResourceChanges or GitPreviewRelocateSource:
                 var retain = intent is GitPreviewResourceChanges { Removal: GitPreviewRemovalDisposition.Retain } ||
                     (intent is GitPreviewRelocateSource && source.Prune == GitPrunePolicy.Retain);
-                foreach (var item in owned.Where(item => !desired.ContainsKey((item.Kind, item.Name))))
+                var missing = owned.Where(item => !desired.ContainsKey((item.Kind, item.Name))).ToArray();
+                // A removal that is already running needs no second decision. A removal that depends on it adds it below.
+                var deleting = await startedRemovals.StillDeletingAsync(
+                    new GitSourceIdentity(source.TenantId, source.Id),
+                    missing,
+                    session,
+                    ct);
+                foreach (var item in missing.Where(item => !deleting.Contains(item.ResourceId)))
                     Select(Identity(item), retain ? GitLifecycleAction.Retain : GitLifecycleAction.Remove, null);
                 break;
         }

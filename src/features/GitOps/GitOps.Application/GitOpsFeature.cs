@@ -82,6 +82,7 @@ public static class GitOpsFeature
         services.AddScoped<GitLifecyclePreviewReferences>();
         services.AddScoped<GitLifecycleSnapshotReader>();
         services.AddScoped<GitLifecyclePreviewBuilder>();
+        services.AddScoped<GitStartedRemovals>();
         services.AddScoped<GitPrunePlanning>();
         services.AddScoped<GitLifecyclePreviews>();
         services.AddScoped<GitLifecycleExecutor>();

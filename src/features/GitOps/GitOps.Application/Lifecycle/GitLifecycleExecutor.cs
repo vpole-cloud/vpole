@@ -74,6 +74,10 @@ public sealed class GitLifecycleExecutor(
                     var access = await CheckAccessAsync(claim, plan, ct);
                     if (access is LifecycleAccessRejected rejected)
                         return await BlockAsync(claim, rejected.Code, ct);
+                    if (access is LifecycleHeadMoved)
+                        return GitLifecycleRemovalProgress.HasStartedEveryRemoval(plan.Operations, stored)
+                            ? await SupersedeAsync(claim, ct)
+                            : await BlockAsync(claim, nameof(GitLifecycleApprovalStale), ct);
                     if (access is LifecycleAccessTransient)
                         return await runs.DelayAsync(
                             claim.Handle,
@@ -560,7 +564,7 @@ public sealed class GitLifecycleExecutor(
         }
 
         var receipt = new GitOperationReceipt(
-            ReceiptId(run.Stamp, operation.Id, step),
+            ReceiptId(run.Stamp.Source, run.Id, operation.Id, step),
             claim.Source.TenantId,
             claim.Source.Id,
             run.Id,
@@ -725,10 +729,16 @@ public sealed class GitLifecycleExecutor(
             ct);
         if (head is RepositoryTemporarilyUnavailable)
             return new LifecycleAccessTransient();
-        return head is RepositoryCommitResolved commit && commit.Commit == input.Snapshot.Commit
-            ? new LifecycleAccessGranted()
-            : new LifecycleAccessRejected(nameof(GitLifecycleApprovalStale));
+        if (head is not RepositoryCommitResolved commit)
+            return new LifecycleAccessRejected(nameof(GitLifecycleApprovalStale));
+        return commit.Commit == input.Snapshot.Commit ? new LifecycleAccessGranted() : new LifecycleHeadMoved();
     }
+
+    // The next run takes the new commit, and GitStartedRemovals finishes what this run started.
+    private async Task<RepositoryExecutionReport> SupersedeAsync(GitWorkClaim claim, CancellationToken ct) =>
+        await runs.CompleteAsync(claim.Handle, GitRunCompletion.Superseded, [], ct)
+            ? new RepositoryExecutionReport(RepositoryExecutionDisposition.Handled, null, [])
+            : Lost();
 
     private async Task<RepositoryExecutionReport> WaitAsync(GitWorkClaim claim, CancellationToken ct) =>
         await runs.WaitCleanupAsync(claim.Handle, ct)
@@ -756,13 +766,13 @@ public sealed class GitLifecycleExecutor(
         GitLifecycleStep step) => stored.Any(item =>
         item.Blocker is null && item.Lifecycle is { } effect && effect.ActionId == action && effect.Step == step);
 
-    private static string ReceiptPhase(string action, GitLifecycleStep step) => $"Lifecycle/{action}/{step}";
+    internal static string ReceiptPhase(string action, GitLifecycleStep step) => $"Lifecycle/{action}/{step}";
 
-    private static string ReceiptId(
-        GitRunStamp stamp,
+    internal static string ReceiptId(
+        GitSourceIdentity source,
+        string run,
         string action,
-        GitLifecycleStep step) =>
-        $"{stamp.Source.TenantId}/{stamp.Source.SourceId}/{stamp.RunId}/{ReceiptPhase(action, step)}";
+        GitLifecycleStep step) => $"{source.TenantId}/{source.SourceId}/{run}/{ReceiptPhase(action, step)}";
 
     private static RepositoryExecutionReport Lost() => new(RepositoryExecutionDisposition.LeaseLost, null, []);
 }
@@ -774,5 +784,7 @@ internal sealed record LifecycleAccessGranted : LifecycleAccessOutcome;
 internal sealed record LifecycleAccessRejected(
     string Code
 ) : LifecycleAccessOutcome;
+
+internal sealed record LifecycleHeadMoved : LifecycleAccessOutcome;
 
 internal sealed record LifecycleAccessTransient : LifecycleAccessOutcome;

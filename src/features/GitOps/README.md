@@ -296,6 +296,17 @@ the approved version vector; unrelated changes stop the unexecuted remainder. Re
 owner's delete/create workflows and can lose data or cause downtime. It does not copy Secret values,
 reset adopted PostgreSQL credentials or promise distributed rollback.
 
+An approved removal can wait for days, for example until the retention of a SeaweedFS instance ends. When the branch gets
+a new commit and every removal of the plan has started, the waiting run ends as `Superseded` and the next run applies the
+new commit without a new approval of the old plan. A plan with a removal that has not started, or with a replacement or an
+adoption, ends as `Blocked` and needs a new approval. A started removal is proven by its `BeginRemoval` receipt, which
+names the source and the exact resource ID. Each later run releases the inventory entry when the provider answers that this
+resource no longer exists, and records `RemovalCompleted` for the original run. It never asks a provider to delete again.
+
+An automatic removal under the Prune policy keeps its run until the cleanup ends, and a new commit waits for it. It never
+covers resources with protected data, so the wait is normally short. If such a cleanup hangs, new commits wait until it ends
+or the source is paused and resumed.
+
 The GitOps console uses the same source/run/preview APIs and scoped visible polling. Complete
 authoring examples are maintained beside this feature. Live Kubernetes drift and runtime readiness
 remain the runtime reconcilers' responsibility.

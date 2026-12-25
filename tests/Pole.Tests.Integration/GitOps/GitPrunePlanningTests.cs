@@ -418,6 +418,12 @@ public sealed partial class GitPrunePlanningTests(
         public IDeclarationFailure? LifecycleFailure { get; set; }
         public Func<IGitOpsMutations> Git { get; set; } = null!;
         public int ApplyCalls { get; private set; }
+
+        /// <summary>A removal only requests the deletion, and the resource stays until a test deletes its document.</summary>
+        public bool SlowRemoval { get; set; }
+
+        public int RemovalRequests { get; private set; }
+        public Action<string>? BeforeLifecycleRead { get; set; }
         public bool TwoPhase { get; set; }
         public Func<GitOperation, Task>? BeforeApply { get; set; }
         public Func<GitOperation, Task>? AfterApply { get; set; }
@@ -461,6 +467,7 @@ public sealed partial class GitPrunePlanningTests(
             IClientSessionHandle session,
             CancellationToken ct)
         {
+            BeforeLifecycleRead?.Invoke(request.Resource.ResourceId);
             if (LifecycleFailure is { } failure)
                 return new DeclarationReadBlocked(failure);
 
@@ -477,7 +484,7 @@ public sealed partial class GitPrunePlanningTests(
                 : new GitLifecycleResourceSnapshot(
                     request.Resource,
                     Version(found),
-                    GitLifecyclePresence.Active,
+                    IsDeleting(found) ? GitLifecyclePresence.Deleting : GitLifecyclePresence.Active,
                     Protection,
                     GitLifecycleVersionSemantics.ObservedDocuments);
         }
@@ -498,15 +505,25 @@ public sealed partial class GitPrunePlanningTests(
                         session,
                         ct))
                 return new StaleGitExecution();
-            return (await documents.DeleteOneAsync(
-                session,
-                new BsonDocument
-                {
-                    { "_id", request.Resource.ResourceId },
-                    { "TenantId", request.Authority.TenantId },
-                    { "Revision", request.Expected.Documents.Single().Revision },
-                },
-                cancellationToken: ct)).DeletedCount == 1
+            var expected = new BsonDocument
+            {
+                { "_id", request.Resource.ResourceId },
+                { "TenantId", request.Authority.TenantId },
+                { "Revision", request.Expected.Documents.Single().Revision },
+            };
+            if (SlowRemoval)
+            {
+                RemovalRequests++;
+                return (await documents.UpdateOneAsync(
+                    session,
+                    expected,
+                    Builders<BsonDocument>.Update.Set("Deleting", true).Inc("Revision", 1L),
+                    cancellationToken: ct)).ModifiedCount == 1
+                    ? new GitLifecycleRemovalRequested()
+                    : new DeclarationPreconditionsChanged();
+            }
+
+            return (await documents.DeleteOneAsync(session, expected, cancellationToken: ct)).DeletedCount == 1
                 ? new GitLifecycleResourceRemoved()
                 : new DeclarationPreconditionsChanged();
         }
@@ -539,11 +556,16 @@ public sealed partial class GitPrunePlanningTests(
             IClientSessionHandle session,
             CancellationToken ct)
         {
-            var filter = new BsonDocument { { "TenantId", request.TenantId } };
-            filter.Add(
-                request.Operation is { } operation ? "_id" : "Name",
-                request.Operation?.ResourceId ?? request.Address.Name);
-            var found = await documents.Find(session, filter).FirstOrDefaultAsync(ct);
+            // Like the real providers: the accepted ID first, then the name, which finds a resource that Git does not own.
+            var tenant = new BsonDocument("TenantId", request.TenantId);
+            var found = request.Operation is { } operation
+                ? await documents.Find(session, new BsonDocument(tenant).Add("_id", operation.ResourceId))
+                    .FirstOrDefaultAsync(ct)
+                : null;
+            found ??= await documents.Find(session, new BsonDocument(tenant).Add("Name", request.Address.Name))
+                .FirstOrDefaultAsync(ct);
+            if (found is not null && IsDeleting(found))
+                return new DeclarationReadBlocked(new DeclarationIdentityChanged());
             return found is null
                 ? new CurrentDeclarationMissing()
                 : new CurrentDeclaration(
@@ -629,6 +651,8 @@ public sealed partial class GitPrunePlanningTests(
                 await AfterApply(operation);
             return result;
         }
+
+        private static bool IsDeleting(BsonDocument document) => document.GetValue("Deleting", false).AsBoolean;
 
         private DeclarationVersionToken Version(BsonDocument document) => new(
             [new DeclarationDocumentVersion($"{Kind}/{document["_id"].AsString}", document["Revision"].ToInt64())]);

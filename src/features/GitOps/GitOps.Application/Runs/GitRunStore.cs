@@ -438,10 +438,16 @@ public sealed class GitRunStore(
             or GitRunCompletion.LifecycleCompleted)
             return false;
 
+        // Removals that already started finish without their run, and the rest of such a plan is an ordinary snapshot.
+        if (previous.Input is GitInputLifecycle lifecycle && GitLifecycleRemovalProgress.HasStartedEveryRemoval(
+                lifecycle.Plan.Operations,
+                await LoadReceiptsAsync(previous, session, ct)))
+            return false;
+
         return !await HasCompleteReceiptsAsync(previous, session, ct);
     }
 
-    private async Task<bool> HasCompleteReceiptsAsync(
+    private async Task<GitOperationReceipt[]> LoadReceiptsAsync(
         GitReconciliationRun run,
         IClientSessionHandle session,
         CancellationToken ct)
@@ -450,7 +456,15 @@ public sealed class GitRunStore(
                 session,
                 GitRepositoryFilters.Receipts(run.Stamp.Source.TenantId, run.Stamp.Source.SourceId, run.Id))
             .ToListAsync(ct);
-        var stored = found.Where(item => item.Fence == run.Stamp.Fence).ToArray();
+        return found.Where(item => item.Fence == run.Stamp.Fence).ToArray();
+    }
+
+    private async Task<bool> HasCompleteReceiptsAsync(
+        GitReconciliationRun run,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var stored = await LoadReceiptsAsync(run, session, ct);
         if (run.Input is GitInputLifecycle lifecycle &&
             !GitLifecycleReceiptCompletion.HasCompleteActions(lifecycle.Plan, run.Stamp.Fence, stored))
             return false;

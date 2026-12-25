@@ -159,6 +159,48 @@ public sealed class SeaweedFSGitOpsTests(
     }
 
     [Fact]
+    public async Task A_new_commit_is_applied_during_the_retention_and_the_purged_instance_leaves_the_inventory()
+    {
+        await Fixture.PrepareNamedCatalogAsync();
+        var files = SeaweedFSSnapshot();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var instance = await LoadSeaweedFSAsync();
+        var group = AdoptionManifest("ResourceGroup", files);
+        var waiting = await ConfirmRemovalAsync([group], "remove-seaweedfs");
+        Assert.IsType<GitRunWaitingCleanup>(waiting.State);
+        var deleting = await SeaweedFSInstances.Find(item => item.Id == instance.Id).SingleAsync();
+
+        await Fixture.Database
+            .GetCollection<GitReconciliationRun>("GitReconciliationRuns")
+            .UpdateOneAsync(
+                item => item.Id == waiting.Id,
+                Builders<GitReconciliationRun>.Update.Set(
+                    item => item.State,
+                    new GitRunWaitingCleanup(1, DateTime.UtcNow.AddMinutes(-1))));
+        // The first pass ends the waiting run, and the second one takes the new commit.
+        await Apply([group], commit: "next");
+        var next = await Pipeline.RecoverAsync(new GitSourceIdentity(Data.TenantId, source));
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, next.Status);
+        var retained = await SeaweedFSInstances.Find(item => item.Id == instance.Id).SingleAsync();
+        Assert.Equal((deleting.Revision, deleting.Lifecycle), (retained.Revision, retained.Lifecycle));
+        Assert.Contains(await OwnedKindsAsync(), kind => kind == SeaweedFSResourceDeployment.GitOpsKind);
+
+        await SeaweedFSInstances.ReplaceOneAsync(
+            item => item.Id == instance.Id,
+            deleting with { Lifecycle = new DeletedSeaweedFSLifecycle(DateTime.UtcNow), ReservesName = false });
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply([group], commit: "after-purge")).Status);
+        Assert.DoesNotContain(await OwnedKindsAsync(), kind => kind == SeaweedFSResourceDeployment.GitOpsKind);
+    }
+
+    private Task<List<string>> OwnedKindsAsync() => Inventory
+        .Find(item => item.TenantId == Data.TenantId && item.SourceId == source)
+        .Project(item => item.Kind)
+        .ToListAsync();
+
+    [Fact]
     public async Task Replicated_instance_claims_its_existing_metadata_database_on_activation_once()
     {
         await Fixture.PrepareNamedCatalogAsync();

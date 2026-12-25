@@ -246,6 +246,39 @@ public sealed class GitLifecycleExecutionTests(
             item => item.Code == (revoke ? "RepositoryAccessUnavailable" : nameof(GitLifecycleApprovalStale)));
     }
 
+    [Theory]
+    [InlineData(true, "RepositoryAccessUnavailable")]
+    [InlineData(false, nameof(GitLifecycleApprovalStale))]
+    public async Task Lost_access_or_a_missing_branch_blocks_a_waiting_removal_instead_of_superseding_it(
+        bool revoke,
+        string code)
+    {
+        var source = await Create();
+        await Own(source);
+        var preview = await Preview(
+            source,
+            new GitPreviewRemoval([new GitResourceIdentity(provider.Kind, "demo", "resource")]));
+        var scheduled = await Confirm(source, preview);
+        await Worker.ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
+        var waiting = (await Sources.RunAsync(source.TenantId, source.Id, scheduled.RunId, default))!;
+        await Services.GetRequiredService<IMongoCollection<GitReconciliationRun>>()
+            .ReplaceOneAsync(
+                item => item.Id == waiting.Id,
+                waiting with { State = new GitRunWaitingCleanup(1, DateTime.UtcNow.AddMinutes(-1)) });
+        if (revoke)
+            repository.Granted = false;
+        else
+            repository.BranchExists = false;
+
+        await Worker.ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
+
+        var run = (await Sources.RunAsync(source.TenantId, source.Id, scheduled.RunId, default))!;
+        Assert.Equal(GitRunCompletion.Blocked, Assert.IsType<GitRunFinished>(run.State).Completion);
+        Assert.Equal(code, Assert.Single(run.Diagnostics).Code);
+        Assert.Equal(1, provider.DeletionRequests);
+        Assert.Equal(1, await Inventory.CountDocumentsAsync(_ => true));
+    }
+
     [Fact]
     public async Task Preview_merges_sorted_distinct_owner_policy_codes_for_a_third_party_kind()
     {
@@ -334,6 +367,7 @@ public sealed class GitLifecycleExecutionTests(
     {
         public string Commit { get; set; } = new('a', 40);
         public bool Granted { get; set; } = true;
+        public bool BranchExists { get; set; } = true;
         public string Provider => "Example";
 
         public Task<CheckRepositoryAccessOutcome> CheckAccessAsync(
@@ -344,7 +378,7 @@ public sealed class GitLifecycleExecutionTests(
         public Task<ResolveRepositoryCommitOutcome> ResolveCommitAsync(
             ResolveRepositoryCommitRequest request,
             CancellationToken cancellationToken) => Task.FromResult<ResolveRepositoryCommitOutcome>(
-            new RepositoryCommitResolved(Commit));
+            BranchExists ? new RepositoryCommitResolved(Commit) : new RepositoryRefNotFound(request.Branch));
 
         public Task<ReadRepositorySnapshotOutcome> ReadSnapshotAsync(
             ReadRepositorySnapshotRequest request,

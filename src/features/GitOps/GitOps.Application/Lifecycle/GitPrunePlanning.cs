@@ -35,6 +35,7 @@ public union PlanGitPruneOutcome(
 public sealed class GitPrunePlanning(
     GitRunStore runs,
     GitLifecyclePreviewBuilder builder,
+    GitStartedRemovals startedRemovals,
     IMongoCollection<RepositorySource> sources,
     IMongoCollection<GitSynchronizationState> states,
     IMongoCollection<GitReconciliationRun> executions,
@@ -52,9 +53,15 @@ public sealed class GitPrunePlanning(
                     return tx.Abort(new StaleGitExecution());
                 var source = await sources.Find(tx.Session, GitRepositoryFilters.SourceRevision(run.Stamp))
                     .SingleAsync(token);
+                await startedRemovals.ReleaseGoneAsync(run.Stamp, tx.Session, token);
                 var approvalRequired = await runs.RequiresFreshHumanApprovalAsync(run, tx.Session, token);
-                var pending = ManagedDeclarationFilters.PendingRemoval(source.TenantId, source.Id);
-                var pendingKinds = await inventory.Distinct(tx.Session, item => item.Kind, pending).ToListAsync(token);
+                var pending = await inventory
+                    .Find(tx.Session, ManagedDeclarationFilters.PendingRemoval(source.TenantId, source.Id))
+                    .ToListAsync(token);
+                var deleting = await startedRemovals.StillDeletingAsync(run.Stamp.Source, pending, tx.Session, token);
+                var pendingKinds = pending.Where(item => !deleting.Contains(item.ResourceId))
+                    .Select(item => item.Kind)
+                    .ToHashSet(StringComparer.Ordinal);
                 if (pendingKinds.Count == 0 && !approvalRequired)
                     return tx.Commit(new GitPruneNotRequired());
                 if (source.Prune == GitPrunePolicy.Retain && !approvalRequired)
