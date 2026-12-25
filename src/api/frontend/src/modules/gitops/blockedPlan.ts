@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ApiError } from '../../api/transport'
-import type { ResourceTypeRegistration } from '../../shell/contracts'
 import { runExecuting } from './model'
-import type { BlockedPlanReason, GitOpsRun, PlanBlocker } from './types'
+import { canAdoptManual } from './resourceKinds'
+import type { BlockedPlanReason, GitOpsRun, PlanBlocker, SourceActivity } from './types'
 
 /** A preview that vPole refused, with what the server says about the reason. */
 export class BlockedPlanError extends ApiError {
@@ -29,14 +29,17 @@ export function blockedPlanReason(error: ApiError): BlockedPlanReason | null {
 }
 
 /** Where the message is shown. It decides what the person can do next. */
-export type BlockedPlanContext = 'preview' | 'run' | 'confirmed-run' | 'unfinished-run'
+export type BlockedPlanContext =
+  'preview' | 'run' | 'confirmed-run' | 'paused-run' | 'unfinished-run' | 'closed-run'
 
-export const runContext = (run: GitOpsRun): BlockedPlanContext =>
-  runExecuting(run)
-    ? 'unfinished-run'
-    : run.lifecycle?.authorization === 'UserConfirmed'
-      ? 'confirmed-run'
-      : 'run'
+export function runContext(run: GitOpsRun, activity: SourceActivity): BlockedPlanContext {
+  if (runExecuting(run)) return 'unfinished-run'
+  if (activity === 'Detached' || activity === 'Deleted') return 'closed-run'
+  // Sync does not repeat a plan that a person confirmed, and a source that is detaching has no Sync.
+  if (run.lifecycle?.authorization === 'UserConfirmed' || activity === 'Detaching')
+    return 'confirmed-run'
+  return activity === 'Paused' ? 'paused-run' : 'run'
+}
 
 // `{resource}` and `{missing}` stand for the names, which the message shows apart from the text.
 const retained = 'GitLifecycleDependencyRetained'
@@ -69,10 +72,23 @@ const sentences: Record<string, string> = {
   DeclarationPostconditionFailed: '{resource} did not reach the declared state.',
   DeclarationPlanningUnsupported: 'GitOps cannot plan this change of {resource}.',
   OwnershipConflict: 'Another source manages {resource}.',
-  AwaitingConfirmation: 'The plan waits for your confirmation.',
+  AwaitingConfirmation: 'When the run ended, its plan waited for a confirmation.',
   RepositoryProviderUnavailable: repositoryUnreadable,
   RepositoryAccessUnavailable: repositoryUnreadable,
   RepositoryTemporarilyUnavailable: repositoryUnreadable,
+  RepositoryAccessDenied: 'vPole has no access to the repository. Check the connection.',
+  RepositoryNotFound: 'The repository does not exist, or the connection cannot see it.',
+  RepositoryRefNotFound: 'The branch does not exist in the repository.',
+  RepositoryDirectoryNotFound: 'The manifest directory does not exist in the branch.',
+  RepositoryCommitMismatch: 'The repository returned another commit than vPole asked for.',
+  InvalidCommit: 'The repository returned a commit that vPole cannot read.',
+  InvalidPath: 'The manifest directory is not a valid path.',
+  InvalidManifestEncoding: 'A manifest is not valid UTF-8 text.',
+  SizeLimit: 'The repository has more files or larger files than vPole accepts.',
+  UnsafeArchive:
+    'The repository has content that vPole does not accept, such as a link or an unsafe path.',
+  StoredSnapshotInvalid: 'vPole can no longer use the manifests that it stored for this run.',
+  ExecutionInfrastructureFailure: 'The run stopped because of an internal error of vPole.',
 }
 
 /** Codes of the resource kinds. The first match counts, so the narrow patterns come first. */
@@ -120,8 +136,8 @@ export function blockedPlanSentence(reason: BlockedPlanReason): string {
   if (reason.code === retained) {
     if (reason.blockers.length > 0)
       return reason.resource
-        ? '{resource} cannot be removed, because other resources still use it.'
-        : 'The plan is blocked, because other resources still use what it removes.'
+        ? '{resource} cannot be removed or replaced, because other resources still use it.'
+        : 'The plan is blocked, because other resources still use what it removes or replaces.'
     // A refusal without blockers can be about a resource that stays, so it does not mention a removal.
     return reason.hiddenBlockerCount > 0
       ? `${count(reason.hiddenBlockerCount, 'resource that you cannot see still uses', 'resources that you cannot see still use')} a resource of this plan.`
@@ -130,9 +146,9 @@ export function blockedPlanSentence(reason: BlockedPlanReason): string {
   const known = Object.hasOwn(sentences, reason.code) ? sentences[reason.code] : undefined
   return (
     known ??
+    kindSentences.find(([code]) => code.test(reason.code))?.[1] ??
     (reason.resource
-      ? (kindSentences.find(([code]) => code.test(reason.code))?.[1] ??
-        'The change of {resource} was refused.')
+      ? 'The change of {resource} was refused.'
       : 'vPole has no description for this reason.')
   )
 }
@@ -147,6 +163,10 @@ export function blockedPlanNextStep(code: string, context: BlockedPlanContext): 
       return 'This was the state when the run ended. “Sync” in the overview of the source plans again.'
     case 'confirmed-run':
       return 'This was the state when the run ended. Build a new lifecycle preview to try again.'
+    case 'paused-run':
+      return 'This was the state when the run ended. “Resume” in the overview of the source plans again.'
+    case 'closed-run':
+      return 'This was the state when the run ended.'
     case 'unfinished-run':
       return 'The run has not ended. vPole tries again.'
   }
@@ -162,8 +182,8 @@ export function blockerTexts({ resource, managedBy, presence }: PlanBlocker) {
     case 'Manual':
       return {
         state: 'not managed by Git',
-        step: Object.hasOwn(kinds, resource.kind)
-          ? 'Delete it first. Or adopt it into this source, and then remove both declarations together.'
+        step: canAdoptManual(resource.kind)
+          ? 'Delete it first. Or adopt it into this source, so that one plan can include both.'
           : 'Delete it first.',
       }
     case 'AnotherSource':
@@ -179,31 +199,4 @@ export function blockerTexts({ resource, managedBy, presence }: PlanBlocker) {
         step: 'Remove it first, in a plan of its own.',
       }
   }
-}
-
-/** The kinds that Git can manage: the type whose label the console uses, or words of their own. */
-const kinds: Record<string, { type: string } | { label: string }> = {
-  BackupDestination: { type: 'pole/backup-destination' },
-  BackupPolicy: { type: 'pole/backup-policy' },
-  PostgresCluster: { type: 'pole/postgresql' },
-  RedisService: { type: 'pole/redis' },
-  SeaweedFSService: { type: 'pole/seaweedfs' },
-  Secret: { type: 'pole/secret' },
-  WebService: { type: 'pole/web-service' },
-  DomainZone: { label: 'Domain zone' },
-  FunctionApp: { label: 'Function app' },
-  HostnameBinding: { label: 'Hostname' },
-  IsolationScope: { label: 'Isolation scope' },
-  ResourceConnection: { label: 'Connection' },
-  ResourceGroup: { label: 'Resource group' },
-  SecretBinding: { label: 'Secret binding' },
-  SourceBuildConfiguration: { label: 'Build configuration' },
-  SourceRepository: { label: 'Source repository' },
-}
-
-export function kindLabel(kind: string, resourceTypes: readonly ResourceTypeRegistration[]) {
-  const known = Object.hasOwn(kinds, kind) ? kinds[kind] : undefined
-  if (!known) return kind
-  if ('label' in known) return known.label
-  return resourceTypes.find((type) => type.id === known.type)?.label ?? kind
 }

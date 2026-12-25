@@ -169,7 +169,7 @@ function RunDetails({
               {run.resource.operations.lifecycle.awaitingConfirmation}.
             </p>
           )}
-          <RunDiagnostics run={run.resource} />
+          <RunDiagnostics run={run.resource} activity={source.activity} />
           <SourceCommands
             source={source}
             run={run.resource}

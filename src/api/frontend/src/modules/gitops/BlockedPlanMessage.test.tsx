@@ -12,11 +12,11 @@ import {
   BlockedPlanError,
   blockedPlanNextStep,
   blockedPlanSentence,
-  kindLabel,
   type BlockedPlanContext,
 } from './blockedPlan'
 import { BlockedPlanMessage } from './BlockedPlanMessage'
 import { RunDiagnostics } from './RunDiagnostics'
+import { canAdoptManual, declarableKinds, kindLabel } from './resourceKinds'
 import { gitOpsRunFixture } from './testFixtures'
 import { gitOpsTestServices } from './testServices'
 import type { BlockedPlanReason, GitOpsRun, PlanBlocker } from './types'
@@ -72,10 +72,10 @@ describe('the blockers', () => {
     const view = await show(reason({ blockers: [blocker()] }))
 
     expect(view.textContent).toContain(
-      'Redis cache cannot be removed, because other resources still use it. GitLifecycleDependencyRetained',
+      'Redis cache cannot be removed or replaced, because other resources still use it. GitLifecycleDependencyRetained',
     )
     expect(items()).toEqual([
-      'Connection api-cache, not managed by Git. Delete it first. Or adopt it into this source, and then remove both declarations together.',
+      'Connection api-cache, not managed by Git. Delete it first. Or adopt it into this source, so that one plan can include both.',
     ])
     expect(view.querySelector('a')?.getAttribute('href')).toBe('/pole/web-service/api')
     expect(view.textContent).toContain('Then choose “Build lifecycle preview” again.')
@@ -107,7 +107,7 @@ describe('the blockers', () => {
     const archive = { kind: 'BackupArchive', name: 'old', resourceId: 'archive' }
     await show(reason({ blockers: [blocker({ resource: archive, page: null })] }))
 
-    expect(items()).toEqual(['BackupArchive old, not managed by Git. Delete it first.'])
+    expect(items()).toEqual(['Backup history old, not managed by Git. Delete it first.'])
     expect(app.container.querySelector('a')).toBeNull()
   })
 
@@ -130,7 +130,7 @@ describe('the blockers', () => {
     const view = await show(reason({ resource: null, blockers: [blocker()] }))
 
     expect(view.textContent).toContain(
-      'The plan is blocked, because other resources still use what it removes.',
+      'The plan is blocked, because other resources still use what it removes or replaces.',
     )
     expect(items()[0]).toContain('not managed by Git. It uses Redis cache. Delete it first.')
   })
@@ -196,7 +196,52 @@ describe('the reason', () => {
     expect(blockedPlanSentence(reason({ code }))).toContain(text)
   })
 
-  it('has words for a code without a resource', () => {
+  it.each([
+    ['GitLifecycleUnsupported', 'GitOps cannot remove or adopt a resource of this source.'],
+    ['OwnershipConflict', 'Another source manages a resource of this source.'],
+    [
+      'LifecycleDependencyBlocked',
+      'An earlier step that a resource of this source depends on is blocked.',
+    ],
+    ['ResourceDeleting', 'A resource of this source is being deleted.'],
+  ])('writes the sentence of %s correctly without a name', async (code, text) => {
+    expect((await show(reason({ code, resource: null }))).textContent).toContain(text)
+  })
+
+  // The codes that a run stores without a file and without a resource.
+  it.each([
+    'AwaitingConfirmation',
+    'ExecutionInfrastructureFailure',
+    'GitLifecycleApprovalStale',
+    'InvalidCommit',
+    'InvalidManifestEncoding',
+    'InvalidPath',
+    'LifecycleDependencyBlocked',
+    'QuotaUnavailable',
+    'RepositoryAccessDenied',
+    'RepositoryAccessUnavailable',
+    'RepositoryCommitMismatch',
+    'RepositoryDirectoryNotFound',
+    'RepositoryNotFound',
+    'RepositoryProviderUnavailable',
+    'RepositoryRefNotFound',
+    'RepositoryTemporarilyUnavailable',
+    'SizeLimit',
+    'StoredSnapshotInvalid',
+    'UnsafeArchive',
+  ])('has words for the run code %s', (code) => {
+    expect(blockedPlanSentence(reason({ code, resource: null }))).not.toContain('no description')
+  })
+
+  it('offers adoption only for kinds that the adoption form has', () => {
+    expect(declarableKinds).toEqual(
+      expect.arrayContaining(['BackupPolicy', 'SeaweedFSService', 'TelemetryDestination']),
+    )
+    expect(declarableKinds.filter((kind) => !canAdoptManual(kind))).toEqual(['TelemetryBinding'])
+    expect(canAdoptManual('TelemetryGroupDefault')).toBe(false)
+  })
+
+  it('has words for an unknown code without a resource', () => {
     expect(blockedPlanSentence(reason({ code: 'LifecyclePreviewBlocked', resource: null }))).toBe(
       'vPole has no description for this reason.',
     )
@@ -226,11 +271,13 @@ describe('a stored run', () => {
   const confirmed = { previewId: 'preview', authorization: 'UserConfirmed' as const }
 
   it.each([
-    [run(), '“Sync” in the overview of the source plans again.'],
-    [run({ lifecycle: confirmed }), 'Build a new lifecycle preview to try again.'],
-    [run({ status: 'WaitingRetry' }), 'The run has not ended. vPole tries again.'],
-  ])('says what happens next', async (value, text) => {
-    const view = await render(<RunDiagnostics run={value} />)
+    [run(), 'Active', 'ended. “Sync” in the overview of the source plans again.'],
+    [run(), 'Paused', 'ended. “Resume” in the overview of the source plans again.'],
+    [run(), 'Detached', 'This was the state when the run ended.'],
+    [run({ lifecycle: confirmed }), 'Paused', 'Build a new lifecycle preview to try again.'],
+    [run({ status: 'WaitingRetry' }), 'Active', 'The run has not ended. vPole tries again.'],
+  ] as const)('says what happens next', async (value, activity, text) => {
+    const view = await render(<RunDiagnostics run={value} activity={activity} />)
 
     expect(view.textContent).toContain(text)
     expect(view.textContent).toContain('Connection api-cache')
@@ -240,6 +287,7 @@ describe('a stored run', () => {
   it('keeps the place in a manifest', async () => {
     const view = await render(
       <RunDiagnostics
+        activity="Active"
         run={run({
           diagnostics: [
             {

@@ -97,7 +97,7 @@ export function SourceOverview({
           Open run preview
         </Button>
       )}
-      {source.latestRun && <RunDiagnostics run={source.latestRun} />}
+      {source.latestRun && <RunDiagnostics run={source.latestRun} activity={source.activity} />}
     </section>
   )
 }

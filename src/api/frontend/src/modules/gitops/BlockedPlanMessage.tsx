@@ -10,10 +10,10 @@ import {
   blockedPlanSentence,
   blockerTexts,
   isError,
-  kindLabel,
   type BlockedPlanContext,
 } from './blockedPlan'
 import { safeCode } from './model'
+import { kindLabel } from './resourceKinds'
 import type { BlockedPlanReason, PlanBlocker } from './types'
 
 /** Why vPole refused a plan, what blocks it and what to do next. */
@@ -94,11 +94,12 @@ function Blocker({ blocker, required }: { blocker: PlanBlocker; required: ReactN
 
 /** Puts the names into a sentence. A name that the server left out becomes neutral words. */
 function fill(sentence: string, names: Record<'{resource}' | '{missing}', ReactNode>) {
-  return sentence.split(/(\{resource\}|\{missing\})/).map((part, index) => {
+  return sentence.split(/(\{resource\}|\{missing\})/).map((part, index, parts) => {
+    const first = index === 1 && parts[0] === ''
     if (part === '{resource}')
       return (
         <span key={index}>
-          {names[part] || (index === 1 ? 'A resource of this source' : 'a resource of this source')}
+          {names[part] || (first ? 'A resource of this source' : 'a resource of this source')}
         </span>
       )
     if (part === '{missing}') return <span key={index}>{names[part] || 'another resource'}</span>

@@ -349,7 +349,7 @@ test.describe('a source', () => {
     await page.getByRole('button', { name: 'Build lifecycle preview' }).click()
 
     const message = page.getByRole('alert')
-    await expect(message).toContainText('Redis cache cannot be removed')
+    await expect(message).toContainText('Redis cache cannot be removed or replaced')
     await expect(message.getByRole('listitem').first()).toContainText(
       'Connection api-cache, not managed by Git. Delete it first.',
     )

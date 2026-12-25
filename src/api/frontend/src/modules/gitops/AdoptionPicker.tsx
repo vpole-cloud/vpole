@@ -7,25 +7,9 @@ import { Button, DataTable, Field, Notice, RequiredFieldsNote } from '../../ui/c
 import { fetchCandidates } from './api'
 import { safeCode } from './model'
 import { PageControls } from './PageControls'
+import { declarableKinds } from './resourceKinds'
 import type { CandidateSearch, ResourceIdentity } from './types'
 import { useGitOpsQuery } from './useGitOpsQuery'
-const kinds = [
-  'ResourceGroup',
-  'IsolationScope',
-  'WebService',
-  'PostgresCluster',
-  'RedisService',
-  'FunctionApp',
-  'ResourceConnection',
-  'DomainZone',
-  'HostnameBinding',
-  'Secret',
-  'SecretBinding',
-  'SourceRepository',
-  'SourceBuildConfiguration',
-  'TelemetryDestination',
-  'TelemetryBinding',
-]
 export function AdoptionPicker({
   sourceId,
   active,
@@ -85,7 +69,7 @@ export function AdoptionPicker({
             setPage(1)
           }}
         >
-          {kinds.map((value) => (
+          {declarableKinds.map((value) => (
             <option key={value}>{value}</option>
           ))}
         </select>
