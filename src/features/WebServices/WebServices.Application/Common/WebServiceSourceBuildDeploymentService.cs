@@ -71,19 +71,12 @@ public sealed class WebServiceSourceBuildDeploymentService(
                     request.WebServiceId),
                 session,
                 ct);
-            if (read is not ResourceDeploymentPlanningSnapshot placements || placements.Items.Count == 0)
+            if (read is not ResourceDeploymentPlanningSnapshot placements ||
+                placements.Items.SingleOrDefault() is not { } placement ||
+                placement.State == ResourceDeploymentPlanningState.Deleting)
                 return transaction.Abort(
                     new SourceBuildWebServiceDeploymentError(
                         new SourceBuildWebServiceHasNoActiveDeployments(request.WebServiceId)));
-
-            var activePlacements = placements.Items
-                .Where(item => item.State != ResourceDeploymentPlanningState.Deleting)
-                .ToArray();
-            if (activePlacements.Length == 0)
-                return transaction.Abort(
-                    new DeploySourceBuildWebServiceOutcome(
-                        new SourceBuildWebServiceDeploymentError(
-                            new SourceBuildWebServiceHasNoActiveDeployments(request.WebServiceId))));
 
             var artifact = DeliveredSourceBuildImage.Create(
                 request.Authority.ConfigurationId,
@@ -102,21 +95,22 @@ public sealed class WebServiceSourceBuildDeploymentService(
                     WebServiceResourceDeployment.ResourceType,
                     request.WebServiceId,
                     next.ActiveRevision,
-                    activePlacements.Select(item => new ResourceDeploymentSetApplyItem(
-                            item.DeploymentId,
-                            item.Revision,
-                            new ComputeProfileReference(item.Compute.ComputeProfileId),
+                    [
+                        new ResourceDeploymentSetApplyItem(
+                            placement.DeploymentId,
+                            placement.Revision,
+                            new ComputeProfileReference(placement.Compute.ComputeProfileId),
                             new PreserveIngress(),
-                            FixedReplicas: item.FixedReplicas))
-                        .ToArray()),
+                            FixedReplicas: placement.FixedReplicas),
+                    ]),
                 session,
                 ct);
             if (applied is ResourceDeploymentMutationError error)
                 return transaction.Abort(
                     new SourceBuildWebServiceDeploymentError(ToDeploymentError(request.WebServiceId, error)));
 
-            var changed = ((MutatedResourceDeployments)applied.Value).Placements;
-            var updatedEvent = next.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployments(changed));
+            var changed = ((MutatedResourceDeployments)applied.Value).Placements.Single();
+            var updatedEvent = next.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployment(changed));
             var write = await persistPromotion(
                 new WebServiceArtifactPromotionWrite(service, next, updatedEvent, promotion),
                 session,
@@ -151,7 +145,7 @@ public sealed class WebServiceSourceBuildDeploymentService(
                 request.ActorUserId,
                 request.ActorEmail,
                 next.Spec,
-                WebServiceDeploymentWorkflow.ToReleaseDeployments(changed),
+                WebServiceDeploymentWorkflow.ToReleaseDeployment(changed),
                 updatedEvent.EventCore.TraceId,
                 updatedEvent.EventCore.CorrelationId,
                 new WebServiceReleaseFactory.CreateOptions(

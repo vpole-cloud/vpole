@@ -20,61 +20,49 @@ internal static class WebServiceDeploymentWorkflow
         deployment.DesiredOperation != ResourceDeploymentDesiredOperation.Delete &&
         deployment.Status != ResourceDeploymentStatus.Deleted;
 
-    public static WebServiceQuotaInput ToQuotaInput(IEnumerable<PlacementSummaryDto> deployments, WebServiceSpec spec)
+    public static WebServiceQuotaInput ToQuotaInput(PlacementSummaryDto deployment, WebServiceSpec spec)
     {
-        ArgumentNullException.ThrowIfNull(deployments);
-        ArgumentNullException.ThrowIfNull(spec);
-
+        ArgumentNullException.ThrowIfNull(deployment);
         return WebServiceQuotaInput.Create(
-            deployments.Where(IsDesiredPlacement)
-                .Select(deployment => WebServiceDeploymentQuotaInput.Create(
-                    deployment.Compute.Requests.CpuMillis,
-                    deployment.Compute.Requests.MemoryMi,
-                    spec.Autoscaling?.MaxReplicas ?? deployment.FixedReplicas)));
+            deployment.Compute.Requests.CpuMillis,
+            deployment.Compute.Requests.MemoryMi,
+            spec,
+            deployment.FixedReplicas);
     }
 
     public static WebServiceQuotaInput ToQuotaInput(
-        IEnumerable<(ResourceDeploymentComputeConfiguration Compute, int FixedReplicas)> deployments,
+        ResourceDeploymentComputeConfiguration compute,
+        int fixedReplicas,
         WebServiceSpec spec)
     {
-        ArgumentNullException.ThrowIfNull(deployments);
-        ArgumentNullException.ThrowIfNull(spec);
-
+        ArgumentNullException.ThrowIfNull(compute);
         return WebServiceQuotaInput.Create(
-            deployments.Select(deployment => WebServiceDeploymentQuotaInput.Create(
-                deployment.Compute.Requests.CpuMillis,
-                deployment.Compute.Requests.MemoryMi,
-                spec.Autoscaling?.MaxReplicas ?? deployment.FixedReplicas)));
+            compute.Requests.CpuMillis,
+            compute.Requests.MemoryMi,
+            spec,
+            fixedReplicas);
     }
 
-    public static ImmutableList<WebServiceReleaseDeployment> ToReleaseDeployments(
-        IEnumerable<PlacementSummaryDto> deployments,
-        WebServiceReleaseDeploymentOperation operation = WebServiceReleaseDeploymentOperation.Apply) => deployments
-        .OrderBy(deployment => deployment.DeploymentId, StringComparer.Ordinal)
-        .Select(deployment => new WebServiceReleaseDeployment(
+    public static WebServiceReleaseDeployment ToReleaseDeployment(PlacementSummaryDto deployment)
+    {
+        var outcome = InitialOutcome(deployment);
+        return new WebServiceReleaseDeployment(
             deployment.DeploymentId,
             deployment.DeploymentTargetId,
             deployment.ResourceRevision,
             deployment.DesiredGeneration,
-            operation,
-            InitialOutcome(deployment, operation),
+            outcome,
             CompletedAtUtc: null,
-            FailureCode: null,
-            FailureMessage: null))
-        .ToImmutableList();
+            FailureCode: outcome is WebServiceReleaseDeploymentOutcome.Failed ? deployment.FailureCode : null,
+            FailureMessage: null);
+    }
 
-    public static ImmutableList<WebServiceDesiredDeploymentSnapshot> ToEventDeployments(
-        IEnumerable<PlacementSummaryDto> deployments,
-        WebServiceReleaseDeploymentOperation operation = WebServiceReleaseDeploymentOperation.Apply) => deployments
-        .OrderBy(deployment => deployment.DeploymentId, StringComparer.Ordinal)
-        .Select(deployment => new WebServiceDesiredDeploymentSnapshot(
-            deployment.DeploymentId,
-            deployment.DeploymentTargetId,
-            deployment.ResourceRevision,
-            deployment.DesiredGeneration,
-            operation.ToString(),
-            deployment.Ingress?.Hostnames ?? ImmutableList<string>.Empty))
-        .ToImmutableList();
+    public static WebServiceDesiredDeploymentSnapshot ToEventDeployment(PlacementSummaryDto deployment) => new(
+        deployment.DeploymentId,
+        deployment.DeploymentTargetId,
+        deployment.ResourceRevision,
+        deployment.DesiredGeneration,
+        deployment.Ingress?.Hostnames ?? ImmutableList<string>.Empty);
 
     public static ResourceDeploymentSetApplyItem ToSetApplyItem(PlacementSummaryDto deployment) => new(
         deployment.DeploymentId,
@@ -96,22 +84,13 @@ internal static class WebServiceDeploymentWorkflow
             hostnames.Order(StringComparer.Ordinal));
     }
 
-    private static WebServiceReleaseDeploymentOutcome InitialOutcome(
-        PlacementSummaryDto deployment,
-        WebServiceReleaseDeploymentOperation operation)
-    {
-        if (operation == WebServiceReleaseDeploymentOperation.Delete)
-            return deployment.Status == ResourceDeploymentStatus.Deleted
-                ? WebServiceReleaseDeploymentOutcome.Removed
-                : WebServiceReleaseDeploymentOutcome.Pending;
-
-        return deployment.Status switch
+    /// <summary>A failure that is retried, by itself or by hand, can still complete this release.</summary>
+    private static WebServiceReleaseDeploymentOutcome InitialOutcome(PlacementSummaryDto deployment) =>
+        deployment.Status switch
         {
             ResourceDeploymentStatus.Applied when deployment.ObservedGeneration >= deployment.DesiredGeneration =>
                 WebServiceReleaseDeploymentOutcome.Succeeded,
-            ResourceDeploymentStatus.Failed when !string.IsNullOrWhiteSpace(deployment.FailureCode) =>
-                WebServiceReleaseDeploymentOutcome.Failed,
+            ResourceDeploymentStatus.Failed when !deployment.Retryable => WebServiceReleaseDeploymentOutcome.Failed,
             _ => WebServiceReleaseDeploymentOutcome.Pending,
         };
-    }
 }

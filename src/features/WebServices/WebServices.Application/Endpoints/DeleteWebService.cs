@@ -97,7 +97,7 @@ public sealed class DeleteWebServiceHandler(
         if (placements.SingleOrDefault() is not { } placement)
             return Error(new DeleteWebServiceStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
 
-        var quotaInput = WebServiceDeploymentWorkflow.ToQuotaInput([placement], webService.Spec);
+        var quotaInput = WebServiceDeploymentWorkflow.ToQuotaInput(placement, webService.Spec);
         return await quotaAdmissionExecutor.ExecuteOutcomeAsync(
             new ExecuteQuotaAdmissionRequest<WebServiceQuotaInput, DeleteWebServiceOutcome>(
                 TenantId: webService.TenantId,

@@ -103,9 +103,7 @@ public sealed class WebServiceIntegrationTests(
                 group.Id,
                 privateUpdate.ResourceRevision,
                 deployment.DesiredGeneration,
-                WebServiceReleaseDeploymentOperation.Apply,
                 Succeeded: true,
-                Retryable: false,
                 DateTime.UtcNow,
                 FailureCode: null,
                 FailureMessage: null,
@@ -152,9 +150,7 @@ public sealed class WebServiceIntegrationTests(
                 group.Id,
                 privateUpdate.ResourceRevision,
                 stalePrivateDeployment.DesiredGeneration,
-                WebServiceReleaseDeploymentOperation.Apply,
                 Succeeded: true,
-                Retryable: false,
                 DateTime.UtcNow,
                 FailureCode: null,
                 FailureMessage: null,
@@ -216,7 +212,7 @@ public sealed class WebServiceIntegrationTests(
         Assert.Equal(2, releases.Count(release => release.WebServiceId == second.WebServiceId));
         Assert.All(
             releases.Where(release => release.WebServiceId == second.WebServiceId),
-            release => Assert.Equal(placement.DeploymentId, Assert.Single(release.Deployments).ResourceDeploymentId));
+            release => Assert.Equal(placement.DeploymentId, release.Deployment.ResourceDeploymentId));
     }
 
     [Fact]
@@ -324,7 +320,7 @@ public sealed class WebServiceIntegrationTests(
             .Find(item => item.WebServiceId == created.WebServiceId && item.ResourceRevision == 2)
             .SingleAsync();
         Assert.Equal(WebServiceReleaseAction.Update, release.Action);
-        Assert.Equal(created.Placement.DeploymentId, Assert.Single(release.Deployments).ResourceDeploymentId);
+        Assert.Equal(created.Placement.DeploymentId, release.Deployment.ResourceDeploymentId);
         Assert.Equal(
             2,
             await Fixture.Database.WebServiceReleases()
@@ -349,9 +345,7 @@ public sealed class WebServiceIntegrationTests(
                 group.Id,
                 failed.ResourceRevision,
                 failed.DesiredGeneration,
-                WebServiceReleaseDeploymentOperation.Apply,
                 Succeeded: true,
-                Retryable: false,
                 DateTime.UtcNow,
                 null,
                 null,
@@ -365,6 +359,56 @@ public sealed class WebServiceIntegrationTests(
         Assert.Equal(
             "pole/resource-deployment.retried",
             (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, created.WebServiceId)).Last().ActionId);
+    }
+
+    [Theory]
+    [InlineData(true, WebServiceReleaseOutcome.Pending, WebServiceReleaseOutcome.Succeeded)]
+    [InlineData(false, WebServiceReleaseOutcome.Failed, WebServiceReleaseOutcome.Failed)]
+    public async Task Update_OfTagsOnAFailedDeployment_FailsTheNewReleaseOnlyWhenNoRetryIsPossible(
+        bool retryable,
+        WebServiceReleaseOutcome recorded,
+        WebServiceReleaseOutcome afterCompletion)
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        await FailAsync(created.Placement.DeploymentId, ResourceDeploymentOperation.Apply, retryable);
+
+        var updated = (await Mediator.Send(
+            new UpdateWebServiceRequest(
+                created.WebServiceId,
+                new UpdateWebServiceRequestBody(
+                    TestData.ValidWebServiceSpec(),
+                    ["changed"],
+                    WebServiceExposureMode.Public,
+                    Replicas: 2),
+                Data.TenantId,
+                Data.User))).AssertSuccess();
+
+        Assert.Equal(created.Placement.DesiredGeneration, updated.Placement.DesiredGeneration);
+        var release = await LoadReleaseAsync();
+        Assert.Equal(recorded, release.Outcome);
+        Assert.Equal(retryable ? null : "Transient", release.Deployment.FailureCode);
+
+        (await Services.GetRequiredService<CompleteWebServiceDeployment>()(
+            Data.TenantId,
+            created.WebServiceId,
+            new WebServiceDeploymentCompletion(
+                updated.Placement.DeploymentId,
+                group.Id,
+                updated.Placement.ResourceRevision,
+                updated.Placement.DesiredGeneration,
+                Succeeded: true,
+                DateTime.UtcNow,
+                null,
+                null,
+                EventCore.Create(Data.TenantId)))).AssertSuccess();
+        Assert.Equal(afterCompletion, (await LoadReleaseAsync()).Outcome);
+
+        Task<WebServiceRelease> LoadReleaseAsync() => Fixture.Database
+            .WebServiceReleases()
+            .Find(item =>
+                item.WebServiceId == created.WebServiceId && item.ResourceRevision == updated.ResourceRevision)
+            .SingleAsync();
     }
 
     [Fact]
@@ -482,7 +526,10 @@ public sealed class WebServiceIntegrationTests(
         Assert.Equal(2, deletionEvent.ResourceRevision);
     }
 
-    private async Task<ResourceDeployment> FailAsync(string deploymentId, ResourceDeploymentOperation operation)
+    private async Task<ResourceDeployment> FailAsync(
+        string deploymentId,
+        ResourceDeploymentOperation operation,
+        bool retryable = true)
     {
         var deployment = await DbContext.ResourceDeployments.Find(item => item.Id == deploymentId).SingleAsync();
         var startedAtUtc = deployment.UpdatedAtUtc;
@@ -498,7 +545,7 @@ public sealed class WebServiceIntegrationTests(
                 claimId,
                 "Transient",
                 "Retry this deployment.",
-                retryable: true,
+                retryable,
                 startedAtUtc,
                 startedAtUtc);
         await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deploymentId, failed);

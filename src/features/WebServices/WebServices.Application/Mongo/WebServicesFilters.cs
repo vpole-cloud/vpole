@@ -105,15 +105,13 @@ internal static class WebServiceReleaseFilters
         string webServiceId,
         string resourceDeploymentId,
         long resourceRevision,
-        long deploymentGeneration,
-        WebServiceReleaseDeploymentOperation operation) => Builders<WebServiceRelease>.Filter.And(
+        long deploymentGeneration) => Builders<WebServiceRelease>.Filter.And(
         ByWebService(tenantId, webServiceId),
         Builders<WebServiceRelease>.Filter.Eq(item => item.Outcome, WebServiceReleaseOutcome.Pending),
-        Builders<WebServiceRelease>.Filter.ElemMatch(
-            item => item.Deployments,
-            entry => entry.ResourceDeploymentId == resourceDeploymentId && entry.ResourceRevision == resourceRevision &&
-                entry.DeploymentGeneration == deploymentGeneration && entry.Operation == operation &&
-                entry.Outcome == WebServiceReleaseDeploymentOutcome.Pending));
+        ForDeployment(resourceDeploymentId, resourceRevision, deploymentGeneration),
+        Builders<WebServiceRelease>.Filter.Eq(
+            item => item.Deployment.Outcome,
+            WebServiceReleaseDeploymentOutcome.Pending));
 
     public static FilterDefinition<WebServiceRelease> PendingForWebService(string tenantId, string webServiceId) =>
         Builders<WebServiceRelease>.Filter.And(
@@ -133,10 +131,15 @@ internal static class WebServiceReleaseFilters
         long resourceRevision,
         long deploymentGeneration) => Builders<WebServiceRelease>.Filter.And(
         ByWebService(tenantId, webServiceId),
-        Builders<WebServiceRelease>.Filter.ElemMatch(
-            item => item.Deployments,
-            entry => entry.ResourceDeploymentId == resourceDeploymentId && entry.ResourceRevision == resourceRevision &&
-                entry.DeploymentGeneration == deploymentGeneration));
+        ForDeployment(resourceDeploymentId, resourceRevision, deploymentGeneration));
+
+    private static FilterDefinition<WebServiceRelease> ForDeployment(
+        string resourceDeploymentId,
+        long resourceRevision,
+        long deploymentGeneration) => Builders<WebServiceRelease>.Filter.And(
+        Builders<WebServiceRelease>.Filter.Eq(item => item.Deployment.ResourceDeploymentId, resourceDeploymentId),
+        Builders<WebServiceRelease>.Filter.Eq(item => item.Deployment.ResourceRevision, resourceRevision),
+        Builders<WebServiceRelease>.Filter.Eq(item => item.Deployment.DeploymentGeneration, deploymentGeneration));
 }
 
 internal static class WebServiceDeploymentTokenFilters

@@ -32,24 +32,20 @@ public sealed class WebServiceQuotaProfileTests
     }
 
     [Fact]
-    public void WebServiceProfileSumsDesiredCapacityAcrossDeploymentTargets()
+    public void WebServiceProfileMultipliesTheRequestsByTheFixedReplicas()
     {
         var profile = new WebServiceQuotaProfile(
             new CpuQuota(),
             new RamQuota(),
             new WorkloadInstancesQuota(),
             new WebServiceCountQuota());
-        var input = WebServiceQuotaInput.Create(
-        [
-            WebServiceDeploymentQuotaInput.Create(250, 256, 2),
-            WebServiceDeploymentQuotaInput.Create(1000, 2048, 3),
-        ]);
+        var spec = WebServiceTestData.CreateSpec().ToDomain() with { Autoscaling = null };
 
-        var impact = profile.Calculate(input);
+        var impact = profile.Calculate(WebServiceQuotaInput.Create(1000, 2048, spec, fixedReplicas: 3));
 
-        Assert.Equal(3500, impact[CpuQuota.QuotaKey]);
-        Assert.Equal(6656, impact[RamQuota.QuotaKey]);
-        Assert.Equal(5, impact[WorkloadInstancesQuota.QuotaKey]);
+        Assert.Equal(3000, impact[CpuQuota.QuotaKey]);
+        Assert.Equal(6144, impact[RamQuota.QuotaKey]);
+        Assert.Equal(3, impact[WorkloadInstancesQuota.QuotaKey]);
         Assert.Equal(1, impact[WebServiceCountQuota.QuotaKey]);
     }
 }

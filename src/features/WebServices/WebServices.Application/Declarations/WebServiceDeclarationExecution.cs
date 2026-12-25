@@ -55,7 +55,7 @@ internal sealed class WebServiceDeclarationExecution(
 
         var dependencies = (WebServicePlanningDependencies)loaded.Value;
         var current = dependencies.Current;
-        var deployments = dependencies.Placements?.Items ?? [];
+        var currentPlacement = current is null ? null : dependencies.Placements?.Items.Single();
         var compute = dependencies.Compute;
         var selectedTarget = dependencies.Target.Target;
         var binding = new WebServiceDeclaredPlacement(
@@ -69,15 +69,14 @@ internal sealed class WebServiceDeclarationExecution(
             current?.Spec,
             dependencies.ConnectionReferences,
             dependencies.BuildConfigurationId);
-        var nextQuota = WebServiceDeploymentWorkflow.ToQuotaInput([(compute, spec.FixedReplicas)], domainSpec);
+        var nextQuota = WebServiceDeploymentWorkflow.ToQuotaInput(compute, spec.FixedReplicas, domainSpec);
         QuotaMutation<WebServiceQuotaInput> quotaChange = current is null
             ? new CreateQuotaMutation<WebServiceQuotaInput>(nextQuota)
             : new UpdateQuotaMutation<WebServiceQuotaInput>(
-                WebServiceQuotaInput.Create(
-                    deployments.Select(item => WebServiceDeploymentQuotaInput.Create(
-                        item.Compute.Requests.CpuMillis,
-                        item.Compute.Requests.MemoryMi,
-                        current.Spec.Autoscaling?.MaxReplicas ?? item.FixedReplicas))),
+                WebServiceDeploymentWorkflow.ToQuotaInput(
+                    currentPlacement!.Compute,
+                    currentPlacement.FixedReplicas,
+                    current.Spec),
                 nextQuota);
         var outcome = await quotas.ExecuteOutcomeAsync(
             new ExecuteQuotaAdmissionRequest<WebServiceQuotaInput, GitOperationResult>(
@@ -237,7 +236,7 @@ internal sealed class WebServiceDeclarationExecution(
                 service.Id,
                 new WebServiceDeclarationRejected(WebServiceDeclarationError.PlacementUnavailable));
 
-        var persisted = await persistCreated(session, service, service.ToCreateEvent([]), ct);
+        var persisted = await persistCreated(session, service, service.ToCreateEvent(deployment: null), ct);
 
         if (persisted.Value is WebServiceNameAlreadyExists)
             return new GitOperationResult(
@@ -383,12 +382,13 @@ internal sealed class WebServiceDeclarationExecution(
             return new GitOperationResult(
                 current.Id,
                 new WebServiceDeclarationRejected(WebServiceDeclarationError.PlacementChanged));
+        var updatedPlacement = updated.Placements.Single();
 
         var persisted = await persistUpdated(
             session,
             current,
             next,
-            next.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployments(updated.Placements)),
+            next.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployment(updatedPlacement)),
             ct,
             operation.Context);
 
@@ -416,7 +416,7 @@ internal sealed class WebServiceDeclarationExecution(
                     .. WebServiceAudit.ConfigurationChanges(current, next),
                     .. WebServiceAudit.PlacementChanges(
                         placements.Select(item => (item.FixedReplicas, item.Compute.DisplayName)).ToArray(),
-                        updated.Placements.Select(WebServiceAudit.Placement).ToArray()),
+                        [WebServiceAudit.Placement(updatedPlacement)]),
                 ]),
             session,
             ct);
@@ -435,7 +435,7 @@ internal sealed class WebServiceDeclarationExecution(
             null,
             null,
             next.Spec,
-            WebServiceDeploymentWorkflow.ToReleaseDeployments(updated.Placements),
+            WebServiceDeploymentWorkflow.ToReleaseDeployment(updatedPlacement),
             eventCore.TraceId,
             eventCore.CorrelationId,
             new WebServiceReleaseFactory.CreateOptions(

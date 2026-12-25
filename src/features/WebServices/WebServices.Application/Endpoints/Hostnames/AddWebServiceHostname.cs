@@ -207,13 +207,13 @@ internal sealed class AddWebServiceHostnameHandler(
             cancellationToken);
         if (advanced is AdvanceResourceDeploymentRevisionError revisionError)
             return Abort(transaction, new WebServiceHostnameError(revisionError));
-        var deployments = ((MutatedResourceDeployments)advanced.Value).Placements;
+        var advancedPlacement = ((MutatedResourceDeployments)advanced.Value).Placements.Single();
 
         var persisted = await persistWebService(
             transaction.Session,
             webService,
             updated,
-            updated.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployments(deployments)),
+            updated.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployment(advancedPlacement)),
             cancellationToken);
         if (persisted is WebServiceUpdateConflict persistenceError)
             return Abort(transaction, new WebServiceHostnameError(persistenceError));
@@ -242,7 +242,7 @@ internal sealed class AddWebServiceHostnameHandler(
                 request.User.UserId,
                 request.User.Email,
                 updated.Spec,
-                WebServiceDeploymentWorkflow.ToReleaseDeployments(deployments),
+                WebServiceDeploymentWorkflow.ToReleaseDeployment(advancedPlacement),
                 null,
                 null,
                 new WebServiceReleaseFactory.CreateOptions(

@@ -47,13 +47,9 @@ public sealed class WebServiceSourceBuildDeploymentTests(
     public async Task SourceBuildDeployment_CreatesTypedProvenanceAndCompletionEvent()
     {
         var webService = await SeedWebServiceAsync();
-        var deployments = new[]
-        {
-            CreatePlacement("507f1f77bcf86cd799439051", "507f1f77bcf86cd799439061"),
-            CreatePlacement("507f1f77bcf86cd799439052", "507f1f77bcf86cd799439062"),
-        };
-        var mutationWriter = new SuccessfulSetMutationWriter(deployments);
-        var service = CreateService(deployments, mutationWriter.RequestSetApplyAsync);
+        var placement = CreatePlacement("507f1f77bcf86cd799439051", "507f1f77bcf86cd799439061");
+        var mutationWriter = new SuccessfulSetMutationWriter([placement]);
+        var service = CreateService([placement], mutationWriter.RequestSetApplyAsync);
         var request = CreateRequest(webService.Id);
 
         var result = await service.DeployAsync(request);
@@ -72,7 +68,7 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         Assert.Equal(provenance.BuildJobId, release.ToDto().Provenance!.BuildJobId);
         Assert.Equal(provenance.SourceRepositoryId, release.ToDto().Provenance!.SourceRepositoryId);
         Assert.Equal(request.Image.Digest, provenance.ImageDigest);
-        Assert.Equal(2, release.Deployments.Count);
+        Assert.Equal(placement.DeploymentId, release.Deployment.ResourceDeploymentId);
 
         // A replayed promotion returns the stored release and records nothing new.
         Assert.IsType<SourceBuildDeploymentResult>((await service.DeployAsync(request)).Value);
@@ -90,9 +86,9 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         Assert.Equal(1, mutationWriter.ApplyCallCount);
         Assert.Equal(updated.ActiveRevision, mutationWriter.LastCommand?.ResourceRevision);
         Assert.Equal(
-            deployments.Select(item => item.DeploymentId),
-            mutationWriter.LastCommand?.Deployments.Select(item => item.ResourceDeploymentId));
-        var releaseDeployment = release.Deployments[0];
+            placement.DeploymentId,
+            Assert.Single(mutationWriter.LastCommand!.Deployments).ResourceDeploymentId);
+        var releaseDeployment = release.Deployment;
         var applied = new ResourceDeploymentAppliedEvent(
             releaseDeployment.ResourceDeploymentId,
             WebServiceResourceDeployment.ResourceType.Value,
@@ -107,21 +103,6 @@ public sealed class WebServiceSourceBuildDeploymentTests(
             Services.GetRequiredService<CompleteWebServiceDeployment>(),
             TimeProvider.System);
         await consumer.Handle(applied);
-
-        var partiallyCompletedRelease
-            = await Fixture.Database.WebServiceReleases().Find(item => item.Id == release.Id).SingleAsync();
-        Assert.Equal(WebServiceReleaseOutcome.Pending, partiallyCompletedRelease.Outcome);
-        Assert.Equal(WebServiceReleaseDeploymentOutcome.Succeeded, partiallyCompletedRelease.Deployments[0].Outcome);
-        Assert.Equal(WebServiceReleaseDeploymentOutcome.Pending, partiallyCompletedRelease.Deployments[1].Outcome);
-
-        var secondReleaseDeployment = release.Deployments[1];
-        await consumer.Handle(
-            applied with
-            {
-                ResourceDeploymentId = secondReleaseDeployment.ResourceDeploymentId,
-                Generation = secondReleaseDeployment.DeploymentGeneration,
-                ResourceRevision = secondReleaseDeployment.ResourceRevision,
-            });
 
         var completedRelease
             = await Fixture.Database.WebServiceReleases().Find(item => item.Id == release.Id).SingleAsync();
@@ -167,27 +148,24 @@ public sealed class WebServiceSourceBuildDeploymentTests(
     }
 
     [Fact]
-    public async Task SourceBuildDeployment_DoesNotReapplyRemovedTarget()
+    public async Task SourceBuildDeployment_DoesNotReapplyADeploymentThatIsBeingDeleted()
     {
         var webService = await SeedWebServiceAsync();
-        var desired = CreatePlacement("507f1f77bcf86cd799439051", "507f1f77bcf86cd799439061");
-        var removed = CreatePlacement("507f1f77bcf86cd799439052", "507f1f77bcf86cd799439062") with
+        var deleting = CreatePlacement("507f1f77bcf86cd799439051", "507f1f77bcf86cd799439061") with
         {
             DesiredOperation = ResourceDeploymentDesiredOperation.Delete,
             Status = ResourceDeploymentStatus.Pending,
         };
-        var writer = new SuccessfulSetMutationWriter([desired]);
-        var service = CreateService([desired, removed], writer.RequestSetApplyAsync);
+        var writer = new SuccessfulSetMutationWriter([deleting]);
+        var service = CreateService([deleting], writer.RequestSetApplyAsync);
 
-        var result = Assert.IsType<SourceBuildDeploymentResult>(
-            (await service.DeployAsync(CreateRequest(webService.Id))).Value);
+        var result = await service.DeployAsync(CreateRequest(webService.Id));
 
-        Assert.Equal(desired.DeploymentId, Assert.Single(writer.LastCommand!.Deployments).ResourceDeploymentId);
-        var release = await Fixture.Database
-            .WebServiceReleases()
-            .Find(item => item.Id == result.ReleaseId)
-            .SingleAsync();
-        Assert.Equal(desired.DeploymentId, Assert.Single(release.Deployments).ResourceDeploymentId);
+        var error = Assert.IsType<SourceBuildWebServiceDeploymentError>(result.Value);
+        Assert.IsType<SourceBuildWebServiceHasNoActiveDeployments>(error.Value);
+        Assert.Equal(0, writer.ApplyCallCount);
+        Assert.False(
+            await Fixture.Database.WebServiceReleases().Find(item => item.WebServiceId == webService.Id).AnyAsync());
     }
 
     private async Task<WebService> SeedWebServiceAsync()

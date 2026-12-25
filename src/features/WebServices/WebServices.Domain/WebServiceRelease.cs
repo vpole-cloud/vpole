@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using Pole.Multitenancy.Primitives;
@@ -10,15 +9,12 @@ namespace Pole.Features.WebServices.Domain;
 
 public enum WebServiceReleaseAction
 {
-    Create, Update, Redeploy, Rollback, ImageTagUpdate, SourceBuild, AddDeployment, UpdateDeployment, RemoveDeployment,
-    RetryDeployment, HostnameChanged,
+    Create, Update, Redeploy, Rollback, ImageTagUpdate, SourceBuild, HostnameChanged,
 }
 
-public enum WebServiceReleaseOutcome { Pending, Succeeded, PartiallyFailed, Failed, Superseded }
+public enum WebServiceReleaseOutcome { Pending, Succeeded, Failed, Superseded }
 
-public enum WebServiceReleaseDeploymentOperation { Apply, Delete }
-
-public enum WebServiceReleaseDeploymentOutcome { Pending, Succeeded, Failed, Removed }
+public enum WebServiceReleaseDeploymentOutcome { Pending, Succeeded, Failed }
 
 public sealed record WebServiceReleaseDeployment(
     string ResourceDeploymentId,
@@ -26,16 +22,11 @@ public sealed record WebServiceReleaseDeployment(
     long ResourceRevision,
     long DeploymentGeneration,
     [property: BsonRepresentation(BsonType.String)]
-    WebServiceReleaseDeploymentOperation Operation,
-    [property: BsonRepresentation(BsonType.String)]
     WebServiceReleaseDeploymentOutcome Outcome,
     DateTime? CompletedAtUtc,
     string? FailureCode,
     string? FailureMessage
-)
-{
-    public bool IsTerminal => Outcome is not WebServiceReleaseDeploymentOutcome.Pending;
-}
+);
 
 public sealed record WebServiceRelease(
     [property: BsonId]
@@ -56,7 +47,7 @@ public sealed record WebServiceRelease(
     string? TraceId,
     string? CorrelationId,
     WebServiceReleaseProvenance? Provenance,
-    ImmutableList<WebServiceReleaseDeployment> Deployments,
+    WebServiceReleaseDeployment Deployment,
     WebServiceSpec Spec,
     WebServiceExposure Exposure
 ) : ITenantOwned;
@@ -107,7 +98,7 @@ public static class WebServiceReleaseFactory
         string? actorUserId,
         string? actorEmail,
         WebServiceSpec spec,
-        IEnumerable<WebServiceReleaseDeployment> deployments,
+        WebServiceReleaseDeployment deployment,
         string? traceId,
         string? correlationId,
         CreateOptions options,
@@ -116,15 +107,9 @@ public static class WebServiceReleaseFactory
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(exposure);
-        ArgumentNullException.ThrowIfNull(deployments);
-        var entries = deployments.ToImmutableList();
-        if (entries.Count == 0)
-            throw new ArgumentException("A release must snapshot at least one deployment.", nameof(deployments));
-        if (entries.Select(entry => entry.ResourceDeploymentId).Distinct(StringComparer.Ordinal).Count() !=
-            entries.Count)
-            throw new ArgumentException("A release may contain each deployment once.", nameof(deployments));
+        ArgumentNullException.ThrowIfNull(deployment);
         var requestedAtUtc = WebServiceFactory.Utc(options.RequestedAtUtc);
-        var outcome = Aggregate(entries);
+        var outcome = ToReleaseOutcome(deployment.Outcome);
         return new WebServiceRelease(
             options.Id,
             tenantId,
@@ -140,7 +125,7 @@ public static class WebServiceReleaseFactory
             traceId,
             correlationId,
             provenance,
-            entries,
+            deployment,
             spec,
             exposure);
     }
@@ -150,69 +135,46 @@ public static class WebServiceReleaseFactory
         string resourceDeploymentId,
         long resourceRevision,
         long deploymentGeneration,
-        WebServiceReleaseDeploymentOperation operation,
         bool succeeded,
-        bool retryable,
         string? failureCode,
         string? failureMessage,
         DateTime completedAtUtc)
     {
         ArgumentNullException.ThrowIfNull(release);
-        if (release.Outcome is WebServiceReleaseOutcome.Superseded || retryable)
+        var deployment = release.Deployment;
+        if (release.Outcome is not WebServiceReleaseOutcome.Pending ||
+            deployment.Outcome is not WebServiceReleaseDeploymentOutcome.Pending ||
+            deployment.ResourceDeploymentId != resourceDeploymentId ||
+            deployment.ResourceRevision != resourceRevision ||
+            deployment.DeploymentGeneration != deploymentGeneration)
             return release;
-        var entry = release.Deployments.SingleOrDefault(item =>
-            item.ResourceDeploymentId == resourceDeploymentId && item.ResourceRevision == resourceRevision &&
-            item.DeploymentGeneration == deploymentGeneration && item.Operation == operation);
-        if (entry is null || entry.Outcome is not WebServiceReleaseDeploymentOutcome.Pending)
-            return release;
-        var completed = entry with
+
+        var completed = deployment with
         {
             Outcome = succeeded
-                ? operation == WebServiceReleaseDeploymentOperation.Delete
-                    ? WebServiceReleaseDeploymentOutcome.Removed
-                    : WebServiceReleaseDeploymentOutcome.Succeeded
+                ? WebServiceReleaseDeploymentOutcome.Succeeded
                 : WebServiceReleaseDeploymentOutcome.Failed,
             CompletedAtUtc = WebServiceFactory.Utc(completedAtUtc),
             FailureCode = succeeded ? null : failureCode,
             FailureMessage = succeeded ? null : failureMessage,
         };
-        var deployments = release.Deployments.Replace(entry, completed);
-        var outcome = Aggregate(deployments);
-        var aggregateFailureMessage = deployments
-            .Where(deployment => deployment.Outcome == WebServiceReleaseDeploymentOutcome.Failed)
-            .OrderBy(deployment => deployment.ResourceDeploymentId, StringComparer.Ordinal)
-            .Select(deployment => deployment.FailureMessage)
-            .FirstOrDefault(message => !string.IsNullOrWhiteSpace(message));
         return release with
         {
-            Deployments = deployments,
-            Outcome = outcome,
-            CompletedAtUtc = outcome is WebServiceReleaseOutcome.Pending ? null : completed.CompletedAtUtc,
-            FailureMessage = outcome is WebServiceReleaseOutcome.Failed or WebServiceReleaseOutcome.PartiallyFailed
-                ? aggregateFailureMessage
-                : null,
+            Deployment = completed,
+            Outcome = ToReleaseOutcome(completed.Outcome),
+            CompletedAtUtc = completed.CompletedAtUtc,
+            FailureMessage = completed.FailureMessage,
         };
     }
 
-    public static WebServiceRelease Supersede(WebServiceRelease release, DateTime atUtc) =>
-        release.Outcome is WebServiceReleaseOutcome.Pending
-            ? release with
-            {
-                Outcome = WebServiceReleaseOutcome.Superseded,
-                CompletedAtUtc = WebServiceFactory.Utc(atUtc),
-                FailureMessage = null,
-            }
-            : release;
-
-    public static WebServiceReleaseOutcome Aggregate(IEnumerable<WebServiceReleaseDeployment> entries)
-    {
-        var values = entries.ToArray();
-        if (values.Any(entry => entry.Outcome == WebServiceReleaseDeploymentOutcome.Pending))
-            return WebServiceReleaseOutcome.Pending;
-        var failures = values.Count(entry => entry.Outcome == WebServiceReleaseDeploymentOutcome.Failed);
-        return failures == 0 ? WebServiceReleaseOutcome.Succeeded :
-            failures == values.Length ? WebServiceReleaseOutcome.Failed : WebServiceReleaseOutcome.PartiallyFailed;
-    }
+    private static WebServiceReleaseOutcome ToReleaseOutcome(WebServiceReleaseDeploymentOutcome outcome) =>
+        outcome switch
+        {
+            WebServiceReleaseDeploymentOutcome.Pending => WebServiceReleaseOutcome.Pending,
+            WebServiceReleaseDeploymentOutcome.Succeeded => WebServiceReleaseOutcome.Succeeded,
+            WebServiceReleaseDeploymentOutcome.Failed => WebServiceReleaseOutcome.Failed,
+            _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Unknown deployment outcome."),
+        };
 
     public sealed record CreateOptions(
         string Id,

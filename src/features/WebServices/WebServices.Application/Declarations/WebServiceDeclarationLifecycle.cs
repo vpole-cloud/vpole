@@ -136,11 +136,11 @@ internal sealed class WebServiceDeclarationLifecycle(
                 return new DeclarationPreconditionsChanged();
         }
 
-        var quota = WebServiceQuotaInput.Create(
-            placements.Select(item => WebServiceDeploymentQuotaInput.Create(
-                item.Compute.Requests.CpuMillis,
-                item.Compute.Requests.MemoryMi,
-                current.Spec.Autoscaling?.MaxReplicas ?? item.FixedReplicas)));
+        var placement = placements.Single();
+        var quota = WebServiceDeploymentWorkflow.ToQuotaInput(
+            placement.Compute,
+            placement.FixedReplicas,
+            current.Spec);
         await releaseQuota.ReleaseAsync(
             new ReleaseQuotaUsageRequest<WebServiceQuotaInput>(tenant, quota),
             session,

@@ -219,7 +219,7 @@ public sealed class WebServicePlacementQuotaTests(
             .WebServiceReleases()
             .Find(item => item.WebServiceId == created.WebServiceId && item.ResourceRevision == 3)
             .SingleAsync();
-        Assert.Single(release.Deployments);
+        Assert.Equal(placement.DeploymentId, release.Deployment.ResourceDeploymentId);
     }
 
     [Fact]

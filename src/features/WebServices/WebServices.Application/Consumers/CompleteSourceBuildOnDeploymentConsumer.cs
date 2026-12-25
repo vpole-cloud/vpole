@@ -20,14 +20,10 @@ public sealed class CompleteSourceBuildOnDeploymentConsumer(
     public Task Consume(ConsumeContext<WebServiceDeploymentCompletedEvent> context) =>
         HandleAsync(context.Message, context.CancellationToken);
 
-    public async Task HandleAsync(
+    public Task HandleAsync(
         WebServiceDeploymentCompletedEvent deployment,
-        CancellationToken cancellationToken = default)
-    {
-        if (!deployment.ReleaseTerminal)
-            return;
-
-        await completeSourceBuildJobOnDeployment(
+        CancellationToken cancellationToken = default) =>
+        completeSourceBuildJobOnDeployment(
             new SourceBuildDeploymentCompletion(
                 deployment.EventCore.TenantId,
                 deployment.ReleaseId,
@@ -35,5 +31,4 @@ public sealed class CompleteSourceBuildOnDeploymentConsumer(
                 deployment.FailureMessage,
                 timeProvider.GetUtcNow().UtcDateTime),
             cancellationToken);
-    }
 }

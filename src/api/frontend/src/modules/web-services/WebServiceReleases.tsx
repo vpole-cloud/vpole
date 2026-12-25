@@ -294,27 +294,21 @@ function ReleaseHistory({
               </div>
             )}
             <details>
-              <summary>Target apply outcomes · {release.deployments.length}</summary>
-              {release.deployments.map((deployment) => (
-                <p
-                  className="field__hint"
-                  key={`${deployment.resourceDeploymentId}:${deployment.operation}`}
-                >
-                  Target <code>{deployment.deploymentTargetId}</code> · {deployment.operation} ·
-                  generation {deployment.deploymentGeneration} · {deployment.outcome}
-                  {deployment.failureCode && ` · ${deployment.failureCode}`}
-                </p>
-              ))}
-              {release.deployments.some((deployment) => deployment.failureCode) && (
+              <summary>Deployment result</summary>
+              <p className="field__hint">
+                Target <code>{release.deployment.deploymentTargetId}</code> · generation{' '}
+                {release.deployment.deploymentGeneration} · {release.deployment.outcome}
+                {release.deployment.failureCode && ` · ${release.deployment.failureCode}`}
+              </p>
+              {release.deployment.failureCode && (
                 <a href={navigation.resourceHref({ ...resource, section: 'operations' })}>
-                  Inspect current targets and supported retry
+                  Inspect the failure in Operations
                 </a>
               )}
             </details>
             {release.outcome === 'Pending' && (
               <p className="field__hint">
-                Pending can include automatic retries. Inspect current target failures in
-                Operations.
+                Pending can include automatic retries. Inspect the current failure in Operations.
               </p>
             )}
             {(release.traceId || release.correlationId) && (

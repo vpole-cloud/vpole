@@ -239,7 +239,7 @@ public sealed class PilotRealtimeConsumerTests
                 null!,
                 null!,
                 [],
-                [])
+                new WebServiceDesiredDeploymentSnapshot("physical-pilot", "target-pilot", 2, 3, []))
             {
                 EventCore = core,
             });
@@ -251,13 +251,10 @@ public sealed class PilotRealtimeConsumerTests
                 "physical-pilot",
                 2,
                 3,
-                "Apply",
-                false,
                 false,
                 "failure-pilot",
                 "sensitive failure detail",
-                "Failed",
-                true)
+                "Failed")
             {
                 EventCore = core,
             });

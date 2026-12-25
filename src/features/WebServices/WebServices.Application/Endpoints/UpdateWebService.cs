@@ -210,8 +210,8 @@ public sealed class UpdateWebServiceHandler(
                     Requests = new ComputeResourceValuesDto(nextRequests.CpuMillis, nextRequests.MemoryMi),
                 },
         };
-        var currentQuota = WebServiceDeploymentWorkflow.ToQuotaInput([placement], webService.Spec);
-        var nextQuota = WebServiceDeploymentWorkflow.ToQuotaInput([nextPlacement], nextSpec);
+        var currentQuota = WebServiceDeploymentWorkflow.ToQuotaInput(placement, webService.Spec);
+        var nextQuota = WebServiceDeploymentWorkflow.ToQuotaInput(nextPlacement, nextSpec);
         return await quotaAdmissionExecutor.ExecuteOutcomeAsync<WebServiceQuotaInput, UpdateWebServiceOutcome>(
             new ExecuteQuotaAdmissionRequest<WebServiceQuotaInput, UpdateWebServiceOutcome>(
                 TenantId: webService.TenantId,
@@ -278,7 +278,7 @@ public sealed class UpdateWebServiceHandler(
                         webService,
                         nextWebService,
                         nextWebService.ToUpdatedEvent(
-                            WebServiceDeploymentWorkflow.ToEventDeployments([updatedPlacement])),
+                            WebServiceDeploymentWorkflow.ToEventDeployment(updatedPlacement)),
                         ct);
                     if (persisted is WebServiceUpdateConflict persistenceError)
                         return transaction.Abort(Error(new UpdateWebServiceError(persistenceError)));
@@ -309,7 +309,7 @@ public sealed class UpdateWebServiceHandler(
                         request.User.UserId,
                         request.User.Email,
                         nextWebService.Spec,
-                        WebServiceDeploymentWorkflow.ToReleaseDeployments([updatedPlacement]),
+                        WebServiceDeploymentWorkflow.ToReleaseDeployment(updatedPlacement),
                         traceId: null,
                         correlationId: null,
                         new WebServiceReleaseFactory.CreateOptions(

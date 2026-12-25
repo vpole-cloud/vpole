@@ -133,8 +133,8 @@ public sealed class RollbackWebServiceHandler(
         if (placements.SingleOrDefault(WebServiceDeploymentWorkflow.IsDesiredPlacement) is not { } placement)
             return Error(new RollbackWebServiceStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
 
-        var currentQuota = WebServiceDeploymentWorkflow.ToQuotaInput([placement], webService.Spec);
-        var targetQuota = WebServiceDeploymentWorkflow.ToQuotaInput([placement], sourceRelease.Spec);
+        var currentQuota = WebServiceDeploymentWorkflow.ToQuotaInput(placement, webService.Spec);
+        var targetQuota = WebServiceDeploymentWorkflow.ToQuotaInput(placement, sourceRelease.Spec);
         return await quotaAdmissionExecutor.ExecuteOutcomeAsync<WebServiceQuotaInput, RollbackWebServiceOutcome>(
             new ExecuteQuotaAdmissionRequest<WebServiceQuotaInput, RollbackWebServiceOutcome>(
                 TenantId: webService.TenantId,
@@ -157,7 +157,7 @@ public sealed class RollbackWebServiceHandler(
                         return transaction.Abort(Error(new RollbackWebServiceError(applyFailure)));
                     var updatedPlacement = ((MutatedResourceDeployments)applied.Value).Placements.Single();
                     var updatedEvent = updated.ToUpdatedEvent(
-                        WebServiceDeploymentWorkflow.ToEventDeployments([updatedPlacement]));
+                        WebServiceDeploymentWorkflow.ToEventDeployment(updatedPlacement));
 
                     var persisted = await persistUpdatedWebService(
                         transaction.Session,
@@ -189,7 +189,7 @@ public sealed class RollbackWebServiceHandler(
                         request.User.UserId,
                         request.User.Email,
                         updated.Spec,
-                        WebServiceDeploymentWorkflow.ToReleaseDeployments([updatedPlacement]),
+                        WebServiceDeploymentWorkflow.ToReleaseDeployment(updatedPlacement),
                         traceId: updatedEvent.EventCore.TraceId,
                         correlationId: updatedEvent.EventCore.CorrelationId,
                         new WebServiceReleaseFactory.CreateOptions(

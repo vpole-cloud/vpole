@@ -20,9 +20,7 @@ public sealed record WebServiceDeploymentCompletion(
     string? ResourceGroupId,
     long ResourceRevision,
     long DeploymentGeneration,
-    WebServiceReleaseDeploymentOperation Operation,
     bool Succeeded,
-    bool Retryable,
     DateTime CompletedAtUtc,
     string? FailureCode,
     string? FailureMessage,
@@ -45,9 +43,7 @@ internal sealed class MongoCompleteWebServiceDeployment(
     RunMongoOutcomeTransaction<CompleteWebServiceDeploymentOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
     LoadHostnameBindingsForDeploymentInTransaction loadHostnameBindingsForDeployment,
-    DeleteHostnameBindingsForDeployment deleteHostnameBindingsForDeployment,
-    GetExactResourceDeploymentFinalizationReadiness getExactResourceDeploymentFinalizationReadiness,
-    PurgeExactDeletedResourceDeployment purgeExactDeletedResourceDeployment
+    DeleteHostnameBindingsForDeployment deleteHostnameBindingsForDeployment
 )
 {
     public Task<CompleteWebServiceDeploymentOutcome> InvokeAsync(
@@ -69,10 +65,9 @@ internal sealed class MongoCompleteWebServiceDeployment(
                             webServiceId,
                             completion.ResourceDeploymentId,
                             completion.ResourceRevision,
-                            completion.DeploymentGeneration,
-                            completion.Operation))
+                            completion.DeploymentGeneration))
                     .FirstOrDefaultAsync(ct);
-                if (release is null || completion.Retryable)
+                if (release is null)
                     return transaction.Commit(new WebServiceDeploymentCompletionRecorded());
 
                 var replacement = WebServiceReleaseFactory.ApplyCompletion(
@@ -80,9 +75,7 @@ internal sealed class MongoCompleteWebServiceDeployment(
                     completion.ResourceDeploymentId,
                     completion.ResourceRevision,
                     completion.DeploymentGeneration,
-                    completion.Operation,
                     completion.Succeeded,
-                    completion.Retryable,
                     completion.FailureCode,
                     completion.FailureMessage,
                     completion.CompletedAtUtc);
@@ -96,42 +89,7 @@ internal sealed class MongoCompleteWebServiceDeployment(
                 if (updated.ModifiedCount != 1)
                     return transaction.Commit(new WebServiceDeploymentCompletionRecorded());
 
-                if (completion.Operation == WebServiceReleaseDeploymentOperation.Delete && completion.Succeeded)
-                {
-                    var readiness = await getExactResourceDeploymentFinalizationReadiness(
-                        new GetExactResourceDeploymentFinalizationReadinessRequest(
-                            TenantId: tenantId,
-                            ResourceType: WebServiceResourceDeployment.ResourceType,
-                            ResourceId: webServiceId,
-                            ResourceDeploymentId: completion.ResourceDeploymentId),
-                        session: transaction.Session,
-                        cancellationToken: ct);
-                    if (readiness == ResourceDeploymentFinalizationReadiness.Ready)
-                    {
-                        var bindings = await deleteHostnameBindingsForDeployment(
-                            new DeleteHostnameBindingsForDeploymentRequest(
-                                TenantId: tenantId,
-                                ResourceType: WebServiceResourceDeployment.ResourceType,
-                                ResourceId: webServiceId,
-                                ResourceDeploymentId: completion.ResourceDeploymentId),
-                            session: transaction.Session,
-                            cancellationToken: ct);
-                        if (bindings is HostnameBindingCleanupError bindingCleanupError)
-                            return transaction.Abort(new WebServiceFinalizationError(bindingCleanupError));
-                        var purge = await purgeExactDeletedResourceDeployment(
-                            new PurgeExactDeletedResourceDeploymentRequest(
-                                TenantId: tenantId,
-                                ResourceType: WebServiceResourceDeployment.ResourceType,
-                                ResourceId: webServiceId,
-                                ResourceDeploymentId: completion.ResourceDeploymentId),
-                            session: transaction.Session,
-                            cancellationToken: ct);
-                        if (purge is ResourceDeploymentFinalizationConflict conflict)
-                            return transaction.Abort(new WebServiceFinalizationError(conflict));
-                    }
-                }
-
-                if (completion.Operation == WebServiceReleaseDeploymentOperation.Apply && completion.Succeeded)
+                if (completion.Succeeded)
                 {
                     var current = await webServices.Find(
                             transaction.Session,
@@ -186,13 +144,10 @@ internal sealed class MongoCompleteWebServiceDeployment(
                                 completion.ResourceDeploymentId,
                                 completion.ResourceRevision,
                                 completion.DeploymentGeneration,
-                                completion.Operation.ToString(),
                                 completion.Succeeded,
-                                completion.Retryable,
                                 completion.FailureCode,
                                 completion.FailureMessage,
-                                replacement.Outcome.ToString(),
-                                replacement.Outcome is not WebServiceReleaseOutcome.Pending)
+                                replacement.Outcome.ToString())
                             {
                                 EventCore = completion.EventCore,
                             }),

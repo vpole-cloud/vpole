@@ -59,7 +59,7 @@ public sealed class AddWebServiceToSearchOnWebServiceCreatedConsumer(
             message.WebServiceId,
             message.Name,
             message.ResourceGroupId,
-            message.Deployments.SelectMany(deployment => deployment.Hostnames),
+            message.Deployment?.Hostnames ?? [],
             message.Spec.Image.ResolvedImageReference,
             message.ResourceRevision);
 }
@@ -77,7 +77,7 @@ public sealed class UpdateWebServiceInSearchOnWebServiceUpdatedConsumer(
             message.WebServiceId,
             message.Name,
             message.ResourceGroupId,
-            message.Deployments.SelectMany(deployment => deployment.Hostnames),
+            message.Deployment.Hostnames,
             message.Spec.Image.ResolvedImageReference,
             message.ResourceRevision),
         cancellationToken);

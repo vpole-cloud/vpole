@@ -106,39 +106,13 @@ public sealed class SourceBuildJobExecutorTests(
                 "release-1",
                 queued.Job.WebServiceId,
                 null,
-                "507f1f77bcf86cd799439071",
-                ResourceRevision: 2,
-                DeploymentGeneration: 3,
-                Operation: "Apply",
-                Succeeded: true,
-                Retryable: false,
-                FailureCode: null,
-                FailureMessage: null,
-                ReleaseOutcome: "Pending",
-                ReleaseTerminal: false)
-            {
-                EventCore = EventCore.Create(Data.TenantId),
-            });
-
-        var stillDeployingJob
-            = await Fixture.DbContext.SourceBuildJobs.Find(item => item.Id == queued.Job.Id).SingleAsync();
-        Assert.IsType<DeployingSourceBuild>(stillDeployingJob.State);
-
-        await completion.HandleAsync(
-            new WebServiceDeploymentCompletedEvent(
-                "release-1",
-                queued.Job.WebServiceId,
-                null,
                 "507f1f77bcf86cd799439072",
                 ResourceRevision: 2,
                 DeploymentGeneration: 3,
-                Operation: "Apply",
                 Succeeded: true,
-                Retryable: false,
                 FailureCode: null,
                 FailureMessage: null,
-                ReleaseOutcome: "Succeeded",
-                ReleaseTerminal: true)
+                ReleaseOutcome: "Succeeded")
             {
                 EventCore = EventCore.Create(Data.TenantId),
             });

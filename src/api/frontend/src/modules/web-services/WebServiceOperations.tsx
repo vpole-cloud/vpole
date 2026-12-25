@@ -150,10 +150,7 @@ export function WebServiceOperations({
               <strong>
                 {release.action} · revision {release.resourceRevision}
               </strong>
-              <p className="field__hint">
-                {new Date(release.requestedAtUtc).toLocaleString()} · {release.deployments.length}{' '}
-                target{release.deployments.length === 1 ? '' : 's'}
-              </p>
+              <p className="field__hint">{new Date(release.requestedAtUtc).toLocaleString()}</p>
               {release.correlationId && (
                 <p className="field__hint">
                   Correlation <code>{release.correlationId}</code>
@@ -172,7 +169,7 @@ export function WebServiceOperations({
           <p>No persisted releases for this service.</p>
         )}
         <p className="field__hint">
-          Showing the latest 10 releases. Target apply outcomes are separate from observed health.
+          Showing the latest 10 releases. Their results are separate from observed health.
         </p>
       </section>
     </div>

@@ -18,7 +18,7 @@ public sealed record WebServiceUpdatedEvent(
     WebServiceSpecSnapshot Spec,
     WebServiceExposureSnapshot Exposure,
     ImmutableHashSet<string> Tags,
-    ImmutableList<WebServiceDesiredDeploymentSnapshot> Deployments
+    WebServiceDesiredDeploymentSnapshot Deployment
 ) : IPoleEvent
 {
     public EventCore EventCore { get; init; } = EventCore.Create();

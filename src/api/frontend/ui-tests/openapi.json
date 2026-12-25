@@ -21723,7 +21723,6 @@
           "deploymentTargetId",
           "resourceRevision",
           "deploymentGeneration",
-          "operation",
           "outcome",
           "completedAtUtc",
           "failureCode",
@@ -21746,9 +21745,6 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int64"
-          },
-          "operation": {
-            "type": "string"
           },
           "outcome": {
             "type": "string"
@@ -21779,7 +21775,7 @@
           "traceId",
           "correlationId",
           "provenance",
-          "deployments",
+          "deployment",
           "spec"
         ],
         "type": "object",
@@ -21831,11 +21827,8 @@
               }
             ]
           },
-          "deployments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/WebServiceReleaseDeploymentDto"
-            }
+          "deployment": {
+            "$ref": "#/components/schemas/WebServiceReleaseDeploymentDto"
           },
           "spec": {
             "$ref": "#/components/schemas/WebServiceSpecDto"
