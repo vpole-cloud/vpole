@@ -1,12 +1,15 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using k8s.Models;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Functions.Application.Runtime.Timers;
 using Pole.Features.Functions.Domain;
@@ -144,7 +147,7 @@ public sealed class FunctionInvocationDispatcherTests(
             .SingleAsync();
         Assert.Equal(FunctionInvocationState.RetryScheduled, persisted.State);
         Assert.Equal(1, persisted.AttemptNumber);
-        Assert.Equal(Now.AddSeconds(7), persisted.NextAttemptAtUtc);
+        Assert.Equal(Now.AddSeconds(5), persisted.NextAttemptAtUtc);
         Assert.Equal("dependency_busy", persisted.Error?.Code);
         Assert.True(persisted.Error?.Retryable is true);
         Assert.Null(persisted.Lease);
@@ -631,6 +634,378 @@ public sealed class FunctionInvocationDispatcherTests(
         Assert.Null(persisted.Lease);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Run_of_one_tenant_does_not_delay_a_run_of_another_tenant(bool isLong)
+    {
+        var slow = CreateSubject();
+        var other = CreateSubjectOfAnotherTenant("other");
+        var slowRun = CreateInvocation(slow);
+        var otherRun = CreateInvocation(other);
+        await InsertAsync(slow, slowRun);
+        var agent = new GatedAgent();
+        if (isLong)
+            agent.Hold(slowRun);
+        var clock = new SweepClock();
+        using var worker = new FunctionInvocationDispatcherWorker(
+            CreateDispatcher(agent.Client),
+            new FunctionTimerOptions(),
+            clock,
+            NullLogger<FunctionInvocationDispatcherWorker>.Instance);
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            await agent.StartOf(slowRun);
+            // The other run becomes due just after the sweep that took the slow one.
+            await InsertAsync(other, otherRun);
+            clock.StartNextSweep();
+
+            await EndOf(otherRun);
+            Assert.Equal(FunctionInvocationState.Succeeded, (await LoadAsync(otherRun)).State);
+        }
+        finally
+        {
+            agent.ReleaseAll();
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task Long_run_does_not_delay_the_recovery_of_an_expired_lease()
+    {
+        var slow = CreateSubject();
+        var other = CreateSubjectOfAnotherTenant("other");
+        var slowRun = CreateInvocation(slow);
+        var expiredRun = CreateInvocation(other)
+            .AcquireDispatchLease("stopped-server", "expired-lease", Now.AddMinutes(-20), Now.AddMinutes(-4));
+        await InsertAsync(slow, slowRun);
+        var agent = new GatedAgent();
+        agent.Hold(slowRun);
+        var dispatcher = CreateDispatcher(agent.Client);
+        await SweepAsync(dispatcher);
+        await agent.StartOf(slowRun);
+        await InsertAsync(other, expiredRun);
+
+        await SweepAsync(dispatcher);
+
+        await EndOf(expiredRun);
+        var recovered = await LoadAsync(expiredRun);
+        Assert.Equal(FunctionInvocationState.Succeeded, recovered.State);
+        Assert.Equal(2, recovered.AttemptNumber);
+        Assert.Equal(FunctionInvocationState.Dispatching, (await LoadAsync(slowRun)).State);
+        agent.ReleaseAll();
+        await dispatcher.WaitForRunsAsync();
+    }
+
+    [Fact]
+    public async Task Tenant_with_many_long_runs_leaves_places_for_others()
+    {
+        var busy = CreateSubject();
+        var other = CreateSubjectOfAnotherTenant("other");
+        var busyRuns = CreateDueRuns(busy, 10);
+        var otherRun = CreateInvocation(other);
+        await InsertAsync(busy, busyRuns);
+        var agent = new GatedAgent();
+        agent.Hold([.. busyRuns, otherRun]);
+        var dispatcher = CreateDispatcher(agent.Client, options: Places(7));
+
+        await SweepAsync(dispatcher);
+        await SweepAsync(dispatcher);
+        await InsertAsync(other, otherRun);
+        await SweepAsync(dispatcher);
+
+        await agent.StartOf(otherRun);
+        var stored = await Task.WhenAll(busyRuns.Select(LoadAsync));
+        // The oldest runs start; the others wait in the database, where another server can take them.
+        Assert.All(stored[..4], run => Assert.Equal(FunctionInvocationState.Dispatching, run.State));
+        Assert.All(
+            stored[4..],
+            run =>
+            {
+                Assert.Equal(FunctionInvocationState.Pending, run.State);
+                Assert.Null(run.Lease);
+            });
+        agent.ReleaseAll();
+        await dispatcher.WaitForRunsAsync();
+    }
+
+    [Fact]
+    public async Task Tenants_with_many_due_runs_share_the_places_evenly()
+    {
+        var tenants = Enumerable.Range(0, 5)
+            .Select(index => CreateSubjectOfAnotherTenant($"tenant-{index}"))
+            .ToArray();
+        // The first tenant has the oldest runs, and so on.
+        var runs = tenants.Select((tenant, index) => CreateDueRuns(tenant, 10, Now.AddHours(index - 10))).ToArray();
+        for (var index = 0; index < tenants.Length; index++)
+            await InsertAsync(tenants[index], runs[index]);
+        var late = CreateSubjectOfAnotherTenant("late");
+        var lateRun = CreateInvocation(late);
+        var agent = new GatedAgent();
+        agent.Hold([.. runs.SelectMany(tenantRuns => tenantRuns), lateRun]);
+        var dispatcher = CreateDispatcher(agent.Client, options: Places(10));
+
+        await SweepAsync(dispatcher);
+
+        var started = new List<int>();
+        foreach (var tenant in tenants)
+            started.Add((int)await CountClaimedAsync(tenant));
+        Assert.Equal([2, 2, 2, 2, 1], started);
+
+        await InsertAsync(late, lateRun);
+        await SweepAsync(dispatcher);
+        await agent.StartOf(lateRun);
+        agent.ReleaseAll();
+        await dispatcher.WaitForRunsAsync();
+    }
+
+    [Fact]
+    public async Task Retry_that_has_waited_longer_goes_before_a_new_run()
+    {
+        var subject = CreateSubject();
+        var firstTry = Now.AddHours(-2);
+        var retry = (CreateInvocation(subject) with { CreatedAtUtc = firstTry, UpdatedAtUtc = firstTry })
+            .AcquireDispatchLease("dispatcher", "lease", firstTry, firstTry.AddMinutes(5))
+            .ScheduleRetry(
+                "lease",
+                Now.AddHours(-1),
+                FunctionInvocationError.Create("dependency_busy", "Try again.", retryable: true),
+                firstTry.AddMinutes(1));
+        var newRun = Assert.Single(CreateDueRuns(subject, 1, Now.AddSeconds(-30)));
+        await InsertAsync(subject, retry, newRun);
+
+        await CreateDispatcher(new RecordingAgentClient(), options: Places(1)).RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(FunctionInvocationState.Succeeded, (await LoadAsync(retry)).State);
+        Assert.Equal(FunctionInvocationState.Pending, (await LoadAsync(newRun)).State);
+    }
+
+    [Theory]
+    [InlineData(-30 * 86_400)]
+    [InlineData(170)]
+    [InlineData(365 * 86_400)]
+    public async Task Clock_of_the_pod_does_not_change_the_backoff(int podIsAheadBySeconds)
+    {
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject);
+        await InsertAsync(subject, invocation);
+        var podTime = Now.AddSeconds(podIsAheadBySeconds);
+
+        await CreateDispatcher(CreateFailingAgent(podTime)).RunOnceAsync(CancellationToken.None);
+
+        var persisted = await LoadAsync(invocation);
+        Assert.Equal(FunctionInvocationState.RetryScheduled, persisted.State);
+        Assert.Equal(Now.AddSeconds(5), persisted.NextAttemptAtUtc);
+        Assert.Equal(Now, persisted.UpdatedAtUtc);
+        var completed = await DbContext.FunctionMeterEvents
+            .Find(meter => meter.InvocationId == invocation.Id && meter.Phase == FunctionMeterEventPhase.Completed)
+            .SingleAsync();
+        Assert.Equal(podTime, completed.OccurredAtUtc);
+    }
+
+    [Fact]
+    public async Task Retry_of_a_pod_that_reports_an_old_time_does_not_go_before_a_waiting_run()
+    {
+        var failing = CreateSubject();
+        var other = CreateSubjectOfAnotherTenant("other");
+        var failingRun = Assert.Single(CreateDueRuns(failing, 1, Now.AddHours(-1)));
+        var otherRun = CreateInvocation(other);
+        await InsertAsync(failing, failingRun);
+        await InsertAsync(other, otherRun);
+        await CreateDispatcher(CreateFailingAgent(Now.AddDays(-30)), options: Places(1))
+            .RunOnceAsync(CancellationToken.None);
+        Assert.Equal(FunctionInvocationState.RetryScheduled, (await LoadAsync(failingRun)).State);
+
+        await CreateDispatcher(
+                new RecordingAgentClient(),
+                options: Places(1),
+                timeProvider: new FixedTimeProvider(Now.AddMinutes(1)))
+            .RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(FunctionInvocationState.RetryScheduled, (await LoadAsync(failingRun)).State);
+        Assert.Equal(FunctionInvocationState.Succeeded, (await LoadAsync(otherRun)).State);
+    }
+
+    [Fact]
+    public async Task Pod_whose_clock_is_ahead_does_not_keep_a_replaced_revision_longer_than_24_hours()
+    {
+        var replacedAt = Now.AddHours(-23);
+        var subject = CreateReplacedSubject(replacedAt);
+        var invocation = CreateInvocation(subject, retry: new FunctionRetryPolicy(10, [86_400]));
+        await InsertAsync(subject, invocation);
+
+        await CreateDispatcher(CreateFailingAgent(Now.AddSeconds(170))).RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(replacedAt.AddHours(24), (await LoadAsync(invocation)).NextAttemptAtUtc);
+    }
+
+    [Fact]
+    public async Task Servers_share_the_due_runs_and_start_each_run_once()
+    {
+        var runs = new List<FunctionInvocation>();
+        for (var index = 0; index < 5; index++)
+        {
+            var subject = CreateSubjectOfAnotherTenant($"tenant-{index}");
+            var run = CreateInvocation(subject);
+            await InsertAsync(subject, run);
+            runs.Add(run);
+        }
+
+        var agents = new[] { new GatedAgent(), new GatedAgent() };
+        foreach (var agent in agents)
+            agent.Hold([.. runs]);
+        var dispatchers = agents.Select(agent => CreateDispatcher(agent.Client, options: Places(3))).ToArray();
+
+        await Task.WhenAll(
+            dispatchers.Select(dispatcher => Task.Run(() => SweepAsync(dispatcher))));
+
+        var stored = await Task.WhenAll(runs.Select(LoadAsync));
+        Assert.All(stored, run => Assert.Equal(FunctionInvocationState.Dispatching, run.State));
+        Assert.Equal([2, 3], stored.CountBy(run => run.Lease!.OwnerId).Select(owner => owner.Value).Order());
+        foreach (var agent in agents)
+            agent.ReleaseAll();
+        await Task.WhenAll(dispatchers.Select(dispatcher => dispatcher.WaitForRunsAsync()));
+        var attempts = agents.SelectMany(agent => agent.Client.ReserveRequests)
+            .Select(request => request.Attempt.InvocationId)
+            .ToArray();
+        Assert.Equal(runs.Select(run => run.Id).Order(), attempts.Order());
+    }
+
+    [Fact]
+    public async Task Run_that_ends_during_a_sweep_gives_its_place_to_the_next_sweep()
+    {
+        var runs = new List<FunctionInvocation>();
+        for (var index = 0; index < 3; index++)
+        {
+            var subject = CreateSubjectOfAnotherTenant($"tenant-{index}");
+            var run = Assert.Single(CreateDueRuns(subject, 1, Now.AddHours(index - 10)));
+            await InsertAsync(subject, run);
+            runs.Add(run);
+        }
+
+        var claims = 0;
+        var dispatcher = CreateDispatcher(
+            new RecordingAgentClient(),
+            options: Places(2),
+            beforeClaim: () => ++claims == 2 ? EndOf(runs[0]) : Task.CompletedTask);
+
+        await SweepAsync(dispatcher);
+        await dispatcher.WaitForRunsAsync();
+        Assert.Equal(FunctionInvocationState.Succeeded, (await LoadAsync(runs[1])).State);
+        Assert.Equal(FunctionInvocationState.Pending, (await LoadAsync(runs[2])).State);
+
+        await dispatcher.RunOnceAsync(CancellationToken.None);
+        Assert.Equal(FunctionInvocationState.Succeeded, (await LoadAsync(runs[2])).State);
+    }
+
+    [Fact]
+    public async Task Run_that_fails_unexpectedly_is_logged_and_gives_its_place_back()
+    {
+        var subject = CreateSubject();
+        var runs = CreateDueRuns(subject, 2);
+        await InsertAsync(subject, runs);
+        var agent = new GatedAgent();
+        agent.Fail(runs[0], new InvalidOperationException("Unexpected."));
+        var logger = new ErrorLogger();
+        var dispatcher = CreateDispatcher(agent.Client, options: Places(1), logger: logger);
+
+        await dispatcher.RunOnceAsync(CancellationToken.None);
+        await dispatcher.RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal("Unexpected.", Assert.Single(logger.Errors).Message);
+        Assert.Equal(FunctionInvocationState.Dispatching, (await LoadAsync(runs[0])).State);
+        Assert.Equal(FunctionInvocationState.Succeeded, (await LoadAsync(runs[1])).State);
+    }
+
+    [Fact]
+    public async Task Failed_recovery_of_one_run_does_not_stop_the_sweep()
+    {
+        var subject = CreateSubject();
+        var runs = CreateDueRuns(subject, 3);
+        var broken = runs[0].AcquireDispatchLease("stopped-server", "1", Now.AddMinutes(-20), Now.AddMinutes(-4));
+        var expired = runs[1].AcquireDispatchLease("stopped-server", "2", Now.AddMinutes(-20), Now.AddMinutes(-4));
+        await InsertAsync(subject, broken, expired, runs[2]);
+        var logger = new ErrorLogger();
+
+        await CreateDispatcher(
+                new RecordingAgentClient(),
+                logger: logger,
+                beforePersist: run => run.Id == broken.Id
+                    ? throw new InvalidOperationException("Unexpected.")
+                    : Task.CompletedTask)
+            .RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal("Unexpected.", Assert.Single(logger.Errors).Message);
+        Assert.Equal("1", (await LoadAsync(broken)).Lease?.Token);
+        Assert.Equal(FunctionInvocationState.Succeeded, (await LoadAsync(expired)).State);
+        Assert.Equal(FunctionInvocationState.Succeeded, (await LoadAsync(runs[2])).State);
+    }
+
+    [Fact]
+    public async Task Stopped_server_leaves_a_cancelled_run_to_the_recovery()
+    {
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject);
+        await InsertAsync(subject, invocation);
+        var agent = new RecordingAgentClient { BlockReservationUntilCancellation = true };
+        var dispatcher = CreateDispatcher(agent);
+        using var stopping = new CancellationTokenSource();
+        await dispatcher.StartDueRunsAsync(stopping.Token);
+
+        await stopping.CancelAsync();
+        await dispatcher.WaitForRunsAsync().WaitAsync(Patience);
+
+        var stopped = await LoadAsync(invocation);
+        Assert.Equal(FunctionInvocationState.Dispatching, stopped.State);
+        var afterTheLease = new FixedTimeProvider(stopped.Lease!.ExpiresAtUtc);
+        await CreateDispatcher(new RecordingAgentClient(), timeProvider: afterTheLease)
+            .RunOnceAsync(CancellationToken.None);
+        Assert.Equal(2, (await LoadAsync(invocation)).AttemptNumber);
+    }
+
+    [Fact]
+    public async Task Worker_stops_its_sweeps_first_and_then_waits_for_the_runs()
+    {
+        var dispatcher = new StubDispatcher();
+        var clock = new SweepClock();
+        using var worker = new FunctionInvocationDispatcherWorker(
+            dispatcher,
+            new FunctionTimerOptions(),
+            clock,
+            NullLogger<FunctionInvocationDispatcherWorker>.Instance);
+        await worker.StartAsync(CancellationToken.None);
+        await dispatcher.FirstSweep.Task.WaitAsync(Patience);
+
+        var stop = worker.StopAsync(CancellationToken.None);
+        await dispatcher.WaitStarted.Task.WaitAsync(Patience);
+        clock.StartNextSweep();
+
+        Assert.False(stop.IsCompleted);
+        dispatcher.RunsEnded.SetResult();
+        await stop.WaitAsync(Patience);
+        Assert.Equal(1, dispatcher.Sweeps);
+    }
+
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> ended = new(StringComparer.Ordinal);
+
+    private static FunctionTimerOptions Places(int count) => new() { BatchSize = count };
+
+    /// <summary>A sweep must return while its runs are still going.</summary>
+    private static Task SweepAsync(FunctionInvocationDispatcher dispatcher) =>
+        dispatcher.StartDueRunsAsync(CancellationToken.None).WaitAsync(Patience);
+
+    /// <summary>Completes when a dispatcher of this test has stored the end of the run.</summary>
+    private Task EndOf(FunctionInvocation run) => Signal(ended, run.Id).Task.WaitAsync(Patience);
+
+    private static TaskCompletionSource Signal(
+        ConcurrentDictionary<string, TaskCompletionSource> signals,
+        string invocationId) => signals.GetOrAdd(
+        invocationId,
+        _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+
     private static FunctionTimerOptions DeadlineTestOptions() => new()
     {
         BatchSize = 10,
@@ -645,22 +1020,40 @@ public sealed class FunctionInvocationDispatcherTests(
         FunctionTimerOptions? options = null,
         TimeProvider? timeProvider = null,
         IFunctionRevisionActivator? activator = null,
-        IFunctionResourcePlacementResolver? placementResolver = null)
+        IFunctionResourcePlacementResolver? placementResolver = null,
+        ILogger<FunctionInvocationDispatcher>? logger = null,
+        Func<Task>? beforeClaim = null,
+        Func<FunctionInvocation, Task>? beforePersist = null)
     {
         var snapshot = new FunctionEndpointSnapshot(
             new FunctionServiceKey("507f1f77bcf86cd799439093", "pole-tenant-rg", "function-cleanup-agent"),
             (endpoints ?? [FirstEndpoint]).ToImmutableArray(),
             Now);
         var time = timeProvider ?? new FixedTimeProvider(Now);
+        var claim = new MongoClaimNextFunctionInvocation(DbContext.FunctionInvocations, time);
+        var persist = new MongoPersistFunctionInvocationTransition(
+            Fixture.Client,
+            DbContext.FunctionInvocations,
+            DbContext.FunctionMeterEvents);
         return new FunctionInvocationDispatcher(
             new MongoLoadExpiredFunctionInvocations(DbContext.FunctionInvocations).InvokeAsync,
-            new MongoClaimNextFunctionInvocation(DbContext.FunctionInvocations, time).InvokeAsync,
+            async (ownerId, leaseSeconds, excludedTenantIds, cancellationToken) =>
+            {
+                if (beforeClaim is not null)
+                    await beforeClaim();
+                return await claim.InvokeAsync(ownerId, leaseSeconds, excludedTenantIds, cancellationToken);
+            },
             new MongoLoadFunctionInvocationDispatchSubject(DbContext.FunctionApps, DbContext.FunctionRevisions, time)
                 .InvokeAsync,
-            new MongoPersistFunctionInvocationTransition(
-                Fixture.Client,
-                DbContext.FunctionInvocations,
-                DbContext.FunctionMeterEvents).InvokeAsync,
+            async (current, next, meter, cancellationToken) =>
+            {
+                if (beforePersist is not null)
+                    await beforePersist(current);
+                var persisted = await persist.InvokeAsync(current, next, meter, cancellationToken);
+                if (persisted && next.State.IsTerminal())
+                    Signal(ended, next.Id).TrySetResult();
+                return persisted;
+            },
             new StubEndpointRegistry(snapshot),
             new SnapshotOrderEndpointSelector(),
             placementResolver ?? new FixedPlacementResolver(),
@@ -675,7 +1068,7 @@ public sealed class FunctionInvocationDispatcherTests(
             },
             new FunctionGatewayOptions(),
             time,
-            NullLogger<FunctionInvocationDispatcher>.Instance);
+            logger ?? NullLogger<FunctionInvocationDispatcher>.Instance);
     }
 
     private Task<FunctionInvocation> LoadAsync(FunctionInvocation invocation) =>
@@ -712,11 +1105,67 @@ public sealed class FunctionInvocationDispatcherTests(
                                 Retryable: true))),
     };
 
-    private async Task InsertAsync(FunctionSubject subject, FunctionInvocation invocation)
+    private static RecordingAgentClient CreateFailingAgent(DateTimeOffset completedAtUtc) => new()
+    {
+        ObserveHandler = (endpoint, attemptId) => Task.FromResult(
+            new FunctionAgentProtocolResponse<FunctionAttemptStatusResponse>(
+                HttpStatusCode.OK,
+                new FunctionAttemptStatusResponse(
+                    endpoint.TargetUid!,
+                    completedAtUtc,
+                    new CompletedFunctionAttemptStatus(
+                        attemptId,
+                        Now,
+                        completedAtUtc,
+                        FunctionAttemptOutcome.RetryableFailure,
+                        Result: null,
+                        Failure: new FunctionAttemptFailure(
+                            "dependency_busy",
+                            "Try again.",
+                            FunctionFailureOrigin.User))),
+                Error: null)),
+    };
+
+    private async Task InsertAsync(FunctionSubject subject, params FunctionInvocation[] invocations)
     {
         await DbContext.FunctionApps.InsertOneAsync(subject.App);
         await DbContext.FunctionRevisions.InsertOneAsync(subject.Revision);
-        await DbContext.FunctionInvocations.InsertOneAsync(invocation);
+        await DbContext.FunctionInvocations.InsertManyAsync(invocations);
+    }
+
+    private Task<long> CountClaimedAsync(FunctionSubject subject) => DbContext.FunctionInvocations.CountDocumentsAsync(
+        run => run.TenantId == subject.App.TenantId && run.State == FunctionInvocationState.Dispatching);
+
+    /// <summary>Runs that have never been tried, the oldest first.</summary>
+    private static FunctionInvocation[] CreateDueRuns(
+        FunctionSubject subject,
+        int count,
+        DateTimeOffset? firstCreatedAtUtc = null)
+    {
+        var first = firstCreatedAtUtc ?? Now.AddHours(-1);
+        return Enumerable.Range(0, count)
+            .Select(index => FunctionInvocation.CreateTimer(
+                subject.App.TenantId,
+                subject.App.Id,
+                subject.Revision.Id,
+                subject.Trigger.TriggerId,
+                "cleanup",
+                subject.Trigger.ScheduleVersion,
+                first.AddSeconds(index),
+                subject.Trigger.Retry,
+                first.AddSeconds(index)))
+            .ToArray();
+    }
+
+    private FunctionSubject CreateSubjectOfAnotherTenant(string name)
+    {
+        var subject = CreateSubject();
+        var tenantId = ObjectId.GenerateNewId().ToString();
+        return subject with
+        {
+            App = subject.App with { TenantId = tenantId, NormalizedName = name, Name = name },
+            Revision = subject.Revision with { TenantId = tenantId },
+        };
     }
 
     private static FunctionInvocation CreateInvocation(
@@ -917,7 +1366,8 @@ public sealed class FunctionInvocationDispatcherTests(
                 Guid.NewGuid().ToString("N"),
                 "coordinator-1",
                 TokenExpiresAtUtc);
-            AcquireRequests.Add((key, request, token));
+            lock (AcquireRequests)
+                AcquireRequests.Add((key, request, token));
             return new FunctionAdmissionDecision(
                 FunctionAdmissionDecisionKind.Granted,
                 token,
@@ -936,7 +1386,8 @@ public sealed class FunctionInvocationDispatcherTests(
             FunctionAdmissionReleaseRequest request,
             CancellationToken cancellationToken = default)
         {
-            ReleaseRequests.Add((key, request));
+            lock (ReleaseRequests)
+                ReleaseRequests.Add((key, request));
             return Task.FromResult(FunctionAdmissionReleaseDecision.Released);
         }
 
@@ -988,8 +1439,12 @@ public sealed class FunctionInvocationDispatcherTests(
             ReserveFunctionAttemptRequest request,
             CancellationToken cancellationToken)
         {
-            ReservedEndpoints.Add(endpoint);
-            ReserveRequests.Add(request);
+            lock (ReserveRequests)
+            {
+                ReservedEndpoints.Add(endpoint);
+                ReserveRequests.Add(request);
+            }
+
             if (BlockReservationUntilCancellation)
                 return BlockReservationAsync(cancellationToken);
             return ReserveHandler?.Invoke(endpoint, request) ?? Task.FromResult(
@@ -1012,8 +1467,12 @@ public sealed class FunctionInvocationDispatcherTests(
             ExecuteFunctionAttemptRequest request,
             CancellationToken cancellationToken)
         {
-            ExecutedEndpoints.Add(endpoint);
-            ExecuteRequests.Add(request);
+            lock (ExecuteRequests)
+            {
+                ExecutedEndpoints.Add(endpoint);
+                ExecuteRequests.Add(request);
+            }
+
             if (BlockExecutionUntilCancellation)
                 return BlockExecutionAsync(cancellationToken);
             return ExecuteHandler?.Invoke(endpoint, attemptId, request) ?? Task.FromResult(
@@ -1035,7 +1494,8 @@ public sealed class FunctionInvocationDispatcherTests(
             int waitUpToMilliseconds,
             CancellationToken cancellationToken)
         {
-            ObservedEndpoints.Add(endpoint);
+            lock (ObservedEndpoints)
+                ObservedEndpoints.Add(endpoint);
             if (BlockObservationUntilCancellation)
                 return BlockObservationAsync(cancellationToken);
             return ObserveHandler?.Invoke(endpoint, attemptId) ??
@@ -1093,5 +1553,139 @@ public sealed class FunctionInvocationDispatcherTests(
     ) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    /// <summary>An agent that holds or fails the chosen runs when it is asked to reserve an attempt.</summary>
+    private sealed class GatedAgent
+    {
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> gates = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> starts = new(StringComparer.Ordinal);
+
+        public GatedAgent()
+        {
+            Client = new RecordingAgentClient
+            {
+                ReserveHandler = async (_, request) =>
+                {
+                    Signal(starts, request.Attempt.InvocationId).TrySetResult();
+                    if (gates.TryGetValue(request.Attempt.InvocationId, out var gate))
+                        await gate.Task;
+                    return new FunctionAgentProtocolResponse<ReserveFunctionAttemptResponse>(
+                        HttpStatusCode.OK,
+                        new ReserveFunctionAttemptResponse(
+                            request.Attempt.AttemptId,
+                            "reservation-token",
+                            Now,
+                            Now.AddSeconds(5),
+                            IsReplay: false),
+                        Error: null);
+                },
+            };
+        }
+
+        public RecordingAgentClient Client { get; }
+
+        public void Hold(params FunctionInvocation[] runs)
+        {
+            foreach (var run in runs)
+                Signal(gates, run.Id);
+        }
+
+        public void Fail(FunctionInvocation run, Exception exception) =>
+            Signal(gates, run.Id).SetException(exception);
+
+        public void ReleaseAll()
+        {
+            foreach (var gate in gates.Values)
+                gate.TrySetResult();
+        }
+
+        public Task StartOf(FunctionInvocation run) => Signal(starts, run.Id).Task.WaitAsync(Patience);
+    }
+
+    /// <summary>Starts a sweep of the worker when the test asks for it, without real time.</summary>
+    private sealed class SweepClock : TimeProvider
+    {
+        private Action? tick;
+
+        public void StartNextSweep() => tick?.Invoke();
+
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period)
+        {
+            tick = () => callback(state);
+            return new SilentTimer();
+        }
+
+        private sealed class SilentTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class StubDispatcher : IFunctionInvocationDispatcher
+    {
+        public int Sweeps { get; private set; }
+
+        public TaskCompletionSource FirstSweep { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource WaitStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource RunsEnded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task StartDueRunsAsync(CancellationToken cancellationToken)
+        {
+            Sweeps++;
+            FirstSweep.TrySetResult();
+            return Task.CompletedTask;
+        }
+
+        public Task WaitForRunsAsync()
+        {
+            WaitStarted.TrySetResult();
+            return RunsEnded.Task;
+        }
+    }
+
+    private sealed class ErrorLogger : ILogger<FunctionInvocationDispatcher>
+    {
+        public ConcurrentQueue<Exception> Errors { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error && exception is not null)
+                Errors.Enqueue(exception);
+        }
+    }
+}
+
+file static class FunctionInvocationDispatcherTestExtensions
+{
+    /// <summary>One sweep and all runs that it started.</summary>
+    public static async Task RunOnceAsync(
+        this FunctionInvocationDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        await dispatcher.StartDueRunsAsync(cancellationToken);
+        await dispatcher.WaitForRunsAsync();
     }
 }

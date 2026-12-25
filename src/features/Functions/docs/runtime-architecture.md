@@ -135,7 +135,8 @@ Timer work is pull-based inside Pole but not inside user Agents:
 2. A Mongo transaction advances the schedule and creates a deterministic invocation record for the
    occurrence. `Skip` or `FireOnce` controls misfire materialization, and `Forbid` prevents
    overlapping invocations for the trigger.
-3. Dispatcher workers lease pending or retryable invocation records.
+3. Dispatcher workers lease pending or retryable invocation records while they have
+   [free places](#places-and-order-of-timer-runs).
 4. The dispatcher acquires the revision admission lease, activates the revision if needed, and
    reserves/executes an attempt on one Agent Pod.
 5. Terminal state and metering facts are written to Mongo. Retryable failures become
@@ -151,6 +152,38 @@ the retention. A changed schedule gets a new version and continues with its firs
 
 This provides at-least-once execution. A process can fail after user code starts but before Pole
 durably records completion, so user handlers must tolerate a repeated occurrence.
+
+### Places and order of timer runs
+
+Every sweep (`Functions:Timers:SweepIntervalSeconds`, 1 second) first recovers expired leases, then starts due runs
+and does not wait for them. One server handles at most `Functions:Timers:BatchSize` runs at the same time (50 places):
+
+- **Tenants:** a tenant may start another run only while it has fewer runs on this server than there are free places.
+  Alone it gets at most half of the places, rounded up. The tenants with the fewest runs go first, so tenants with
+  many due runs share the places evenly.
+- **Order:** the run whose record has not changed for the longest time goes first. A record changes when the run is
+  created, tried or recovered, so new runs and repeated tries line up behind a waiting run. The order and
+  the backoff use the clock of the server, never the times that a Pod reports.
+- **Servers:** a run is leased only for a free place and starts at once. The others wait in Mongo, where every server
+  can take them. The rule counts only the runs of one server, so each server gives a tenant its own share.
+
+How long a due run waits for a server:
+
+- While at most 5 other tenants have runs on a server, a tenant without a run there waits only for the next sweep.
+  In general, `m` tenants cannot take all places while `2^m - 1` is less than `BatchSize`. With `BatchSize` 1, one
+  long run delays all others.
+- More tenants can take all places. Then the run waits for the next free place, which goes to a tenant without a run
+  on that server, the longest waiting run first. An attempt keeps its place for up to about 17 minutes by default:
+  the activation (at most 120 seconds) and `Functions:Timers:ExecutionTimeoutSeconds` (900 seconds). With more
+  waiting tenants than free places, the wait has no fixed limit, but only a finite number of runs goes first.
+- The start of a Pod and the admission limits of the revision come on top. A refused run gives its place back and is
+  postponed.
+- Each claim reads all due runs. With 50,000 of them, one claim takes about 0.1 seconds and a sweep that fills all
+  places several seconds.
+
+When a server stops, it starts no more runs and cancels the calls of the running ones. The host waits for them until
+its shutdown timeout. An attempt that has not stored its end keeps its lease, and after the lease expires a server
+recovers it.
 
 ## Scaling and scale-to-zero
 
@@ -285,7 +318,7 @@ mean listener exposure, not caller identity. The gateway strips sensitive header
   and scaler-ownership leases.
 - `Functions:Scaler` controls reconciliation and Agent status polling.
 - `Functions:Timers` controls schedule sweep, schedule/dispatch leases, execution deadline, and
-  batch size.
+  batch size, which is also the number of [places for timer runs](#places-and-order-of-timer-runs) on one server.
 - `Functions:Orleans` controls service/cluster identity, Mongo database and collection prefix,
   Kubernetes hosting, silo endpoints, and response timeout.
 - `Functions:AgentAuthentication` configures issuer, audience, active key ID, RSA private-key path,

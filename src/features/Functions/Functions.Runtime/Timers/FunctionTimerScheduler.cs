@@ -22,6 +22,10 @@ public sealed class FunctionTimerOptions
 
     [Range(1, 86_400)] public int ExecutionTimeoutSeconds { get; set; } = 900;
 
+    /// <summary>
+    ///     The highest number of timer runs that one server handles at the same time. It also limits how many schedules,
+    ///     expired leases and usage records one sweep handles.
+    /// </summary>
     [Range(1, 500)] public int BatchSize { get; set; } = 50;
 }
 

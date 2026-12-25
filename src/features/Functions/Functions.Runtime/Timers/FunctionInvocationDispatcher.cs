@@ -21,7 +21,14 @@ namespace Pole.Features.Functions.Runtime.Timers;
 
 public interface IFunctionInvocationDispatcher
 {
-    Task RunOnceAsync(CancellationToken cancellationToken);
+    /// <summary>
+    ///     Recovers expired leases, starts due runs while this server has free places and returns without waiting for
+    ///     the runs. Call it again only after it has returned. The token also cancels the runs that it starts.
+    /// </summary>
+    Task StartDueRunsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Waits until all started runs have ended. No sweep may run meanwhile.</summary>
+    Task WaitForRunsAsync();
 }
 
 public sealed class FunctionInvocationDispatcher(
@@ -45,20 +52,53 @@ public sealed class FunctionInvocationDispatcher(
 
     private readonly string ownerId = $"function-dispatcher-{Guid.NewGuid():N}";
 
-    public async Task RunOnceAsync(CancellationToken cancellationToken)
-    {
-        await RecoverExpiredAttemptsAsync(cancellationToken);
-        var claimed = new List<FunctionInvocation>();
-        for (var index = 0; index < options.BatchSize; index++)
-        {
-            var invocation = await ClaimNextAsync(cancellationToken);
-            if (invocation is null)
-                break;
-            claimed.Add(invocation);
-        }
+    /// <summary>The runs that hold a place on this server.</summary>
+    /// <remarks>
+    ///     Only <see cref="StartDueRunsAsync" /> changes the list, and there is one sweep at a time. A run that ends
+    ///     only completes its task, and the next sweep frees its place.
+    /// </remarks>
+    private readonly List<StartedRun> runs = [];
 
-        await Task.WhenAll(claimed.Select(invocation => DispatchAsync(invocation, cancellationToken)));
+    /// <remarks>
+    ///     A tenant may start another run only while it has fewer runs here than there are free places. So one tenant
+    ///     gets at most half of the places, rounded up, and <c>m</c> tenants cannot take all of them while
+    ///     <c>2^m - 1</c> is less than <see cref="FunctionTimerOptions.BatchSize" />. The tenants with the fewest runs
+    ///     go first.
+    /// </remarks>
+    public async Task StartDueRunsAsync(CancellationToken cancellationToken)
+    {
+        // Places are freed only here. A refused run is due again soon, so a sweep that also reused the places of runs
+        // that end meanwhile might never return.
+        runs.RemoveAll(run => run.Task.IsCompleted);
+        await RecoverExpiredAttemptsAsync(cancellationToken);
+
+        var runsByTenant = runs.CountBy(run => run.TenantId).ToDictionary(StringComparer.Ordinal);
+        // The tenants with at most this many runs may start another one now.
+        var allowedRuns = 0;
+        while (allowedRuns < options.BatchSize - runs.Count)
+        {
+            var excludedTenantIds = runsByTenant.Where(tenant => tenant.Value > allowedRuns)
+                .Select(tenant => tenant.Key)
+                .ToArray();
+            var invocation = await claimNextInvocation(
+                ownerId,
+                options.DispatchLeaseSeconds,
+                excludedTenantIds,
+                cancellationToken);
+            if (invocation is not null)
+            {
+                runs.Add(new StartedRun(invocation.TenantId, RunAsync(invocation, cancellationToken)));
+                runsByTenant[invocation.TenantId] = runsByTenant.GetValueOrDefault(invocation.TenantId) + 1;
+                continue;
+            }
+
+            if (excludedTenantIds.Length == 0)
+                return;
+            allowedRuns = excludedTenantIds.Min(tenantId => runsByTenant[tenantId]);
+        }
     }
+
+    public Task WaitForRunsAsync() => Task.WhenAll(runs.Select(run => run.Task));
 
     private async Task RecoverExpiredAttemptsAsync(CancellationToken cancellationToken)
     {
@@ -66,34 +106,67 @@ public sealed class FunctionInvocationDispatcher(
         var expired = await loadExpiredInvocations(now, options.BatchSize, cancellationToken);
         foreach (var invocation in expired)
         {
-            var error = FunctionInvocationError.Create(
-                "attempt_lease_expired",
-                "The Function attempt outcome was ambiguous after its dispatch lease expired.",
-                retryable: true);
-            var recovered = invocation.RecoverExpiredAttempt(error, now, now);
-            FunctionMeterEvent? meter = null;
-            if (invocation.State == FunctionInvocationState.Running)
+            try
             {
-                var duration = invocation.AttemptStartedAtUtc is { } startedAtUtc
-                    ? Math.Max(0, (long)(now - startedAtUtc).TotalMilliseconds)
-                    : 0;
-                meter = FunctionMeterEvent.Completed(
-                    recovered,
-                    recovered.State == FunctionInvocationState.RetryScheduled
-                        ? FunctionMeterOutcome.RetryableFailure
-                        : FunctionMeterOutcome.PlatformFailure,
-                    duration,
-                    now);
+                await RecoverExpiredAttemptAsync(invocation, now, cancellationToken);
             }
-
-            await SaveTransitionAsync(invocation, recovered, meter, cancellationToken);
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogError(
+                    exception,
+                    "[function-invocation-recovery-failed] Failed to recover invocation {InvocationId}",
+                    invocation.Id);
+            }
         }
     }
 
-    private Task<FunctionInvocation?> ClaimNextAsync(CancellationToken cancellationToken) => claimNextInvocation(
-        ownerId,
-        options.DispatchLeaseSeconds,
-        cancellationToken);
+    private async Task RecoverExpiredAttemptAsync(
+        FunctionInvocation invocation,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var error = FunctionInvocationError.Create(
+            "attempt_lease_expired",
+            "The Function attempt outcome was ambiguous after its dispatch lease expired.",
+            retryable: true);
+        var recovered = invocation.RecoverExpiredAttempt(error, now, now);
+        FunctionMeterEvent? meter = null;
+        if (invocation.State == FunctionInvocationState.Running)
+        {
+            var duration = invocation.AttemptStartedAtUtc is { } startedAtUtc
+                ? Math.Max(0, (long)(now - startedAtUtc).TotalMilliseconds)
+                : 0;
+            meter = FunctionMeterEvent.Completed(
+                recovered,
+                recovered.State == FunctionInvocationState.RetryScheduled
+                    ? FunctionMeterOutcome.RetryableFailure
+                    : FunctionMeterOutcome.PlatformFailure,
+                duration,
+                now);
+        }
+
+        await SaveTransitionAsync(invocation, recovered, meter, cancellationToken);
+    }
+
+    /// <summary>Handles one claimed run to its end and never throws, so a failed run gives its place back.</summary>
+    private async Task RunAsync(FunctionInvocation invocation, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await DispatchAsync(invocation, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The server stops. The lease expires, and then the run is recovered.
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(
+                exception,
+                "[function-invocation-dispatch-failed] Failed to dispatch invocation {InvocationId}",
+                invocation.Id);
+        }
+    }
 
     private async Task DispatchAsync(FunctionInvocation invocation, CancellationToken cancellationToken)
     {
@@ -473,17 +546,6 @@ public sealed class FunctionInvocationDispatcher(
             else
                 await DeferUnansweredAsync(invocation, revision, notAccepted, cancellationToken);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(
-                exception,
-                "[function-invocation-dispatch-failed] Failed to dispatch invocation {InvocationId}",
-                invocation.Id);
-        }
         finally
         {
             if (admissionLease is not null)
@@ -699,11 +761,13 @@ public sealed class FunctionInvocationDispatcher(
         DateTimeOffset? occurredAtUtc = null,
         long executionDurationMilliseconds = 0)
     {
-        var now = occurredAtUtc ?? timeProvider.GetUtcNow();
+        var now = timeProvider.GetUtcNow();
+        var endedAtUtc = occurredAtUtc ?? now;
         FunctionInvocation completed;
         FunctionMeterOutcome outcome;
         if (error.Retryable && invocation.CanRetry)
         {
+            // The end can come from the clock of the pod, which must not change the backoff or the order of the runs.
             completed = invocation.ScheduleRetry(
                 invocation.Lease!.Token,
                 now + RetryDelay(invocation, revision),
@@ -713,12 +777,12 @@ public sealed class FunctionInvocationDispatcher(
         }
         else
         {
-            completed = invocation.Fail(invocation.Lease!.Token, error, now);
+            completed = invocation.Fail(invocation.Lease!.Token, error, endedAtUtc);
             outcome = error.Retryable ? FunctionMeterOutcome.PlatformFailure : FunctionMeterOutcome.PermanentFailure;
         }
 
         var meter = invocation.State == FunctionInvocationState.Running
-            ? FunctionMeterEvent.Completed(completed, outcome, executionDurationMilliseconds, now)
+            ? FunctionMeterEvent.Completed(completed, outcome, executionDurationMilliseconds, endedAtUtc)
             : null;
         await SaveTransitionAsync(invocation, completed, meter, cancellationToken);
     }
@@ -774,6 +838,11 @@ public sealed class FunctionInvocationDispatcher(
     private static string CreateAttemptId(string invocationId, int attemptNumber) => Convert
         .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{invocationId}:{attemptNumber}")))
         .ToLowerInvariant();
+
+    private sealed record StartedRun(
+        string TenantId,
+        Task Task
+    );
 }
 
 public sealed class FunctionInvocationDispatcherWorker(
@@ -785,12 +854,25 @@ public sealed class FunctionInvocationDispatcherWorker(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        try
+        {
+            await SweepAsync(stoppingToken);
+        }
+        finally
+        {
+            // Stopping also cancels the runs. The host waits for them only until its own shutdown limit.
+            await dispatcher.WaitForRunsAsync();
+        }
+    }
+
+    private async Task SweepAsync(CancellationToken stoppingToken)
+    {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(options.SweepIntervalSeconds), timeProvider);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await dispatcher.RunOnceAsync(stoppingToken);
+                await dispatcher.StartDueRunsAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
