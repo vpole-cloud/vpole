@@ -271,7 +271,8 @@ public sealed class DeploymentTargetConnectionSecurityTests
     {
         var kubernetes = Assert.IsType<Kubernetes>(client);
         Assert.Equal(new Uri(expectedServer), kubernetes.BaseUri);
-        Assert.Equal(TimeSpan.FromSeconds(30), kubernetes.HttpClientTimeout);
+        // KubernetesAnswerLimits limits the calls instead.
+        Assert.Equal(Timeout.InfiniteTimeSpan, kubernetes.HttpClientTimeout);
 
         var handler = GetTransportHandler(client);
         Assert.False(handler.UseProxy);

@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using k8s;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.PrivateAccess.Contracts;
 using Pole.Features.PrivateAccess.Runtime;
@@ -232,6 +233,9 @@ public sealed class PrivateAccessGatewayIsolationTests
                     BrokerAddresses = ["192.0.2.8"],
                 }),
             _time,
+            new KubernetesTargetPass<PrivateAccessGatewayReconciler>(
+                TimeProvider.System,
+                NullLogger<PrivateAccessGatewayReconciler>.Instance),
             NullLogger<PrivateAccessGatewayReconciler>.Instance).RunAsync(CancellationToken.None);
     }
 

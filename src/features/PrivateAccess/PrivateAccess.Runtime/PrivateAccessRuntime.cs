@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Pole.Features.Core.Kubernetes;
 
 namespace Pole.Features.PrivateAccess.Runtime;
 
@@ -41,6 +42,7 @@ public static class PrivateAccessRuntime
             provider.GetRequiredService<PrivateAccessGatewayResources>().DeleteEndpointAsync);
         services.AddScoped<DeletePrivateAccessGateway>(provider =>
             provider.GetRequiredService<PrivateAccessGatewayResources>().DeleteAsync);
+        services.AddSingleton<KubernetesTargetPass<PrivateAccessGatewayReconciler>>();
         services.AddScoped<PrivateAccessGatewayReconciler>();
         services.AddScoped<PrivateAccessSessionRunner>();
         services.AddScoped<PrivateAccessSessionCleanup>();

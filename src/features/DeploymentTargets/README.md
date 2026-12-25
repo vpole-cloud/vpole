@@ -97,6 +97,16 @@ Connection secrets and server addresses are never recorded. Validation is not au
 See [bootstrap](../../../docs/deployment-targets.md#bootstrap) for the bootstrap settings. Pole does not start with
 invalid settings.
 
+Every Kubernetes client of Pole has these fixed limits:
+
+- The headers of an answer must arrive within 30 seconds, also for watches and logs.
+- After that, an answer may bring no data for at most 15 seconds. Its total time is not limited, so a long list that
+  arrives slowly can finish.
+- Open watches and pod logs have no limit after the headers, because they may be quiet for a long time.
+
+A call that reaches a limit ends with a `TaskCanceledException` that contains a `TimeoutException`. Callers treat it as
+temporary and try again.
+
 ## Tests and limitations
 
 - Tests are in `tests/Pole.Tests.Integration/DeploymentTargets`. They cover the API, bootstrap, connection security,

@@ -148,7 +148,8 @@ durably records completion, so user handlers must tolerate a repeated occurrence
 ## Scaling and scale-to-zero
 
 All server instances run the scaler loop, but the revision grain leases ownership to only one scaler
-at a time. Demand includes:
+at a time. The loop handles deployment targets side by side. After 30 seconds a target starts no further
+revision, and the next pass begins with the one that has waited longest. Demand includes:
 
 - live distributed admissions;
 - pending durable timer invocations;

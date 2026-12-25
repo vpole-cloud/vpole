@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.PrivateAccess.Contracts;
 using Pole.Workloads;
 using PersistedGateway = Pole.Features.PrivateAccess.Contracts.PrivateAccessGatewayRegistration;
@@ -40,6 +41,7 @@ public sealed class PrivateAccessGatewayReconciler(
     DeletePrivateAccessGateway deleteGateway,
     IOptions<PrivateAccessBrokerOptions> configured,
     TimeProvider time,
+    KubernetesTargetPass<PrivateAccessGatewayReconciler> targetPass,
     ILogger<PrivateAccessGatewayReconciler> logger
 )
 {
@@ -52,49 +54,72 @@ public sealed class PrivateAccessGatewayReconciler(
         var registeredByKey = registered.ToDictionary(registration =>
             (registration.Identity.TenantId, registration.Identity.DeploymentTargetId));
 
+        var work = new List<GatewayWork>();
         foreach (var state in desiredByKey.Values)
         {
-            cancellationToken.ThrowIfCancellationRequested();
             registeredByKey.TryGetValue((state.TenantId, state.DeploymentTargetId), out var current);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            try
-            {
-                await EnsureAsync(state, current, timeout.Token);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning(
-                    "Private Access gateway ensure will retry after {FailureType}.",
-                    exception.GetType().Name);
-            }
+            var stale = current?.Endpoints.Except(state.Endpoints).ToArray() ?? [];
+            var removal = new StaleEndpointRemoval(stale, deleteEndpoint);
+            if (stale.Length > 0)
+                work.Add(
+                    new GatewayWork(
+                        state.TenantId,
+                        state.DeploymentTargetId,
+                        // More stale endpoints are new work, which goes first.
+                        $"cleanup:{string.Join(',', stale.Select(endpoint => endpoint.ToString()))}",
+                        true,
+                        ct => removal.RunAsync(current!.Identity, ct)));
+            work.Add(
+                new GatewayWork(
+                    state.TenantId,
+                    state.DeploymentTargetId,
+                    "ensure",
+                    false,
+                    async ct =>
+                    {
+                        // Its turn can come before that of the removal. While stale endpoints are still there, the
+                        // gateway stays as it is.
+                        if (stale.Length == 0 || await removal.RunAsync(current!.Identity, ct))
+                            await EnsureAsync(state, current, ct);
+                    }));
         }
 
-        foreach (var current in registered)
+        work.AddRange(
+            registeredByKey.Where(registration => !desiredByKey.ContainsKey(registration.Key))
+                .Select(registration => new GatewayWork(
+                    registration.Key.TenantId,
+                    registration.Key.DeploymentTargetId,
+                    "withdrawal",
+                    true,
+                    ct => WithdrawAsync(registration.Value, ct))));
+
+        await targetPass.RunAsync(
+            work,
+            item => item.DeploymentTargetId,
+            item => $"{item.TenantId}/{item.DeploymentTargetId}/{item.Kind}",
+            item => item.RemovesAccess,
+            item => RunIsolatedAsync(item, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task RunIsolatedAsync(GatewayWork work, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (desiredByKey.ContainsKey((current.Identity.TenantId, current.Identity.DeploymentTargetId)))
-                continue;
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            try
-            {
-                await WithdrawAsync(current, timeout.Token);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning(
-                    "Private Access gateway cleanup will retry after {FailureType}.",
-                    exception.GetType().Name);
-            }
+            await work.RunAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                "Private Access gateway {Operation} will retry after {FailureType}.",
+                work.RemovesAccess ? "cleanup" : "ensure",
+                exception.GetType().Name);
         }
     }
 
@@ -110,14 +135,6 @@ public sealed class PrivateAccessGatewayReconciler(
             1,
             1);
         var endpoints = state.Endpoints.Select(ToRuntimeEndpoint).ToArray();
-        if (current is not null)
-            foreach (var stale in current.Endpoints.Except(state.Endpoints))
-            {
-                var deleted = await deleteEndpoint(current.Identity, ToRuntimeEndpoint(stale), cancellationToken);
-                if (deleted is not PrivateAccessGatewayDeleted)
-                    return;
-            }
-
         var rotate = current is not null && current.CertificateNotAfterUtc <= time.GetUtcNow().AddDays(1).UtcDateTime;
         if (rotate)
             identity = NextGeneration(identity);
@@ -271,6 +288,36 @@ public sealed class PrivateAccessGatewayReconciler(
                 true));
         using var certificate = request.CreateSelfSigned(time.GetUtcNow().AddMinutes(-5), time.GetUtcNow().AddDays(30));
         return certificate.Export(X509ContentType.Pfx, "");
+    }
+
+    private sealed record GatewayWork(
+        string TenantId,
+        string DeploymentTargetId,
+        string Kind,
+        bool RemovesAccess,
+        Func<CancellationToken, Task> RunAsync
+    );
+
+    /// <summary>Two items of a gateway need this removal, and one pass tries it only once.</summary>
+    private sealed class StaleEndpointRemoval(
+        IReadOnlyList<PrivateAccessGatewayEndpointSnapshot> stale,
+        DeletePrivateAccessGatewayEndpoint deleteEndpoint
+    )
+    {
+        private bool? _removed;
+
+        public async Task<bool> RunAsync(PrivateAccessGatewayIdentity identity, CancellationToken cancellationToken)
+        {
+            if (_removed is { } removed)
+                return removed;
+            _removed = false;
+            foreach (var endpoint in stale)
+                if (await deleteEndpoint(identity, ToRuntimeEndpoint(endpoint), cancellationToken) is not
+                    PrivateAccessGatewayDeleted)
+                    return false;
+            _removed = true;
+            return true;
+        }
     }
 }
 

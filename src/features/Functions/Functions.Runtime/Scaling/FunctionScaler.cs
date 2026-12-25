@@ -7,6 +7,7 @@ using System.Net;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Agent;
@@ -52,6 +53,7 @@ public sealed class FunctionScaler(
     private readonly string ownerId = $"function-scaler-{Guid.NewGuid():N}";
 
     private readonly ConcurrentDictionary<string, RevisionState> states = new(StringComparer.Ordinal);
+    private readonly KubernetesTargetPass<FunctionScaler> targetPass = new(timeProvider, logger);
 
     public void Dispose()
     {
@@ -65,22 +67,33 @@ public sealed class FunctionScaler(
         foreach (var stale in states.Keys.Where(key => !liveKeys.Contains(key)))
             states.TryRemove(stale, out _);
 
-        foreach (var target in targets)
-            try
-            {
-                await ReconcileAsync(target, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                logger.LogError(
-                    exception,
-                    "[function-scaler-reconcile-failed] Failed to reconcile Function revision {RevisionId}",
-                    target.Revision.Id);
-            }
+        // Each revision has its own state here and its own lease, so targets can run side by side.
+        await targetPass.RunAsync(
+            targets,
+            target => target.App.Placement.DeploymentTargetId,
+            Key,
+            _ => false,
+            target => ReconcileIsolatedAsync(target, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task ReconcileIsolatedAsync(FunctionScaleTarget target, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ReconcileAsync(target, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(
+                exception,
+                "[function-scaler-reconcile-failed] Failed to reconcile Function revision {RevisionId}",
+                target.Revision.Id);
+        }
     }
 
     private async Task ReconcileAsync(FunctionScaleTarget target, CancellationToken cancellationToken)

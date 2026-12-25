@@ -32,7 +32,7 @@ public sealed class RedisNativeObservationKubernetesTests(
     public async Task Owned_StatefulSet_source_observes_real_Pod_UID_change_and_withdraws_foreign_controller()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        using var client = new KubernetesClient(Target.CreateConfiguration(), new KubernetesWatchHeaders());
+        using var client = new KubernetesClient(Target.CreateConfiguration(), KubernetesAnswerLimits.CreateHandlers());
         var targetId = RedisTestData.DefaultDeploymentTargetId;
         var resource = RedisFactory.Create(
             RedisTestData.TenantId,

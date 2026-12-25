@@ -81,11 +81,10 @@ public sealed partial class FakeKubernetesApi
         return this;
     }
 
-    /// <summary>Creates a client that reaches this fake through the production watch pipeline.</summary>
+    /// <summary>Creates a client that reaches this fake through the production handlers.</summary>
     public k8s.Kubernetes CreateClient() => new(
         new KubernetesClientConfiguration { Host = "http://fake-kubernetes.test" },
-        new KubernetesWatchHeaders(),
-        new Handler(this));
+        [.. KubernetesAnswerLimits.CreateHandlers(), new Handler(this)]);
 
     /// <summary>Holds the next matching request until <see cref="FakeKubernetesGate.Release"/>.</summary>
     public FakeKubernetesGate Gate(
@@ -122,6 +121,16 @@ public sealed partial class FakeKubernetesApi
         var response = new FakeKubernetesResponse(status, Json, body, null);
         lock (_lock)
             _interceptions.Add(new Interception(match, FakeKubernetesGatePoint.BeforeHandling, times, response, null, null));
+    }
+
+    /// <summary>
+    /// Answers the next matching request with a body that the test writes itself, so that it can stall or break off.
+    /// </summary>
+    public void Respond(Func<FakeKubernetesRequest, bool> match, HttpStatusCode status, Stream body)
+    {
+        var response = new FakeKubernetesResponse(status, Json, null, body);
+        lock (_lock)
+            _interceptions.Add(new Interception(match, FakeKubernetesGatePoint.BeforeHandling, 1, response, null, null));
     }
 
     /// <summary>

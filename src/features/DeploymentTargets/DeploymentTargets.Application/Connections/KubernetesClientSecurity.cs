@@ -17,7 +17,6 @@ public union CreateStoredKubernetesClientOutcome(IKubernetes, StoredDeploymentTa
 
 internal static class KubernetesClientSecurity
 {
-    internal static readonly TimeSpan HttpClientTimeout = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
 
     public static CreateCandidateKubernetesClientOutcome CreateForCandidate(
@@ -97,7 +96,7 @@ internal static class KubernetesClientSecurity
 
             ApplyTransportHardening(configuration, expectedHost, trustedAuthorities);
             cancellationToken.ThrowIfCancellationRequested();
-            return new Kubernetes(configuration, new KubernetesWatchHeaders());
+            return new Kubernetes(configuration, KubernetesAnswerLimits.CreateHandlers());
         }
         catch (OperationCanceledException)
         {
@@ -128,7 +127,7 @@ internal static class KubernetesClientSecurity
 
             ApplyTransportHardening(configuration, expectedHost, trustedAuthorities);
             cancellationToken.ThrowIfCancellationRequested();
-            return new Kubernetes(configuration, new KubernetesWatchHeaders());
+            return new Kubernetes(configuration, KubernetesAnswerLimits.CreateHandlers());
         }
         catch (OperationCanceledException)
         {
@@ -267,7 +266,8 @@ internal static class KubernetesClientSecurity
             handler.SslOptions.RemoteCertificateValidationCallback
                 = CreateStrictCertificateValidator(expectedHost, trustedAuthorities);
         };
-        configuration.HttpClientTimeout = HttpClientTimeout;
+        // KubernetesAnswerLimits sets the limits. This timeout would also cover the body and cut off a slow list.
+        configuration.HttpClientTimeout = Timeout.InfiniteTimeSpan;
     }
 
     private static RemoteCertificateValidationCallback CreateStrictCertificateValidator(

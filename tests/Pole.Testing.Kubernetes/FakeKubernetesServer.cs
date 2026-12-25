@@ -111,6 +111,15 @@ public sealed class FakeKubernetesServer : IAsyncDisposable
         return KubernetesClientConfiguration.BuildConfigFromConfigFile(stream);
     }
 
+    /// <summary>Creates a client whose calls pass <paramref name="handlers"/> and then a real connection.</summary>
+    public k8s.Kubernetes CreateClient(bool http2, params DelegatingHandler[] handlers)
+    {
+        var configuration = CreateConfiguration();
+        configuration.DisableHttp2 = !http2;
+        configuration.HttpClientTimeout = Timeout.InfiniteTimeSpan;
+        return new k8s.Kubernetes(configuration, handlers);
+    }
+
     public async ValueTask DisposeAsync()
     {
         _unreachable = true;
