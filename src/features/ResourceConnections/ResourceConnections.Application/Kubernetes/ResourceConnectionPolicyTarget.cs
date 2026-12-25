@@ -347,8 +347,8 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
     }
 
     /// <summary>
-    ///     Deletes the egress policies of removed sources, and those that still open an old port because their new version
-    ///     could not be written.
+    ///     Deletes the egress policies of removed sources, and those that still open an old port or destination because
+    ///     their new version could not be written.
     /// </summary>
     private async Task<ResourceConnectionPolicyApplyOutcome?> DeleteStaleEgressAsync(
         IKubernetes client,
@@ -368,8 +368,7 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
             var desired = ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot, source);
             return policy.Metadata.Name == desired.Metadata.Name &&
                 policy.Metadata.NamespaceProperty == desired.Metadata.NamespaceProperty &&
-                (opened.Contains(source) ||
-                    ResourceConnectionPolicyManifestBuilder.AllowsOnlyPort(policy, desired));
+                (opened.Contains(source) || ResourceConnectionPolicyManifestBuilder.AlreadyAllows(policy, desired));
         }));
 
         ResourceConnectionPolicyApplyOutcome? failure = null;
@@ -556,10 +555,10 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
             or RuntimeCellIngressBaselinePolicyUnavailable => new ResourceConnectionPolicyBaselineUnavailable(),
     };
 
+    // A policy that is already gone is handled where it is read or deleted, so any other 404 proves nothing.
     private static ResourceConnectionPolicyDeleteOutcome DeleteFailureForHttp(HttpOperationException exception) =>
         exception.Response?.StatusCode switch
         {
-            HttpStatusCode.NotFound => new ResourceConnectionPolicySucceeded(),
             HttpStatusCode.Conflict => new ResourceConnectionPolicyConcurrentWrite(),
             _ => new ResourceConnectionPolicyRequestRejected(),
         };

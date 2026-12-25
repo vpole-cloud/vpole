@@ -208,20 +208,19 @@ public static class ResourceConnectionPolicyManifestBuilder
         return peers.Zip(desiredPeers).All(pair => SamePeer(pair.First, pair.Second));
     }
 
-    /// <summary>Whether the policy opens exactly the port of the desired policy, for whichever peers.</summary>
-    public static bool AllowsOnlyPort(V1NetworkPolicy current, V1NetworkPolicy desired) => current.Spec is not null &&
+    private static bool AllowsOnlyPort(V1NetworkPolicy current, V1NetworkPolicy desired) => current.Spec is not null &&
         Rules(current.Spec) is [{ Ports: { Count: 1 } ports }] && ports[0].Protocol == "TCP" &&
         ports[0].Port?.Value == Rules(desired.Spec)[0].Ports![0].Port.Value && ports[0].EndPort is null;
 
     /// <summary>
-    ///     Whether the existing ingress policy already lets the only source of <paramref name="desired" /> reach the same
-    ///     pods on the same port.
+    ///     Whether the existing policy selects the same pods and already allows them the only peer of
+    ///     <paramref name="desired" /> on the same port.
     /// </summary>
     public static bool AlreadyAllows(V1NetworkPolicy current, V1NetworkPolicy desired) =>
         AllowsOnlyPort(current, desired) &&
         SameLabels(current.Spec.PodSelector?.MatchLabels, desired.Spec.PodSelector.MatchLabels) &&
-        NoExpressions(current.Spec.PodSelector) && Rules(desired.Spec) is [{ Peers: [var source] }] &&
-        Rules(current.Spec)[0].Peers?.Any(peer => SamePeer(peer, source)) == true;
+        NoExpressions(current.Spec.PodSelector) && Rules(desired.Spec) is [{ Peers: [var desiredPeer] }] &&
+        Rules(current.Spec)[0].Peers?.Any(peer => SamePeer(peer, desiredPeer)) == true;
 
     private static bool SamePeer(V1NetworkPolicyPeer current, V1NetworkPolicyPeer desired) => current.IpBlock is null &&
         NoExpressions(current.NamespaceSelector) && NoExpressions(current.PodSelector) &&

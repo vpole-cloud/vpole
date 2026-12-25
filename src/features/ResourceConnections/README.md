@@ -171,7 +171,7 @@ When the baseline is not ready or Kubernetes refuses a write, the attempt opens 
 
 - narrows the ingress policy to the sources whose egress is open, and to those it already allows on the same port. With
   no source left it deletes the policy, because Kubernetes reads an empty `from` as every source;
-- deletes the egress policies of removed sources and those that still open an old port.
+- deletes the egress policies of removed sources and those that still open an old port or destination.
 
 The first failure is reported and retried. A changed desired state stops the whole attempt. So does a transport error or
 a timeout, which postpones closing access to the next attempt.

@@ -306,6 +306,21 @@ public sealed class ResourceConnectionPolicyTargetTests
     }
 
     [Fact]
+    public async Task ReplacedDestination_WhenNoEgressCanBeWritten_ClosesTheOldDestinationAtBothEnds()
+    {
+        using var fixture = new Fixture();
+        await fixture.ApplyAsync();
+        fixture.Refuse("update", "source-namespace");
+        fixture.Refuse("update", "other-source-namespace");
+
+        var result = await fixture.ApplyNextAsync(
+            fixture.Snapshot with { DestinationResourceDeploymentId = "new-destination-deployment" });
+
+        Assert.IsType<ResourceConnectionPolicyRequestRejected>(result.Value);
+        Assert.Empty(fixture.PolicyKeys);
+    }
+
+    [Fact]
     public async Task RemovedSource_WhenTheBaselineIsNotReady_LosesAccessAndTheOtherSourceKeepsIt()
     {
         using var fixture = new Fixture();
@@ -459,6 +474,8 @@ public sealed class ResourceConnectionPolicyTargetTests
 
         Assert.IsType<ResourceConnectionPolicyDesiredStateChanged>((await delayed).Value);
         Assert.Contains(fixture.EgressKey("source-namespace", "source-deployment"), fixture.PolicyKeys);
+        // The ingress is already deleted when the first egress deletion runs, but not when it is only read.
+        Assert.Equal(verb == "get", fixture.PolicyKeys.Contains(fixture.IngressKey));
     }
 
     [Theory]
@@ -475,6 +492,20 @@ public sealed class ResourceConnectionPolicyTargetTests
 
         Assert.IsType<ResourceConnectionPolicyRequestRejected>(result.Value);
         Assert.Equal([fixture.IngressKey], fixture.PolicyKeys);
+    }
+
+    [Fact]
+    public async Task DeletedConnection_WhenThePoliciesCannotBeListed_IsNotReportedAsClean()
+    {
+        using var fixture = new Fixture();
+        await fixture.ApplyAsync();
+        fixture.Purge();
+        fixture.Api.Fail(request => request.Is("list", "networkpolicies"), HttpStatusCode.NotFound);
+
+        var result = await fixture.Target.DeleteTombstoneAsync(fixture.Tombstone!, fixture.Snapshot);
+
+        Assert.IsType<ResourceConnectionPolicyRequestRejected>(result.Value);
+        Assert.DoesNotContain(fixture.IngressKey, fixture.PolicyKeys);
     }
 
     [Fact]
