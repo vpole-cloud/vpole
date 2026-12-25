@@ -240,21 +240,18 @@ describe('web service placement API', () => {
       portName: 'http',
       environmentVariables: [],
       autoscaling: null,
-      targets: [{ deploymentTargetId: '507f1f77bcf86cd799439016', fixedReplicas: 2 }],
+      deploymentTargetId: '507f1f77bcf86cd799439016',
+      replicas: 2,
     })
 
     const request = fetchMock.mock.calls.at(0)?.[1] as RequestInit
     const body = JSON.parse(String(request.body))
     expect(body.placement).toEqual({
       isolationScopeId: '507f1f77bcf86cd799439015',
-      targets: [
-        {
-          deploymentTargetId: '507f1f77bcf86cd799439016',
-          fixedReplicas: 2,
-          computeProfileId: null,
-        },
-      ],
+      deploymentTargetId: '507f1f77bcf86cd799439016',
+      computeProfileId: null,
     })
+    expect(body.replicas).toBe(2)
     expect(body.exposure).toBe('Private')
     expect(body.spec.internetAccess).toBe(true)
     expect(body).not.toHaveProperty('expectedRevision')

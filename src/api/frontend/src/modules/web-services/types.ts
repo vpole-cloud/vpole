@@ -162,13 +162,10 @@ export interface WebServiceInput {
     value: string
   }>
   autoscaling?: WebServiceSpec['autoscaling']
-  targets: WebServiceDeploymentInput[]
-}
-
-export interface WebServiceDeploymentInput {
+  /** Used only at creation; without a target the API takes the only eligible one. */
   deploymentTargetId?: string
-  fixedReplicas: number
   computeProfileId?: string
+  replicas?: number
 }
 
 export interface WebServiceDeploymentUpdateInput {

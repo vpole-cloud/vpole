@@ -9,11 +9,9 @@ import { invalidateWebServiceState } from './invalidate'
 import { useApiScope } from '../../data/useApiScope'
 import { useCallback, useState } from 'react'
 import {
-  addWebServiceDeployment,
   addWebServiceHostnameBinding,
   createWebService,
   deleteWebService,
-  deleteWebServiceDeployment,
   deleteWebServiceHostnameBinding,
   fetchWebServiceHostnameBindings,
   retryWebServiceDeployment,
@@ -23,7 +21,6 @@ import {
 import type {
   HostnameBinding,
   LoadStatus,
-  WebServiceDeploymentInput,
   WebServiceDeploymentUpdateInput,
   WebServiceInput,
 } from '../../types'
@@ -150,12 +147,6 @@ export function useWebServicesManager({
     )
   }
 
-  const addDeployment = (id: string, input: WebServiceDeploymentInput) =>
-    submit(
-      () => addWebServiceDeployment(apiBaseUrl, id, input, credential(), tenantId),
-      'Unable to add the deployment target.',
-    )
-
   const updateDeployment = (
     id: string,
     deploymentId: string,
@@ -163,13 +154,7 @@ export function useWebServicesManager({
   ) =>
     submit(
       () => updateWebServiceDeployment(apiBaseUrl, id, deploymentId, input, credential(), tenantId),
-      'Unable to update the deployment target.',
-    )
-
-  const removeDeployment = (id: string, deploymentId: string) =>
-    submit(
-      () => deleteWebServiceDeployment(apiBaseUrl, id, deploymentId, credential(), tenantId),
-      'Unable to remove the deployment target.',
+      'Unable to update the deployment.',
     )
 
   const retryDeployment = (
@@ -272,9 +257,7 @@ export function useWebServicesManager({
     create,
     update,
     remove,
-    addDeployment,
     updateDeployment,
-    removeDeployment,
     retryDeployment,
     addHostname,
     removeHostname,

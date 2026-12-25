@@ -193,7 +193,7 @@ public sealed class HttpProblemMapperTests
     [Fact]
     public void WebServiceOutcomeMapsProviderOwnedComputeError()
     {
-        AddWebServiceDeploymentError error = new(
+        CreateWebServiceError error = new(
             new ComputeProfileResolutionError(new ComputeProfileNotFound("compute-1")));
 
         var problem = WebServiceHttpMappings.MapError(error);

@@ -104,12 +104,10 @@ export function WebServiceResourceView({
     enabled: active && section === 'builds',
   })
   const [configurationDirty, setConfigurationDirty] = useState(false)
-  const [deploymentDirty, setDeploymentDirty] = useState(false)
   const [buildDirty, setBuildDirty] = useState(false)
   const [dependencyDirty, setDependencyDirty] = useState(false)
   const [domainDirty, setDomainDirty] = useState(false)
-  const dirty =
-    configurationDirty || deploymentDirty || buildDirty || dependencyDirty || domainDirty
+  const dirty = configurationDirty || buildDirty || dependencyDirty || domainDirty
   const [formVersion, setFormVersion] = useState(0)
   const [configurationSave, setConfigurationSave] = useState<
     { kind: 'idle' } | { kind: 'saving' } | { kind: 'accepted'; revision: number }
@@ -381,11 +379,8 @@ export function WebServiceResourceView({
             availableTargets={manager.availableTargets}
             computeProfilesByTarget={manager.computeProfilesByTarget}
             canWrite={canConfigure}
-            onDirtyChange={setDeploymentDirty}
             onLoadComputeProfiles={manager.loadComputeProfiles}
-            onAddDeployment={(...args) => mutate(() => manager.addDeployment(...args))}
             onUpdateDeployment={(...args) => mutate(() => manager.updateDeployment(...args))}
-            onRemoveDeployment={(...args) => mutate(() => manager.removeDeployment(...args))}
             onRetryDeployment={
               canRetry ? (...args) => mutate(() => manager.retryDeployment(...args)) : undefined
             }

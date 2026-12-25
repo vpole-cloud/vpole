@@ -456,5 +456,5 @@ public static class WebServiceResourceDeploymentAdapterRegistration
     public static ResourceDeploymentAdapterDescriptor Descriptor { get; }
         = ResourceDeploymentAdapterDescriptor.Create<WebServiceResourceDeploymentAdapter>(
             WebServiceResourceDeployment.ResourceType,
-            ResourcePlacementCapability.MultiTarget);
+            ResourcePlacementCapability.SingleTarget);
 }

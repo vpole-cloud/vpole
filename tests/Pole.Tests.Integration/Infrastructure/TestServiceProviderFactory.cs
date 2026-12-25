@@ -21,6 +21,7 @@ using Pole.Features.Functions.Application;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Migrations;
 using Pole.Features.Functions.Runtime.Consumers;
+using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.GitOps.Application;
 using Pole.Features.GitProviders.Application;
 using Pole.Features.Outbox.Application;
@@ -122,6 +123,8 @@ public static class TestServiceProviderFactory
         services.AddGitOpsFeature();
         services.AddOutboxPersistence();
         services.AddFunctionAppsFeature();
+        // Placement creation checks the registered adapter; the rest of the function runtime is not needed here.
+        services.AddSingleton(FunctionResourceDeploymentAdapterRegistration.Descriptor);
         services.AddResourceDeploymentsFeature(configuration);
         services.AddResourceGroupsFeature(configuration);
         services.AddRedisServicesFeature();

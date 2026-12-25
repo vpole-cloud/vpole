@@ -63,15 +63,10 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
                         placement = new
                         {
                             isolationScopeId = (string?)null,
-                            targets = new[]
-                            {
-                                new
-                                {
-                                    deploymentTargetId = (string?)null, fixedReplicas = 1,
-                                    computeProfileId = (string?)null,
-                                },
-                            },
+                            deploymentTargetId = (string?)null,
+                            computeProfileId = (string?)null,
                         },
+                        replicas = 1,
                     },
                     token)).GetProperty("webServiceId")
                 .GetString()!;

@@ -25,9 +25,7 @@ internal static class WebServiceAudit
     public const string RolledBack = Namespace + ".rolled-back";
     public const string ImageTagChanged = Namespace + ".image-tag-changed";
     public const string SourceBuildPromoted = Namespace + ".source-build-promoted";
-    public const string DeploymentAdded = Namespace + ".deployment-added";
     public const string DeploymentUpdated = Namespace + ".deployment-updated";
-    public const string DeploymentRemoved = Namespace + ".deployment-removed";
     public const string DeploymentRetried = Namespace + ".deployment-retried";
     public const string HostnameAdded = Namespace + ".hostname-added";
     public const string HostnameRemoved = Namespace + ".hostname-removed";
@@ -67,9 +65,7 @@ internal static class WebServiceAudit
             Readers(RolledBack, ConfigurationFields),
             Readers(ImageTagChanged, ImageTagField),
             Readers(SourceBuildPromoted, ImageTagField),
-            Readers(DeploymentAdded, PlacementFields),
             Readers(DeploymentUpdated, PlacementFields),
-            Readers(DeploymentRemoved),
             Readers(DeploymentRetried),
             Readers(HostnameAdded, HostnameField),
             Readers(HostnameRemoved, HostnameField),

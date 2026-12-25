@@ -68,6 +68,12 @@ logical resource and its physical placement. The document records the resource i
 runtime cell, target, namespace, resolved ingress/storage values, reconciliation generation, and
 a complete immutable compute snapshot.
 
+Each resource type is registered with a placement capability. A `SingleTarget` resource, such as a
+WebService or a database, has one placement for its whole life: the unique placement key does not
+contain the runtime cell, so a second placement is refused even in a race. Only `MultiTarget` types,
+now backup destinations, have one placement in each runtime cell. Creating a placement with a
+capability other than the registered one is an error.
+
 Compute comes from a platform-managed `ComputeProfile`. Resolution is contextual: the profile
 must be enabled, accessible to the tenant, allow the resource type, and have a mapping for the
 selected target. Omitting a profile on create selects the default. An update that omits the profile,

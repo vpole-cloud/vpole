@@ -169,6 +169,11 @@ internal sealed class BackupTestSetup(
                     TestBackupSource.NotFound,
                     new NamedResourceType(TestBackupSource.Type, BackupsPermissions.Read, BackupsPermissions.Write));
                 services.AddSingleton<IBackupProvider>(sp => sp.GetRequiredService<TestBackupProvider>());
+                // Creating a placement compares its capability with the registered one. No test reconciles the source.
+                services.AddSingleton(
+                    ResourceDeploymentAdapterDescriptor.Create<UnusedSourceAdapter>(
+                        ResourceTypeId.Create(TestBackupSource.Type),
+                        ResourcePlacementCapability.SingleTarget));
                 services.AddSingleton(
                     new SecretDeclarationConsumer(
                         "IndependentArchiveReader",
@@ -238,5 +243,16 @@ internal sealed class BackupTestSetup(
             secret.GetProperty("id").GetString()!,
             "id",
             "key");
+    }
+
+    private sealed class UnusedSourceAdapter : IResourceDeploymentAdapter
+    {
+        public Task<ResourceDeploymentAdapterResult> ApplyAsync(
+            ResourceDeploymentReconciliationContext context,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<ResourceDeploymentAdapterResult> DeleteAsync(
+            ResourceDeploymentReconciliationContext context,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

@@ -50,7 +50,7 @@ The suite covers:
   mobile viewports;
   resource-group metadata tabs, dirty-close confirmation, direct URLs/reload, and typed resource
   links from group contents;
-- multi-target Kubernetes placement and isolated target failure/retry;
+- web services on two Kubernetes targets, where one target fails and only its service is retried;
 - browser named repository/branch selection, optional build-plan analysis and explicit inline
   Dockerfile authoring, source-build service creation without a placeholder image, BuildKit
   build/push, Harbor artifacts, Kubernetes deployment, and a visible failed-build result;

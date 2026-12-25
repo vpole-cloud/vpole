@@ -32,10 +32,9 @@ internal static class WebServiceTestData
             name,
             groupId,
             Spec(),
-            new WebServicePlacementRequest(
-                null,
-                [new WebServiceDeploymentTargetRequest(TestPlatformDefaults.DeploymentTargetId, 2)]),
-            []),
+            new WebServicePlacementRequest(DeploymentTargetId: TestPlatformDefaults.DeploymentTargetId),
+            [],
+            Replicas: 2),
         TestPlatformDefaults.TenantId,
         User);
 

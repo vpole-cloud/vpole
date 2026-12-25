@@ -31,7 +31,7 @@ internal sealed class WebServiceDeclarationExecution(
     WebServicePlanningReader planningReader,
     IQuotaAdmissionExecutor quotas,
     IResourceRegistrar registrar,
-    CreateResourceDeploymentSet createDeployments,
+    CreateResourceDeployment createDeployment,
     RequestResourceDeploymentSetApply applyDeployments,
     AdmitConsumerSecretReferences admitSecrets,
     PersistCreatedWebService persistCreated,
@@ -214,28 +214,25 @@ internal sealed class WebServiceDeclarationExecution(
                 service.Id,
                 new WebServiceDeclarationRejected(WebServiceDeclarationError.ResourceRegistrationUnavailable));
 
-        var created = await createDeployments(
-            new CreateResourceDeploymentSetRequest(
-            [
-                new CreateResourceDeploymentRequest(
-                    ObjectId.GenerateNewId().ToString(),
-                    service.TenantId,
-                    WebServiceResourceDeployment.ResourceType,
-                    service.Id,
-                    groupId,
-                    service.IsolationScopeId,
-                    new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null),
-                    compute,
-                    null,
-                    ResourcePlacementCapability.MultiTarget,
-                    spec.FixedReplicas,
-                    service.ActiveRevision,
-                    DeferredActivation: true),
-            ]),
+        var created = await createDeployment(
+            new CreateResourceDeploymentRequest(
+                ObjectId.GenerateNewId().ToString(),
+                service.TenantId,
+                WebServiceResourceDeployment.ResourceType,
+                service.Id,
+                groupId,
+                service.IsolationScopeId,
+                new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null),
+                compute,
+                null,
+                ResourcePlacementCapability.SingleTarget,
+                spec.FixedReplicas,
+                service.ActiveRevision,
+                DeferredActivation: true),
             session,
             ct);
 
-        if (created is not CreatedResourceDeployments)
+        if (created is CreateResourceDeploymentError)
             return new GitOperationResult(
                 service.Id,
                 new WebServiceDeclarationRejected(WebServiceDeclarationError.PlacementUnavailable));

@@ -279,6 +279,7 @@ async function fillCreateForm() {
     'Image registry',
     'Image name',
     'Tag',
+    'Replicas',
     'Service port',
     'Container port',
     'Probe path',
@@ -795,7 +796,8 @@ it('keeps the catalog separate, then creates an image with auth/tenant headers a
     name: 'sample',
     resourceGroupId: group.id,
     exposure: 'Private',
-    placement: { targets: [{ deploymentTargetId: target.id, fixedReplicas: 1 }] },
+    placement: { deploymentTargetId: target.id },
+    replicas: 1,
   })
   expect(visibleText()).toContain('Service overview')
   expect(visibleText()).not.toContain('Physical deployments')

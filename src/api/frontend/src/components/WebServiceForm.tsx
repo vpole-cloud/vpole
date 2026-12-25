@@ -1,12 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import {
-  deploymentConfiguration,
-  fieldsFor,
-  parseEnvironmentVariables,
-  type SelectedDeploymentInput,
-} from '../modules/web-services/formModel'
+import { fieldsFor, parseEnvironmentVariables } from '../modules/web-services/formModel'
 import { useEffect, useId, useState } from 'react'
 import { validationMessage } from '../api'
 import { needsComputeProfile } from '../modules/web-services/needsComputeProfile'
@@ -18,9 +13,14 @@ import type {
   IsolationScope,
   LoadStatus,
   WebService,
-  WebServiceDeploymentInput,
   WebServiceInput,
 } from '../types'
+
+interface PlacementDraft {
+  deploymentTargetId?: string
+  computeProfileId?: string
+  replicas: number
+}
 
 interface WebServiceFormProps {
   mode: 'create' | 'edit'
@@ -112,31 +112,33 @@ export function WebServiceForm({
       .map(([key, value]) => `${key}=${value}`)
       .join('\n'),
   )
-  const [selectedTargets, setTargets] = useState<SelectedDeploymentInput[] | undefined>()
-  const eligibleTargets = targetsStatus === 'success' ? availableTargets : []
-  const defaultTargetId =
-    mode === 'create' && eligibleTargets.length === 1 ? eligibleTargets[0].id : undefined
-  const targets = (
-    selectedTargets ?? (defaultTargetId ? [deploymentConfiguration(defaultTargetId)] : [])
-  ).map((target) => {
-    const profiles = computeProfilesByTarget[target.deploymentTargetId] ?? []
-    return !target.computeProfileId && profiles.length === 1 && !profiles[0].isDefault
-      ? { ...target, computeProfileId: profiles[0].id }
-      : target
-  })
-  const profileBlockers =
-    mode === 'create' && computeProfilesStatusByTarget
-      ? targets.filter((target) => {
-          const profiles = computeProfilesByTarget[target.deploymentTargetId] ?? []
-          return (
-            computeProfilesStatusByTarget[target.deploymentTargetId] !== 'success' ||
-            (target.computeProfileId
-              ? !profiles.some((profile) => profile.id === target.computeProfileId)
-              : !profiles.some((profile) => profile.isDefault))
-          )
-        })
-      : []
-  const [showAdvancedTargets, setShowAdvancedTargets] = useState(false)
+  // Undefined until the user changes the placement or the replicas.
+  const [placement, setPlacement] = useState<PlacementDraft | undefined>()
+  const eligibleTargets = mode === 'create' && targetsStatus === 'success' ? availableTargets : []
+  const chosenTargetId = placement?.deploymentTargetId
+  // A service cannot move later, so another target never replaces the chosen one without a new choice.
+  const onlyTarget =
+    eligibleTargets.length === 1 && (!chosenTargetId || chosenTargetId === eligibleTargets[0].id)
+      ? eligibleTargets[0]
+      : undefined
+  const target = onlyTarget ?? eligibleTargets.find((item) => item.id === chosenTargetId)
+  const targetId = target?.id
+  const profiles = (targetId && computeProfilesByTarget[targetId]) || []
+  // A profile belongs to the target it was chosen for.
+  const chosenProfileId = chosenTargetId === targetId ? placement?.computeProfileId : undefined
+  const computeProfileId =
+    chosenProfileId ??
+    (profiles.length === 1 && !profiles[0].isDefault ? profiles[0].id : undefined)
+  const replicas = placement?.replicas ?? 1
+  const profilesStatus = targetId && computeProfilesStatusByTarget?.[targetId]
+  const profileBlocked = Boolean(
+    targetId &&
+    computeProfilesStatusByTarget &&
+    (profilesStatus !== 'success' ||
+      (computeProfileId
+        ? !profiles.some((profile) => profile.id === computeProfileId)
+        : !profiles.some((profile) => profile.isDefault))),
+  )
   const [validationError, setValidationError] = useState('')
   const [failure, setFailure] = useState<unknown>(null)
   const fieldId = useId()
@@ -156,7 +158,7 @@ export function WebServiceForm({
     targetPort,
     portName,
     environmentText,
-    selectedTargets,
+    placement,
   })
   const [savedSnapshot, setSavedSnapshot] = useState(snapshot)
   const dirty = snapshot !== savedSnapshot
@@ -179,7 +181,7 @@ export function WebServiceForm({
     setTargetPort(fields.targetPort)
     setPortName(fields.portName)
     setEnvironmentText(fields.environmentText)
-    setTargets(undefined)
+    setPlacement(undefined)
     setValidationError('')
     setFailure(null)
     setSavedSnapshot(JSON.stringify(fields))
@@ -190,10 +192,8 @@ export function WebServiceForm({
   }, [dirty, onDirtyChange])
 
   useEffect(() => {
-    if (selectedTargets === undefined && defaultTargetId) {
-      void onLoadComputeProfiles(defaultTargetId)
-    }
-  }, [defaultTargetId, onLoadComputeProfiles, selectedTargets])
+    if (targetId) void onLoadComputeProfiles(targetId)
+  }, [targetId, onLoadComputeProfiles])
 
   useEffect(() => {
     if (mode !== 'create' || scopes.status === 'loading') {
@@ -204,27 +204,8 @@ export function WebServiceForm({
     return () => controller.abort()
   }, [exposure, resolvedScopeId, resourceGroupId, scopes.status, mode, onLoadTargets])
 
-  const setTargetSelected = (targetId: string, selected: boolean) => {
-    if (selected) void onLoadComputeProfiles(targetId)
-    setTargets((value) => {
-      const current = value ?? targets
-      if (selected) {
-        return [...current, deploymentConfiguration(targetId)]
-      }
-      return current.filter((target) => target.deploymentTargetId !== targetId)
-    })
-  }
-
-  const updateTarget = (
-    targetId: string,
-    change: Partial<Pick<WebServiceDeploymentInput, 'computeProfileId' | 'fixedReplicas'>>,
-  ) => {
-    setTargets((current) =>
-      (current ?? targets).map((target) =>
-        target.deploymentTargetId === targetId ? { ...target, ...change } : target,
-      ),
-    )
-  }
+  const changePlacement = (change: Partial<PlacementDraft>) =>
+    setPlacement({ deploymentTargetId: targetId, computeProfileId, replicas, ...change })
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -251,20 +232,20 @@ export function WebServiceForm({
       )
       return
     }
-    if (mode === 'create' && targets.length === 0) {
-      setValidationError('Select at least one eligible deployment target.')
-      return
-    }
-    if (profileBlockers.length) {
+    if (mode === 'create' && !targetId) {
       setValidationError(
-        'Each selected target needs an available compute profile. Check Placement options or ask a platform administrator to configure profiles.',
+        eligibleTargets.length ? 'Select a deployment target.' : 'No eligible target is available.',
       )
       return
     }
-    if (
-      targets.some((target) => !Number.isInteger(target.fixedReplicas) || target.fixedReplicas < 1)
-    ) {
-      setValidationError('Each target needs at least one fixed replica.')
+    if (profileBlocked) {
+      setValidationError(
+        'The target needs an available compute profile. Select one or ask a platform administrator to configure profiles.',
+      )
+      return
+    }
+    if (mode === 'create' && (!Number.isInteger(replicas) || replicas < 1 || replicas > 1000)) {
+      setValidationError('Replicas must be a whole number from 1 to 1000.')
       return
     }
 
@@ -292,7 +273,7 @@ export function WebServiceForm({
         secretEnvironmentReferences: initialValue?.spec.config.secretEnvironmentReferences ?? {},
         tags: initialValue?.tags ?? [],
         autoscaling: initialValue?.spec.autoscaling ?? null,
-        targets,
+        ...(mode === 'create' && { deploymentTargetId: targetId, computeProfileId, replicas }),
       })
       setSavedSnapshot(snapshot)
     } catch (error) {
@@ -300,8 +281,6 @@ export function WebServiceForm({
       setValidationError(error instanceof Error ? error.message : 'Unable to save the service.')
     }
   }
-
-  const exactlyOneTarget = eligibleTargets.length === 1
 
   return (
     <section className="panel web-service-form-panel">
@@ -356,7 +335,7 @@ export function WebServiceForm({
                 setResourceGroupId(event.target.value)
                 onGroupChange?.(event.target.value)
                 setIsolationScopeId('')
-                setTargets(undefined)
+                setPlacement(undefined)
               }}
             >
               <option value="">Select a group</option>
@@ -383,7 +362,7 @@ export function WebServiceForm({
                 disabled={!resourceGroupId || scopes.status === 'loading' || !scopeChoices}
                 onChange={(event) => {
                   setIsolationScopeId(event.target.value)
-                  setTargets(undefined)
+                  setPlacement(undefined)
                 }}
               >
                 <option value="">
@@ -477,7 +456,7 @@ export function WebServiceForm({
               value={exposure}
               onChange={(event) => {
                 setExposure(event.target.value as 'Private' | 'Public')
-                setTargets(undefined)
+                setPlacement(undefined)
               }}
             >
               <option value="Private">Private</option>
@@ -506,7 +485,7 @@ export function WebServiceForm({
 
           {mode === 'create' && (
             <section className="form-message" aria-label="Deployment placement">
-              <strong>Deployment targets</strong>
+              <strong>Placement</strong>
               {fieldError('placement') && <p className="field-error">{fieldError('placement')}</p>}
               {targetsStatus === 'loading' && <p>Loading eligible deployment targets…</p>}
               {targetsStatus === 'error' && (
@@ -518,110 +497,92 @@ export function WebServiceForm({
                   {exposure === 'Public' ? ' and a public ingress base domain' : ''}.
                 </p>
               )}
-              {profileBlockers.map((target) => (
-                <p role="status" key={target.deploymentTargetId}>
-                  {
-                    availableTargets.find((item) => item.id === target.deploymentTargetId)
-                      ?.displayName
-                  }
-                  :{' '}
-                  {computeProfilesStatusByTarget?.[target.deploymentTargetId] === 'loading'
-                    ? 'Loading compute profiles…'
-                    : computeProfilesStatusByTarget?.[target.deploymentTargetId] === 'error'
-                      ? 'Compute profiles are unavailable. Retry loading them.'
-                      : !computeProfilesByTarget[target.deploymentTargetId]?.length
-                        ? 'No eligible compute profile is available. Ask a platform administrator to configure one.'
-                        : 'Choose an available compute profile in Placement options.'}
-                  {computeProfilesStatusByTarget?.[target.deploymentTargetId] === 'error' && (
-                    <Button onClick={() => void onLoadComputeProfiles(target.deploymentTargetId)}>
+              {onlyTarget && (
+                <p>{onlyTarget.displayName} is the only eligible deployment target.</p>
+              )}
+              {eligibleTargets.length > 0 && !onlyTarget && (
+                <Field
+                  label="Deployment target"
+                  required
+                  hint="The service runs on one target. To move it later, create it again on another target."
+                >
+                  <select
+                    className="field__control"
+                    value={targetId ?? ''}
+                    onChange={(event) =>
+                      changePlacement({
+                        deploymentTargetId: event.target.value || undefined,
+                        computeProfileId: undefined,
+                      })
+                    }
+                  >
+                    <option value="">Select a target</option>
+                    {eligibleTargets.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+              {target && exposure === 'Public' && (
+                <p className="field__hint">
+                  Generated hostname: ….{target.publicBaseDomain ?? 'no base domain'}
+                </p>
+              )}
+              {targetId && profileBlocked && (
+                <p role="status">
+                  {profilesStatus === 'error'
+                    ? 'Compute profiles are unavailable. Retry loading them.'
+                    : profilesStatus !== 'success'
+                      ? 'Loading compute profiles…'
+                      : profiles.length
+                        ? 'Choose an available compute profile.'
+                        : 'No eligible compute profile is available. Ask a platform administrator to configure one.'}
+                  {profilesStatus === 'error' && (
+                    <Button onClick={() => void onLoadComputeProfiles(targetId)}>
                       Retry profiles
                     </Button>
                   )}
                 </p>
-              ))}
-              {exactlyOneTarget && eligibleTargets[0] && (
-                <p>
-                  {eligibleTargets[0].displayName} is selected automatically.{' '}
-                  <button
-                    className="button"
-                    type="button"
-                    onClick={() => setShowAdvancedTargets((current) => !current)}
-                  >
-                    Placement options
-                  </button>
-                </p>
               )}
-              {(!exactlyOneTarget || showAdvancedTargets) &&
-                eligibleTargets.map((target) => {
-                  const selected = targets.find((item) => item.deploymentTargetId === target.id)
-                  const profiles = computeProfilesByTarget[target.id] ?? []
-                  return (
-                    <div className="form-grid" key={target.id}>
-                      <label className="field">
-                        <span className="field__label">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(selected)}
-                            onChange={(event) => setTargetSelected(target.id, event.target.checked)}
-                          />{' '}
-                          {target.displayName}
-                        </span>
-                        {exposure === 'Public' && (
-                          <span className="field__hint">
-                            Generated hostname: ….{target.publicBaseDomain ?? 'no base domain'}
-                          </span>
-                        )}
-                      </label>
-                      {selected && (
-                        <>
-                          <Field label="Fixed replicas" required>
-                            <input
-                              className="field__control"
-                              type="number"
-                              min="1"
-                              max="1000"
-                              value={selected.fixedReplicas}
-                              onChange={(event) =>
-                                updateTarget(target.id, {
-                                  fixedReplicas: Number(event.target.value),
-                                })
-                              }
-                            />
-                          </Field>
-                          <Field
-                            label="Compute profile"
-                            // The form selects the only profile itself.
-                            required={profiles.length > 1 && needsComputeProfile(profiles)}
-                            hint="CPU and memory for each replica."
-                          >
-                            <select
-                              className="field__control"
-                              value={selected.computeProfileId ?? ''}
-                              onChange={(event) =>
-                                updateTarget(target.id, {
-                                  computeProfileId: event.target.value || undefined,
-                                })
-                              }
-                            >
-                              <option value="">Target default</option>
-                              {profiles.map((profile) => (
-                                <option key={profile.id} value={profile.id}>
-                                  {profile.displayName}
-                                  {profile.isDefault ? ' (default)' : ''}
-                                </option>
-                              ))}
-                            </select>
-                          </Field>
-                        </>
-                      )}
-                    </div>
-                  )
-                })}
-              {initialValue?.spec.autoscaling && (
-                <p>
-                  Autoscaling is shared. Its maximum capacity is charged for each selected target;
-                  fixed replicas remain the initial and fallback value.
-                </p>
+              {target && (
+                <div className="form-grid">
+                  <Field label="Replicas" required>
+                    <input
+                      className="field__control"
+                      type="number"
+                      min="1"
+                      max="1000"
+                      value={replicas}
+                      onChange={(event) =>
+                        changePlacement({ replicas: Number(event.target.value) })
+                      }
+                    />
+                  </Field>
+                  <Field
+                    label="Compute profile"
+                    // The form selects the only profile itself.
+                    required={profiles.length > 1 && needsComputeProfile(profiles)}
+                    hint="CPU and memory for each replica."
+                  >
+                    <select
+                      className="field__control"
+                      value={computeProfileId ?? ''}
+                      onChange={(event) =>
+                        changePlacement({ computeProfileId: event.target.value || undefined })
+                      }
+                    >
+                      <option value="">Target default</option>
+                      {profiles.map((profile) => (
+                        <option key={profile.id} value={profile.id}>
+                          {profile.displayName}
+                          {profile.isDefault ? ' (default)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
               )}
             </section>
           )}
@@ -700,8 +661,7 @@ export function WebServiceForm({
           )}
           {mode === 'edit' && (
             <div className="form-message">
-              Shared runtime changes apply to every active deployment. Manage placement in the
-              Deployments tab.
+              Change replicas and the compute profile in the Deployments tab.
             </div>
           )}
 
@@ -710,11 +670,11 @@ export function WebServiceForm({
               variant="primary"
               disabled={
                 submitDisabled ||
-                profileBlockers.length > 0 ||
+                profileBlocked ||
                 submitStatus === 'loading' ||
                 (mode === 'create' &&
                   (targetsStatus !== 'success' ||
-                    targets.length === 0 ||
+                    !targetId ||
                     scopes.status === 'loading' ||
                     unavailableScope))
               }

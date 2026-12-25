@@ -56,8 +56,7 @@ public sealed class DeclarativePipelineCoreTests(
     [InlineData("wrong-tenant", false)]
     [InlineData("missing-placement", false)]
     [InlineData("duplicate-placement", false)]
-    [InlineData("second-placement-unconfirmed", false)]
-    [InlineData("both-placements-confirmed", true)]
+    [InlineData("other-placement", false)]
     public async Task Retained_keys_are_released_only_with_complete_current_fenced_rollout_proof(
         string scenario,
         bool released)
@@ -90,16 +89,8 @@ public sealed class DeclarativePipelineCoreTests(
             proofs = [];
         if (scenario == "duplicate-placement")
             proofs = [proofs[0], proofs[0]];
-        if (scenario is "second-placement-unconfirmed" or "both-placements-confirmed")
-        {
-            var second = GitOpsPlacementTestData.AdditionalPlacement(deployment);
-            await DbContext.ResourceDeployments.InsertOneAsync(second);
-            if (scenario == "both-placements-confirmed")
-                proofs =
-                [
-                    .. proofs, new SecretConsumerDeploymentProof(second.Id, second.Revision, second.DesiredGeneration),
-                ];
-        }
+        if (scenario == "other-placement")
+            proofs = [proofs[0] with { DeploymentId = Id() }];
 
         var originalRevision = secret.Revision;
         var originalFence = secret.ReferenceFence;

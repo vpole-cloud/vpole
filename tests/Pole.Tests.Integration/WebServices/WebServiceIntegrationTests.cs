@@ -163,80 +163,73 @@ public sealed class WebServiceIntegrationTests(
     }
 
     [Fact]
-    public async Task AddDeployment_PersistsTargetBindingAndAggregateRelease()
+    public async Task ServicesOnTwoTargets_KeepTheirOwnPlacementHostnameAndReleases()
     {
-        var secondTargetId = ObjectId.GenerateNewId().ToString();
-        Services.GetRequiredService<TestDeploymentTargetLookup>()
-            .AddEligibleTarget(secondTargetId, "apps.second.test.local");
-        await Fixture.Database
-            .GetCollection<ComputeProfile>("ComputeProfiles")
-            .ReplaceOneAsync(
-                profile => profile.Id == TestData.DefaultComputeProfileId,
-                TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, secondTargetId]));
+        var secondTargetId = await AddTargetAsync();
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var first = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "first"))).AssertSuccess();
+        var second = (await Mediator.Send(CreateOn(group.Id, "second", secondTargetId, replicas: 3))).AssertSuccess();
+        var untouched = await DbContext.ResourceDeployments
+            .Find(item => item.ResourceId == first.WebServiceId)
+            .SingleAsync();
+        var spec = TestData.ValidWebServiceSpec() with
+        {
+            Image = new ImageInfoDto("docker.io", "nginx", "1.28"),
+        };
 
-        var result = await Mediator.Send(
-            new AddWebServiceDeploymentRequest(
-                created.WebServiceId,
-                new WebServiceDeploymentTargetRequest(secondTargetId, FixedReplicas: 3),
+        var updated = (await Mediator.Send(
+            new UpdateWebServiceRequest(
+                second.WebServiceId,
+                new UpdateWebServiceRequestBody(spec, [], WebServiceExposureMode.Public),
                 Data.TenantId,
-                Data.User));
-        var added = Assert.IsType<PlacementSummaryDto>(result.AssertSuccess().Value);
+                Data.User))).AssertSuccess();
 
-        Assert.Equal(secondTargetId, added.DeploymentTargetId);
-        Assert.Equal(3, added.FixedReplicas);
-        Assert.Equal(2, added.ResourceRevision);
+        var placement = Assert.Single(updated.Deployments);
+        Assert.Equal(secondTargetId, placement.DeploymentTargetId);
+        Assert.Equal(3, placement.FixedReplicas);
+        Assert.Equal(2, placement.ResourceRevision);
+        var binding = await Fixture.Database
+            .GetCollection<HostnameBinding>("HostnameBindings")
+            .Find(item => item.DeploymentTargetId == secondTargetId)
+            .SingleAsync();
+        Assert.Equal(second.WebServiceId, binding.ResourceId);
+        Assert.Equal(placement.DeploymentId, binding.ResourceDeploymentId);
         Assert.Equal(
-            2,
-            await DbContext.ResourceDeployments.CountDocumentsAsync(deployment =>
-                deployment.ResourceId == created.WebServiceId));
+            untouched.Revision,
+            (await DbContext.ResourceDeployments.Find(item => item.Id == untouched.Id).SingleAsync()).Revision);
+        var releases = await Fixture.Database
+            .WebServiceReleases()
+            .Find(item => item.TenantId == Data.TenantId)
+            .ToListAsync();
         Assert.Equal(
             1,
-            await Fixture.Database
-                .GetCollection<HostnameBinding>("HostnameBindings")
-                .CountDocumentsAsync(binding => binding.ResourceDeploymentId == added.DeploymentId));
-        var release = await Fixture.Database
-            .WebServiceReleases()
-            .Find(item => item.WebServiceId == created.WebServiceId && item.ResourceRevision == 2)
-            .SingleAsync();
-        Assert.Equal(WebServiceReleaseAction.AddDeployment, release.Action);
-        Assert.Equal(2, release.Deployments.Count);
+            Assert.Single(releases, release => release.WebServiceId == first.WebServiceId).ResourceRevision);
+        Assert.Equal(2, releases.Count(release => release.WebServiceId == second.WebServiceId));
+        Assert.All(
+            releases.Where(release => release.WebServiceId == second.WebServiceId),
+            release => Assert.Equal(placement.DeploymentId, Assert.Single(release.Deployments).ResourceDeploymentId));
     }
 
     [Fact]
-    public async Task AddDeployment_PrivateDoesNotRequirePublicIngressSource()
+    public async Task Create_PrivateDoesNotRequirePublicIngressSource()
     {
-        var secondTargetId = ObjectId.GenerateNewId().ToString();
-        Services.GetRequiredService<TestDeploymentTargetLookup>()
-            .AddIneligiblePublicIngressTarget(secondTargetId, "apps.private-only.test.local");
-        await Fixture.Database
-            .GetCollection<ComputeProfile>("ComputeProfiles")
-            .ReplaceOneAsync(
-                profile => profile.Id == TestData.DefaultComputeProfileId,
-                TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, secondTargetId]));
+        var secondTargetId = await AddTargetAsync(publicIngress: false);
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var template = Data.CreateWebServiceRequest(group.Id);
+        var request = CreateOn(group.Id, "private-only", secondTargetId, replicas: 2);
+
         var created = (await Mediator.Send(
-            template with
+            request with
             {
-                Body = template.Body with { Exposure = WebServiceExposureMode.Private },
+                Body = request.Body with { Exposure = WebServiceExposureMode.Private },
             })).AssertSuccess();
 
-        var result = await Mediator.Send(
-            new AddWebServiceDeploymentRequest(
-                created.WebServiceId,
-                new WebServiceDeploymentTargetRequest(secondTargetId, FixedReplicas: 2),
-                Data.TenantId,
-                Data.User));
-        var added = Assert.IsType<PlacementSummaryDto>(result.AssertSuccess().Value);
-
-        Assert.Equal(secondTargetId, added.DeploymentTargetId);
-        Assert.Null(added.Ingress);
+        var placement = Assert.Single(created.Deployments);
+        Assert.Equal(secondTargetId, placement.DeploymentTargetId);
+        Assert.Null(placement.Ingress);
         Assert.Empty(
             await Fixture.Database
                 .GetCollection<HostnameBinding>("HostnameBindings")
-                .Find(binding => binding.ResourceDeploymentId == added.DeploymentId)
+                .Find(binding => binding.ResourceDeploymentId == placement.DeploymentId)
                 .ToListAsync());
     }
 
@@ -269,41 +262,23 @@ public sealed class WebServiceIntegrationTests(
     }
 
     [Fact]
-    public async Task AddDeployment_MapsTargetAdmissionRejectionWithoutPersistingMutation()
+    public async Task Create_OnATargetThatRefusesNewWorkloads_PersistsNothing()
     {
-        var secondTargetId = ObjectId.GenerateNewId().ToString();
-        var targetLookup = Services.GetRequiredService<TestDeploymentTargetLookup>();
-        targetLookup.AddEligibleTarget(secondTargetId, "apps.second.test.local");
-        await Fixture.Database
-            .GetCollection<ComputeProfile>("ComputeProfiles")
-            .ReplaceOneAsync(
-                profile => profile.Id == TestData.DefaultComputeProfileId,
-                TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, secondTargetId]));
+        var secondTargetId = await AddTargetAsync();
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
-        targetLookup.RejectNewWorkloads = true;
+        Services.GetRequiredService<TestDeploymentTargetLookup>().RejectNewWorkloads = true;
 
-        var result = await Mediator.Send(
-            new AddWebServiceDeploymentRequest(
-                created.WebServiceId,
-                new WebServiceDeploymentTargetRequest(secondTargetId, FixedReplicas: 3),
-                Data.TenantId,
-                Data.User));
+        var result = await Mediator.Send(CreateOn(group.Id, "refused", secondTargetId, replicas: 3));
 
-        var outcome = result.AssertSuccess();
-        var addError = Assert.IsType<AddWebServiceDeploymentError>(outcome.Value);
-        var targetError = Assert.IsType<DeploymentTargetPublicIngressAdmissionError>(addError.Value);
-        var unavailable = Assert.IsType<DeploymentTargetNewWorkloadsDisabled>(targetError.Value);
-        Assert.Equal(secondTargetId, unavailable.DeploymentTargetId);
-        Assert.Single(
-            await DbContext.ResourceDeployments
-                .Find(deployment => deployment.ResourceId == created.WebServiceId)
-                .ToListAsync());
-        Assert.Single(
-            await Fixture.Database
-                .WebServiceReleases()
-                .Find(release => release.WebServiceId == created.WebServiceId)
-                .ToListAsync());
+        var error = Assert.IsType<CreateWebServiceError>(result.AssertHandlerOutcome().Value);
+        var placement = Assert.IsType<CreateWebServicePlacementError>(error.Value);
+        Assert.Equal(
+            secondTargetId,
+            Assert.IsType<CreateWebServiceTargetUnavailable>(placement.Value).DeploymentTargetId);
+        Assert.Empty(
+            await DbContext.ResourceDeployments.Find(item => item.TenantId == Data.TenantId).ToListAsync());
+        Assert.Empty(
+            await Fixture.Database.WebServiceReleases().Find(item => item.TenantId == Data.TenantId).ToListAsync());
     }
 
     [Fact]
@@ -331,169 +306,6 @@ public sealed class WebServiceIntegrationTests(
             .SingleAsync();
         Assert.Equal(WebServiceReleaseAction.Update, release.Action);
         Assert.Equal(updated.Deployments.Count, release.Deployments.Count);
-    }
-
-    [Fact]
-    public async Task RemoveDeployment_RejectsLastDesiredDeployment()
-    {
-        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
-        var deployment = created.Deployments.Single();
-        var result = await Mediator.Send(
-            new DeleteWebServiceDeploymentRequest(created.WebServiceId, deployment.DeploymentId, Data.TenantId, Data.User));
-        var error = result.AssertFailure();
-        var state = Assert.IsType<DeleteWebServiceDeploymentStateError>(error.Value);
-        Assert.IsType<WebServiceLastDeploymentCannotBeRemoved>(state.Value);
-    }
-
-    [Fact]
-    public async Task RemoveDeployment_CreatesAggregateDeleteRelease_AndKeepsSibling()
-    {
-        var secondTargetId = ObjectId.GenerateNewId().ToString();
-        Services.GetRequiredService<TestDeploymentTargetLookup>()
-            .AddEligibleTarget(secondTargetId, "apps.second.test.local");
-        await Fixture.Database
-            .GetCollection<ComputeProfile>("ComputeProfiles")
-            .ReplaceOneAsync(
-                profile => profile.Id == TestData.DefaultComputeProfileId,
-                TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, secondTargetId]));
-        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var request = Data.CreateWebServiceRequest(group.Id) with
-        {
-            Body = Data.CreateWebServiceRequest(group.Id).Body with
-            {
-                Placement = new WebServicePlacementRequest(
-                    null,
-                    [
-                        new WebServiceDeploymentTargetRequest(TestData.DefaultDeploymentTargetId, 2),
-                        new WebServiceDeploymentTargetRequest(secondTargetId),
-                    ]),
-            },
-        };
-        var created = (await Mediator.Send(request)).AssertSuccess();
-        var removed = created.Deployments.Single(deployment => deployment.DeploymentTargetId == secondTargetId);
-
-        var result = await Mediator.Send(
-            new DeleteWebServiceDeploymentRequest(created.WebServiceId, removed.DeploymentId, Data.TenantId, Data.User));
-        var deleting = result.AssertSuccess();
-
-        Assert.Equal(removed.DeploymentId, deleting.DeploymentId);
-        Assert.Equal(ResourceDeploymentStatus.Deleting, deleting.Status);
-        var release = await Fixture.Database
-            .WebServiceReleases()
-            .Find(item => item.WebServiceId == created.WebServiceId && item.ResourceRevision == 2)
-            .SingleAsync();
-        Assert.Equal(WebServiceReleaseAction.RemoveDeployment, release.Action);
-        Assert.Equal(2, release.Deployments.Count);
-        var removedEntry = Assert.Single(
-            release.Deployments,
-            entry => entry.ResourceDeploymentId == removed.DeploymentId);
-        Assert.Equal(WebServiceReleaseDeploymentOperation.Delete, removedEntry.Operation);
-        Assert.Equal(WebServiceReleaseDeploymentOutcome.Pending, removedEntry.Outcome);
-        Assert.Contains(
-            release.Deployments,
-            entry => entry.ResourceDeploymentId != removed.DeploymentId &&
-                entry.Operation == WebServiceReleaseDeploymentOperation.Apply);
-        Assert.Equal(
-            2,
-            await DbContext.ResourceDeployments.CountDocumentsAsync(deployment =>
-                deployment.ResourceId == created.WebServiceId));
-
-        var deletingDeployment = await DbContext.ResourceDeployments
-            .Find(deployment => deployment.Id == removed.DeploymentId)
-            .SingleAsync();
-        var claimId = ObjectId.GenerateNewId().ToString();
-        var deletedAtUtc = deletingDeployment.UpdatedAtUtc;
-        var terminal = deletingDeployment
-            .Start(
-                deletingDeployment.DesiredGeneration,
-                ResourceDeploymentOperation.Delete,
-                claimId,
-                deletedAtUtc,
-                deletedAtUtc.AddMinutes(1))
-            .Complete(
-                deletingDeployment.DesiredGeneration,
-                ResourceDeploymentOperation.Delete,
-                claimId,
-                [],
-                deletedAtUtc);
-        await DbContext.ResourceDeployments.ReplaceOneAsync(
-            deployment => deployment.Id == removed.DeploymentId,
-            terminal);
-        (await Services.GetRequiredService<CompleteWebServiceDeployment>()(
-            Data.TenantId,
-            created.WebServiceId,
-            new WebServiceDeploymentCompletion(
-                removed.DeploymentId,
-                group.Id,
-                deleting.ResourceRevision,
-                deleting.DesiredGeneration,
-                WebServiceReleaseDeploymentOperation.Delete,
-                Succeeded: true,
-                Retryable: false,
-                DateTime.UtcNow,
-                null,
-                null,
-                EventCore.Create(Data.TenantId)))).AssertSuccess();
-
-        Assert.Equal(
-            1,
-            await DbContext.ResourceDeployments.CountDocumentsAsync(deployment =>
-                deployment.ResourceId == created.WebServiceId));
-        Assert.Equal(
-            0,
-            await Fixture.Database
-                .GetCollection<HostnameBinding>("HostnameBindings")
-                .CountDocumentsAsync(binding => binding.ResourceDeploymentId == removed.DeploymentId));
-    }
-
-    [Fact]
-    public async Task RemoveDeployment_RejectsRemovingLastDesiredDeploymentWhileSiblingIsDeleting()
-    {
-        var secondTargetId = ObjectId.GenerateNewId().ToString();
-        Services.GetRequiredService<TestDeploymentTargetLookup>()
-            .AddEligibleTarget(secondTargetId, "apps.second.test.local");
-        await Fixture.Database
-            .GetCollection<ComputeProfile>("ComputeProfiles")
-            .ReplaceOneAsync(
-                profile => profile.Id == TestData.DefaultComputeProfileId,
-                TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, secondTargetId]));
-        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var request = Data.CreateWebServiceRequest(group.Id) with
-        {
-            Body = Data.CreateWebServiceRequest(group.Id).Body with
-            {
-                Placement = new WebServicePlacementRequest(
-                    null,
-                    [
-                        new WebServiceDeploymentTargetRequest(TestData.DefaultDeploymentTargetId, 2),
-                        new WebServiceDeploymentTargetRequest(secondTargetId),
-                    ]),
-            },
-        };
-        var created = (await Mediator.Send(request)).AssertSuccess();
-
-        _ = (await Mediator.Send(
-            new DeleteWebServiceDeploymentRequest(
-                created.WebServiceId,
-                created.Deployments[0].DeploymentId,
-                Data.TenantId,
-                Data.User))).AssertSuccess();
-
-        var secondRemoval = await Mediator.Send(
-            new DeleteWebServiceDeploymentRequest(
-                created.WebServiceId,
-                created.Deployments[1].DeploymentId,
-                Data.TenantId,
-                Data.User));
-
-        var error = secondRemoval.AssertFailure();
-        var state = Assert.IsType<DeleteWebServiceDeploymentStateError>(error.Value);
-        Assert.IsType<WebServiceLastDeploymentCannotBeRemoved>(state.Value);
-        var retained = await DbContext.ResourceDeployments
-            .Find(deployment => deployment.Id == created.Deployments[1].DeploymentId)
-            .SingleAsync();
-        Assert.Equal(ResourceDeploymentOperation.Apply, retained.DesiredOperation);
     }
 
     [Fact]
@@ -658,5 +470,34 @@ public sealed class WebServiceIntegrationTests(
             EventExtensions.SerializerOptions);
         Assert.NotNull(deletionEvent);
         Assert.Equal(2, deletionEvent.ResourceRevision);
+    }
+
+    private async Task<string> AddTargetAsync(bool publicIngress = true)
+    {
+        var id = ObjectId.GenerateNewId().ToString();
+        var targets = Services.GetRequiredService<TestDeploymentTargetLookup>();
+        if (publicIngress)
+            targets.AddEligibleTarget(id, "apps.second.test.local");
+        else
+            targets.AddIneligiblePublicIngressTarget(id, "apps.private-only.test.local");
+        await Fixture.Database
+            .GetCollection<ComputeProfile>("ComputeProfiles")
+            .ReplaceOneAsync(
+                profile => profile.Id == TestData.DefaultComputeProfileId,
+                TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, id]));
+        return id;
+    }
+
+    private CreateWebServiceRequest CreateOn(string groupId, string name, string targetId, int replicas)
+    {
+        var request = Data.CreateWebServiceRequest(groupId, name);
+        return request with
+        {
+            Body = request.Body with
+            {
+                Placement = new WebServicePlacementRequest(DeploymentTargetId: targetId),
+                Replicas = replicas,
+            },
+        };
     }
 }

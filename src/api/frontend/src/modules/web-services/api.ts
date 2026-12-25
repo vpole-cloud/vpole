@@ -8,7 +8,6 @@ import {
   request,
   responseError,
   sendJson,
-  sendWithoutResponse,
 } from '../../api/transport'
 import type { PaginatedResponse } from '../../types'
 import type {
@@ -16,7 +15,6 @@ import type {
   WebServiceInput,
   WebServiceSpec,
   WebServiceDeployment,
-  WebServiceDeploymentInput,
   WebServiceDeploymentUpdateInput,
   WebServiceReleaseHistory,
   WebServiceRecoveryResponse,
@@ -134,15 +132,6 @@ const buildWebServiceSpec = (input: WebServiceInput) => ({
   },
 })
 
-const buildWebServicePlacement = (input: WebServiceInput) => ({
-  isolationScopeId: input.isolationScopeId || null,
-  targets: input.targets.map((target) => ({
-    deploymentTargetId: target.deploymentTargetId || null,
-    fixedReplicas: target.fixedReplicas,
-    computeProfileId: target.computeProfileId || null,
-  })),
-})
-
 export async function createWebService(
   apiBaseUrl: string,
   input: WebServiceInput,
@@ -158,7 +147,12 @@ export async function createWebService(
       resourceGroupId: input.resourceGroupId,
       exposure: input.exposure,
       spec: buildWebServiceSpec(input),
-      placement: buildWebServicePlacement(input),
+      placement: {
+        isolationScopeId: input.isolationScopeId || null,
+        deploymentTargetId: input.deploymentTargetId || null,
+        computeProfileId: input.computeProfileId || null,
+      },
+      replicas: input.replicas ?? 1,
       tags: input.tags ?? [],
     }),
   })
@@ -199,23 +193,6 @@ export async function fetchWebServiceDeployments(
   )
 }
 
-export async function addWebServiceDeployment(
-  apiBaseUrl: string,
-  id: string,
-  input: WebServiceDeploymentInput,
-  token?: string,
-  tenantId?: string,
-) {
-  return sendJson<WebServiceDeployment>(
-    `${apiBaseUrl}/api/v1/web-services/${encodeURIComponent(id)}/deployments`,
-    {
-      method: 'POST',
-      headers: buildHeaders(token, tenantId),
-      body: JSON.stringify(input),
-    },
-  )
-}
-
 export async function updateWebServiceDeployment(
   apiBaseUrl: string,
   id: string,
@@ -231,19 +208,6 @@ export async function updateWebServiceDeployment(
       headers: buildHeaders(token, tenantId),
       body: JSON.stringify(input),
     },
-  )
-}
-
-export async function deleteWebServiceDeployment(
-  apiBaseUrl: string,
-  id: string,
-  deploymentId: string,
-  token?: string,
-  tenantId?: string,
-) {
-  return sendWithoutResponse(
-    `${apiBaseUrl}/api/v1/web-services/${encodeURIComponent(id)}/deployments/${encodeURIComponent(deploymentId)}`,
-    { method: 'DELETE', headers: buildHeaders(token, tenantId) },
   )
 }
 

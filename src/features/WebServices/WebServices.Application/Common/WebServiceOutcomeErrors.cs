@@ -38,15 +38,6 @@ public sealed record WebServiceResourceDeploymentNotFound(
     string ResourceDeploymentId
 );
 
-public sealed record WebServiceDeploymentAlreadyDeleting(
-    string WebServiceId,
-    string ResourceDeploymentId
-);
-
-public sealed record WebServiceLastDeploymentCannotBeRemoved(
-    string WebServiceId
-);
-
 public sealed record WebServiceImageTagUnauthorized;
 
 public sealed record WebServiceImageTagForbidden;
@@ -67,12 +58,6 @@ public union WebServiceDeploymentMutationStateError(
     WebServiceNotFound,
     WebServiceUpdateUnavailable,
     WebServiceResourceDeploymentNotFound);
-
-public union DeleteWebServiceDeploymentStateError(
-    WebServiceNotFound,
-    WebServiceResourceDeploymentNotFound,
-    WebServiceDeploymentAlreadyDeleting,
-    WebServiceLastDeploymentCannotBeRemoved);
 
 public union DeleteWebServiceStateError(WebServiceNotFound, WebServiceHasNoActiveDeployments);
 
@@ -134,15 +119,6 @@ public union UpdateWebServiceImageTagError(
 public union UpdateWebServiceDeploymentError(
     WebServiceDeploymentMutationStateError,
     ComputeProfileResolutionError,
-    ResourceDeploymentMutationError,
-    AdvanceResourceDeploymentRevisionError,
-    WebServiceConnectionConflict,
-    WebServiceDependencyUnavailable,
-    WebServiceUpdateConflict,
-    QuotaExecutionError);
-
-public union DeleteWebServiceDeploymentError(
-    DeleteWebServiceDeploymentStateError,
     ResourceDeploymentMutationError,
     AdvanceResourceDeploymentRevisionError,
     WebServiceConnectionConflict,

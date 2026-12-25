@@ -70,13 +70,6 @@ public static class ResultAssertionExtensions
     public static RollbackWebServiceError AssertFailure(this MediatorResult<RollbackWebServiceOutcome> result) =>
         result.AssertSuccess<RollbackWebServiceOutcome>().AssertFailure();
 
-    public static PlacementSummaryDto AssertSuccess(this MediatorResult<DeleteWebServiceDeploymentOutcome> result) =>
-        result.AssertSuccess<DeleteWebServiceDeploymentOutcome>().AssertSuccess();
-
-    public static DeleteWebServiceDeploymentError AssertFailure(
-        this MediatorResult<DeleteWebServiceDeploymentOutcome> result) =>
-        result.AssertSuccess<DeleteWebServiceDeploymentOutcome>().AssertFailure();
-
     public static PlacementSummaryDto AssertSuccess(this MediatorResult<RetryWebServiceDeploymentOutcome> result) =>
         result.AssertSuccess<RetryWebServiceDeploymentOutcome>().AssertSuccess();
 
@@ -124,19 +117,6 @@ public static class ResultAssertionExtensions
         RollbackWebServicePublicSpecIncompatible incompatible => UnexpectedError<RollbackWebServiceError>(incompatible),
         RollbackWebServiceError error => error,
     };
-
-    public static PlacementSummaryDto AssertSuccess(this DeleteWebServiceDeploymentOutcome outcome) => outcome switch
-    {
-        PlacementSummaryDto success => success,
-        DeleteWebServiceDeploymentError error => UnexpectedError<PlacementSummaryDto>(error),
-    };
-
-    public static DeleteWebServiceDeploymentError AssertFailure(this DeleteWebServiceDeploymentOutcome outcome) =>
-        outcome switch
-        {
-            PlacementSummaryDto success => UnexpectedSuccess<DeleteWebServiceDeploymentError>(success),
-            DeleteWebServiceDeploymentError error => error,
-        };
 
     public static PlacementSummaryDto AssertSuccess(this RetryWebServiceDeploymentOutcome outcome) => outcome switch
     {

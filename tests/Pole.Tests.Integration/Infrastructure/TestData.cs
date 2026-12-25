@@ -67,11 +67,10 @@ public static class TestData
             Name: name,
             ResourceGroupId: resourceGroupId,
             Spec: ValidWebServiceSpec(),
-            Placement: new WebServicePlacementRequest(
-                null,
-                [new WebServiceDeploymentTargetRequest(DefaultDeploymentTargetId, 2)]),
+            Placement: new WebServicePlacementRequest(DeploymentTargetId: DefaultDeploymentTargetId),
             Tags: ImmutableHashSet<string>.Empty,
-            Exposure: WebServiceExposureMode.Public),
+            Exposure: WebServiceExposureMode.Public,
+            Replicas: 2),
         tenantId,
         new CurrentUser(actorUserId, actorEmail));
 

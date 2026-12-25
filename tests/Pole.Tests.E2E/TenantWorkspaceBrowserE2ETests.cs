@@ -98,16 +98,8 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                         autoscaling = (object?)null,
                         probes = new { startup = probe, liveness = probe, readiness = probe },
                     },
-                    placement = new
-                    {
-                        targets = new[]
-                        {
-                            new
-                            {
-                                deploymentTargetId = Text(targets.EnumerateArray().First(), "id"), fixedReplicas = 1
-                            },
-                        },
-                    },
+                    placement = new { deploymentTargetId = Text(targets.EnumerateArray().First(), "id") },
+                    replicas = 1,
                 },
                 ct);
             var serviceId = Text(created, "webServiceId");

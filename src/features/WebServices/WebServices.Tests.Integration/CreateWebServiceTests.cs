@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.ResourceGroups.Testing;
@@ -40,7 +41,7 @@ public sealed class CreateWebServiceTests(
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task Create_PublicRequestsGeneratedHostnameAndMultiTargetPlacement()
+    public async Task Create_PublicRequestsGeneratedHostnameAndSinglePlacement()
     {
         var request = Request();
         var outcome = await Send(
@@ -51,7 +52,7 @@ public sealed class CreateWebServiceTests(
         Assert.Equal(_platform.IsolationScopeId, service.IsolationScopeId);
         var placement = Assert.Single(created.Deployments);
         var deployment = Assert.Single(_platform.Deployments);
-        Assert.Equal(ResourcePlacementCapability.MultiTarget, deployment.PlacementCapability);
+        Assert.Equal(ResourcePlacementCapability.SingleTarget, deployment.PlacementCapability);
         Assert.Equal(service.Id, deployment.ResourceId);
         Assert.Equal(2, placement.FixedReplicas);
         var zone = Assert.Single(_platform.Zones);
@@ -103,28 +104,45 @@ public sealed class CreateWebServiceTests(
     }
 
     [Fact]
-    public async Task Create_PublicWithAnyTargetMissingIngressSourceRejectsWholeRequest()
+    public async Task Create_PublicOnTargetWithoutIngressSourceIsRejected()
     {
         var unavailable = ObjectId.GenerateNewId().ToString();
         _platform.Targets.AddIneligiblePublicIngressTarget(unavailable, "apps.missing-source.test.local");
-        var request = Request();
-        var outcome = await Send(
-            request with
-            {
-                Body = request.Body with
-                {
-                    Exposure = WebServiceExposureMode.Public,
-                    Placement = new WebServicePlacementRequest(
-                        null,
-                        [
-                            new WebServiceDeploymentTargetRequest(TestPlatformDefaults.DeploymentTargetId),
-                            new WebServiceDeploymentTargetRequest(unavailable),
-                        ]),
-                },
-            });
-        var error = Assert.IsType<CreateWebServiceError>(outcome.Value);
-        var placement = Assert.IsType<CreateWebServicePlacementError>(error.Value);
-        Assert.Equal(unavailable, Assert.IsType<CreateWebServiceTargetUnavailable>(placement.Value).DeploymentTargetId);
+
+        var error = await SendRejected(OnTarget(unavailable, WebServiceExposureMode.Public));
+
+        Assert.Equal(unavailable, Assert.IsType<CreateWebServiceTargetUnavailable>(error.Value).DeploymentTargetId);
+        await AssertNoCreationAsync();
+    }
+
+    [Fact]
+    public async Task Create_WithoutATarget_UsesTheOnlyEligibleOne()
+    {
+        _platform.Targets.AddIneligiblePublicIngressTarget(
+            ObjectId.GenerateNewId().ToString(),
+            "apps.missing-source.test.local");
+
+        var outcome = await Send(OnTarget(null, WebServiceExposureMode.Public));
+
+        var created = Assert.IsType<CreateWebServiceResponse>(outcome.Value);
+        Assert.Equal(
+            TestPlatformDefaults.DeploymentTargetId,
+            Assert.Single(created.Deployments).DeploymentTargetId);
+    }
+
+    [Fact]
+    public async Task Create_WithoutATarget_AsksForOneWhenSeveralAreEligible()
+    {
+        var second = ObjectId.GenerateNewId().ToString();
+        _platform.Targets.AddEligibleTarget(second, "apps.second.test.local");
+
+        var error = await SendRejected(OnTarget(null, WebServiceExposureMode.Private));
+
+        Assert.Equal(
+            new[] { TestPlatformDefaults.DeploymentTargetId, second }.Order(StringComparer.Ordinal),
+            Assert.IsType<DeploymentTargetSelectionRequired>(error.Value)
+                .EligibleDeploymentTargetIds
+                .Order(StringComparer.Ordinal));
         await AssertNoCreationAsync();
     }
 
@@ -138,6 +156,23 @@ public sealed class CreateWebServiceTests(
         Assert.Equal(missingId, Assert.IsType<ResourceGroupOwnershipNotFound>(ownership.Value).ResourceGroupId);
         await AssertNoCreationAsync();
     }
+
+    private CreateWebServiceRequest OnTarget(string? targetId, WebServiceExposureMode exposure)
+    {
+        var request = Request();
+        return request with
+        {
+            Body = request.Body with
+            {
+                Exposure = exposure,
+                Placement = new WebServicePlacementRequest(DeploymentTargetId: targetId),
+            },
+        };
+    }
+
+    private async Task<CreateWebServicePlacementError> SendRejected(CreateWebServiceRequest request) =>
+        Assert.IsType<CreateWebServicePlacementError>(
+            Assert.IsType<CreateWebServiceError>((await Send(request)).Value).Value);
 
     private async Task AssertNoCreationAsync()
     {

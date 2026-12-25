@@ -241,10 +241,8 @@ public sealed class RealtimeObservationBrowserE2ETests(
                         readiness = probe,
                     },
                 },
-                placement = new
-                {
-                    targets = new[] { new { deploymentTargetId = targetId, fixedReplicas = 1 } },
-                },
+                placement = new { deploymentTargetId = targetId },
+                replicas = 1,
             },
             ct);
         var id = Text(created, "webServiceId");
