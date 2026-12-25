@@ -115,14 +115,17 @@ export function WebServiceForm({
   // Undefined until the user changes the placement or the replicas.
   const [placement, setPlacement] = useState<PlacementDraft | undefined>()
   const eligibleTargets = mode === 'create' && targetsStatus === 'success' ? availableTargets : []
-  const onlyTarget = eligibleTargets.length === 1 ? eligibleTargets[0] : undefined
-  const target =
-    onlyTarget ?? eligibleTargets.find((item) => item.id === placement?.deploymentTargetId)
+  const chosenTargetId = placement?.deploymentTargetId
+  // A service cannot move later, so another target never replaces the chosen one without a new choice.
+  const onlyTarget =
+    eligibleTargets.length === 1 && (!chosenTargetId || chosenTargetId === eligibleTargets[0].id)
+      ? eligibleTargets[0]
+      : undefined
+  const target = onlyTarget ?? eligibleTargets.find((item) => item.id === chosenTargetId)
   const targetId = target?.id
   const profiles = (targetId && computeProfilesByTarget[targetId]) || []
   // A profile belongs to the target it was chosen for.
-  const chosenProfileId =
-    placement?.deploymentTargetId === targetId ? placement?.computeProfileId : undefined
+  const chosenProfileId = chosenTargetId === targetId ? placement?.computeProfileId : undefined
   const computeProfileId =
     chosenProfileId ??
     (profiles.length === 1 && !profiles[0].isDefault ? profiles[0].id : undefined)
@@ -497,7 +500,7 @@ export function WebServiceForm({
               {onlyTarget && (
                 <p>{onlyTarget.displayName} is the only eligible deployment target.</p>
               )}
-              {eligibleTargets.length > 1 && (
+              {eligibleTargets.length > 0 && !onlyTarget && (
                 <Field
                   label="Deployment target"
                   required

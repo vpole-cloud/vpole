@@ -65,7 +65,7 @@ it('waits for the choice between two targets and drops a choice that is no longe
     expect(targetSelect(container)!.value).toBe('')
     expect(create().disabled).toBe(true)
 
-    // A profile chosen on one target is not sent for the target that replaces it.
+    // The remaining target does not replace the chosen one by itself, and does not take over its profile.
     const profile = {
       id: 'large',
       technicalName: 'large',
@@ -103,6 +103,9 @@ it('waits for the choice between two targets and drops a choice that is no longe
     await act(async () =>
       root.render(<WebServiceForm {...withProfiles} availableTargets={[first]} />),
     )
+    expect(targetSelect(container)!.value).toBe('')
+    expect(create().disabled).toBe(true)
+    await choose(targetSelect(container)!, 'first')
     expect(computeSelect().value).toBe('')
     expect(create().disabled).toBe(false)
   } finally {
