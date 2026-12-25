@@ -18,10 +18,11 @@ theme. The pictures show the light theme unless the name says otherwise.
 | `functions.html` | Functions: list, empty list, creation with a timer and with an HTTP handler, Overview, Runs, Deployments, Configuration, a function that did not start; detecting the handlers of an image ([#367](https://github.com/vpole-cloud/vpole/issues/367)): start, reading, found, failed, a new image |
 | `activity-and-small-admin.html` | Activity of a tenant, of one resource as a member sees it, and without results; administration: Activity of the installation, public addresses, volumes, restoring the owner of a tenant |
 | `guide-and-introduction.html` | Guide ([#241](https://github.com/vpole-cloud/vpole/issues/241)): its page, two articles, an article without access, Guide without a tenant, articles in search, a link from an empty list; the introduction ([#242](https://github.com/vpole-cloud/vpole/issues/242)): the offer, five steps that work by click and keyboard, afterwards |
+| `telemetry.html` | Telemetry destinations ([#198](https://github.com/vpole-cloud/vpole/issues/198)): list, empty list, creation, a destination that is not used, delivers, fails or is in use, the reasons of failures; the choice of a service and of PostgreSQL, the metrics port of a web service, the default of a group |
 
 One installation manages one cluster ([#356](https://github.com/vpole-cloud/vpole/issues/356)), so no screen names or offers a cluster to choose.
 
-The menu entries Private Access and Functions, and Guide and the phone's search icon in the top bar, were added last, so the older files do not show them. Private Access is hidden while Private Access is turned off. The
+The menu entries Private Access, Functions and Telemetry, and Guide and the phone's search icon in the top bar, were added last, so the older files do not show them. Private Access is hidden while Private Access is turned off. The
 mockups write the command as `vpole`; until [#127](https://github.com/vpole-cloud/vpole/issues/127) renames it, it is `pole`.
 
 All names and data are invented. The mockups show layout, wording and style; an issue decides what is built and when, and wins
@@ -48,6 +49,7 @@ where it differs. Some screens need data that the API does not return yet.
 - A chart uses stronger blue and red than the state colors, so that thin bars stay readable, and has a legend and a table view.
 - A record in Activity is one sentence: who, what, which resource, when. It opens to the old and new values and the request.
 - Guide is in the top bar, because it belongs to every user, also without a tenant. The introduction is offered and never starts by itself.
+- The delivery state of telemetry belongs to the destination. It never changes the status of a service that sends data there.
 - One status beside the name of a resource. Internal details are under "Deployment details".
 
 The HTML files embed the Fixel font by MacPaw under the SIL Open Font License, see `Fixel-OFL.txt`.
