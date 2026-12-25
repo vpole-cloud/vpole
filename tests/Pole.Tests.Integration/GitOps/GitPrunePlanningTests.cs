@@ -416,6 +416,8 @@ public sealed partial class GitPrunePlanningTests(
         IDeclarativeLifecycleDependencyProvider
     {
         public IDeclarationFailure? LifecycleFailure { get; set; }
+        public IDeclarationFailure? RemovalFailure { get; set; }
+        public Func<IDeclarationFailure, string>? Describe { get; set; }
         public Func<IGitOpsMutations> Git { get; set; } = null!;
         public int ApplyCalls { get; private set; }
 
@@ -505,6 +507,8 @@ public sealed partial class GitPrunePlanningTests(
                         session,
                         ct))
                 return new StaleGitExecution();
+            if (RemovalFailure is { } refused)
+                return new DeclarationReadBlocked(refused);
             var expected = new BsonDocument
             {
                 { "_id", request.Resource.ResourceId },
@@ -529,6 +533,10 @@ public sealed partial class GitPrunePlanningTests(
         }
 
         public string Kind => kind;
+
+        public string DescribeFailure(IDeclarationFailure failure) => Describe is { } describe
+            ? describe(failure)
+            : throw new InvalidOperationException("The provider must map its own typed declaration failures.");
 
         public JsonElement NormalizeAndValidate(JsonElement spec) =>
             DeclarationJson.Write(DeclarationJson.Read<WidgetSpec>(spec));

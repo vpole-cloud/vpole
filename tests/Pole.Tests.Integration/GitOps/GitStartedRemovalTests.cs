@@ -320,7 +320,7 @@ public sealed partial class GitPrunePlanningTests
             approved with
             {
                 State = new GitRunFinished(GitRunCompletion.Blocked, DateTime.UtcNow),
-                Diagnostics = [new GitRunDiagnostic(nameof(GitLifecycleApprovalStale), null, null, null)],
+                Diagnostics = [new GitRunDiagnostic(nameof(GitLifecycleApprovalStale), null, null, null, null)],
             });
         var state = await Sources.StateAsync(source.TenantId, source.Id, default);
         await Services.GetRequiredService<IMongoCollection<GitSynchronizationState>>()

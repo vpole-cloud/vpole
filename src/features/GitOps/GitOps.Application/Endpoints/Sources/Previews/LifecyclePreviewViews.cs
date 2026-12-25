@@ -87,6 +87,12 @@ public sealed record LifecyclePreviewPage(
     bool HasMore
 );
 
+/// <summary>A refused plan, already limited to what the caller may see.</summary>
+public sealed record LifecyclePlanBlocked(
+    IDeclarationFailure Failure,
+    RepositoryRunDiagnosticView Reason
+);
+
 internal static class LifecyclePreviewViews
 {
     public static LifecyclePreviewView View(
@@ -189,7 +195,7 @@ internal static class LifecycleHttpMappings
         value.Code,
         "gitops.preview-input-unavailable");
 
-    public static HttpProblem Map(GitPreviewRejected rejected) => rejected.Failure switch
+    public static HttpProblem Map(LifecyclePlanBlocked blocked) => blocked.Failure switch
     {
         GitLifecycleRetainPolicyRequired => new HttpProblem(
             409,
@@ -200,6 +206,23 @@ internal static class LifecycleHttpMappings
             409,
             PoleProblemTypeId.FromCode("gitops.preview-blocked"),
             "The requested lifecycle plan is blocked",
-            "gitops.preview-blocked"),
+            "gitops.preview-blocked",
+            extensions: Extensions(blocked.Reason)),
     };
+
+    private static Dictionary<string, object> Extensions(RepositoryRunDiagnosticView reason)
+    {
+        var result = new Dictionary<string, object>
+        {
+            ["reason"] = reason.Code,
+            ["blockers"] = reason.Blockers,
+            ["omittedBlockerCount"] = reason.OmittedBlockerCount,
+            ["hiddenBlockerCount"] = reason.HiddenBlockerCount,
+        };
+        if (reason.Resource is { } resource)
+            result["resource"] = resource;
+        if (reason.MissingReference is { } missing)
+            result["missingReference"] = missing;
+        return result;
+    }
 }

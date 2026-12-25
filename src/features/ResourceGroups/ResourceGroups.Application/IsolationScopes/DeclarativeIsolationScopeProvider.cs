@@ -137,8 +137,8 @@ internal sealed class DeclarativeIsolationScopeProvider(
                 IsolationScopeNotFound => new GitLifecycleResourceRemoved(),
                 DefaultIsolationScopeDeletionForbidden => new DeclarationReadBlocked(
                     new GitLifecycleResourceProtected()),
-                ResourceGroupNotFound or ResourceGroupDeleting or IsolationScopeDeploymentInProgress
-                    or IsolationScopeReferenced => new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
+                IsolationScopeDeploymentInProgress => new DeclarationReadBlocked(new GitLifecycleOperationInProgress()),
+                ResourceGroupNotFound or ResourceGroupDeleting or IsolationScopeReferenced => new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
                 ResourceGroupRevisionConflict conflict => conflict.Reason ==
                     ResourceGroupRevisionConflictReason.GitOwnedConfiguration
                         ? new StaleGitExecution()

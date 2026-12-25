@@ -198,8 +198,8 @@ internal sealed class DeclarativeResourceGroupProvider(
             ResourceGroupDeletionError error => error switch
             {
                 ResourceGroupNotFound => new GitLifecycleResourceRemoved(),
-                ResourceGroupContainsResources or ResourceGroupDeploymentInProgress => new DeclarationReadBlocked(
-                    new GitLifecycleDependencyRetained()),
+                ResourceGroupDeploymentInProgress => new DeclarationReadBlocked(new GitLifecycleOperationInProgress()),
+                ResourceGroupContainsResources => new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
                 ResourceGroupRevisionConflict conflict => conflict.Reason ==
                     ResourceGroupRevisionConflictReason.GitOwnedConfiguration
                         ? new StaleGitExecution()

@@ -85,7 +85,8 @@ public sealed record GitLifecycleDependency(
     GitLifecycleResourceReference Dependent,
     GitLifecycleResourceReference Target,
     DeclarationVersionToken Version,
-    GitLifecycleDependencyOrder Order = GitLifecycleDependencyOrder.BeforeRemoval
+    GitLifecycleDependencyOrder Order = GitLifecycleDependencyOrder.BeforeRemoval,
+    GitLifecycleManagingResource? ManagedOn = null
 );
 
 public sealed record ReadLifecycleDependenciesRequest(
@@ -123,7 +124,14 @@ public sealed record GitLifecycleUnsupported : IDeclarationFailure;
 
 public sealed record GitLifecycleResourceProtected : IDeclarationFailure;
 
-public sealed record GitLifecycleDependencyRetained : IDeclarationFailure;
+/// <summary>Another resource still uses the resource. An owner that refuses a removal itself leaves Blockers empty.</summary>
+public sealed record GitLifecycleDependencyRetained : IDeclarationFailure
+{
+    public GitLifecycleBlockers? Blockers { get; init; }
+}
+
+/// <summary>A build or a deployment of the resource is running, so it cannot be removed yet.</summary>
+public sealed record GitLifecycleOperationInProgress : IDeclarationFailure;
 
 public sealed record GitLifecycleApprovalStale : IDeclarationFailure;
 

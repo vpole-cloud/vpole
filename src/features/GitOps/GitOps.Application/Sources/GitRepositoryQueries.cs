@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Features.GitOps.Application.Endpoints.Sources;
+using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Mongo;
 using Pole.Features.GitOps.Application.Runs;
 using Pole.Features.GitOps.Domain;
@@ -14,7 +15,8 @@ public sealed class GitRepositoryQueries(
     IMongoCollection<GitSynchronizationState> states,
     IMongoCollection<GitReconciliationRun> runs,
     IMongoCollection<ManagedDeclaration> inventory,
-    GitOperationReportReader reports
+    GitOperationReportReader reports,
+    GitBlockViews blocks
 )
 {
     public async Task<RepositorySourceView?> SourceAsync(
@@ -176,7 +178,7 @@ public sealed class GitRepositoryQueries(
             operations.Length > pageSize);
     }
 
-    private static RepositoryRunView ToView(GitReconciliationRun run, RepositoryOperationSummary? operations) => new(
+    private RepositoryRunView ToView(GitReconciliationRun run, RepositoryOperationSummary? operations) => new(
         run.Id,
         run.Stamp.Source.SourceId,
         run.Stamp.ConfigurationRevision,
@@ -187,9 +189,7 @@ public sealed class GitRepositoryQueries(
         run.Initiator.RequestedByUserId,
         Status(run),
         run.CreatedAtUtc,
-        run.Diagnostics
-            .Select(item => new RepositoryRunDiagnosticView(item.Code, item.File, item.Document, item.Field))
-            .ToArray(),
+        run.Diagnostics.Select(item => blocks.View(run.Stamp.Source.TenantId, item)).ToArray(),
         operations,
         run.Input switch
         {

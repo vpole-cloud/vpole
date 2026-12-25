@@ -96,6 +96,7 @@ public static class GitOpsFeature
         services.AddScoped<RepositorySourceJob>();
         services.AddSingleton(sp => sp.GetRequiredService<IMongoDatabase>()
             .GetCollection<GitAcceptedReference>(RepositoryCollections.References));
+        services.AddScoped<GitBlockViews>();
         services.AddScoped<GitRepositoryQueries>();
         services.AddScoped<GitRepositoryInventory>();
         services.AddScoped<GitAdoptionCandidates>();

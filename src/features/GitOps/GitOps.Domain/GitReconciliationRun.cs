@@ -108,11 +108,43 @@ public sealed record GitRunFinished(
     DateTime FinishedAtUtc
 ) : GitRunState;
 
+/// <param name="Block">Null when the code says everything, and in runs stored before it existed.</param>
 public sealed record GitRunDiagnostic(
     string Code,
     string? File,
     int? Document,
-    string? Field
+    string? Field,
+    [property: BsonDefaultValue(null)] GitRunBlock? Block
+);
+
+/// <summary>
+///     What a blocked plan was about when the run ended. It keeps names and IDs without the person who may see them, so
+///     every reader has to check that first.
+/// </summary>
+public sealed record GitRunBlock(
+    GitResourceIdentity? Resource,
+    GitRunMissingReference? MissingReference,
+    ImmutableArray<GitRunBlocker> Blockers,
+    int BlockerTotal
+);
+
+public sealed record GitRunMissingReference(
+    string Kind,
+    string Name
+);
+
+public sealed record GitRunBlocker(
+    GitResourceIdentity Dependent,
+    GitResourceIdentity Required,
+    GitLifecycleBlockerManager ManagedBy,
+    string? SourceId,
+    GitLifecyclePresence? Presence,
+    GitRunBlockerPage? ManagedOn
+);
+
+public sealed record GitRunBlockerPage(
+    string ResourceTypeId,
+    string ResourceId
 );
 
 public enum GitRunCompletion

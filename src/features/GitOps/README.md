@@ -193,6 +193,16 @@ failed or partially applied run prevents this reuse optimization.
 The former manual snapshot/resume routes are removed. There is no public YAML apply API.
 Responses do not expose raw manifests, accepted specs, credentials or Secret values.
 
+A plan that vPole refuses answers `409 gitops.preview-blocked`; an automatic removal stores the same information in the
+diagnostics of its run. Both have a stable `reason` (`code` in a run), the `resource` of the source that it is about, and
+for a resource that is still in use the `blockers`: what uses it, who manages that (by hand, another source, this source),
+whether it is already being deleted, and the page that manages it. One answer names at most 20 blockers and counts the rest
+in `omittedBlockerCount`. A run describes the state when it ended.
+
+Blockers can be in any resource group. So their names, the `resource` and the other source are only for a caller who can
+read every group; anyone else gets `hiddenBlockerCount`. `GitBlockViews` decides this at every read, because a run stores
+the names without a person. Realtime events and audit records do not contain them.
+
 Accepted source requests are recorded in the tenant audit log with the requesting user as actor;
 replays, unchanged policies and repeated pause or delete requests record nothing, and creating a
 preview is exempt. See [the audit README](../Audit/README.md#recording-a-mutation).

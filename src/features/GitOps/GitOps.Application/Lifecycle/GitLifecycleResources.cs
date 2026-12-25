@@ -7,8 +7,16 @@ using Pole.Features.GitOps.Application.Mongo;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
+using Pole.Features.GitOps.Primitives;
 
 namespace Pole.Features.GitOps.Application.Lifecycle;
+
+/// <summary>A dependency that stops a plan, with the inventory entry of the dependent when a source owns it.</summary>
+internal sealed record GitBlockingDependency(
+    GitResourceIdentity Dependent,
+    GitResourceIdentity Required,
+    ManagedDeclaration? Owner
+);
 
 public sealed class GitLifecycleResources(
     DeclarativeProviderRegistry providers,
@@ -16,6 +24,8 @@ public sealed class GitLifecycleResources(
     IMongoCollection<ManagedDeclaration> inventory
 )
 {
+    private const int BlockerLimit = 20;
+
     private readonly IReadOnlyDictionary<string, IDeclarativeLifecycleDependencyProvider> contributors
         = dependencies.ToDictionary(item => item.DependencyOwner, StringComparer.Ordinal);
 
@@ -83,6 +93,57 @@ public sealed class GitLifecycleResources(
                     session,
                     ct));
         return result.DistinctBy(item => (item.Dependent, item.Target)).ToArray();
+    }
+
+    /// <summary>
+    ///     The refusal of a plan of <paramref name="source" /> that names what blocks it. A dependent that uses several
+    ///     resources of the plan is one blocker. The refusal is about one resource only when all blockers use the same one.
+    /// </summary>
+    internal async Task<GitPreviewRejected> RetainedAsync(
+        RepositorySource source,
+        IReadOnlyCollection<GitBlockingDependency> blocking,
+        Func<ManagedDeclaration, bool> declared,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var distinct = blocking.OrderBy(item => item.Dependent.Kind, StringComparer.Ordinal)
+            .ThenBy(item => item.Dependent.Name, StringComparer.Ordinal)
+            .ThenBy(item => item.Dependent.ResourceId, StringComparer.Ordinal)
+            .ThenBy(item => item.Required.Kind, StringComparer.Ordinal)
+            .ThenBy(item => item.Required.Name, StringComparer.Ordinal)
+            .DistinctBy(item => (item.Dependent.Kind, item.Dependent.ResourceId))
+            .ToArray();
+        var shown = distinct.Take(BlockerLimit).ToArray();
+        var managedOn = new Dictionary<(string Dependent, string Required), GitLifecycleManagingResource?>();
+        foreach (var required in shown.Select(item => item.Required).Distinct())
+            foreach (var dependency in await DependenciesAsync(source.TenantId, required, session, ct))
+                managedOn[(dependency.Dependent.ResourceId, required.ResourceId)] = dependency.ManagedOn;
+
+        var items = new List<GitLifecycleBlocker>();
+        foreach (var item in shown)
+        {
+            var manager = item.Owner switch
+            {
+                null => GitLifecycleBlockerManager.Manual,
+                { } owner when owner.SourceId != source.Id => GitLifecycleBlockerManager.AnotherSource,
+                { } owner when declared(owner) => GitLifecycleBlockerManager.ThisSourceDeclared,
+                _ => GitLifecycleBlockerManager.ThisSourceRemoved,
+            };
+            var read = await ReadAsync(source.TenantId, item.Dependent, session, ct);
+            items.Add(
+                new GitLifecycleBlocker(
+                    Reference(item.Dependent),
+                    Reference(item.Required),
+                    manager,
+                    manager == GitLifecycleBlockerManager.AnotherSource ? item.Owner!.SourceId : null,
+                    (read.Value as GitLifecycleResourceSnapshot)?.Presence,
+                    managedOn.GetValueOrDefault((item.Dependent.ResourceId, item.Required.ResourceId))));
+        }
+
+        var resources = blocking.Select(item => item.Required).Distinct().Take(2).ToArray();
+        return new GitPreviewRejected(
+            new GitLifecycleDependencyRetained { Blockers = new GitLifecycleBlockers(items, distinct.Length) },
+            resources.Length == 1 ? resources[0] : null);
     }
 
     public async Task<FenceDeclarationOutcome> FenceDependenciesAsync(

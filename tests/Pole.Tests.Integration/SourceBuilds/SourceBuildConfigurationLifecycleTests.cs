@@ -97,7 +97,7 @@ public sealed class SourceBuildConfigurationLifecycleTests(
                 new RemoveLifecycleResourceRequest(authorization.Authority, snapshot.Resource, snapshot.Version),
                 session,
                 default)).Value);
-        Assert.IsType<GitLifecycleDependencyRetained>(blocked.Failure);
+        Assert.IsType<GitLifecycleOperationInProgress>(blocked.Failure);
         await session.AbortTransactionAsync();
         Assert.Equal(
             0,

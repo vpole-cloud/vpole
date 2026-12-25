@@ -216,8 +216,8 @@ internal sealed class DeclarativeSourceBuildConfigurationProvider(
         {
             SourceBuildConfigurationRemovalRecorded or SourceBuildConfigurationNotFound =>
                 new GitLifecycleResourceRemoved(),
-            SourceBuildConfigurationHasActiveJobs or SourceBuildConfigurationInUse => new DeclarationReadBlocked(
-                new GitLifecycleDependencyRetained()),
+            SourceBuildConfigurationHasActiveJobs => new DeclarationReadBlocked(new GitLifecycleOperationInProgress()),
+            SourceBuildConfigurationInUse => new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
             SourceBuildConfigurationGitOwned => new StaleGitExecution(),
         };
     }

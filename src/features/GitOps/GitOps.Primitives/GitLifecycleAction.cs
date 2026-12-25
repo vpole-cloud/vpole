@@ -9,6 +9,21 @@ public enum GitLifecycleProtection { ConfigurationOnly, ProtectedData }
 
 public enum GitLifecyclePresence { Active, Deleting }
 
+/// <summary>Who manages a resource that blocks a lifecycle plan, seen from the source of that plan.</summary>
+public enum GitLifecycleBlockerManager
+{
+    /// <summary>No Git source declares it.</summary>
+    Manual,
+
+    AnotherSource,
+
+    /// <summary>The same source still declares it.</summary>
+    ThisSourceDeclared,
+
+    /// <summary>The same source removes it, but it has to be gone before the plan can start.</summary>
+    ThisSourceRemoved,
+}
+
 public enum GitLifecycleVersionSemantics { ObservedDocuments, ManagedConfiguration }
 
 public enum GitPreviewReferenceState { Existing, Planned }

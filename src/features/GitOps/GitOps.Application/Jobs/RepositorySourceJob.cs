@@ -70,7 +70,7 @@ public sealed class RepositorySourceJob(
             // Retain bounded recovery state, while letting unexpected failures reach the normal job error path.
             await runs.DelayAsync(
                 claim.Handle,
-                new GitRunDiagnostic("ExecutionInfrastructureFailure", null, null, null),
+                new GitRunDiagnostic("ExecutionInfrastructureFailure", null, null, null, null),
                 ct);
             throw;
         }
@@ -168,7 +168,7 @@ public sealed class RepositorySourceJob(
                 if (!compiled.Valid)
                 {
                     var diagnostics = compiled.Diagnostics
-                        .Select(item => new GitRunDiagnostic(item.Code, item.File, item.Document, item.Field))
+                        .Select(item => new GitRunDiagnostic(item.Code, item.File, item.Document, item.Field, null))
                         .ToImmutableArray();
                     return await runs.CompleteAsync(claim.Handle, GitRunCompletion.Failed, diagnostics, ct)
                         ? new RepositoryExecutionReport(RepositoryExecutionDisposition.Handled, null, [])
@@ -243,14 +243,14 @@ public sealed class RepositorySourceJob(
         GitRunHandle handle,
         string code,
         CancellationToken ct) =>
-        await runs.CompleteAsync(handle, GitRunCompletion.Failed, [new GitRunDiagnostic(code, null, null, null)], ct)
+        await runs.CompleteAsync(handle, GitRunCompletion.Failed, [new GitRunDiagnostic(code, null, null, null, null)], ct)
             ? new RepositoryExecutionReport(RepositoryExecutionDisposition.Handled, null, [])
             : Lost();
 
     private async Task<RepositoryExecutionReport> DelayAsync(GitRunHandle handle, CancellationToken ct) =>
         await runs.DelayAsync(
             handle,
-            new GitRunDiagnostic(nameof(RepositoryTemporarilyUnavailable), null, null, null),
+            new GitRunDiagnostic(nameof(RepositoryTemporarilyUnavailable), null, null, null, null),
             ct)
             ? new RepositoryExecutionReport(RepositoryExecutionDisposition.Handled, null, [])
             : Lost();

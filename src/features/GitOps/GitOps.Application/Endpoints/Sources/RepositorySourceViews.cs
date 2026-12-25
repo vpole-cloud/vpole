@@ -52,11 +52,46 @@ public sealed record RepositorySourceView(
     GitPrunePolicy Prune
 );
 
+public sealed record BlockedResourceView(
+    string Kind,
+    string Name,
+    string ResourceId
+);
+
+public sealed record BlockedReferenceView(
+    string Kind,
+    string Name
+);
+
+/// <summary>The resource whose page in the console manages the blocker.</summary>
+public sealed record PlanBlockerPageView(
+    string ResourceTypeId,
+    string ResourceId
+);
+
+public sealed record PlanBlockerView(
+    BlockedResourceView Resource,
+    BlockedResourceView Required,
+    GitLifecycleBlockerManager ManagedBy,
+    string? SourceId,
+    GitLifecyclePresence? Presence,
+    PlanBlockerPageView? Page
+);
+
+/// <summary>
+///     Why a run stopped, as it was when the run ended. <paramref name="HiddenBlockerCount" /> counts blockers for a
+///     caller who may not see their names; <paramref name="OmittedBlockerCount" /> counts the ones after the first 20.
+/// </summary>
 public sealed record RepositoryRunDiagnosticView(
     string Code,
     string? File,
     int? Document,
-    string? Field
+    string? Field,
+    BlockedResourceView? Resource,
+    BlockedReferenceView? MissingReference,
+    IReadOnlyList<PlanBlockerView> Blockers,
+    int OmittedBlockerCount,
+    int HiddenBlockerCount
 );
 
 public sealed record RepositoryRunView(
