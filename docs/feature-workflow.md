@@ -34,8 +34,8 @@ transaction boundary and each asynchronous step.
 - Edit the comment by its ID: `gh api -X PATCH "repos/{owner}/{repo}/issues/comments/<id>" -F body=@<file>`.
   Agents share the maintainer's GitHub account, so "edit my last comment" can overwrite the maintainer's text.
 - The repository and its issues are public. Leave out secrets, personal data and details of private environments.
-- **Never publish a plan or diagnosis that reveals an unfixed [private vulnerability](#vulnerabilities).** A
-  vulnerability that needs a vPole account is planned in public like any other bug.
+- **Never publish a plan or diagnosis that reveals an unfixed [private vulnerability](#vulnerabilities).** Any
+  other vulnerability is planned in public like any other bug.
 - For a bug, the page is the reproduced cause, the fix and the regression test. Add the diagram only when
   the failure crosses features.
 - For work without an issue, show the page in the conversation and keep it in the task notes. Creating an
@@ -124,15 +124,16 @@ epic, finish the current task and give the maintainer the link.
 ## Vulnerabilities
 
 Private handling protects installations of other people. The maintainer is still the only user of vPole, so a
-vulnerability is handled in public, like any other bug, when an attacker needs a vPole account to use it. This includes
-a missing permission check and a way around tenant isolation. Say in the issue what access the attacker needs.
+vulnerability is handled in public, like any other bug, when an attacker needs a vPole account to use it and it is not
+one of the private kinds below. This includes a missing permission check and a way around tenant isolation; an epic
+session may approve the plan of such a fix. Say in the issue what access the attacker needs.
 
-**Private** is a vulnerability that reaches further:
+**Private**, even when the attacker needs an account, is a vulnerability that reaches further:
 
 - it works without signing in to vPole;
 - it exposes secrets that are valid outside vPole, such as a Git provider token;
 - it leads from a workload to the host or to the network around the cluster;
-- it lets someone change the published images, the CI or the repository.
+- it lets someone change the published images, the CI or this repository.
 
 When it is unclear which kind a defect is, treat it as private. Publish nothing about it, neither in an issue nor in
 a plan, pull request, commit or review. Show it to the maintainer in the conversation, keep it in the local task
