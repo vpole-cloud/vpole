@@ -279,6 +279,56 @@ test('entered values are confirmed before leaving and gone after another section
   )
 })
 
+test('values copied one by one from another window stay, but not longer than five minutes', async ({
+  page,
+  api,
+}) => {
+  // The test browser always reports the focus, so the page is told when another window has it.
+  await page.addInitScript(() => {
+    let focused = true
+    document.hasFocus = () => focused
+    for (const type of ['blur', 'focus'])
+      window.addEventListener(
+        type,
+        (event) => {
+          if (event.target === window) focused = type === 'focus'
+        },
+        true,
+      )
+  })
+  const switchWindow = (event: 'blur' | 'focus') =>
+    page.evaluate((type) => window.dispatchEvent(new Event(type)), event)
+  world(api, { keyNames: ['DATABASE_PASSWORD', 'DATABASE_USER'] })
+  await page.clock.install()
+  const main = page.getByRole('main')
+  const value = (row: number) => main.getByLabel(`Value ${row}`, { exact: true })
+  await page.goto('/secrets/secret-db/values')
+  await expect(main.getByText('You can switch to another window to copy values.')).toBeVisible()
+  await value(1).fill('not-a-real-value')
+  await switchWindow('blur')
+  await page.clock.runFor('04:00')
+  await switchWindow('focus')
+  await value(2).fill('not-a-real-user')
+  await switchWindow('blur')
+  await page.clock.runFor('04:00')
+  await switchWindow('focus')
+  await main.getByRole('button', { name: 'Replace values' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace values' }).click()
+  await expect(page.getByText('Version 2 was saved.')).toBeVisible()
+  expect(api.requestsTo('POST', `${root}/versions`)[0].body).toMatchObject({
+    values: { DATABASE_PASSWORD: 'not-a-real-value', DATABASE_USER: 'not-a-real-user' },
+  })
+
+  await value(1).fill('not-a-real-value')
+  await switchWindow('blur')
+  await page.clock.runFor('05:00')
+  await expect(value(1)).toHaveValue('')
+  await expect(
+    main.getByText('The values were cleared because you were away from this window for 5 minutes.'),
+  ).toBeVisible()
+  expect(await kept(page)).not.toContain('not-a-real')
+})
+
 test('values replaced by somebody else must be checked before they are replaced again', async ({
   page,
   api,

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Button, Field, FieldAction, Notice } from '../../ui/components'
-import type { ValueRow } from './useWriteOnlyValues'
+import type { ClearReason, ValueRow } from './useWriteOnlyValues'
 
 /** The keys and values of a Secret, to be entered completely. */
 export function SecretValueFields({
@@ -13,7 +13,7 @@ export function SecretValueFields({
 }: {
   rows: ValueRow[]
   onChange: (rows: ValueRow[]) => void
-  cleared: boolean
+  cleared: ClearReason | null
   /** The keys are declared elsewhere; only their values can be entered. */
   fixedKeys?: boolean
 }) {
@@ -22,7 +22,13 @@ export function SecretValueFields({
   return (
     <div className="secret-values">
       {cleared && (
-        <Notice>The values were cleared because you left the form. Enter all of them again.</Notice>
+        <Notice>
+          The values were cleared because{' '}
+          {cleared === 'away'
+            ? 'you were away from this window for 5 minutes.'
+            : 'you left the form.'}{' '}
+          Enter all of them again.
+        </Notice>
       )}
       {rows.map((row, index) => (
         <div className="secret-value-row" key={index}>

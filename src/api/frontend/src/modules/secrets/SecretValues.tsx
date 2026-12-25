@@ -11,7 +11,12 @@ import { Button, ConfirmationDialog, Notice, RequiredFieldsNote } from '../../ui
 import { useSecretScope } from './queries'
 import { SecretKeys } from './SecretOverview'
 import { SecretValueFields } from './SecretValueFields'
-import { useClearOnLeave, useWriteOnlyValues, validateValues } from './useWriteOnlyValues'
+import {
+  useClearOnLeave,
+  useWriteOnlyValues,
+  validateValues,
+  type ClearReason,
+} from './useWriteOnlyValues'
 
 export function SecretValues({
   secret,
@@ -68,12 +73,18 @@ function ReplaceValues({
   const [validation, setValidation] = useState('')
   const [confirming, setConfirming] = useState(false)
   const mutation = useScopedMutation(`${origin.writeIdentity}:${secret.id}`)
+  const { clear } = values
   const { cancel } = mutation
-  const leave = useCallback(() => {
-    cancel()
-    setConfirming(false)
-  }, [cancel])
-  useClearOnLeave(values.clear, leave, active)
+  const forget = useCallback(
+    (reason: ClearReason) => {
+      clear(reason)
+      setConfirming(false)
+      // A request that is being sent finishes while the person is away; canceled, its result is unknown.
+      if (reason === 'left') cancel()
+    },
+    [clear, cancel],
+  )
+  const stillEntered = useClearOnLeave(forget, values.filled, active)
   const dirty =
     values.rows.some((row) => row.confirmed) ||
     JSON.stringify(values.rows.map((row) => row.key)) !==
@@ -89,11 +100,11 @@ function ReplaceValues({
   // An untouched form follows the secret; a draft waits for its author.
   if (changed && !dirty && !mutation.busy) {
     setBase({ version: secret.currentVersion, keys: secret.keyNames })
-    values.restart(secret.keyNames)
+    values.replaceKeys(secret.keyNames)
   }
   const refused =
     mutation.error instanceof SecretApiError && mutation.error.code === 'secrets.version-conflict'
-  // Only a draft can be in conflict; after an accepted replacement the form is empty again.
+  // Only a draft can be in conflict; an accepted replacement or five minutes away leave no draft.
   const conflict = dirty && (changed || refused)
   const missing = Boolean(secret.missingValueKeys?.length)
   const someStored = (secret.missingValueKeys?.length ?? 0) < secret.keyNames.length
@@ -113,7 +124,8 @@ function ReplaceValues({
               ? 'Enter every value again. vPole cannot show stored values.'
               : 'Enter every key again. vPole cannot show stored values, and a key that you leave out is removed.'}{' '}
         {fixedKeys && 'The keys are declared in Git. Change them there. '}
-        The values are cleared when you leave this section or switch to another window.
+        You can switch to another window to copy values. They are cleared when you leave this
+        section or stay away for 5 minutes.
       </p>
       {conflict && (
         <Notice tone="error">
@@ -139,6 +151,7 @@ function ReplaceValues({
       <form
         onSubmit={(event) => {
           event.preventDefault()
+          if (!stillEntered()) return
           const error = validateValues(values.rows)
           setValidation(error)
           if (!error && !mutation.busy && !conflict) setConfirming(true)
@@ -154,7 +167,7 @@ function ReplaceValues({
           />
         </fieldset>
         {validation && <Notice tone="warning">{validation}</Notice>}
-        {!refused && mutation.error instanceof Error && (
+        {!conflict && mutation.error instanceof Error && (
           <Notice tone="error">{mutation.error.message}</Notice>
         )}
         <div className="row-actions">
@@ -170,6 +183,7 @@ function ReplaceValues({
           busy={mutation.busy}
           onCancel={() => setConfirming(false)}
           onConfirm={() => {
+            if (!stillEntered()) return
             void mutation
               .run(
                 (signal) =>
