@@ -55,11 +55,7 @@ public sealed class ManifestCompiler(
                         if (envelope.ApiVersion != ApiVersion)
                         {
                             diagnostics.Add(
-                                new DeclarationDiagnostic(
-                                    file.Path,
-                                    index + 1,
-                                    "apiVersion",
-                                    "UnsupportedApiVersion"));
+                                new DeclarationDiagnostic(file.Path, index + 1, "apiVersion", "UnsupportedApiVersion"));
                             continue;
                         }
 

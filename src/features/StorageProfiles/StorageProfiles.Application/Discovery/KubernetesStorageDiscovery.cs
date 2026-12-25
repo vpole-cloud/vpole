@@ -99,9 +99,7 @@ internal static class KubernetesStorageDiscovery
         StorageOwnerValueRules.MongoIdentity(GetMetadataValue(PoleMetadataKeys.ResourceGroupId, labels, annotations)),
         StorageOwnerValueRules.OptionalText(GetMetadataValue(PoleMetadataKeys.ResourceType, annotations, labels), 253),
         StorageOwnerValueRules.ResourceIdentity(GetMetadataValue(PoleMetadataKeys.ResourceId, labels, annotations)),
-        StorageOwnerValueRules.OptionalText(
-            GetMetadataValue(PoleMetadataKeys.ResourceName, labels, annotations),
-            253));
+        StorageOwnerValueRules.OptionalText(GetMetadataValue(PoleMetadataKeys.ResourceName, labels, annotations), 253));
 
     private static string? GetMetadataValue(
         string key,

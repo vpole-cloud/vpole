@@ -78,7 +78,9 @@ public sealed class PostgresManifestTests
         Assert.Equal(
             placementMetadata.DeploymentId,
             inheritedMetadata["labels"]!["vpole.cloud/resource-deployment-id"]!.GetValue<string>());
-        Assert.Equal("pole/postgresql", inheritedMetadata["annotations"]!["vpole.cloud/resource-type"]!.GetValue<string>());
+        Assert.Equal(
+            "pole/postgresql",
+            inheritedMetadata["annotations"]!["vpole.cloud/resource-type"]!.GetValue<string>());
         Assert.Equal(2, spec["instances"]!.GetValue<int>());
 
         Assert.Equal("20Gi", storage["size"]!.GetValue<string>());

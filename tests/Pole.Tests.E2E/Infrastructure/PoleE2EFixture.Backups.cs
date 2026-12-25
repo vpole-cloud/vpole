@@ -180,7 +180,8 @@ public sealed partial class PoleE2EFixture
             {
                 var sources = await ReadKubectlJsonAsync(
                     [
-                        "get", "clusters.postgresql.cnpg.io", "-n", ns, "-l", "vpole.cloud/resource-id=" + resourceId, "-o",
+                        "get", "clusters.postgresql.cnpg.io", "-n", ns, "-l", "vpole.cloud/resource-id=" + resourceId,
+                        "-o",
                         "json"
                     ],
                     token);

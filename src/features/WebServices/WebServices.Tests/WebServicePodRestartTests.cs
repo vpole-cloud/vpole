@@ -111,8 +111,14 @@ public sealed class WebServicePodRestartTests
         .AddNamespace(Namespace)
         .SimulateControllers();
 
-    private static WebServiceResourceDeploymentMetadata Metadata(string releaseId, long generation = 1, long revision = 1) =>
-        WebServiceResourceDeploymentMetadata.Create(releaseId, generation, revision, DateTime.UnixEpoch.AddDays(revision));
+    private static WebServiceResourceDeploymentMetadata Metadata(
+        string releaseId,
+        long generation = 1,
+        long revision = 1) => WebServiceResourceDeploymentMetadata.Create(
+        releaseId,
+        generation,
+        revision,
+        DateTime.UnixEpoch.AddDays(revision));
 
     private static WebServiceInKubernetes Subject(string targetId = "target", string[]? hosts = null)
     {

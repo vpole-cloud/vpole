@@ -37,7 +37,8 @@ public sealed partial class KubernetesMetadataKeyTests
                 File.ReadAllText(path)))
             .Where(source => !source.RelativePath.StartsWith("src/api/frontend/dist/", StringComparison.Ordinal))
             .SelectMany(source => source.Lines
-                .Where(line => ForeignDomain().IsMatch(line.Text.Replace(ProblemTypePrefix, "", StringComparison.Ordinal)))
+                .Where(line =>
+                    ForeignDomain().IsMatch(line.Text.Replace(ProblemTypePrefix, "", StringComparison.Ordinal)))
                 .Where(line => (source.RelativePath, line.Text.Trim()) != RefusedApiVersion)
                 .Select(line => ArchitectureSources.Describe(source, line.Number, line.Text.Trim())))
             .ToArray();

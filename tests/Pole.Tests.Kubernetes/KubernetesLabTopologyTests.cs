@@ -23,7 +23,10 @@ public sealed class KubernetesLabTopologyTests(
         var nodes = await fixture.Client.CoreV1.ListNodeAsync();
         var pools = nodes.Items
             .Where(node => node.Metadata.Labels.ContainsKey("vpole.cloud/compute-pool"))
-            .ToDictionary(node => node.Metadata.Labels["vpole.cloud/compute-pool"], node => node, StringComparer.Ordinal);
+            .ToDictionary(
+                node => node.Metadata.Labels["vpole.cloud/compute-pool"],
+                node => node,
+                StringComparer.Ordinal);
 
         Assert.Equal(["general", "isolated", "memory"], pools.Keys.Order(StringComparer.Ordinal).ToArray());
         Assert.Contains(

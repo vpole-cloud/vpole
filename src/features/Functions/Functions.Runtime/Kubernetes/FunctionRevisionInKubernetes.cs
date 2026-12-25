@@ -241,15 +241,16 @@ public readonly record struct FunctionRevisionInKubernetes(
         return metadata;
     }
 
-    private WorkloadIdentityLabels PlacementIdentity => new(
-        App.TenantId,
-        App.ResourceGroupId,
-        Placement.IsolationScopeId,
-        Placement.RuntimeCellId,
-        Placement.DeploymentTargetId,
-        "function-app",
-        App.Id,
-        Placement.ResourceDeploymentId);
+    private WorkloadIdentityLabels PlacementIdentity =>
+        new(
+            App.TenantId,
+            App.ResourceGroupId,
+            Placement.IsolationScopeId,
+            Placement.RuntimeCellId,
+            Placement.DeploymentTargetId,
+            "function-app",
+            App.Id,
+            Placement.ResourceDeploymentId);
 
     private Dictionary<string, string> Labels() => new(PlacementIdentity.ToDictionary(), StringComparer.Ordinal)
     {

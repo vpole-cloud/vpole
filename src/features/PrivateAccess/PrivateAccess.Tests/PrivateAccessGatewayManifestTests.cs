@@ -115,9 +115,7 @@ public sealed class PrivateAccessGatewayManifestTests
         Assert.Equal(
             Endpoint.KubernetesNamespace,
             destination.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"]);
-        Assert.Equal(
-            Identity.TenantId,
-            destination.NamespaceSelector.MatchLabels[PoleMetadataKeys.TenantId]);
+        Assert.Equal(Identity.TenantId, destination.NamespaceSelector.MatchLabels[PoleMetadataKeys.TenantId]);
         Assert.Equal(
             Endpoint.ResourceDeploymentId,
             destination.PodSelector.MatchLabels[PoleMetadataKeys.ResourceDeploymentId]);

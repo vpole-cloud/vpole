@@ -336,7 +336,8 @@ public sealed class PostgresBackupReconciliationTests
             1,
             new UnconfirmedBackupArchiveDrain());
         Assert.IsType<BackupPolicyApplied>((await provider.ApplyScheduleAsync(desired, default)).Value);
-        api.Get("objectstores", "archive-archive-a")["metadata"]!["labels"]!["vpole.cloud/tenant-id"] = "another-tenant";
+        api.Get("objectstores", "archive-archive-a")["metadata"]!["labels"]!["vpole.cloud/tenant-id"]
+            = "another-tenant";
         var writes = api.Writes;
         Assert.IsType<BackupNativeOwnershipConflict>(
             (await provider.ApplyScheduleAsync(desired with { Revision = 2 }, default)).Value);

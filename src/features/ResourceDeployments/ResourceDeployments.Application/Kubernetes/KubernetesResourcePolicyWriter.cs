@@ -222,9 +222,7 @@ internal sealed class KubernetesResourcePolicyWriter(
     {
         var annotations = existing.Metadata?.Annotations;
         if (annotations is null ||
-            !annotations.TryGetValue(
-                PoleMetadataKeys.DeploymentGeneration,
-                out var generationValue) ||
+            !annotations.TryGetValue(PoleMetadataKeys.DeploymentGeneration, out var generationValue) ||
             !annotations.TryGetValue(
                 ResourcePolicyMetadata.TargetConfigurationRevisionAnnotation,
                 out var targetRevisionValue) ||

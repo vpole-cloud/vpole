@@ -664,7 +664,8 @@ internal sealed class PostgresNativeTestApi : DelegatingHandler
         NamespaceProperty = "owned",
         Generation = 2,
         ResourceVersion = "opaque-" + uid,
-        Labels = new Dictionary<string, string>(Identity.ToDictionary()) { ["vpole.cloud/deployment-generation"] = "2" },
+        Labels = new Dictionary<string, string>(Identity.ToDictionary())
+            { ["vpole.cloud/deployment-generation"] = "2" },
         Annotations = new Dictionary<string, string> { ["raw-native-canary"] = "native-canary-secret" },
         OwnerReferences = parent is null
             ? []

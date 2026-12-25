@@ -32,8 +32,7 @@ public sealed class KubernetesWorkloadDiagnosticsTests
         Uid = uid,
         NamespaceProperty = "owned",
         Labels = Identity.ToDictionary(),
-        Annotations = new Dictionary<string, string>
-            { [PoleMetadataKeys.DeploymentGeneration] = "1" },
+        Annotations = new Dictionary<string, string> { [PoleMetadataKeys.DeploymentGeneration] = "1" },
         OwnerReferences = owner is null
             ? []
             :

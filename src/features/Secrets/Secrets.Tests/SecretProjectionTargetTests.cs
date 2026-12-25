@@ -203,7 +203,8 @@ public sealed class SecretProjectionTargetTests
         var rejected = await fixture.Target.ApplyAsync(fixture.Projection, Decrypt, default);
         Assert.IsType<SecretProjectionOwnershipConflict>(rejected.Value);
         Assert.False(prepared);
-        var restored = fixture.Modify(secret => secret.Metadata.Labels["vpole.cloud/tenant-id"] = fixture.Secret.TenantId);
+        var restored = fixture.Modify(secret =>
+            secret.Metadata.Labels["vpole.cloud/tenant-id"] = fixture.Secret.TenantId);
         var failed = await fixture.Target.ApplyAsync(fixture.Projection, Decrypt, default);
         Assert.IsType<SecretProjectionDecryptionUnavailable>(failed.Value);
         Assert.True(prepared);

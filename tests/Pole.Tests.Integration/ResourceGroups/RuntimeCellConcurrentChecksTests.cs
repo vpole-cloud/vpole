@@ -147,8 +147,7 @@ public sealed class RuntimeCellConcurrentChecksTests
         _api.Modify<V1Namespace>(
             null,
             _cell.KubernetesNamespace,
-            item => item.Metadata.Labels[
-                foreign ? PoleMetadataKeys.RuntimeCellId : "example.com/changed"] = "changed");
+            item => item.Metadata.Labels[foreign ? PoleMetadataKeys.RuntimeCellId : "example.com/changed"] = "changed");
         gate.Release();
 
         var outcome = await check;

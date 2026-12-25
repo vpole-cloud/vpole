@@ -93,9 +93,7 @@ public sealed class PolicySelectorWriterTests
                 ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto>.Empty));
 
         AssertWritten(policy.Spec.PodSelector.MatchLabels, Pod.ToDictionary());
-        AssertWritten(
-            Assert.Single(Assert.Single(policy.Spec.Egress).To).PodSelector.MatchLabels,
-            Pod.ToDictionary());
+        AssertWritten(Assert.Single(Assert.Single(policy.Spec.Egress).To).PodSelector.MatchLabels, Pod.ToDictionary());
     }
 
     [Fact]
@@ -139,11 +137,7 @@ public sealed class PolicySelectorWriterTests
             TenantId,
             OtherPod.ResourceId,
             new PostgresDatabaseOwner("pole/seaweedfs", Pod.ResourceId),
-            new PostgresDatabaseSource(
-                Pod.ResourceGroupId,
-                Pod.IsolationScopeId,
-                OtherPod.DeploymentTargetId,
-                "filer"),
+            new PostgresDatabaseSource(Pod.ResourceGroupId, Pod.IsolationScopeId, OtherPod.DeploymentTargetId, "filer"),
             new PostgresDatabaseTarget(
                 OtherPod.ResourceDeploymentId,
                 OtherPod.DeploymentTargetId,

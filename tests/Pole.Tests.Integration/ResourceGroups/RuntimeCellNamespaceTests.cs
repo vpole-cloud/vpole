@@ -110,13 +110,9 @@ public sealed class RuntimeCellNamespaceTests
         Assert.Equal("restricted", manifest.Metadata.Labels["pod-security.kubernetes.io/enforce"]);
         Assert.Equal(runtimeCell.TenantId, manifest.Metadata.Labels[PoleMetadataKeys.TenantId]);
         Assert.Equal(runtimeCell.ResourceGroupId, manifest.Metadata.Labels[PoleMetadataKeys.ResourceGroupId]);
-        Assert.Equal(
-            runtimeCell.IsolationScopeId,
-            manifest.Metadata.Labels[PoleMetadataKeys.IsolationScopeId]);
+        Assert.Equal(runtimeCell.IsolationScopeId, manifest.Metadata.Labels[PoleMetadataKeys.IsolationScopeId]);
         Assert.Equal(runtimeCell.Id, manifest.Metadata.Labels[PoleMetadataKeys.RuntimeCellId]);
-        Assert.Equal(
-            runtimeCell.DeploymentTargetId,
-            manifest.Metadata.Labels[PoleMetadataKeys.DeploymentTargetId]);
+        Assert.Equal(runtimeCell.DeploymentTargetId, manifest.Metadata.Labels[PoleMetadataKeys.DeploymentTargetId]);
     }
 
     [Fact]
@@ -234,9 +230,7 @@ public sealed class RuntimeCellNamespaceTests
         Assert.Equal(1, handler.CreateRequests);
         Assert.NotNull(handler.CreatedNamespace);
         Assert.Equal(runtimeCell.KubernetesNamespace, handler.CreatedNamespace.Metadata.Name);
-        Assert.Equal(
-            runtimeCell.Id,
-            handler.CreatedNamespace.Metadata.Labels[PoleMetadataKeys.RuntimeCellId]);
+        Assert.Equal(runtimeCell.Id, handler.CreatedNamespace.Metadata.Labels[PoleMetadataKeys.RuntimeCellId]);
         Assert.Equal(2, handler.PolicyCreateRequests);
         Assert.Equal(runtimeCell.KubernetesNamespace, handler.CreatedPolicy!.Metadata.NamespaceProperty);
     }

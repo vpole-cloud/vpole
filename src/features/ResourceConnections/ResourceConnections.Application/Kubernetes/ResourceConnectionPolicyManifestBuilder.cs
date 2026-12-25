@@ -181,10 +181,14 @@ public static class ResourceConnectionPolicyManifestBuilder
     /// <summary>
     ///     Whether this connection wrote the egress policy, for any destination: a moved destination replaces it.
     /// </summary>
-    public static bool IsOwnedEgress(V1NetworkPolicy policy, string tenantId, string connectionId) =>
-        policy.Metadata?.Labels is { } labels && HasLabel(labels, PoleMetadataKeys.TenantId, tenantId) &&
-        HasLabel(labels, ConnectionLabel, connectionId) && labels.ContainsKey(DestinationRuntimeCellLabel) &&
-        policy.Metadata.Name?.StartsWith(EgressPolicyName(connectionId, ""), StringComparison.Ordinal) == true;
+    public static bool IsOwnedEgress(
+        V1NetworkPolicy policy,
+        string tenantId,
+        string connectionId) => policy.Metadata?.Labels is { } labels &&
+        HasLabel(labels, PoleMetadataKeys.TenantId, tenantId) && HasLabel(labels, ConnectionLabel, connectionId) &&
+        labels.ContainsKey(DestinationRuntimeCellLabel) && policy.Metadata.Name?.StartsWith(
+            EgressPolicyName(connectionId, ""),
+            StringComparison.Ordinal) == true;
 
     public static bool MatchesDesired(V1NetworkPolicy current, V1NetworkPolicy desired)
     {

@@ -92,11 +92,16 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         SeedDatabase(_claim, item => item["metadata"]!["labels"]!["vpole.cloud/tenant-id"] = Id());
         await AssertRefusedAsync();
 
-        _api.Modify(Cnpg, "databases", Namespace, Name(_claim), item =>
-        {
-            item["metadata"]!["labels"]!["vpole.cloud/tenant-id"] = _claim.TenantId;
-            item["metadata"]!["annotations"]![PostgresManagedDatabaseManifests.RevisionAnnotation] = "5";
-        });
+        _api.Modify(
+            Cnpg,
+            "databases",
+            Namespace,
+            Name(_claim),
+            item =>
+            {
+                item["metadata"]!["labels"]!["vpole.cloud/tenant-id"] = _claim.TenantId;
+                item["metadata"]!["annotations"]![PostgresManagedDatabaseManifests.RevisionAnnotation] = "5";
+            });
         await AssertRefusedAsync();
 
         _api.Modify(Cnpg, "databases", Namespace, Name(_claim), item =>
@@ -173,8 +178,11 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         Assert.True(await _native.DeleteEgressPoliciesAsync(_client, _claim, default));
         Assert.Empty(_api.List<V1NetworkPolicy>());
 
-        var foreign = PostgresManagedDatabaseManifests.egressPolicy(_claim, source with { KubernetesNamespace = "foreign" });
-        foreign.Metadata.Labels = new Dictionary<string, string>(foreign.Metadata.Labels) { ["vpole.cloud/tenant-id"] = Id() };
+        var foreign = PostgresManagedDatabaseManifests.egressPolicy(
+            _claim,
+            source with { KubernetesNamespace = "foreign" });
+        foreign.Metadata.Labels = new Dictionary<string, string>(foreign.Metadata.Labels)
+            { ["vpole.cloud/tenant-id"] = Id() };
         _api.Seed(foreign);
         Assert.False(await _native.DeleteEgressPoliciesAsync(_client, _claim, default));
         Assert.NotNull(_api.Get<V1NetworkPolicy>("foreign", name));
