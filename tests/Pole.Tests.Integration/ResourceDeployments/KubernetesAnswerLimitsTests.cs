@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Net;
 using System.Text;
@@ -18,6 +19,9 @@ namespace Pole.Tests.Integration.ResourceDeployments;
 public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
 {
     private static readonly TimeSpan Limit = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>For an answer that must arrive in full, so a pause of a busy computer must not reach it.</summary>
+    private static readonly TimeSpan PatientLimit = TimeSpan.FromSeconds(3);
 
     /// <summary>Longer, because it also covers the TLS connection on a busy computer.</summary>
     private static readonly TimeSpan HeadersLimit = TimeSpan.FromSeconds(2);
@@ -40,10 +44,16 @@ public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
         var client = Assert.IsAssignableFrom<IKubernetes>(
             KubernetesClientSecurity.CreateForStored(credential, CancellationToken.None).Value);
         using var owned = client;
+        var request = _api.Gate(_ => true);
         await StallAsync();
-        using var caller = new CancellationTokenSource(Limit);
+        using var caller = new CancellationTokenSource();
 
-        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ReadAsync(client, caller.Token));
+        var call = ReadAsync(client, caller.Token);
+        // The connection does not use up the time, so the call never ends before it takes the stalled answer.
+        await request.Reached.WaitAsync(TestLimit);
+        request.Release();
+        caller.CancelAfter(Limit);
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
 
         Assert.True(caller.IsCancellationRequested);
         Assert.IsNotType<TimeoutException>(exception.InnerException);
@@ -84,7 +94,7 @@ public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
     [InlineData(false)]
     public async Task Body_that_breaks_off_is_a_failed_request(bool http2)
     {
-        using var client = CreateClient(http2);
+        using var client = CreateClient(http2, PatientLimit);
         var body = await StallAsync();
         await body.CompleteAsync(new IOException("The connection was lost."));
 
@@ -96,23 +106,26 @@ public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
     [Fact]
     public async Task Slow_body_finishes_after_more_than_the_limit()
     {
-        using var client = CreateClient();
+        var limit = PatientLimit;
+        using var client = CreateClient(bodyProgress: limit);
+        var request = _api.Gate(_ => true);
         var body = Respond(HttpStatusCode.OK);
-        var writing = Task.Run(async () =>
+        var read = ReadAsync(client);
+        // Only the time of the body counts, not the time of the connection.
+        await request.Reached.WaitAsync(TestLimit);
+        request.Release();
+        var clock = Stopwatch.StartNew();
+        foreach (var part in """{"metadata":{"name":"slow"}}""")
         {
-            foreach (var part in """{"metadata":{"name":"slow"}}""".Chunk(4))
-            {
-                await WriteAsync(body, new string(part));
-                await Task.Delay(Limit / 4);
-            }
+            await WriteAsync(body, part.ToString());
+            await Task.Delay(limit / 25);
+        }
 
-            await body.CompleteAsync();
-        });
+        var duration = clock.Elapsed;
+        await body.CompleteAsync();
 
-        var read = await ReadAsync(client);
-
-        Assert.Equal("slow", read.Metadata.Name);
-        await writing;
+        Assert.Equal("slow", (await read).Metadata.Name);
+        Assert.True(duration > limit, $"The body took {duration}, which does not exceed the limit of {limit}.");
     }
 
     [Fact]
@@ -183,7 +196,7 @@ public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
     [Fact]
     public async Task Error_answer_keeps_its_status_and_text()
     {
-        using var client = CreateClient();
+        using var client = CreateClient(bodyProgress: PatientLimit);
         _api.Fail(_ => true, HttpStatusCode.Conflict, message: "changed meanwhile");
 
         var error = await Assert.ThrowsAsync<HttpOperationException>(() => ReadAsync(client));
@@ -192,10 +205,10 @@ public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
         Assert.Contains("changed meanwhile", error.Response.Content);
     }
 
-    private k8s.Kubernetes CreateClient(bool http2 = true) => _server.CreateClient(
+    private k8s.Kubernetes CreateClient(bool http2 = true, TimeSpan? bodyProgress = null) => _server.CreateClient(
         http2,
         new KubernetesWatchHeaders(),
-        new KubernetesAnswerLimits(HeadersLimit, Limit));
+        new KubernetesAnswerLimits(HeadersLimit, bodyProgress ?? Limit));
 
     /// <summary>Answers the next request with the start of an object and nothing after it.</summary>
     private async Task<PipeWriter> StallAsync(HttpStatusCode status = HttpStatusCode.OK)

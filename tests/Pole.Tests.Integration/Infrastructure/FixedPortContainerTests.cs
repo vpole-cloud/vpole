@@ -62,7 +62,10 @@ public sealed class FixedPortContainerTests : IDisposable
         var created = new List<string>();
 
         await Assert.ThrowsAsync<ContainerNotRunningException>(() => FixedPortContainer.StartAsync(
-            port => Track(created, Redis(port).WithCommand("--no-such-option", "yes").Build()),
+            // A command that exits by itself can end before Testcontainers has seen the published port. Docker then
+            // reports no port, and Testcontainers waits 15 seconds for it and throws a TimeoutException. "sleep" runs
+            // until the startup callback, which comes after that check, and never opens the port of the wait strategy.
+            port => Track(created, Redis(port).WithCommand("sleep", "infinity").WithStartupCallback(KillAsync).Build()),
             evidenceDirectory: _evidence));
 
         await AssertRemovedAsync(Assert.Single(created));
@@ -73,6 +76,12 @@ public sealed class FixedPortContainerTests : IDisposable
         new ContainerBuilder("redis:7.4-alpine").WithTestOwnership(TestRunIdentity.Create())
             .WithPortBinding(port, 6379)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(6379));
+
+    private static async Task KillAsync(IContainer container, CancellationToken cancellationToken)
+    {
+        using var client = TestcontainersSettings.OS.DockerEndpointAuthConfig.GetDockerClientBuilder(Guid.Empty).Build();
+        await client.Containers.KillContainerAsync(container.Id, new(), cancellationToken);
+    }
 
     /// <summary>Asks the runtime, because the disposed container object no longer knows its ID.</summary>
     private static async Task AssertRemovedAsync(string containerId)
