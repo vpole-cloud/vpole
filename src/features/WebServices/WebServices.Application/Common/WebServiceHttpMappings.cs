@@ -163,7 +163,7 @@ public static class WebServiceHttpMappings
             HttpStatusCode.NotFound,
             WebServiceGroupLocator.NotFound.Code,
             WebServiceGroupLocator.NotFound.Title,
-            ("name", missing.Name)),
+            ("resourceName", missing.Name)),
         WebServiceLifecycleMutationStateError state => MapLifecycleMutationStateError(state),
         WebServiceHostnameAttachmentUnavailable unavailable => Problem(
             HttpStatusCode.Conflict,

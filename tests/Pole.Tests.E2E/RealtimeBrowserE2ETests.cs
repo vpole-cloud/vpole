@@ -1010,6 +1010,7 @@ public sealed class RealtimeBrowserE2ETests(
                 spec = Spec("initial"),
                 tags = new[] { "e2e", marker },
                 exposure = "Private",
+                replicas = 1,
                 expectedRevision,
             },
             ct,

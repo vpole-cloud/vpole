@@ -72,7 +72,11 @@ public sealed class ReleaseBrowserE2ETests(
             await SendAsync(
                 HttpMethod.Put,
                 $"/api/v1/web-services/{id}",
-                new { spec = Spec("changed"), tags = new[] { "e2e" }, exposure = "Private", expectedRevision = 1 },
+                new
+                {
+                    spec = Spec("changed"), tags = new[] { "e2e" }, exposure = "Private", replicas = 1,
+                    expectedRevision = 1,
+                },
                 ct);
             await WaitForReleaseAsync(id, 2, "Succeeded", ct);
             string browserEndpoint;

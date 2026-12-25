@@ -482,6 +482,7 @@ public sealed class TenantAccessRealtimeJourney(
                 spec = Spec("initial"),
                 tags = new[] { "e2e", marker },
                 exposure = "Private",
+                replicas = 1,
                 expectedRevision,
             },
             ct,
