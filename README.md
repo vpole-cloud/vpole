@@ -1,6 +1,6 @@
 # Console mockups, December 2026
 
-Mockups of the vPole console, accepted by the maintainer on 2026-12-24. The issues of
+Mockups of the vPole console, accepted by the maintainer on 2026-12-24 and 2026-12-25. The issues of
 [#269](https://github.com/vpole-cloud/vpole/issues/269) link to them. This branch holds only these files. It is never merged,
 and must not be deleted while an issue links to it.
 
@@ -13,6 +13,7 @@ theme. The pictures show the light theme unless the name says otherwise.
 | `web-service.html` | Web service: Overview, Deployments, Logs, Connections, connecting a resource, Configuration |
 | `create-group-integrations.html` | Resource group, new resource, web service from Git, new database, YAML, Integrations |
 | `entry-and-empty.html` | Sign-in, signed out, session ended, sign-in unavailable, invitation, no tenant, new tenant, states and texts of empty lists |
+| `administration.html` | Administration: first start, overview, tenants, new tenant, one tenant, cluster, network isolation, compute profiles, storage |
 
 All names and data are invented. The mockups show layout, wording and style; an issue decides what is built and when, and wins
 where it differs. Some screens need data that the API does not return yet.
@@ -29,6 +30,8 @@ where it differs. Some screens need data that the API does not return yet.
   session or a tenant, and absent when sign-in is unavailable. The text always says the same in words.
 - An empty list says in one sentence what the resource is for and offers its create action, if the user may create it. Only this
   message has a picture; a filter without results, a failure and an empty page do not.
+- Administration has its own menu with a yellow frame instead of the tenant selector, because its changes affect the whole
+  installation. It never shows what a tenant runs.
 - One status beside the name of a resource. Internal details are under "Deployment details".
 
 The HTML files embed the Fixel font by MacPaw under the SIL Open Font License, see `Fixel-OFL.txt`.
