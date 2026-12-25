@@ -334,7 +334,7 @@ it('offers restore only before the stored deletion deadline', async () => {
 })
 it('retries a failed deployment only for a user who may', async () => {
   const placement = {
-    ...webService().deployments[0],
+    ...webService().placement!,
     deploymentId: 'deployment',
     deploymentRevision: 4,
     status: 'DeleteFailed',

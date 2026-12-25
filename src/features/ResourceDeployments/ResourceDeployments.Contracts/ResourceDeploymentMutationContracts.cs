@@ -48,11 +48,6 @@ public sealed record ResourceDeploymentIngressConfigurationChanged(
     string ResourceDeploymentId
 );
 
-public sealed record ResourceDeploymentRetryUnavailable(
-    string ResourceId,
-    string ResourceDeploymentId
-);
-
 public sealed record ResourceDeploymentConnectionConflict(
     string ResourceId,
     string ConnectionId
@@ -67,7 +62,6 @@ public union ResourceDeploymentMutationError(
     ResourceDeploymentPlacementUnavailable,
     ResourceDeploymentReplacementTargetMismatch,
     ResourceDeploymentIngressConfigurationChanged,
-    ResourceDeploymentRetryUnavailable,
     ResourceDeploymentComputeConfigurationChanged);
 
 public union ResourceDeploymentMutationOutcome(PlacementSummaryDto, ResourceDeploymentMutationError);
@@ -107,30 +101,6 @@ public sealed record ResourceDeploymentResourceRevisionRequest(
     string ResourceId,
     long ResourceRevision
 );
-
-public enum ResourceDeploymentRequestedOperation
-{
-    Apply,
-    Delete,
-}
-
-public sealed record ResourceDeploymentExactRetryRequest(
-    string TenantId,
-    ResourceTypeId ResourceType,
-    string ResourceId,
-    string ResourceDeploymentId,
-    long ExpectedDeploymentRevision,
-    ResourceDeploymentRequestedOperation ExpectedOperation
-);
-
-/// <summary>
-///     Retries one exact failed physical deployment inside the caller-owned
-///     transaction so the logical resource mutation and retry outbox commit together.
-/// </summary>
-public delegate Task<ResourceDeploymentMutationOutcome> RetryExactResourceDeployment(
-    ResourceDeploymentExactRetryRequest request,
-    IClientSessionHandle session,
-    CancellationToken cancellationToken = default);
 
 /// <summary>
 ///     A replacement compute profile is checked and locked only when the placement does not use it yet. Otherwise the

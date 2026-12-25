@@ -83,7 +83,6 @@ public sealed class ResourceDeploymentBoundaryArchitectureTests
             typeof(MongoRequestResourceDeploymentSetApply),
             typeof(MongoRequestResourceDeploymentSetDeletion),
             typeof(MongoAdvanceResourceDeploymentRevision),
-            typeof(MongoRetryExactResourceDeployment),
             typeof(MongoLoadResourceDeployment),
             typeof(MongoLoadResourceDeployments),
             typeof(MongoLoadResourceDeploymentSet),

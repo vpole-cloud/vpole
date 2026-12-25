@@ -171,27 +171,15 @@ beforeEach(() => {
     name: 'Application',
     isolationScopeId: 'scope',
     exposure: { mode: 'Public' },
-    deployments: [
-      {
-        deploymentId: 'dep',
-        deploymentTargetId: 'target',
-        status: 'Applied',
-        desiredOperation: 'Apply',
-        desiredGeneration: 2,
-        observedGeneration: 2,
-        deploymentRevision: 2,
-      },
-      {
-        deploymentId: 'failed',
-        deploymentTargetId: 'other',
-        status: 'Failed',
-        failureCode: 'IngressApplyFailed',
-        desiredOperation: 'Apply',
-        desiredGeneration: 2,
-        observedGeneration: 1,
-        deploymentRevision: 2,
-      },
-    ],
+    placement: {
+      deploymentId: 'dep',
+      deploymentTargetId: 'target',
+      status: 'Applied',
+      desiredOperation: 'Apply',
+      desiredGeneration: 2,
+      observedGeneration: 2,
+      deploymentRevision: 2,
+    },
   } as WebService
   rows = [generated, custom]
   targetAvailable = true
@@ -297,8 +285,7 @@ beforeEach(() => {
         ],
         nextCursor: null,
       })
-    if (url.pathname.endsWith('/deployments/failed/hostnames')) return json([])
-    if (url.pathname.endsWith('/deployments/dep/hostnames')) {
+    if (/\/web-services\/(app|Application)\/hostnames$/.test(url.pathname)) {
       if (init?.method === 'POST' && attachFails)
         return Promise.resolve(
           new Response(
@@ -319,7 +306,7 @@ beforeEach(() => {
           hostname: body.relativeName === '@' ? zone.domain : `${body.relativeName}.${zone.domain}`,
           technicalName: body.technicalName,
         })
-        return heldAttach ?? json(service.deployments[0])
+        return heldAttach ?? json(service.placement)
       }
       return (
         heldBindings ??
@@ -338,7 +325,7 @@ beforeEach(() => {
           ),
         )
       rows = rows.filter((row) => row.id !== 'old')
-      return json(service.deployments[0])
+      return json(service.placement)
     }
     return requests.unhandled(input, init)
   })
@@ -488,6 +475,15 @@ it('retains a dirty reservation across workspace tabs and exposes safe conflict 
 })
 
 it('preserves partial alias replacement and retries detach without duplicating the saved replacement', async () => {
+  service = {
+    ...service,
+    placement: {
+      ...service.placement!,
+      status: 'Failed',
+      failureCode: 'IngressApplyFailed',
+      observedGeneration: 1,
+    },
+  }
   window.history.replaceState({}, '', '/web-services')
   await render('Owner', 'alpha', '/web-services')
   expect(text()).toContain('IngressApplyFailed')
@@ -525,7 +521,7 @@ it('requires detach confirmation and keeps generated ownership protected', async
   await click('Detach alias')
   await click('Detach alias')
   const request = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')!
-  expect(String(request[0])).toContain('/deployments/dep/hostnames/old')
+  expect(String(request[0])).toContain('/web-services/Application/hostnames/old')
   expect(request[1]?.signal).toBeInstanceOf(AbortSignal)
   expect(rows.map((row) => row.id)).toEqual(['generated'])
 })
@@ -684,7 +680,8 @@ it.each(['zones', 'bindings', 'both'] as const)(
         .slice(before)
         .some(
           ([url, init]) =>
-            String(url).endsWith('/deployments/dep/hostnames') && (init?.method ?? 'GET') === 'GET',
+            String(url).endsWith('/web-services/app/hostnames') &&
+            (init?.method ?? 'GET') === 'GET',
         ),
     ).toBe(true)
     expect(field('Hostname label')).toBe(input)
@@ -694,7 +691,7 @@ it.each(['zones', 'bindings', 'both'] as const)(
     expect(aliasPosts()).toHaveLength(1)
     const [url, command] = aliasPosts()[0]
     const submitted = command?.body
-    expect(String(url)).toContain('/web-services/app/deployments/dep/hostnames')
+    expect(String(url)).toContain('/web-services/Application/hostnames')
     expect(JSON.parse(submitted as string)).toEqual({
       tenantDomainZoneId: 'zone',
       relativeName: 'fresh.alias',
@@ -718,7 +715,7 @@ it.each(['zones', 'bindings', 'both'] as const)(
     expect(command?.body).toBe(submitted)
     expect(aliasPosts()).toHaveLength(1)
     heldAttach = undefined
-    await act(async () => accepted.resolve(new Response(JSON.stringify(service.deployments[0]))))
+    await act(async () => accepted.resolve(new Response(JSON.stringify(service.placement))))
     expect(field('Hostname label').value).toBe('')
     expect(rows.filter((row) => row.hostname === 'fresh.alias.company.apps.test')).toHaveLength(1)
   },
@@ -831,7 +828,12 @@ function ownerSnapshot(pageNumber = 1) {
             gitOps: bindingOwnership,
             resourceDisplayName: 'Application',
             resourceGroupId: 'group',
-            placement: service.deployments[1],
+            placement: {
+              ...service.placement,
+              status: 'Failed',
+              observedGeneration: 1,
+              failureCode: 'IngressApplyFailed',
+            },
           },
         ]
       : [],
@@ -1020,7 +1022,7 @@ it('allows reservation drafts while a configured service awaits its first artifa
   service = {
     ...service,
     lifecycle: 'AwaitingFirstArtifact',
-    deployments: service.deployments.map((deployment) => ({ ...deployment, status: 'Prepared' })),
+    placement: { ...service.placement!, status: 'Prepared' },
   }
   window.history.replaceState({}, '', '/web-services')
   await render('Owner', 'alpha', '/web-services')

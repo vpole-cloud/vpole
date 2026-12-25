@@ -43,7 +43,7 @@ public sealed class WebServiceSpecValidationApiTests(
             await AssertValidationError(create, "Body.Spec." + field);
             using var update = await Client.PutAsJsonAsync(
                 $"/api/v1/web-services/{created.WebServiceId}",
-                new UpdateWebServiceRequestBody(spec, body.Tags, body.Exposure, original.Revision));
+                new UpdateWebServiceRequestBody(spec, body.Tags, body.Exposure, Replicas: 2, ExpectedRevision: original.Revision));
             await AssertValidationError(update, "Body.Spec." + field);
         }
 
@@ -83,7 +83,7 @@ public sealed class WebServiceSpecValidationApiTests(
         var updatedSpec = spec with { Probes = spec.Probes with { Startup = probe with { FailureThreshold = 1 } } };
         using var updated = await Client.PutAsJsonAsync(
             $"/api/v1/web-services/{created.WebServiceId}",
-            new UpdateWebServiceRequestBody(updatedSpec, body.Tags, body.Exposure, ExpectedRevision: 1));
+            new UpdateWebServiceRequestBody(updatedSpec, body.Tags, body.Exposure, Replicas: 2, ExpectedRevision: 1));
         Assert.Equal(HttpStatusCode.Accepted, updated.StatusCode);
         var saved = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
         Assert.Equal("http", saved.Spec.Probes.Startup.Port);

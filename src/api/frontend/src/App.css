@@ -694,15 +694,6 @@
   margin: 0;
   font-size: var(--text-body);
 }
-.web-service-deployments .list-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.web-service-deployments .list-row > .form-grid,
-.web-service-deployments .list-row > .ui-notice,
-.web-service-deployments .list-row > .row-actions {
-  grid-column: 1 / -1;
-}
 .group-resource-list {
   list-style: none;
   margin: var(--space-2) 0;
@@ -786,9 +777,6 @@
   .ui-page-header {
     flex-direction: column;
     align-items: stretch;
-  }
-  .web-service-deployments .list-row {
-    grid-template-columns: minmax(0, 1fr);
   }
   .ui-page-header .row-actions {
     justify-content: start;

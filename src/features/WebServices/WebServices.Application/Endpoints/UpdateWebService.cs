@@ -12,6 +12,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
 using Pole.Database;
+using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Domains.Contracts;
@@ -23,6 +24,7 @@ using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Application.Releases;
 using Pole.Features.WebServices.Domain;
 using Pole.Mediator;
+using Pole.Validation;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
 
 namespace Pole.Features.WebServices.Application.Endpoints;
@@ -68,13 +70,15 @@ public sealed record UpdateWebServiceRequestBody(
     ImmutableHashSet<string> Tags,
     [property: JsonConverter(typeof(WebServiceExposureModeJsonConverter))]
     WebServiceExposureMode Exposure,
+    int Replicas,
+    string? ComputeProfileId = null,
     long? ExpectedRevision = null
 );
 
 public sealed record UpdateWebServiceResponse(
     string Id,
     long ResourceRevision,
-    IReadOnlyList<PlacementSummaryDto> Deployments
+    PlacementSummaryDto Placement
 );
 
 public union UpdateWebServiceOutcome(UpdateWebServiceResponse, UpdateWebServiceError);
@@ -82,6 +86,7 @@ public union UpdateWebServiceOutcome(UpdateWebServiceResponse, UpdateWebServiceE
 public sealed class UpdateWebServiceHandler(
     LoadWebServiceById loadWebServiceById,
     LoadResourceDeploymentSet loadResourceDeploymentSet,
+    ResolveComputeProfile resolveComputeProfile,
     AdmitDeploymentTargetPublicIngressForNewWorkload admitPublicIngress,
     GetOrCreateGeneratedDomainZones getOrCreateGeneratedDomainZones,
     CreateGeneratedHostnameBindings createGeneratedHostnameBindings,
@@ -118,14 +123,13 @@ public sealed class UpdateWebServiceHandler(
         if (webService.Lifecycle is not ActiveWebServiceLifecycle)
             return Error(new WebServiceLifecycleMutationStateError(new WebServiceUpdateUnavailable(webService.Id)));
 
-        var deploymentInventory = await loadResourceDeploymentSet(
+        var placements = await loadResourceDeploymentSet(
             new LoadResourceDeploymentSetRequest(
                 TenantId: webService.TenantId,
                 ResourceType: WebServiceResourceDeployment.ResourceType,
                 ResourceId: webService.Id),
             cancellationToken: cancellationToken);
-        var deployments = deploymentInventory.Where(WebServiceDeploymentWorkflow.IsDesiredPlacement).ToArray();
-        if (deployments.Length == 0)
+        if (placements.SingleOrDefault(WebServiceDeploymentWorkflow.IsDesiredPlacement) is not { } placement)
             return Error(
                 new WebServiceLifecycleMutationStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
 
@@ -152,16 +156,31 @@ public sealed class UpdateWebServiceHandler(
             request.Body.Exposure,
             webService.Exposure.GeneratedHostnameLabelPrefix);
         var nextWebService = webService.UpdateDesiredState(nextSpec, request.Body.Tags, nextExposure);
-        IReadOnlyDictionary<string, DeploymentTargetPublicIngressDto> publicTargets
-            = new Dictionary<string, DeploymentTargetPublicIngressDto>(StringComparer.Ordinal);
+        DeploymentTargetPublicIngressDto? publicTarget = null;
         if (webService.Exposure.Mode is WebServiceExposureMode.Private &&
             nextExposure.Mode is WebServiceExposureMode.Public)
         {
-            var targetResult = await ResolvePublicTargetsAsync(webService, deployments, cancellationToken);
-            if (targetResult is DeploymentTargetPublicIngressAdmissionError targetError)
-                return Error(new UpdateWebServiceError(targetError));
-            publicTargets = (IReadOnlyDictionary<string, DeploymentTargetPublicIngressDto>)targetResult.Value;
+            var targetResult = await admitPublicIngress(
+                new DeploymentTargetAdmissionRequest(
+                    webService.TenantId,
+                    WebServiceResourceDeployment.ResourceType,
+                    webService.IsolationScopeId,
+                    placement.DeploymentTargetId,
+                    DeploymentTargetRequiredCapabilities.PublicIngress),
+                cancellationToken);
+            if (targetResult is not DeploymentTargetPublicIngressDto admitted)
+                return Error(new UpdateWebServiceError(ToAdmissionError(targetResult)));
+            publicTarget = admitted;
         }
+
+        var computeResult = await ResolveReplacementComputeAsync(request, placement, cancellationToken);
+        if (computeResult is ComputeProfileResolutionError computeError)
+            return Error(new UpdateWebServiceError(computeError));
+        var replacementCompute = ((ReplacementCompute)computeResult.Value).Value;
+        var nextReplicas = request.Body.Replicas;
+        var placementChanges = replacementCompute is not null || nextReplicas != placement.FixedReplicas;
+        if (placementChanges && Equals(nextWebService, webService))
+            nextWebService = webService.AdvancePlacementDesiredState();
 
         if (Equals(nextWebService, webService))
             return await runMongoTransaction(
@@ -176,12 +195,23 @@ public sealed class UpdateWebServiceHandler(
                         ct);
                     return transaction.Commit(
                         new UpdateWebServiceOutcome(
-                            new UpdateWebServiceResponse(webService.Id, webService.ActiveRevision, deployments)));
+                            new UpdateWebServiceResponse(webService.Id, webService.ActiveRevision, placement)));
                 },
                 cancellationToken);
 
-        var currentQuota = WebServiceDeploymentWorkflow.ToQuotaInput(deployments, webService.Spec);
-        var nextQuota = WebServiceDeploymentWorkflow.ToQuotaInput(deployments, nextSpec);
+        var nextRequests = replacementCompute?.Requests;
+        var nextPlacement = placement with
+        {
+            FixedReplicas = nextReplicas,
+            Compute = nextRequests is null
+                ? placement.Compute
+                : placement.Compute with
+                {
+                    Requests = new ComputeResourceValuesDto(nextRequests.CpuMillis, nextRequests.MemoryMi),
+                },
+        };
+        var currentQuota = WebServiceDeploymentWorkflow.ToQuotaInput([placement], webService.Spec);
+        var nextQuota = WebServiceDeploymentWorkflow.ToQuotaInput([nextPlacement], nextSpec);
         return await quotaAdmissionExecutor.ExecuteOutcomeAsync<WebServiceQuotaInput, UpdateWebServiceOutcome>(
             new ExecuteQuotaAdmissionRequest<WebServiceQuotaInput, UpdateWebServiceOutcome>(
                 TenantId: webService.TenantId,
@@ -190,21 +220,21 @@ public sealed class UpdateWebServiceHandler(
                 QuotaError: quotaError => Error(quotaError),
                 MutationCallback: async (transaction, ct) =>
                 {
-                    var physicalChanges = !webService.Spec.HasSameConfiguration(nextSpec) ||
+                    var physicalChanges = placementChanges || !webService.Spec.HasSameConfiguration(nextSpec) ||
                         webService.Exposure.Mode != nextWebService.Exposure.Mode;
-                    IReadOnlyList<PlacementSummaryDto> updatedDeployments;
+                    IReadOnlyList<PlacementSummaryDto> updatedPlacements;
                     if (physicalChanges)
                     {
-                        var ingressItemsResult = await CreateExposureApplyItemsAsync(
+                        var ingressResult = await ResolveIngressChangeAsync(
                             transaction.Session,
                             webService,
                             nextWebService,
-                            deployments,
-                            publicTargets,
+                            placement,
+                            publicTarget,
                             ct);
-                        if (ingressItemsResult is GeneratedDomainZoneError zonesError)
+                        if (ingressResult is GeneratedDomainZoneError zonesError)
                             return transaction.Abort(Error(new UpdateWebServiceError(zonesError)));
-                        if (ingressItemsResult is GeneratedHostnameBindingError bindingsError)
+                        if (ingressResult is GeneratedHostnameBindingError bindingsError)
                             return transaction.Abort(Error(new UpdateWebServiceError(bindingsError)));
                         var deploymentsResult = await requestResourceDeploymentSetApply(
                             new ResourceDeploymentSetApplyRequest(
@@ -212,13 +242,20 @@ public sealed class UpdateWebServiceHandler(
                                 WebServiceResourceDeployment.ResourceType,
                                 webService.Id,
                                 nextWebService.ActiveRevision,
-                                (ResourceDeploymentSetApplyItem[])ingressItemsResult.Value),
+                                [
+                                    new ResourceDeploymentSetApplyItem(
+                                        placement.DeploymentId,
+                                        placement.DeploymentRevision,
+                                        placement.Compute.Profile,
+                                        (ResourceDeploymentIngressChange)ingressResult.Value,
+                                        replacementCompute,
+                                        nextReplicas),
+                                ]),
                             transaction.Session,
                             ct);
                         if (deploymentsResult is ResourceDeploymentMutationError deploymentError)
                             return transaction.Abort(Error(new UpdateWebServiceError(deploymentError)));
-                        var physicalDeployments = ((MutatedResourceDeployments)deploymentsResult.Value).Placements;
-                        updatedDeployments = physicalDeployments;
+                        updatedPlacements = ((MutatedResourceDeployments)deploymentsResult.Value).Placements;
                     }
                     else
                     {
@@ -232,17 +269,16 @@ public sealed class UpdateWebServiceHandler(
                             ct);
                         if (deploymentsResult is AdvanceResourceDeploymentRevisionError revisionError)
                             return transaction.Abort(Error(new UpdateWebServiceError(revisionError)));
-                        var revisionDeployments = ((MutatedResourceDeployments)deploymentsResult.Value).Placements;
-                        updatedDeployments = revisionDeployments.Where(WebServiceDeploymentWorkflow.IsDesiredPlacement)
-                            .ToArray();
+                        updatedPlacements = ((MutatedResourceDeployments)deploymentsResult.Value).Placements;
                     }
 
+                    var updatedPlacement = updatedPlacements.Single(WebServiceDeploymentWorkflow.IsDesiredPlacement);
                     var persisted = await persistUpdatedWebService(
                         transaction.Session,
                         webService,
                         nextWebService,
                         nextWebService.ToUpdatedEvent(
-                            WebServiceDeploymentWorkflow.ToEventDeployments(updatedDeployments)),
+                            WebServiceDeploymentWorkflow.ToEventDeployments([updatedPlacement])),
                         ct);
                     if (persisted is WebServiceUpdateConflict persistenceError)
                         return transaction.Abort(Error(new UpdateWebServiceError(persistenceError)));
@@ -256,7 +292,12 @@ public sealed class UpdateWebServiceHandler(
                             nextWebService,
                             WebServiceAudit.Updated,
                             WebServiceAudit.User(request.User),
-                            WebServiceAudit.ConfigurationChanges(webService, nextWebService)),
+                            [
+                                .. WebServiceAudit.ConfigurationChanges(webService, nextWebService),
+                                .. WebServiceAudit.PlacementChanges(
+                                    [WebServiceAudit.Placement(placement)],
+                                    [WebServiceAudit.Placement(updatedPlacement)]),
+                            ]),
                         transaction.Session,
                         ct);
 
@@ -268,7 +309,7 @@ public sealed class UpdateWebServiceHandler(
                         request.User.UserId,
                         request.User.Email,
                         nextWebService.Spec,
-                        WebServiceDeploymentWorkflow.ToReleaseDeployments(updatedDeployments),
+                        WebServiceDeploymentWorkflow.ToReleaseDeployments([updatedPlacement]),
                         traceId: null,
                         correlationId: null,
                         new WebServiceReleaseFactory.CreateOptions(
@@ -282,153 +323,125 @@ public sealed class UpdateWebServiceHandler(
                             new UpdateWebServiceResponse(
                                 nextWebService.Id,
                                 nextWebService.ActiveRevision,
-                                updatedDeployments)));
+                                updatedPlacement)));
                 }),
             cancellationToken: cancellationToken);
     }
 
-    private async Task<ResolvePublicTargetsOutcome> ResolvePublicTargetsAsync(
-        WebService webService,
-        IReadOnlyList<PlacementSummaryDto> deployments,
+    private static DeploymentTargetPublicIngressAdmissionError ToAdmissionError(
+        DeploymentTargetPublicIngressAdmissionResult outcome) => outcome switch
+    {
+        DeploymentTargetPublicIngressDto => throw new InvalidOperationException(
+            "Public ingress admission returned an inconsistent result."),
+        DeploymentTargetNotFound error => error,
+        DeploymentTargetDisabled error => error,
+        DeploymentTargetDeletionRequested error => error,
+        DeploymentTargetNewWorkloadsDisabled error => error,
+        NoDeploymentTargetAcceptsPublicWorkloads error => error,
+        DeploymentTargetSelectionRequired error => error,
+        DeploymentTargetPublicIngressUnavailable error => error,
+    };
+
+    /// <summary>The current profile keeps its snapshot, also when the catalog changed since.</summary>
+    private async Task<ReplacementComputeOutcome> ResolveReplacementComputeAsync(
+        UpdateWebServiceRequest request,
+        PlacementSummaryDto placement,
         CancellationToken cancellationToken)
     {
-        var resolved = new Dictionary<string, DeploymentTargetPublicIngressDto>(StringComparer.Ordinal);
-        foreach (var targetId in deployments.Select(deployment => deployment.DeploymentTargetId)
-                     .Distinct(StringComparer.Ordinal))
+        if (string.IsNullOrWhiteSpace(request.Body.ComputeProfileId) ||
+            request.Body.ComputeProfileId == placement.Compute.Profile.ComputeProfileId)
+            return new ReplacementCompute(null);
+
+        var resolved = await resolveComputeProfile(
+            new ComputeProfileResolutionRequest(
+                request.Body.ComputeProfileId,
+                placement.DeploymentTargetId,
+                request.TenantId,
+                WebServiceResourceDeployment.ResourceType),
+            cancellationToken);
+        return resolved switch
         {
-            var result = await admitPublicIngress(
-                new DeploymentTargetAdmissionRequest(
-                    webService.TenantId,
-                    WebServiceResourceDeployment.ResourceType,
-                    webService.IsolationScopeId,
-                    targetId,
-                    DeploymentTargetRequiredCapabilities.PublicIngress),
-                cancellationToken);
-            if (result is DeploymentTargetPublicIngressDto target)
-            {
-                resolved.Add(targetId, target);
-                continue;
-            }
-
-            return result switch
-            {
-                DeploymentTargetPublicIngressDto => throw new InvalidOperationException(
-                    "Public ingress admission returned an inconsistent result."),
-                DeploymentTargetNotFound error => new DeploymentTargetPublicIngressAdmissionError(error),
-                DeploymentTargetDisabled error => new DeploymentTargetPublicIngressAdmissionError(error),
-                DeploymentTargetDeletionRequested error => new DeploymentTargetPublicIngressAdmissionError(error),
-                DeploymentTargetNewWorkloadsDisabled error => new DeploymentTargetPublicIngressAdmissionError(error),
-                NoDeploymentTargetAcceptsPublicWorkloads error =>
-                    new DeploymentTargetPublicIngressAdmissionError(error),
-                DeploymentTargetSelectionRequired error => new DeploymentTargetPublicIngressAdmissionError(error),
-                DeploymentTargetPublicIngressUnavailable error =>
-                    new DeploymentTargetPublicIngressAdmissionError(error),
-            };
-        }
-
-        return resolved;
+            ResolvedComputeProfile profile => new ReplacementCompute(profile.ToResourceDeploymentConfiguration()),
+            ComputeProfileResolutionError error => error,
+        };
     }
 
-    private async Task<CreateExposureApplyItemsOutcome> CreateExposureApplyItemsAsync(
+    private async Task<IngressChangeOutcome> ResolveIngressChangeAsync(
         IClientSessionHandle session,
         WebService current,
         WebService updated,
-        IReadOnlyList<PlacementSummaryDto> deployments,
-        IReadOnlyDictionary<string, DeploymentTargetPublicIngressDto> publicTargets,
+        PlacementSummaryDto placement,
+        DeploymentTargetPublicIngressDto? publicTarget,
         CancellationToken cancellationToken)
     {
         if (current.Exposure.Mode is WebServiceExposureMode.Public &&
             updated.Exposure.Mode is WebServiceExposureMode.Private)
-            return deployments.Select(deployment =>
-                    WebServiceDeploymentWorkflow.ToSetApplyItemForExposure(deployment, new ClearIngress()))
-                .ToArray();
+            return new ClearIngress();
+        if (publicTarget is null)
+            return new PreserveIngress();
 
-        if (current.Exposure.Mode is not WebServiceExposureMode.Private ||
-            updated.Exposure.Mode is not WebServiceExposureMode.Public)
-            return deployments.Select(deployment => WebServiceDeploymentWorkflow.ToSetApplyItem(deployment)).ToArray();
-
-        var targetIds = deployments.Select(deployment => deployment.DeploymentTargetId)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
         var zonesResult = await getOrCreateGeneratedDomainZones(
-            targetIds.Select(targetId =>
-                {
-                    var target = publicTargets[targetId];
-                    return new GetOrCreateGeneratedZoneRequest(
-                        updated.TenantId,
-                        target.DeploymentTargetId,
-                        target.PublicBaseDomain,
-                        target.WorkloadConfigurationRevision);
-                })
-                .ToArray(),
+            [
+                new GetOrCreateGeneratedZoneRequest(
+                    updated.TenantId,
+                    publicTarget.DeploymentTargetId,
+                    publicTarget.PublicBaseDomain,
+                    publicTarget.WorkloadConfigurationRevision),
+            ],
             session,
             cancellationToken);
         if (zonesResult is GeneratedDomainZoneError zonesError)
             return zonesError;
 
-        var zonesByTarget = ((IReadOnlyList<TenantDomainZoneSnapshot>)zonesResult.Value).ToDictionary(
-            zone => zone.DeploymentTargetId,
-            StringComparer.Ordinal);
-        var bindingsByDeployment = new Dictionary<string, HostnameBindingSnapshot>(StringComparer.Ordinal);
-        foreach (var deployment in deployments)
+        // A service that was public before still has its generated hostname until the private apply succeeds.
+        var existingBindings = await loadHostnameBindingsForDeployment(
+            new LoadHostnameBindingsForDeploymentInTransactionRequest(
+                TenantId: updated.TenantId,
+                ResourceType: WebServiceResourceDeployment.ResourceType,
+                ResourceId: updated.Id,
+                ResourceDeploymentId: placement.DeploymentId),
+            session: session,
+            cancellationToken: cancellationToken);
+        var generated = existingBindings.SingleOrDefault(binding => binding.Kind == HostnameBindingKinds.Generated);
+        if (generated is null)
         {
-            var existingBindings = await loadHostnameBindingsForDeployment(
-                new LoadHostnameBindingsForDeploymentInTransactionRequest(
-                    TenantId: updated.TenantId,
-                    ResourceType: WebServiceResourceDeployment.ResourceType,
-                    ResourceId: updated.Id,
-                    ResourceDeploymentId: deployment.DeploymentId),
-                session: session,
-                cancellationToken: cancellationToken);
-            var generatedBinding = existingBindings.SingleOrDefault(binding => string.Equals(
-                binding.Kind,
-                HostnameBindingKinds.Generated,
-                StringComparison.Ordinal));
-            if (generatedBinding is not null)
-                bindingsByDeployment.Add(deployment.DeploymentId, generatedBinding);
-        }
-
-        var bindingRequests = deployments
-            .Where(deployment => !bindingsByDeployment.ContainsKey(deployment.DeploymentId))
-            .Select(deployment => new CreateGeneratedHostnameBindingRequest(
-                updated.TenantId,
-                zonesByTarget[deployment.DeploymentTargetId].Id,
-                deployment.DeploymentTargetId,
-                WebServiceResourceDeployment.ResourceType,
-                updated.Id,
-                deployment.DeploymentId,
-                updated.Exposure.GeneratedHostnameLabel(updated.Id)))
-            .ToArray();
-        if (bindingRequests.Length > 0)
-        {
-            var bindingsResult = await createGeneratedHostnameBindings(bindingRequests, session, cancellationToken);
+            var zone = ((IReadOnlyList<TenantDomainZoneSnapshot>)zonesResult.Value).Single();
+            var bindingsResult = await createGeneratedHostnameBindings(
+                [
+                    new CreateGeneratedHostnameBindingRequest(
+                        updated.TenantId,
+                        zone.Id,
+                        placement.DeploymentTargetId,
+                        WebServiceResourceDeployment.ResourceType,
+                        updated.Id,
+                        placement.DeploymentId,
+                        updated.Exposure.GeneratedHostnameLabel(updated.Id)),
+                ],
+                session,
+                cancellationToken);
             if (bindingsResult is GeneratedHostnameBindingError bindingsError)
                 return bindingsError;
-            foreach (var binding in (IReadOnlyList<HostnameBindingSnapshot>)bindingsResult.Value)
-                bindingsByDeployment.Add(binding.ResourceDeploymentId, binding);
+            generated = ((IReadOnlyList<HostnameBindingSnapshot>)bindingsResult.Value).Single();
         }
 
-        return deployments.Select(deployment =>
-            {
-                var target = publicTargets[deployment.DeploymentTargetId];
-                var ingress = ResourceDeploymentIngressConfiguration.Create(
-                    target.IngressClassName,
-                    target.ClusterIssuerName,
-                    target.PublicBaseDomain,
-                    [bindingsByDeployment[deployment.DeploymentId].Hostname]);
-                return WebServiceDeploymentWorkflow.ToSetApplyItemForExposure(deployment, new ReplaceIngress(ingress));
-            })
-            .ToArray();
+        return new ReplaceIngress(
+            ResourceDeploymentIngressConfiguration.Create(
+                publicTarget.IngressClassName,
+                publicTarget.ClusterIssuerName,
+                publicTarget.PublicBaseDomain,
+                [generated.Hostname]));
     }
 
     private static UpdateWebServiceOutcome Error(UpdateWebServiceError error) => new(error);
 
-    private union ResolvePublicTargetsOutcome(
-        IReadOnlyDictionary<string, DeploymentTargetPublicIngressDto>,
-        DeploymentTargetPublicIngressAdmissionError);
+    private sealed record ReplacementCompute(
+        ResourceDeploymentComputeConfiguration? Value
+    );
 
-    private union CreateExposureApplyItemsOutcome(
-        ResourceDeploymentSetApplyItem[],
+    private union ReplacementComputeOutcome(ReplacementCompute, ComputeProfileResolutionError);
+
+    private union IngressChangeOutcome(
+        ResourceDeploymentIngressChange,
         GeneratedDomainZoneError,
         GeneratedHostnameBindingError);
 }
@@ -443,6 +456,11 @@ public sealed class UpdateWebServiceValidator : AbstractValidator<UpdateWebServi
             .WithMessage("Web service specification is required.")
             .SetValidator(new WebServiceSpecDtoValidator());
         RuleFor(request => request.Body.Exposure).IsInEnum();
+        // A missing value is 0, so a client that forgets it does not silently scale the service.
+        RuleFor(request => request.Body.Replicas).InclusiveBetween(1, 1000);
+        RuleFor(request => request.Body.ComputeProfileId)
+            .MongoObjectId("Compute profile ID")
+            .When(request => !string.IsNullOrWhiteSpace(request.Body.ComputeProfileId));
         RuleFor(request => request.Body.ExpectedRevision)
             .GreaterThan(0)
             .When(request => request.Body.ExpectedRevision is not null);

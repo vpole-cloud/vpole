@@ -13,7 +13,7 @@ import {
   fetchResourceGroup,
   ApiError,
   validationMessage,
-  retryWebServiceDeployment,
+  updateWebServiceScale,
   searchResources,
   fetchProviderRepositories,
   fetchProviderBranches,
@@ -21,6 +21,7 @@ import {
   fetchSecret,
   SecretApiError,
 } from './api'
+import { webService } from './test/fixtures'
 
 describe('shared inventory API', () => {
   it.each([
@@ -216,10 +217,10 @@ describe('web service placement API', () => {
     )
   })
 
-  it('sends per-target placement and never sends the retired shared replicas or domain fields', async () => {
+  it('sends one placement and never sends replicas in the specification', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ webServiceId: '507f1f77bcf86cd799439013', deployments: [] }),
+      json: async () => ({ webServiceId: '507f1f77bcf86cd799439013', placement: {} }),
     })
     vi.stubGlobal('fetch', fetchMock)
 
@@ -259,24 +260,22 @@ describe('web service placement API', () => {
     expect(body).not.toHaveProperty('domainName')
   })
 
-  it('preserves a delete operation when retrying a failed deletion', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({}),
-    })
+  it('changes only the scale of a service and sends the rest as it was read', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
     vi.stubGlobal('fetch', fetchMock)
+    const service = webService({ tags: ['production'] })
 
-    await retryWebServiceDeployment(
-      'https://pole.test',
-      '507f1f77bcf86cd799439013',
-      '507f1f77bcf86cd799439016',
-      { expectedDeploymentRevision: 4, expectedOperation: 'Delete' },
-    )
+    await updateWebServiceScale('https://pole.test', service, { expectedRevision: 4, replicas: 3 })
 
-    const request = fetchMock.mock.calls.at(0)?.[1] as RequestInit
-    expect(JSON.parse(String(request.body))).toEqual({
-      expectedDeploymentRevision: 4,
-      expectedOperation: 'Delete',
+    const [url, request] = fetchMock.mock.calls[0]
+    expect(url).toBe(`https://pole.test/api/v1/web-services/${service.id}`)
+    expect(request.method).toBe('PUT')
+    expect(JSON.parse(request.body)).toEqual({
+      spec: service.spec,
+      exposure: service.exposure.mode,
+      tags: ['production'],
+      expectedRevision: 4,
+      replicas: 3,
     })
   })
 
@@ -315,29 +314,27 @@ describe('web service placement API', () => {
     const bindings = await fetchWebServiceHostnameBindings(
       'https://pole.test',
       '507f1f77bcf86cd799439013',
-      placement.deploymentId,
     )
     expect(bindings[0]?.resourceType).toBe('pole/web-service')
 
-    const added = await addWebServiceHostnameBinding(
-      'https://pole.test',
-      '507f1f77bcf86cd799439013',
-      placement.deploymentId,
-      {
-        tenantDomainZoneId: '507f1f77bcf86cd799439020',
-        relativeName: 'api',
-        technicalName: 'api-hostname',
-      },
-    )
+    const added = await addWebServiceHostnameBinding('https://pole.test', 'storefront', {
+      tenantDomainZoneId: '507f1f77bcf86cd799439020',
+      relativeName: 'api',
+      technicalName: 'api-hostname',
+    })
     expect(added).toEqual(placement)
 
     const removed = await deleteWebServiceHostnameBinding(
       'https://pole.test',
-      '507f1f77bcf86cd799439013',
-      placement.deploymentId,
+      'storefront',
       '507f1f77bcf86cd799439019',
     )
     expect(removed).toEqual(placement)
+    expect(fetchMock.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+      '/api/v1/web-services/507f1f77bcf86cd799439013/hostnames',
+      '/api/v1/web-services/storefront/hostnames',
+      '/api/v1/web-services/storefront/hostnames/507f1f77bcf86cd799439019',
+    ])
     expect(fetchMock.mock.calls[1]?.[1]).toEqual(
       expect.objectContaining({
         method: 'POST',

@@ -1,13 +1,14 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { replicaCount } from './formModel'
 import { imageDescription } from './imageModel'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { useApiScope } from '../../data/useApiScope'
 import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
 import { useEffect, useState } from 'react'
 import { SourceBuildPanel } from '../../components/SourceBuildPanel'
-import { WebServiceDeploymentsPanel } from '../../components/WebServiceDeploymentsPanel'
+import { WebServiceDeploymentPanel } from '../../components/WebServiceDeploymentPanel'
 import { WebServiceForm } from '../../components/WebServiceForm'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, ConfirmationDialog, EmptyState, Notice, StatusBadge } from '../../ui/components'
@@ -28,6 +29,7 @@ import { ResourceHealth } from '../../ui/ResourceHealth'
 import { WebServiceReleases } from './WebServiceReleases'
 import { ResourceActivity } from '../audit/ResourceActivity'
 import { accessDenied } from '../../shell/permissions'
+import { resourceDeploymentPermissions } from '../operations/permissions'
 import { gitProviderPermissions } from '../platform/permissions'
 import { secretPermissions } from '../secrets/permissions'
 import {
@@ -83,8 +85,7 @@ export function WebServiceResourceView({
   // Desired configuration is editable only without a Git owner and after the first artifact.
   const editable = !details.service?.gitOps && details.service?.spec.image !== null
   const canConfigure = tenant.can(webServicePermissions.write, inGroup) && editable
-  // The server retries only for an active service, never while the service is being deleted.
-  const canRetry = canConfigure && details.service?.lifecycle === 'Active'
+  const canRetry = tenant.can(resourceDeploymentPermissions.write, inGroup)
   const dependencies: DependencyPermissions = {
     configure: canConfigure,
     connect: tenant.can(resourceConnectionPermissions.write, inGroup) && editable,
@@ -107,7 +108,9 @@ export function WebServiceResourceView({
   const [buildDirty, setBuildDirty] = useState(false)
   const [dependencyDirty, setDependencyDirty] = useState(false)
   const [domainDirty, setDomainDirty] = useState(false)
-  const dirty = configurationDirty || buildDirty || dependencyDirty || domainDirty
+  const [deploymentDirty, setDeploymentDirty] = useState(false)
+  const dirty =
+    configurationDirty || buildDirty || dependencyDirty || domainDirty || deploymentDirty
   const [formVersion, setFormVersion] = useState(0)
   const [configurationSave, setConfigurationSave] = useState<
     { kind: 'idle' } | { kind: 'saving' } | { kind: 'accepted'; revision: number }
@@ -134,10 +137,10 @@ export function WebServiceResourceView({
   useEffect(() => {
     if (completedBuild) void refreshDetails()
   }, [completedBuild, refreshDetails])
-  const reconciling =
-    service?.deployments.some(
-      (deployment) => deployment.status === 'Prepared' || isUnsettled(deployment),
-    ) ?? false
+  const placement = service?.placement
+  const reconciling = Boolean(
+    placement && (placement.status === 'Prepared' || isUnsettled(placement)),
+  )
   useVisibleRefresh(active && reconciling, refreshDetails, 2500, [
     { topic: 'web-services', tenantId: api.tenantId, resourceId: id },
     { topic: 'operations', tenantId: api.tenantId, resourceId: id },
@@ -258,29 +261,26 @@ export function WebServiceResourceView({
               <dt>Active revision</dt>
               <dd>{service.activeRevision}</dd>
             </div>
-            <div>
-              <dt>Deployments</dt>
-              <dd>{service.deployments.length}</dd>
-            </div>
           </dl>
           <div className="web-service-target-summary">
-            {service.deployments.map((deployment) => (
-              <div key={deployment.deploymentId}>
+            {placement ? (
+              <div>
                 <span>
-                  {deployment.compute.displayName} · {deployment.fixedReplicas} replica
-                  {deployment.fixedReplicas === 1 ? '' : 's'}
+                  {placement.compute.displayName} · {replicaCount(service)}
                 </span>
-                <PlacementStatus placement={deployment} />
+                <PlacementStatus placement={placement} />
               </div>
-            ))}
+            ) : (
+              <p>This service has no deployment.</p>
+            )}
           </div>
           <p className="field__hint">
-            Deployment status reports reconciliation. Inspect targets, generations and hostnames in
+            Deployment status reports reconciliation. Inspect the target and generation in
             Deployments.
           </p>
         </section>
         <ResourceHealth
-          placements={service.deployments}
+          placements={placement ? [placement] : []}
           active={active && section === 'overview'}
           resourceType="pole/web-service"
         />
@@ -374,16 +374,22 @@ export function WebServiceResourceView({
       </TabPanel>
       <TabPanel id={panelId} tabId="deployments" activeId={section}>
         {visited.includes('deployments') && (
-          <WebServiceDeploymentsPanel
+          <WebServiceDeploymentPanel
             webService={service}
             availableTargets={manager.availableTargets}
             computeProfilesByTarget={manager.computeProfilesByTarget}
+            computeProfilesStatusByTarget={manager.computeProfilesStatusByTarget}
             canWrite={canConfigure}
+            busy={manager.submitStatus === 'loading'}
             onLoadComputeProfiles={manager.loadComputeProfiles}
-            onUpdateDeployment={(...args) => mutate(() => manager.updateDeployment(...args))}
-            onRetryDeployment={
-              canRetry ? (...args) => mutate(() => manager.retryDeployment(...args)) : undefined
+            onSave={(scale) =>
+              mutate(async () => {
+                await manager.updateScale(service, scale)
+                notifications.publish(`Deployment change accepted for ${service.name}.`)
+              })
             }
+            onRetry={canRetry ? (item) => mutate(() => manager.retryDeployment(item)) : undefined}
+            onDirtyChange={setDeploymentDirty}
           />
         )}
       </TabPanel>

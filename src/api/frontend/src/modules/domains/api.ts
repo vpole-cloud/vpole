@@ -187,14 +187,13 @@ export async function deleteDomainZone(
 export async function fetchWebServiceHostnameBindings(
   apiBaseUrl: string,
   id: string,
-  deploymentId: string,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) {
   return domainRequest<HostnameBinding[]>(
     apiBaseUrl,
-    `/web-services/${encodeURIComponent(id)}/deployments/${encodeURIComponent(deploymentId)}/hostnames`,
+    `/web-services/${encodeURIComponent(id)}/hostnames`,
     token,
     tenantId,
     signal,
@@ -203,8 +202,7 @@ export async function fetchWebServiceHostnameBindings(
 
 export async function addWebServiceHostnameBinding(
   apiBaseUrl: string,
-  id: string,
-  deploymentId: string,
+  name: string,
   input: { tenantDomainZoneId: string; relativeName: string; technicalName: string },
   token?: string,
   tenantId?: string,
@@ -212,7 +210,7 @@ export async function addWebServiceHostnameBinding(
 ) {
   return domainRequest<WebServiceDeployment>(
     apiBaseUrl,
-    `/web-services/${encodeURIComponent(id)}/deployments/${encodeURIComponent(deploymentId)}/hostnames`,
+    `/web-services/${encodeURIComponent(name)}/hostnames`,
     token,
     tenantId,
     signal,
@@ -223,8 +221,7 @@ export async function addWebServiceHostnameBinding(
 
 export async function deleteWebServiceHostnameBinding(
   apiBaseUrl: string,
-  id: string,
-  deploymentId: string,
+  name: string,
   bindingId: string,
   token?: string,
   tenantId?: string,
@@ -232,7 +229,7 @@ export async function deleteWebServiceHostnameBinding(
 ) {
   return domainRequest<WebServiceDeployment>(
     apiBaseUrl,
-    `/web-services/${encodeURIComponent(id)}/deployments/${encodeURIComponent(deploymentId)}/hostnames/${encodeURIComponent(bindingId)}`,
+    `/web-services/${encodeURIComponent(name)}/hostnames/${encodeURIComponent(bindingId)}`,
     token,
     tenantId,
     signal,

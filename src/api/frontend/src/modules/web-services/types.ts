@@ -33,7 +33,7 @@ export interface WebService {
   lifecycle?: 'Prepared' | 'AwaitingFirstArtifact' | 'Active' | 'Deleting'
   spec: WebServiceSpec
   exposure: WebServiceExposure
-  deployments: WebServiceDeployment[]
+  placement: WebServiceDeployment | null
 }
 
 export interface WebServiceExposure {
@@ -130,7 +130,7 @@ export interface WebServiceRecoveryResponse {
   id: string
   resourceRevision: number
   releaseId: string
-  deployments: ResourcePlacement[]
+  placement: ResourcePlacement
 }
 
 export interface WebServiceReleaseHistory {
@@ -164,12 +164,15 @@ export interface WebServiceInput {
   autoscaling?: WebServiceSpec['autoscaling']
   /** Used only at creation; without a target the API takes the only eligible one. */
   deploymentTargetId?: string
+  /** At creation an omitted profile means the target's default, in an update it keeps the current one. */
   computeProfileId?: string
-  replicas?: number
+  replicas: number
 }
 
-export interface WebServiceDeploymentUpdateInput {
-  fixedReplicas: number
+/** What a service may change without its specification. */
+export interface WebServiceScale {
+  expectedRevision: number
+  replicas: number
   computeProfileId?: string
 }
 export type WebServiceDeployment = ResourcePlacement

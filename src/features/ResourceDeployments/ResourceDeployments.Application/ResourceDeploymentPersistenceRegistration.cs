@@ -89,9 +89,6 @@ internal static class ResourceDeploymentPersistenceRegistration
         AddCapability<MongoAdvanceResourceDeploymentRevision, AdvanceResourceDeploymentRevision>(
             services,
             implementation => implementation.InvokeAsync);
-        AddCapability<MongoRetryExactResourceDeployment, RetryExactResourceDeployment>(
-            services,
-            implementation => implementation.InvokeAsync);
 
         AddCapability<MongoLoadResourceDeployment, LoadResourceDeployment>(
             services,

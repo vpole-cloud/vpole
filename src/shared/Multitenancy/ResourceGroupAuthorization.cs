@@ -27,7 +27,7 @@ public interface ITenantResourceOperation<TResource> : ITenantOperation
 
 /// <summary>
 ///     The common shape of <see cref="ITenantResourceOperation{TResource}" />: the request's <see cref="Id" /> is the
-///     ID of the targeted resource. In a nested route (<c>/{Id}/deployments/{DeploymentId}</c>) it is the parent's ID.
+///     ID of the targeted resource. In a nested route (<c>/{Id}/bindings/{BindingId}</c>) it is the parent's ID.
 ///     A request whose resource ID has another name implements <see cref="ITenantResourceOperation{TResource}" />.
 /// </summary>
 public interface ITenantResourceByIdOperation<TResource> : ITenantResourceOperation<TResource>

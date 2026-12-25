@@ -80,7 +80,7 @@ public sealed class WebServiceMutationTests(
         var updated = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 current.Id,
-                new UpdateWebServiceRequestBody(dto, current.Tags, current.Exposure.Mode, current.ActiveRevision),
+                new UpdateWebServiceRequestBody(dto, current.Tags, current.Exposure.Mode, Replicas: 2, ExpectedRevision: current.ActiveRevision),
                 current.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
 
@@ -109,6 +109,7 @@ public sealed class WebServiceMutationTests(
                     current.Spec.ToDto(),
                     current.Tags,
                     current.Exposure.Mode,
+                    Replicas: 5,
                     ExpectedRevision: 99),
                 current.TenantId,
                 WebServiceTestData.User));
@@ -142,7 +143,7 @@ public sealed class WebServiceMutationTests(
         (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(updatedSpec, [], WebServiceExposureMode.Public),
+                new UpdateWebServiceRequestBody(updatedSpec, [], WebServiceExposureMode.Public, Replicas: 2),
                 TestPlatformDefaults.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
 
@@ -191,7 +192,7 @@ public sealed class WebServiceMutationTests(
         (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(WebServiceTestData.Spec(), [], WebServiceExposureMode.Public),
+                new UpdateWebServiceRequestBody(WebServiceTestData.Spec(), [], WebServiceExposureMode.Public, Replicas: 2),
                 TestPlatformDefaults.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
 
@@ -251,7 +252,7 @@ public sealed class WebServiceMutationTests(
         (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(WebServiceTestData.Spec(), [], WebServiceExposureMode.Private),
+                new UpdateWebServiceRequestBody(WebServiceTestData.Spec(), [], WebServiceExposureMode.Private, Replicas: 2),
                 TestPlatformDefaults.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
 
@@ -274,7 +275,7 @@ public sealed class WebServiceMutationTests(
         const string otherTenantId = "507f1f77bcf86cd799439022";
         var group = _group;
         var created = (await Mediator.Send(CreateRequest(group.Id))).AssertSuccess();
-        var placement = Assert.Single(created.Deployments);
+        var placement = created.Placement;
         var foreign = WebServiceReleaseFactory.CreatePending(
                 otherTenantId,
                 created.WebServiceId,
@@ -345,7 +346,8 @@ public sealed class WebServiceMutationTests(
                     service.Spec.ToDto(),
                     service.Tags,
                     service.Exposure.Mode,
-                    service.ActiveRevision),
+                    Replicas: 2,
+                    ExpectedRevision: service.ActiveRevision),
                 service.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
         Assert.Equal(service.ActiveRevision, accepted.ResourceRevision);
@@ -361,7 +363,7 @@ public sealed class WebServiceMutationTests(
     {
         var created = (await Mediator.Send(WebServiceTestData.Create(_group.Id))).AssertSuccess();
         var service = await fixture.WebServices.Find(item => item.Id == created.WebServiceId).SingleAsync();
-        var placement = Assert.Single(created.Deployments);
+        var placement = created.Placement;
         var spec = service.Spec.ToDto();
         spec = spec with
         {
@@ -373,11 +375,11 @@ public sealed class WebServiceMutationTests(
         var accepted = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 service.Id,
-                new UpdateWebServiceRequestBody(spec, service.Tags, service.Exposure.Mode, service.ActiveRevision),
+                new UpdateWebServiceRequestBody(spec, service.Tags, service.Exposure.Mode, Replicas: 2, ExpectedRevision: service.ActiveRevision),
                 service.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
         Assert.Equal(service.ActiveRevision + 1, accepted.ResourceRevision);
-        Assert.Equal(placement.DesiredGeneration + 1, Assert.Single(accepted.Deployments).DesiredGeneration);
+        Assert.Equal(placement.DesiredGeneration + 1, accepted.Placement.DesiredGeneration);
         Assert.Equal(accepted.ResourceRevision, Assert.Single(_platform.ApplyRequests).ResourceRevision);
         Assert.Equal(1L, await CountEventsAsync("pole.web-services/v1/web-service-updated"));
     }

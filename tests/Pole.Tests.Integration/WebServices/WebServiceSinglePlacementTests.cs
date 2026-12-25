@@ -42,7 +42,7 @@ public sealed class WebServiceSinglePlacementTests(
         var stored = await DbContext.ResourceDeployments
             .Find(item => item.ResourceId == created.WebServiceId)
             .SingleAsync();
-        Assert.Equal(created.Deployments[0].DeploymentId, stored.Id);
+        Assert.Equal(created.Placement.DeploymentId, stored.Id);
         Assert.Equal(ResourcePlacementCapability.SingleTarget, stored.PlacementCapability);
         await AssertInstancesAsync(2);
     }

@@ -337,7 +337,7 @@ export function Components({ theme }: { theme: Theme }) {
           status={
             <ResourceStatus
               lifecycle="Deleting"
-              placement={service('progressing').deployments[0] as ResourcePlacement}
+              placement={service('progressing').placement as ResourcePlacement}
             />
           }
           actions={<Button>Refresh</Button>}
@@ -446,7 +446,7 @@ export function Components({ theme }: { theme: Theme }) {
       <Group title="Deployment, health and operations">
         {sandboxOptions.deployments.map((deployments) => {
           const item = service(deployments)
-          const placements = item.deployments as ResourcePlacement[]
+          const placements = [item.placement] as ResourcePlacement[]
           return (
             <State key={deployments} name={deployments}>
               {within(
@@ -474,7 +474,7 @@ export function Components({ theme }: { theme: Theme }) {
             { api: 'failing' },
             <>
               <ResourceHealth
-                placements={service('healthy').deployments as ResourcePlacement[]}
+                placements={[service('healthy').placement] as ResourcePlacement[]}
                 active
               />
               <ResourceOperations filter={{ resourceType: 'pole/web-service' }} />

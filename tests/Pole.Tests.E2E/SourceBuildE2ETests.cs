@@ -385,15 +385,11 @@ public sealed class SourceBuildE2ETests(
             {
                 revision = value.GetProperty("activeRevision").GetInt64(),
                 image = value.GetProperty("spec").GetProperty("image"),
-                placements = value.GetProperty("deployments")
-                    .EnumerateArray()
-                    .Select(placement => new
-                    {
-                        id = RequiredString(placement, "deploymentId"),
-                        generation = placement.GetProperty("desiredGeneration").GetInt64(),
-                    })
-                    .OrderBy(placement => placement.id)
-                    .ToArray(),
+                placement = new
+                {
+                    id = RequiredString(value.GetProperty("placement"), "deploymentId"),
+                    generation = value.GetProperty("placement").GetProperty("desiredGeneration").GetInt64(),
+                },
                 releases = releases.EnumerateArray().Select(release => RequiredString(release, "id")).Order().ToArray(),
                 nativeImage = RequiredString(template.GetProperty("spec").GetProperty("containers")[0], "image"),
                 nativeRelease = RequiredString(

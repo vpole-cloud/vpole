@@ -323,10 +323,10 @@ public sealed class CreateWebServiceHandler(
             cancellationToken);
         if (deploymentResult is CreateResourceDeploymentError deploymentError)
             return Abort(transaction, new CreateWebServiceError(deploymentError));
-        IReadOnlyList<PlacementSummaryDto> deployments = [(PlacementSummaryDto)deploymentResult.Value];
+        var placement = (PlacementSummaryDto)deploymentResult.Value;
 
         var eventCore = EventCore.Create(webService.TenantId);
-        var createdEvent = webService.ToCreateEvent(WebServiceDeploymentWorkflow.ToEventDeployments(deployments));
+        var createdEvent = webService.ToCreateEvent(WebServiceDeploymentWorkflow.ToEventDeployments([placement]));
         var persisted = await persistCreatedWebService(
             transaction.Session,
             webService,
@@ -340,13 +340,13 @@ public sealed class CreateWebServiceHandler(
                 webService,
                 WebServiceAudit.Created,
                 WebServiceAudit.User(request.User),
-                WebServiceAudit.CreationChanges(webService, deployments.Select(WebServiceAudit.Placement).ToArray())),
+                WebServiceAudit.CreationChanges(webService, [WebServiceAudit.Placement(placement)])),
             transaction.Session,
             cancellationToken);
 
         if (webService.Lifecycle is PreparedWebServiceLifecycle)
             return transaction.Commit(
-                new CreateWebServiceOutcome(new CreateWebServiceResponse(webService.Id, deployments)));
+                new CreateWebServiceOutcome(new CreateWebServiceResponse(webService.Id, placement)));
 
         var release = WebServiceReleaseFactory.CreatePending(
             webService.TenantId,
@@ -356,7 +356,7 @@ public sealed class CreateWebServiceHandler(
             request.User.UserId,
             request.User.Email,
             webService.Spec,
-            WebServiceDeploymentWorkflow.ToReleaseDeployments(deployments),
+            WebServiceDeploymentWorkflow.ToReleaseDeployments([placement]),
             eventCore.TraceId,
             eventCore.CorrelationId,
             new WebServiceReleaseFactory.CreateOptions(
@@ -366,7 +366,7 @@ public sealed class CreateWebServiceHandler(
         await persistCurrentWebServiceRelease(transaction.Session, release, cancellationToken);
 
         return transaction.Commit(
-            new CreateWebServiceOutcome(new CreateWebServiceResponse(webService.Id, deployments)));
+            new CreateWebServiceOutcome(new CreateWebServiceResponse(webService.Id, placement)));
     }
 
     private static CreateWebServiceOutcome Error(CreateWebServiceError error) => new(error);
@@ -422,7 +422,7 @@ public sealed record WebServicePlacementRequest(
 
 public sealed record CreateWebServiceResponse(
     string WebServiceId,
-    IReadOnlyList<PlacementSummaryDto> Deployments
+    PlacementSummaryDto Placement
 );
 
 public sealed class CreateWebServiceRequestValidator : AbstractValidator<CreateWebServiceRequest>

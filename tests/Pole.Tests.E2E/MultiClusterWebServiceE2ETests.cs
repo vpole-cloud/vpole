@@ -1,8 +1,10 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using System.Web;
 using k8s;
 using k8s.Autorest;
 using Microsoft.Playwright;
@@ -195,13 +197,13 @@ public sealed class MultiClusterWebServiceE2ETests(
                         new LocatorGetByRoleOptions { Name = "Retry selected operation", Exact = true })
                     .ClickAsync(),
                 response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath ==
-                    $"/api/v1/web-services/{webServiceB}/deployments/{RequiredString(failedB, "deploymentId")}/retry");
+                    $"/api/v1/resource-deployments/{RequiredString(failedB, "deploymentId")}/retry");
             Assert.True(retryResponse.Ok, $"Selected target retry returned HTTP {retryResponse.Status}.");
-            using var retryBody = JsonDocument.Parse(retryResponse.Request.PostData!);
+            var retryQuery = HttpUtility.ParseQueryString(new Uri(retryResponse.Url).Query);
             Assert.Equal(
-                failedB.GetProperty("deploymentRevision").GetInt64(),
-                retryBody.RootElement.GetProperty("expectedDeploymentRevision").GetInt64());
-            Assert.Equal("Apply", RequiredString(retryBody.RootElement, "expectedOperation"));
+                failedB.GetProperty("deploymentRevision").GetInt64().ToString(CultureInfo.InvariantCulture),
+                retryQuery["expectedRevision"]);
+            Assert.Equal("Apply", retryQuery["expectedOperation"]);
 
             await WaitForPlacementAsync(webServiceB, IsApplied, cancellationToken);
             await WaitForDeploymentAvailableAsync(clientB, serviceNameB, namespaceB, cancellationToken);
@@ -420,11 +422,11 @@ public sealed class MultiClusterWebServiceE2ETests(
             cancellationToken.ThrowIfCancellationRequested();
             using var request = fixture.CreateAuthenticatedRequest(
                 HttpMethod.Get,
-                $"/api/v1/web-services/{webServiceId}/deployments",
+                $"/api/v1/web-services/{webServiceId}",
                 fixture.Alpha,
                 fixture.Alpha.DefaultTenantId);
             var json = await SendJsonAsync(request, cancellationToken);
-            var placement = Assert.Single(json.EnumerateArray());
+            var placement = json.GetProperty("placement");
             if (completed(placement))
                 return placement;
             await Task.Delay(PollInterval, cancellationToken);

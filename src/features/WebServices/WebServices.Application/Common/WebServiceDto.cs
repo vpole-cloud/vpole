@@ -22,7 +22,7 @@ public sealed record WebServiceDto(
     string Lifecycle,
     WebServiceSpecDto Spec,
     WebServiceExposureDto Exposure,
-    IReadOnlyList<PlacementSummaryDto> Deployments,
+    PlacementSummaryDto? Placement,
     ImmutableHashSet<string> Tags,
     GitResourceStatus? GitOps = null
 );
@@ -185,7 +185,7 @@ public static class WebServiceDtoExtensions
 {
     public static WebServiceDto ToDto(
         this WebService webService,
-        IReadOnlyList<PlacementSummaryDto>? deployments = null) => new(
+        PlacementSummaryDto? placement = null) => new(
         webService.Id,
         webService.Name,
         webService.ResourceGroupId,
@@ -200,7 +200,7 @@ public static class WebServiceDtoExtensions
         },
         webService.Spec.ToDto(),
         webService.Exposure.ToDto(),
-        deployments ?? [],
+        placement,
         webService.Tags);
 
     public static WebServiceReleaseDto ToDto(this WebServiceRelease release) => new(

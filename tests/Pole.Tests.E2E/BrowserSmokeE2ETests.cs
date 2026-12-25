@@ -263,7 +263,7 @@ public sealed class BrowserSmokeE2ETests(
                     .ClickAsync();
                 await page.GetByRole(
                         AriaRole.Heading,
-                        new PageGetByRoleOptions { Name = "Physical deployments", Exact = true })
+                        new PageGetByRoleOptions { Name = "Deployment", Exact = true })
                     .WaitForAsync();
                 Assert.Equal(
                     0,
@@ -318,7 +318,7 @@ public sealed class BrowserSmokeE2ETests(
                 await page.GoBackAsync();
                 await page.GetByRole(
                         AriaRole.Heading,
-                        new PageGetByRoleOptions { Name = "Physical deployments", Exact = true })
+                        new PageGetByRoleOptions { Name = "Deployment", Exact = true })
                     .WaitForAsync();
                 await page.GoForwardAsync();
                 Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
@@ -543,7 +543,7 @@ public sealed class BrowserSmokeE2ETests(
             "group-resources" => "Group resources",
             "create" => "Create a web service",
             "overview" => "Service overview",
-            "deployments" => "Physical deployments",
+            "deployments" => "Deployment",
             "configuration" => "Service configuration",
             "builds" => "Source builds",
             _ => "Web services",
@@ -589,10 +589,7 @@ public sealed class BrowserSmokeE2ETests(
             using var response = await fixture.Api.SendAsync(request, probeToken);
             response.EnsureSuccessStatusCode();
             var resource = await response.Content.ReadFromJsonAsync<JsonElement>(probeToken);
-            var placements = resource.GetProperty("deployments");
-            if (placements.GetArrayLength() != 1)
-                return false;
-            var placement = placements[0];
+            var placement = resource.GetProperty("placement");
             if (resource.GetProperty("activeRevision").GetInt64() < minimumRevision ||
                 placement.GetProperty("resourceRevision").GetInt64() < minimumRevision ||
                 placement.GetProperty("status").GetString() != "Applied" ||

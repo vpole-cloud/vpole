@@ -141,10 +141,6 @@ public sealed record SourceBuildResourceDeploymentIngressConfigurationChanged(
     string ResourceDeploymentId
 );
 
-public sealed record SourceBuildResourceDeploymentRetryUnavailable(
-    string ResourceDeploymentId
-);
-
 public sealed record SourceBuildResourceDeploymentComputeConfigurationChanged;
 
 public union SourceBuildResourceDeploymentRejection(
@@ -155,7 +151,6 @@ public union SourceBuildResourceDeploymentRejection(
     SourceBuildResourceDeploymentPlacementUnavailable,
     SourceBuildResourceDeploymentReplacementTargetMismatch,
     SourceBuildResourceDeploymentIngressConfigurationChanged,
-    SourceBuildResourceDeploymentRetryUnavailable,
     SourceBuildResourceDeploymentComputeConfigurationChanged);
 
 public sealed record SourceBuildWebServiceDeploymentRejected(

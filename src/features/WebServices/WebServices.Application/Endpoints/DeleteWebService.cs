@@ -83,21 +83,21 @@ public sealed class DeleteWebServiceHandler(
                     ResourceType: WebServiceResourceDeployment.ResourceType,
                     ResourceId: request.Id),
                 cancellationToken: cancellationToken);
-            return deletingPlacements.Count == 0
-                ? Error(new DeleteWebServiceStateError(new WebServiceHasNoActiveDeployments(request.Id)))
-                : new DeleteWebServiceOutcome(new DeleteWebServiceResponse(request.Id, deletingPlacements));
+            return deletingPlacements.SingleOrDefault() is { } deleting
+                ? new DeleteWebServiceOutcome(new DeleteWebServiceResponse(request.Id, deleting))
+                : Error(new DeleteWebServiceStateError(new WebServiceHasNoActiveDeployments(request.Id)));
         }
 
-        var deployments = await loadResourceDeploymentSet(
+        var placements = await loadResourceDeploymentSet(
             new LoadResourceDeploymentSetRequest(
                 TenantId: webService.TenantId,
                 ResourceType: WebServiceResourceDeployment.ResourceType,
                 ResourceId: webService.Id),
             cancellationToken: cancellationToken);
-        if (deployments.Count == 0)
+        if (placements.SingleOrDefault() is not { } placement)
             return Error(new DeleteWebServiceStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
 
-        var quotaInput = WebServiceDeploymentWorkflow.ToQuotaInput(deployments, webService.Spec);
+        var quotaInput = WebServiceDeploymentWorkflow.ToQuotaInput([placement], webService.Spec);
         return await quotaAdmissionExecutor.ExecuteOutcomeAsync(
             new ExecuteQuotaAdmissionRequest<WebServiceQuotaInput, DeleteWebServiceOutcome>(
                 TenantId: webService.TenantId,
@@ -114,18 +114,19 @@ public sealed class DeleteWebServiceHandler(
                                 WebServiceResourceDeployment.ResourceType,
                                 webService.Id,
                                 webService.ActiveRevision,
-                                deployments.Select(deployment => new ResourceDeploymentSetDeletionItem(
-                                        deployment.DeploymentId,
-                                        deployment.DeploymentRevision,
-                                        deployment.Compute.Profile))
-                                    .ToArray()),
+                                [
+                                    new ResourceDeploymentSetDeletionItem(
+                                        placement.DeploymentId,
+                                        placement.DeploymentRevision,
+                                        placement.Compute.Profile),
+                                ]),
                             WebServiceAudit.User(request.User)),
                         transaction.Session,
                         transactionCancellationToken);
                     return result switch
                     {
                         WebServiceDeletionApplied applied => transaction.Commit(
-                            new DeleteWebServiceOutcome(new DeleteWebServiceResponse(request.Id, applied.Deployments))),
+                            new DeleteWebServiceOutcome(new DeleteWebServiceResponse(request.Id, applied.Deployments.Single()))),
                         WebServiceUpdateConflict conflict => transaction.Abort(
                             Error(new DeleteWebServiceError(conflict))),
                         WebServiceHostnameAttachmentRemovalRequired attachment => transaction.Abort(
@@ -168,5 +169,5 @@ public sealed record DeleteWebServiceRequest(
 
 public sealed record DeleteWebServiceResponse(
     string Id,
-    IReadOnlyList<PlacementSummaryDto> Deployments
+    PlacementSummaryDto Placement
 );

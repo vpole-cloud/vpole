@@ -89,7 +89,7 @@ export type {
   WebServiceRecoveryResponse,
   WebServiceReleaseHistory,
   WebServiceInput,
-  WebServiceDeploymentUpdateInput,
+  WebServiceScale,
 } from './modules/web-services/types'
 export type {
   SourceBuildLogEntry,

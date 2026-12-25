@@ -221,7 +221,12 @@ test('paging requests the next page of services', async ({ page, api }) => {
 test('deleting a service asks for confirmation and removes it', async ({ page, api }) => {
   memberOf(api, alpha)
   inventory(api, [checkout])
-  api.json('DELETE', `${services}/${checkout.id}`, { id: checkout.id, deployments: [] }, 202)
+  api.json(
+    'DELETE',
+    `${services}/${checkout.id}`,
+    { id: checkout.id, placement: checkout.placement },
+    202,
+  )
 
   await page.goto(catalog)
   await page.getByRole('button', { name: 'Delete checkout' }).click()
@@ -334,7 +339,7 @@ test.describe('every web service and resource group screen fits desktop and phon
     },
     deployments: {
       url: resource('deployments'),
-      heading: 'Physical deployments',
+      heading: 'Deployment',
     },
     configuration: {
       url: resource('configuration'),
@@ -423,7 +428,7 @@ test.describe('web service operation, release and dependency states fit desktop 
       },
     },
   })
-  const [placement] = service.deployments
+  const { placement } = service
   const section = (name: string) => `${catalog}/${service.id}/${name}`
 
   const observationPath = `/api/v1/resource-deployments/${placement.deploymentId}/observation`

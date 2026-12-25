@@ -71,7 +71,7 @@ public sealed record UpdateWebServiceImageTagResponse(
     long ResourceRevision,
     string ReleaseId,
     string Tag,
-    IReadOnlyList<PlacementSummaryDto> Deployments
+    PlacementSummaryDto Placement
 );
 
 public union UpdateWebServiceImageTagOutcome(UpdateWebServiceImageTagResponse, UpdateWebServiceImageTagError);
@@ -122,14 +122,13 @@ public sealed class UpdateWebServiceImageTagHandler(
         if (webService.Spec.Image is not ImageInfo directImage)
             return Error(new WebServiceImageTagStateError(new WebServiceUpdateUnavailable(webService.Id)));
 
-        var deploymentInventory = await loadResourceDeploymentSet(
+        var placements = await loadResourceDeploymentSet(
             new LoadResourceDeploymentSetRequest(
                 TenantId: webService.TenantId,
                 ResourceType: WebServiceResourceDeployment.ResourceType,
                 ResourceId: webService.Id),
             cancellationToken: cancellationToken);
-        var deployments = deploymentInventory.Where(WebServiceDeploymentWorkflow.IsDesiredPlacement).ToArray();
-        if (deployments.Length == 0)
+        if (placements.SingleOrDefault(WebServiceDeploymentWorkflow.IsDesiredPlacement) is not { } placement)
             return Error(new WebServiceImageTagStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
 
         return await runMongoTransaction(
@@ -142,20 +141,19 @@ public sealed class UpdateWebServiceImageTagHandler(
                         WebServiceResourceDeployment.ResourceType,
                         webService.Id,
                         updatedWebService.ActiveRevision,
-                        deployments.Select(deployment => WebServiceDeploymentWorkflow.ToSetApplyItem(deployment))
-                            .ToArray()),
+                        [WebServiceDeploymentWorkflow.ToSetApplyItem(placement)]),
                     transaction.Session,
                     ct);
                 if (applied is ResourceDeploymentMutationError applyFailure)
                     return transaction.Abort(Error(new UpdateWebServiceImageTagError(applyFailure)));
-                var updatedDeployments = ((MutatedResourceDeployments)applied.Value).Placements;
+                var updatedPlacement = ((MutatedResourceDeployments)applied.Value).Placements.Single();
 
                 var persisted = await persistUpdatedWebService(
                     transaction.Session,
                     webService,
                     updatedWebService,
                     updatedWebService.ToUpdatedEvent(
-                        WebServiceDeploymentWorkflow.ToEventDeployments(updatedDeployments)),
+                        WebServiceDeploymentWorkflow.ToEventDeployments([updatedPlacement])),
                     ct);
                 if (persisted is WebServiceUpdateConflict persistenceError)
                     return transaction.Abort(Error(new UpdateWebServiceImageTagError(persistenceError)));
@@ -191,7 +189,7 @@ public sealed class UpdateWebServiceImageTagHandler(
                     authorization.ActorUserId,
                     authorization.ActorEmail,
                     updatedWebService.Spec,
-                    WebServiceDeploymentWorkflow.ToReleaseDeployments(updatedDeployments),
+                    WebServiceDeploymentWorkflow.ToReleaseDeployments([updatedPlacement]),
                     traceId: null,
                     correlationId: null,
                     new WebServiceReleaseFactory.CreateOptions(
@@ -216,7 +214,7 @@ public sealed class UpdateWebServiceImageTagHandler(
                             updatedWebService.ActiveRevision,
                             release.Id,
                             request.Body.Tag,
-                            updatedDeployments)));
+                            updatedPlacement)));
             },
             cancellationToken);
     }

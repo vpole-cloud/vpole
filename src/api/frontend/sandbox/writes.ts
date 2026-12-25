@@ -73,7 +73,7 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       id: item.id,
       resourceRevision: item.activeRevision + 1,
       releaseId: `${item.id}-release-3`,
-      deployments: [pending(item.id)],
+      placement: pending(item.id),
     }
   }
   const deployment = (request: RecordedRequest) => pending(at(known.services, request).id)
@@ -207,7 +207,7 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       'POST',
       '/web-services',
       202,
-      () => ({ webServiceId: service.id, deployments: [pending(service.id)] }),
+      () => ({ webServiceId: service.id, placement: pending(service.id) }),
     ],
     [
       'PUT',
@@ -216,19 +216,17 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       (r) => ({
         id: released(r).id,
         resourceRevision: released(r).resourceRevision,
-        deployments: released(r).deployments,
+        placement: released(r).placement,
       }),
     ],
     [
       'DELETE',
       '/web-services/*',
       202,
-      (r) => ({ id: released(r).id, deployments: released(r).deployments }),
+      (r) => ({ id: released(r).id, placement: released(r).placement }),
     ],
-    ['PUT', '/web-services/*/deployments/*', 202, deployment],
-    ['POST', '/web-services/*/deployments/*/retry', 202, deployment],
-    ['POST', '/web-services/*/deployments/*/hostnames', 202, deployment],
-    ['DELETE', '/web-services/*/deployments/*/hostnames/*', 202, deployment],
+    ['POST', '/web-services/*/hostnames', 202, deployment],
+    ['DELETE', '/web-services/*/hostnames/*', 202, deployment],
     ['POST', '/web-services/*/redeploy', 202, released],
     ['POST', '/web-services/*/rollback', 202, released],
     [

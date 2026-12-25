@@ -59,7 +59,7 @@ public sealed class HealthBrowserE2ETests(
                 },
                 ct);
             var id = Text(app, "webServiceId");
-            var deploymentId = Text(app.GetProperty("deployments")[0], "deploymentId");
+            var deploymentId = Text(app.GetProperty("placement"), "deploymentId");
             resources.Defer("delete health browser application", cleanup => DeleteWebServiceAsync(id, cleanup));
             await fixture.WaitForNamespaceCreationAsync(groupId, ct);
             await WaitForObservationAsync(id, false, ct);
@@ -106,11 +106,11 @@ public sealed class HealthBrowserE2ETests(
                 $"/api/v1/web-services/{id}",
                 new
                 {
-                    spec = Spec(true), tags = new[] { "e2e" }, exposure = "Private",
+                    spec = Spec(true), tags = new[] { "e2e" }, exposure = "Private", replicas = 1,
                     expectedRevision = current.GetProperty("activeRevision").GetInt64(),
                 },
                 ct);
-            var generation = accepted.GetProperty("deployments")[0].GetProperty("desiredGeneration").GetInt64();
+            var generation = accepted.GetProperty("placement").GetProperty("desiredGeneration").GetInt64();
             Assert.True(generation > 1);
             await page.ReloadAsync();
             await Assertions.Expect(
@@ -181,7 +181,7 @@ public sealed class HealthBrowserE2ETests(
             var peerId = Text(peer, "webServiceId");
             resources.Defer("delete health browser peer", cleanup => DeleteWebServiceAsync(peerId, cleanup));
             await WaitForObservationAsync(peerId, true, ct);
-            var peerDeploymentId = Text(peer.GetProperty("deployments")[0], "deploymentId");
+            var peerDeploymentId = Text(peer.GetProperty("placement"), "deploymentId");
             await page.GotoAsync(fixture.ConsoleUrl(ConsoleAddress.List));
             await Assertions.Expect(
                     page.Locator("#app-content")
@@ -236,7 +236,7 @@ public sealed class HealthBrowserE2ETests(
         async probeToken =>
         {
             var resource = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{id}", null, probeToken);
-            var placement = resource.GetProperty("deployments")[0];
+            var placement = resource.GetProperty("placement");
             var desired = placement.GetProperty("desiredGeneration").GetInt64();
             if (desired < minimumGeneration || Text(placement, "status") != "Applied" ||
                 placement.GetProperty("observedGeneration").GetInt64() != desired)

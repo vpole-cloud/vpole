@@ -484,7 +484,7 @@ public sealed class WebServiceDeploymentApiTests(
     }
 
     [Fact]
-    public async Task DeploymentHostnameRoutes_AddListAndDeleteOnlyCustomBinding()
+    public async Task HostnameRoutes_AddListAndDeleteOnlyCustomBinding()
     {
         var resourceGroupResponse = await Client.PostAsJsonAsync(
             "/api/v1/resource-groups/",
@@ -498,10 +498,10 @@ public sealed class WebServiceDeploymentApiTests(
         Assert.Equal(HttpStatusCode.Accepted, createResponse.StatusCode);
         var created = await createResponse.Content.ReadFromJsonAsync<CreateWebServiceResponse>(JsonOptions);
         Assert.NotNull(created);
-        var deployment = Assert.Single(created.Deployments);
+        var deployment = created.Placement;
 
         var generatedResponse = await Client.GetAsync(
-            $"/api/v1/web-services/{created.WebServiceId}/deployments/{deployment.DeploymentId}/hostnames");
+            $"/api/v1/web-services/{created.WebServiceId}/hostnames");
         Assert.Equal(HttpStatusCode.OK, generatedResponse.StatusCode);
         var generated = Assert.Single(
             (await generatedResponse.Content.ReadFromJsonAsync<List<HostnameBindingSnapshot>>(JsonOptions))!);
@@ -519,25 +519,25 @@ public sealed class WebServiceDeploymentApiTests(
         var zone = await zoneResponse.Content.ReadFromJsonAsync<TenantDomainZoneSnapshot>(JsonOptions);
         Assert.NotNull(zone);
         var addResponse = await Client.PostAsJsonAsync(
-            $"/api/v1/web-services/{created.WebServiceId}/deployments/{deployment.DeploymentId}/hostnames",
+            "/api/v1/web-services/hostname-api/hostnames",
             new { technicalName = "api-hostname", tenantDomainZoneId = zone.Id, relativeName = "api" });
         Assert.Equal(HttpStatusCode.Accepted, addResponse.StatusCode);
 
         var listResponse = await Client.GetAsync(
-            $"/api/v1/web-services/{created.WebServiceId}/deployments/{deployment.DeploymentId}/hostnames");
+            $"/api/v1/web-services/{created.WebServiceId}/hostnames");
         var bindings = (await listResponse.Content.ReadFromJsonAsync<List<HostnameBindingSnapshot>>(JsonOptions))!;
         Assert.Equal(2, bindings.Count);
         var custom = Assert.Single(bindings, binding => binding.Kind == HostnameBindingKinds.Custom);
         Assert.Equal("api.company.apps.test.local", custom.Hostname);
 
         var generatedDelete = await Client.DeleteAsync(
-            $"/api/v1/web-services/{created.WebServiceId}/deployments/{deployment.DeploymentId}/hostnames/{generated.Id}");
+            $"/api/v1/web-services/hostname-api/hostnames/{generated.Id}");
         Assert.Equal(HttpStatusCode.Conflict, generatedDelete.StatusCode);
         var customDelete = await Client.DeleteAsync(
-            $"/api/v1/web-services/{created.WebServiceId}/deployments/{deployment.DeploymentId}/hostnames/{custom.Id}");
+            $"/api/v1/web-services/hostname-api/hostnames/{custom.Id}");
         Assert.Equal(HttpStatusCode.Accepted, customDelete.StatusCode);
         var finalBindings = await Client.GetFromJsonAsync<List<HostnameBindingSnapshot>>(
-            $"/api/v1/web-services/{created.WebServiceId}/deployments/{deployment.DeploymentId}/hostnames",
+            $"/api/v1/web-services/{created.WebServiceId}/hostnames",
             JsonOptions);
         Assert.Single(finalBindings!);
         Assert.Equal(HostnameBindingKinds.Generated, finalBindings![0].Kind);

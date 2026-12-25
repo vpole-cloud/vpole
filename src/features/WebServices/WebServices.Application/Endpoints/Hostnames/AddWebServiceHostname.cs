@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
+using Pole.Actors;
 using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Dns;
@@ -23,25 +24,25 @@ using Pole.Validation;
 using Pole.Workloads;
 using static Pole.Features.WebServices.Application.Common.WebServiceHttpMappings;
 
-namespace Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
+namespace Pole.Features.WebServices.Application.Endpoints.Hostnames;
 
-public static class AddWebServiceDeploymentHostname
+public static class AddWebServiceHostname
 {
     extension(IEndpointRouteBuilder app)
     {
-        public IEndpointRouteBuilder MapAddWebServiceDeploymentHostnameEndpoint()
+        public IEndpointRouteBuilder MapAddWebServiceHostnameEndpoint()
         {
             app.MapPost(
-                    "/{Id}/deployments/{DeploymentId}/hostnames",
+                    "/{Name}/hostnames",
                     async (
-                            IMediator mediator, [AsParameters] AddWebServiceDeploymentHostnameRequest request,
+                            IMediator mediator, [AsParameters] AddWebServiceHostnameRequest request,
                             CancellationToken cancellationToken) =>
                         (await mediator.Send(request, cancellationToken)).ToHttpResult(outcome => outcome switch
                         {
                             PlacementSummaryDto value => Results.Accepted(value: value),
-                            WebServiceDeploymentHostnameError error => MapError(error),
+                            WebServiceHostnameError error => MapError(error),
                         }))
-                .WithName("AddWebServiceDeploymentHostname")
+                .WithName("AddWebServiceHostname")
                 .WithAuditActions(WebServiceAudit.HostnameAdded)
                 .Produces<PlacementSummaryDto>(StatusCodes.Status202Accepted);
             return app;
@@ -50,79 +51,81 @@ public static class AddWebServiceDeploymentHostname
 }
 
 [RequiresTenantPermission(WebServicesPermissions.Write)]
-public sealed record AddWebServiceDeploymentHostnameRequest(
-    [FromRoute] string Id,
-    [FromRoute] string DeploymentId,
-    [FromBody] AddWebServiceDeploymentHostnameBody Body,
+public sealed record AddWebServiceHostnameRequest(
+    [FromRoute] string Name,
+    [FromBody] AddWebServiceHostnameBody Body,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<AddWebServiceDeploymentHostnameOutcome>, ITenantResourceByIdOperation<WebService>;
+) : IMediatorRequest<AddWebServiceHostnameOutcome>, ITenantResourceByNameOperation<WebService>
+{
+    string ITenantResourceByNameOperation.ResourceName => Name;
+}
 
-public sealed record AddWebServiceDeploymentHostnameBody(
+public sealed record AddWebServiceHostnameBody(
     string TenantDomainZoneId,
     string RelativeName,
     string TechnicalName
 );
 
-public union AddWebServiceDeploymentHostnameOutcome(PlacementSummaryDto, WebServiceDeploymentHostnameError);
+public union AddWebServiceHostnameOutcome(PlacementSummaryDto, WebServiceHostnameError);
 
-public sealed class AddWebServiceDeploymentHostnameHandler(
+internal sealed class AddWebServiceHostnameHandler(
+    AuthorizedNames authorizedNames,
+    IActorContext actors,
     LoadWebServiceById loadWebService,
-    LoadExactResourceDeployment loadExactResourceDeployment,
+    LoadResourceDeploymentSet loadPlacements,
     CreateCustomHostnameBinding createCustomHostnameBinding,
     LoadHostnameBindingsForDeploymentInTransaction loadHostnameBindingsForDeploymentInTransaction,
     RequestResourceDeploymentSetApply requestResourceDeploymentSetApply,
     AdvanceResourceDeploymentRevision advanceResourceDeploymentRevision,
     PersistUpdatedWebServiceOutcome persistWebService,
     PersistCurrentWebServiceRelease persistRelease,
-    RunMongoOutcomeTransaction<AddWebServiceDeploymentHostnameOutcome> runTransaction,
+    RunMongoOutcomeTransaction<AddWebServiceHostnameOutcome> runTransaction,
     AppendTenantAuditRecord appendAuditRecord,
     TimeProvider timeProvider
-) : IMediatorOutcomeHandler<AddWebServiceDeploymentHostnameRequest, AddWebServiceDeploymentHostnameOutcome>
+) : IMediatorOutcomeHandler<AddWebServiceHostnameRequest, AddWebServiceHostnameOutcome>
 {
-    public Task<AddWebServiceDeploymentHostnameOutcome> HandleAsync(
-        AddWebServiceDeploymentHostnameRequest request,
+    public Task<AddWebServiceHostnameOutcome> HandleAsync(
+        AddWebServiceHostnameRequest request,
         CancellationToken cancellationToken = default) => ResourceDeploymentRevisionRetry.RunAsync(
         ct => AttemptAsync(request, ct),
-        outcome => outcome.Value is WebServiceDeploymentHostnameError
+        outcome => outcome.Value is WebServiceHostnameError
         {
             Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
         },
         cancellationToken);
 
-    private async Task<AddWebServiceDeploymentHostnameOutcome> AttemptAsync(
-        AddWebServiceDeploymentHostnameRequest request,
+    private async Task<AddWebServiceHostnameOutcome> AttemptAsync(
+        AddWebServiceHostnameRequest request,
         CancellationToken cancellationToken)
     {
-        var webService = await loadWebService(request.TenantId, request.Id, cancellationToken);
-        if (webService is null)
-            return Error(new WebServiceDeploymentMutationStateError(new WebServiceNotFound(request.Id)));
+        // The authorized ID, not the name: the name may belong to another service by now.
+        if (authorizedNames.IdOf(request, actors.Current) is not { } webServiceId ||
+            await loadWebService(request.TenantId, webServiceId, cancellationToken) is not { } webService)
+            return Error(new WebServiceNameNotFound(request.Name));
         if (webService.Exposure.Mode is WebServiceExposureMode.Private ||
             webService.Lifecycle is not (ActiveWebServiceLifecycle or AwaitingFirstArtifactWebServiceLifecycle))
             return Error(new WebServiceHostnameAttachmentUnavailable(webService.Id));
 
-        var deployment = await loadExactResourceDeployment(
-            new LoadExactResourceDeploymentRequest(
-                TenantId: request.TenantId,
+        var placements = await loadPlacements(
+            new LoadResourceDeploymentSetRequest(
+                TenantId: webService.TenantId,
                 ResourceType: WebServiceResourceDeployment.ResourceType,
-                ResourceId: request.Id,
-                DeploymentId: request.DeploymentId),
+                ResourceId: webService.Id),
             cancellationToken: cancellationToken);
-        if (deployment is null)
-            return Error(
-                new WebServiceDeploymentMutationStateError(
-                    new WebServiceResourceDeploymentNotFound(request.Id, request.DeploymentId)));
+        if (placements.SingleOrDefault(WebServiceDeploymentWorkflow.IsDesiredPlacement) is not { } placement)
+            return Error(new WebServiceLifecycleMutationStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
 
         return await runTransaction(
-            (transaction, ct) => CreateAndApplySnapshotAsync(request, webService, deployment, transaction, ct),
+            (transaction, ct) => CreateAndApplySnapshotAsync(request, webService, placement, transaction, ct),
             cancellationToken);
     }
 
-    private async Task<MongoTransactionDecision<AddWebServiceDeploymentHostnameOutcome>> CreateAndApplySnapshotAsync(
-        AddWebServiceDeploymentHostnameRequest request,
+    private async Task<MongoTransactionDecision<AddWebServiceHostnameOutcome>> CreateAndApplySnapshotAsync(
+        AddWebServiceHostnameRequest request,
         WebService webService,
-        PlacementSummaryDto deployment,
-        MongoTransactionContext<AddWebServiceDeploymentHostnameOutcome> transaction,
+        PlacementSummaryDto placement,
+        MongoTransactionContext<AddWebServiceHostnameOutcome> transaction,
         CancellationToken cancellationToken)
     {
         var created = await createCustomHostnameBinding(
@@ -130,41 +133,41 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
                 ObjectId.GenerateNewId().ToString(),
                 request.TenantId,
                 request.Body.TenantDomainZoneId,
-                deployment.DeploymentTargetId,
+                placement.DeploymentTargetId,
                 WebServiceResourceDeployment.ResourceType,
-                request.Id,
-                request.DeploymentId,
+                webService.Id,
+                placement.DeploymentId,
                 request.Body.RelativeName,
                 request.Body.TechnicalName),
             transaction.Session,
             cancellationToken);
         if (created is CustomHostnameBindingError createdError)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(createdError));
+            return Abort(transaction, new WebServiceHostnameError(createdError));
 
         var hostname = ((HostnameBindingSnapshot)created.Value).Hostname;
         return await ApplyBindingSnapshotAsync(
             request,
             webService,
-            deployment,
+            placement,
             hostname,
             transaction,
             cancellationToken);
     }
 
-    private async Task<MongoTransactionDecision<AddWebServiceDeploymentHostnameOutcome>> ApplyBindingSnapshotAsync(
-        AddWebServiceDeploymentHostnameRequest request,
+    private async Task<MongoTransactionDecision<AddWebServiceHostnameOutcome>> ApplyBindingSnapshotAsync(
+        AddWebServiceHostnameRequest request,
         WebService webService,
-        PlacementSummaryDto current,
+        PlacementSummaryDto placement,
         string hostname,
-        MongoTransactionContext<AddWebServiceDeploymentHostnameOutcome> transaction,
+        MongoTransactionContext<AddWebServiceHostnameOutcome> transaction,
         CancellationToken cancellationToken)
     {
         var snapshots = await loadHostnameBindingsForDeploymentInTransaction(
             new LoadHostnameBindingsForDeploymentInTransactionRequest(
                 TenantId: request.TenantId,
                 ResourceType: WebServiceResourceDeployment.ResourceType,
-                ResourceId: request.Id,
-                ResourceDeploymentId: request.DeploymentId),
+                ResourceId: webService.Id,
+                ResourceDeploymentId: placement.DeploymentId),
             session: transaction.Session,
             cancellationToken: cancellationToken);
         var updated = webService.AdvancePlacementDesiredState();
@@ -172,16 +175,16 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
             new ResourceDeploymentSetApplyRequest(
                 request.TenantId,
                 WebServiceResourceDeployment.ResourceType,
-                request.Id,
+                webService.Id,
                 updated.ActiveRevision,
                 [
                     new ResourceDeploymentSetApplyItem(
-                        current.DeploymentId,
-                        current.DeploymentRevision,
-                        current.Compute.Profile,
+                        placement.DeploymentId,
+                        placement.DeploymentRevision,
+                        placement.Compute.Profile,
                         new ReplaceIngress(
                             WebServiceDeploymentWorkflow.WithHostnames(
-                                current,
+                                placement,
                                 snapshots.Select(binding => binding.Hostname)))),
                 ],
                 updated.Lifecycle is AwaitingFirstArtifactWebServiceLifecycle
@@ -190,20 +193,20 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
             transaction.Session,
             cancellationToken);
         if (applied is ResourceDeploymentMutationError failure)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(failure));
+            return Abort(transaction, new WebServiceHostnameError(failure));
         var changed = ((MutatedResourceDeployments)applied.Value).Placements.Single(item =>
-            item.DeploymentId == request.DeploymentId);
+            item.DeploymentId == placement.DeploymentId);
 
         var advanced = await advanceResourceDeploymentRevision(
             new ResourceDeploymentResourceRevisionRequest(
                 request.TenantId,
                 WebServiceResourceDeployment.ResourceType,
-                request.Id,
+                webService.Id,
                 updated.ActiveRevision),
             transaction.Session,
             cancellationToken);
         if (advanced is AdvanceResourceDeploymentRevisionError revisionError)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(revisionError));
+            return Abort(transaction, new WebServiceHostnameError(revisionError));
         var deployments = ((MutatedResourceDeployments)advanced.Value).Placements;
 
         var persisted = await persistWebService(
@@ -213,11 +216,11 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
             updated.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployments(deployments)),
             cancellationToken);
         if (persisted is WebServiceUpdateConflict persistenceError)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(persistenceError));
+            return Abort(transaction, new WebServiceHostnameError(persistenceError));
         if (persisted is WebServiceConnectionConflict connectionConflict)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(connectionConflict));
+            return Abort(transaction, new WebServiceHostnameError(connectionConflict));
         if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
-            return Abort(transaction, new WebServiceDeploymentHostnameError(dependencyUnavailable));
+            return Abort(transaction, new WebServiceHostnameError(dependencyUnavailable));
 
         await appendAuditRecord(
             WebServiceAudit.DeploymentRecord(
@@ -249,22 +252,21 @@ public sealed class AddWebServiceDeploymentHostnameHandler(
             await persistRelease(transaction.Session, release, cancellationToken);
         }
 
-        return transaction.Commit(new AddWebServiceDeploymentHostnameOutcome(changed));
+        return transaction.Commit(new AddWebServiceHostnameOutcome(changed));
     }
 
-    private static AddWebServiceDeploymentHostnameOutcome Error(WebServiceDeploymentHostnameError error) => new(error);
+    private static AddWebServiceHostnameOutcome Error(WebServiceHostnameError error) => new(error);
 
-    private static MongoTransactionDecision<AddWebServiceDeploymentHostnameOutcome> Abort(
-        MongoTransactionContext<AddWebServiceDeploymentHostnameOutcome> transaction,
-        WebServiceDeploymentHostnameError error) => transaction.Abort(Error(error));
+    private static MongoTransactionDecision<AddWebServiceHostnameOutcome> Abort(
+        MongoTransactionContext<AddWebServiceHostnameOutcome> transaction,
+        WebServiceHostnameError error) => transaction.Abort(Error(error));
 }
 
-public sealed class AddWebServiceDeploymentHostnameValidator : AbstractValidator<AddWebServiceDeploymentHostnameRequest>
+public sealed class AddWebServiceHostnameValidator : AbstractValidator<AddWebServiceHostnameRequest>
 {
-    public AddWebServiceDeploymentHostnameValidator()
+    public AddWebServiceHostnameValidator()
     {
-        RuleFor(request => request.Id).MongoObjectId("Web service ID");
-        RuleFor(request => request.DeploymentId).MongoObjectId("Resource deployment ID");
+        RuleFor(request => request.Name).NotEmpty();
         RuleFor(request => request.Body.TenantDomainZoneId).MongoObjectId("Domain zone ID");
         RuleFor(request => request.Body.TechnicalName).NotEmpty().Must(ResourceTechnicalName.IsValid);
         RuleFor(request => request.Body.RelativeName).NotEmpty().MaximumLength(253).Must(IsValidRelativeName);

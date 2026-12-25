@@ -216,7 +216,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
 
   const service = (id: string, changes: Parameters<typeof webService>[2] = {}) => ({
     ...webService(id, applications, changes),
-    deployments: [at(id, applications)],
+    placement: at(id, applications),
   })
   const checkout = service('svc-checkout', { name: 'checkout', tags: ['production', 'public'] })
   const source = gitOpsSource('source-platform', {
@@ -491,7 +491,7 @@ export const deployedResources = (resources: SandboxResources) => [
   ...resources.services.map((resource) => ({
     type: 'pole/web-service',
     resource,
-    placements: resource.deployments,
+    placements: [resource.placement],
   })),
   ...(
     [

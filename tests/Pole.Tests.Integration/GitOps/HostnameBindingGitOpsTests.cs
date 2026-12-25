@@ -7,7 +7,7 @@ using Pole.Features.Audit.Domain;
 using Pole.Features.Domains.Contracts;
 using Pole.Features.Domains.Domain;
 using Pole.Features.GitOps.Primitives;
-using Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
+using Pole.Features.WebServices.Application.Endpoints.Hostnames;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -36,7 +36,7 @@ public sealed class HostnameBindingGitOpsGlobalTests(
         Assert.Equal(service.Id, binding.ResourceId);
         Assert.Equal("api.company." + Data.Hostname("apps"), binding.Hostname);
         var listing = (await Mediator.Send(
-                new GetWebServiceDeploymentHostnamesRequest(service.Id, binding.ResourceDeploymentId, Data.TenantId)))
+                new GetWebServiceHostnamesRequest(service.Id, Data.TenantId)))
             .AssertHandlerOutcome();
         var listed = Assert.IsAssignableFrom<IReadOnlyList<WebServiceHostnameBindingDto>>(listing.Value);
         Assert.Equal(source, listed.Single(item => item.Id == binding.Id).GitOps!.SourceId);

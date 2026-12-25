@@ -5,17 +5,18 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Actors;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Domains.Domain;
 using Pole.Features.Events.Abstractions;
+using Pole.Features.ResourceDeployments.Application.Endpoints;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Deployments;
 using Pole.Features.WebServices.Application.Endpoints;
-using Pole.Features.WebServices.Application.Endpoints.Deployments;
-using Pole.Features.WebServices.Application.Endpoints.Deployments.Hostnames;
+using Pole.Features.WebServices.Application.Endpoints.Hostnames;
 using Pole.Features.WebServices.Application.Lifecycle;
 using Pole.Features.WebServices.Domain;
 using Pole.Features.WebServices.Events;
@@ -29,6 +30,14 @@ public sealed class WebServiceIntegrationTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedMediatorIntegrationTestBase(fixture)
 {
+    /// <summary>A command that names its service reads the authorized ID of the actor of the scope.</summary>
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
+    }
+
     [Fact]
     public async Task Update_PrivateToPublic_AdmitsTargetsAndCreatesGeneratedHostname()
     {
@@ -39,17 +48,17 @@ public sealed class WebServiceIntegrationTests(
             {
                 Body = template.Body with { Exposure = WebServiceExposureMode.Private },
             })).AssertSuccess();
-        Assert.Null(Assert.Single(created.Deployments).Ingress);
+        Assert.Null(created.Placement.Ingress);
 
         var updated = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Public),
+                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Public, Replicas: 2),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
 
         var service = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
-        var deployment = Assert.Single(updated.Deployments);
+        var deployment = updated.Placement;
         Assert.Equal(WebServiceExposureMode.Public, service.Exposure.Mode);
         Assert.Single(deployment.Ingress!.Hostnames);
         Assert.Single(
@@ -78,10 +87,10 @@ public sealed class WebServiceIntegrationTests(
         var privateUpdate = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Private),
+                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Private, Replicas: 2),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
-        var deployment = Assert.Single(privateUpdate.Deployments);
+        var deployment = privateUpdate.Placement;
         var hostnameBindings = Fixture.Database.GetCollection<HostnameBinding>("HostnameBindings");
         Assert.Null(deployment.Ingress);
         Assert.Single(await hostnameBindings.Find(binding => binding.ResourceId == created.WebServiceId).ToListAsync());
@@ -123,17 +132,17 @@ public sealed class WebServiceIntegrationTests(
         var privateUpdate = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Private),
+                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Private, Replicas: 2),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
-        var stalePrivateDeployment = Assert.Single(privateUpdate.Deployments);
+        var stalePrivateDeployment = privateUpdate.Placement;
         var publicUpdate = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Public),
+                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Public, Replicas: 2),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
-        var publicDeployment = Assert.Single(publicUpdate.Deployments);
+        var publicDeployment = publicUpdate.Placement;
 
         var completion = await Services.GetRequiredService<CompleteWebServiceDeployment>()(
             Data.TenantId,
@@ -180,11 +189,11 @@ public sealed class WebServiceIntegrationTests(
         var updated = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 second.WebServiceId,
-                new UpdateWebServiceRequestBody(spec, [], WebServiceExposureMode.Public),
+                new UpdateWebServiceRequestBody(spec, [], WebServiceExposureMode.Public, Replicas: 3),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
 
-        var placement = Assert.Single(updated.Deployments);
+        var placement = updated.Placement;
         Assert.Equal(secondTargetId, placement.DeploymentTargetId);
         Assert.Equal(3, placement.FixedReplicas);
         Assert.Equal(2, placement.ResourceRevision);
@@ -223,7 +232,7 @@ public sealed class WebServiceIntegrationTests(
                 Body = request.Body with { Exposure = WebServiceExposureMode.Private },
             })).AssertSuccess();
 
-        var placement = Assert.Single(created.Deployments);
+        var placement = created.Placement;
         Assert.Equal(secondTargetId, placement.DeploymentTargetId);
         Assert.Null(placement.Ingress);
         Assert.Empty(
@@ -243,13 +252,11 @@ public sealed class WebServiceIntegrationTests(
             {
                 Body = template.Body with { Exposure = WebServiceExposureMode.Private },
             })).AssertSuccess();
-        var deployment = Assert.Single(created.Deployments);
 
         var result = await Mediator.Send(
-            new AddWebServiceDeploymentHostnameRequest(
-                created.WebServiceId,
-                deployment.DeploymentId,
-                new AddWebServiceDeploymentHostnameBody(
+            new AddWebServiceHostnameRequest(
+                template.Body.Name,
+                new AddWebServiceHostnameBody(
                     ObjectId.GenerateNewId().ToString(),
                     "custom",
                     "custom-hostname"),
@@ -257,7 +264,7 @@ public sealed class WebServiceIntegrationTests(
                 Data.User));
         var outcome = result.AssertSuccess();
 
-        var error = Assert.IsType<WebServiceDeploymentHostnameError>(outcome.Value);
+        var error = Assert.IsType<WebServiceHostnameError>(outcome.Value);
         Assert.IsType<WebServiceHostnameAttachmentUnavailable>(error.Value);
     }
 
@@ -282,10 +289,14 @@ public sealed class WebServiceIntegrationTests(
     }
 
     [Fact]
-    public async Task SharedUpdate_AdvancesEveryDeploymentAndCreatesAggregateRelease()
+    public async Task Update_ChangesSpecReplicasAndComputeInOneRevisionAndRelease()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var profileId = ObjectId.GenerateNewId().ToString();
+        await Fixture.Database
+            .GetCollection<ComputeProfile>("ComputeProfiles")
+            .InsertOneAsync(TestData.SeedComputeProfile(id: profileId, isDefault: false));
         var spec = TestData.ValidWebServiceSpec() with
         {
             Image = new ImageInfoDto("docker.io", "nginx", "1.28"),
@@ -294,100 +305,95 @@ public sealed class WebServiceIntegrationTests(
         var result = await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(spec, ["stable"], WebServiceExposureMode.Public),
+                new UpdateWebServiceRequestBody(
+                    spec,
+                    ["stable"],
+                    WebServiceExposureMode.Public,
+                    Replicas: 5,
+                    ComputeProfileId: profileId),
                 Data.TenantId,
                 Data.User));
         var updated = result.AssertSuccess();
         Assert.Equal(2, updated.ResourceRevision);
-        Assert.All(updated.Deployments, deployment => Assert.Equal(2, deployment.ResourceRevision));
+        Assert.Equal(2, updated.Placement.ResourceRevision);
+        Assert.Equal(created.Placement.DesiredGeneration + 1, updated.Placement.DesiredGeneration);
+        Assert.Equal(5, updated.Placement.FixedReplicas);
+        Assert.Equal(profileId, updated.Placement.Compute.Profile.ComputeProfileId);
         var release = await Fixture.Database
             .WebServiceReleases()
             .Find(item => item.WebServiceId == created.WebServiceId && item.ResourceRevision == 2)
             .SingleAsync();
         Assert.Equal(WebServiceReleaseAction.Update, release.Action);
-        Assert.Equal(updated.Deployments.Count, release.Deployments.Count);
+        Assert.Equal(created.Placement.DeploymentId, Assert.Single(release.Deployments).ResourceDeploymentId);
+        Assert.Equal(
+            2,
+            await Fixture.Database.WebServiceReleases()
+                .CountDocumentsAsync(item => item.WebServiceId == created.WebServiceId));
     }
 
     [Fact]
-    public async Task RetryDeployment_CreatesNewRelease_ThatCanCompleteSuccessfully()
+    public async Task Retry_CompletesThePendingReleaseWithoutAddingOne()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
-        var deployment = await DbContext.ResourceDeployments
-            .Find(item => item.Id == created.Deployments.Single().DeploymentId)
-            .SingleAsync();
-        var startedAtUtc = deployment.UpdatedAtUtc;
-        var claimId = ObjectId.GenerateNewId().ToString();
-        var ready = deployment.MarkRuntimeCellReady(deployment.UpdatedAtUtc);
-        var failed = ready
-            .Start(
-                deployment.DesiredGeneration,
-                ResourceDeploymentOperation.Apply,
-                claimId,
-                startedAtUtc,
-                startedAtUtc.AddMinutes(1))
-            .Fail(
-                deployment.DesiredGeneration,
-                ResourceDeploymentOperation.Apply,
-                claimId,
-                "Transient",
-                "Retry this deployment.",
-                retryable: true,
-                startedAtUtc,
-                startedAtUtc);
-        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deployment.Id, failed);
+        var failed = await FailAsync(created.Placement.DeploymentId, ResourceDeploymentOperation.Apply);
 
-        var result = await Mediator.Send(
-            new RetryWebServiceDeploymentRequest(
-                created.WebServiceId,
-                deployment.Id,
-                new RetryWebServiceDeploymentBody(failed.Revision, "Apply"),
-                Data.TenantId,
-                Data.User));
-        var retried = result.AssertSuccess();
+        var retried = Assert.IsType<ResourceDeploymentDto>((await RetryAsync(failed, "Apply")).Value);
 
-        Assert.Equal(2, retried.ResourceRevision);
-        Assert.Equal(ResourceDeploymentStatus.Pending, retried.Status);
-        var release = await Fixture.Database
-            .WebServiceReleases()
-            .Find(item => item.WebServiceId == created.WebServiceId && item.ResourceRevision == 2)
-            .SingleAsync();
-        Assert.Equal(WebServiceReleaseAction.RetryDeployment, release.Action);
-        var retryRecord = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, created.WebServiceId)).Last();
-        Assert.Equal("pole/web-service.deployment-retried", retryRecord.ActionId);
-        Assert.Equal(deployment.Id, retryRecord.Subjects[1].Id);
-        var entry = Assert.Single(release.Deployments);
-        Assert.Equal(WebServiceReleaseDeploymentOutcome.Pending, entry.Outcome);
-
-        var completed = await Services.GetRequiredService<CompleteWebServiceDeployment>()(
+        Assert.Equal(failed.DesiredGeneration, retried.Placement.DesiredGeneration);
+        (await Services.GetRequiredService<CompleteWebServiceDeployment>()(
             Data.TenantId,
             created.WebServiceId,
             new WebServiceDeploymentCompletion(
-                deployment.Id,
+                failed.Id,
                 group.Id,
-                retried.ResourceRevision,
-                retried.DesiredGeneration,
+                failed.ResourceRevision,
+                failed.DesiredGeneration,
                 WebServiceReleaseDeploymentOperation.Apply,
                 Succeeded: true,
                 Retryable: false,
                 DateTime.UtcNow,
                 null,
                 null,
-                EventCore.Create(Data.TenantId)));
-        completed.AssertSuccess();
-
-        release = await Fixture.Database.WebServiceReleases().Find(item => item.Id == release.Id).SingleAsync();
+                EventCore.Create(Data.TenantId)))).AssertSuccess();
+        var release = await Fixture.Database
+            .WebServiceReleases()
+            .Find(item => item.WebServiceId == created.WebServiceId)
+            .SingleAsync();
+        Assert.Equal(WebServiceReleaseAction.Create, release.Action);
         Assert.Equal(WebServiceReleaseOutcome.Succeeded, release.Outcome);
+        Assert.Equal(
+            "pole/resource-deployment.retried",
+            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, created.WebServiceId)).Last().ActionId);
+    }
+
+    [Fact]
+    public async Task Retry_RepeatsAFailedDeletion()
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User))).AssertSuccess();
+        var failed = await FailAsync(created.Placement.DeploymentId, ResourceDeploymentOperation.Delete);
+
+        Assert.IsType<ResourceDeploymentDto>((await RetryAsync(failed, "Delete")).Value);
+
+        var retried = await DbContext.ResourceDeployments.Find(item => item.Id == failed.Id).SingleAsync();
+        Assert.Equal(
+            ResourceDeploymentOperation.Delete,
+            Assert.IsType<PendingResourceDeploymentState>(retried.State).Operation);
+        Assert.IsType<DeletingWebServiceLifecycle>(
+            (await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync())
+            .Lifecycle);
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData(TestData.DefaultComputeProfileId)]
-    public async Task UpdateDeployment_KeepsPlacementValuesWhenTheProfileInUseIsDisabled(string? computeProfileId)
+    public async Task Update_KeepsComputeValuesWhenTheProfileInUseIsDisabled(string? computeProfileId)
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
-        var initial = Assert.Single(created.Deployments);
+        var initial = created.Placement;
         var before = await DbContext.ResourceDeployments.Find(item => item.Id == initial.DeploymentId).SingleAsync();
         await Fixture.Database
             .GetCollection<ComputeProfile>("ComputeProfiles")
@@ -399,10 +405,14 @@ public sealed class WebServiceIntegrationTests(
                     .Inc(profile => profile.Revision, 1));
 
         (await Mediator.Send(
-            new UpdateWebServiceDeploymentRequest(
+            new UpdateWebServiceRequest(
                 created.WebServiceId,
-                initial.DeploymentId,
-                new UpdateWebServiceDeploymentBody(initial.FixedReplicas + 1, computeProfileId),
+                new UpdateWebServiceRequestBody(
+                    TestData.ValidWebServiceSpec(),
+                    [],
+                    WebServiceExposureMode.Public,
+                    initial.FixedReplicas + 1,
+                    computeProfileId),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
 
@@ -418,7 +428,7 @@ public sealed class WebServiceIntegrationTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
-        var deploymentId = Assert.Single(created.Deployments).DeploymentId;
+        var deploymentId = created.Placement.DeploymentId;
 
         (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User))).AssertSuccess();
         Assert.Equal(
@@ -471,6 +481,38 @@ public sealed class WebServiceIntegrationTests(
         Assert.NotNull(deletionEvent);
         Assert.Equal(2, deletionEvent.ResourceRevision);
     }
+
+    private async Task<ResourceDeployment> FailAsync(string deploymentId, ResourceDeploymentOperation operation)
+    {
+        var deployment = await DbContext.ResourceDeployments.Find(item => item.Id == deploymentId).SingleAsync();
+        var startedAtUtc = deployment.UpdatedAtUtc;
+        var claimId = ObjectId.GenerateNewId().ToString();
+        var claimable = operation is ResourceDeploymentOperation.Apply
+            ? deployment.MarkRuntimeCellReady(startedAtUtc)
+            : deployment;
+        var failed = claimable
+            .Start(deployment.DesiredGeneration, operation, claimId, startedAtUtc, startedAtUtc.AddMinutes(1))
+            .Fail(
+                deployment.DesiredGeneration,
+                operation,
+                claimId,
+                "Transient",
+                "Retry this deployment.",
+                retryable: true,
+                startedAtUtc,
+                startedAtUtc);
+        await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == deploymentId, failed);
+        return failed;
+    }
+
+    private async Task<RetryResourceDeploymentOutcome> RetryAsync(ResourceDeployment failed, string operation) =>
+        (await Mediator.Send(
+            new RetryResourceDeploymentRequest(
+                failed.Id,
+                Data.TenantId,
+                Data.User,
+                failed.Revision,
+                operation))).AssertHandlerOutcome();
 
     private async Task<string> AddTargetAsync(bool publicIngress = true)
     {

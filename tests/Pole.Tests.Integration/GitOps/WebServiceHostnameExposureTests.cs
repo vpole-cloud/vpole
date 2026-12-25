@@ -42,7 +42,8 @@ public sealed class WebServiceHostnameExposureGlobalTests(
                     before.Spec.ToDto(),
                     before.Tags,
                     WebServiceExposureMode.Private,
-                    before.ActiveRevision),
+                    Replicas: 2,
+                    ExpectedRevision: before.ActiveRevision),
                 before.TenantId,
                 Data.User))).AssertHandlerOutcome();
         var error = Assert.IsType<UpdateWebServiceError>(outcome.Value);

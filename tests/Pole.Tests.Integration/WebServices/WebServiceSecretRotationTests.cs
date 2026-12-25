@@ -147,7 +147,8 @@ public sealed class WebServiceSecretRotationTests(
                         },
                     },
                     request.Body.Tags,
-                    WebServiceExposureMode.Private),
+                    WebServiceExposureMode.Private,
+                    Replicas: 2),
                 group.TenantId,
                 Data.User))).AssertSuccess();
         var service = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();

@@ -76,44 +76,11 @@ internal static class WebServiceDeploymentWorkflow
             deployment.Ingress?.Hostnames ?? ImmutableList<string>.Empty))
         .ToImmutableList();
 
-    public static ResourceDeploymentSetApplyItem ToSetApplyItem(
-        PlacementSummaryDto deployment,
-        ResourceDeploymentComputeConfiguration? replacementCompute = null,
-        ResourceDeploymentIngressConfiguration? replacementIngress = null,
-        int? fixedReplicas = null) => new(
+    public static ResourceDeploymentSetApplyItem ToSetApplyItem(PlacementSummaryDto deployment) => new(
         deployment.DeploymentId,
         deployment.DeploymentRevision,
         deployment.Compute.Profile,
-        replacementIngress is null ? new PreserveIngress() : new ReplaceIngress(replacementIngress),
-        replacementCompute,
-        fixedReplicas);
-
-    public static ResourceDeploymentSetApplyItem ToSetApplyItemForExposure(
-        PlacementSummaryDto deployment,
-        ResourceDeploymentIngressChange ingressChange) => new(
-        deployment.DeploymentId,
-        deployment.DeploymentRevision,
-        deployment.Compute.Profile,
-        ingressChange);
-
-    public static ResourceDeploymentExactMutationRequest ToExactApplyRequest(
-        string tenantId,
-        string resourceId,
-        PlacementSummaryDto deployment,
-        long resourceRevision,
-        ResourceDeploymentComputeConfiguration? replacementCompute = null,
-        ResourceDeploymentIngressConfiguration? replacementIngress = null,
-        int? fixedReplicas = null) => new(
-        tenantId,
-        WebServiceResourceDeployment.ResourceType,
-        resourceId,
-        deployment.DeploymentId,
-        deployment.DeploymentRevision,
-        deployment.Compute.Profile,
-        replacementCompute,
-        replacementIngress,
-        fixedReplicas,
-        resourceRevision);
+        new PreserveIngress());
 
     public static ResourceDeploymentIngressConfiguration WithHostnames(
         PlacementSummaryDto deployment,

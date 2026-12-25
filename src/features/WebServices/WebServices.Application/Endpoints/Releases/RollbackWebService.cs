@@ -65,7 +65,7 @@ public sealed record RollbackWebServiceResponse(
     string Id,
     long ResourceRevision,
     string ReleaseId,
-    IReadOnlyList<PlacementSummaryDto> Deployments
+    PlacementSummaryDto Placement
 );
 
 public sealed record RollbackWebServicePublicSpecIncompatible(
@@ -124,18 +124,17 @@ public sealed class RollbackWebServiceHandler(
             return new RollbackWebServiceOutcome(
                 new RollbackWebServicePublicSpecIncompatible(webService.Id, sourceRelease.ResourceRevision));
 
-        var deploymentInventory = await loadResourceDeploymentSet(
+        var placements = await loadResourceDeploymentSet(
             new LoadResourceDeploymentSetRequest(
                 TenantId: webService.TenantId,
                 ResourceType: WebServiceResourceDeployment.ResourceType,
                 ResourceId: webService.Id),
             cancellationToken: cancellationToken);
-        var deployments = deploymentInventory.Where(WebServiceDeploymentWorkflow.IsDesiredPlacement).ToArray();
-        if (deployments.Length == 0)
+        if (placements.SingleOrDefault(WebServiceDeploymentWorkflow.IsDesiredPlacement) is not { } placement)
             return Error(new RollbackWebServiceStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
 
-        var currentQuota = WebServiceDeploymentWorkflow.ToQuotaInput(deployments, webService.Spec);
-        var targetQuota = WebServiceDeploymentWorkflow.ToQuotaInput(deployments, sourceRelease.Spec);
+        var currentQuota = WebServiceDeploymentWorkflow.ToQuotaInput([placement], webService.Spec);
+        var targetQuota = WebServiceDeploymentWorkflow.ToQuotaInput([placement], sourceRelease.Spec);
         return await quotaAdmissionExecutor.ExecuteOutcomeAsync<WebServiceQuotaInput, RollbackWebServiceOutcome>(
             new ExecuteQuotaAdmissionRequest<WebServiceQuotaInput, RollbackWebServiceOutcome>(
                 TenantId: webService.TenantId,
@@ -151,15 +150,14 @@ public sealed class RollbackWebServiceHandler(
                             WebServiceResourceDeployment.ResourceType,
                             updated.Id,
                             updated.ActiveRevision,
-                            deployments.Select(deployment => WebServiceDeploymentWorkflow.ToSetApplyItem(deployment))
-                                .ToArray()),
+                            [WebServiceDeploymentWorkflow.ToSetApplyItem(placement)]),
                         transaction.Session,
                         ct);
                     if (applied is ResourceDeploymentMutationError applyFailure)
                         return transaction.Abort(Error(new RollbackWebServiceError(applyFailure)));
-                    var updatedDeployments = ((MutatedResourceDeployments)applied.Value).Placements;
+                    var updatedPlacement = ((MutatedResourceDeployments)applied.Value).Placements.Single();
                     var updatedEvent = updated.ToUpdatedEvent(
-                        WebServiceDeploymentWorkflow.ToEventDeployments(updatedDeployments));
+                        WebServiceDeploymentWorkflow.ToEventDeployments([updatedPlacement]));
 
                     var persisted = await persistUpdatedWebService(
                         transaction.Session,
@@ -191,7 +189,7 @@ public sealed class RollbackWebServiceHandler(
                         request.User.UserId,
                         request.User.Email,
                         updated.Spec,
-                        WebServiceDeploymentWorkflow.ToReleaseDeployments(updatedDeployments),
+                        WebServiceDeploymentWorkflow.ToReleaseDeployments([updatedPlacement]),
                         traceId: updatedEvent.EventCore.TraceId,
                         correlationId: updatedEvent.EventCore.CorrelationId,
                         new WebServiceReleaseFactory.CreateOptions(
@@ -206,7 +204,7 @@ public sealed class RollbackWebServiceHandler(
                                 updated.Id,
                                 updated.ActiveRevision,
                                 release.Id,
-                                updatedDeployments)));
+                                updatedPlacement)));
                 }),
             cancellationToken: cancellationToken);
     }

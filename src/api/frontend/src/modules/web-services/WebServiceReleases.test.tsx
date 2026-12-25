@@ -144,31 +144,29 @@ beforeEach(() => {
       autoscaling: null,
       internetAccess: false,
     },
-    deployments: [
-      {
-        deploymentId: 'deployment',
-        runtimeCellId: 'cell',
-        deploymentTargetId: 'target',
-        desiredGeneration: 13,
-        observedGeneration: 13,
-        deploymentRevision: 13,
-        resourceRevision: 13,
-        fixedReplicas: 1,
-        desiredOperation: 'Apply',
-        failedAttempts: 0,
-        retryable: false,
-        retryNotBeforeUtc: null,
-        status: 'Applied',
-        endpoints: [],
-        compute: {
-          displayName: 'Small',
-          profile: { computeProfileId: 'small' },
-          requests: { cpuMillis: 100, memoryMi: 128 },
-          limits: { cpuMillis: 200, memoryMi: 256 },
-          extendedResources: [],
-        },
+    placement: {
+      deploymentId: 'deployment',
+      runtimeCellId: 'cell',
+      deploymentTargetId: 'target',
+      desiredGeneration: 13,
+      observedGeneration: 13,
+      deploymentRevision: 13,
+      resourceRevision: 13,
+      fixedReplicas: 1,
+      desiredOperation: 'Apply',
+      failedAttempts: 0,
+      retryable: false,
+      retryNotBeforeUtc: null,
+      status: 'Applied',
+      endpoints: [],
+      compute: {
+        displayName: 'Small',
+        profile: { computeProfileId: 'small' },
+        requests: { cpuMillis: 100, memoryMi: 128 },
+        limits: { cpuMillis: 200, memoryMi: 256 },
+        extendedResources: [],
       },
-    ],
+    },
   }
   releases = Array.from({ length: 13 }, (_, index) => release(13 - index))
   failRead = false
@@ -220,7 +218,7 @@ beforeEach(() => {
         id: service.id,
         resourceRevision: revision,
         releaseId: entry.id,
-        deployments: service.deployments,
+        placement: service.placement,
       })
     }
     if (url.pathname.endsWith('/service')) return json(service)
@@ -579,7 +577,7 @@ it('keeps a captured revision disabled through a real service/history revision c
   })
 })
 
-it('blocks recovery before initial history arrives and when every desired target is deleting', async () => {
+it('blocks recovery before initial history arrives and when the deployment is being deleted', async () => {
   const held = deferred<Response>()
   heldHistory = held.promise
   await render()
@@ -592,10 +590,7 @@ it('blocks recovery before initial history arrives and when every desired target
   await act(async () => held.resolve(new Response(JSON.stringify(historySnapshot()))))
   service = {
     ...service,
-    deployments: service.deployments.map((placement) => ({
-      ...placement,
-      desiredOperation: 'Delete',
-    })),
+    placement: { ...service.placement!, desiredOperation: 'Delete' },
   }
   await click('Refresh releases')
   expect(
@@ -606,17 +601,14 @@ it('blocks recovery before initial history arrives and when every desired target
   expect(writes()).toHaveLength(0)
 })
 
-it('disables an open recovery when a service refresh makes every desired target deleting at the same revision', async () => {
+it('disables an open recovery when a service refresh shows the deployment being deleted at the same revision', async () => {
   await render()
   await click('Redeploy current revision')
   const held = deferred<Response>()
   heldHistory = held.promise
   service = {
     ...service,
-    deployments: service.deployments.map((placement) => ({
-      ...placement,
-      desiredOperation: 'Delete',
-    })),
+    placement: { ...service.placement!, desiredOperation: 'Delete' },
   }
   await click('Refresh releases')
   expect

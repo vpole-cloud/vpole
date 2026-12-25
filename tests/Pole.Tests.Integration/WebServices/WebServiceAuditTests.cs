@@ -11,7 +11,6 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
-using Pole.Features.WebServices.Application.Endpoints.Deployments;
 using Pole.Features.WebServices.Application.Endpoints.Releases;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
@@ -49,7 +48,7 @@ public sealed class WebServiceAuditTests(
     }
 
     [Fact]
-    public async Task Deployment_changes_name_the_deployment_and_record_replica_values()
+    public async Task Replica_changes_are_recorded_with_their_values()
     {
         var secondTargetId = ObjectId.GenerateNewId().ToString();
         Services.GetRequiredService<TestDeploymentTargetLookup>()
@@ -70,24 +69,23 @@ public sealed class WebServiceAuditTests(
                     Replicas = 3,
                 },
             })).AssertSuccess();
-        var deployment = Assert.Single(created.Deployments);
         (await Mediator.Send(
-                new UpdateWebServiceDeploymentRequest(
+                new UpdateWebServiceRequest(
                     created.WebServiceId,
-                    deployment.DeploymentId,
-                    new UpdateWebServiceDeploymentBody(4),
+                    new UpdateWebServiceRequestBody(
+                        request.Body.Spec,
+                        request.Body.Tags,
+                        request.Body.Exposure,
+                        Replicas: 4),
                     Data.TenantId,
                     Data.User)))
             .AssertSuccess();
 
         var records = await RecordsAsync(created.WebServiceId);
         Assert.Equal(
-            ["pole/web-service.created", "pole/web-service.deployment-updated"],
+            ["pole/web-service.created", "pole/web-service.updated"],
             records.Select(record => record.ActionId));
         Assert.Contains(new AuditChangeRecord("replicas", new AuditChangeValuesRecord(null, "3")), records[0].Changes);
-        Assert.Equal(
-            new AuditSubjectRecord("pole/resource-deployment", deployment.DeploymentId, secondTargetId, group.Id, null),
-            records[1].Subjects[1]);
         Assert.Equal(
             [new AuditChangeRecord("replicas", new AuditChangeValuesRecord("3", "4"))],
             records[1].Changes);
@@ -112,7 +110,8 @@ public sealed class WebServiceAuditTests(
                     new UpdateWebServiceRequestBody(
                         spec with { Image = spec.Image! with { Tag = "1.28" } },
                         [],
-                        WebServiceExposureMode.Public),
+                        WebServiceExposureMode.Public,
+                        Replicas: 2),
                     Data.TenantId,
                     Data.User)))
             .AssertSuccess();
@@ -155,7 +154,8 @@ public sealed class WebServiceAuditTests(
                     new UpdateWebServiceRequestBody(
                         open with { Image = open.Image! with { Tag = "1.28" }, InternetAccess = false },
                         [],
-                        WebServiceExposureMode.Public),
+                        WebServiceExposureMode.Public,
+                        Replicas: 2),
                     Data.TenantId,
                     Data.User)))
             .AssertSuccess();

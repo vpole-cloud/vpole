@@ -1,7 +1,11 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { fieldsFor, parseEnvironmentVariables } from '../modules/web-services/formModel'
+import {
+  currentReplicas,
+  fieldsFor,
+  parseEnvironmentVariables,
+} from '../modules/web-services/formModel'
 import { useEffect, useId, useState } from 'react'
 import { validationMessage } from '../api'
 import { needsComputeProfile } from '../modules/web-services/needsComputeProfile'
@@ -273,7 +277,9 @@ export function WebServiceForm({
         secretEnvironmentReferences: initialValue?.spec.config.secretEnvironmentReferences ?? {},
         tags: initialValue?.tags ?? [],
         autoscaling: initialValue?.spec.autoscaling ?? null,
-        ...(mode === 'create' && { deploymentTargetId: targetId, computeProfileId, replicas }),
+        ...(initialValue && mode === 'edit'
+          ? { replicas: currentReplicas(initialValue) }
+          : { deploymentTargetId: targetId, computeProfileId, replicas }),
       })
       setSavedSnapshot(snapshot)
     } catch (error) {

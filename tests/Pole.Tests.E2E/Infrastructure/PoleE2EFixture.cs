@@ -1178,9 +1178,9 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         var service = document.RootElement;
         if (service.GetProperty("id").GetString() != serviceId)
             throw new InvalidOperationException("The requested workload identity changed.");
-        var placement = service.GetProperty("deployments")
-            .EnumerateArray()
-            .Single(item => item.GetProperty("deploymentId").GetString() == deploymentId);
+        var placement = service.GetProperty("placement");
+        if (placement.GetProperty("deploymentId").GetString() != deploymentId)
+            throw new InvalidOperationException("The requested workload placement changed.");
         if (placement.GetProperty("desiredOperation").GetString() != "Apply")
             throw new InvalidOperationException("The test workload is no longer applied.");
         var groupId = service.GetProperty("resourceGroupId").GetString()!;

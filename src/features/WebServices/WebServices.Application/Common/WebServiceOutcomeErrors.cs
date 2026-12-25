@@ -33,11 +33,6 @@ public sealed record WebServiceRollbackRevisionNotEligible(
     long TargetRevision
 );
 
-public sealed record WebServiceResourceDeploymentNotFound(
-    string WebServiceId,
-    string ResourceDeploymentId
-);
-
 public sealed record WebServiceImageTagUnauthorized;
 
 public sealed record WebServiceImageTagForbidden;
@@ -53,11 +48,6 @@ public union RollbackWebServiceStateError(
     WebServiceReleaseNotFound,
     WebServiceRollbackRevisionNotEligible,
     WebServiceHasNoActiveDeployments);
-
-public union WebServiceDeploymentMutationStateError(
-    WebServiceNotFound,
-    WebServiceUpdateUnavailable,
-    WebServiceResourceDeploymentNotFound);
 
 public union DeleteWebServiceStateError(WebServiceNotFound, WebServiceHasNoActiveDeployments);
 
@@ -85,6 +75,7 @@ public union WebServiceImageTagStateError(
 public union UpdateWebServiceError(
     WebServiceLifecycleMutationStateError,
     DeploymentTargetPublicIngressAdmissionError,
+    ComputeProfileResolutionError,
     GeneratedDomainZoneError,
     GeneratedHostnameBindingError,
     ResourceDeploymentMutationError,
@@ -116,26 +107,14 @@ public union UpdateWebServiceImageTagError(
     WebServiceDependencyUnavailable,
     WebServiceUpdateConflict);
 
-public union UpdateWebServiceDeploymentError(
-    WebServiceDeploymentMutationStateError,
-    ComputeProfileResolutionError,
-    ResourceDeploymentMutationError,
-    AdvanceResourceDeploymentRevisionError,
-    WebServiceConnectionConflict,
-    WebServiceDependencyUnavailable,
-    WebServiceUpdateConflict,
-    QuotaExecutionError);
+/// <summary>No visible service has this name, or it now belongs to another service than the authorized one.</summary>
+public sealed record WebServiceNameNotFound(
+    string Name
+);
 
-public union RetryWebServiceDeploymentError(
-    WebServiceDeploymentMutationStateError,
-    ResourceDeploymentMutationError,
-    AdvanceResourceDeploymentRevisionError,
-    WebServiceConnectionConflict,
-    WebServiceDependencyUnavailable,
-    WebServiceUpdateConflict);
-
-public union WebServiceDeploymentHostnameError(
-    WebServiceDeploymentMutationStateError,
+public union WebServiceHostnameError(
+    WebServiceNameNotFound,
+    WebServiceLifecycleMutationStateError,
     WebServiceHostnameAttachmentUnavailable,
     CustomHostnameBindingError,
     CustomHostnameBindingGitOwned,

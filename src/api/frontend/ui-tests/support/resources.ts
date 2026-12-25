@@ -3,7 +3,7 @@
 
 // Resources as the server sends them: every field its DTO requires, so fake answers pass the contract.
 // The Vitest fixtures in src/test/fixtures.ts only fill what the console's types need.
-import type { ResourceGroup, WebService } from '../../src/types'
+import type { ResourceGroup, WebService, WebServiceDeployment } from '../../src/types'
 import type { FakePoleApi, RecordedRequest } from './fakePoleApi'
 import { page } from './world'
 
@@ -76,7 +76,9 @@ export const placement = (
 export const webService = (
   id: string,
   group: { id: string; defaultIsolationScopeId: string },
-  changes: Partial<WebService> = {},
+  changes: Partial<Omit<WebService, 'placement'>> & {
+    placement?: WebServiceDeployment | ReturnType<typeof placement>
+  } = {},
 ) => ({
   id,
   name: id,
@@ -100,7 +102,7 @@ export const webService = (
     },
     probes: { startup: probe('80'), liveness: probe('80'), readiness: probe('80') },
   },
-  deployments: [placement(id, group)],
+  placement: placement(id, group),
   ...changes,
 })
 
@@ -223,7 +225,7 @@ export const running = (
   resourceType: string,
   resource: { id: string; name: string },
   resourceGroupId: string,
-  placements: (ReturnType<typeof placement> | WebService['deployments'][number])[],
+  placements: (ReturnType<typeof placement> | WebServiceDeployment)[],
   endpoints: unknown[] = [],
 ) => {
   api.onlyFor(
@@ -274,12 +276,10 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.on('GET', '/api/v1/web-services', (request) => ({ body: page(request, services) }))
   for (const service of services) {
     api.json('GET', `/api/v1/web-services/${service.id}`, service)
-    running(api, 'pole/web-service', service, service.resourceGroupId, service.deployments)
+    running(api, 'pole/web-service', service, service.resourceGroupId, [service.placement])
   }
-  const items = services.flatMap((service) =>
-    service.deployments.map((deployment) =>
-      operation('pole/web-service', service, service.resourceGroupId, deployment),
-    ),
+  const items = services.map((service) =>
+    operation('pole/web-service', service, service.resourceGroupId, service.placement),
   )
   api.on('GET', '/api/v1/resource-deployments/operations', (request) =>
     operationsPage(
@@ -296,12 +296,9 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.json('GET', '/api/v1/secrets', { items: [], nextCursor: null })
   api.json('GET', '/api/v1/domain-zones', [domainZone])
   for (const service of services) {
-    const [placement] = service.deployments
-    api.json(
-      'GET',
-      `/api/v1/web-services/${service.id}/deployments/${placement.deploymentId}/hostnames`,
-      [{ ...hostnameBinding(service, placement), gitOps: null }],
-    )
+    api.json('GET', `/api/v1/web-services/${service.id}/hostnames`, [
+      { ...hostnameBinding(service, service.placement), gitOps: null },
+    ])
     api.on('GET', `/api/v1/web-services/${service.id}/releases`, (request) => ({
       body: {
         activeRevision: service.activeRevision,
@@ -328,9 +325,9 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: page(request) }))
 }
 
-/** One release of `service` to its first placement; `changes` vary the action and outcome. */
+/** One release of `service` to its placement; `changes` vary the action and outcome. */
 export const serviceRelease = (service: Service, changes: Record<string, unknown> = {}) => {
-  const placement = service.deployments[0]
+  const { placement } = service
   return {
     id: `${service.id}-release-1`,
     resourceRevision: service.activeRevision,
@@ -442,7 +439,7 @@ export const hostnameBinding = (
 
 /** `hostnameBinding` as the zone lists it, with the web service that claims it. */
 export const hostnameUsage = (service: Service, group: { id: string }) => {
-  const [deployment] = service.deployments
+  const deployment = service.placement
   return {
     binding: hostnameBinding(service, deployment),
     resourceDisplayName: service.name,

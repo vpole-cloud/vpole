@@ -218,7 +218,7 @@ public sealed class ApiSliceTests(
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var created = await response.Content.ReadFromJsonAsync<CreateWebServiceResponse>();
         Assert.NotNull(created);
-        Assert.Single(created.Deployments);
+        Assert.NotNull(created.Placement);
     }
 
 
