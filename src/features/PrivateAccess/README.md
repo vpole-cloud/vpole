@@ -88,8 +88,8 @@ response, such as a refused connection or a timeout, does not count and leaves t
 
 Deployment targets are handled side by side, so one that does not answer does not hold up the others. After 30 seconds
 a target starts nothing more in this pass and writes the number of items left to the log. In the next pass, the item
-that has waited longest has the first turn, and at least one more item starts after it. So an item waits for at most as
-many passes as there were items waiting before it. Otherwise new work comes first, beginning with the removal of
+that has waited longest has the first turn, and at least one more item starts after it. So an item waits for at most
+one pass more than there were items waiting before it. Otherwise new work comes first, beginning with the removal of
 gateways and endpoints, and then the work that started longest ago. This order is kept in the memory of each server
 process.
 

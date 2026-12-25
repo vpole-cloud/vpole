@@ -32,8 +32,8 @@ public sealed class KubernetesTargetPass<TLoop>(
     /// <remarks>
     ///     <para>
     ///         When the previous pass left out items of a target, the one of them that has waited longest has the first
-    ///         turn. So an item waits for at most as many passes as there were items waiting before it, and new items
-    ///         cannot extend that.
+    ///         turn. So the wait has a strict limit: at most one pass more than there were items waiting before it. That
+    ///         one is a pass that new items can fill before the item was left out; later ones cannot extend the wait.
     ///     </para>
     ///     <para>
     ///         Then come new items, and among them those that remove access first; otherwise their order is random. The
