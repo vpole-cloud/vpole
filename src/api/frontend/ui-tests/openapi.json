@@ -1590,7 +1590,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/PrivateAccessGrantDto"
+                    "$ref": "#/components/schemas/OwnPrivateAccessGrantDto"
                   }
                 }
               }
@@ -15855,6 +15855,71 @@
       "OtlpProtocol": {
         "enum": ["Grpc", "HttpProtobuf"]
       },
+      "OwnPrivateAccessGrantDto": {
+        "required": [
+          "id",
+          "tenantId",
+          "subjectUserId",
+          "resourceType",
+          "resourceKind",
+          "resourceId",
+          "resourceName",
+          "resourceDeploymentId",
+          "endpointId",
+          "endpointName",
+          "available",
+          "createdAtUtc",
+          "expiresAtUtc",
+          "revoked"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "subjectUserId": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceKind": {
+            "type": ["null", "string"]
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "resourceName": {
+            "type": ["null", "string"]
+          },
+          "resourceDeploymentId": {
+            "type": "string"
+          },
+          "endpointId": {
+            "type": "string"
+          },
+          "endpointName": {
+            "type": ["null", "string"]
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revoked": {
+            "type": "boolean"
+          }
+        }
+      },
       "PaginatedResponseOfFunctionAppDto": {
         "required": ["items", "totalCount", "pageNumber", "pageSize"],
         "type": "object",
@@ -16928,7 +16993,13 @@
         }
       },
       "PrivateAccessResourceGrantOption": {
-        "required": ["grantId", "resourceDeploymentId", "endpointId", "expiresAtUtc"],
+        "required": [
+          "grantId",
+          "resourceDeploymentId",
+          "endpointId",
+          "endpointName",
+          "expiresAtUtc"
+        ],
         "type": "object",
         "properties": {
           "grantId": {
@@ -16938,6 +17009,9 @@
             "type": "string"
           },
           "endpointId": {
+            "type": "string"
+          },
+          "endpointName": {
             "type": "string"
           },
           "expiresAtUtc": {

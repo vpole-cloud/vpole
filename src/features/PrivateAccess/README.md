@@ -13,9 +13,9 @@ a tenant-wide Admin or Owner. Platform administrators have no tenant access with
 A grant stores its resource's group (`ResourceGroupId`), read from the resource registration in the
 creation transaction; it never changes. The group does not limit the subject: a grant is a narrow
 credential that an administrator issued, so its subject lists it, reads it and opens sessions without a
-role in that group. It opens only the endpoint and its own metadata (IDs, endpoint and dates), never the
-resource or the rest of the group. Losing a group role therefore keeps the grant; expiry, revocation and
-the end of the membership end it (`TenantMembershipEndedEvent` revokes the grants issued before it, so
+role in that group. It opens only the endpoint and its own metadata (IDs, the current names of its resource
+and endpoint, and dates), never the resource or the rest of the group. Losing a group role therefore
+keeps the grant; expiry, revocation and the end of the membership end it (`TenantMembershipEndedEvent` revokes the grants issued before it, so
 joining again does not bring them back), and an open session closes at its next lease renewal. Another member's
 grant is the same 404 as a missing one, also when issuing a session; the session audit records that
 attempt. Reading another member's grant needs `grants.manage`. `grants.manage` is
@@ -27,7 +27,7 @@ require an active tenant or tenant header.
 | Route                                                                          | Access                                                        | Result                                                                                                                                                                       |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /api/v1/private-access/grants`                                           | `pole/private-access.grants.manage`                           | Creates a grant for a current tenant member                                                                                                                                  |
-| `GET /api/v1/private-access/grants`                                            | `pole/private-access.grants.read`                             | Lists the caller's active grants                                                                                                                                             |
+| `GET /api/v1/private-access/grants`                                            | `pole/private-access.grants.read`                             | Lists the caller's active grants with the names below                                                                                                                        |
 | `GET /api/v1/private-access/grants/manage`                                     | `pole/private-access.grants.manage`                           | Lists tenant grants, including expired and revoked grants, with the resource group and the resource name (null once unregistered); `subjectUserId` keeps one member's grants |
 | `GET /api/v1/private-access/grants/{id}`                                       | `pole/private-access.grants.read`; subject or `grants.manage` | Gets grant metadata                                                                                                                                                          |
 | `DELETE /api/v1/private-access/grants/{id}`                                    | `pole/private-access.grants.manage`                           | Revokes a grant                                                                                                                                                              |
@@ -39,6 +39,25 @@ Grant creation accepts subject user ID, resource type and ID, exact deployment I
 and UTC expiry. The API never accepts or returns a raw destination address. Grant and session
 responses contain metadata only, except the session issuance response, which returns an opaque
 one-use ticket once with `Cache-Control: no-store`. Only its SHA-256 hash is persisted.
+
+### Names in the list of own grants
+
+`GET /api/v1/private-access/grants` describes each grant with names, so that the
+[`pole` CLI](../../tools/Pole.Cli/README.md) can offer a choice without IDs:
+
+- `resourceKind` is the short kind for the lookup by name: `postgres`, `redis`, `seaweedfs` or `webservice`. It is
+  `null` when the resource type publishes none.
+- `resourceName` is the name in the resource registration, read for each request. It is `null` once the resource is
+  not registered.
+- `endpointName` is the provider's display name, or the endpoint ID when the provider publishes none. It is `null`
+  while the route cannot be used: the resource is being deleted, the endpoint is gone, or the deployment does not
+  serve its applied generation.
+- `available` is `true` when all three are present. It is only a hint, because it can change after the answer:
+  opening a session makes every check again and refuses with its own error code.
+
+Only the resources of the caller's own active grants are read, with one read of the registrations and one batched
+read of placements and endpoints per resource type. A short kind comes from `IResourceConnectionDestinationNameCapability` of the provider. It makes
+existing grants addressable by name; it does not decide who may create a grant.
 
 ## Authorization and lifecycle
 

@@ -7,8 +7,10 @@ using Pole.Workloads;
 
 namespace Pole.Features.PrivateAccess.Application.Catalog;
 
+/// <summary><see cref="DisplayName" /> is the provider's name for people, or the ID when it publishes none.</summary>
 public sealed record PrivateAccessResolvedEndpoint(
     string Id,
+    string DisplayName,
     string ServiceName,
     int ServicePort,
     int TargetPort
@@ -72,6 +74,7 @@ internal sealed class PrivateAccessEndpointCatalog(
             ? null
             : new PrivateAccessResolvedEndpoint(
                 endpoint.Id,
+                string.IsNullOrWhiteSpace(endpoint.DisplayName) ? endpoint.Id : endpoint.DisplayName,
                 endpoint.ServiceName,
                 endpoint.ServicePort.Value,
                 endpoint.TargetPort.Value);
