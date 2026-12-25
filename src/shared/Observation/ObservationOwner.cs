@@ -12,6 +12,11 @@ public sealed class ObservationOwner(
     TimeProvider clock
 )
 {
+    /// <summary>
+    ///     Returns when the observation has no reason to go on: its lease, its interest or its context is gone, or the
+    ///     watched resource is. Throws <see cref="ObservationFailedException" /> for a failure, and the cancellation of
+    ///     <paramref name="ct" />.
+    /// </summary>
     public async Task RunAsync(long initialVersion, CancellationToken ct)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -23,51 +28,66 @@ public sealed class ObservationOwner(
                 SingleReader = true,
             });
         SourceState state = new Disconnected(initialVersion);
-        var tasks = new[] { PumpAsync(), SampleAsync(), RenewAsync(), ConfirmAsync() };
+        var tasks = new[]
+        {
+            RunPartAsync(ObservationPart.Watch, PumpAsync), RunPartAsync(ObservationPart.Sample, SampleAsync),
+            RunPartAsync(ObservationPart.LeaseRenewal, RenewAsync),
+            RunPartAsync(ObservationPart.Sample, ConfirmAsync),
+        };
         try
         {
-            await await Task.WhenAny(tasks);
+            await Task.WhenAll(tasks);
         }
         finally
         {
-            await lifetime.CancelAsync();
-            try
+            if (state is Connected connected)
             {
-                await Task.WhenAll(tasks);
-            }
-            catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
-            {
-            }
-            finally
-            {
-                if (state is Connected connected)
-                {
-                    await connected.Lifetime.CancelAsync();
-                    connected.Lifetime.Dispose();
-                }
+                await connected.Lifetime.CancelAsync();
+                connected.Lifetime.Dispose();
             }
         }
 
-        async Task SetSourceAsync(
-            string? sourceId,
-            long? expectedVersion = null,
-            bool stop = false)
+        ct.ThrowIfCancellationRequested();
+
+        // The first part that ends stops the others, whose errors are then only a consequence.
+        async Task RunPartAsync(ObservationPart part, Func<Task> run)
+        {
+            try
+            {
+                await run();
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException &&
+                                              lifetime.IsCancellationRequested)
+            {
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                throw exception as ObservationFailedException ?? new ObservationFailedException(part, exception);
+            }
+            finally
+            {
+                await lifetime.CancelAsync();
+            }
+        }
+
+        // False when nothing was changed, because the version is no longer current or the store refused.
+        async Task<bool> SetSourceAsync(string? sourceId, long? expectedVersion = null)
         {
             await gate.WaitAsync(lifetime.Token);
             try
             {
                 // A failed old sample cannot withdraw a newly recovered source.
                 if (expectedVersion is not null && state.Version != expectedVersion)
-                    return;
+                    return false;
                 var version = await session.SetSourceAsync(state.Version, sourceId, lifetime.Token);
                 if (version is null)
                 {
                     await lifetime.CancelAsync();
-                    return;
+                    return false;
                 }
 
                 if (state.Version == version && (state as Connected)?.Cut.SourceId == sourceId)
-                    return;
+                    return true;
                 if (state is Connected != sourceId is not null)
                     session.RecordSource(sourceId is not null);
                 if (state is Connected previous)
@@ -83,8 +103,7 @@ public sealed class ObservationOwner(
                         CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token));
                 if (sourceId is not null)
                     hints.Writer.TryWrite(true);
-                if (stop)
-                    await lifetime.CancelAsync();
+                return true;
             }
             finally
             {
@@ -94,41 +113,34 @@ public sealed class ObservationOwner(
 
         async Task PumpAsync()
         {
-            try
-            {
-                await foreach (var change in session.WatchAsync(lifetime.Token))
-                    switch (change)
-                    {
-                        case ObservationSourceReady ready:
-                            await SetSourceAsync(ready.SourceId);
-                            break;
-                        case ObservationSourceLost:
-                            await SetSourceAsync(null);
-                            break;
-                        case ObservationInvalidated invalidated:
-                            await gate.WaitAsync(lifetime.Token);
-                            bool matches;
-                            try
-                            {
-                                matches = invalidated.SourceId is null || (state is Connected connected &&
-                                    connected.Cut.SourceId == invalidated.SourceId);
-                                if (matches)
-                                    hints.Writer.TryWrite(true);
-                            }
-                            finally
-                            {
-                                gate.Release();
-                            }
+            await foreach (var change in session.WatchAsync(lifetime.Token))
+                switch (change)
+                {
+                    case ObservationSourceReady ready:
+                        await SetSourceAsync(ready.SourceId);
+                        break;
+                    case ObservationSourceLost:
+                        await SetSourceAsync(null);
+                        break;
+                    case ObservationInvalidated invalidated:
+                        await gate.WaitAsync(lifetime.Token);
+                        bool matches;
+                        try
+                        {
+                            matches = invalidated.SourceId is null || (state is Connected connected &&
+                                connected.Cut.SourceId == invalidated.SourceId);
+                            if (matches)
+                                hints.Writer.TryWrite(true);
+                        }
+                        finally
+                        {
+                            gate.Release();
+                        }
 
-                            if (!matches)
-                                await SetSourceAsync(null);
-                            break;
-                    }
-            }
-            finally
-            {
-                await lifetime.CancelAsync();
-            }
+                        if (!matches)
+                            await SetSourceAsync(null);
+                        break;
+                }
         }
 
         async Task SampleAsync()
@@ -164,7 +176,11 @@ public sealed class ObservationOwner(
                         ? ObservationSampleMetric.Accepted
                         : ObservationSampleMetric.Rejected;
                     if (result is ObservationSampleResult.BindingLost or ObservationSampleResult.Unavailable)
-                        await SetSourceAsync(null, captured.Version, result == ObservationSampleResult.Unavailable);
+                    {
+                        if (await SetSourceAsync(null, captured.Version) &&
+                            result == ObservationSampleResult.Unavailable)
+                            throw new ObservationFailedException(ObservationPart.Sample);
+                    }
                     else if (result == ObservationSampleResult.OwnerLost)
                         await lifetime.CancelAsync();
                 }

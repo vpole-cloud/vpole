@@ -1,7 +1,9 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
 using System.Runtime.CompilerServices;
+using k8s.Autorest;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Pole.Features.StorageProfiles.Application.Discovery.Observation;
@@ -29,6 +31,11 @@ public sealed class StorageObservationCoordinator(
 {
     protected override IObservationCoordination<string, StorageObservationContext, StorageObservationOwnership>
         CreateAdapter(IServiceProvider provider) => new Adapter(provider, clock, metrics);
+
+    protected override HttpStatusCode? StatusOf(Exception exception) =>
+        exception is HttpOperationException { Response: { } response }
+            ? response.StatusCode
+            : base.StatusOf(exception);
 
     private sealed class Adapter(
         IServiceProvider provider,

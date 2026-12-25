@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -162,9 +163,13 @@ public abstract class ObservationCoordinator<TKey, TContext, TOwner>(
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            var (part, cause) = exception is ObservationFailedException failed
+                ? (failed.Part.ToString(), failed.InnerException)
+                : ("Start", exception);
             logger.LogWarning(
-                "Observation owner stopped ({FailureType}); coverage returns to polling.",
-                exception.GetType().Name);
+                "Observation owner stopped ({Part}: {Cause}); coverage returns to polling.",
+                part,
+                Describe(cause));
         }
         finally
         {
@@ -184,6 +189,18 @@ public abstract class ObservationCoordinator<TKey, TContext, TOwner>(
             wakeup.Notify();
         }
     }
+
+    /// <summary>The HTTP status that caused a failure, when the exception carries one.</summary>
+    protected virtual HttpStatusCode? StatusOf(Exception exception) => (exception as HttpRequestException)?.StatusCode;
+
+    /// <summary>Never the message: it can contain names and addresses.</summary>
+    private string Describe(Exception? cause) => cause switch
+    {
+        null => "no complete answer",
+        OperationCanceledException or TimeoutException => "timed out",
+        _ when StatusOf(cause) is { } status => $"{cause.GetType().Name} {(int)status}",
+        _ => cause.GetType().Name,
+    };
 
     private sealed record RunningOwner(
         TContext Context,
