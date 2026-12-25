@@ -157,7 +157,9 @@ SourceBuild-owned `SourceBuildWebServiceExists`.
 
 Create/update operations join caller-owned quota/deployment transactions through an active Mongo
 session. An unconditional aggregate mutation and its outbox event are one persistence operation.
-Release insertion supersedes older pending generations in that same transaction. Self-contained
+Release insertion supersedes older pending generations in that same transaction and writes
+`WebServiceReleaseSupersededEvent` for each of them. A release ends with this event or with
+`WebServiceDeploymentCompletedEvent`, never with both. Self-contained
 completion and deletion-finalization operations own their transaction and keep resource, release,
 deployment cleanup, and outbox changes atomic. Revision and duplicate-key conflicts are typed
 expected outcome errors; Mongo availability and driver failures continue as exceptions.

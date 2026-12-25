@@ -263,7 +263,7 @@ public sealed class SourceBuildJobExecutorTests(
         if (job is null)
             return;
 
-        var terminal = completion.ReleaseOutcome == "Succeeded"
+        var terminal = completion.ReleaseOutcome == SourceBuildReleaseOutcome.Succeeded
             ? job.Succeed(completion.CompletedAtUtc)
             : job.Fail(
                 SourceBuildPhase.Deploying,
