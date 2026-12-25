@@ -11,6 +11,7 @@ using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Postgres.Contracts;
 using Pole.Features.Quotas.Contracts;
+using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.SeaweedFS.Application.Commands;
@@ -76,15 +77,19 @@ public sealed class SeaweedFSHttpMappingTests(
 
         .. Commands(),
 
-        new("DELETE", Delete(Instance), null, new DeleteSeaweedFSServiceOutcome(Service), 200),
-        new("DELETE", Delete(Instance), null, new DeleteSeaweedFSServiceOutcome(NotFound), 404, "seaweedfs.not-found"),
         new(
-            "DELETE",
-            Delete(Instance),
+            "GET",
+            "media/deletion",
             null,
-            new DeleteSeaweedFSServiceOutcome(Conflict),
-            409,
-            "seaweedfs.test-conflict"),
+            new GetSeaweedFSServiceDeletionOutcome(new ResourceDeletionConnections(null, [], 0)),
+            200),
+        new(
+            "GET",
+            "media/deletion",
+            null,
+            new GetSeaweedFSServiceDeletionOutcome(new SeaweedFSNameNotFound("media")),
+            404,
+            "seaweedfs.not-found"),
 
         .. Reveal(
             Instance,
@@ -215,7 +220,7 @@ public sealed class SeaweedFSHttpMappingTests(
             Rows.Select(row => row.Outcome.GetType().Name).Distinct().Order(StringComparer.Ordinal));
     }
 
-    /// <summary>One mapping serves every command, so the change has all rows and the restore only a success and a refusal.</summary>
+    /// <summary>One mapping serves every command, so the change has all rows and the others only a success and a refusal.</summary>
     private static IEnumerable<Row> Commands()
     {
         var placement = JsonSerializer.Deserialize<PlacementSummaryDto>("{}", Json)!;
@@ -232,6 +237,14 @@ public sealed class SeaweedFSHttpMappingTests(
         [
             new("PUT", "media", new { tags = new[] { "blue" } }, saved, 202),
             new("POST", "media/restore", null, saved, 202),
+            new("DELETE", "media", null, saved, 202),
+            new(
+                "DELETE",
+                "media",
+                null,
+                new SeaweedFSCommandOutcome(new SeaweedFSCommandError(new SeaweedFSConnectionsNotConfirmed(Instance))),
+                409,
+                "seaweedfs.connections-not-confirmed"),
             new(
                 "POST",
                 "media/restore",

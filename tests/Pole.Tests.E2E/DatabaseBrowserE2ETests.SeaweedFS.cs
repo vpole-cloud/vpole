@@ -210,10 +210,10 @@ public sealed partial class DatabaseBrowserE2ETests
                 await AdvanceSeaweedFSAsync(instance.GetProperty("placement"), token);
                 if (instance.GetProperty("lifecycle").GetString() == "Active")
                 {
-                    var revision = instance.GetProperty("revision").GetInt64();
+                    // These scenarios connect nothing to the instance, so there are no connections to confirm.
                     using var delete = fixture.CreateAuthenticatedRequest(
                         HttpMethod.Delete,
-                        $"{path}?expectedRevision={revision}",
+                        $"/api/v1/seaweedfs/{instance.GetProperty("name").GetString()}",
                         fixture.Alpha,
                         fixture.Alpha.DefaultTenantId);
                     using var accepted = await fixture.Api.SendAsync(delete, token);

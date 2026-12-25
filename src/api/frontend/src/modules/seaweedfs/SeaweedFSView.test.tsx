@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
 import { TestAppShell } from '../../test/tenantAccess'
+import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { webService } from '../../test/fixtures'
@@ -35,8 +36,9 @@ let container: HTMLDivElement
 let reveal: Promise<Response>
 let ownedBy: object | null = null
 let instanceOverride: object = {}
-/** What the server answers to a change or a restore, after it changed the instance behind the page. */
-let command: (init: RequestInit | undefined) => Promise<Response>
+let deletion: ResourceDeletionConnections
+/** What the server answers to a change, a deletion or a restore, after it changed the instance behind the page. */
+let command: (init: RequestInit | undefined, url: URL) => Promise<Response>
 const json = (value: unknown) => Promise.resolve(Response.json(value))
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -63,6 +65,7 @@ beforeEach(() => {
   reveal = json({ accessKey: 'access-test', secretKey: 'only-test-value' })
   ownedBy = null
   instanceOverride = {}
+  deletion = { confirmation: null, visible: [], hiddenCount: 0 }
   command = () => json({ id: 'instance', placement: null })
   requests.fetch.mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
@@ -109,7 +112,8 @@ beforeEach(() => {
     if (path.endsWith('/seaweedfs/'))
       return json({ items: [instance], pageNumber: 1, pageSize: 20, totalCount: 1 })
     if (path.endsWith('/seaweedfs/media') || path.endsWith('/seaweedfs/media/restore'))
-      return command(init)
+      return command(init, url)
+    if (path.endsWith('/seaweedfs/media/deletion')) return json(deletion)
     if (path.endsWith('/seaweedfs/instance'))
       return json({ ...instance, ...instanceOverride, gitOps: ownedBy })
     if (path.endsWith('/instance/buckets'))
@@ -419,6 +423,7 @@ it('restores the version that the page showed and says when somebody else change
   }
   await render('Owner')
   await click('Restore instance')
+  expect(container.textContent).toContain('Its connections do not come back')
   await click('Restore', document)
   expect(container.textContent).toContain('The instance changed after this page loaded it')
   expect(document.querySelector('[role="dialog"]')).toBeNull()
@@ -426,4 +431,77 @@ it('restores the version that the page showed and says when somebody else change
   await click('Restore instance')
   await click('Restore', document)
   expect(sent).toEqual(['"instance.1"', '"instance.2"'])
+})
+
+const connection = (name: string) => ({
+  id: `${name}-id`,
+  name,
+  source: { resourceType: 'pole/web-service', resourceId: 'web', name: 'checkout' },
+  destination: { resourceType: 'pole/seaweedfs', resourceId: 'instance', name: 'media' },
+})
+const dialogText = () => container.querySelector('dialog')?.textContent
+
+it('confirms the connections and the version on the screen, and shows what changed', async () => {
+  deletion = { confirmation: 'first', visible: [connection('uploads')], hiddenCount: 2 }
+  const sent: unknown[] = []
+  const answers = [
+    () => {
+      deletion = {
+        confirmation: 'second',
+        visible: [connection('uploads'), connection('exports')],
+        hiddenCount: 1,
+      }
+      return Promise.resolve(
+        Response.json(
+          { title: 'The connections changed', code: 'seaweedfs.connections-not-confirmed' },
+          { status: 409 },
+        ),
+      )
+    },
+    () => {
+      instanceOverride = { revision: 2 }
+      return outdated()
+    },
+    () => {
+      instanceOverride = { revision: 3, lifecycle: 'Deleting' }
+      return json({ id: 'instance', placement: null })
+    },
+  ]
+  command = (init, url) => {
+    sent.push([
+      init?.method,
+      url.searchParams.get('confirmedConnections'),
+      new Headers(init?.headers).get('If-Match'),
+    ])
+    return answers[sent.length - 1]()
+  }
+  await render('Owner')
+  await click('Delete instance')
+  expect(dialogText()).toContain('uploads · checkout → media')
+  expect(dialogText()).toContain('and 2 connections in groups you cannot see.')
+  expect(dialogText()).toContain('A restore does not bring connections back.')
+
+  await click('Delete', container.querySelector('dialog')!)
+  expect(dialogText()).toContain('The connections changed')
+  expect(dialogText()).toContain('exports · checkout → media')
+
+  await click('Delete', container.querySelector('dialog')!)
+  expect(dialogText()).toContain('SeaweedFS changed')
+
+  await click('Delete', container.querySelector('dialog')!)
+  expect(sent).toEqual([
+    ['DELETE', 'first', '"instance.1"'],
+    ['DELETE', 'second', '"instance.1"'],
+    ['DELETE', 'second', '"instance.2"'],
+  ])
+  expect(container.querySelector('dialog')).toBeNull()
+  expect(button('Delete instance')).toBeUndefined()
+})
+
+it('says that a prepared instance cannot be restored after its deletion', async () => {
+  instanceOverride = { lifecycle: 'Prepared' }
+  await render('Owner')
+  await click('Delete instance')
+  expect(dialogText()).toContain('It is removed at once and cannot be restored.')
+  expect(dialogText()).toContain('No connections use it.')
 })

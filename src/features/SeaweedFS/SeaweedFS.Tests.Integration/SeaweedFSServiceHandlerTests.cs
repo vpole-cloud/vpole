@@ -35,7 +35,6 @@ public sealed class SeaweedFSServiceHandlerTests(
     SeaweedFSHostFixture fixture
 ) : SeaweedFSHostTestBase(fixture)
 {
-    private const string ChangedEvent = "pole.seaweedfs/v1/seaweedfs-service-changed";
     private const string CredentialsRead = "pole/seaweedfs.credentials-read";
 
     private static string Id() => ObjectId.GenerateNewId().ToString();
@@ -255,73 +254,6 @@ public sealed class SeaweedFSServiceHandlerTests(
         Assert.Equal(new GetSeaweedFSCapacityOutcome(storageGb, instances), outcome);
     }
 
-    // Delete
-
-    [Fact]
-    public async Task Delete_retains_the_instance_until_its_deadline()
-    {
-        var instance = await Case.SeedInstanceAsync();
-
-        var deleted = Assert.IsType<SeaweedFSServiceDto>((await DeleteAsync(instance.Id, 1)).Value);
-
-        Assert.Equal(SeaweedFSLifecycleState.Deleting, deleted.Lifecycle);
-        // BSON dates keep milliseconds, while the response keeps the clock's full precision.
-        Assert.Equal(Clock.Now.UtcDateTime.AddSeconds(1), deleted.DeletionDeadlineUtc);
-        Assert.Equal(1, await Case.CountEventsAsync(ChangedEvent));
-    }
-
-    [Fact]
-    public async Task Delete_rolls_back_when_the_deployment_changed()
-    {
-        var instance = await Case.SeedInstanceAsync();
-        var mutations = Case.Create<SeaweedFSServiceMutations>(Case.Create<SeaweedFSInstanceChanges>(ApplyRejected()));
-
-        var outcome = await Case.Create<DeleteSeaweedFSServiceHandler>(mutations)
-            .HandleAsync(new DeleteSeaweedFSServiceRequest(instance.Id, 1, Case.TenantId, Case.User));
-
-        Assert.Equal(SeaweedFSConflict.DeploymentChanged, outcome.Value);
-        await AssertUnchangedAsync(instance);
-    }
-
-    [Fact]
-    public async Task Delete_hides_missing_and_foreign_instances()
-    {
-        var instance = await Case.SeedInstanceAsync();
-        Assert.IsType<SeaweedFSNotFound>((await DeleteAsync(Id(), 1)).Value);
-        Assert.IsType<SeaweedFSNotFound>((await DeleteAsync(instance.Id, 1, Id())).Value);
-        await AssertUnchangedAsync(instance);
-    }
-
-    [Fact]
-    public async Task Delete_rejects_a_stale_revision_and_an_instance_that_is_already_being_deleted()
-    {
-        var instance = await Case.SeedInstanceAsync();
-        Assert.Equal(SeaweedFSConflict.Revision, (await DeleteAsync(instance.Id, 2)).Value);
-        await AssertUnchangedAsync(instance);
-        Assert.IsType<SeaweedFSServiceDto>((await DeleteAsync(instance.Id, 1)).Value);
-        Assert.Equal(SeaweedFSConflict.Lifecycle, (await DeleteAsync(instance.Id, 2)).Value);
-    }
-
-    [Fact]
-    public async Task Delete_requires_a_placement()
-    {
-        var instance = await Case.SeedInstanceAsync();
-        await Case.Collection<ResourceDeployment>("ResourceDeployments")
-            .DeleteOneAsync(item => item.ResourceId == instance.Id);
-        Assert.Equal(SeaweedFSConflict.PlacementUnavailable, (await DeleteAsync(instance.Id, 1)).Value);
-        await AssertUnchangedAsync(instance);
-    }
-
-    [Fact]
-    public async Task Delete_requires_a_registration()
-    {
-        var instance = await Case.SeedInstanceAsync();
-        await Case.Collection<ResourceRegistration>("ResourceRegistrations")
-            .DeleteOneAsync(item => item.ResourceId == instance.Id);
-        Assert.Equal(SeaweedFSConflict.RegistrationUnavailable, (await DeleteAsync(instance.Id, 1)).Value);
-        await AssertUnchangedAsync(instance);
-    }
-
     // Administrator credential
 
     [Theory]
@@ -350,7 +282,8 @@ public sealed class SeaweedFSServiceHandlerTests(
     {
         var instance = await Case.SeedInstanceAsync();
         Assert.IsType<SeaweedFSNotFound>((await CredentialsAsync(Id())).Value);
-        Assert.IsType<SeaweedFSServiceDto>((await DeleteAsync(instance.Id, 1)).Value);
+        using var deleted = await SeaweedFSTestCase.DeleteAsync(Case.CreateClient(), instance.Name);
+        Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
         Assert.IsType<SeaweedFSNotFound>((await CredentialsAsync(instance.Id)).Value);
         Assert.Equal(0, await Case.CountAuditRecordsAsync(CredentialsRead));
     }
@@ -428,10 +361,6 @@ public sealed class SeaweedFSServiceHandlerTests(
         return Case.Create<ListSeaweedFSHandler>().HandleAsync(request);
     }
 
-    private Task<DeleteSeaweedFSServiceOutcome> DeleteAsync(string id, long revision, string? tenantId = null) =>
-        Case.Create<DeleteSeaweedFSServiceHandler>()
-            .HandleAsync(new DeleteSeaweedFSServiceRequest(id, revision, tenantId ?? Case.TenantId, Case.User));
-
     private Task<GetSeaweedFSCredentialsOutcome> CredentialsAsync(string id, params object[] replacements) =>
         Case.Create<GetSeaweedFSCredentialsHandler>(replacements)
             .HandleAsync(new GetSeaweedFSCredentialsRequest(id, Case.TenantId, Case.User));
@@ -441,19 +370,6 @@ public sealed class SeaweedFSServiceHandlerTests(
 
     private async Task AssertNothingCreatedAsync() =>
         Assert.All(await Case.CountCreatedDocumentsAsync(), item => Assert.Equal(0, item.Count));
-
-    private async Task AssertUnchangedAsync(SeaweedFSService expected)
-    {
-        var actual = await Case.LoadInstanceAsync(expected.Id);
-        Assert.Equal(expected.Revision, actual.Revision);
-        Assert.Equal(expected.Lifecycle, actual.Lifecycle);
-        Assert.True(expected.Tags.SetEquals(actual.Tags));
-        Assert.Equal(0, await Case.CountEventsAsync(ChangedEvent));
-        Assert.DoesNotContain(
-            await Case.AuditRecordsAsync(),
-            record => record.ActionId is "pole/seaweedfs.updated" or "pole/seaweedfs.deletion-requested"
-                or "pole/seaweedfs.restored");
-    }
 
     private sealed class RejectingQuota : IQuotaAdmissionExecutor
     {

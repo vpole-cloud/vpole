@@ -79,31 +79,16 @@ public sealed class SeaweedFSInstanceChanges(
             ? SeaweedFSConflict.RegistrationUnavailable
             : null;
 
-    public Task<SeaweedFSInstanceCommit> CommitAsync(
+    public async Task<SeaweedFSInstanceCommit> CommitAsync(
         IClientSessionHandle session,
         SeaweedFSService current,
         SeaweedFSService replacement,
         PlacementSummaryDto placement,
         string operation,
         string? bucketId,
-        CancellationToken ct) => CommitAsync(
-        session,
-        current,
-        replacement,
-        SeaweedFSApplyTarget.Of(placement),
-        operation,
-        bucketId,
-        ct);
-
-    public async Task<SeaweedFSInstanceCommit> CommitAsync(
-        IClientSessionHandle session,
-        SeaweedFSService current,
-        SeaweedFSService replacement,
-        SeaweedFSApplyTarget target,
-        string operation,
-        string? bucketId,
         CancellationToken ct)
     {
+        var target = SeaweedFSApplyTarget.Of(placement);
         var replaced = await services.ReplaceAtRevisionAsync(session, current, replacement, ct);
         if (replaced.ModifiedCount != 1)
             return SeaweedFSConflict.Revision;
@@ -126,24 +111,6 @@ public sealed class SeaweedFSInstanceChanges(
 
         await outbox(session, [Changed(replacement, operation, bucketId)], ct);
         return (PlacementSummaryDto)applied.Value;
-    }
-
-    /// <summary>
-    /// Persists a change of an instance whose deferred placement never ran: there is nothing to apply, and applying
-    /// would activate it.
-    /// </summary>
-    public async Task<SeaweedFSConflict?> CommitWithoutApplyAsync(
-        IClientSessionHandle session,
-        SeaweedFSService current,
-        SeaweedFSService replacement,
-        string operation,
-        CancellationToken ct)
-    {
-        var replaced = await services.ReplaceAtRevisionAsync(session, current, replacement, ct);
-        if (replaced.ModifiedCount != 1)
-            return SeaweedFSConflict.Revision;
-        await outbox(session, [Changed(replacement, operation, null)], ct);
-        return null;
     }
 
     public static OutboxWrite Changed(

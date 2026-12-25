@@ -99,9 +99,8 @@ public sealed class SeaweedFSBucketHandlerTests(
     {
         var instance = await Case.SeedInstanceAsync();
         Assert.IsType<SeaweedFSNotFound>((await CreateAsync(Id())).Value);
-        Assert.IsType<SeaweedFSServiceDto>(
-            (await Case.Create<DeleteSeaweedFSServiceHandler>()
-                .HandleAsync(new DeleteSeaweedFSServiceRequest(instance.Id, 1, Case.TenantId, Case.User))).Value);
+        using var deleted = await SeaweedFSTestCase.DeleteAsync(Case.CreateClient(), instance.Name);
+        Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
         Assert.Equal(SeaweedFSConflict.Lifecycle, (await CreateAsync(instance.Id)).Value);
         Assert.Equal(0, await CountBucketsAsync(instance.Id));
     }
@@ -302,9 +301,8 @@ public sealed class SeaweedFSBucketHandlerTests(
         Assert.IsType<SeaweedFSNotFound>((await CredentialsAsync(bucket.SeaweedFSId, bucket.Id)).Value);
 
         var instance = await Case.LoadInstanceAsync(bucket.SeaweedFSId);
-        Assert.IsType<SeaweedFSServiceDto>(
-            (await Case.Create<DeleteSeaweedFSServiceHandler>()
-                .HandleAsync(new DeleteSeaweedFSServiceRequest(instance.Id, instance.Revision, Case.TenantId, Case.User))).Value);
+        using var deleted = await SeaweedFSTestCase.DeleteAsync(Case.CreateClient(), instance.Name);
+        Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
         Assert.IsType<SeaweedFSNotFound>((await CredentialsAsync(instance.Id, sibling.Id)).Value);
         Assert.Equal(0, await Case.CountAuditRecordsAsync(CredentialsRead));
     }

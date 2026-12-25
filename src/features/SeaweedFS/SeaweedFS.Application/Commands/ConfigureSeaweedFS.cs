@@ -150,8 +150,10 @@ internal sealed class ConfigureSeaweedFSHandler(
                 if (activated is not PlacedSeaweedFS active)
                     return activated;
 
+                // Git configures every instance that it prepared, so that step alone is not worth a record. A user who
+                // starts a prepared instance did something, even with the same tags.
                 var changes = SeaweedFSAudit.TagChanges(current, active.Instance);
-                return changes.Count == 0
+                return changes.Count == 0 && authorizedId is null
                     ? active
                     : active with
                     {

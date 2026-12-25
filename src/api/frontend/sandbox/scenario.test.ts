@@ -74,6 +74,7 @@ const details = [
   '/redis-services/sessions-cache/deletion',
   '/seaweedfs/sw-media',
   '/seaweedfs/sw-media/buckets',
+  '/seaweedfs/media-store/deletion',
   '/secrets/secret-db',
   '/secrets/secret-db/usage',
   '/secrets/secret-db/projections',

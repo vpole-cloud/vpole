@@ -5,7 +5,6 @@ import { useEffect, useState } from 'react'
 import {
   ApiError,
   createSeaweedFSBucket,
-  deleteSeaweedFS,
   getSeaweedFS,
   listSeaweedFSBuckets,
   restoreSeaweedFS,
@@ -30,13 +29,15 @@ import type { WorkspaceActions } from '../../ui/ResourceWorkspace'
 import { Tabs, TabPanel } from '../../ui/Tabs'
 import { ResourceActivity } from '../audit/ResourceActivity'
 import { resourceDeploymentPermissions } from '../operations/permissions'
+import { SeaweedFSDeletionDialog } from './SeaweedFSDeletionDialog'
 import type { SeaweedFSSection } from './SeaweedFSView'
 import { seaweedFSPermissions } from './permissions'
 import { seaweedFSType, type SeaweedFSBucket } from './types'
 
+/** The deletion of the instance has its own dialog, because the user also confirms its connections. */
 type PendingAction =
-  | { operation: 'delete' | 'restore'; name: string; bucketId: string | null; revision: number }
-  | { operation: 'rotate'; name: string; bucketId: string; revision: number }
+  | { operation: 'restore'; name: string; bucketId: string | null; revision: number }
+  | { operation: 'delete' | 'rotate'; name: string; bucketId: string; revision: number }
 
 const isOutdated = (error: unknown) => error instanceof ApiError && error.status === 412
 
@@ -121,6 +122,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
   const [name, setName] = useState('')
   const [tags, setTags] = useState<{ revision: number; value: string } | null>(null)
   const [pending, setPending] = useState<PendingAction | null>(null)
+  const [deleting, setDeleting] = useState(false)
   // Restore availability depends on the stored deadline; refresh the clock outside render.
   const [now, setNow] = useState<number | null>(null)
   useEffect(() => {
@@ -160,7 +162,8 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
     retry: tenant.can(resourceDeploymentPermissions.write, inGroup),
   }
   // A permission change fences pending writes and drops revealed credentials.
-  const mutation = useScopedMutation(`${origin.identity}:${id}:${JSON.stringify(can)}:${active}`)
+  const scopeKey = `${origin.identity}:${id}:${JSON.stringify(can)}:${active}`
+  const mutation = useScopedMutation(scopeKey)
   const loaded = actions.loaded
   useEffect(() => {
     if (instance) loaded(id, instance.name)
@@ -205,9 +208,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
       return rotateSeaweedFSBucketKey(context(), id, bucketId, revision, signal)
     if (bucketId !== null)
       return updateSeaweedFSBucketLifecycle(context(), id, bucketId, operation, revision, signal)
-    return operation === 'delete'
-      ? deleteSeaweedFS(context(), id, revision, signal)
-      : restoreSeaweedFS(context(), { id, name, revision }, signal)
+    return restoreSeaweedFS(context(), { id, name, revision }, signal)
   }
   const retry = (placement: ResourcePlacement) =>
     run(
@@ -251,14 +252,13 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
     return (
       <Button
         disabled={mutation.busy}
-        onClick={() =>
-          setPending({
-            operation,
-            name: item.name,
-            revision: item.revision,
-            bucketId: isBucket ? item.id : null,
-          })
-        }
+        onClick={() => {
+          const { name, revision } = item
+          if (isBucket) setPending({ operation, name, revision, bucketId: item.id })
+          else if (operation === 'restore')
+            setPending({ operation, name, revision, bucketId: null })
+          else setDeleting(true)
+        }}
       >
         {operation === 'delete' ? 'Delete' : 'Restore'} {isBucket ? 'bucket' : 'instance'}
       </Button>
@@ -549,8 +549,19 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
             ? 'Access will close. Data is retained until the scheduled deletion time.'
             : pending.operation === 'rotate'
               ? 'Clients using the old key will need the new credential.'
-              : 'The resource will become available after reconciliation.'}
+              : pending.bucketId === null
+                ? 'The instance will become available after reconciliation. Its connections do not come back: create them again.'
+                : 'The resource will become available after reconciliation.'}
         </ConfirmationDialog>
+      )}
+      {deleting && instance.lifecycle !== 'Deleting' && allowed('delete', false) && (
+        <SeaweedFSDeletionDialog
+          instance={instance}
+          scopeKey={scopeKey}
+          onClose={() => setDeleting(false)}
+          onDeleted={refresh}
+          onOutdated={detail.refresh}
+        />
       )}
     </section>
   )

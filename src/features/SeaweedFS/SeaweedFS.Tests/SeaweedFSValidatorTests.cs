@@ -98,10 +98,10 @@ public sealed class SeaweedFSValidatorTests
 
     [Fact]
     public void Delete_instance() => Check(
-        new DeleteSeaweedFSServiceValidator(),
-        new DeleteSeaweedFSServiceRequest(Id, 1, Id, TestUser),
-        [],
-        [value => value with { Id = "invalid" }, value => value with { ExpectedRevision = 0 }]);
+        new DeleteSeaweedFSValidator(),
+        new DeleteSeaweedFS(Id, "media"),
+        [value => value with { ConfirmedConnections = new string('c', 100) }],
+        [value => value with { ConfirmedConnections = new string('c', 101) }]);
 
     [Fact]
     public void Reveal_administrator_credential() => Check(

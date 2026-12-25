@@ -68,8 +68,6 @@ internal static class SeaweedFSAudit
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
-    public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
-
     /// <summary>A record of a command. The scope supplies its actor.</summary>
     public static ActorAuditEntry Entry(
         SeaweedFSService service,

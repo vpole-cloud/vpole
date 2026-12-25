@@ -7,6 +7,7 @@ using Pole.Features.Audit.Domain;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.RedisServices.Application.Commands;
 using Pole.Features.RedisServices.Application.Endpoints;
+using Pole.Features.RedisServices.Domain;
 using Pole.Features.RedisServices.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -68,5 +69,30 @@ public sealed class RedisAuditTests(
             ],
             records[1].Changes);
         Assert.Empty(records[2].Changes);
+    }
+
+    /// <summary>
+    ///     A source can be detached while its service is still prepared. Starting it is recorded, also with the same
+    ///     values; repeating that is an unchanged save.
+    /// </summary>
+    [Fact]
+    public async Task Starting_a_prepared_service_with_its_own_values_is_recorded()
+    {
+        var group = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+        var created = (await Mediator.Send(RedisTestData.CreateRedis(group.Name))).AssertSuccess();
+        await DbContext.RedisServices.UpdateOneAsync(
+            item => item.Id == created.RedisId,
+            Builders<Redis>.Update.Set<RedisLifecycle>(item => item.Lifecycle, new PreparedRedisLifecycle()));
+
+        _ = (await Mediator.Send(RedisTestData.ConfigureRedis())).AssertSuccess();
+        _ = (await Mediator.Send(RedisTestData.ConfigureRedis())).AssertSuccess();
+
+        var service = await DbContext.RedisServices.Find(item => item.Id == created.RedisId).SingleAsync();
+        Assert.IsType<ActiveRedisLifecycle>(service.Lifecycle);
+        var record = Assert.Single(
+            await DbContext.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords")
+                .Find(record => record.ActionId == "pole/redis.updated")
+                .ToListAsync());
+        Assert.Empty(record.Changes);
     }
 }

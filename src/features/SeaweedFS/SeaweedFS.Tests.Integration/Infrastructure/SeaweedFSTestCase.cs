@@ -87,6 +87,10 @@ public sealed class SeaweedFSTestCase(
     public static Task<HttpResponseMessage> RestoreAsync(HttpClient client, string name, string? ifMatch = null) =>
         SendAsync(client, HttpMethod.Post, name + "/restore", ifMatch);
 
+    /// <summary>Deletes an instance by its name. An instance of this host has no connections to confirm.</summary>
+    public static Task<HttpResponseMessage> DeleteAsync(HttpClient client, string name, string? ifMatch = null) =>
+        SendAsync(client, HttpMethod.Delete, name, ifMatch);
+
     private static async Task<HttpResponseMessage> SendAsync(
         HttpClient client,
         HttpMethod method,

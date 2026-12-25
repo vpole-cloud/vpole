@@ -5,13 +5,9 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
-using Pole.Features.GitOps.Application.Jobs;
-using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
-using Pole.Features.GitOps.Domain;
-using Pole.Features.GitOps.Primitives;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.Quotas.Domain;
 using Pole.Features.Quotas.Primitives;
@@ -208,10 +204,10 @@ public sealed class RedisCommandParityTests(
         if (connected)
             await ConnectAsync(Requested, "manual");
 
-        var run = await RemoveFromRepositoryAsync(files);
+        var run = await RemoveFromRepositoryAsync(files, "ResourceGroup", "IsolationScope");
         if (connected)
         {
-            await CleanUpConnectionAsync(Declared);
+            await CleanUpConnectionsAsync(Declared);
             await ResumeConnectionLifecycleAsync(run);
         }
 
@@ -219,7 +215,7 @@ public sealed class RedisCommandParityTests(
         Assert.Equal(connected, confirmation is not null);
         Saved(await SendAsync(new DeleteRedis(Data.TenantId, Requested, ConfirmedConnections: confirmation)));
         if (connected)
-            await CleanUpConnectionAsync(Requested);
+            await CleanUpConnectionsAsync(Requested);
 
         await AssertSameStateAsync();
         Assert.All(await UsageAsync(), item => Assert.Equal(0, item.Value));
@@ -292,52 +288,6 @@ public sealed class RedisCommandParityTests(
         Assert.IsType<GetRedisServiceDeletionOutcome>(
                 (await SendAsync(new GetRedisServiceDeletionRequest(Requested, Data.TenantId))).Value)
             .Value);
-
-    /// <summary>Records what the reconciler does when the network policy of the service's connection is gone.</summary>
-    private async Task CleanUpConnectionAsync(string service)
-    {
-        var redis = await RedisResources.Find(item => item.Name == service).SingleAsync();
-        var connection = await Connections.Find(item => item.DestinationResourceId == redis.Id).SingleAsync();
-        foreach (var target in Assert.IsType<DeletingResourceConnection>(connection.Lifecycle).Targets)
-            await Services.GetRequiredService<RecordResourceConnectionCleanup>()(
-                connection.TenantId,
-                connection.Id,
-                target.Snapshot.PolicyLocation,
-                connection.Generation,
-                null);
-    }
-
-    /// <summary>Removes the service and its connection from the repository, and approves that plan.</summary>
-    private async Task<GitReconciliationRun> RemoveFromRepositoryAsync(ManifestFile[] files)
-    {
-        var sources = Services.GetRequiredService<GitRepositorySources>();
-        var owner = (await sources.LoadAsync(Data.TenantId, source, default))!;
-        var identity = new GitSourceIdentity(owner.TenantId, owner.Id);
-        repository.Publish(
-            owner.Repository.ExternalRepositoryId,
-            [AdoptionManifest("ResourceGroup", files), AdoptionManifest("IsolationScope", files)],
-            "removed");
-        var previews = Services.GetRequiredService<GitLifecyclePreviews>();
-        var reviewed = (await previews.CreateAsync(
-            new CreateLifecyclePreview(
-                identity,
-                owner.Revision,
-                new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Remove)),
-            default)).Value;
-        Assert.True(
-            reviewed is GitOperationPreview,
-            reviewed is GitPreviewRejected rejected ? rejected.Failure.ToString() : reviewed.ToString());
-        var preview = (GitOperationPreview)reviewed;
-        var scheduled = Assert.IsType<GitLifecycleScheduled>(
-            (await previews.ConfirmAsync(
-                new ConfirmLifecyclePreview(identity, preview.Id, preview.Revision, Data.UserId),
-                TestAuditActors.User,
-                default)).Value);
-        await Services.GetRequiredService<RepositorySourceJob>().ProcessAsync(identity, default);
-        var run = (await sources.RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
-        Assert.True(run.State is GitRunWaitingCleanup, string.Join(",", run.Diagnostics.Select(item => item.Code)));
-        return run;
-    }
 
     private async Task<string> ETagAsync()
     {

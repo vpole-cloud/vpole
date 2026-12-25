@@ -18,10 +18,10 @@ using Pole.Features.Quotas.Contracts;
 using Pole.Features.Quotas.Domain;
 using Pole.Features.Quotas.Primitives;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
 using Pole.Features.SeaweedFS.Application.Lifecycle;
-using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.Secrets.Domain;
 using Pole.Tests.Integration.Infrastructure;
@@ -83,15 +83,8 @@ public sealed class SeaweedFSGitOpsTests(
         var detail = await ActivatorUtilities.CreateInstance<GetSeaweedFSServiceHandler>(Services)
             .HandleAsync(new GetSeaweedFSServiceRequest(instance.Id, instance.TenantId));
         Assert.NotNull(Assert.IsType<SeaweedFSServiceDto>(detail.Value).GitOps);
-        var mutations = ActivatorUtilities.CreateInstance<SeaweedFSServiceMutations>(Services);
-        Assert.Equal(
-            SeaweedFSConflict.GitOwned,
-            (await mutations.DeleteAsync(
-                instance.TenantId,
-                instance.Id,
-                repaired.Revision,
-                TestAuditActors.User,
-                default)).Value);
+        Assert.IsType<SeaweedFSGitOwnedConfiguration>(
+            Assert.IsType<SeaweedFSCommandError>((await DeleteSeaweedFSAsync(instance.Name)).Value).Value);
         Assert.Equal(events, await BusinessEvents());
 
         // Creation and the drift repair are recorded for their runs; the stable run and the rejected manual
@@ -349,9 +342,7 @@ public sealed class SeaweedFSPreparedPurgeTests(
         Assert.NotEqual(0, await CpuUsageAsync());
         await RetainAsManualAsync();
 
-        var deleted = await ActivatorUtilities.CreateInstance<SeaweedFSServiceMutations>(Services)
-            .DeleteAsync(instance.TenantId, instance.Id, instance.Revision, TestAuditActors.User, default);
-        Assert.IsType<SeaweedFSServiceDto>(deleted.Value);
+        Assert.IsType<SeaweedFSSaved>((await DeleteSeaweedFSAsync(instance.Name)).Value);
         Assert.IsType<PreparedResourceDeploymentState>((await LoadPlacementAsync(instance)).State);
         // A prepared instance is retired without applying its placement, and the request is still recorded.
         var deletion = Assert.Single(

@@ -170,7 +170,11 @@ public static class ResultAssertionExtensions
 
     private static TSuccess UnexpectedError<TSuccess>(object error)
         where TSuccess : notnull =>
-        throw new XunitException($"Expected a successful result, but received {error.GetType().Name}: {error}");
+        throw new XunitException($"Expected a successful result, but received {error.GetType().Name}: {Reason(error)}");
+
+    /// <summary>The case inside nested unions, because a union itself prints only its type.</summary>
+    private static object Reason(object error) =>
+        error is System.Runtime.CompilerServices.IUnion { Value: { } inner } ? Reason(inner) : error;
 
     private static TError UnexpectedSuccess<TError>(object success)
         where TError : notnull =>

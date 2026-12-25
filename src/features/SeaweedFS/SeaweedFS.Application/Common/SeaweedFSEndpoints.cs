@@ -26,6 +26,7 @@ public static class SeaweedFSEndpoints
         group.MapGetSeaweedFSCapacityEndpoint();
         group.MapCreateSeaweedFSServiceEndpoint();
         group.MapUpdateSeaweedFSServiceEndpoint();
+        group.MapGetSeaweedFSServiceDeletionEndpoint();
         group.MapDeleteSeaweedFSServiceEndpoint();
         group.MapRestoreSeaweedFSServiceEndpoint();
         group.MapGetSeaweedFSCredentialsEndpoint();

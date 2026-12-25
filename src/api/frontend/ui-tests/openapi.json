@@ -9303,50 +9303,6 @@
             }
           }
         }
-      },
-      "delete": {
-        "tags": ["SeaweedFS"],
-        "operationId": "DeleteSeaweedFSService",
-        "parameters": [
-          {
-            "name": "Id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "ExpectedRevision",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": ["integer", "string"],
-              "format": "int64"
-            }
-          },
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SeaweedFSServiceDto"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/api/v1/seaweedfs/capacity": {
@@ -9450,6 +9406,92 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UpdateSeaweedFSServiceResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["SeaweedFS"],
+        "description": "Closes a SeaweedFS instance and removes its connections. Its data stays until the deletion deadline, and a restore before then does not bring the connections back. When it has connections, confirmedConnections must be the confirmation that GET /seaweedfs/{name}/deletion returned; a missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
+        "operationId": "DeleteSeaweedFSService",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirmedConnections",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteSeaweedFSServiceResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/seaweedfs/{Name}/deletion": {
+      "get": {
+        "tags": ["SeaweedFS"],
+        "description": "The connections that deleting the SeaweedFS instance removes, and the value that confirms them. Connections of resource groups that the caller cannot read are only counted.",
+        "operationId": "GetSeaweedFSServiceDeletion",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceDeletionConnections"
                 }
               }
             }
@@ -13081,6 +13123,18 @@
           },
           "deletionRequested": {
             "type": "boolean"
+          }
+        }
+      },
+      "DeleteSeaweedFSServiceResponse": {
+        "required": ["id", "placement"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PlacementSummaryDto"
           }
         }
       },

@@ -64,7 +64,6 @@ public static class SeaweedFSFeatureRegistration
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, SeaweedFSStorageGbQuota>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IQuotaProfile, SeaweedFSQuotaProfile>());
         services.AddScoped<SeaweedFSInstanceChanges>();
-        services.AddScoped<SeaweedFSServiceMutations>();
         services.AddScoped<SeaweedFSBucketMutations>();
         services.AddScoped<SeaweedFSQueries>();
         services.AddScoped<SeaweedFSCredentialReveal>();
@@ -96,6 +95,9 @@ public static class SeaweedFSFeatureRegistration
         services.AddScoped<MongoPersistConfiguredSeaweedFS>();
         services.AddScoped<PersistConfiguredSeaweedFS>(sp =>
             sp.GetRequiredService<MongoPersistConfiguredSeaweedFS>().InvokeAsync);
+        services.AddScoped<MongoBeginSeaweedFSDeletion>();
+        services.AddScoped<BeginSeaweedFSDeletion>(sp =>
+            sp.GetRequiredService<MongoBeginSeaweedFSDeletion>().InvokeAsync);
         services.AddScoped<SeaweedFSReferenceResolver>();
         services.AddScoped<SeaweedFSProvisioning>();
         services.AddScoped<SeaweedFSCommandTransaction>();

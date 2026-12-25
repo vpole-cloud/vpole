@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
@@ -68,7 +69,13 @@ public sealed class SeaweedFSReadScopeContractTests(
             new GuardedAction(
                 "delete",
                 "DELETE",
-                $"{Route}/{resourceId}?expectedRevision={StaleRevision}",
+                $"{Route}/{nameOf[resourceId]}",
+                SeaweedFSPermissions.Delete,
+                TenantRole.Member),
+            new GuardedAction(
+                "read the connections of a deletion",
+                "GET",
+                $"{Route}/{nameOf[resourceId]}/deletion",
                 SeaweedFSPermissions.Delete,
                 TenantRole.Member),
             new GuardedAction(
@@ -208,6 +215,34 @@ public sealed class SeaweedFSReadScopeContractTests(
         Assert.True(response.StatusCode != HttpStatusCode.Forbidden, $"{response.StatusCode} {body}");
         Assert.DoesNotContain("postgres.not-found", body);
         Assert.DoesNotContain(ResourceNotFoundCode, body);
+    }
+
+    /// <summary>Whoever may delete the instance learns only how many connections they cannot see.</summary>
+    [Fact]
+    public async Task Connections_to_a_hidden_group_are_only_counted_before_a_deletion()
+    {
+        var id = await SeedResourceAsync(Data.TenantId, VisibleA.Id, "connected");
+        foreach (var (name, group) in new[] { ("seen-link", VisibleA), ("secret-link", Hidden) })
+            await Fixture.Database.InsertResourceConnectionAsync(
+                Data.TenantId,
+                name,
+                ObjectId.GenerateNewId().ToString(),
+                group.Id,
+                id,
+                VisibleA.Id,
+                "pole/seaweedfs");
+        GroupAccess.Select(Data.TenantId, VisibleA.Id);
+
+        using var response = await Client.GetAsync($"{Route}/connected/deletion");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        var deletion = JsonDocument.Parse(body).RootElement;
+        Assert.Equal("seen-link", Assert.Single(deletion.GetProperty("visible").EnumerateArray()).GetProperty("name").GetString());
+        Assert.Equal(1, deletion.GetProperty("hiddenCount").GetInt32());
+        Assert.False(string.IsNullOrEmpty(deletion.GetProperty("confirmation").GetString()));
+        Assert.DoesNotContain("secret-link", body);
+        Assert.DoesNotContain(Hidden.Id, body);
     }
 
     private static GuardedAction CreateWith(string resourceGroupId, string? existingPostgresId) => new(
