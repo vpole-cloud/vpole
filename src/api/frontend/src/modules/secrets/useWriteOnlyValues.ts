@@ -23,23 +23,43 @@ export function validateValues(rows: ValueRow[]): string {
   return ''
 }
 
-export function useWriteOnlyValues(keys: string[] = []) {
-  const [rows, setRows] = useState<ValueRow[]>(() =>
-    keys.length ? keys.map((key) => ({ key, value: '' })) : [{ key: '', value: '' }],
+const emptyRows = (keys: readonly string[]): ValueRow[] =>
+  keys.length ? keys.map((key) => ({ key, value: '' })) : [{ key: '', value: '' }]
+
+export function useWriteOnlyValues(keys: readonly string[] = []) {
+  const [{ rows, cleared }, setState] = useState(() => ({ rows: emptyRows(keys), cleared: false }))
+  const setRows = useCallback((rows: ValueRow[]) => setState((state) => ({ ...state, rows })), [])
+  /** Forgets the values, keeps the key names and remembers that something was lost. */
+  const clear = useCallback(
+    () =>
+      setState((state) =>
+        state.rows.some((row) => row.value || row.confirmed)
+          ? { rows: state.rows.map(({ key }) => ({ key, value: '' })), cleared: true }
+          : state,
+      ),
+    [],
   )
-  const [cleared, setCleared] = useState(false)
-  const clear = useCallback(() => {
-    setRows((rows) => rows.map((row) => ({ ...row, value: '', confirmed: false })))
-    setCleared(true)
-  }, [])
-  return { rows, setRows, cleared, clear }
+  /** Starts again with other keys, for example after the values were accepted. */
+  const restart = useCallback(
+    (keys: readonly string[]) => setState({ rows: emptyRows(keys), cleared: false }),
+    [],
+  )
+  return { rows, setRows, cleared, clear, restart }
 }
 
-export function useClearOnLeave(clear: () => void, cancel: () => void) {
+/**
+ * The one rule for when entered values are forgotten: the form is no longer shown, another tab or
+ * window is used, or the window loses the focus.
+ */
+export function useClearOnLeave(clear: () => void, cancel: () => void, active = true) {
   useEffect(() => {
     const hide = () => {
       clear()
       cancel()
+    }
+    if (!active) {
+      hide()
+      return
     }
     const visibility = () => {
       if (document.hidden) hide()
@@ -50,5 +70,5 @@ export function useClearOnLeave(clear: () => void, cancel: () => void) {
       window.removeEventListener('blur', hide)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [clear, cancel])
+  }, [clear, cancel, active])
 }

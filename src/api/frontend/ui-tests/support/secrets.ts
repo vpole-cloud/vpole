@@ -27,19 +27,21 @@ export const tenantSecret = (
 })
 type TenantSecret = ReturnType<typeof tenantSecret>
 
-/** Every deployment of `service` reads DATABASE_PASSWORD as the environment variable `variable`. */
+/** Every deployment of `service` gets DATABASE_PASSWORD under the name `variable`, or all keys without one. */
 export const secretUsage = (
   service: { id: string; deployments: readonly { deploymentId: string }[] },
-  variable: string,
+  variable?: string,
+  changes: Record<string, unknown> = {},
 ) => ({
   binding: {
     id: 'binding-1',
     consumerType: 'pole/web-service',
     consumerId: service.id,
-    usage: 'Environment',
+    usage: 'Runtime',
     allDeployments: true,
     deploymentIds: [] as string[],
-    keyMappings: { DATABASE_PASSWORD: variable },
+    keyMappings: (variable ? { DATABASE_PASSWORD: variable } : {}) as Record<string, string>,
+    ...changes,
   },
   affectedDeploymentIds: service.deployments.map((deployment) => deployment.deploymentId),
 })

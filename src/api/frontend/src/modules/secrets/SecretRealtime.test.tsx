@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
-import { act, useLayoutEffect } from 'react'
+import { act, useLayoutEffect, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SessionQueries } from '../../data/SessionQueries'
@@ -17,7 +17,10 @@ import { FakeConnection } from '../../test/fakeRealtimeConnection'
 import { deferred, jsonResponse, strictFetch } from '../../test/http'
 import type { SecretMetadata } from '../../types'
 import { secretModule } from './SecretModule'
-import { SecretsView } from './SecretsView'
+import { NewSecretPage } from './NewSecretPage'
+import { secretSections } from './pages'
+import { SecretListPage } from './SecretListPage'
+import { SecretPage } from './SecretPage'
 
 vi.mock('../../realtime/connection', () => ({ createRealtimeConnection: vi.fn() }))
 vi.mock('../../realtime/sessionApi', () => ({
@@ -44,18 +47,32 @@ let container: HTMLDivElement
 let session: QuerySession
 let connection: FakeConnection
 let secret: SecretMetadata
+let delivering: boolean
 let hidden: boolean
 let heldDetail: Promise<Response> | undefined
 let detailSignal: AbortSignal | undefined
-function View() {
-  const queries = useQuerySession()
-  useLayoutEffect(() => {
-    session = queries
-  })
-  return <SecretsView />
+/** The page itself instead of its lazy import, reporting the query session it renders in. */
+function observed<Props extends object>(Page: ComponentType<Props>) {
+  return function ObservedPage(props: Props) {
+    const queries = useQuerySession()
+    useLayoutEffect(() => {
+      session = queries
+    })
+    return <Page {...props} />
+  }
 }
 const registry = createAppRegistry([
-  { ...secretModule, views: secretModule.views.map((view) => ({ ...view, component: View })) },
+  {
+    ...secretModule,
+    views: secretModule.views.map((view) => ({
+      ...view,
+      component: observed(SecretListPage),
+      pages: {
+        new: observed(NewSecretPage),
+        resource: { component: observed(SecretPage), sections: secretSections },
+      },
+    })),
+  },
 ])
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -75,6 +92,7 @@ beforeEach(() => {
   document.body.append(container)
   root = createRoot(container)
   secret = { ...initial }
+  delivering = false
   heldDetail = undefined
   detailSignal = undefined
   vi.mocked(createRealtimeConnection).mockImplementation(() => {
@@ -105,8 +123,33 @@ beforeEach(() => {
           isDefault: true,
         },
       ])
-    if (url.pathname === '/api/api/v1/secrets/secret/usage') return jsonResponse([])
+    if (url.pathname === '/api/api/v1/secrets/secret/usage')
+      return jsonResponse(
+        delivering
+          ? [
+              {
+                binding: {
+                  id: 'binding',
+                  consumerType: 'pole/web-service',
+                  consumerId: 'checkout',
+                  usage: 'Runtime',
+                  allDeployments: true,
+                  deploymentIds: [],
+                  keyMappings: {},
+                },
+                affectedDeploymentIds: ['deployment'],
+              },
+            ]
+          : [],
+      )
     if (url.pathname === '/api/api/v1/secrets/secret/projections') return jsonResponse([])
+    if (
+      url.pathname === '/api/api/v1/resource-groups' ||
+      url.pathname === '/api/api/v1/resource-groups/group/resources'
+    )
+      return jsonResponse({ items: [], totalCount: 0 })
+    if (url.pathname === '/api/api/v1/audit-records/resource')
+      return jsonResponse({ items: [], nextCursor: null })
     return http.unhandled(input, init)
   })
   vi.stubGlobal('fetch', withTenantAccess(http.fetch))
@@ -189,7 +232,7 @@ async function open(section: string) {
 }
 
 it('refreshes scoped metadata while retaining an uncached rotation draft, requiring review, and silencing hidden observers', async () => {
-  await open('Rotate values')
+  await open('Values')
   await fill('local-value-canary')
   const detailKey = scopedQueryKey(session, ['/api', 'alpha'], ['secrets', 'detail', 'secret'])
   const inventoryKey = scopedQueryKey(
@@ -213,9 +256,7 @@ it('refreshes scoped metadata while retaining an uncached rotation draft, requir
   await changed()
   await tick(250)
   expect(field().value).toBe('local-value-canary')
-  expect(container.textContent).toContain(
-    'The current version must be reviewed before resubmitting',
-  )
+  expect(container.textContent).toContain('The secret was changed after you opened this form.')
   expect(container.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(true)
   expect(
     session.client.getQueryData<{ value: SecretMetadata }>(detailKey)?.value.currentVersion,
@@ -281,7 +322,8 @@ it('keeps a slow metadata read alive and performs exactly one trailing read afte
 })
 
 it('uses 60 second metadata safety reads while covered and preserves the projection fallback interval when disconnected', async () => {
-  await open('Projections')
+  delivering = true
+  await open('Used by')
   const count = reads('/secrets/secret/projections')
   await tick(59000)
   expect(reads('/secrets/secret/projections')).toBe(count)
@@ -291,4 +333,12 @@ it('uses 60 second metadata safety reads while covered and preserves the project
   const fallback = reads('/secrets/secret/projections')
   await tick(2500)
   expect(reads('/secrets/secret/projections')).toBe(fallback + 1)
+})
+
+it('does not repeat reads quickly once everything is delivered', async () => {
+  await open('Used by')
+  await act(async () => connection.reconnecting())
+  const count = reads('/secrets/secret/projections')
+  await tick(10000)
+  expect(reads('/secrets/secret/projections')).toBe(count)
 })

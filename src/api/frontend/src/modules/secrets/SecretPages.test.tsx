@@ -4,7 +4,7 @@
 // @vitest-environment jsdom
 import { inMenu } from '../../test/inMenu'
 import { strictFetch } from '../../test/http'
-import { act, useLayoutEffect } from 'react'
+import { act, useLayoutEffect, type ComponentType } from 'react'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import { createRoot, type Root } from 'react-dom/client'
 import { requiredLabels } from '../../test/requiredLabels'
@@ -14,20 +14,33 @@ import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import type { ResourcePlacement, SecretMetadata } from '../../types'
 import { secretModule } from './SecretModule'
-import { SecretsView } from './SecretsView'
+import { NewSecretPage } from './NewSecretPage'
+import { secretSections } from './pages'
+import { SecretListPage } from './SecretListPage'
+import { SecretPage } from './SecretPage'
 
 let querySession: QuerySession
-function SecretTestView() {
-  const session = useQuerySession()
-  useLayoutEffect(() => {
-    querySession = session
-  })
-  return <SecretsView />
+/** The page itself instead of its lazy import, reporting the query session it renders in. */
+function observed<Props extends object>(Page: ComponentType<Props>) {
+  return function ObservedPage(props: Props) {
+    const session = useQuerySession()
+    useLayoutEffect(() => {
+      querySession = session
+    }, [session])
+    return <Page {...props} />
+  }
 }
 const registry = createAppRegistry([
   {
     ...secretModule,
-    views: secretModule.views.map((view) => ({ ...view, component: SecretTestView })),
+    views: secretModule.views.map((view) => ({
+      ...view,
+      component: observed(SecretListPage),
+      pages: {
+        new: observed(NewSecretPage),
+        resource: { component: observed(SecretPage), sections: secretSections },
+      },
+    })),
   },
   {
     id: 'custom',
@@ -73,6 +86,9 @@ let managed: boolean
 let sharingPolicy: 'Shareable' | 'OwnerOnly'
 let bindingUsage: 'Runtime' | 'Bootstrap'
 let placements: ResourcePlacement[]
+let affected: string[]
+let failureCode: string
+let refusal: { status: number; code: string } | undefined
 const requests = strictFetch()
 const fetchMock = requests.fetch
 const json = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value)))
@@ -108,6 +124,9 @@ beforeEach(() => {
   sharingPolicy = 'Shareable'
   bindingUsage = 'Runtime'
   placements = [placement]
+  affected = ['deployment', 'failed']
+  failureCode = 'ProjectionUnavailable'
+  refusal = undefined
   fetchMock.mockReset().mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname.endsWith('/secrets/'))
@@ -117,6 +136,12 @@ beforeEach(() => {
             items: [secret],
             nextCursor: url.searchParams.has('after') ? null : 'next-cursor',
           })
+    if (url.pathname.endsWith('/secrets/secret') && init?.method === 'DELETE')
+      return Promise.resolve(
+        refusal
+          ? new Response(JSON.stringify({ code: refusal.code }), { status: refusal.status })
+          : new Response(null, { status: 204 }),
+      )
     if (url.pathname.endsWith('/secrets/secret'))
       return json(
         managed
@@ -157,7 +182,7 @@ beforeEach(() => {
             deploymentIds: [],
             keyMappings: {},
           },
-          affectedDeploymentIds: ['deployment'],
+          affectedDeploymentIds: affected,
         },
       ])
     if (url.pathname.endsWith('/projections'))
@@ -180,7 +205,7 @@ beforeEach(() => {
           appliedVersion: 1,
           health: 'Failed',
           lastAttemptAtUtc: null,
-          failureCode: 'ProjectionUnavailable',
+          failureCode,
         },
       ])
     if (url.pathname.endsWith('/resource-groups'))
@@ -277,7 +302,7 @@ async function render(role: 'Owner' | 'Viewer' = 'Owner', tenantId = 'alpha', to
 }
 const visible = (element: Element) => !element.closest('[hidden]')
 const text = () =>
-  [...container.querySelectorAll('#app-content *')]
+  [...container.querySelectorAll('#app-content *, dialog[open] *')]
     .filter(visible)
     .map((item) => item.textContent)
     .join(' ')
@@ -328,13 +353,14 @@ async function open(section = 'Overview') {
 it('creates write-only values, persists only navigation and clears a hidden form', async () => {
   await render()
   await click('New secret')
-  expect(requiredLabels(container)).toEqual([
-    'Name',
-    'Resource group',
-    'Isolation scope',
-    'Key 1',
-    'Value 1',
-  ])
+  const required = ['Name', 'Resource group', 'Key 1', 'Value 1']
+  expect(requiredLabels(container)).toEqual(required)
+  await act(async () =>
+    [...container.querySelectorAll('summary')]
+      .find((item) => item.textContent === 'More settings')!
+      .click(),
+  )
+  expect(requiredLabels(container)).toEqual([...required, 'Isolation scope'])
   await fill('Name', 'new-key')
   await fill('Key 1', 'password')
   await fill('Value 1', 'private-canary')
@@ -363,26 +389,25 @@ it('creates write-only values, persists only navigation and clears a hidden form
 })
 
 it('requires explicit current-version review after a conflict and clears values on section changes', async () => {
-  await open('Rotate values')
+  await open('Values')
   await fill('Value 1', 'private-canary')
   await submit()
   conflict = true
-  await click('Rotate Secret')
+  await click('Replace values')
   expect(text()).not.toContain('private-canary')
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
-  await click('Refresh metadata')
   expect(container.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(true)
-  await click('Refresh and review current version')
-  expect(text()).toContain('version 2')
+  await click('Load the current version')
+  expect(text()).toContain('This is version 2 now')
   conflict = false
   await submit()
-  await click('Rotate Secret')
+  await click('Replace values')
   const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').at(-1)!
   expect(JSON.parse(last[1]!.body as string).expectedVersion).toBe(2)
   expect(field('Value 1').value).toBe('')
   await fill('Value 1', 'discard-me')
   await click('Overview')
-  await click('Rotate values')
+  await click('Values')
   expect(field('Value 1').value).toBe('')
 })
 
@@ -401,21 +426,22 @@ it('shows secret activity with the version change and key names by name only', a
 
 it('labels bootstrap grants without promising runtime projections', async () => {
   bindingUsage = 'Bootstrap'
-  await open('Bindings')
-  expect(text()).toContain('Credential bootstrap only')
-  expect(text()).not.toContain('All current and future eligible deployments')
+  await open('Used by')
+  const row = container.querySelector('[data-testid=secret-user-consumer]')!
+  expect(row.textContent).toContain('Read once, when the resource is created')
+  expect(row.textContent).not.toContain('Deliver')
 })
 
 it('keeps managed owner bindings protected and viewer actions unavailable', async () => {
   managed = true
-  await open('Rotate values')
-  expect(text()).toContain('Rotate credentials through the owning resource')
-  await click('Bindings')
-  expect(text()).toContain('Protected owner binding')
-  expect(text()).not.toContain('Detach binding')
+  await open('Values')
+  expect(text()).toContain('Change its values there')
+  await click('Used by')
+  expect(text()).toContain('Owner of this secret')
+  expect(text()).not.toContain('Remove access')
   await render('Viewer')
-  expect(text()).not.toContain('Add binding')
-  await click('Rotate values')
+  expect(text()).not.toContain('Add resource')
+  await click('Values')
   expect(container.querySelector('input[type=password]')).toBeNull()
 })
 
@@ -423,24 +449,22 @@ it('keeps owner-only credentials private while allowing ordinary managed secrets
   managed = true
   sharingPolicy = 'OwnerOnly'
   await open('Overview')
-  expect(text()).toContain(
-    'This credential is reserved for its owning resource and cannot be shared.',
-  )
-  expect(text()).not.toContain('Additional sharing bindings can be managed here.')
-  await click('Bindings')
-  expect(text()).toContain('Protected owner binding')
-  expect(text()).not.toContain('Add binding')
-  expect(text()).not.toContain('Detach binding')
+  expect(text()).toContain('Only its owner can use it.')
+  expect(text()).not.toContain('Other resources can use it too.')
+  await click('Used by')
+  expect(text()).toContain('Owner of this secret')
+  expect(text()).not.toContain('Add resource')
+  expect(text()).not.toContain('Remove access')
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
 })
 
 it('allows new sharing bindings for shareable managed credentials', async () => {
   managed = true
-  await open('Bindings')
-  expect(text()).toContain('Add binding')
-  await click('Add binding')
-  await fill('Consuming resource', 'registration')
-  await click('Create binding')
+  await open('Used by')
+  expect(text()).toContain('Add resource')
+  await click('Add resource')
+  await fill('Resource', 'registration')
+  await click('Give access')
   expect(
     fetchMock.mock.calls.some(
       ([url, init]) => String(url).endsWith('/bindings') && init?.method === 'POST',
@@ -449,11 +473,11 @@ it('allows new sharing bindings for shareable managed credentials', async () => 
 })
 
 it('uses generic consumer inventory and rejects deployments spanning isolation scopes', async () => {
-  await open('Bindings')
-  await click('Add binding')
-  await fill('Consuming resource', 'registration')
+  await open('Used by')
+  await click('Add resource')
+  await fill('Resource', 'registration')
   expect(text()).toContain('Custom workload')
-  await click('Create binding')
+  await click('Give access')
   const post = fetchMock.mock.calls.find(
     ([url, init]) => String(url).endsWith('/bindings') && init?.method === 'POST',
   )!
@@ -464,34 +488,34 @@ it('uses generic consumer inventory and rejects deployments spanning isolation s
     deploymentIds: [],
     keyMappings: {},
   })
-  await click('Add binding')
+  await click('Add resource')
   placements = [placement, { ...placement, deploymentId: 'foreign', isolationScopeId: 'other' }]
-  await fill('Consuming resource', 'registration')
-  expect(text()).toContain('cross this Secret’s isolation scope')
+  await fill('Resource', 'registration')
+  expect(text()).toContain('it runs in another isolation scope')
   expect(
     [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-      (button) => button.textContent === 'Create binding',
+      (button) => button.textContent === 'Give access',
     )!.disabled,
   ).toBe(true)
 })
 
-it('preserves a successful projection beside a failed target and labels only projection readiness', async () => {
-  await open('Projections')
-  expect(text()).toContain('Projected to target')
+it('preserves a successful delivery beside a failed one and does not promise that the workload read it', async () => {
+  await open('Used by')
+  expect(text()).toContain('Delivery failed')
   expect(text()).toContain('ProjectionUnavailable')
-  expect(text()).toContain('Failed')
-  expect(text()).toContain('Application consumption and restart are managed separately')
+  expect(text()).toContain('1 of 2 deployments have version 1')
+  expect(text()).toContain('other resources may need a restart')
 })
 
 it('supports an explicit deployment and source-key alias without configuring the workload', async () => {
-  await open('Bindings')
-  await click('Add binding')
-  await fill('Consuming resource', 'registration')
-  await fill('Deployment selection', 'selected')
+  await open('Used by')
+  await click('Add resource')
+  await fill('Resource', 'registration')
+  await fill('Deployments', 'selected')
   await act(async () => container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
-  await fill('Key projection', 'mapped')
-  await fill('Destination for password', 'APP_PASSWORD')
-  await click('Create binding')
+  await fill('Keys', 'mapped')
+  await fill('Name of password in the resource', 'APP_PASSWORD')
+  await click('Give access')
   const post = fetchMock.mock.calls.find(
     ([url, init]) => String(url).endsWith('/bindings') && init?.method === 'POST',
   )!
@@ -513,7 +537,7 @@ it('follows cursor pagination without manufacturing a total count', async () => 
 })
 
 it('drops a write-only draft after tenant or role changes', async () => {
-  await open('Rotate values')
+  await open('Values')
   await fill('Value 1', 'private-canary')
   await render('Viewer')
   expect(container.querySelector('input[type=password]')).toBeNull()
@@ -523,7 +547,7 @@ it('drops a write-only draft after tenant or role changes', async () => {
 })
 
 it('keeps token rotation outside metadata identity and never caches submitted values', async () => {
-  await open('Rotate values')
+  await open('Values')
   await fill('Value 1', 'private-canary')
   const initialKeys = querySession.client
     .getQueryCache()
@@ -538,7 +562,7 @@ it('keeps token rotation outside metadata identity and never caches submitted va
       .map((query) => query.queryKey),
   ).toEqual(initialKeys)
   await submit()
-  await click('Rotate Secret')
+  await click('Replace values')
   const post = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').at(-1)!
   expect(new Headers(post[1]?.headers).get('Authorization')).toBe('Bearer refreshed-token')
   expect(
@@ -553,7 +577,7 @@ it('keeps token rotation outside metadata identity and never caches submitted va
 })
 
 it('does not resume a completed rotation after leaving its permission scope', async () => {
-  await open('Rotate values')
+  await open('Values')
   await fill('Value 1', 'private-canary')
   await submit()
   let complete!: (value: Response) => void
@@ -564,7 +588,7 @@ it('does not resume a completed rotation after leaving its permission scope', as
   fetchMock.mockImplementation((input, init) =>
     String(input).endsWith('/versions') ? response : original(input, init),
   )
-  await click('Rotate Secret')
+  await click('Replace values')
   await render('Viewer')
   const count = fetchMock.mock.calls.length
   await act(async () => {
@@ -572,7 +596,7 @@ it('does not resume a completed rotation after leaving its permission scope', as
   })
   expect(fetchMock.mock.calls).toHaveLength(count)
   expect(container.querySelector('input[type=password]')).toBeNull()
-  expect(text()).not.toContain('Secret rotation accepted')
+  expect(text()).not.toContain('was saved')
 })
 
 it('offers groups from later choice pages and submits their selected isolation scope', async () => {
@@ -633,16 +657,124 @@ it('allows first values for Git-owned metadata while keeping deletion unavailabl
       configurationApplied: true,
     },
   }
-  await open('Rotate values')
+  await open('Values')
   expect(text()).toContain('Git manages this configuration')
-  expect(text()).toContain('Values needed: password')
-  expect(text()).not.toContain('Delete Secret')
-  await fill('Value 1', 'synthetic-first-value')
+  expect(text()).toContain('Values are missing: password')
+  expect(text()).not.toContain('More actions')
+  expect(text()).not.toContain('Add key')
+  expect(text()).not.toContain('Remove')
+  await fill('password', 'synthetic-first-value')
   await submit()
-  await click('Rotate Secret')
+  await click('Replace values')
   const write = fetchMock.mock.calls.find(
     ([url, init]) => String(url).endsWith('/versions') && init?.method === 'POST',
   )!
   expect(JSON.parse(write[1]!.body as string).expectedVersion).toBe(0)
-  expect(field('Value 1').value).toBe('')
+  expect(field('password').value).toBe('')
+})
+
+const openPage = async (path: string) => {
+  window.history.replaceState({}, '', path)
+  await render()
+}
+const button = (name: string) =>
+  [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+    (item) => item.textContent === name,
+  )!
+const withResources = (items: { resourceId: string; displayName: string }[]) => {
+  const baseline = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((input, init) =>
+    new URL(String(input), 'http://localhost').pathname.endsWith('/resources')
+      ? json({
+          items: items.map((item) => ({
+            ...item,
+            registrationId: item.resourceId,
+            resourceTypeId: 'test/stateful',
+          })),
+          totalCount: items.length,
+        })
+      : baseline(input, init),
+  )
+}
+
+it('tells that a resource exists without revealing one the reader cannot see', async () => {
+  await openPage('/secrets/secret/used-by')
+  expect(text()).toContain('You cannot see it, or it was just deleted.')
+  await click('More actions')
+  await click('Delete secret')
+  expect(text()).toContain('1 resource that you cannot see uses this secret.')
+  expect(container.textContent).not.toContain('consumer')
+  expect(button('Delete secret').disabled).toBe(true)
+})
+
+it('names the resources that keep a secret from being deleted', async () => {
+  withResources([{ resourceId: 'consumer', displayName: 'checkout' }])
+  await openPage('/secrets/secret')
+  await click('More actions')
+  await click('Delete secret')
+  expect(text()).toContain('checkout uses this secret. Remove its access first.')
+})
+
+it('shows the refusal of the API in the deletion dialog and leaves after a deletion', async () => {
+  const baseline = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((input, init) =>
+    String(input).endsWith('/usage') || String(input).endsWith('/projections')
+      ? json([])
+      : baseline(input, init),
+  )
+  refusal = { status: 409, code: 'secrets.bindings-remain' }
+  await openPage('/secrets/secret')
+  expect(text()).toContain('Not used')
+  await click('More actions')
+  await click('Delete secret')
+  await click('Delete secret')
+  expect(container.querySelector('dialog[open]')!.textContent).toContain(
+    'A resource still uses this secret.',
+  )
+  expect(window.location.pathname).toBe('/secrets/secret')
+  refusal = undefined
+  await click('Delete secret')
+  expect(window.location.pathname).toBe('/secrets')
+})
+
+it('opens a section of its address and answers an unknown one with the first section', async () => {
+  await openPage('/secrets/secret/used-by')
+  expect(container.querySelector('[aria-current=page][href$="/used-by"]')).not.toBeNull()
+  await act(async () => root.unmount())
+  root = createRoot(container)
+  await openPage('/secrets/secret')
+  expect(container.querySelector('[aria-label="Recent changes"]')).not.toBeNull()
+})
+
+it('does not reopen the confirmation after leaving the window cleared the values', async () => {
+  await open('Values')
+  await fill('Value 1', 'private-canary')
+  await submit()
+  expect(container.querySelector('dialog[open]')).not.toBeNull()
+  await act(async () => window.dispatchEvent(new Event('blur')))
+  expect(container.querySelector('dialog[open]')).toBeNull()
+  expect(text()).toContain('The values were cleared because you left the form.')
+  await fill('Value 1', 'p')
+  expect(container.querySelector('dialog[open]')).toBeNull()
+})
+
+it('treats keys that Git changed as a conflict and keeps the values of the remaining keys', async () => {
+  const gitOps = {
+    sourceId: 'source',
+    sourceUrl: 'https://example.com/repository',
+    blocker: null,
+    pendingRemoval: false,
+    configurationApplied: true,
+  }
+  secret = { ...secret, keyNames: ['password'], gitOps }
+  await open('Values')
+  await fill('password', 'private-canary')
+  secret = { ...secret, keyNames: ['password', 'user'], missingValueKeys: ['user'], revision: 2 }
+  await act(async () => querySession.client.refetchQueries())
+  expect(text()).toContain('The secret was changed after you opened this form.')
+  expect(button('Supply values').disabled).toBe(true)
+  await click('Load the current version')
+  expect(field('password').value).toBe('private-canary')
+  expect(field('user').value).toBe('')
+  expect(button('Supply values').disabled).toBe(false)
 })
