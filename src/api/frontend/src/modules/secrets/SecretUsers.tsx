@@ -84,7 +84,7 @@ export function SecretUsers({
             aria-label="Resources that use this secret"
           >
             {users.map((user) => (
-              <li key={user.binding.id} data-testid={`secret-user-${user.binding.consumerId}`}>
+              <li key={user.binding.id} data-testid={`secret-user-${user.binding.id}`}>
                 <div>
                   <SecretUserName user={user} resources={resources} />
                 </div>

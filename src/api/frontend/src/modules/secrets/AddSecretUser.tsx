@@ -62,7 +62,7 @@ export function AddSecretUser({
             signal,
           )
         : Promise.resolve([]),
-    { enabled: Boolean(consumer) },
+    { enabled: Boolean(consumer), interval: 60000 },
   )
   const targets = useSecretQuery(
     eligibilityKeys.targets(consumer?.resourceTypeId, secret.isolationScopeId, false),

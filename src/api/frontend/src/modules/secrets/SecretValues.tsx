@@ -124,12 +124,7 @@ function ReplaceValues({
               void onRefresh().then((latest) => {
                 if (!latest || !origin.isCurrent()) return
                 setBase({ version: latest.currentVersion, keys: latest.keyNames })
-                if (fixedKeys)
-                  values.setRows(
-                    latest.keyNames.map(
-                      (key) => values.rows.find((row) => row.key === key) ?? { key, value: '' },
-                    ),
-                  )
+                if (fixedKeys) values.replaceKeys(latest.keyNames)
                 mutation.clearError()
                 setValidation(
                   `This is version ${latest.currentVersion} now, with the keys ${latest.keyNames.join(', ')}. Check every key before you send your values.`,

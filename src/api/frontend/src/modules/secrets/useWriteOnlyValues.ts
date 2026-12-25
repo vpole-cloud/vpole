@@ -44,7 +44,16 @@ export function useWriteOnlyValues(keys: readonly string[] = []) {
     (keys: readonly string[]) => setState({ rows: emptyRows(keys), cleared: false }),
     [],
   )
-  return { rows, setRows, cleared, clear, restart }
+  /** Takes other keys and keeps the values that are still entered, so cleared values stay cleared. */
+  const replaceKeys = useCallback(
+    (keys: readonly string[]) =>
+      setState((state) => ({
+        ...state,
+        rows: keys.map((key) => state.rows.find((row) => row.key === key) ?? { key, value: '' }),
+      })),
+    [],
+  )
+  return { rows, setRows, cleared, clear, restart, replaceKeys }
 }
 
 /**

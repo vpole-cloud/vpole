@@ -427,7 +427,7 @@ it('shows secret activity with the version change and key names by name only', a
 it('labels bootstrap grants without promising runtime projections', async () => {
   bindingUsage = 'Bootstrap'
   await open('Used by')
-  const row = container.querySelector('[data-testid=secret-user-consumer]')!
+  const row = container.querySelector('[data-testid=secret-user-binding]')!
   expect(row.textContent).toContain('Read once, when the resource is created')
   expect(row.textContent).not.toContain('Deliver')
 })
@@ -703,7 +703,7 @@ it('tells that a resource exists without revealing one the reader cannot see', a
   await click('More actions')
   await click('Delete secret')
   expect(text()).toContain('1 resource that you cannot see uses this secret.')
-  expect(container.textContent).not.toContain('consumer')
+  expect(container.innerHTML).not.toContain('consumer')
   expect(button('Delete secret').disabled).toBe(true)
 })
 
@@ -737,7 +737,7 @@ it('shows the refusal of the API in the deletion dialog and leaves after a delet
   expect(window.location.pathname).toBe('/secrets')
 })
 
-it('opens a section of its address and answers an unknown one with the first section', async () => {
+it('opens the section of its address, and the first one without a section', async () => {
   await openPage('/secrets/secret/used-by')
   expect(container.querySelector('[aria-current=page][href$="/used-by"]')).not.toBeNull()
   await act(async () => root.unmount())
@@ -797,3 +797,37 @@ it('does not call its own accepted replacement a change by somebody else', async
   expect(text()).toContain('Version 2 was saved.')
   expect(text()).not.toContain('The secret was changed after you opened this form.')
 })
+
+it.each(['another window', 'another section'])(
+  'does not bring values back when the current version arrives after opening %s',
+  async (left) => {
+    secret = {
+      ...secret,
+      gitOps: {
+        sourceId: 'source',
+        sourceUrl: 'https://example.com/repository',
+        blocker: null,
+        pendingRemoval: false,
+        configurationApplied: true,
+      },
+    }
+    await open('Values')
+    await fill('password', 'private-canary')
+    secret = { ...secret, currentVersion: 2, revision: 2 }
+    await act(async () => querySession.client.refetchQueries())
+    const baseline = fetchMock.getMockImplementation()!
+    let answer!: (response: Response) => void
+    const reread = new Promise<Response>((resolve) => {
+      answer = resolve
+    })
+    fetchMock.mockImplementation((input, init) =>
+      String(input).endsWith('/secrets/secret') ? reread : baseline(input, init),
+    )
+    await click('Load the current version')
+    if (left === 'another window') await act(async () => window.dispatchEvent(new Event('blur')))
+    else await click('Overview')
+    await act(async () => answer(new Response(JSON.stringify(secret))))
+    const inputs = [...container.querySelectorAll<HTMLInputElement>('input[type=password]')]
+    expect(inputs.map((input) => input.value)).toEqual([''])
+  },
+)
