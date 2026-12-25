@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
@@ -15,6 +16,8 @@ using Pole.Features.GitProviders.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Events;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.SourceBuilds.Application.Common;
+using Pole.Features.SourceBuilds.Application.Configurations;
 using Pole.Features.SourceBuilds.Contracts;
 using Pole.Features.SourceBuilds.Domain;
 using Pole.Features.WebServices.Application.Common;
@@ -24,6 +27,7 @@ using Pole.Features.WebServices.Application.Deployments;
 using Pole.Features.WebServices.Application.Releases;
 using Pole.Features.WebServices.Application.SourceDelivery;
 using Pole.Features.WebServices.Domain;
+using Pole.Features.WebServices.Events;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
@@ -35,6 +39,9 @@ public sealed class WebServiceSourceBuildDeploymentTests(
 ) : MediatorIntegrationTestBase(fixture)
 {
     private const string Digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    private const string CompletedEvent = "pole.web-services/v1/web-service-deployment-completed";
+    private const string SupersededEvent = "pole.web-services/v1/web-service-release-superseded";
 
     private readonly string ConfigurationId = ObjectId.GenerateNewId().ToString();
     private readonly string JobId = ObjectId.GenerateNewId().ToString();
@@ -166,6 +173,171 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         Assert.Equal(0, writer.ApplyCallCount);
         Assert.False(
             await Fixture.Database.WebServiceReleases().Find(item => item.WebServiceId == webService.Id).AnyAsync());
+    }
+
+    [Fact]
+    public async Task SourceBuildDeployment_EndsTheBuildJobWhenAnotherReleaseReplacesItsPendingOne()
+    {
+        var webService = await SeedWebServiceAsync();
+        var placement = CreatePlacement("507f1f77bcf86cd799439051", "507f1f77bcf86cd799439061");
+        var service = CreateService([placement], new SuccessfulSetMutationWriter([placement]).RequestSetApplyAsync);
+        var promoted = Assert.IsType<SourceBuildDeploymentResult>(
+            (await service.DeployAsync(CreateRequest(webService.Id))).Value);
+        var pending = await LoadReleaseAsync(promoted.ReleaseId);
+        Assert.Equal(WebServiceReleaseOutcome.Pending, pending.Outcome);
+        Assert.Equal(promoted.ReleaseId, Assert.IsType<DeployingSourceBuild>((await LoadJobAsync(JobId)).State).ReleaseId);
+        Assert.IsType<SourceBuildWebServiceHasActiveJobs>((await CheckDeletionAsync(webService.Id)).Value);
+        Assert.IsType<SourceBuildConfigurationHasActiveJobs>((await DeleteConfigurationAsync()).Value);
+
+        // A configuration change records its own release while the build's release is still pending.
+        var next = pending with
+        {
+            Id = ObjectId.GenerateNewId().ToString(),
+            ResourceRevision = pending.ResourceRevision + 1,
+            Deployment = pending.Deployment with
+            {
+                ResourceRevision = pending.Deployment.ResourceRevision + 1,
+                DeploymentGeneration = pending.Deployment.DeploymentGeneration + 1,
+            },
+        };
+        await DbContext.RunOutcomeInTransactionAsync<string>(async (transaction, cancellationToken) =>
+        {
+            await Services.GetRequiredService<PersistCurrentWebServiceRelease>()(
+                transaction.Session,
+                next,
+                cancellationToken);
+            return transaction.Commit(next.Id);
+        });
+
+        var superseded = Assert.Single(await LoadEventsAsync<WebServiceReleaseSupersededEvent>(SupersededEvent));
+        Assert.Equal(pending.Id, superseded.ReleaseId);
+        Assert.Equal(webService.Id, superseded.WebServiceId);
+        Assert.Equal(next.Id, superseded.SupersededByReleaseId);
+        Assert.Equal(Data.TenantId, superseded.EventCore.TenantId);
+        var sourceBuilds = CreateSourceBuildConsumer();
+        await sourceBuilds.HandleAsync(superseded);
+
+        var ended = await LoadJobAsync(JobId);
+        var failed = Assert.IsType<FailedSourceBuild>(ended.State);
+        Assert.Equal(SourceBuildPhase.Deploying, failed.Phase);
+        Assert.Equal("ReleaseSuperseded", failed.Code);
+        Assert.Contains("newer change", failed.Message, StringComparison.Ordinal);
+
+        // The newer release completes as usual, and neither its completion nor a repeated event changes the job.
+        await ApplyDeploymentAsync(next);
+        Assert.Equal(WebServiceReleaseOutcome.Superseded, (await LoadReleaseAsync(pending.Id)).Outcome);
+        Assert.Equal(WebServiceReleaseOutcome.Succeeded, (await LoadReleaseAsync(next.Id)).Outcome);
+        var completed = Assert.Single(await LoadEventsAsync<WebServiceDeploymentCompletedEvent>(CompletedEvent));
+        Assert.Equal(next.Id, completed.ReleaseId);
+        await sourceBuilds.HandleAsync(completed);
+        await sourceBuilds.HandleAsync(superseded);
+        Assert.Equal(ended, await LoadJobAsync(JobId));
+
+        Assert.IsType<NoActiveSourceBuilds>((await CheckDeletionAsync(webService.Id)).Value);
+        // Only the service that still uses the configuration keeps it, not the ended job.
+        Assert.IsType<SourceBuildConfigurationInUse>((await DeleteConfigurationAsync()).Value);
+    }
+
+    [Fact]
+    public async Task SourceBuildDeployment_EndsTheFirstOfTwoBuildsAndCompletesTheSecond()
+    {
+        var webService = await SeedWebServiceAsync();
+        var placement = CreatePlacement("507f1f77bcf86cd799439051", "507f1f77bcf86cd799439061");
+        var service = CreateService([placement], new SuccessfulSetMutationWriter([placement]).RequestSetApplyAsync);
+        var first = Assert.IsType<SourceBuildDeploymentResult>(
+            (await service.DeployAsync(CreateRequest(webService.Id))).Value);
+        var secondJobId = await SeedNextBuildAsync();
+
+        var request = CreateRequest(webService.Id);
+        var second = Assert.IsType<SourceBuildDeploymentResult>(
+            (await service.DeployAsync(
+                request with
+                {
+                    BuildJobId = secondJobId,
+                    Authority = request.Authority with { Generation = 2 },
+                })).Value);
+
+        var superseded = Assert.Single(await LoadEventsAsync<WebServiceReleaseSupersededEvent>(SupersededEvent));
+        Assert.Equal((first.ReleaseId, second.ReleaseId), (superseded.ReleaseId, superseded.SupersededByReleaseId));
+        await ApplyDeploymentAsync(await LoadReleaseAsync(second.ReleaseId));
+        var completed = Assert.Single(await LoadEventsAsync<WebServiceDeploymentCompletedEvent>(CompletedEvent));
+        // The two events are independent, so the newer build may end first.
+        var sourceBuilds = CreateSourceBuildConsumer();
+        await sourceBuilds.HandleAsync(completed);
+        Assert.IsType<DeployingSourceBuild>((await LoadJobAsync(JobId)).State);
+        await sourceBuilds.HandleAsync(superseded);
+
+        Assert.Equal("ReleaseSuperseded", Assert.IsType<FailedSourceBuild>((await LoadJobAsync(JobId)).State).Code);
+        Assert.Equal(
+            second.ReleaseId,
+            Assert.IsType<SucceededSourceBuild>((await LoadJobAsync(secondJobId)).State).ReleaseId);
+        Assert.IsType<NoActiveSourceBuilds>((await CheckDeletionAsync(webService.Id)).Value);
+    }
+
+    private Task<SourceBuildJob> LoadJobAsync(string jobId) =>
+        DbContext.SourceBuildJobs.Find(item => item.Id == jobId).SingleAsync();
+
+    private Task<WebServiceRelease> LoadReleaseAsync(string releaseId) =>
+        Fixture.Database.WebServiceReleases().Find(item => item.Id == releaseId).SingleAsync();
+
+    private async Task<IReadOnlyList<TEvent>> LoadEventsAsync<TEvent>(string eventType) =>
+        (await Fixture.DbContext.OutboxMessages
+            .Find(item => item.TenantId == Data.TenantId && item.EventType == eventType)
+            .ToListAsync())
+        .Select(item => JsonSerializer.Deserialize<TEvent>(item.PayloadJson, EventExtensions.SerializerOptions)!)
+        .ToArray();
+
+    private CompleteSourceBuildOnDeploymentConsumer CreateSourceBuildConsumer() => new(
+        Services.GetRequiredService<CompleteSourceBuildJobOnDeployment>(),
+        TimeProvider.System);
+
+    private Task ApplyDeploymentAsync(WebServiceRelease release) => new WebServiceDeploymentConsumer(
+        Services.GetRequiredService<CompleteWebServiceDeployment>(),
+        TimeProvider.System).Handle(
+        new ResourceDeploymentAppliedEvent(
+            release.Deployment.ResourceDeploymentId,
+            WebServiceResourceDeployment.ResourceType.Value,
+            release.WebServiceId,
+            "507f1f77bcf86cd799439071",
+            release.Deployment.DeploymentGeneration,
+            release.Deployment.ResourceRevision)
+        {
+            EventCore = EventCore.Create(Data.TenantId),
+        });
+
+    private Task<EnsureNoWebServiceActiveSourceBuildsOutcome> CheckDeletionAsync(string webServiceId) =>
+        DbContext.RunOutcomeInTransactionAsync<EnsureNoWebServiceActiveSourceBuildsOutcome>(
+            async (transaction, cancellationToken) => transaction.Commit(
+                await Services.GetRequiredService<EnsureNoWebServiceActiveSourceBuilds>()(
+                    new EnsureNoWebServiceActiveSourceBuildsRequest(Data.TenantId, webServiceId),
+                    transaction.Session,
+                    cancellationToken)));
+
+    private Task<PersistDeletedSourceBuildConfigurationOutcome> DeleteConfigurationAsync() =>
+        Services.GetRequiredService<DeleteSourceBuildConfiguration>()(
+            Data.TenantId,
+            ConfigurationId,
+            TestAuditActors.User);
+
+    /// <summary>A second build of the same configuration that has pushed its image.</summary>
+    private async Task<string> SeedNextBuildAsync()
+    {
+        await DbContext.SourceBuildConfigurations.UpdateOneAsync(
+            item => item.Id == ConfigurationId,
+            Builders<SourceBuildConfiguration>.Update.Set(item => item.BuildGeneration, 2));
+        var now = DateTime.UtcNow;
+        var job = await LoadJobAsync(JobId) with
+        {
+            Id = ObjectId.GenerateNewId().ToString(),
+            InputVersion = new SourceBuildInputVersion(1, 1, 2),
+            PromotionFence = 0,
+            State = new PushingSourceBuild(
+                now,
+                SourceBuildArtifactFactory.Create("harbor.test/pole-test/web-services/service-1:build-1", Digest)),
+            UpdatedAtUtc = now,
+        };
+        await DbContext.SourceBuildJobs.InsertOneAsync(job);
+        return job.Id;
     }
 
     private async Task<WebService> SeedWebServiceAsync()

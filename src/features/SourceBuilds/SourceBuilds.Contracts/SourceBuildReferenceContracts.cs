@@ -184,16 +184,24 @@ public delegate Task<DeploySourceBuildWebServiceOutcome> DeploySourceBuildWebSer
     SourceBuildDeploymentRequest request,
     CancellationToken cancellationToken = default);
 
+public enum SourceBuildReleaseOutcome
+{
+    Failed,
+    Succeeded,
+    /// <summary>A newer release replaced this one before its deployment completed.</summary>
+    Superseded,
+}
+
 /// <summary>
 ///     Reports the terminal state of a release created for a source build. The
-///     adapter which owns the deployment-completed event maps that event into this
+///     adapter which owns the release events maps them into this
 ///     source-build contribution instead of making SourceBuilds consume a foreign
 ///     event contract.
 /// </summary>
 public sealed record SourceBuildDeploymentCompletion(
     string TenantId,
     string ReleaseId,
-    string ReleaseOutcome,
+    SourceBuildReleaseOutcome ReleaseOutcome,
     string? FailureMessage,
     DateTime CompletedAtUtc
 );

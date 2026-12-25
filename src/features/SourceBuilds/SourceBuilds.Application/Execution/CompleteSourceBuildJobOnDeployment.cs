@@ -29,13 +29,26 @@ internal sealed class MongoCompleteSourceBuildJobOnDeployment(
             if (job is null)
                 return transaction.Commit(Unit.Value);
 
-            var terminal = string.Equals(completion.ReleaseOutcome, "Succeeded", StringComparison.Ordinal)
-                ? job.Succeed(completion.CompletedAtUtc)
-                : job.Fail(
+            var terminal = completion.ReleaseOutcome switch
+            {
+                SourceBuildReleaseOutcome.Succeeded => job.Succeed(completion.CompletedAtUtc),
+                SourceBuildReleaseOutcome.Failed => job.Fail(
                     SourceBuildPhase.Deploying,
                     "WebServiceDeploymentFailed",
                     completion.FailureMessage ?? "Web service deployment failed.",
-                    completion.CompletedAtUtc);
+                    completion.CompletedAtUtc),
+                SourceBuildReleaseOutcome.Superseded => job.Fail(
+                    SourceBuildPhase.Deploying,
+                    "ReleaseSuperseded",
+                    "A newer change to the web service replaced this release before its deployment completed.",
+                    completion.CompletedAtUtc),
+                _ => throw new ArgumentOutOfRangeException(
+                    nameof(completion),
+                    completion.ReleaseOutcome,
+                    "Unknown release outcome."),
+            };
+            // A concurrent change of the job, such as a lease renewal, does not end here: MongoDB reports a write
+            // conflict, and the transaction runs again from the read above.
             var replacement = await jobs.ReplaceOneAsync(
                 transaction.Session,
                 SourceBuildJobFilters.DeployingReleaseAtUpdatedAt(job),

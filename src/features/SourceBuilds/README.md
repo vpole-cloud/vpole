@@ -108,6 +108,20 @@ reference and verified digest; receipt replay cannot substitute different artifa
 job transition to `Deploying`, and outbox commit together. Crash replay returns the original release;
 an outdated build cannot overwrite a newer generation or configuration.
 
+## End of a deploying build
+
+A job in `Deploying` waits for its release. The WebServices consumer `CompleteSourceBuildOnDeploymentConsumer`
+reports how the release ended through `CompleteSourceBuildJobOnDeployment`, and only a job that is still in
+`Deploying` with this release changes:
+
+- the deployment succeeded: the job succeeds;
+- the deployment failed for good: the job fails with `WebServiceDeploymentFailed`;
+- a newer change replaced the release, for example new replicas or the next build: the job fails with
+  `ReleaseSuperseded`. The built image can still run as part of the newer release.
+
+While the deployment repeats a temporary failure, the job keeps waiting and blocks the deletions above. A redeploy
+of the WebService replaces the release and so ends the job.
+
 ## Retained build output
 
 Source Builds owns a separate `SourceBuildLogs` capture for each claimed job. Capture state is

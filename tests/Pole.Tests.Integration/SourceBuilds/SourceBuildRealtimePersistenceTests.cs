@@ -100,10 +100,11 @@ public sealed class SourceBuildRealtimePersistenceTests(
     }
 
     [Theory]
-    [InlineData("Succeeded", "Succeeded")]
-    [InlineData("Failed", "Failed")]
+    [InlineData(SourceBuildReleaseOutcome.Succeeded, "Succeeded")]
+    [InlineData(SourceBuildReleaseOutcome.Failed, "Failed")]
+    [InlineData(SourceBuildReleaseOutcome.Superseded, "Failed")]
     public async Task DeploymentCompletion_IsTenantScopedAndDuplicateSafe_AndOmitsFailurePayload(
-        string outcome,
+        SourceBuildReleaseOutcome outcome,
         string state)
     {
         var job = DeployingJob();
@@ -137,6 +138,59 @@ public sealed class SourceBuildRealtimePersistenceTests(
     }
 
     [Fact]
+    public async Task DeploymentCompletion_RejectsAnUnknownOutcomeAndLeavesTheJob()
+    {
+        var job = DeployingJob();
+        await DbContext.SourceBuildJobs.InsertOneAsync(job);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            Services.GetRequiredService<CompleteSourceBuildJobOnDeployment>()(
+                new SourceBuildDeploymentCompletion(
+                    job.TenantId,
+                    "release-pilot",
+                    (SourceBuildReleaseOutcome)99,
+                    null,
+                    job.UpdatedAtUtc.AddSeconds(1))));
+
+        Assert.IsType<DeployingSourceBuild>(
+            (await DbContext.SourceBuildJobs.Find(x => x.Id == job.Id).SingleAsync()).State);
+    }
+
+    [Fact]
+    public async Task DeploymentCompletion_RepeatsItsTransactionWhenTheJobChangesConcurrently()
+    {
+        var job = DeployingJob();
+        await DbContext.SourceBuildJobs.InsertOneAsync(job);
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+        // Another writer, such as the lease renewal, holds the job until its transaction commits.
+        await DbContext.SourceBuildJobs.UpdateOneAsync(
+            session,
+            x => x.Id == job.Id,
+            Builders<SourceBuildJob>.Update.Set(
+                x => x.Execution,
+                new ClaimedSourceBuildExecution("worker", 1, job.UpdatedAtUtc)));
+
+        var completing = Services.GetRequiredService<CompleteSourceBuildJobOnDeployment>()(
+            new SourceBuildDeploymentCompletion(
+                job.TenantId,
+                "release-pilot",
+                SourceBuildReleaseOutcome.Superseded,
+                null,
+                job.UpdatedAtUtc.AddSeconds(1)));
+        await Task.WhenAny(completing, Task.Delay(TimeSpan.FromMilliseconds(500)));
+        // It keeps trying: an early end would lose the only event of this release.
+        Assert.False(completing.IsCompleted);
+        await session.CommitTransactionAsync();
+        await completing.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var ended = await DbContext.SourceBuildJobs.Find(x => x.Id == job.Id).SingleAsync();
+        Assert.Equal("ReleaseSuperseded", Assert.IsType<FailedSourceBuild>(ended.State).Code);
+        // The repeated read kept the other writer's change.
+        Assert.IsType<ClaimedSourceBuildExecution>(ended.Execution);
+    }
+
+    [Fact]
     public async Task DeploymentCompletion_OutboxFailureRollsBackTerminalState()
     {
         var job = DeployingJob();
@@ -148,7 +202,7 @@ public sealed class SourceBuildRealtimePersistenceTests(
                 new SourceBuildDeploymentCompletion(
                     job.TenantId,
                     "release-pilot",
-                    "Succeeded",
+                    SourceBuildReleaseOutcome.Succeeded,
                     null,
                     job.UpdatedAtUtc.AddSeconds(1))));
         Assert.IsType<DeployingSourceBuild>(
