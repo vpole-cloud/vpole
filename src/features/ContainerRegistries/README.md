@@ -63,6 +63,11 @@ over attempts that have been unfinished for ten minutes. See
 [registry provisioning recovery](../../../docs/envelope-encryption.md#registry-provisioning-recovery) for the safety
 rules and operator guidance.
 
+When Pole does not know the ID of a robot, the cleanup searches it by name in its Harbor project. Harbor does not list a
+project that is gone or that the account cannot see. The cleanup then has nothing to delete and logs that the project was
+not found. The prefixes `pole-build-` and `pole-runtime-` are not enough to recognize a leftover robot, because the robots
+in use have them too. `ExternalRobotId` in `RegistryCredentials` names the robots in use.
+
 ## Configuration
 
 Settings are in the `Harbor` section:
@@ -75,6 +80,8 @@ Settings are in the `Harbor` section:
 | `Username`          | empty   | Harbor account that can manage projects and robots.               |
 | `Password`          | empty   | Password of that account. Keep it out of tracked files.           |
 | `RobotDurationDays` | `-1`    | Robot lifetime in days. `-1` means that robots do not expire.     |
+
+The account must see every project that it creates, and be able to list, create and delete robots in them.
 
 If a value is missing or invalid, Pole still starts, but provisioning and image lookup report that the provider is not
 configured. For local setup, see [GitHub source build E2E](../../../docs/github-source-build-e2e.md).

@@ -6,6 +6,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 using Pole.Features.ContainerRegistries.Application.Common;
 using Pole.Features.ContainerRegistries.Contracts;
 
@@ -17,7 +18,8 @@ namespace Pole.Features.ContainerRegistries.Application.Harbor;
 /// </summary>
 public sealed class HarborContainerRegistryClient(
     HttpClient httpClient,
-    HarborOptions options
+    HarborOptions options,
+    ILogger<HarborContainerRegistryClient> logger
 ) : IContainerRegistryClient
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -170,6 +172,7 @@ public sealed class HarborContainerRegistryClient(
 
         ContainerRegistryProviderError? firstFailure = null;
         var matchedByNameCount = 0;
+        var missingProjects = new HashSet<string>(StringComparer.Ordinal);
         foreach (var target in targets.DistinctBy(item => item.Name, StringComparer.Ordinal))
         {
             var robotIds = new HashSet<string>(StringComparer.Ordinal);
@@ -179,7 +182,11 @@ public sealed class HarborContainerRegistryClient(
             if (string.IsNullOrWhiteSpace(target.ExternalRobotId))
                 try
                 {
-                    var discovered = await FindRobotIdsByNameAsync(target.ProjectName, target.Name, cancellationToken);
+                    var discovered = await FindRobotIdsByNameAsync(
+                        target.ProjectName,
+                        target.Name,
+                        missingProjects,
+                        cancellationToken);
                     switch (discovered.Value)
                     {
                         case IReadOnlyList<string> success:
@@ -234,13 +241,30 @@ public sealed class HarborContainerRegistryClient(
     private async Task<FindHarborRobotIdsOutcome> FindRobotIdsByNameAsync(
         string projectName,
         string robotName,
+        HashSet<string> missingProjects,
         CancellationToken cancellationToken)
     {
+        var projectResult = await FindProjectAsync(projectName, cancellationToken);
+        if (projectResult.Value is ContainerRegistryProviderError projectFailure)
+            return projectFailure;
+        var lookup = (HarborProjectLookup)projectResult.Value;
+        if (lookup.Project is null)
+        {
+            // Harbor does not list a project that the account cannot see, so leave a trace for operators.
+            if (missingProjects.Add(projectName))
+                logger.LogInformation(
+                    "Harbor project {HarborProjectName} was not found, so no robots were searched by name. It was deleted, or the Harbor account cannot see it.",
+                    projectName);
+            return new List<string>();
+        }
+
         const int pageSize = 100;
         var ids = new List<string>();
         for (var page = 1;; page++)
         {
-            var query = Uri.EscapeDataString($"name={robotName}");
+            // Without a level Harbor searches only system robots. The stored name is "<project>+<robot>", so only
+            // a partial match (~) finds it; RobotMatchesCleanupTarget then decides which robots are deleted.
+            var query = Uri.EscapeDataString($"Level=project,ProjectID={lookup.Project.Id},name=~{robotName}");
             using var response = await SendAsync(
                 HttpMethod.Get,
                 $"api/v2.0/robots?q={query}&page={page}&page_size={pageSize}",
@@ -288,17 +312,25 @@ public sealed class HarborContainerRegistryClient(
         string projectName,
         CancellationToken cancellationToken)
     {
-        using var response = await SendAsync(
-            HttpMethod.Get,
-            $"api/v2.0/projects?name={Uri.EscapeDataString(projectName)}&page=1&page_size=100",
-            null,
-            cancellationToken);
-        if (!response.IsSuccessStatusCode)
-            return Unavailable();
+        const int pageSize = 100;
+        for (var page = 1;; page++)
+        {
+            // Harbor also returns projects whose name only contains the requested one.
+            using var response = await SendAsync(
+                HttpMethod.Get,
+                $"api/v2.0/projects?name={Uri.EscapeDataString(projectName)}&page={page}&page_size={pageSize}",
+                null,
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                return Unavailable();
 
-        var projects = await response.Content.ReadFromJsonAsync<HarborProject[]>(JsonOptions, cancellationToken) ?? [];
-        return new HarborProjectLookup(
-            projects.FirstOrDefault(item => string.Equals(item.Name, projectName, StringComparison.Ordinal)));
+            var projects
+                = await response.Content.ReadFromJsonAsync<HarborProject[]>(JsonOptions, cancellationToken) ?? [];
+            var project = projects.FirstOrDefault(item =>
+                string.Equals(item.Name, projectName, StringComparison.Ordinal));
+            if (project is not null || projects.Length < pageSize)
+                return new HarborProjectLookup(project);
+        }
     }
 
     private async Task<LookupHarborProjectOutcome> GetProjectAsync(

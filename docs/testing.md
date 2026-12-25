@@ -622,8 +622,9 @@ dotnet test tests/Pole.Tests.Kubernetes/Pole.Tests.Kubernetes.csproj --filter Ca
 
 The test port-forwards the lab service, reads the generated mode-`0600` credential file referenced
 by state, creates a uniquely named private project and robot credentials through the real Harbor
-API, and registers project deletion with `TestResourceScope`. Credentials are never stored in
-tracked settings.
+API, and registers project deletion with `TestResourceScope`. A second test provisions two projects
+with the same robot names and checks that cleanup by name deletes only the robots of one of them.
+Credentials are never stored in tracked settings.
 
 To also verify a real BuildKit push through the provisioned build robot:
 
