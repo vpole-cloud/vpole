@@ -4,10 +4,12 @@
 using System.Collections.Immutable;
 using k8s;
 using Pole.Features.Core.Kubernetes;
+using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Kubernetes;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.StorageProfiles.Contracts;
+using Pole.Features.Telemetry.Contracts;
 using Xunit;
 using Redis = Pole.Features.RedisServices.Domain.Redis;
 
@@ -119,6 +121,22 @@ public sealed class RedisManifestTests
         Assert.Null(exporter.VolumeMounts);
         // The Service leads clients to Redis only.
         Assert.Equal("redis", Assert.Single(manifest.ToService().Spec.Ports).Name);
+    }
+
+    [Fact]
+    public void ToStatefulSet_HasTheDeclaredTelemetrySources()
+    {
+        var containers = CreateSubject().ToStatefulSet().Spec.Template.Spec.Containers;
+        var sources = RedisTelemetry.Resource.Sources;
+
+        Assert.All(
+            Assert.IsType<NamedContainerLogs>(sources.Logs).Containers,
+            name => Assert.Single(containers, container => container.Name == name));
+        var endpoint = Assert.Single(Assert.IsType<FixedMetricsEndpoints>(sources.Metrics).Endpoints);
+        var port = Assert.Single(
+            Assert.Single(containers, container => container.Name == endpoint.Container).Ports,
+            port => port.Name == endpoint.PortName);
+        Assert.Equal(endpoint.Port, port.ContainerPort);
     }
 
     [Fact]

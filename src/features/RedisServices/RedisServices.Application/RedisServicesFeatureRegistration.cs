@@ -49,7 +49,7 @@ public static class RedisServicesFeatureRegistration
         services.AddScoped<RedisProvisioning>();
         services.AddScoped<RedisCommandTransaction>();
         services.AddSingleton(new ResourceConnectionSourceCapability(RedisResourceDeployment.ResourceType));
-        services.AddSingleton(new BindableTelemetryResource(RedisResourceDeployment.ResourceType, "RedisService"));
+        services.AddSingleton(RedisTelemetry.Resource);
         services.TryAddSingleton<RedisServiceCountQuota>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, RedisServiceCountQuota>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IQuotaProfile, RedisQuotaProfile>());

@@ -20,6 +20,7 @@
         <Compile Include="Common\ResourceDeploymentQueryExtensions.fs"/>
         <Compile Include="Common\TypedResultInterop.fs"/>
         <Compile Include="Common\PostgresResourceDeployment.fs"/>
+        <Compile Include="Common\PostgresTelemetry.fs"/>
         <Compile Include="Common\PostgresAudit.fs"/>
         <Compile Include="Common\PostgresPreparedPlacement.fs"/>
         <Compile Include="Common\PostgresClusterCredentials.fs"/>

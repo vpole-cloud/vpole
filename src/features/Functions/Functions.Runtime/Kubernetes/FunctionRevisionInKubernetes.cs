@@ -4,6 +4,7 @@
 using System.Globalization;
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
+using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Security;
 using Pole.Functions.Protocol;
@@ -45,7 +46,7 @@ public readonly record struct FunctionRevisionInKubernetes(
         var labels = Labels();
         var container = new V1Container
         {
-            Name = "function-agent",
+            Name = FunctionResourceDeployment.ContainerName,
             Image = Revision.Spec.Image.Reference,
             ImagePullPolicy = Revision.Spec.Image.Digest is null ? "IfNotPresent" : "Always",
             Ports =

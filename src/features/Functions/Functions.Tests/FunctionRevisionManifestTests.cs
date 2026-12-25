@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Security;
+using Pole.Features.Telemetry.Contracts;
 using Pole.Functions.Protocol;
 using Xunit;
 
@@ -33,6 +35,9 @@ public sealed class FunctionRevisionManifestTests
         var pod = deployment.Spec.Template.Spec;
         var container = Assert.Single(pod.Containers);
 
+        Assert.Equal(
+            container.Name,
+            Assert.Single(Assert.IsType<NamedContainerLogs>(FunctionTelemetry.Resource.Sources.Logs).Containers));
         Assert.Equal("fn-507f1f77bcf86cd799439011-r3", deployment.Metadata.Name);
         Assert.Equal("pole-tenant-rg", deployment.Metadata.NamespaceProperty);
         Assert.Equal(0, deployment.Spec.Replicas);

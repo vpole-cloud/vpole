@@ -15,7 +15,7 @@ public sealed record LoadEffectiveTelemetryDestinationsRequest(
     IReadOnlyCollection<TelemetryResourceIdentity> Resources
 );
 
-/// <summary>Which signals a destination receives. At least one is set.</summary>
+/// <summary>Which signals a destination receives, or a resource type can send. At least one is set.</summary>
 public sealed record DeliveredTelemetrySignals(
     bool Logs,
     bool Metrics,

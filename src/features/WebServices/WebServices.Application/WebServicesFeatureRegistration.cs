@@ -27,6 +27,7 @@ using Pole.Features.WebServices.Application.Kubernetes;
 using Pole.Features.WebServices.Application.Lifecycle;
 using Pole.Features.WebServices.Application.Queries;
 using Pole.Features.WebServices.Application.Search;
+using Pole.Features.WebServices.Application.Telemetry;
 using Pole.Features.WebServices.Domain;
 using Pole.Workloads;
 
@@ -68,7 +69,8 @@ public static class WebServicesFeatureRegistration
         services.AddWebServicePersistence();
         services.AddScoped<IHostnameBindingWorkloadCapability, WebServiceHostnameAttachmentCapability>();
         services.AddSingleton(new ResourceConnectionSourceCapability(WebServiceResourceDeployment.ResourceType));
-        services.AddSingleton(new BindableTelemetryResource(WebServiceResourceDeployment.ResourceType, "WebService"));
+        services.AddSingleton(WebServiceTelemetry.Resource);
+        services.AddSingleton<ITelemetryMetricsEndpointProvider, WebServiceMetricsEndpoints>();
         services.TryAddSingleton<WebServiceCountQuota>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, WebServiceCountQuota>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IQuotaProfile, WebServiceQuotaProfile>());
