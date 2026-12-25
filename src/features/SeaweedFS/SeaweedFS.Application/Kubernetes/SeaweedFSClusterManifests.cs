@@ -76,24 +76,24 @@ public static class SeaweedFSClusterManifests
         Validate(options);
         var topology = SeaweedFSTopology.For(options.Mode);
         var replicated = options.Mode == SeaweedFSMode.Replicated;
-        var master = Component(options, "master", topology.Masters);
+        var master = Component(options, SeaweedFSMetrics.Master, topology.Masters);
         master["defaultReplication"] = replicated ? "001" : "000";
         master["persistence"] = Persistence(options, SeaweedFSTopology.MasterDiskGb);
         // Keep allocation granular and leave per-node filesystem/index overhead outside volume capacity.
         master["volumeSizeLimitMB"] = LogicalVolumeSizeLimitMb;
         master["config"] = "[master.volume_growth]\ncopy_1 = 1\ncopy_2 = 1\ncopy_3 = 1\ncopy_other = 1\n";
-        var volume = Component(options, "volume", topology.Volumes);
+        var volume = Component(options, SeaweedFSMetrics.Volume, topology.Volumes);
         ((Dictionary<string, string>)volume["requests"])["storage"] = $"{options.VolumeSizeGb}Gi";
         volume["storageClassName"] = options.Storage.StorageClassName;
         volume["maxVolumeCounts"]
             = checked(options.VolumeSizeGb * 1024 - VolumeReservedStorageMb) / LogicalVolumeSizeLimitMb;
         volume["minFreeSpacePercent"] = 1;
         volume["storageLabels"] = options.Identity.ToDictionary();
-        var filer = Component(options, "filer", topology.Filers);
+        var filer = Component(options, SeaweedFSMetrics.Filer, topology.Filers);
         filer["configSecret"] = new { name = options.FilerConfigurationSecretName, key = FilerConfigurationKey };
         if (!replicated)
             filer["persistence"] = Persistence(options, SeaweedFSTopology.SingleFilerDiskGb);
-        var gateway = Component(options, "s3", topology.Gateways);
+        var gateway = Component(options, SeaweedFSMetrics.S3, topology.Gateways);
         gateway["configSecret"] = new { name = options.BootstrapS3SecretName, key = BootstrapConfigurationKey };
         // The user-facing IAM API shares the S3 endpoint; bootstrap Admin stays out of band.
         gateway["iam"] = true;
@@ -102,6 +102,8 @@ public static class SeaweedFSClusterManifests
             ["image"] = SeaweedImage,
             ["volumeServerDiskCount"] = 1,
             ["labels"] = options.Identity.ToDictionary(),
+            // The operator would create ServiceMonitors for the metrics ports, but only Pole's collector may read them.
+            ["serviceMonitor"] = new { enabled = false },
             ["master"] = master,
             ["volume"] = volume,
             ["filer"] = filer,
@@ -205,7 +207,7 @@ public static class SeaweedFSClusterManifests
 
     private static Dictionary<string, object> Component(
         SeaweedFSClusterManifestOptions options,
-        string component,
+        SeaweedFSMetricsEndpoint metrics,
         int replicas)
     {
         var compute = options.Compute.ToKubernetesCompute();
@@ -213,6 +215,7 @@ public static class SeaweedFSClusterManifests
         var result = new Dictionary<string, object>
         {
             ["replicas"] = replicas,
+            ["metricsPort"] = metrics.Port,
             ["labels"] = options.Identity.ToDictionary(),
             ["requests"] = ResourceValues(resources.Requests),
             ["limits"] = ResourceValues(resources.Limits),
@@ -232,7 +235,7 @@ public static class SeaweedFSClusterManifests
         if (options.Mode == SeaweedFSMode.Replicated)
         {
             var labels = options.Identity.ToDictionary();
-            labels["app.kubernetes.io/component"] = component;
+            labels["app.kubernetes.io/component"] = metrics.Component;
             affinity.PodAntiAffinity = new V1PodAntiAffinity
             {
                 RequiredDuringSchedulingIgnoredDuringExecution =

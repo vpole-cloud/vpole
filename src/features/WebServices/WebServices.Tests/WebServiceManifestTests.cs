@@ -342,26 +342,6 @@ public sealed class WebServiceManifestTests
     }
 
     [Fact]
-    public void ToServiceMonitor_TargetsTheGeneratedServicePort()
-    {
-        var manifest = CreateSubject();
-
-        var serviceMonitor = JsonSerializer.SerializeToNode(manifest.ToServiceMonitor())!.AsObject();
-        var metadata = serviceMonitor["metadata"]!.AsObject();
-        var spec = serviceMonitor["spec"]!.AsObject();
-        var selector = spec["selector"]!.AsObject()["matchLabels"]!.AsObject();
-        var namespaceSelector = spec["namespaceSelector"]!.AsObject()["matchNames"]!.AsArray();
-        var endpoint = spec["endpoints"]!.AsArray()[0]!.AsObject();
-
-        Assert.Equal("api-gateway-sm", metadata["name"]!.GetValue<string>());
-        Assert.Equal("pole-apps", metadata["namespace"]!.GetValue<string>());
-        Assert.Equal(WebServiceId, selector["pole.io/resource-id"]!.GetValue<string>());
-        Assert.Equal("pole-apps", namespaceSelector[0]!.GetValue<string>());
-        Assert.Equal("p0-80", endpoint["port"]!.GetValue<string>());
-        Assert.Equal("/metrics", endpoint["path"]!.GetValue<string>());
-    }
-
-    [Fact]
     public void ToImagePullSecret_ReturnsDockerConfigJson_WhenSecretIsConfigured()
     {
         var manifest = CreateSubject();

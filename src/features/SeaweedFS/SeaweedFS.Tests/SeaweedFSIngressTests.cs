@@ -36,6 +36,9 @@ public sealed class SeaweedFSIngressTests
                 Assert.Equal(SeaweedFSResourceDeployment.ResourceType, definition.ResourceType);
                 Assert.True(definition.AllowsPorts(request.AllowedTcpPorts));
                 Assert.False(definition.AllowsPorts(request.AllowedTcpPorts.Add(NetworkPort.Create(22))));
+                Assert.DoesNotContain(
+                    SeaweedFSMetrics.Endpoints,
+                    metrics => request.AllowedTcpPorts.Contains(NetworkPort.Create(metrics.Port)));
                 Assert.Equal(
                     (scenario.Deployment.Id, scenario.Deployment.DesiredGeneration, SeaweedFSKubernetesScenario.Namespace),
                     (request.ResourceDeploymentId, request.DeploymentDesiredGeneration, request.KubernetesNamespace));

@@ -36,7 +36,7 @@ install_seaweedfs_overlay 0
 grep -Fx 'image.tag=1.0.44' "${work}/helm-arguments" >/dev/null
 grep -Fx /verified/operator.tgz "${work}/helm-arguments" >/dev/null
 grep -Fx fullnameOverride=pole-lab-seaweedfs "${work}/helm-arguments" >/dev/null
-# The current full state has six overlays; removing SeaweedFS must fail validation.
+# The current full state has five overlays; removing SeaweedFS must fail validation.
 LAB_STATE_FILE="${work}/state/state.json"
 LAB_KUBECONFIG_DIR="${work}/state/kubeconfigs"
 LAB_INSTANCE_ID=0123456789abcdef0123456789abcdef
@@ -46,7 +46,7 @@ CONTAINER_RUNTIME_ROOTLESS=false
 parse_profile_and_overlays full
 write_state ready
 validate_state_contract
-PROFILE_OVERLAYS=(monitoring cert-manager cnpg harbor buildkit)
+PROFILE_OVERLAYS=(cert-manager cnpg harbor buildkit)
 write_state ready
 if (validate_state_contract) >"${work}/rejected" 2>&1; then
     die 'A full contract missing SeaweedFS was accepted.'
@@ -55,15 +55,23 @@ grep -F "lab.sh reset full" "${work}/rejected" >/dev/null
 # A full lab created before SeaweedFS joined the contract must remain removable, so reset can replace it.
 validate_state_contract teardown
 [[ "${PROFILE}" == full && "${#PROFILE_CLUSTER_NAMES[@]}" -eq 3 ]]
-PROFILE_OVERLAYS=(monitoring cert-manager cnpg harbor buildkit unknown)
+PROFILE_OVERLAYS=(cert-manager cnpg harbor buildkit unknown)
 write_state ready
 if (validate_state_contract teardown) >"${work}/rejected" 2>&1; then
     die 'Teardown accepted an unknown overlay.'
 fi
+# A lab created with the removed monitoring overlay must not be used, but must remain removable.
+PROFILE_OVERLAYS=(monitoring cert-manager cnpg seaweedfs harbor buildkit)
+write_state ready
+if (validate_state_contract) >"${work}/rejected" 2>&1; then
+    die 'A full contract with the removed monitoring overlay was accepted.'
+fi
+grep -F "lab.sh reset" "${work}/rejected" >/dev/null
+validate_state_contract teardown
 # down_lab, which reset uses, must take the teardown path. Every path stays inside ${work}.
 LAB_STATE_ROOT="${work}/state"
 LAB_REGISTRIES_CONFIG="${work}/state/registries.yaml"
-PROFILE_OVERLAYS=(monitoring cert-manager cnpg harbor buildkit)
+PROFILE_OVERLAYS=(cert-manager cnpg harbor buildkit)
 write_state ready
 : >"${LAB_REGISTRIES_CONFIG}"
 prepare_runtime() { :; }
@@ -73,4 +81,4 @@ network_exists() { return 1; }
 (down_lab) >"${work}/down" 2>&1 || die "Teardown of a full lab created before SeaweedFS failed: $(cat "${work}/down")"
 [[ "$(paste -sd' ' "${work}/deleted-clusters")" == 'pole-lab-default pole-lab-workload-a pole-lab-workload-b' ]]
 [[ ! -e "${LAB_STATE_FILE}" && ! -e "${LAB_REGISTRIES_CONFIG}" ]]
-printf 'SeaweedFS overlay regression checks passed (12 cases).\n'
+printf 'SeaweedFS overlay regression checks passed (14 cases).\n'

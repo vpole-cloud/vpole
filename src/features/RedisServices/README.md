@@ -26,6 +26,14 @@ placement of a release stand on the StatefulSet itself (`RedisInKubernetes.Build
 leaves the pod alone does not interrupt the single replica. `KubernetesWorkloadObservation` reports a rollout as current
 when the StatefulSet carries the wanted generation and its pod has the current controller revision.
 
+The pod also runs `redis_exporter` (`RedisMetricsExporter`), which serves the metrics of Redis on port 9121 at `/metrics`.
+No NetworkPolicy opens this port. The exporter has fixed requests of 10m CPU and 32 MiB, which the quota counts on top of
+the compute profile; the profile applies to the Redis container alone.
+
+Kubernetes treats the pod as ready only while both containers run. An exporter that keeps crashing therefore takes the
+only pod out of the headless Service, and clients can no longer resolve Redis. The exporter has no readiness probe, so
+one that runs but answers slowly does not cause this.
+
 ## Shared commands
 
 `RedisServices.Application/Commands` holds what a user and a repository can both ask for. The commands name the service,

@@ -8,6 +8,7 @@ using k8s;
 using k8s.Autorest;
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
+using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Kubernetes;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.RedisServices.Tests.Kubernetes.Infrastructure;
@@ -63,6 +64,18 @@ public sealed class RedisKubernetesTests(
         var pong = await connection.GetDatabase().PingAsync();
 
         Assert.True(pong > TimeSpan.Zero);
+
+        for (var scrape = 0; scrape < 20; scrape++)
+            Assert.Contains(
+                "\nredis_up 1\n",
+                await ReadPodMetricsAsync($"{redis.Name}-0", RedisMetricsExporter.Port),
+                StringComparison.Ordinal);
+
+        // A restarted exporter would make the pod unready and take Redis out of its Service.
+        var pod = await Kubernetes.CoreV1.ReadNamespacedPodAsync($"{redis.Name}-0", NamespaceName);
+        Assert.Equal(
+            [("metrics", true, 0), ("redis", true, 0)],
+            pod.Status.ContainerStatuses.Select(status => (status.Name, status.Ready, status.RestartCount)).Order());
     }
 
     [KubernetesFact]
@@ -115,7 +128,7 @@ public sealed class RedisKubernetesTests(
                 "deployment-44"));
         var statefulSet = manifest.ToStatefulSet();
         statefulSet.Spec.Template.Spec.TerminationGracePeriodSeconds = 45;
-        statefulSet.Spec.Template.Spec.Containers.Single().Lifecycle = new V1Lifecycle
+        statefulSet.Spec.Template.Spec.Containers.Single(container => container.Name == "redis").Lifecycle = new V1Lifecycle
         {
             PreStop = new V1LifecycleHandler
             {

@@ -251,9 +251,50 @@ public readonly record struct RedisInKubernetes(
                     Resources = ComputeConfiguration.ToKubernetesCompute().ToResourceRequirements(),
                     SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
                 },
+                BuildMetricsExporter(),
             ],
         };
         ComputeConfiguration.ToKubernetesCompute().ApplyTo(podSpec);
         return podSpec;
     }
+
+    /// <summary>
+    ///     It has no readiness probe, because Redis must serve while its metrics are unavailable. A crashing exporter still
+    ///     makes the pod not ready: Kubernetes requires every container to run.
+    /// </summary>
+    private static V1Container BuildMetricsExporter() => new()
+    {
+        Name = RedisMetricsExporter.ContainerName,
+        Image = RedisMetricsExporter.Image,
+        Args =
+        [
+            "--redis.addr=redis://localhost:6379",
+            $"--web.listen-address=:{RedisMetricsExporter.Port}",
+            $"--web.telemetry-path={RedisMetricsExporter.Path}",
+            // This endpoint would connect to any address that its caller names.
+            "--disable-scrape-endpoint",
+        ],
+        Ports =
+        [
+            new V1ContainerPort
+            {
+                ContainerPort = RedisMetricsExporter.Port,
+                Name = RedisMetricsExporter.PortName,
+            },
+        ],
+        Resources = new V1ResourceRequirements
+        {
+            Requests = new Dictionary<string, ResourceQuantity>
+            {
+                ["cpu"] = new($"{RedisMetricsExporter.RequestedCpuMillis}m"),
+                ["memory"] = new($"{RedisMetricsExporter.RequestedMemoryMi}Mi"),
+            },
+            Limits = new Dictionary<string, ResourceQuantity>
+            {
+                ["cpu"] = new($"{RedisMetricsExporter.CpuLimitMillis}m"),
+                ["memory"] = new($"{RedisMetricsExporter.MemoryLimitMi}Mi"),
+            },
+        },
+        SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+    };
 }

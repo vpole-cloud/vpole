@@ -49,6 +49,11 @@ public sealed class PostgresKubernetesTests(
         var result = await ExecuteSimpleSqlAsync(cluster);
 
         Assert.Equal(1, result);
+        // CloudNativePG always serves metrics on this port, so Pole configures nothing for it.
+        Assert.Contains(
+            "\ncnpg_collector_up{",
+            await ReadPodMetricsAsync($"{PostgresClusterKubernetesBuilder.buildResourceName(cluster.Id)}-1", 9187),
+            StringComparison.Ordinal);
     }
 
     private static PostgresCluster BuildOperatorCluster() => PostgresCluster.Create(

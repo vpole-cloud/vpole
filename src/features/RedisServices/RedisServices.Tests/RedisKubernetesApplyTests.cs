@@ -57,11 +57,11 @@ public sealed class RedisKubernetesApplyTests
         var outcome = await ApplyAsync(client, Compute(1000, 256, 2000, 512));
 
         Assert.IsType<RedisKubernetesApplied>(outcome.Value);
-        Assert.Equal("redis:8-alpine", Assert.Single(created.Spec.Template.Spec.Containers).Image);
+        Assert.Equal("redis:8-alpine", RedisContainer(created).Image);
         Assert.Equal("None", createdService.Spec.ClusterIP);
         Assert.Equal("redis", Assert.Single(createdService.Spec.Ports).Name);
         var updated = api.Get<V1StatefulSet>(Namespace, Name)!;
-        var container = Assert.Single(updated.Spec.Template.Spec.Containers);
+        var container = RedisContainer(updated);
         Assert.Equal(created.Metadata.Uid, updated.Metadata.Uid);
         Assert.Equal("1", container.Resources.Requests["cpu"].ToString());
         Assert.Equal("256Mi", container.Resources.Requests["memory"].ToString());
@@ -115,6 +115,9 @@ public sealed class RedisKubernetesApplyTests
         var failure = Assert.IsType<RedisKubernetesApplyFailed>(outcome.Value);
         Assert.Contains("applying the Service", failure.Message, StringComparison.Ordinal);
     }
+
+    private static V1Container RedisContainer(V1StatefulSet statefulSet) =>
+        Assert.Single(statefulSet.Spec.Template.Spec.Containers, container => container.Name == "redis");
 
     /// <summary>Checks that the generation is reported as ready and returns the UID of its pod.</summary>
     private static async Task<string> CurrentPodAsync(

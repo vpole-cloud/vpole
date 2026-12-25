@@ -72,9 +72,9 @@ namespaces from any worktree exist, unless --force is given. 'down' deletes the 
 The lab writes only beneath .tmp/kubernetes-lab, never updates the default
 kubeconfig, and never switches the user's current context.
 
-The default full profile installs every required overlay on the default target and
-monitoring on both workload targets. Focused profiles accept optional overlays:
-monitoring, cert-manager, cnpg, seaweedfs. Harbor and BuildKit belong to the full profile.
+The default full profile installs every required overlay on the default target.
+Focused profiles accept optional overlays:
+cert-manager, cnpg, seaweedfs. Harbor and BuildKit belong to the full profile.
 EOF
 }
 
@@ -186,11 +186,11 @@ parse_profile_and_overlays() {
     if [[ "${PROFILE}" == full ]]; then
         [[ "${#requested_overlays[@]}" -eq 0 ]] \
             || die "The full profile has a fixed target-scoped overlay contract; do not pass --overlay."
-        PROFILE_OVERLAYS=(monitoring cert-manager cnpg seaweedfs harbor buildkit)
+        PROFILE_OVERLAYS=(cert-manager cnpg seaweedfs harbor buildkit)
         return
     fi
     local candidate
-    for candidate in monitoring cert-manager cnpg seaweedfs harbor buildkit; do
+    for candidate in cert-manager cnpg seaweedfs harbor buildkit; do
         local requested
         for requested in "${requested_overlays[@]}"; do
             [[ "${requested}" == "${candidate}" ]] && PROFILE_OVERLAYS+=("${candidate}")
@@ -199,7 +199,7 @@ parse_profile_and_overlays() {
     local requested
     for requested in "${requested_overlays[@]}"; do
         case "${requested}" in
-            monitoring|cert-manager|cnpg|seaweedfs) ;;
+            cert-manager|cnpg|seaweedfs) ;;
             harbor|buildkit) die "Overlay '${requested}' is part of the fixed full profile and is not available on focused profiles." ;;
             *) die "Unknown overlay '${requested}'." ;;
         esac
@@ -214,12 +214,7 @@ parse_profile_and_overlays() {
 target_has_overlay() {
     local index="$1"
     local requested_overlay="$2"
-    if [[ "${PROFILE}" == full ]]; then
-        if [[ "${requested_overlay}" == monitoring ]]; then
-            return 0
-        fi
-        [[ "${index}" -eq 0 ]] || return 1
-    fi
+    [[ "${PROFILE}" != full || "${index}" -eq 0 ]] || return 1
 
     local overlay
     for overlay in "${PROFILE_OVERLAYS[@]}"; do
@@ -881,7 +876,12 @@ validate_state_contract() {
     local -A seen_overlays=()
     for overlay in "${PROFILE_OVERLAYS[@]}"; do
         case "${overlay}" in
-            monitoring|cert-manager|cnpg|seaweedfs|harbor|buildkit) ;;
+            cert-manager|cnpg|seaweedfs|harbor|buildkit) ;;
+            monitoring)
+                # Labs created before this overlay was removed must stay removable.
+                [[ "${purpose}" == teardown ]] \
+                    || die "The lab was created with the removed overlay 'monitoring'. Run 'lab.sh reset' to recreate it."
+                ;;
             *) die "Lab state contains unknown overlay '${overlay}'." ;;
         esac
         [[ -z "${seen_overlays[${overlay}]:-}" ]] \
@@ -895,7 +895,7 @@ validate_state_contract() {
     if [[ "${PROFILE}" == full ]]; then
         local actual_full_overlays
         actual_full_overlays="$(jq --compact-output '.overlays | sort' "${LAB_STATE_FILE}")"
-        if [[ "${actual_full_overlays}" != '["buildkit","cert-manager","cnpg","harbor","monitoring","seaweedfs"]' ]]; then
+        if [[ "${actual_full_overlays}" != '["buildkit","cert-manager","cnpg","harbor","seaweedfs"]' ]]; then
             [[ "${purpose}" == teardown ]] \
                 || die "The full lab state does not contain the exact checked-in overlay contract. Run 'lab.sh reset full' to recreate it."
         fi
@@ -1202,29 +1202,6 @@ run_helm_for_target() {
         --kube-context "$(expected_context_for "${PROFILE_CLUSTER_NAMES[index]}")"
 }
 
-install_monitoring_overlay() {
-    local index="$1"
-    run_helm_for_target "${index}" upgrade --install pole-lab-monitoring \
-        oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
-        --version "${PROMETHEUS_STACK_CHART_VERSION}" \
-        --namespace pole-lab-monitoring --create-namespace --wait --timeout 5m \
-        --set defaultRules.create=false \
-        --set alertmanager.enabled=false \
-        --set grafana.enabled=false \
-        --set kubeApiServer.enabled=false \
-        --set kubelet.enabled=false \
-        --set kubeControllerManager.enabled=false \
-        --set coreDns.enabled=false \
-        --set kubeDns.enabled=false \
-        --set kubeEtcd.enabled=false \
-        --set kubeScheduler.enabled=false \
-        --set kubeProxy.enabled=false \
-        --set kubeStateMetrics.enabled=false \
-        --set nodeExporter.enabled=false \
-        --set prometheus.enabled=false \
-        --set prometheusOperator.enabled=false
-}
-
 install_cert_manager_overlay() {
     local index="$1"
     run_helm_for_target "${index}" upgrade --install pole-lab-cert-manager \
@@ -1378,7 +1355,6 @@ install_overlays() {
             target_has_overlay "${index}" "${overlay}" || continue
             info "Installing '${overlay}' on '${PROFILE_CLUSTER_NAMES[index]}'"
             case "${overlay}" in
-                monitoring) install_monitoring_overlay "${index}" ;;
                 cert-manager) install_cert_manager_overlay "${index}" ;;
                 cnpg) install_cnpg_overlay "${index}" ;;
                 seaweedfs) install_seaweedfs_overlay "${index}" ;;
@@ -1732,9 +1708,6 @@ verify_lab() {
             local context
             context="$(expected_context_for "${PROFILE_CLUSTER_NAMES[index]}")"
             case "${overlay}" in
-                monitoring)
-                    "${KUBECTL_BIN}" --kubeconfig "${kubeconfig_path}" --context "${context}" get customresourcedefinition servicemonitors.monitoring.coreos.com >/dev/null
-                    ;;
                 cert-manager)
                     "${KUBECTL_BIN}" --kubeconfig "${kubeconfig_path}" --context "${context}" --namespace pole-lab-cert-manager rollout status deployment/pole-lab-cert-manager --timeout=90s >/dev/null
                     "${KUBECTL_BIN}" --kubeconfig "${kubeconfig_path}" --context "${context}" wait --for=condition=Ready clusterissuer/pole-lab --timeout=90s >/dev/null

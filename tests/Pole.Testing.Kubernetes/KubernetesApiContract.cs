@@ -18,14 +18,15 @@ namespace Pole.Testing.Kubernetes;
 /// Derived classes supply a client and an empty namespace for each test. The fake runs these scenarios
 /// in every pull request and the lab runs them nightly, so a divergence fails a run instead of hiding.
 /// Scenarios use only the client and resources whose controllers do not change what they check:
-/// Secrets, ConfigMaps, Services, ServiceAccounts, the ServiceMonitor custom resource, which no
-/// operator reconciles in the lab, and a Deployment whose pods cannot be scheduled.
+/// Secrets, ConfigMaps, Services, ServiceAccounts, a custom resource of this contract, which no
+/// operator reconciles, and a Deployment whose pods cannot be scheduled.
 /// </remarks>
 public abstract class KubernetesApiContract
 {
-    private const string MonitoringGroup = "monitoring.coreos.com";
-    private const string MonitoringVersion = "v1";
-    private const string ServiceMonitors = "servicemonitors";
+    protected const string SampleGroup = "testing.vpole.cloud";
+    protected const string SampleVersion = "v1";
+    protected const string SamplePlural = "contractsamples";
+    protected const string SampleKind = "ContractSample";
 
     protected abstract IKubernetes Client { get; }
     protected abstract string Namespace { get; }
@@ -84,17 +85,17 @@ public abstract class KubernetesApiContract
     public async Task Built_in_resources_accept_an_unconditional_replace_but_custom_resources_do_not()
     {
         await Client.CoreV1.CreateNamespacedSecretAsync(Secret("db"), Namespace);
-        await CreateMonitorAsync("web");
+        await CreateSampleAsync("web");
         var unconditional = Secret("db");
         unconditional.Metadata.Labels = new Dictionary<string, string> { ["tier"] = "data" };
 
         var replaced = await Client.CoreV1.ReplaceNamespacedSecretAsync(unconditional, "db", Namespace);
         var custom = await Rejected(() => Client.CustomObjects.ReplaceNamespacedCustomObjectAsync(
-            Monitor("web", port: "metrics"),
-            MonitoringGroup,
-            MonitoringVersion,
+            Sample("web", port: "metrics"),
+            SampleGroup,
+            SampleVersion,
             Namespace,
-            ServiceMonitors,
+            SamplePlural,
             "web"));
 
         Assert.Equal("data", replaced.Metadata.Labels["tier"]);
@@ -104,25 +105,25 @@ public abstract class KubernetesApiContract
     [Fact]
     public async Task Custom_resource_status_is_kept_by_main_writes_and_only_spec_changes_increment_generation()
     {
-        var created = await CreateMonitorAsync("web");
+        var created = await CreateSampleAsync("web");
         var withStatus = Body(created);
         withStatus["status"] = new Dictionary<string, object> { ["bindings"] = Array.Empty<object>() };
         var statusWritten = await Element(
             Client.CustomObjects.ReplaceNamespacedCustomObjectStatusAsync(
                 withStatus,
-                MonitoringGroup,
-                MonitoringVersion,
+                SampleGroup,
+                SampleVersion,
                 Namespace,
-                ServiceMonitors,
+                SamplePlural,
                 "web"));
 
         var relabel = Body(statusWritten);
         relabel.Remove("status");
         Metadata(relabel)["labels"] = new Dictionary<string, string> { ["release"] = "2" };
-        var relabeled = await ReplaceMonitorAsync(relabel);
+        var relabeled = await ReplaceSampleAsync(relabel);
         var respec = Body(relabeled);
-        respec["spec"] = Monitor("web", port: "metrics")["spec"];
-        var respecified = await ReplaceMonitorAsync(respec);
+        respec["spec"] = Sample("web", port: "metrics")["spec"];
+        var respecified = await ReplaceSampleAsync(respec);
 
         Assert.Equal(1, Generation(created));
         Assert.True(statusWritten.TryGetProperty("status", out _));
@@ -292,20 +293,20 @@ public abstract class KubernetesApiContract
     [Fact]
     public async Task Patches_merge_remove_and_test_fields()
     {
-        await CreateMonitorAsync("web");
+        await CreateSampleAsync("web");
 
-        var merged = await PatchMonitorAsync(
+        var merged = await PatchSampleAsync(
             """{"metadata":{"labels":{"release":"2","stale":null}},"spec":{"jobLabel":"app"}}""",
             V1Patch.PatchType.MergePatch);
-        var removed = await PatchMonitorAsync("""{"spec":{"jobLabel":null}}""", V1Patch.PatchType.MergePatch);
-        var failedTest = await Rejected(() => PatchMonitorAsync(
+        var removed = await PatchSampleAsync("""{"spec":{"jobLabel":null}}""", V1Patch.PatchType.MergePatch);
+        var failedTest = await Rejected(() => PatchSampleAsync(
             """[{"op":"test","path":"/metadata/uid","value":"other"},{"op":"add","path":"/spec/jobLabel","value":"x"}]""",
             V1Patch.PatchType.JsonPatch));
         var uid = removed.GetProperty("metadata").GetProperty("uid").GetString();
-        var guarded = await PatchMonitorAsync(
+        var guarded = await PatchSampleAsync(
             $$"""[{"op":"test","path":"/metadata/uid","value":"{{uid}}"},{"op":"add","path":"/spec/jobLabel","value":"team"}]""",
             V1Patch.PatchType.JsonPatch);
-        var stale = await Rejected(() => PatchMonitorAsync(
+        var stale = await Rejected(() => PatchSampleAsync(
             """{"metadata":{"resourceVersion":"1"},"spec":{"jobLabel":"stale"}}""",
             V1Patch.PatchType.MergePatch));
 
@@ -418,30 +419,30 @@ public abstract class KubernetesApiContract
         Assert.Equal(["b"], released.Items.Select(item => item.Metadata.Name));
     }
 
-    private Task<JsonElement> CreateMonitorAsync(string name) => Element(
+    private Task<JsonElement> CreateSampleAsync(string name) => Element(
         Client.CustomObjects.CreateNamespacedCustomObjectAsync(
-            Monitor(name),
-            MonitoringGroup,
-            MonitoringVersion,
+            Sample(name),
+            SampleGroup,
+            SampleVersion,
             Namespace,
-            ServiceMonitors));
+            SamplePlural));
 
-    private Task<JsonElement> ReplaceMonitorAsync(Dictionary<string, object?> body) => Element(
+    private Task<JsonElement> ReplaceSampleAsync(Dictionary<string, object?> body) => Element(
         Client.CustomObjects.ReplaceNamespacedCustomObjectAsync(
             body,
-            MonitoringGroup,
-            MonitoringVersion,
+            SampleGroup,
+            SampleVersion,
             Namespace,
-            ServiceMonitors,
+            SamplePlural,
             (string)Metadata(body)["name"]!));
 
-    private Task<JsonElement> PatchMonitorAsync(string patch, V1Patch.PatchType type) => Element(
+    private Task<JsonElement> PatchSampleAsync(string patch, V1Patch.PatchType type) => Element(
         Client.CustomObjects.PatchNamespacedCustomObjectAsync(
             new V1Patch(patch, type),
-            MonitoringGroup,
-            MonitoringVersion,
+            SampleGroup,
+            SampleVersion,
             Namespace,
-            ServiceMonitors,
+            SamplePlural,
             "web"));
 
     private static async Task<JsonElement> Element(Task<object> response) =>
@@ -463,10 +464,10 @@ public abstract class KubernetesApiContract
 
     private static long Generation(JsonElement item) => item.GetProperty("metadata").GetProperty("generation").GetInt64();
 
-    private static Dictionary<string, object?> Monitor(string name, string port = "http") => new()
+    private static Dictionary<string, object?> Sample(string name, string port = "http") => new()
     {
-        ["apiVersion"] = $"{MonitoringGroup}/{MonitoringVersion}",
-        ["kind"] = "ServiceMonitor",
+        ["apiVersion"] = $"{SampleGroup}/{SampleVersion}",
+        ["kind"] = SampleKind,
         ["metadata"] = new Dictionary<string, object?> { ["name"] = name },
         ["spec"] = new Dictionary<string, object?>
         {

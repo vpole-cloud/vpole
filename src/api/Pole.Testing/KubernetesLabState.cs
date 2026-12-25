@@ -395,7 +395,7 @@ public sealed class KubernetesLabState
             .Select(item => item.ValueKind == JsonValueKind.String ? item.GetString() : null)
             .ToArray();
         var allowedOverlays = new HashSet<string>(
-            ["monitoring", "cert-manager", "cnpg", "seaweedfs", "harbor", "buildkit"],
+            ["cert-manager", "cnpg", "seaweedfs", "harbor", "buildkit"],
             StringComparer.Ordinal);
         if (overlays.Any(item => string.IsNullOrWhiteSpace(item) || !allowedOverlays.Contains(item!)) ||
             overlays.Distinct(StringComparer.Ordinal).Count() != overlays.Length)
@@ -431,9 +431,7 @@ public sealed class KubernetesLabState
                 expectedCapabilities.Add("multi-cluster");
             if (profile == "topology" || (profile == "full" && contract.Key == "default"))
                 expectedCapabilities.Add("topology");
-            if (profile == "full" && contract.Key != "default")
-                expectedCapabilities.Add("monitoring");
-            else
+            if (profile != "full" || contract.Key == "default")
                 foreach (var overlay in overlays)
                     expectedCapabilities.Add(overlay!);
             var actualCapabilities = ReadStringSet(actual, "capabilities");

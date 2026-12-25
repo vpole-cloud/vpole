@@ -3,8 +3,6 @@
 
 using System.Globalization;
 using System.Net;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
@@ -160,7 +158,6 @@ public static class WebServiceKubernetesResourceManager
         var deployment = webService.ToDeployment();
         var service = webService.ToService();
         var ingress = webService.ToIngress();
-        var serviceMonitor = webService.ToServiceMonitor();
 
         await KubernetesExtensions.CreateIfNotExistAsync(() =>
             kubernetes.CoreV1.CreateNamespacedConfigMapAsync(
@@ -196,15 +193,6 @@ public static class WebServiceKubernetesResourceManager
                     ingress,
                     webService.Namespace,
                     cancellationToken: cancellationToken));
-
-        await KubernetesExtensions.CreateIfNotExistAsync(() =>
-            kubernetes.CustomObjects.CreateNamespacedCustomObjectAsync(
-                serviceMonitor,
-                group: "monitoring.coreos.com",
-                version: "v1",
-                namespaceParameter: webService.Namespace,
-                plural: "servicemonitors",
-                cancellationToken: cancellationToken));
     }
 
     public static async Task ReplaceAsync(
@@ -309,9 +297,6 @@ public static class WebServiceKubernetesResourceManager
             stage = "preparing the Ingress manifest";
             var ingress = webService.ToIngress(deploymentMetadata);
 
-            stage = "preparing the ServiceMonitor manifest";
-            var serviceMonitor = webService.ToServiceMonitor();
-
             stage = "applying the ConfigMap";
             await CreateOrReplaceAsync(
                 () => kubernetes.CoreV1.CreateNamespacedConfigMapAsync(
@@ -406,39 +391,6 @@ public static class WebServiceKubernetesResourceManager
                     return ingressRejection;
             }
 
-            var serviceMonitorObject = ToJsonObject(serviceMonitor);
-
-            stage = "applying the ServiceMonitor";
-            await CreateOrReplaceAsync(
-                () => kubernetes.CustomObjects.CreateNamespacedCustomObjectAsync(
-                    serviceMonitorObject,
-                    group: "monitoring.coreos.com",
-                    version: "v1",
-                    namespaceParameter: webService.Namespace,
-                    plural: "servicemonitors",
-                    cancellationToken: cancellationToken),
-                async () =>
-                {
-                    var existing = await kubernetes.CustomObjects.GetNamespacedCustomObjectAsync(
-                        group: "monitoring.coreos.com",
-                        version: "v1",
-                        namespaceParameter: webService.Namespace,
-                        plural: "servicemonitors",
-                        name: webService.ServiceMonitorName,
-                        cancellationToken: cancellationToken);
-                    var desired = ToJsonObject(serviceMonitor);
-                    CopyResourceVersion(existing, desired);
-
-                    await kubernetes.CustomObjects.ReplaceNamespacedCustomObjectAsync(
-                        desired,
-                        group: "monitoring.coreos.com",
-                        version: "v1",
-                        namespaceParameter: webService.Namespace,
-                        plural: "servicemonitors",
-                        name: webService.ServiceMonitorName,
-                        cancellationToken: cancellationToken);
-                });
-
             return new WebServiceKubernetesApplied();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -468,14 +420,6 @@ public static class WebServiceKubernetesResourceManager
 
         var webServiceName = request.Name;
         var @namespace = request.Namespace;
-        await KubernetesExtensions.DeleteIfExistsAsync(() => kubernetes.CustomObjects.DeleteNamespacedCustomObjectAsync(
-            group: "monitoring.coreos.com",
-            version: "v1",
-            namespaceParameter: @namespace,
-            plural: "servicemonitors",
-            name: WebServiceInKubernetes.BuildServiceMonitorName(webServiceName),
-            cancellationToken: cancellationToken));
-
         await KubernetesExtensions.DeleteIfExistsAsync(() => kubernetes.NetworkingV1.DeleteNamespacedIngressAsync(
             name: WebServiceInKubernetes.BuildIngressName(webServiceName),
             namespaceParameter: @namespace,
@@ -845,34 +789,6 @@ public static class WebServiceKubernetesResourceManager
         desired.Spec.ClusterIP = existing.Spec.ClusterIP;
         desired.Spec.ClusterIPs = existing.Spec.ClusterIPs;
         desired.Spec.HealthCheckNodePort = existing.Spec.HealthCheckNodePort;
-    }
-
-    private static JsonObject ToJsonObject(object value)
-    {
-        var node = JsonSerializer.SerializeToNode(value);
-        return node is JsonObject jsonObject
-            ? jsonObject
-            : throw new InvalidOperationException("Kubernetes custom object serialization produced an empty object.");
-    }
-
-    private static void CopyResourceVersion(object existing, JsonObject desired)
-    {
-        var existingJson = ToJsonObject(existing);
-
-        var existingMetadata = existingJson["metadata"]?.AsObject();
-        var resourceVersion = existingMetadata?["resourceVersion"]?.GetValue<string>();
-        if (string.IsNullOrWhiteSpace(resourceVersion))
-            throw new InvalidOperationException(
-                "Existing Kubernetes custom object does not include metadata.resourceVersion.");
-
-        var desiredMetadata = desired["metadata"]?.AsObject();
-        if (desiredMetadata is null)
-        {
-            desiredMetadata = [];
-            desired["metadata"] = desiredMetadata;
-        }
-
-        desiredMetadata["resourceVersion"] = resourceVersion;
     }
 
     private sealed record AutoscalerApplyRequest(

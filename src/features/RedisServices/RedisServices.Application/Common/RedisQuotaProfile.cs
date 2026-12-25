@@ -5,6 +5,7 @@ using Pole.Features.Quotas.Contracts;
 
 namespace Pole.Features.RedisServices.Application.Common;
 
+/// <summary>The requests of the Redis container. The profile adds those of the metrics exporter.</summary>
 public sealed record RedisQuotaInput(
     long RequestedCpuMillisPerInstance,
     long RequestedMemoryMiPerInstance,
@@ -50,8 +51,8 @@ public sealed class RedisQuotaProfile(
     public override QuotaDelta Calculate(RedisQuotaInput input)
     {
         var workload = new WorkloadQuotaInput(
-            input.RequestedCpuMillisPerInstance,
-            input.RequestedMemoryMiPerInstance,
+            checked(input.RequestedCpuMillisPerInstance + RedisMetricsExporter.RequestedCpuMillis),
+            checked(input.RequestedMemoryMiPerInstance + RedisMetricsExporter.RequestedMemoryMi),
             input.Instances);
 
         return QuotaDelta.Create(

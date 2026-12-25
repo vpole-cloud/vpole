@@ -30,15 +30,6 @@ public sealed class KubernetesLabSmokeTests(
         Assert.StartsWith("k3d-pole-lab-registry:", fixture.State.Registry.ClusterHost, StringComparison.Ordinal);
     }
 
-    [KubernetesFact("monitoring")]
-    public async Task Monitoring_overlay_installs_the_service_monitor_contract()
-    {
-        var definition = await fixture.Client.ApiextensionsV1.ReadCustomResourceDefinitionAsync(
-            "servicemonitors.monitoring.coreos.com");
-
-        Assert.Equal("ServiceMonitor", definition.Spec.Names.Kind);
-    }
-
     [KubernetesFact("cnpg")]
     public async Task Cnpg_overlay_installs_the_cluster_contract()
     {

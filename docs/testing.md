@@ -40,6 +40,7 @@ Independently testable feature behavior can live beside the feature in a dedicat
 - `src/features/Postgres/Postgres.Tests`
 - `src/features/Postgres/Postgres.Tests.Integration`
 - `src/features/Postgres/Postgres.Tests.Kubernetes`
+- `src/features/SeaweedFS/SeaweedFS.Tests.Kubernetes`
 - `src/features/WebServices/WebServices.Tests` runs the infrastructure-free WebServices checks, including those using a fake Kubernetes client.
 - `src/features/WebServices/WebServices.Tests.Integration` starts a Mongo replica set for BSON schema validation, WebService creation, and deployment completion. Create tests send requests through Mediator, substitute the platform Contracts, and verify WebService, release, and outbox writes in Mongo.
 
@@ -338,7 +339,7 @@ dotnet test
 ```
 
 The default `full` lab supplies every Kubernetes capability used by the solution, including the
-three-cluster placement topology, monitoring CRDs, cert-manager, CloudNativePG, Harbor, and
+three-cluster placement topology, cert-manager, CloudNativePG, Harbor, and
 BuildKit. Lab lifecycle remains explicit: `dotnet test` validates and uses an existing lab but
 never creates, resets, or deletes one.
 

@@ -69,6 +69,23 @@ public abstract class KubernetesIntegrationTestBase(
             fixture.TrackNamespaceDeletion(NamespaceName, _namespaceUid);
     }
 
+    /// <summary>
+    ///     Reads <c>/metrics</c> of a pod through the API server. It connects to the pod's address, as a collector does; a
+    ///     port-forward would also reach a listener that is bound only to the loopback address.
+    /// </summary>
+    protected async Task<string> ReadPodMetricsAsync(string podName, int port, CancellationToken ct = default)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        await using var stream = await Kubernetes.CoreV1.ConnectGetNamespacedPodProxyWithPathAsync(
+            $"{podName}:{port}",
+            NamespaceName,
+            "metrics",
+            cancellationToken: timeout.Token);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync(timeout.Token);
+    }
+
     protected async Task<TimeoutException> CreateTimeoutExceptionAsync(string message, Exception? innerException = null)
     {
         var diagnostics = new StringBuilder();
