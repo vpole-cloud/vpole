@@ -105,6 +105,10 @@ Property converters at this boundary must also reject integers; they take preced
 shared options. String fields that represent enums must validate named values. Persistence,
 integration events and external protocols retain their own serialization configuration.
 
+A polymorphic request object declares its types with `[JsonPolymorphic]` and `[JsonDerivedType]` on an abstract
+base type. The same HTTP configuration then answers a missing discriminator with 400, like other unreadable JSON.
+`PolymorphicRequestBodyTests` checks the body of every mapped endpoint.
+
 Request validation checks the request itself. This includes required values, formats, ranges, lengths, and relationships between fields that can be evaluated without reading external state.
 
 - Keep request validation deterministic and free of I/O.
