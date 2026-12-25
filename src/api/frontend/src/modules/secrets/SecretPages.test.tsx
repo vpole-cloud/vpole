@@ -927,7 +927,7 @@ it('clears old values on return when the timer of a hidden tab did not run', asy
   expect(text()).toContain(awayNotice)
 })
 
-it('counts from the first loss of focus and does not trust a clock that was set back', async () => {
+it('counts from the first loss of focus', async () => {
   await open('Values')
   await fill('Value 1', 'private-canary')
   await leaveWindow()
@@ -936,11 +936,18 @@ it('counts from the first loss of focus and does not trust a clock that was set 
   sleep(2 * minutes)
   await returnToWindow()
   expect(field('Value 1').value).toBe('')
+})
+
+it.each([0, 4])('does not trust a clock that was set back after %i minutes away', async (after) => {
+  await open('Values')
   await fill('Value 1', 'private-canary')
   await leaveWindow()
-  sleep(-minutes)
-  await returnToWindow()
+  await wait(after * minutes)
+  expect(field('Value 1').value).toBe('private-canary')
+  sleep(-3 * minutes)
+  await wait(1000)
   expect(field('Value 1').value).toBe('')
+  expect(text()).toContain(awayNotice)
 })
 
 it.each([true, false])(

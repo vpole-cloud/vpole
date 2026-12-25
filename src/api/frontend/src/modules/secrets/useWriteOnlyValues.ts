@@ -78,40 +78,43 @@ export function useClearOnLeave(
   active = true,
 ) {
   // Outlives a new `forget`, for example after a change of permissions while the person is away.
-  const leftAt = useRef<number | null>(null)
+  const away = useRef<{ since: number; checked: number } | null>(null)
   // A browser slows down or stops timers, so only the clock says how much time has passed. The update is
   // synchronous, so that old values are gone before the next paint and before a click arrives.
   const check = useCallback(() => {
-    const elapsed = leftAt.current === null ? 0 : Date.now() - leftAt.current
-    // A negative time means that the clock was set back, and the real time is unknown.
-    const inTime = elapsed >= 0 && elapsed < awayLimit
+    const now = Date.now()
+    const { since, checked } = away.current ?? { since: now, checked: now }
+    // A clock that was set back since the last check no longer tells how much time has passed.
+    const inTime = now >= checked && now - since < awayLimit
     if (!inTime) flushSync(() => forget('away'))
-    if (!document.hidden && document.hasFocus()) leftAt.current = null
+    if (!document.hidden && document.hasFocus()) away.current = null
+    else if (away.current) away.current.checked = now
     return inTime
   }, [forget])
   // Before the next paint, so that no other section is ever shown with the values still in the page.
   useLayoutEffect(() => {
     if (!active) {
-      leftAt.current = null
+      away.current = null
       forget('left')
       return
     }
     let timer: number | undefined
     const watch = () => {
       window.clearInterval(timer)
-      if (filled && leftAt.current !== null) timer = window.setInterval(update, 1000)
+      if (filled && away.current) timer = window.setInterval(update, 1000)
     }
     const update = () => {
       check()
-      if (leftAt.current === null) window.clearInterval(timer)
+      if (!away.current) window.clearInterval(timer)
     }
     const leave = () => {
-      leftAt.current ??= Date.now()
+      const now = Date.now()
+      away.current ??= { since: now, checked: now }
       watch()
     }
     const comeBack = () => {
       check()
-      leftAt.current = null
+      away.current = null
       window.clearInterval(timer)
     }
     const visibility = () => (document.hidden ? leave() : update())
