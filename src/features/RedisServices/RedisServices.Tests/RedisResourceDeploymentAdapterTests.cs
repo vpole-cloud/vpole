@@ -121,10 +121,7 @@ public sealed class RedisResourceDeploymentAdapterTests
                 .GetProperty("spec")
                 .GetProperty("storageClassName")
                 .GetString());
-        var annotations = root.GetProperty("spec")
-            .GetProperty("template")
-            .GetProperty("metadata")
-            .GetProperty("annotations");
+        var annotations = root.GetProperty("metadata").GetProperty("annotations");
         Assert.Equal(DeploymentId, annotations.GetProperty("pole.server/resourceDeploymentId").GetString());
         Assert.Equal(RuntimeCellId, annotations.GetProperty("pole.server/runtimeCellId").GetString());
         Assert.Equal(TargetId, annotations.GetProperty("pole.server/deploymentTargetId").GetString());

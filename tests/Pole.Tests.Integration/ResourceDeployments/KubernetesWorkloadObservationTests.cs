@@ -149,8 +149,6 @@ public sealed class KubernetesWorkloadObservationTests
             "owned",
             Identity,
             2,
-            KubernetesWorkloadObservation.GenerationAnnotation,
-            false,
             CancellationToken.None);
         Assert.Equal("OwnershipMismatch", Assert.IsType<UnavailableWorkloadObservation>(result).Reason);
         Assert.Single(handler.Requests);
@@ -194,14 +192,16 @@ public sealed class KubernetesWorkloadObservationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task StatefulSet_checks_both_provider_generation_locations_and_preserves_readiness_if_events_forbidden(
-        bool generationLabel)
+    [InlineData("ready", true)]
+    [InlineData("previous-generation", false)]
+    [InlineData("previous-revision", false)]
+    [InlineData("unlabelled-pod", false)]
+    [InlineData("template-not-seen-yet", false)]
+    [InlineData("revision-unknown", false)]
+    public async Task StatefulSet_is_ready_when_its_pods_have_the_current_revision_even_if_events_are_forbidden(
+        string scenario,
+        bool expected)
     {
-        var key = generationLabel
-            ? "pole.io/deployment-generation"
-            : KubernetesWorkloadObservation.GenerationAnnotation;
         var controller = new V1StatefulSet
         {
             Metadata = Metadata("database", "controller"),
@@ -213,11 +213,26 @@ public sealed class KubernetesWorkloadObservationTests
                 CurrentRevision = "current", UpdateRevision = "current",
             },
         };
-        var pod = Pod("database-0", "pod", "controller", 2);
-        if (generationLabel)
+        var pod = Pod("database-0", "pod", "controller", 1);
+        pod.Metadata.Labels["controller-revision-hash"] = "current";
+        switch (scenario)
         {
-            controller.Spec.Template.Metadata.Labels[key] = "2";
-            pod.Metadata.Labels[key] = "2";
+            case "previous-generation":
+                controller.Metadata.Annotations[KubernetesWorkloadObservation.GenerationAnnotation] = "1";
+                break;
+            case "previous-revision":
+                pod.Metadata.Labels["controller-revision-hash"] = "previous";
+                break;
+            case "unlabelled-pod":
+                pod.Metadata.Labels.Remove("controller-revision-hash");
+                break;
+            case "template-not-seen-yet":
+                controller.Status.ObservedGeneration = 2;
+                break;
+            case "revision-unknown":
+                controller.Status.CurrentRevision = controller.Status.UpdateRevision = "";
+                pod.Metadata.Labels["controller-revision-hash"] = "";
+                break;
         }
 
         using var handler = new ReadHandler(
@@ -238,10 +253,9 @@ public sealed class KubernetesWorkloadObservationTests
                 "owned",
                 Identity,
                 2,
-                key,
-                generationLabel,
                 CancellationToken.None));
-        Assert.True(result.Ready);
+        Assert.Equal(expected, result.Ready);
+        Assert.Equal(expected, Assert.Single(result.Pods).CurrentGeneration);
         Assert.Equal("Forbidden", result.EventsUnavailableReason);
         Assert.DoesNotContain("secret-canary", JsonSerializer.Serialize(result));
     }

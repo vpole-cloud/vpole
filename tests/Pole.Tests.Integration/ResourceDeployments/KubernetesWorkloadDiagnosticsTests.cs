@@ -90,8 +90,6 @@ public sealed class KubernetesWorkloadDiagnosticsTests
             "owned",
             Identity,
             2,
-            KubernetesWorkloadObservation.GenerationAnnotation,
-            false,
             ct);
 
     [Fact]

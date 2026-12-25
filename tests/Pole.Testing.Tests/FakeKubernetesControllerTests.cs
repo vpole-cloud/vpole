@@ -104,8 +104,6 @@ public sealed class FakeKubernetesControllerTests : IDisposable
             Namespace,
             Identity,
             1,
-            Key,
-            false,
             CancellationToken.None);
         var claims = _api.List<V1PersistentVolumeClaim>(Namespace);
         var pods = _api.List<V1Pod>(Namespace);
@@ -265,7 +263,12 @@ public sealed class FakeKubernetesControllerTests : IDisposable
 
     private static V1StatefulSet StatefulSet(long generation) => new()
     {
-        Metadata = new V1ObjectMeta { Name = "cache", Labels = Identity.ToDictionary() },
+        Metadata = new V1ObjectMeta
+        {
+            Name = "cache",
+            Labels = Identity.ToDictionary(),
+            Annotations = new Dictionary<string, string> { [Key] = generation.ToString() },
+        },
         Spec = new V1StatefulSetSpec
         {
             Replicas = 2,

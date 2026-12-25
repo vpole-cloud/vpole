@@ -15,9 +15,10 @@ public static class KubernetesWorkloadObservation
 {
     public const int MaximumPods = 100;
     private const string PodTemplateHashLabel = "pod-template-hash";
+    private const string ControllerRevisionLabel = "controller-revision-hash";
 
     /// <summary>
-    ///     The placement generation that was applied. A Deployment carries it on itself, so a release that leaves the pod
+    ///     The placement generation that was applied. The controller carries it on itself, so a release that leaves the pod
     ///     template alone keeps its pods.
     /// </summary>
     public const string GenerationAnnotation = "pole.server/deploymentGeneration";
@@ -95,6 +96,18 @@ public static class KubernetesWorkloadObservation
         !truncated && Generation(deployment.Metadata, GenerationAnnotation) == generation &&
         CurrentReplicaSet(deployment, owned)?.Metadata.Uid is { } current
             ? pod => ControlledBy(pod.Metadata, new HashSet<string>([current], StringComparer.Ordinal))
+            : _ => false;
+
+    /// <summary>
+    ///     A pod is current when the StatefulSet carries the wanted generation and the pod has the revision that its
+    ///     controller computed for the current template. No pod is current until the controller has seen that template.
+    /// </summary>
+    internal static Func<V1Pod, bool> CurrentPods(V1StatefulSet controller, long generation) =>
+        Generation(controller.Metadata, GenerationAnnotation) == generation &&
+        controller.Status is { UpdateRevision: { Length: > 0 } revision } status &&
+        status.ObservedGeneration >= controller.Metadata.Generation
+            ? pod => pod.Metadata.Labels?.TryGetValue(ControllerRevisionLabel, out var actual) == true &&
+                actual == revision
             : _ => false;
 
     private static JsonNode? ComparableTemplate(V1PodTemplateSpec? template)
@@ -185,8 +198,6 @@ public static class KubernetesWorkloadObservation
         string namespaceName,
         WorkloadIdentityLabels identity,
         long generation,
-        string generationKey,
-        bool generationLabel,
         CancellationToken cancellationToken)
     {
         var controller = await client.AppsV1.ReadNamespacedStatefulSetAsync(
@@ -202,8 +213,8 @@ public static class KubernetesWorkloadObservation
             identity,
             controller.Metadata,
             new HashSet<string>([controller.Metadata.Uid], StringComparer.Ordinal),
-            pod => Generation(pod.Metadata, generationKey, generationLabel) == generation,
-            Generation(controller.Spec.Template.Metadata, generationKey, generationLabel) == generation &&
+            CurrentPods(controller, generation),
+            Generation(controller.Metadata, GenerationAnnotation) == generation &&
             status?.ObservedGeneration >= controller.Metadata.Generation &&
             !string.IsNullOrEmpty(status.UpdateRevision) && status.CurrentRevision == status.UpdateRevision,
             controller.Spec.Replicas ?? 1,

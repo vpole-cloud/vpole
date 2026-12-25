@@ -33,6 +33,10 @@ type PostgresResourceDeploymentObserver
             deployment.Id
         )
 
+    member private _.IsCurrentPod(deployment: ResourceDeploymentReconciliationSnapshot) =
+        Func<V1Pod, bool>(fun pod ->
+            KubernetesWorkloadObservation.Generation(pod.Metadata, "pole.io/deployment-generation", true) = deployment.DesiredGeneration)
+
     member private _.ControllerMetadataAsync
         (
             cluster: PostgresCluster,
@@ -84,9 +88,7 @@ type PostgresResourceDeploymentObserver
                         identity,
                         meta,
                         "Cluster",
-                        deployment.DesiredGeneration,
-                        "pole.io/deployment-generation",
-                        true
+                        this.IsCurrentPod(deployment)
                     )
         }
 
@@ -128,12 +130,7 @@ type PostgresResourceDeploymentObserver
                         identity,
                         observed.Metadata,
                         HashSet<string>([ observed.Metadata.Uid ], StringComparer.Ordinal),
-                        Func<V1Pod, bool>(fun pod ->
-                            KubernetesWorkloadObservation.Generation(
-                                pod.Metadata,
-                                "pole.io/deployment-generation",
-                                true
-                            ) = deployment.DesiredGeneration),
+                        this.IsCurrentPod(deployment),
                         (observed.ReadyCondition || conforming)
                         && KubernetesWorkloadObservation.Generation(
                             observed.Metadata,

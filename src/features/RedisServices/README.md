@@ -21,6 +21,11 @@ profile, which must be available. Quota
 admission uses resolved requests, and StatefulSet manifests are rendered from the persisted
 deployment snapshot.
 
+The pod restarts only when its template changes, for example with another compute profile. The generation and the
+placement of a release stand on the StatefulSet itself (`RedisInKubernetes.BuildReleaseAnnotations`), so a release that
+leaves the pod alone does not interrupt the single replica. `KubernetesWorkloadObservation` reports a rollout as current
+when the StatefulSet carries the wanted generation and its pod has the current controller revision.
+
 ## Shared commands
 
 `RedisServices.Application/Commands` holds what a user and a repository can both ask for. The commands name the service,
