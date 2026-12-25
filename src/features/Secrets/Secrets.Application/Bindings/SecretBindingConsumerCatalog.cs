@@ -89,7 +89,7 @@ public sealed class SecretBindingConsumerCatalog
     {
         var value = DeclarationJson.Read<SecretBindingDeclaration>(spec);
         DeclarationJson.Require(
-            DeclarationNames.Valid(value.Secret) && value.Consumer is not null &&
+            DeclarationNames.Valid(value.Secret) && value.Consumer is { Kind: not null } &&
             DeclarationNames.Valid(value.Consumer.Name) && TryGet(value.Consumer.Kind, out var consumer) &&
             consumer.Usage == value.Usage && value.KeyMappings is { Count: <= SecretKeyReferenceRules.MaximumKeys } &&
             value.KeyMappings.All(pair => SecretKeyReferenceRules.ValidKey(pair.Key) &&
