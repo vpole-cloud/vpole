@@ -19,13 +19,17 @@ public static class NamedTargetAuthorization
         IServiceProvider services,
         CancellationToken cancellationToken)
     {
-        if (request is not (ITenantResourceByNameOperation or ITenantResourceGroupByNameTarget) ||
+        if (request is not (ITenantResourceByNameOperation or ITenantResourceGroupByNameTarget or
+                ITenantResourceByKindOperation) ||
             services.GetRequiredService<IActorContext>().Current is AutomationActor)
             return null;
 
         var authorizer = services.GetRequiredService<ResourceGroupAuthorizer>();
         var permission = TenantPermissionDeclarations.Of(request.GetType()) ?? throw new InvalidOperationException(
             $"Operation '{request.GetType().FullName}' declares no permission.");
+        if (request is ITenantResourceByKindOperation byKind)
+            return await ResolveKindsAsync(byKind, authorizer, permission, cancellationToken);
+
         var access = request is ITenantResourceGroupByNameTarget group
             ? await authorizer.AuthorizeResourceGroupByNameAsync(group, permission, cancellationToken)
             : await authorizer.AuthorizeResourceByNameAsync(
@@ -42,4 +46,29 @@ public static class NamedTargetAuthorization
                 new TenantPermissionRequired(required.Permission)),
         };
     }
+
+    private static async Task<PipelineRejected?> ResolveKindsAsync(
+        ITenantResourceByKindOperation operation,
+        ResourceGroupAuthorizer authorizer,
+        string permission,
+        CancellationToken cancellationToken)
+    {
+        if (Rejection(await authorizer.AuthorizeResourceByKindAsync(operation, permission, cancellationToken)) is { } rejected)
+            return rejected;
+        foreach (var target in await authorizer.AdditionalTargetsAsync(operation, cancellationToken))
+            if (Rejection(await authorizer.AuthorizeTargetAsync(operation, target, cancellationToken)) is { } refused)
+                return refused;
+        return null;
+    }
+
+    private static PipelineRejected? Rejection(ResourceTargetAccess access) => access switch
+    {
+        ResourceGroupAccessGranted => null,
+        ResourceGroupResourceNotFound missing => new PipelineRejected(
+            new TenantResourceNotFound(missing.ResourceId, missing.Problem)),
+        ResourceGroupPermissionRequired required => new PipelineRejected(
+            new TenantPermissionRequired(required.Permission)),
+        ResourceGroupTargetTypeUnknown unknown => throw new InvalidOperationException(
+            $"Test setup error: no resource kind '{unknown.ResourceTypeName}' is registered for '{unknown.Field}'."),
+    };
 }

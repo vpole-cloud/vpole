@@ -50,16 +50,14 @@ public sealed class ResourceConnectionsRoleMatrixTests(
             new
             {
                 name = "role-matrix-create",
-                sourceResourceType = "pole/web-service",
-                sourceResourceId = SourcePlaceholder,
-                destinationResourceType = "pole/redis",
-                destinationResourceId = DestinationPlaceholder,
-                endpointId = "redis",
+                source = new { kind = "WebService", name = "role-matrix" },
+                destination = new { kind = "RedisService", name = "role-matrix" },
+                endpoint = "redis",
             }),
         new GuardedAction(
             "delete resource connection",
             "DELETE",
-            $"/api/v1/resource-connections/{ConnectionPlaceholder}",
+            "/api/v1/resource-connections/role-matrix",
             ResourceConnectionsPermissions.Delete,
             TenantRole.Member),
     };

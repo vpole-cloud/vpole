@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Endpoints.Sources;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Contracts;
@@ -16,6 +17,7 @@ using Pole.Features.Secrets.Domain;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceConnections;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -33,17 +35,12 @@ public sealed class WebServiceDriftTests(
         await Pipeline.ResumeAsync(initial.Context!);
         var service = await Service();
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == service.Id).SingleAsync();
-        var connectionResult = await Services.GetRequiredService<PersistResourceConnectionCreation>()(
-            new CreateResourceConnectionCommand(
-                service.TenantId,
-                "self-http",
-                WebServiceResourceDeployment.ResourceType,
-                service.Id,
-                WebServiceResourceDeployment.ResourceType,
-                service.Id,
-                "http"),
-            Data.Actor);
-        var connection = Assert.IsType<ResourceConnection>(connectionResult.Value);
+        var connection = await Services.ConnectAsync(
+            Data,
+            "self-http",
+            new ResourceReference("WebService", service.Name),
+            new ResourceReference("WebService", service.Name),
+            "http");
         var connectionReferences = ImmutableDictionary<string, ConnectionEnvironmentReference>.Empty.Add(
             "SELF_HOST",
             new ConnectionEnvironmentReference(connection.Id, "Host", null));

@@ -95,11 +95,6 @@ public static class ResourceConnectionsFeature
         services.TryAddScoped<LoadResourceDeletionConfirmation>(provider => provider
             .GetRequiredService<MongoResourceDeletionConnections>()
             .ConfirmationAsync);
-        services.TryAddScoped<RunMongoOutcomeTransaction<CreateResourceConnectionPersistenceOutcome>>(provider =>
-            provider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
-        services.TryAddScoped<PersistResourceConnectionCreation>(provider => provider
-            .GetRequiredService<MongoCreateResourceConnection>()
-            .InvokeAsync);
         services.TryAddScoped<MongoResourceConnectionReads>();
         services.TryAddScoped<LoadResourceConnection>(provider => provider
             .GetRequiredService<MongoResourceConnectionReads>()
@@ -108,11 +103,6 @@ public static class ResourceConnectionsFeature
             .GetRequiredService<MongoResourceConnectionReads>()
             .LoadPageAsync);
         services.TryAddScoped<MongoBeginResourceConnectionDeletion>();
-        services.TryAddScoped<RunMongoOutcomeTransaction<DeleteResourceConnectionPersistenceOutcome>>(provider =>
-            provider.GetRequiredService<MongoRunTransaction>().InvokeOutcomeAsync);
-        services.TryAddScoped<BeginResourceConnectionDeletion>(provider => provider
-            .GetRequiredService<MongoBeginResourceConnectionDeletion>()
-            .InvokeAsync);
         services.TryAddScoped<MongoRecordResourceConnectionTarget>();
         services.TryAddScoped<MongoResourceConnectionTombstonePersistence>();
         services.TryAddScoped<RunMongoOutcomeTransaction<bool>>(provider => provider

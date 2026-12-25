@@ -184,14 +184,18 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
         Assert.Equal("Eligible", discovered!.Topology.Status);
         Assert.NotEqual(source.Group.DefaultIsolationScopeId, destination.Group.DefaultIsolationScopeId);
         await PlaceAsync(source, SourceType, Id());
+        var sourceName = (await Fixture.Database.GetCollection<WebService>("WebServices")
+            .Find(item => item.Id == source.Id)
+            .SingleAsync()).Name;
+        var destinationName = (await Fixture.Database.GetCollection<Redis>("RedisServices")
+            .Find(item => item.Id == destination.Id)
+            .SingleAsync()).Name;
         var response = await Client.PostAsJsonAsync(
             "/api/v1/resource-connections",
             new CreateResourceConnectionBody(
                 "stale",
-                SourceType.Value,
-                source.Id,
-                DestinationType.Value,
-                destination.Id,
+                new ResourceReference("WebService", sourceName),
+                new ResourceReference("RedisService", destinationName),
                 "redis"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal(

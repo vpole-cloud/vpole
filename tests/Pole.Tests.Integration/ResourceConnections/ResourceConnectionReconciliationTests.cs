@@ -49,11 +49,6 @@ public sealed class ResourceConnectionReconciliationTests(
         collection.AddSingleton<MongoRunTransaction>();
         collection.AddSingleton<StoreOutboxWrites>(Fixture.StoreOutboxWrites);
         collection.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        // Reconciliation is under test here; audit records of the deletion request are covered elsewhere.
-        collection.AddSingleton<LoadResourceRegistrationPlanningSnapshot>((_, _, _) =>
-            Task.FromResult<ResourceRegistrationPlanningSnapshot?>(null));
-        collection.AddSingleton<AppendTenantAuditRecord>((_, _, _) => Task.CompletedTask);
-        collection.AddSingleton<AppendTenantAuditRecords>((_, _, _) => Task.CompletedTask);
         collection.AddGitOpsFeature();
         collection.AddResourceConnectionsFeature();
         collection.RemoveAll<IResourceConnectionPolicyTarget>();
@@ -104,14 +99,8 @@ public sealed class ResourceConnectionReconciliationTests(
     public async Task DeleteRetriesFailedTargetThenPermanentlyRetainsHiddenCleanupAuthority()
     {
         var connection = ConnectionWithTwoTargets();
-        await Connections.InsertOneAsync(connection);
-        scope.ServiceProvider.GetRequiredService<ActorContext>()
-            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
-        var deletion = await scope.ServiceProvider.GetRequiredService<BeginResourceConnectionDeletion>()(
-            connection.TenantId,
-            connection.Id,
-            Data.Actor);
-        var deleting = Assert.IsType<ResourceConnection>(deletion.Value);
+        var deleting = connection.BeginDeletion(DateTime.UtcNow);
+        await Connections.InsertOneAsync(deleting);
         policy.CleanupFailureTarget = "target-2";
 
         await scope.ServiceProvider

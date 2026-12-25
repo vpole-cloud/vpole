@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
@@ -21,6 +22,7 @@ using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceConnections;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -46,7 +48,7 @@ public sealed class SeaweedFSDeletionTests(
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
         Saved(await SendAsync(Creation()));
         if (connected)
-            await ConnectAsync("manual", RedisResourceDeployment.ResourceType, await ConsumerIdAsync());
+            await ConnectAsync("manual", new ResourceReference("RedisService", Consumer));
         var usage = await UsageAsync();
 
         string[] kept = connected ? ["ResourceGroup", "RedisService"] : ["ResourceGroup"];
@@ -82,9 +84,9 @@ public sealed class SeaweedFSDeletionTests(
         await ApplyGroupsAsync();
         Saved(await SendAsync(Creation()));
         var service = await CreateWebServiceAsync();
-        await ConnectAsync("first", WebServiceResourceDeployment.ResourceType, service.Id);
+        await ConnectAsync("first", new ResourceReference("WebService", service.Name));
         var first = await DeletionAsync();
-        await ConnectAsync("second", WebServiceResourceDeployment.ResourceType, service.Id);
+        await ConnectAsync("second", new ResourceReference("WebService", service.Name));
         var both = await DeletionAsync();
         var before = await CountsAsync();
 
@@ -112,7 +114,7 @@ public sealed class SeaweedFSDeletionTests(
         var run = await RunRemovalAsync(
             files,
             ["ResourceGroup"],
-            () => ConnectAsync("late", WebServiceResourceDeployment.ResourceType, service.Id, Declared));
+            () => ConnectAsync("late", new ResourceReference("WebService", service.Name), Declared));
 
         Assert.Contains(run.Diagnostics, item => item.Code == nameof(GitLifecycleApprovalStale));
         Assert.IsType<ActiveSeaweedFSLifecycle>((await InstanceAsync(Declared)).Lifecycle);
@@ -125,7 +127,7 @@ public sealed class SeaweedFSDeletionTests(
     {
         await ApplyGroupsAsync();
         Saved(await SendAsync(Creation()));
-        await ConnectAsync("only", WebServiceResourceDeployment.ResourceType, (await CreateWebServiceAsync()).Id);
+        await ConnectAsync("only", new ResourceReference("WebService", (await CreateWebServiceAsync()).Name));
         var confirmation = (await DeletionAsync()).Confirmation;
         Saved(await SendAsync(Deletion(confirmation)));
         var (deleting, placement, before) =
@@ -150,7 +152,7 @@ public sealed class SeaweedFSDeletionTests(
         await ApplyGroupsAsync();
         Saved(await SendAsync(Creation()));
         var service = await CreateWebServiceAsync();
-        await ConnectAsync("objects", WebServiceResourceDeployment.ResourceType, service.Id);
+        await ConnectAsync("objects", new ResourceReference("WebService", service.Name));
         await ChangeAsync(service, "connected");
 
         Saved(await SendAsync(Deletion((await DeletionAsync()).Confirmation)));
@@ -164,7 +166,7 @@ public sealed class SeaweedFSDeletionTests(
         Assert.IsType<ActiveSeaweedFSLifecycle>((await InstanceAsync(Requested)).Lifecycle);
         Assert.Empty(await ConnectionsAsync());
         await ChangeAsync(service, "restored");
-        await ConnectAsync("objects", WebServiceResourceDeployment.ResourceType, service.Id);
+        await ConnectAsync("objects", new ResourceReference("WebService", service.Name));
     }
 
     private static DeleteSeaweedFS Deletion(IntegrationTestData data, string? confirmation) =>
@@ -200,27 +202,8 @@ public sealed class SeaweedFSDeletionTests(
             endpoint: s3
           """);
 
-    private async Task<string> ConsumerIdAsync() =>
-        (await RedisResources.Find(item => item.Name == Consumer).SingleAsync()).Id;
-
-    private async Task ConnectAsync(
-        string name,
-        ResourceTypeId sourceType,
-        string sourceId,
-        string destination = Requested)
-    {
-        var created = await Services.GetRequiredService<PersistResourceConnectionCreation>()(
-            new CreateResourceConnectionCommand(
-                Data.TenantId,
-                name,
-                sourceType,
-                sourceId,
-                SeaweedFSResourceDeployment.ResourceType,
-                (await InstanceAsync(destination)).Id,
-                "s3"),
-            Data.Actor);
-        Assert.True(created.Value is ResourceConnection, created.Value?.ToString());
-    }
+    private Task ConnectAsync(string name, ResourceReference source, string destination = Requested) =>
+        Services.ConnectAsync(Data, name, source, new ResourceReference("SeaweedFSService", destination), "s3");
 
     private Task<List<ResourceConnection>> ConnectionsAsync() =>
         Connections.Find(FilterDefinition<ResourceConnection>.Empty).ToListAsync();

@@ -24,16 +24,6 @@ public sealed record ResourceConnectionGitOwned(
     string Id
 );
 
-public union DeleteResourceConnectionPersistenceOutcome(
-    ResourceConnection,
-    ResourceConnectionMissing,
-    ResourceConnectionDeletionConflict,
-    ResourceConnectionGitOwned);
-
-public sealed record ResourceConnectionMissing(
-    string Id
-);
-
 /// <summary>
 ///     The connection is being deleted. <paramref name="Started" /> is false when an earlier request already did it, so
 ///     this one changed nothing.
@@ -48,54 +38,13 @@ internal union BeginResourceConnectionDeletionOutcome(
     ResourceConnectionDeletionConflict,
     ResourceConnectionGitOwned);
 
-public delegate Task<DeleteResourceConnectionPersistenceOutcome> BeginResourceConnectionDeletion(
-    string tenantId,
-    string connectionId,
-    AuditActor actor,
-    CancellationToken cancellationToken = default);
-
 internal sealed class MongoBeginResourceConnectionDeletion(
     IMongoCollection<ResourceConnection> connections,
-    RunMongoOutcomeTransaction<DeleteResourceConnectionPersistenceOutcome> transactions,
     StoreOutboxWrites storeOutboxWrites,
     IGitOwnership git,
-    TimeProvider timeProvider,
-    ResourceConnectionAuditEntries auditEntries,
-    AppendTenantAuditRecords appendAuditRecords
+    TimeProvider timeProvider
 )
 {
-    public Task<DeleteResourceConnectionPersistenceOutcome> InvokeAsync(
-        string tenantId,
-        string connectionId,
-        AuditActor actor,
-        CancellationToken cancellationToken = default) => transactions(
-        async (transaction, ct) =>
-        {
-            var session = transaction.Session;
-            if (await LoadAsync(tenantId, connectionId, session, ct) is not { } current)
-                return transaction.Abort(new ResourceConnectionMissing(connectionId));
-            return await BeginAsync(current, session, ct) switch
-            {
-                ResourceConnectionDeletion deletion => transaction.Commit(await RecordAsync(deletion)),
-                ResourceConnectionDeletionConflict conflict => transaction.Abort(conflict),
-                ResourceConnectionGitOwned owned => transaction.Abort(owned),
-            };
-
-            async Task<ResourceConnection> RecordAsync(ResourceConnectionDeletion deletion)
-            {
-                if (!deletion.Started)
-                    return deletion.Connection;
-                var mutation = await auditEntries.MutationAsync(
-                    deletion.Connection,
-                    ResourceConnectionAudit.DeletionRequested,
-                    session,
-                    ct);
-                await appendAuditRecords(mutation.RecordsOf(actor), session, ct);
-                return deletion.Connection;
-            }
-        },
-        cancellationToken);
-
     public Task<ResourceConnection?> LoadAsync(
         string tenantId,
         string connectionId,

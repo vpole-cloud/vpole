@@ -29,6 +29,8 @@ export interface ResourceRegistration {
   registrationId: string
   resourceId: string
   resourceTypeId: string
+  /** Names the resource together with its name in a request; null for a type that has no kind. */
+  kind: string | null
   displayName: string
   owningPluginId?: string | null
   createdAtUtc: string

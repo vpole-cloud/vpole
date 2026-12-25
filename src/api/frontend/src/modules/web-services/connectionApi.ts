@@ -25,15 +25,19 @@ export function fetchResourceConnections(
   )
 }
 
+/** Names a resource as a manifest does. */
+export interface ResourceReference {
+  kind: string
+  name: string
+}
+
 export function createResourceConnection(
   base: string,
   input: {
     name: string
-    sourceResourceType: string
-    sourceResourceId: string
-    destinationResourceType: string
-    destinationResourceId: string
-    endpointId: string
+    source: ResourceReference
+    destination: ResourceReference
+    endpoint: string
   },
   token?: string,
   tenantId?: string,
@@ -45,15 +49,20 @@ export function createResourceConnection(
   )
 }
 
+/** Deletes the connection only while it is the one that was read: another version answers 412. */
 export function deleteResourceConnection(
   base: string,
-  id: string,
+  { id, name, generation }: Pick<ResourceConnection, 'id' | 'name' | 'generation'>,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) {
   return sendJson<{ id: string; generation: number; status: string }>(
-    `${base}/api/v1/resource-connections/${encodeURIComponent(id)}`,
-    { method: 'DELETE', headers: buildHeaders(token, tenantId), signal },
+    `${base}/api/v1/resource-connections/${encodeURIComponent(name)}`,
+    {
+      method: 'DELETE',
+      headers: { ...buildHeaders(token, tenantId), 'If-Match': `"${id}.${generation}"` },
+      signal,
+    },
   )
 }

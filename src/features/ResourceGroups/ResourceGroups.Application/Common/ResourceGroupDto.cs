@@ -19,10 +19,14 @@ public sealed record ResourceGroupDto(
     GitResourceStatus? GitOps = null
 );
 
+/// <param name="Kind">
+///     The kind that names this resource in a manifest and in a request, or null for a type that has none.
+/// </param>
 public sealed record ResourceRegistrationDto(
     string RegistrationId,
     string ResourceId,
     string ResourceTypeId,
+    string? Kind,
     string DisplayName,
     string? OwningPluginId,
     DateTime CreatedAtUtc,

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
@@ -24,6 +25,7 @@ using Pole.Features.StorageProfiles.Contracts;
 using Pole.Features.StorageProfiles.Domain;
 using Pole.Mediator;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceConnections;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -268,21 +270,12 @@ public sealed class RedisCommandParityTests(
           """);
 
     /// <summary>A user connects the service to itself: the smallest connection that its deletion must remove.</summary>
-    private async Task ConnectAsync(string service, string name)
-    {
-        var redis = await RedisResources.Find(item => item.Name == service).SingleAsync();
-        Assert.IsType<ResourceConnection>(
-            (await Services.GetRequiredService<PersistResourceConnectionCreation>()(
-                new CreateResourceConnectionCommand(
-                    Data.TenantId,
-                    name,
-                    RedisResourceDeployment.ResourceType,
-                    redis.Id,
-                    RedisResourceDeployment.ResourceType,
-                    redis.Id,
-                    RedisConnectionEndpoints.Redis.Id),
-                Data.Actor)).Value);
-    }
+    private Task ConnectAsync(string service, string name) => Services.ConnectAsync(
+        Data,
+        name,
+        new ResourceReference("RedisService", service),
+        new ResourceReference("RedisService", service),
+        RedisConnectionEndpoints.Redis.Id);
 
     private async Task<ResourceDeletionConnections> DeletionAsync() => Assert.IsType<ResourceDeletionConnections>(
         Assert.IsType<GetRedisServiceDeletionOutcome>(

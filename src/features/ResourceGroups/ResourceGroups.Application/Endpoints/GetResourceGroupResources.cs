@@ -59,7 +59,8 @@ public union GetResourceGroupResourcesOutcome(PaginatedResponse<ResourceRegistra
 
 public sealed class GetResourceGroupResourcesHandler(
     LoadResourceGroup loadResourceGroup,
-    LoadResourceRegistrationPage loadResourceRegistrationPage
+    LoadResourceRegistrationPage loadResourceRegistrationPage,
+    ResourceGroupLocators resourceTypes
 ) : IMediatorOutcomeHandler<GetResourceGroupResourcesRequest, GetResourceGroupResourcesOutcome>
 {
     public async Task<GetResourceGroupResourcesOutcome> HandleAsync(
@@ -78,7 +79,7 @@ public sealed class GetResourceGroupResourcesHandler(
                 request.PageSize),
             cancellationToken);
         return new PaginatedResponse<ResourceRegistrationDto>(
-            page.Items.Select(item => item.ToDto()),
+            page.Items.Select(item => item.ToDto(resourceTypes.FindNamed(item.ResourceTypeId)?.Named?.Kind)),
             page.TotalCount,
             request.PageNumber,
             request.PageSize);

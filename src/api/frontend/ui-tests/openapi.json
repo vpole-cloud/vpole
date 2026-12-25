@@ -9871,6 +9871,7 @@
     "/api/v1/resource-connections": {
       "post": {
         "tags": ["ResourceConnections"],
+        "description": "Lets the source reach one endpoint of the destination. Both are named by kind and name, as in a ResourceConnection manifest, and the user needs the write permission in both resource groups.",
         "operationId": "CreateResourceConnection",
         "parameters": [
           {
@@ -10027,6 +10028,7 @@
     "/api/v1/resource-connections/{Id}": {
       "get": {
         "tags": ["ResourceConnections"],
+        "description": "Gets a connection by its ID. The ETag is its version, for If-Match in a deletion.",
         "operationId": "GetResourceConnection",
         "parameters": [
           {
@@ -10058,13 +10060,16 @@
             }
           }
         }
-      },
+      }
+    },
+    "/api/v1/resource-connections/{Name}": {
       "delete": {
         "tags": ["ResourceConnections"],
+        "description": "Deletes the connection with this name; its network policies are removed afterwards. With If-Match, only the version that GET /resource-connections/{id} returned as its ETag is deleted; otherwise the answer is 412.",
         "operationId": "DeleteResourceConnection",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -10075,6 +10080,13 @@
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -12675,38 +12687,25 @@
         "additionalProperties": false
       },
       "CreateResourceConnectionBody": {
-        "required": [
-          "name",
-          "sourceResourceType",
-          "sourceResourceId",
-          "destinationResourceType",
-          "destinationResourceId",
-          "endpointId"
-        ],
+        "required": ["name", "source", "destination", "endpoint"],
         "type": "object",
         "properties": {
           "name": {
             "type": "string"
           },
-          "sourceResourceType": {
-            "type": "string"
+          "source": {
+            "$ref": "#/components/schemas/ResourceReference"
           },
-          "sourceResourceId": {
-            "type": "string"
+          "destination": {
+            "$ref": "#/components/schemas/ResourceReference"
           },
-          "destinationResourceType": {
-            "type": "string"
-          },
-          "destinationResourceId": {
-            "type": "string"
-          },
-          "endpointId": {
+          "endpoint": {
             "type": "string"
           }
         }
       },
       "CreateResourceConnectionResponse": {
-        "required": ["id", "name", "endpointId", "generation", "status", "targetIds"],
+        "required": ["id", "name", "endpointId", "generation", "status"],
         "type": "object",
         "properties": {
           "id": {
@@ -12725,12 +12724,6 @@
           },
           "status": {
             "type": "string"
-          },
-          "targetIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         }
       },
@@ -18832,11 +18825,24 @@
           }
         }
       },
+      "ResourceReference": {
+        "required": ["kind", "name"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ResourceRegistrationDto": {
         "required": [
           "registrationId",
           "resourceId",
           "resourceTypeId",
+          "kind",
           "displayName",
           "owningPluginId",
           "createdAtUtc",
@@ -18852,6 +18858,9 @@
           },
           "resourceTypeId": {
             "type": "string"
+          },
+          "kind": {
+            "type": ["null", "string"]
           },
           "displayName": {
             "type": "string"

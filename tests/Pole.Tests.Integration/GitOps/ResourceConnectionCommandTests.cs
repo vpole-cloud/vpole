@@ -303,6 +303,26 @@ public sealed class ResourceConnectionCommandTests(
     }
 
     [Fact]
+    public async Task A_deletion_refuses_an_accepted_version_that_is_outdated()
+    {
+        await ApplyServicesAsync();
+        Saved(await SendAsync(Creation()));
+        var current = await ConnectionAsync(Requested);
+        var accepted = new ResourceConnectionPlanningVersion(current.Id, current.Revision, current.ReferenceFence);
+
+        foreach (var outdated in new[]
+                 {
+                     accepted with { Revision = accepted.Revision + 1 },
+                     accepted with { ReferenceFence = accepted.ReferenceFence + 1 },
+                 })
+            Assert.IsType<ResourceConnectionDeletionConflict>(
+                Refused(await SendAsync(new DeleteResourceConnection(Data.TenantId, Requested, Accepted: outdated))));
+
+        Assert.IsType<ActiveResourceConnection>((await ConnectionAsync(Requested)).Lifecycle);
+        Saved(await SendAsync(new DeleteResourceConnection(Data.TenantId, Requested, Accepted: accepted)));
+    }
+
+    [Fact]
     public async Task An_automation_actor_without_accepted_IDs_changes_nothing()
     {
         await ApplyServicesAsync();

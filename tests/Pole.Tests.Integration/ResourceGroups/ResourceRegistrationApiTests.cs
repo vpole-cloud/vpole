@@ -17,18 +17,22 @@ public sealed class ResourceRegistrationApiTests(
     MongoReplicaSetFixture fixture
 ) : ApiIntegrationTestBase(fixture)
 {
-    [Fact]
-    public async Task List_ReturnsTenantScopedRegistrationPage()
+    /// <summary>The kind names a resource in a request; a type that no manifest declares has none.</summary>
+    [Theory]
+    [InlineData("pole/web-service", "WebService")]
+    [InlineData("pole/redis", "RedisService")]
+    [InlineData("third-party/widget", null)]
+    public async Task List_ReturnsTenantScopedRegistrationPage(string type, string? kind)
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         await Fixture.DbContext.ResourceRegistrations.InsertOneAsync(
             ResourceRegistrationFactory.Create(
                 group.TenantId,
                 group.Id,
-                ResourceTypeId.Create("third-party/widget"),
+                ResourceTypeId.Create(type),
                 "widget-1",
                 "Widget",
-                "third-party",
+                kind is null ? "third-party" : null,
                 new ResourceRegistrationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow)));
 
         using var response = await Client.GetAsync(
@@ -39,7 +43,8 @@ public sealed class ResourceRegistrationApiTests(
         Assert.NotNull(page);
         Assert.Equal(1, page.TotalCount);
         var registration = Assert.Single(page.Items);
-        Assert.Equal("third-party/widget", registration.ResourceTypeId);
+        Assert.Equal(type, registration.ResourceTypeId);
+        Assert.Equal(kind, registration.Kind);
         Assert.Equal("widget-1", registration.ResourceId);
     }
 
