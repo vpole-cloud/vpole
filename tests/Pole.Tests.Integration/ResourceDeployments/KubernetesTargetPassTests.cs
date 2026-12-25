@@ -12,27 +12,62 @@ public sealed class KubernetesTargetPassTests
 {
     private readonly ManualClock _clock = new();
     private readonly RecordingLogger _logger = new();
+    private readonly List<string> _started = [];
+    private readonly KubernetesTargetPass<KubernetesTargetPassTests> _pass;
+
+    public KubernetesTargetPassTests() => _pass = new KubernetesTargetPass<KubernetesTargetPassTests>(_clock, _logger);
 
     [Fact]
     public async Task Slow_target_starts_nothing_after_the_limit_and_reports_what_it_left_out()
     {
-        var handled = new ConcurrentQueue<Item>();
-        Item[] items = [new("slow", 1), new("slow", 1), new("slow", 0), new("slow", 1), new("other", 0)];
-
         await RunAsync(
-            items,
-            item =>
-            {
-                handled.Enqueue(item);
-                // The second item of the slow target reaches the limit.
-                if (item.Target == "slow")
-                    _clock.Advance(KubernetesTargetPass.StartLimit / 2);
-                return Task.CompletedTask;
-            });
+            [new("slow", "a"), new("slow", "b"), new("slow", "removal", true), new("slow", "c")],
+            // The second item reaches the limit.
+            KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit / 2);
 
-        Assert.Equal([0, 1], handled.Where(item => item.Target == "slow").Select(item => item.Order));
-        Assert.Single(handled, item => item.Target == "other");
+        Assert.Equal(2, _started.Count);
+        Assert.Equal("removal", _started[0]);
         Assert.Equal("Deployment target slow is slow: 2 items wait for the next pass.", Assert.Single(_logger.Messages));
+    }
+
+    [Fact]
+    public async Task Removal_that_fills_every_pass_takes_its_turn()
+    {
+        Item[] items = [new("slow", "removal", true), new("slow", "other")];
+
+        for (var pass = 0; pass < 4; pass++)
+            await RunAsync(items, KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit);
+
+        Assert.Equal(["removal", "other", "removal", "other"], _started);
+    }
+
+    [Fact]
+    public async Task Every_item_starts_within_as_many_passes_as_the_target_has_items()
+    {
+        var items = Enumerable.Range(0, 6).Select(index => new Item("slow", $"item-{index}", index < 2)).ToArray();
+
+        for (var round = 0; round < 3; round++)
+        {
+            _started.Clear();
+            for (var pass = 0; pass < items.Length; pass++)
+                await RunAsync(items, KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit);
+            Assert.Equal(items.Select(item => item.Key), _started.Order(StringComparer.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task New_removal_goes_first_and_an_item_that_was_gone_is_new_again()
+    {
+        var limit = KubernetesTargetPass<KubernetesTargetPassTests>.StartLimit;
+        Item[] known = [new("slow", "a"), new("slow", "b")];
+        await RunAsync(known, TimeSpan.Zero);
+        await RunAsync(known[1..], TimeSpan.Zero);
+        _started.Clear();
+
+        await RunAsync([.. known, new("slow", "removal", true)], limit);
+        await RunAsync([.. known, new("slow", "removal", true)], limit);
+
+        Assert.Equal(["removal", "a"], _started);
     }
 
     [Fact]
@@ -43,7 +78,7 @@ public sealed class KubernetesTargetPassTests
         var started = 0;
 
         var pass = RunAsync(
-            [new("stalled", 0), new("stalled", 0), new("other", 0)],
+            [new("stalled", "a"), new("stalled", "b"), new("other", "c")],
             async item =>
             {
                 if (item.Target == "other")
@@ -69,24 +104,34 @@ public sealed class KubernetesTargetPassTests
     public async Task Cancelled_pass_starts_nothing()
     {
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(
-            [new("any", 0)],
+            [new("any", "a")],
             _ => throw new InvalidOperationException("The pass was cancelled before it started."),
             new CancellationToken(true)));
     }
 
+    /// <summary>Records the order of one target, where every item takes the same time.</summary>
+    private Task RunAsync(Item[] items, TimeSpan duration) => RunAsync(
+        items,
+        item =>
+        {
+            _started.Add(item.Key);
+            _clock.Advance(duration);
+            return Task.CompletedTask;
+        });
+
     private Task RunAsync(Item[] items, Func<Item, Task> handle, CancellationToken cancellationToken = default) =>
-        KubernetesTargetPass.RunAsync(
+        _pass.RunAsync(
             items,
             item => item.Target,
-            item => item.Order,
+            item => item.Key,
+            item => item.RemovesAccess,
             handle,
-            _clock,
-            _logger,
             cancellationToken);
 
     private sealed record Item(
         string Target,
-        int Order
+        string Key,
+        bool RemovesAccess = false
     );
 
     private sealed class ManualClock : TimeProvider
@@ -100,7 +145,7 @@ public sealed class KubernetesTargetPassTests
         public void Advance(TimeSpan time) => _ticks += time.Ticks;
     }
 
-    private sealed class RecordingLogger : ILogger
+    private sealed class RecordingLogger : ILogger<KubernetesTargetPassTests>
     {
         public ConcurrentQueue<string> Messages { get; } = new();
 

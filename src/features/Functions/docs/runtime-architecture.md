@@ -149,7 +149,7 @@ durably records completion, so user handlers must tolerate a repeated occurrence
 
 All server instances run the scaler loop, but the revision grain leases ownership to only one scaler
 at a time. The loop handles deployment targets side by side. After 30 seconds a target starts no further
-revision and leaves the rest to the next pass. Demand includes:
+revision, and the next pass begins with new revisions and then those that waited longest. Demand includes:
 
 - live distributed admissions;
 - pending durable timer invocations;

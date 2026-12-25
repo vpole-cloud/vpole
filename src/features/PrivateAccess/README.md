@@ -86,9 +86,11 @@ memory of each server process, so a restart or another replica may start it agai
 response, such as a refused connection or a timeout, does not count and leaves the gateway in place; the
 [runtime cell's own check](../../../docs/workload-placement.md) counts it, and a failed cell withdraws the gateway.
 
-Deployment targets are handled side by side, so one that does not answer does not hold up the others. On each target,
-removed gateways and endpoints come first. After 30 seconds a target starts nothing more, writes the number of items
-left to the log and continues in the next pass.
+Deployment targets are handled side by side, so one that does not answer does not hold up the others. After 30 seconds
+a target starts nothing more in this pass and writes the number of items left to the log. On each target, new work comes
+first, beginning with the removal of gateways and endpoints. After that, the work that started longest ago is next.
+Every pass starts at least one item on each target, so an item waits for at most as many passes as its target has
+items, not counting new ones. This order is kept in the memory of each server process.
 
 Reconciliation installs or updates a single restricted gateway
 Deployment and exact NetworkPolicies before registering its certificate pin. Revoked or expired

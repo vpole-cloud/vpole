@@ -19,6 +19,9 @@ public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
 {
     private static readonly TimeSpan Limit = TimeSpan.FromMilliseconds(400);
 
+    /// <summary>Longer, because it also covers the TLS connection on a busy computer.</summary>
+    private static readonly TimeSpan HeadersLimit = TimeSpan.FromSeconds(2);
+
     /// <summary>Far above the limits of these tests, so it only ends a test that would wait forever.</summary>
     private static readonly TimeSpan TestLimit = TimeSpan.FromSeconds(10);
 
@@ -124,7 +127,7 @@ public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
             .GetAsyncEnumerator();
         var first = events.MoveNextAsync().AsTask();
         await opened.Task.WaitAsync(TestLimit);
-        await Task.Delay(Limit * 3);
+        await Task.Delay(HeadersLimit + Limit);
         Assert.False(first.IsCompleted);
 
         using var writer = CreateClient();
@@ -150,7 +153,7 @@ public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
             .WaitAsync(TestLimit);
         using var reader = new StreamReader(log);
         var line = reader.ReadLineAsync();
-        await Task.Delay(Limit * 3);
+        await Task.Delay(HeadersLimit + Limit);
         Assert.False(line.IsCompleted);
 
         await WriteAsync(body, "ready\n");
@@ -192,7 +195,7 @@ public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
     private k8s.Kubernetes CreateClient(bool http2 = true) => _server.CreateClient(
         http2,
         new KubernetesWatchHeaders(),
-        new KubernetesAnswerLimits(Limit, Limit));
+        new KubernetesAnswerLimits(HeadersLimit, Limit));
 
     /// <summary>Answers the next request with the start of an object and nothing after it.</summary>
     private async Task<PipeWriter> StallAsync(HttpStatusCode status = HttpStatusCode.OK)

@@ -3,8 +3,11 @@
 
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.PrivateAccess.Contracts;
 using Pole.Features.PrivateAccess.Runtime;
 using Xunit;
@@ -74,6 +77,9 @@ public sealed class PrivateAccessGatewayReconcilerTests
                     BrokerAddresses = ["192.0.2.8"],
                 }),
             TimeProvider.System,
+            new KubernetesTargetPass<PrivateAccessGatewayReconciler>(
+                TimeProvider.System,
+                NullLogger<PrivateAccessGatewayReconciler>.Instance),
             NullLogger<PrivateAccessGatewayReconciler>.Instance);
 
         await reconciler.RunAsync(CancellationToken.None);
@@ -136,6 +142,9 @@ public sealed class PrivateAccessGatewayReconcilerTests
                     BrokerAddresses = ["192.0.2.8"],
                 }),
             TimeProvider.System,
+            new KubernetesTargetPass<PrivateAccessGatewayReconciler>(
+                TimeProvider.System,
+                NullLogger<PrivateAccessGatewayReconciler>.Instance),
             NullLogger<PrivateAccessGatewayReconciler>.Instance);
 
         await reconciler.RunAsync(CancellationToken.None);
@@ -200,6 +209,9 @@ public sealed class PrivateAccessGatewayReconcilerTests
                     BrokerAddresses = ["192.0.2.8"],
                 }),
             TimeProvider.System,
+            new KubernetesTargetPass<PrivateAccessGatewayReconciler>(
+                TimeProvider.System,
+                NullLogger<PrivateAccessGatewayReconciler>.Instance),
             NullLogger<PrivateAccessGatewayReconciler>.Instance);
 
         await reconciler.RunAsync(CancellationToken.None);
@@ -265,6 +277,9 @@ public sealed class PrivateAccessGatewayReconcilerTests
                     BrokerAddresses = ["192.0.2.8"],
                 }),
             TimeProvider.System,
+            new KubernetesTargetPass<PrivateAccessGatewayReconciler>(
+                TimeProvider.System,
+                NullLogger<PrivateAccessGatewayReconciler>.Instance),
             NullLogger<PrivateAccessGatewayReconciler>.Instance);
 
         await reconciler.RunAsync(CancellationToken.None);
@@ -306,7 +321,7 @@ public sealed class PrivateAccessGatewayReconcilerTests
     }
 
     [Fact]
-    public async Task EveryRemovalOfAccess_ComesBeforeAnyEnsureOnTheTarget()
+    public async Task EveryNewRemovalOfAccess_ComesBeforeAnyEnsureOnTheTarget()
     {
         var targetId = new string('b', 24);
         var kept = Endpoint(6379);
@@ -342,6 +357,94 @@ public sealed class PrivateAccessGatewayReconcilerTests
     }
 
     [Fact]
+    public async Task RemovalThatFillsEveryPass_LeavesRoomForTheEnsuresOnTheTarget()
+    {
+        var targetId = new string('b', 24);
+        var clock = new ManualClock();
+        var pass = new KubernetesTargetPass<PrivateAccessGatewayReconciler>(
+            clock,
+            NullLogger<PrivateAccessGatewayReconciler>.Instance);
+        var steps = new List<string>();
+
+        for (var index = 0; index < 4; index++)
+        {
+            steps.Add("pass");
+            // The service creates the reconciler again for every pass.
+            await Reconciler(
+                    [State(1, targetId), State(2, targetId, Endpoint(6379))],
+                    [Gateway(2, targetId, [Endpoint(5432)])],
+                    ensure: (identity, _) =>
+                    {
+                        steps.Add(identity.TenantId == TenantId(1) ? "ensure" : "unexpected");
+                        return Task.FromResult<EnsurePrivateAccessGatewayOutcome>(
+                            new PrivateAccessGatewayCredentialMissing());
+                    },
+                    delete: _ => steps.Add("unexpected"),
+                    deleteEndpoint: _ =>
+                    {
+                        steps.Add("stale");
+                        clock.Advance(KubernetesTargetPass<PrivateAccessGatewayReconciler>.StartLimit);
+                        return new PrivateAccessGatewayCleanupPending();
+                    },
+                    pass: pass)
+                .RunAsync(CancellationToken.None);
+        }
+
+        Assert.Equal(["pass", "stale"], steps.Take(2));
+        Assert.Contains("ensure", steps);
+        Assert.DoesNotContain("unexpected", steps);
+    }
+
+    [Fact]
+    public async Task EnsureWhoseTurnComesBeforeTheRemoval_RemovesTheStaleEndpointsItself()
+    {
+        var targetId = new string('b', 24);
+        var clock = new ManualClock();
+        var pass = new KubernetesTargetPass<PrivateAccessGatewayReconciler>(
+            clock,
+            NullLogger<PrivateAccessGatewayReconciler>.Instance);
+        var steps = new List<string>();
+        var reconciler = Reconciler(
+            [State(1, targetId, Endpoint(6379))],
+            [Gateway(1, targetId, [Endpoint(5432)])],
+            ensure: (_, _) =>
+            {
+                steps.Add("ensure");
+                return Task.FromResult<EnsurePrivateAccessGatewayOutcome>(new PrivateAccessGatewayCredentialMissing());
+            },
+            delete: _ => steps.Add("unexpected"),
+            deleteEndpoint: _ =>
+            {
+                steps.Add("stale");
+                if (steps.Count > 1)
+                    return new PrivateAccessGatewayDeleted();
+                // The first removal fills its pass, so the ensure is next.
+                clock.Advance(KubernetesTargetPass<PrivateAccessGatewayReconciler>.StartLimit);
+                return new PrivateAccessGatewayCleanupPending();
+            },
+            pass: pass);
+
+        await reconciler.RunAsync(CancellationToken.None);
+        await reconciler.RunAsync(CancellationToken.None);
+
+        Assert.Equal(["stale", "stale", "ensure"], steps);
+    }
+
+    [Fact]
+    public void OrderOfThePasses_OutlivesTheReconciler()
+    {
+        var services = new ServiceCollection();
+        services.AddPrivateAccessRuntime(new ConfigurationBuilder().Build());
+
+        Assert.Equal(
+            ServiceLifetime.Singleton,
+            Assert.Single(
+                    services,
+                    service => service.ServiceType == typeof(KubernetesTargetPass<PrivateAccessGatewayReconciler>))
+                .Lifetime);
+    }
+
+    [Fact]
     public async Task GatewayWithAStaleEndpointThatIsStillThere_IsNotEnsured()
     {
         var targetId = new string('b', 24);
@@ -367,7 +470,8 @@ public sealed class PrivateAccessGatewayReconcilerTests
         IReadOnlyList<PersistedGateway> registered,
         Func<PrivateAccessGatewayIdentity, CancellationToken, Task<EnsurePrivateAccessGatewayOutcome>> ensure,
         Action<PrivateAccessGatewayIdentity> delete,
-        Func<int, DeletePrivateAccessGatewayOutcome>? deleteEndpoint = null) => new(
+        Func<int, DeletePrivateAccessGatewayOutcome>? deleteEndpoint = null,
+        KubernetesTargetPass<PrivateAccessGatewayReconciler>? pass = null) => new(
         _ => Task.FromResult(desired),
         _ => Task.FromResult(registered),
         (_, _) => Task.FromResult(true),
@@ -388,7 +492,21 @@ public sealed class PrivateAccessGatewayReconcilerTests
                 BrokerAddresses = ["192.0.2.8"],
             }),
         TimeProvider.System,
+        pass ?? new KubernetesTargetPass<PrivateAccessGatewayReconciler>(
+            TimeProvider.System,
+            NullLogger<PrivateAccessGatewayReconciler>.Instance),
         NullLogger<PrivateAccessGatewayReconciler>.Instance);
+
+    private sealed class ManualClock : TimeProvider
+    {
+        private long _ticks;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _ticks;
+
+        public void Advance(TimeSpan time) => _ticks += time.Ticks;
+    }
 
     private static string TenantId(int index) => index.ToString("x24");
 

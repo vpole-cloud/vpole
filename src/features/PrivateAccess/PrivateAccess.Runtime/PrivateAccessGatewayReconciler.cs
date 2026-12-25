@@ -41,6 +41,7 @@ public sealed class PrivateAccessGatewayReconciler(
     DeletePrivateAccessGateway deleteGateway,
     IOptions<PrivateAccessBrokerOptions> configured,
     TimeProvider time,
+    KubernetesTargetPass<PrivateAccessGatewayReconciler> targetPass,
     ILogger<PrivateAccessGatewayReconciler> logger
 )
 {
@@ -58,39 +59,46 @@ public sealed class PrivateAccessGatewayReconciler(
         {
             registeredByKey.TryGetValue((state.TenantId, state.DeploymentTargetId), out var current);
             var stale = current?.Endpoints.Except(state.Endpoints).ToArray() ?? [];
-            var removed = stale.Length == 0;
-            if (!removed)
+            var removal = new StaleEndpointRemoval(stale, deleteEndpoint);
+            if (stale.Length > 0)
                 work.Add(
                     new GatewayWork(
+                        state.TenantId,
                         state.DeploymentTargetId,
+                        // More stale endpoints are new work, which goes first.
+                        $"cleanup:{string.Join(',', stale.Select(endpoint => endpoint.ToString()))}",
                         true,
-                        "cleanup",
-                        async ct => removed = await RemoveEndpointsAsync(current!.Identity, stale, ct)));
+                        ct => removal.RunAsync(current!.Identity, ct)));
             work.Add(
                 new GatewayWork(
+                    state.TenantId,
                     state.DeploymentTargetId,
-                    false,
                     "ensure",
-                    // Stale endpoints that are still there keep the gateway as it is until the next pass.
-                    ct => removed ? EnsureAsync(state, current, ct) : Task.CompletedTask));
+                    false,
+                    async ct =>
+                    {
+                        // Its turn can come before that of the removal. While stale endpoints are still there, the
+                        // gateway stays as it is.
+                        if (stale.Length == 0 || await removal.RunAsync(current!.Identity, ct))
+                            await EnsureAsync(state, current, ct);
+                    }));
         }
 
         work.AddRange(
             registeredByKey.Where(registration => !desiredByKey.ContainsKey(registration.Key))
                 .Select(registration => new GatewayWork(
+                    registration.Key.TenantId,
                     registration.Key.DeploymentTargetId,
+                    "withdrawal",
                     true,
-                    "cleanup",
                     ct => WithdrawAsync(registration.Value, ct))));
 
-        // Everything that removes access comes first, so a slow target never postpones it in favour of other work.
-        await KubernetesTargetPass.RunAsync(
+        await targetPass.RunAsync(
             work,
             item => item.DeploymentTargetId,
-            item => item.RemovesAccess ? 0 : 1,
+            item => $"{item.TenantId}/{item.DeploymentTargetId}/{item.Kind}",
+            item => item.RemovesAccess,
             item => RunIsolatedAsync(item, cancellationToken),
-            time,
-            logger,
             cancellationToken);
     }
 
@@ -110,21 +118,9 @@ public sealed class PrivateAccessGatewayReconciler(
         {
             logger.LogWarning(
                 "Private Access gateway {Operation} will retry after {FailureType}.",
-                work.Operation,
+                work.RemovesAccess ? "cleanup" : "ensure",
                 exception.GetType().Name);
         }
-    }
-
-    private async Task<bool> RemoveEndpointsAsync(
-        PrivateAccessGatewayIdentity identity,
-        IReadOnlyList<PrivateAccessGatewayEndpointSnapshot> stale,
-        CancellationToken cancellationToken)
-    {
-        foreach (var endpoint in stale)
-            if (await deleteEndpoint(identity, ToRuntimeEndpoint(endpoint), cancellationToken) is not
-                PrivateAccessGatewayDeleted)
-                return false;
-        return true;
     }
 
     private async Task EnsureAsync(
@@ -295,11 +291,34 @@ public sealed class PrivateAccessGatewayReconciler(
     }
 
     private sealed record GatewayWork(
+        string TenantId,
         string DeploymentTargetId,
+        string Kind,
         bool RemovesAccess,
-        string Operation,
         Func<CancellationToken, Task> RunAsync
     );
+
+    /// <summary>Two items of a gateway need this removal, and one pass tries it only once.</summary>
+    private sealed class StaleEndpointRemoval(
+        IReadOnlyList<PrivateAccessGatewayEndpointSnapshot> stale,
+        DeletePrivateAccessGatewayEndpoint deleteEndpoint
+    )
+    {
+        private bool? _removed;
+
+        public async Task<bool> RunAsync(PrivateAccessGatewayIdentity identity, CancellationToken cancellationToken)
+        {
+            if (_removed is { } removed)
+                return removed;
+            _removed = false;
+            foreach (var endpoint in stale)
+                if (await deleteEndpoint(identity, ToRuntimeEndpoint(endpoint), cancellationToken) is not
+                    PrivateAccessGatewayDeleted)
+                    return false;
+            _removed = true;
+            return true;
+        }
+    }
 }
 
 internal sealed class PrivateAccessGatewayReconciliationService(

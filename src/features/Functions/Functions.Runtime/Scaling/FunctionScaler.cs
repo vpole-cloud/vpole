@@ -53,6 +53,7 @@ public sealed class FunctionScaler(
     private readonly string ownerId = $"function-scaler-{Guid.NewGuid():N}";
 
     private readonly ConcurrentDictionary<string, RevisionState> states = new(StringComparer.Ordinal);
+    private readonly KubernetesTargetPass<FunctionScaler> targetPass = new(timeProvider, logger);
 
     public void Dispose()
     {
@@ -67,13 +68,12 @@ public sealed class FunctionScaler(
             states.TryRemove(stale, out _);
 
         // Each revision has its own state here and its own lease, so targets can run side by side.
-        await KubernetesTargetPass.RunAsync(
+        await targetPass.RunAsync(
             targets,
             target => target.App.Placement.DeploymentTargetId,
-            _ => 0,
+            Key,
+            _ => false,
             target => ReconcileIsolatedAsync(target, cancellationToken),
-            timeProvider,
-            logger,
             cancellationToken);
     }
 
