@@ -29,6 +29,11 @@ profile ID, and the console preselects the default one.
 A profile can be deleted while it is not the default and no placement uses it. Backup archives do not keep a
 profile alive: they describe it, and a restore then selects [another profile](../Backups/README.md#restore-profiles).
 
+Every target mapping owns a `DeploymentTargetReference` with owner type `storage-profile`, which changes in the
+transaction that changes the profile. While a mapping exists, its target cannot be deleted. A new mapping needs an
+enabled target that is not marked for deletion; the target does not have to accept workloads yet. Mappings that an
+update keeps are not checked again, so a disabled target does not block other changes.
+
 The catalog is in `StorageProfiles`.
 Inventory observation uses `StorageObservationControls`, `StorageObservationDemands` and
 `StorageObservationSnapshots`. Demands and unused snapshots expire by TTL.
@@ -58,6 +63,8 @@ GET    /api/v1/platform/storage/observation?deploymentTargetId=...
 - `DELETE` also needs the current `revision`. It returns `409` for the default profile
   (`storage-profiles.default-delete-forbidden`) and for a profile that a placement uses
   (`resource-deployments.storage-profile-referenced`).
+- A new mapping to a target that was disabled or marked for deletion during the request returns `409`
+  (`deployment-targets.reference-change-rejected`) and lists the targets.
 - An unavailable target returns `503` (`storage-profiles.discovery-unavailable`).
 
 Tenants list the profiles they can use for one resource type and target:
@@ -116,8 +123,8 @@ otherwise. The protocol is described in [shared observation](../../shared/Observ
 
 ## Tests
 
-`tests/Pole.Tests.Integration/StorageProfiles` covers the domain, API, resolution, deletion, audit, events
-and observation. `StorageProfileResolutionFenceTests` in `tests/Pole.Tests.Integration/ResourceDeployments` covers
+`tests/Pole.Tests.Integration/StorageProfiles` covers the domain, API, resolution, deletion, target
+references, audit, events and observation. `StorageProfileResolutionFenceTests` in `tests/Pole.Tests.Integration/ResourceDeployments` covers
 the placement fence.
 
 Related documentation: [workload placement](../../../docs/workload-placement.md),

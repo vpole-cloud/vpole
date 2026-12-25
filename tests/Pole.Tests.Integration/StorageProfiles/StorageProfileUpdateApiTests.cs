@@ -4,8 +4,11 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.StorageProfiles.Domain;
 using Pole.Tests.Integration.Http;
 using Pole.Tests.Integration.Infrastructure;
@@ -19,13 +22,27 @@ public sealed class StorageProfileUpdateApiTests(
     MongoReplicaSetFixture fixture
 ) : IsolatedApiIntegrationTestBase(fixture)
 {
-    private const string Profile = "/api/v1/platform/storage/profiles/" + TestData.DefaultStorageProfileId;
+    private const string Profiles = "/api/v1/platform/storage/profiles";
+    private const string Profile = Profiles + "/" + TestData.DefaultStorageProfileId;
     private const string SecondTargetId = "507f1f77bcf86cd799439097";
+    private bool _refuseTargetReferences;
 
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
+    }
+
+    protected override void ConfigureTestServices(IServiceCollection services)
+    {
+        services.RemoveAll<ApplyDeploymentTargetReferenceChanges>();
+        services.AddSingleton<ApplyDeploymentTargetReferenceChanges>((request, _, _) =>
+            Task.FromResult<ApplyDeploymentTargetReferenceChangesOutcome>(
+                _refuseTargetReferences
+                    ? new DeploymentTargetReferenceChangeRejected(
+                        request.Owner,
+                        [.. request.AddedDeploymentTargetIds, .. request.RemovedDeploymentTargetIds])
+                    : new DeploymentTargetReferencesChanged()));
     }
 
     [Theory]
@@ -69,6 +86,49 @@ public sealed class StorageProfileUpdateApiTests(
         Assert.Equal(
             SecondTargetId,
             Assert.Single(problem.GetProperty("deploymentTargetIds").EnumerateArray()).GetString());
+    }
+
+    [Fact]
+    public async Task A_refused_target_reference_is_the_same_conflict_for_every_change()
+    {
+        var profiles = Fixture.Database.GetCollection<StorageProfile>("StorageProfiles");
+        var create = UpdateBody("Refused");
+        create.Remove("revision");
+        create["technicalName"] = "refused";
+        create["mediaType"] = "SSD";
+        create["performanceTier"] = "Standard";
+        create["isDefault"] = false;
+        await profiles.UpdateOneAsync(
+            profile => profile.Id == TestData.DefaultStorageProfileId,
+            Builders<StorageProfile>.Update.Push(
+                profile => profile.TargetMappings,
+                StorageProfileTargetMapping.Create(SecondTargetId, "fast")));
+        _refuseTargetReferences = true;
+
+        using var created = await Client.PostAsJsonAsync(Profiles, create);
+        using var updated = await Client.PutAsJsonAsync(Profile, UpdateBody("Refused"));
+        await profiles.UpdateOneAsync(
+            profile => profile.Id == TestData.DefaultStorageProfileId,
+            Builders<StorageProfile>.Update.Set(profile => profile.IsDefault, false));
+        using var deleted = await Client.DeleteAsync(Profile + "?revision=1");
+
+        await AssertRefusedAsync(created, TestData.DefaultDeploymentTargetId);
+        await AssertRefusedAsync(updated, SecondTargetId);
+        await AssertRefusedAsync(deleted, TestData.DefaultDeploymentTargetId, SecondTargetId);
+        var stored = Assert.Single(await profiles.Find(Builders<StorageProfile>.Filter.Empty).ToListAsync());
+        Assert.Equal(1, stored.Revision);
+        Assert.Equal(2, stored.TargetMappings.Count);
+
+        static async Task AssertRefusedAsync(HttpResponseMessage response, params string[] targetIds)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("deployment-targets.reference-change-rejected", problem.GetProperty("code").GetString());
+            Assert.Equal("storage-profile", problem.GetProperty("ownerType").GetString());
+            Assert.Equal(
+                targetIds,
+                problem.GetProperty("deploymentTargetIds").EnumerateArray().Select(id => id.GetString()));
+        }
     }
 
     [Fact]

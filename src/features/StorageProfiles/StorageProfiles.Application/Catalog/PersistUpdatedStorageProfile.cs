@@ -4,6 +4,7 @@
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -19,7 +20,8 @@ namespace Pole.Features.StorageProfiles.Application.Catalog;
 public union PersistUpdatedStorageProfileOutcome(
     StorageProfile,
     StorageProfileRevisionConflict,
-    StorageProfileTargetsReferenced);
+    StorageProfileTargetsReferenced,
+    DeploymentTargetReferenceChangeRejected);
 
 /// <summary>
 ///     Replaces a profile and records the change, and any demoted default, for the actor. A target mapping is removed
@@ -33,6 +35,7 @@ public delegate Task<PersistUpdatedStorageProfileOutcome> PersistUpdatedStorageP
 
 internal sealed class MongoPersistUpdatedStorageProfile(
     IMongoCollection<StorageProfile> storageProfiles,
+    ApplyDeploymentTargetReferenceChanges applyTargetReferenceChanges,
     EnsureStorageProfileTargetsUnreferenced ensureTargetsUnreferenced,
     RunMongoOutcomeTransaction<PersistUpdatedStorageProfileOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
@@ -72,6 +75,16 @@ internal sealed class MongoPersistUpdatedStorageProfile(
                         transaction.Session,
                         ct) is StorageProfileTargetsReferenced referenced)
                     return transaction.Abort(referenced);
+
+                var references = await StorageProfileTargetReferences.ChangeAsync(
+                    applyTargetReferenceChanges,
+                    current.Id,
+                    current.TargetMappings,
+                    replacement.TargetMappings,
+                    transaction.Session,
+                    ct);
+                if (references is DeploymentTargetReferenceChangeRejected rejected)
+                    return transaction.Abort(rejected);
 
                 var demotedProfiles = new List<(StorageProfile Before, StorageProfile After)>();
                 if (replacement.IsDefault)

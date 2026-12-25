@@ -233,6 +233,10 @@ uses the profile on that target; the same rule applies to StorageProfile mapping
 allocatable quantities, and RuntimeClass scheduling against the target cluster without treating
 temporary cordon/readiness state as permanent capability.
 
+StorageProfile target mappings register references with owner type `storage-profile` in the same way. They need an
+enabled target that is not marked for deletion, but not `AcceptsWorkloads`: an administrator can prepare storage
+before the target accepts workloads.
+
 `POST /{id}/validate` is an operational health refresh, not request validation. It rebuilds a client from the stored credential, probes Kubernetes health and namespace capabilities, verifies the stable cluster identity, and compare-and-sets only the observational fields when the target revision and connection version are unchanged.
 
 ## Client lifecycle

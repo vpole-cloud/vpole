@@ -74,6 +74,13 @@ internal static class DeploymentTargetFilters
             AtRevisionAndReferenceFence(target),
             Builders<DeploymentTarget>.Filter.Eq(item => item.DeletionRequestedAtUtc, target.DeletionRequestedAtUtc));
 
+    // A mapping only describes the storage of a target, so an administrator can prepare it before the target
+    // accepts workloads. Workloads have their own admission.
+    private static FilterDefinition<DeploymentTarget> AcceptingStorageMappings() =>
+        Builders<DeploymentTarget>.Filter.And(
+            Builders<DeploymentTarget>.Filter.Eq(target => target.Enabled, true),
+            NotPendingDeletion());
+
     private static FilterDefinition<DeploymentTarget> AcceptingConfigurationReferences() =>
         Builders<DeploymentTarget>.Filter.And(
             Builders<DeploymentTarget>.Filter.Eq(target => target.Enabled, true),
@@ -166,6 +173,7 @@ internal static class DeploymentTargetFilters
                 owner.Type switch
                 {
                     DeploymentTargetReferenceOwnerTypes.ComputeProfile => AcceptingConfigurationReferences(),
+                    DeploymentTargetReferenceOwnerTypes.StorageProfile => AcceptingStorageMappings(),
                     DeploymentTargetReferenceOwnerTypes.PrivateAccessSession
                         or DeploymentTargetReferenceOwnerTypes.PrivateAccessGateway => ExistingPrivateAccessAdmission(),
                     _ => AcceptingNewWorkloads(),

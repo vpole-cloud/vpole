@@ -4,6 +4,7 @@
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Audit.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -37,6 +38,7 @@ public delegate Task<DeleteStorageProfileOutcome> DeleteStorageProfile(
 
 internal sealed class MongoDeleteStorageProfile(
     IMongoCollection<StorageProfile> storageProfiles,
+    ApplyDeploymentTargetReferenceChanges applyTargetReferenceChanges,
     EnsureStorageProfileUnreferenced ensureUnreferenced,
     RunMongoOutcomeTransaction<DeleteStorageProfileOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
@@ -71,6 +73,16 @@ internal sealed class MongoDeleteStorageProfile(
                 cancellationToken: ct);
             if (deleted.DeletedCount != 1)
                 return transaction.Abort(new StorageProfileRevisionConflict(storageProfileId));
+
+            var references = await StorageProfileTargetReferences.ChangeAsync(
+                applyTargetReferenceChanges,
+                profile.Id,
+                profile.TargetMappings,
+                [],
+                transaction.Session,
+                ct);
+            if (references is DeploymentTargetReferenceChangeRejected rejected)
+                return transaction.Abort(rejected);
 
             await storeOutboxWrites(
                 transaction.Session,
