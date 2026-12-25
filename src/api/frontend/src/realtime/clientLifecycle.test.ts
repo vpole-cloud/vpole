@@ -102,7 +102,7 @@ it('reports no initial uncovered or ordinary replacement fallback, and healthy h
   session.client.clear()
 })
 
-it('counts successful automatic and controlled credential reconnects after the first connection and throttles across replacements', async () => {
+it('counts a lost connection but no credential renewal and throttles across replacements', async () => {
   vi.useFakeTimers()
   const { controller, connections } = setup()
   controller.register(request)
@@ -118,11 +118,32 @@ it('counts successful automatic and controlled credential reconnects after the f
   expect(connections[1].reportLifecycle).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(10000)
   expect(connections[1].reportLifecycle).toHaveBeenCalledExactlyOnceWith({
-    reconnects: 1,
+    reconnects: 0,
     fallbacks: 1,
   })
   await vi.advanceTimersByTimeAsync(10000)
   expect(connections[1].reportLifecycle).toHaveBeenCalledTimes(1)
+})
+
+it('counts a connection replaced after a failed heartbeat once, but no scheduled renewal', async () => {
+  vi.useFakeTimers()
+  const { controller, connections } = setup()
+  controller.register(request)
+  await controller.renew()
+  connections[0].heartbeat.mockRejectedValueOnce(new Error('unavailable'))
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(connections).toHaveLength(2)
+  expect(connections[1].reportLifecycle).toHaveBeenCalledExactlyOnceWith({
+    reconnects: 1,
+    fallbacks: 1,
+  })
+  await vi.advanceTimersByTimeAsync(290000)
+  expect(connections).toHaveLength(3)
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(connections[2].reportLifecycle).toHaveBeenCalledExactlyOnceWith({
+    reconnects: 0,
+    fallbacks: 1,
+  })
 })
 
 it('retains false and failed reports until healthy heartbeats without changing authority, coverage or bootstrap', async () => {
@@ -218,7 +239,7 @@ it('fences held old reports across renewal without subtracting new counts or unl
   connections[1].reportLifecycle.mockReturnValueOnce(current.promise)
   await vi.advanceTimersByTimeAsync(10000)
   expect(connections[1].reportLifecycle).toHaveBeenCalledExactlyOnceWith({
-    reconnects: 2,
+    reconnects: 1,
     fallbacks: 2,
   })
   old.resolve(true)
@@ -276,7 +297,7 @@ it.each(['logout', 'revoked'] as const)(
   },
 )
 
-it('drops pending counts on dispose while counting a successful same-session resume after the first connection', async () => {
+it('drops pending counts on dispose and does not count the same-session resume', async () => {
   vi.useFakeTimers()
   const held = deferred<boolean>()
   const { controller, connections } = setup((connection) =>
@@ -290,10 +311,8 @@ it('drops pending counts on dispose while counting a successful same-session res
   held.resolve(true)
   await settle()
   await vi.advanceTimersByTimeAsync(10000)
-  expect(connections[1].reportLifecycle).toHaveBeenCalledExactlyOnceWith({
-    reconnects: 1,
-    fallbacks: 0,
-  })
+  expect(controller.covered(request)).toBe(true)
+  expect(connections[1].reportLifecycle).not.toHaveBeenCalled()
 })
 
 it('never transfers held diagnostics across a QuerySession exit even for the same account and API', async () => {

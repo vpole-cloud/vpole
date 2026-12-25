@@ -108,7 +108,7 @@ selectors, payloads, URLs, credentials and raw exception messages.
 | `pole.realtime.delivery.attempts`, `.recipients`, `.duration`                                       | Server publish outcomes and authorized send recipients; duration includes authorization and SignalR dispatch.                                                  |
 | `pole.realtime.commit_to_delivery.duration`                                                         | Time from the outbox write of a change to its last SignalR send, by topic and scope. See [delay of a change](#delay-of-a-change).                              |
 | `pole.realtime.connections.transitions`, `.subscriptions.transitions`, `.coverage.transitions`      | Server lifecycle/coverage changes; healthy identical heartbeat coverage is not another transition.                                                             |
-| `pole.realtime.reconnects`, `pole.realtime.fallbacks`                                               | Bounded optional client-reported transitions (`source=client`); server uncovered coverage uses `source=server`.                                                |
+| `pole.realtime.reconnects`, `pole.realtime.fallbacks`                                               | Lost connections that the browser replaced, and lost coverage, reported by the browser (`source=client`); server uncovered coverage uses `source=server`.      |
 | `pole.observation.reads`, `.sources.transitions`, `.samples`, `.sample.duration`                    | Shared/live/unavailable read selection, source gain/loss and sample outcomes/duration.                                                                         |
 | `pole.storage.observation.reads`, `.sources.transitions`, `.samples`, `.sample.duration`            | Admin storage shared/live/unavailable reads, accepted source transitions and committed sample outcomes/duration; read kind is coherent/classes/volumes/claims. |
 | `pole.kubernetes.watch.outcomes`                                                                    | LIST/open/EOF/410/malformed/stalled-headers/cancelled/unavailable recovery categories.                                                                         |
@@ -119,7 +119,15 @@ selectors, payloads, URLs, credentials and raw exception messages.
 
 Histograms are in seconds and set their own bucket boundaries through `DurationBuckets`, so an exporter needs no
 views. `Short` gives useful percentiles from 1 ms to 10 s, `Long` up to one hour. The default boundaries of
-OpenTelemetry suit milliseconds and put every value up to 5 s into one bucket.
+OpenTelemetry suit milliseconds and put every value up to 5 s into one bucket. Only `pole.outbox.retry.delay` keeps the
+defaults, because retries wait for seconds to minutes.
+
+`pole.realtime.reconnects` counts only lost connections: the transport broke, the server closed it, or a heartbeat
+failed. Renewing a session, a new access token and a page that becomes visible again also open a new connection, but
+are not counted. A value above zero therefore points to the network, the proxy, Redis or the server.
+One more cause is a browser clock that is more than 10 seconds behind: the server then ends the session before the browser
+renews it, about every five minutes.
+`pole.realtime.fallbacks` still includes the short loss of coverage during a planned renewal.
 
 ### Delay of a change
 

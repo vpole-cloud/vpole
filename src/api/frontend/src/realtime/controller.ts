@@ -30,6 +30,8 @@ import {
 export type CoordinationMessage = {
   type: 'renewed' | 'session-revoked' | 'access-revoked'
   tenantId?: string
+  /** The end of the shared session, with `renewed`. */
+  expiresAtUtc?: string
 }
 interface Dependencies {
   bootstrap: (signal: AbortSignal, credential?: string) => Promise<{ expiresAtUtc: string }>
@@ -45,7 +47,7 @@ export class RealtimeController {
   private interests = new Map<string, { request: RealtimeSubscription; owners: number }>()
   private coverage = new Set<string>()
   private lifecycleCounts = { reconnects: 0, fallbacks: 0 }
-  private everConnected = false
+  private connectionLost = false
   private lifecycleEpoch = 0
   private lifecycleAttemptAt?: number
   private lifecycleReport?: {
@@ -353,9 +355,10 @@ export class RealtimeController {
     })
   }
   private recordConnected() {
-    if (this.everConnected)
+    // A renewal or a new credential replaces a healthy connection, which is not a reconnect.
+    if (this.connectionLost)
       this.lifecycleCounts.reconnects = boundedLifecycleCount(this.lifecycleCounts.reconnects + 1)
-    this.everConnected = true
+    this.connectionLost = false
   }
   private loseCoverage() {
     if (this.coverage.size)
@@ -367,6 +370,7 @@ export class RealtimeController {
     this.lifecycleReport = undefined
   }
   private clearClientLifecycle() {
+    this.connectionLost = false
     this.lifecycleCounts = { reconnects: 0, fallbacks: 0 }
     this.advanceLifecycleEpoch()
   }
@@ -435,7 +439,37 @@ export class RealtimeController {
     this.connection = undefined
     return old?.stop().catch(() => {}) ?? Promise.resolve()
   }
-  async renew(bootstrap = true) {
+  private scheduleRenewal(
+    expiresAtUtc: string,
+    credentialExpiry: number | undefined,
+    margin: number,
+  ) {
+    const sessionExpiresAt = Date.parse(expiresAtUtc)
+    const remaining = sessionExpiresAt - Date.now()
+    clearTimeout(this.expiry)
+    // The server has just confirmed this session, so an end in the past means that the clock of
+    // this computer is ahead. Another renewal would get the same end; the server closes the
+    // connection at the real one.
+    if (remaining < 1000) return
+    // A session limited by the access token gains nothing from an early renewal with the same
+    // token. Keep it until it expires; a new token replaces it before or after that.
+    const limitedByCredential =
+      credentialExpiry !== undefined && sessionExpiresAt >= credentialExpiry
+    this.expiry = setTimeout(
+      () => {
+        void this.renew()
+      },
+      !limitedByCredential && remaining > margin ? remaining - margin : remaining,
+    )
+  }
+  // Another tab renewed the shared session and normally renews it again 10 seconds before its end;
+  // its message then replaces this timer. If that tab is gone, the first remaining one takes over.
+  // The random part keeps several tabs from doing so at once. A message never causes a message.
+  private scheduleTakeover(expiresAtUtc: string) {
+    if (Date.parse(expiresAtUtc) - Date.now() > 10000)
+      this.scheduleRenewal(expiresAtUtc, this.credentialExpiry, 3000 + Math.random() * 2000)
+  }
+  async renew(bootstrap = true, sharedExpiresAtUtc?: string) {
     if (this.revoked || this.cookieMismatch || !this.session.isActive()) return
     const stopped = this.disconnect()
     const epoch = this.epoch
@@ -476,17 +510,9 @@ export class RealtimeController {
             this.changedInterests()
           }
         }
-        const remaining = Date.parse(session.expiresAtUtc) - Date.now()
-        // A cookie capped by the unchanged JWT cannot gain lifetime through another early
-        // bootstrap. Wait for its actual expiry or a credential update in that final margin.
-        this.expiry = setTimeout(
-          () => {
-            void this.renew()
-          },
-          Math.max(1000, remaining > 10000 ? remaining - 10000 : remaining),
-        )
-        this.dependencies.broadcast?.({ type: 'renewed' })
-      }
+        this.scheduleRenewal(session.expiresAtUtc, expiresAt, 10000)
+        this.dependencies.broadcast?.({ type: 'renewed', expiresAtUtc: session.expiresAtUtc })
+      } else if (sharedExpiresAtUtc) this.scheduleTakeover(sharedExpiresAtUtc)
       const connection = this.dependencies.connection()
       this.connection = connection
       connection.onChanged((change) => {
@@ -543,6 +569,7 @@ export class RealtimeController {
       })
       connection.onReconnecting(() => {
         if (valid()) {
+          this.connectionLost = true
           this.advanceLifecycleEpoch()
           this.loseCoverage()
           this.subscriptionEpoch++
@@ -566,6 +593,7 @@ export class RealtimeController {
       })
       connection.onClose(() => {
         if (!valid()) return
+        this.connectionLost = true
         this.advanceLifecycleEpoch()
         this.loseCoverage()
         clearTimeout(this.heartbeatTimer)
@@ -747,6 +775,7 @@ export class RealtimeController {
             // A live WebSocket can outlast Redis. Clear coverage and reconnect through
             // ordinary bootstrap without treating transient failure as revocation.
             if (current()) {
+              this.connectionLost = true
               await this.renew()
               return
             }
@@ -906,7 +935,7 @@ export class RealtimeController {
   }
   receive(message: CoordinationMessage) {
     if (message.type === 'renewed') {
-      void this.renew(false)
+      void this.renew(false, message.expiresAtUtc)
       return
     }
     if (message.type === 'access-revoked' && !message.tenantId) this.revokePlatformAccess(false)

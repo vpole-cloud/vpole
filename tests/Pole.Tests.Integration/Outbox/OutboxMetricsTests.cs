@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Pole.Features.Outbox.Application;
 using Xunit;
@@ -12,7 +13,8 @@ public sealed class OutboxMetricsTests
     [Fact]
     public void DeliveryCounters_UseOnlyBoundedOperationalTags()
     {
-        var measurements = new List<MeasurementSnapshot>();
+        // Tests that run in parallel publish through meters of the same name.
+        var measurements = new ConcurrentQueue<MeasurementSnapshot>();
         using var listener = new MeterListener
         {
             InstrumentPublished = (instrument, meterListener) =>
@@ -25,13 +27,13 @@ public sealed class OutboxMetricsTests
             instrument, value,
             tags, _) =>
         {
-            measurements.Add(new MeasurementSnapshot(instrument.Name, value, tags.ToArray()));
+            measurements.Enqueue(new MeasurementSnapshot(instrument.Name, value, tags.ToArray()));
         });
         listener.SetMeasurementEventCallback<long>((
             instrument, value,
             tags, _) =>
         {
-            measurements.Add(new MeasurementSnapshot(instrument.Name, value, tags.ToArray()));
+            measurements.Enqueue(new MeasurementSnapshot(instrument.Name, value, tags.ToArray()));
         });
         listener.Start();
         using var metrics = new OutboxMetrics();

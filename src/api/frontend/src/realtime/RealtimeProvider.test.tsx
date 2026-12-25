@@ -113,8 +113,10 @@ it('bootstraps the current credential and reconnects while preserving drafts, wo
   expect(createRealtimeSession).toHaveBeenCalledTimes(2)
 })
 
-it('bounds renewal for an unchanged near-expiry JWT while retaining dirty state until credential rotation', async () => {
-  const expiresAt = Date.now() + 40000
+it('keeps the connection until the token that limits it expires, and then waits for the next token with dirty state', async () => {
+  const expiresAt = Math.ceil(Date.now() / 1000) * 1000 + 40000
+  const lifetime = expiresAt - Date.now()
+  const unchanged = `header.${btoa(JSON.stringify({ exp: expiresAt / 1000 }))}.signature`
   vi.mocked(createRealtimeSession).mockImplementation(async () => {
     if (Date.now() >= expiresAt) throw new ApiError('Expired', 401)
     return { expiresAtUtc: new Date(expiresAt).toISOString() }
@@ -124,6 +126,7 @@ it('bounds renewal for an unchanged near-expiry JWT while retaining dirty state 
   let edit!: (value: string) => void
   let query!: ReturnType<typeof useScopedQuery<string>>
   let origin!: ReturnType<typeof useApiScope>
+  const load = vi.fn(async () => 'server')
   function Probe({ token }: { token: string }) {
     const [draft, setDraft] = useState('saved')
     const [tab] = useState('configuration')
@@ -131,7 +134,7 @@ it('bounds renewal for an unchanged near-expiry JWT while retaining dirty state 
       scope: ['api', 'tenant'],
       key: ['source-builds', 'jobs', 'service'],
       realtime: interest,
-      load: async () => 'server',
+      load,
     })
     const api = useApiScope({ baseUrl: 'api', tenantId: 'tenant', token })
     useLayoutEffect(() => {
@@ -151,34 +154,92 @@ it('bounds renewal for an unchanged near-expiry JWT while retaining dirty state 
         <Probe token={token} />
       </RealtimeProvider>,
     )
-  await act(async () => render('unchanged'))
+  await act(async () => render(unchanged))
   await act(async () => edit('unsaved'))
   const client = origin.session.client
-  await act(async () => vi.advanceTimersByTimeAsync(30000))
-  expect(createRealtimeSession).toHaveBeenCalledTimes(2)
-  expect(connections).toHaveLength(2)
-  await act(async () => vi.advanceTimersByTimeAsync(9999))
-  expect(createRealtimeSession).toHaveBeenCalledTimes(2)
+  await act(async () => vi.advanceTimersByTimeAsync(lifetime - 1))
+  expect(createRealtimeSession).toHaveBeenCalledTimes(1)
+  expect(connections).toHaveLength(1)
+  expect(connections[0].stop).not.toHaveBeenCalled()
   expect(dirty).toBe('configuration:unsaved')
   expect(client.getQueryData(query.queryKey)).toEqual({
     value: 'server',
     identity: JSON.stringify(query.queryKey),
   })
   await act(async () => vi.advanceTimersByTimeAsync(1))
-  expect(createRealtimeSession).toHaveBeenCalledTimes(3)
-  expect(connections).toHaveLength(2)
+  expect(createRealtimeSession).toHaveBeenCalledTimes(2)
+  expect(connections).toHaveLength(1)
+  expect(connections[0].stop).toHaveBeenCalled()
   expect(query.resource).toBe('server')
+  // A token that comes late, or never, opens nothing in the meantime.
+  await act(async () => vi.advanceTimersByTimeAsync(120000))
+  expect(createRealtimeSession).toHaveBeenCalledTimes(2)
+  expect(connections).toHaveLength(1)
   vi.mocked(createRealtimeSession).mockResolvedValue({
     expiresAtUtc: new Date(Date.now() + 40000).toISOString(),
   })
+  load.mockClear()
   await act(async () => render('rotated'))
-  expect(createRealtimeSession).toHaveBeenCalledTimes(4)
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  expect(load).toHaveBeenCalledTimes(1)
+  expect(createRealtimeSession).toHaveBeenCalledTimes(3)
   expect(createRealtimeSession).toHaveBeenLastCalledWith('api', 'rotated', expect.any(AbortSignal))
-  expect(connections).toHaveLength(3)
+  expect(connections).toHaveLength(2)
   expect(origin.session.client).toBe(client)
   expect(mounts).toBe(1)
   expect(dirty).toBe('configuration:unsaved')
 })
+
+it.each([
+  { ahead: 0, perToken: 1 },
+  // The tab ends the connection too early by its own clock, renews once and leaves the end to the server.
+  { ahead: 2000, perToken: 2 },
+])(
+  'reconnects $perToken time(s) per short-lived token with a clock $ahead ms ahead, and reports no lost connection',
+  async ({ ahead, perToken }) => {
+    const lifetime = 300000
+    const serverNow = () => Date.now() - ahead
+    let expiresAt = 0
+    let token = ''
+    const issue = () => {
+      // Token times are whole seconds, rounded down.
+      expiresAt = Math.floor(serverNow() / 1000) * 1000 + lifetime
+      token = `header.${btoa(JSON.stringify({ exp: expiresAt / 1000 }))}.signature`
+    }
+    vi.mocked(createRealtimeSession).mockImplementation(async () => {
+      if (serverNow() >= expiresAt) throw new ApiError('Expired', 401)
+      return { expiresAtUtc: new Date(Math.min(expiresAt, serverNow() + 300000)).toISOString() }
+    })
+    function Probe() {
+      useScopedQuery({
+        scope: ['api', 'tenant'],
+        key: ['source-builds', 'jobs', 'service'],
+        realtime: interest,
+        load: async () => 'server',
+      })
+      return null
+    }
+    const render = () =>
+      root.render(
+        <RealtimeProvider baseUrl="api" token={token} enabled>
+          <Probe />
+        </RealtimeProvider>,
+      )
+    issue()
+    await act(async () => render())
+    // Keycloak's client asks for the next token when the current one has expired.
+    for (let renewal = 0; renewal < 5; renewal++) {
+      await act(async () => vi.advanceTimersByTimeAsync(expiresAt - serverNow() + 100))
+      issue()
+      await act(async () => render())
+    }
+    await act(async () => vi.advanceTimersByTimeAsync(20000))
+    expect(connections).toHaveLength(1 + 5 * perToken)
+    for (const connection of connections)
+      for (const [report] of connection.reportLifecycle.mock.calls)
+        expect(report.reconnects).toBe(0)
+  },
+)
 
 it('uses acknowledged 60-second safety reads, falls back to the original interval when disconnected, and releases hidden interests without GETs', async () => {
   const load = vi.fn(async () => 'server')
@@ -217,10 +278,13 @@ it('uses acknowledged 60-second safety reads, falls back to the original interva
   load.mockClear()
   await act(async () => vi.advanceTimersByTimeAsync(60000))
   expect(load).not.toHaveBeenCalled()
+  vi.mocked(createRealtimeSession).mockClear()
   await act(async () => {
     hidden = false
     document.dispatchEvent(new Event('visibilitychange'))
   })
+  // A visible page always asks for a session: another account can own the cookie by now.
+  expect(createRealtimeSession).toHaveBeenCalledTimes(1)
   await act(async () => vi.advanceTimersByTimeAsync(250))
   expect(load).toHaveBeenCalled()
   const current = connections.at(-1)!
