@@ -29,14 +29,11 @@ function captureInvitation() {
   }
 }
 
-/** Keeps the secret for the next load of this tab. False when the browser blocks the storage. */
 export function saveInvitationHandoff(token: string) {
   try {
     sessionStorage.setItem(handoffKey, token)
-    return true
   } catch {
-    // The person has to open the original email again.
-    return false
+    /* Reopen original email after login. */
   }
 }
 export function clearInvitationHandoff() {
@@ -44,6 +41,14 @@ export function clearInvitationHandoff() {
     sessionStorage.removeItem(handoffKey)
   } catch {
     /* Optional storage. */
+  }
+}
+/** Whether the next load of this tab finds the secret; the browser may block the storage. */
+export function invitationHandoffHolds(token: string) {
+  try {
+    return sessionStorage.getItem(handoffKey) === token
+  } catch {
+    return false
   }
 }
 

@@ -16,6 +16,7 @@ import {
   clearInvitationHandoff,
   captureInvitationFragment,
   getInvitationCapability,
+  invitationHandoffHolds,
   subscribeInvitationCapability,
   type InvitationCapability,
   saveInvitationHandoff,
@@ -125,7 +126,8 @@ function InvitationContent({
   const retrySignIn = () => {
     if (capability.signal.aborted) return
     // A reload starts the identity client again, but only the handoff brings the secret to it.
-    if (saveInvitationHandoff(secret)) restartSignIn()
+    saveInvitationHandoff(secret)
+    if (invitationHandoffHolds(secret)) restartSignIn()
     else setNotKept(true)
   }
   if (!secret)

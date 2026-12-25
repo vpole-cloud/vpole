@@ -21,8 +21,8 @@ export const StartingPage = () => (
 export const SignInFailedPage = () => (
   <EntryPage title="Sign-in is unavailable" sun="none" error>
     <p>
-      The identity provider did not answer. Try again. If this continues, contact your platform
-      administrator.
+      The identity provider did not answer or did not complete the sign-in. Try again. If this
+      continues, contact your platform administrator.
     </p>
     <Button variant="primary" onClick={restartSignIn}>
       Try again

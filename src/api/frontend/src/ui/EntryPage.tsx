@@ -28,7 +28,8 @@ export function EntryPage({
   const panel = useRef<HTMLElement>(null)
   useEffect(() => {
     document.title = `${title} · vPole`
-    // The control that led here is gone. Focus lets a screen reader read the page that replaced it.
+    // The control that led here is gone. Focus lets a screen reader read the page that replaced it, and the
+    // key of the panel gives the focus back to the body when a page such as "Loading" gets another title.
     if (document.activeElement === document.body) panel.current?.focus({ preventScroll: true })
   }, [title])
   return (
@@ -38,7 +39,13 @@ export function EntryPage({
         <LogoMark />
         vPole
       </div>
-      <main ref={panel} className="entry__panel" aria-labelledby={titleId} tabIndex={-1}>
+      <main
+        key={title}
+        ref={panel}
+        className="entry__panel"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+      >
         <div className="entry__content" role={error ? 'alert' : undefined}>
           <h1 id={titleId}>{title}</h1>
           {children}

@@ -135,6 +135,19 @@ describe('app module composition', () => {
       'The server did not answer.',
     )
     expect(result.isConnected && result.textContent).toBe('')
+    // A later background read answers, so its answer replaces the failure.
+    await act(async () =>
+      root.render(
+        <AppShell
+          registry={registry}
+          auth={platformAuth}
+          api={{ baseUrl: '/api' }}
+          tenants={{ ...empty, none: { check, failure: '' } }}
+        />,
+      ),
+    )
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(result.textContent).toContain('Still no tenant.')
     await act(async () => button('Sign out').click())
     expect(auth.logout).toHaveBeenCalledTimes(1)
 

@@ -76,8 +76,11 @@ it.each(['server', 'network'])(
     const retry = [...container.querySelectorAll('button')].find(
       (button) => button.textContent === 'Try again',
     )!
+    retry.focus()
     await act(async () => retry.click())
     expect(container.textContent).toContain('Recovered tenant')
+    // Focus moves to the page that replaced the button, so a screen reader reads it.
+    expect(document.activeElement).toBe(container.querySelector('main'))
     expect(container.textContent).not.toContain('Unable to load')
     expect(attempts).toBe(2)
   },
@@ -316,6 +319,7 @@ describe('the next step', () => {
 
   it('asks for the email link instead of losing the invitation when storage is blocked', async () => {
     await act(async () => root.render(<InvitationPage signInUnavailable />))
+    sessionStorage.clear()
     const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('Blocked', 'SecurityError')
     })

@@ -26,6 +26,8 @@ export function NoTenantPage({
     setState('checking')
     setState((await none.check()) ? 'none' : 'failed')
   }
+  // A later read in the background can succeed, and then only its answer counts.
+  const failed = state === 'failed' && none.failure
   return (
     <EntryPage title="You have no tenant yet" sun="low">
       <p>
@@ -37,12 +39,10 @@ export function NoTenantPage({
       </Button>
       <p role="status" className="entry__result">
         {state === 'checking' && 'Checking…'}
-        {state === 'none' &&
+        {(state === 'none' || (state === 'failed' && !none.failure)) &&
           'Still no tenant. If you have an invitation, open the link in its email to join.'}
       </p>
-      {state === 'failed' && (
-        <Notice tone="error">{none.failure || 'Unable to check your tenants. Try again.'}</Notice>
-      )}
+      {failed && <Notice tone="error">{failed}</Notice>}
       {platformHref && (
         <p>
           You are a platform administrator. <a href={platformHref}>Open the platform pages</a>
