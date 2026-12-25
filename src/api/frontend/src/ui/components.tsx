@@ -24,16 +24,19 @@ export function Notice({
   children,
   tone = 'info',
   id,
+  announce = true,
 }: {
   children: ReactNode
   tone?: 'info' | 'error' | 'success' | 'warning'
   id?: string
+  /** False for a stored fact, which a screen reader must not announce each time its page opens. */
+  announce?: boolean
 }) {
   return (
     <div
       id={id}
       className={`ui-notice ui-notice--${tone}`}
-      role={tone === 'error' ? 'alert' : 'status'}
+      role={announce ? (tone === 'error' ? 'alert' : 'status') : undefined}
     >
       {tone === 'success' ? <CheckIcon /> : tone !== 'info' && <AttentionIcon />}
       <div className="ui-notice__content">{children}</div>

@@ -197,11 +197,12 @@ A plan that vPole refuses answers `409 gitops.preview-blocked`; an automatic rem
 diagnostics of its run. Both have a stable `reason` (`code` in a run), the `resource` of the source that it is about, and
 for a resource that is still in use the `blockers`: what uses it, who manages that (by hand, another source, this source),
 whether it is already being deleted, and the page that manages it. One answer names at most 20 blockers and counts the rest
-in `omittedBlockerCount`. A run describes the state when it ended.
+in `omittedBlockerCount`. A reference that cannot be used has its kind and name in `missingReference`. A run describes the
+state when it ended.
 
-Blockers can be in any resource group. So their names, the `resource` and the other source are only for a caller who can
-read every group; anyone else gets `hiddenBlockerCount`. `GitBlockViews` decides this at every read, because a run stores
-the names without a person. Realtime events and audit records do not contain them.
+Blockers can be in any resource group. So their names, the `resource`, the `missingReference` and the other source are only
+for a caller who can read every group; anyone else gets `hiddenBlockerCount`. `GitBlockViews` decides this at every read,
+because a run stores the names without a person. Realtime events and audit records do not contain them.
 
 Accepted source requests are recorded in the tenant audit log with the requesting user as actor;
 replays, unchanged policies and repeated pause or delete requests record nothing, and creating a
@@ -218,6 +219,9 @@ Visible active execution polls every five seconds; idle sources poll every twent
 pages and inactive tabs do not poll, and slow reads coalesce. The query scope includes authenticated
 session, API, tenant and complete route/page parameters. Drafts and confirmations remain local;
 workspace persistence contains only references. Current credentials are acquired for every request.
+
+The preview form, the overview and the run details show why a plan was refused with one component, `BlockedPlanMessage`:
+the reason, a link to each blocker's page and the next step. Its sentences are in `blockedPlan.ts`; a new code needs one there.
 
 Resources exposes reserved/previously-created identities, pending removal, last run and sanitized
 blockers. Adoption lookup returns concrete identities and ownership metadata; compatibility remains

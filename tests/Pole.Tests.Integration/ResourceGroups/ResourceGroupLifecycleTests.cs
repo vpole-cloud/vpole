@@ -7,8 +7,11 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceDeployments;
 using Xunit;
 
 namespace Pole.Tests.Integration.ResourceGroups;
@@ -83,6 +86,61 @@ public sealed class ResourceGroupLifecycleTests(
         Assert.IsType<GitLifecycleDependencyRetained>(blocked.Failure);
         await session.AbortTransactionAsync();
         Assert.Equal(2, await DbContext.IsolationScopes.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+    }
+
+    [Theory]
+    [InlineData("ResourceGroup")]
+    [InlineData("IsolationScope")]
+    public async Task A_running_deployment_blocks_removal_as_an_operation_in_progress(string kind)
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("reviewed"));
+        var scope = IsolationScopeFactory.CreateAdditional(
+            group.TenantId,
+            group.Id,
+            "isolated",
+            IsolationScopeFactory.DefaultOptions);
+        if (kind == "IsolationScope")
+            await DbContext.IsolationScopes.InsertOneAsync(scope);
+        var resource = kind == "IsolationScope"
+            ? new GitLifecycleResourceReference(new ResourceAddress(kind, scope.Name), scope.Id)
+            : Read(group).Resource;
+        // The resource itself is already gone from the group; only its deployment has not ended.
+        await DbContext.ResourceDeployments.InsertOneAsync(
+            ResourceDeploymentFactory.Create(
+                group.TenantId,
+                ResourceTypeId.Create("pole/redis"),
+                ObjectId.GenerateNewId().ToString(),
+                group.Id,
+                kind == "IsolationScope" ? scope.Id : group.DefaultIsolationScopeId,
+                ResolvedResourcePlacement.Create(
+                    ObjectId.GenerateNewId().ToString(),
+                    TestData.DefaultDeploymentTargetId,
+                    "lifecycle-in-progress",
+                    1,
+                    1,
+                    null,
+                    null,
+                    ResourceDeploymentTestData.Compute(),
+                    DateTime.UtcNow),
+                ResourcePlacementCapability.SingleTarget,
+                true,
+                ResourceDeploymentFactory.DefaultOptions));
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+        var snapshot = Assert.IsType<GitLifecycleResourceSnapshot>(
+            (await Provider(kind)
+                .ReadLifecycleAsync(new ReadLifecycleResourceRequest(group.TenantId, resource), session, default))
+            .Value);
+
+        var blocked = Assert.IsType<DeclarationReadBlocked>(
+            (await Provider(kind)
+                .RemoveAsync(
+                    new RemoveLifecycleResourceRequest(authorization.Authority, resource, snapshot.Version),
+                    session,
+                    default)).Value);
+
+        Assert.IsType<GitLifecycleOperationInProgress>(blocked.Failure);
+        await session.AbortTransactionAsync();
     }
 
     [Fact]
