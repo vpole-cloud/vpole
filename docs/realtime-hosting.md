@@ -161,5 +161,7 @@ LIST/WATCH recovery categories and existing outbox oldest-pending age. A spike i
 resource-version recovery; repeated stalled headers/unavailable outcomes or sustained source loss
 should be checked against native API connectivity/permissions and target credential versions.
 Server send duration ends at SignalR dispatch; it is not commit-to-visible browser latency.
+`pole.realtime.commit_to_delivery.duration` starts at the outbox write of the change and ends there too; see
+[delay of a change](observability.md#delay-of-a-change).
 Optional aggregate client lifecycle reports are bounded, session-checked and rate limited, with
 no workspace identities or retained payload. See [observability](observability.md).

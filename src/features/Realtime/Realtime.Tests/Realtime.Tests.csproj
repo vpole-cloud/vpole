@@ -9,6 +9,7 @@
     <ItemGroup>
         <ProjectReference Include="../Realtime.Application/Realtime.Application.csproj"/>
         <ProjectReference Include="../../../shared/Mediator.Runtime/Mediator.Runtime.csproj"/>
+        <ProjectReference Include="../../../shared/Observability/Observability.csproj"/>
         <PackageReference Include="Microsoft.NET.Test.Sdk"/>
         <PackageReference Include="Microsoft.AspNetCore.TestHost"/>
         <PackageReference Include="xunit"/>

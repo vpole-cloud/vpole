@@ -161,6 +161,7 @@ public sealed class OutboxDispatchServiceTests
         public Task PublishAsync(
             object message,
             Type messageType,
+            DateTime enqueuedAtUtc,
             CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Disabled dispatch must not publish.");
     }

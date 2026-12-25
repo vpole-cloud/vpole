@@ -6,6 +6,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.SignalR;
 using Pole.Features.Realtime.Contracts;
+using Pole.Observability;
 
 namespace Pole.Features.Realtime.Application;
 
@@ -240,6 +241,10 @@ public sealed class RealtimePublisher(
         finally
         {
             metrics?.RecordDelivery(topic, outcome, recipientCount, Stopwatch.GetElapsedTime(started));
+            // Only a change that came through the outbox has a write time; any other one is not measured.
+            if (topic is not null && outcome == RealtimeDeliveryOutcome.Sent &&
+                EventWriteTime.Current is { } writtenAt)
+                metrics?.RecordCommitToDelivery(topic, clock.GetUtcNow() - writtenAt);
         }
     }
 

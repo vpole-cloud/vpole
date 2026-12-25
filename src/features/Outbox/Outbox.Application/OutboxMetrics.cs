@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using Pole.Observability;
 
 namespace Pole.Features.Outbox.Application;
 
@@ -13,6 +14,7 @@ public sealed class OutboxMetrics : IDisposable
     private readonly Counter<long> _cleaned;
 
     private readonly Meter _meter = new(MeterName);
+    private readonly Histogram<double> _publishDelay;
     private readonly Histogram<double> _publishDuration;
     private readonly Counter<long> _published;
     private readonly Counter<long> _retries;
@@ -38,7 +40,13 @@ public sealed class OutboxMetrics : IDisposable
         _publishDuration = _meter.CreateHistogram<double>(
             "pole.outbox.publish.duration",
             unit: "s",
-            description: "Outbox publish duration.");
+            description: "Outbox publish duration.",
+            advice: DurationBuckets.Short);
+        _publishDelay = _meter.CreateHistogram<double>(
+            "pole.outbox.publish.delay",
+            unit: "s",
+            description: "Time from writing an outbox message to its accepted publish, including retries.",
+            advice: DurationBuckets.Short);
         _retryDelay = _meter.CreateHistogram<double>(
             "pole.outbox.retry.delay",
             unit: "s",
@@ -60,11 +68,12 @@ public sealed class OutboxMetrics : IDisposable
 
     public void Dispose() => _meter.Dispose();
 
-    public void RecordPublished(string eventType, TimeSpan duration)
+    public void RecordPublished(string eventType, TimeSpan duration, TimeSpan delay)
     {
         var tags = new TagList { { "event.type", eventType } };
         _published.Add(1, tags);
         _publishDuration.Record(duration.TotalSeconds, tags);
+        _publishDelay.Record(Math.Max(0, delay.TotalSeconds), tags);
     }
 
     public void RecordRetry(string eventType, TimeSpan delay)

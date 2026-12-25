@@ -9,12 +9,15 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
 using Pole.Features.Realtime.Application;
 using Pole.Features.Realtime.Contracts;
+using Pole.Observability;
 using Xunit;
 
 namespace Pole.Features.Realtime.Tests;
 
 public sealed class RealtimeMetricsTests
 {
+    private const string CommitToDelivery = "pole.realtime.commit_to_delivery.duration";
+
     [Fact]
     public async Task DeliveryAndLifecycleMeasurementsContainOnlyBoundedOperationalLabels()
     {
@@ -98,6 +101,64 @@ public sealed class RealtimeMetricsTests
             capture.Measurements.SelectMany(item => item.Tags),
             tag => tag.Value?.ToString()?.Contains("private", StringComparison.Ordinal) == true ||
                 tag.Value?.ToString()?.Contains("canary", StringComparison.Ordinal) == true);
+    }
+
+    [Theory]
+    [InlineData(1_250, 1.25)]
+    [InlineData(0, 0)]
+    [InlineData(-30_000, 0)] // The clock of the writing process is ahead.
+    public async Task ASentChangeMeasuresTheTimeSinceItsOutboxWriteWithoutIdentities(int elapsed, double expected)
+    {
+        using var meter = new Meter(RealtimeMetrics.MeterName);
+        using var capture = new MetricCapture(meter);
+        using var metrics = new RealtimeMetrics(meter);
+        var clock = new Clock();
+        var publisher = await PublisherAsync(clock, metrics, subscribed: true);
+
+        using (EventWriteTime.Push(clock.Now.AddMilliseconds(-elapsed)))
+            await publisher.PublishAsync(new RealtimeChange("registered", ResourceId: "viewer"));
+
+        var measured = Assert.Single(capture.Measurements, item => item.Name == CommitToDelivery);
+        Assert.Equal(expected, measured.Value);
+        Assert.Equal(
+            [new KeyValuePair<string, object?>("scope", "user"), new KeyValuePair<string, object?>("topic", "registered")],
+            measured.Tags.OrderBy(tag => tag.Key, StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task AChangeWithoutAWriteTimeOrRecipientsMeasuresNoTimeSinceTheWrite(bool written, bool subscribed)
+    {
+        using var meter = new Meter(RealtimeMetrics.MeterName);
+        using var capture = new MetricCapture(meter);
+        using var metrics = new RealtimeMetrics(meter);
+        var clock = new Clock();
+        var publisher = await PublisherAsync(clock, metrics, subscribed);
+
+        using (EventWriteTime.Push(written ? clock.Now.AddSeconds(-1) : null))
+            await publisher.PublishAsync(new RealtimeChange("registered", ResourceId: "viewer"));
+
+        Assert.Equal(1, capture.Sum("pole.realtime.delivery.attempts"));
+        Assert.DoesNotContain(capture.Measurements, item => item.Name == CommitToDelivery);
+    }
+
+    [Fact]
+    public void EveryRegisteredScopeHasItsOwnLabel()
+    {
+        using var meter = new Meter(RealtimeMetrics.MeterName);
+        using var capture = new MetricCapture(meter);
+        using var metrics = new RealtimeMetrics(meter);
+
+        foreach (var scope in Enum.GetValues<RealtimeScope>())
+            metrics.RecordCommitToDelivery(new RealtimeTopic("registered", scope), TimeSpan.Zero);
+
+        Assert.Equal(
+            ["platform", "resource_group", "tenant", "user"],
+            capture.Measurements.SelectMany(item => item.Tags)
+                .Where(tag => tag.Key == "scope")
+                .Select(tag => (string)tag.Value!)
+                .Order(StringComparer.Ordinal));
     }
 
     [Theory]
@@ -274,6 +335,36 @@ public sealed class RealtimeMetricsTests
         await Assert.ThrowsAsync<HubException>(() =>
             hub.ReportClientLifecycle(new RealtimeClientLifecycleReport(1, 1)));
         Assert.Equal(0, subscriptions.RemoveCalls);
+    }
+
+    private static async Task<RealtimePublisher> PublisherAsync(Clock clock, RealtimeMetrics metrics, bool subscribed)
+    {
+        var registry = new RealtimeTopicRegistry(
+            [new RealtimeTopic("registered", RealtimeScope.User)],
+            new RealtimeOptions());
+        var tickets = new MemoryTickets();
+        await tickets.StoreAsync(Ticket(clock));
+        var subscriptions = new MemorySubscriptions();
+        if (subscribed)
+            await subscriptions.ReplaceAsync(
+                "connection-private",
+                [
+                    new RealtimeSubscription(
+                        "subscription-private",
+                        "connection-private",
+                        "viewer",
+                        new RealtimeSubscriptionRequest("registered", ResourceId: "viewer"),
+                        clock.Now.AddMinutes(1)),
+                ],
+                default);
+        return new RealtimePublisher(
+            subscriptions,
+            tickets,
+            Access(registry),
+            registry,
+            new HubContext(new Client()),
+            clock,
+            metrics);
     }
 
     private static RealtimeAccess Access(RealtimeTopicRegistry registry) => new(

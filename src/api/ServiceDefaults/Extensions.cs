@@ -73,6 +73,7 @@ public static class Extensions
                         .AddMeter("Microsoft.Orleans")
                         .AddMeter("Pole.Outbox")
                         .AddMeter("Pole.Realtime")
+                        .AddMeter("Pole.ResourceDeployments")
                         .AddMeter("Pole.ResourceDeploymentObservations")
                         .AddMeter("Pole.StorageObservations")
                         .AddMeter("Pole.KubernetesWatch");
