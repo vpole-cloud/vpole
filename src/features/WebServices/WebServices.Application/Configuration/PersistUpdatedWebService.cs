@@ -206,38 +206,24 @@ internal sealed class MongoPersistUpdatedWebService(
         if (connectionConflict is not null)
             return connectionConflict;
 
-        var cleanup = updatedEvent.Deployments.Any(item => item.Operation == "Delete") &&
-            current.Spec
-                .Config
-                .ConnectionEnvironmentReferences
-                .OrderBy(pair => pair.Key)
-                .SequenceEqual(replacement.Spec.Config.ConnectionEnvironmentReferences.OrderBy(pair => pair.Key)) &&
-            current.Spec
-                .Config
-                .SecretEnvironmentReferences
-                .OrderBy(pair => pair.Key)
-                .SequenceEqual(replacement.Spec.Config.SecretEnvironmentReferences.OrderBy(pair => pair.Key));
-        if (!cleanup)
-        {
-            var admittedConnections = await admitConnectionReferences(
-                new AdmitResourceConnectionReferencesRequest(
-                    TenantId: current.TenantId,
-                    SourceType: WebServiceResourceDeployment.ResourceType,
-                    SourceId: current.Id,
-                    References: replacement.Spec
-                        .Config
-                        .ConnectionEnvironmentReferences
-                        .Values
-                        .Select(reference => new ResourceConnectionValueReference(
-                            reference.ConnectionId,
-                            reference.ValueKind,
-                            reference.ConfigurationKey))
-                        .ToArray()),
-                session: session,
-                ct: cancellationToken);
-            if (admittedConnections is ResourceConnectionReferencesUnavailable unavailable)
-                return new WebServiceDependencyUnavailable(current.Id, unavailable);
-        }
+        var admittedConnections = await admitConnectionReferences(
+            new AdmitResourceConnectionReferencesRequest(
+                TenantId: current.TenantId,
+                SourceType: WebServiceResourceDeployment.ResourceType,
+                SourceId: current.Id,
+                References: replacement.Spec
+                    .Config
+                    .ConnectionEnvironmentReferences
+                    .Values
+                    .Select(reference => new ResourceConnectionValueReference(
+                        reference.ConnectionId,
+                        reference.ValueKind,
+                        reference.ConfigurationKey))
+                    .ToArray()),
+            session: session,
+            ct: cancellationToken);
+        if (admittedConnections is ResourceConnectionReferencesUnavailable unavailable)
+            return new WebServiceDependencyUnavailable(current.Id, unavailable);
 
         var admittedSecrets = await admitSecretReferences(
             new AdmitConsumerSecretReferencesRequest(
@@ -259,9 +245,7 @@ internal sealed class MongoPersistUpdatedWebService(
                     .Values
                     .Select(reference => new ConsumerSecretKeyReference(reference.SecretId, reference.Key))
                     .ToArray(),
-                Availability: cleanup
-                    ? ConsumerSecretAvailabilityPolicy.AllowUnavailableForCleanup
-                    : ConsumerSecretAvailabilityPolicy.RequireAvailable,
+                Availability: ConsumerSecretAvailabilityPolicy.RequireAvailable,
                 Retention: request.Retention),
             session: session,
             ct: cancellationToken);

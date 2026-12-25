@@ -134,7 +134,10 @@ public sealed class WebServiceSinglePlacementTests(
         FixedReplicas: 2);
 
     private static WebServiceQuotaInput Quota(int replicas) => WebServiceQuotaInput.Create(
-        [WebServiceDeploymentQuotaInput.Create(250, 256, replicas)]);
+        250,
+        256,
+        TestData.ValidWebServiceSpec().ToDomain(),
+        replicas);
 
     private async Task<string> AddTargetAsync()
     {

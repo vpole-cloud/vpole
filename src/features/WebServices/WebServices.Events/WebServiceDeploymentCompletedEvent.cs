@@ -14,13 +14,10 @@ public sealed record WebServiceDeploymentCompletedEvent(
     string ResourceDeploymentId,
     long ResourceRevision,
     long DeploymentGeneration,
-    string Operation,
     bool Succeeded,
-    bool Retryable,
     string? FailureCode,
     string? FailureMessage,
-    string ReleaseOutcome,
-    bool ReleaseTerminal
+    string ReleaseOutcome
 ) : IPoleEvent
 {
     public EventCore EventCore { get; init; } = EventCore.Create();

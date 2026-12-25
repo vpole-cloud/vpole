@@ -40,7 +40,7 @@ public sealed record WebServiceReleaseDto(
     string? TraceId,
     string? CorrelationId,
     WebServiceReleaseProvenanceDto? Provenance,
-    ImmutableList<WebServiceReleaseDeploymentDto> Deployments,
+    WebServiceReleaseDeploymentDto Deployment,
     WebServiceSpecDto Spec
 );
 
@@ -49,7 +49,6 @@ public sealed record WebServiceReleaseDeploymentDto(
     string DeploymentTargetId,
     long ResourceRevision,
     long DeploymentGeneration,
-    string Operation,
     string Outcome,
     DateTime? CompletedAtUtc,
     string? FailureCode,
@@ -216,7 +215,7 @@ public static class WebServiceDtoExtensions
         release.TraceId,
         release.CorrelationId,
         release.Provenance?.ToDto(),
-        release.Deployments.Select(item => item.ToDto()).ToImmutableList(),
+        release.Deployment.ToDto(),
         release.Spec.ToDto());
 
     public static WebServiceReleaseDeploymentDto ToDto(this WebServiceReleaseDeployment deployment) => new(
@@ -224,7 +223,6 @@ public static class WebServiceDtoExtensions
         deployment.DeploymentTargetId,
         deployment.ResourceRevision,
         deployment.DeploymentGeneration,
-        deployment.Operation.ToString(),
         deployment.Outcome.ToString(),
         deployment.CompletedAtUtc,
         deployment.FailureCode,

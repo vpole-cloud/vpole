@@ -112,7 +112,7 @@ public sealed class RedeployWebServiceHandler(
                     return transaction.Abort(Error(new RedeployWebServiceError(deploymentsFailure)));
                 var updatedPlacement = ((MutatedResourceDeployments)deploymentsResult.Value).Placements.Single();
                 var updatedEvent
-                    = updated.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployments([updatedPlacement]));
+                    = updated.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployment(updatedPlacement));
 
                 var persisted = await persistUpdatedWebService(
                     transaction.Session,
@@ -140,7 +140,7 @@ public sealed class RedeployWebServiceHandler(
                     request.User.UserId,
                     request.User.Email,
                     updated.Spec,
-                    WebServiceDeploymentWorkflow.ToReleaseDeployments([updatedPlacement]),
+                    WebServiceDeploymentWorkflow.ToReleaseDeployment(updatedPlacement),
                     traceId: updatedEvent.EventCore.TraceId,
                     correlationId: updatedEvent.EventCore.CorrelationId,
                     new WebServiceReleaseFactory.CreateOptions(

@@ -9,7 +9,7 @@ export const buildTone = (status: SourceBuildJob['state']['status']): StatusTone
   status === 'failed' ? 'danger' : status === 'succeeded' ? 'done' : 'info'
 
 export const releaseTone = (outcome: WebServiceRelease['outcome']): StatusTone =>
-  outcome.includes('Failed')
+  outcome === 'Failed'
     ? 'danger'
     : outcome === 'Succeeded'
       ? 'done'

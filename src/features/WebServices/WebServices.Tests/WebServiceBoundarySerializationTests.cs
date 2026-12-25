@@ -187,7 +187,7 @@ public sealed class WebServiceBoundarySerializationTests
             spec,
             new WebServiceExposureSnapshot("Public", "api"),
             ImmutableHashSet.Create("production"),
-            [new WebServiceDesiredDeploymentSnapshot("deployment-1", "target-1", 1, 1, "Apply", ["api.example.com"])])
+            new WebServiceDesiredDeploymentSnapshot("deployment-1", "target-1", 1, 1, ["api.example.com"]))
         {
             EventCore = new EventCore
             {
@@ -201,7 +201,7 @@ public sealed class WebServiceBoundarySerializationTests
         using var payload = JsonDocument.Parse(JsonSerializer.Serialize(@event, EventExtensions.SerializerOptions));
         var root = payload.RootElement;
 
-        Assert.Equal("api.example.com", root.GetProperty("deployments")[0].GetProperty("hostnames")[0].GetString());
+        Assert.Equal("api.example.com", root.GetProperty("deployment").GetProperty("hostnames")[0].GetString());
         Assert.Equal("Public", root.GetProperty("exposure").GetProperty("mode").GetString());
         var startup = root.GetProperty("spec").GetProperty("probes").GetProperty("startup");
         Assert.Equal("/health", startup.GetProperty("path").GetString());
@@ -227,18 +227,15 @@ public sealed class WebServiceBoundarySerializationTests
             "test-user",
             "test-user@example.test",
             WebServiceTestData.CreateSpec().ToDomain(),
-            [
-                new WebServiceReleaseDeployment(
-                    "deployment-1",
-                    "target-1",
-                    1,
-                    1,
-                    WebServiceReleaseDeploymentOperation.Apply,
-                    WebServiceReleaseDeploymentOutcome.Pending,
-                    null,
-                    null,
-                    null),
-            ],
+            new WebServiceReleaseDeployment(
+                "deployment-1",
+                "target-1",
+                1,
+                1,
+                WebServiceReleaseDeploymentOutcome.Pending,
+                null,
+                null,
+                null),
             "trace-1",
             "correlation-1",
             new WebServiceReleaseFactory.CreateOptions(

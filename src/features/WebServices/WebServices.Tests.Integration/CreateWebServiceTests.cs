@@ -74,7 +74,7 @@ public sealed class CreateWebServiceTests(
             service.Name);
         var release = await fixture.Releases.Find(item => item.WebServiceId == service.Id).SingleAsync();
         Assert.Equal(WebServiceReleaseAction.Create, release.Action);
-        Assert.Equal(placement.DeploymentId, Assert.Single(release.Deployments).ResourceDeploymentId);
+        Assert.Equal(placement.DeploymentId, release.Deployment.ResourceDeploymentId);
         var message = await fixture.OutboxMessages
             .Find(item => item.EventType == "pole.web-services/v1/web-service-created")
             .SingleAsync();
@@ -84,7 +84,8 @@ public sealed class CreateWebServiceTests(
             EventExtensions.SerializerOptions);
         Assert.NotNull(payload);
         Assert.Equal(service.Id, payload.WebServiceId);
-        var snapshot = Assert.Single(payload.Deployments);
+        var snapshot = payload.Deployment;
+        Assert.NotNull(snapshot);
         Assert.Equal(placement.DeploymentId, snapshot.ResourceDeploymentId);
         Assert.Equal(placement.Ingress.Hostnames, snapshot.Hostnames);
     }

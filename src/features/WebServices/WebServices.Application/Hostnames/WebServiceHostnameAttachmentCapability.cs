@@ -283,12 +283,13 @@ internal sealed class WebServiceHostnameAttachmentCapability(
             cancellationToken);
         if (advanced is not MutatedResourceDeployments changed)
             return new HostnameAttachmentPreconditionsChanged();
+        var deployment = changed.Placements.Single();
 
         var result = await persist(
             new WebServiceHostnameAttachmentWrite(
                 service,
                 next,
-                next.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployments(changed.Placements)),
+                next.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployment(deployment)),
                 request.Change == HostnameAttachmentChange.Attach
                     ? new AttachedWebServiceHostnameBinding(request.BindingId)
                     : new RemovedWebServiceHostnameBinding(request.BindingId, expected)),
@@ -299,7 +300,6 @@ internal sealed class WebServiceHostnameAttachmentCapability(
 
         // Same records as the hostname API, made by the GitOps run. The write reconciles every binding of
         // the deployment, so each hostname that actually changed is recorded, not only this binding's.
-        var deployment = changed.Placements.Single(item => item.DeploymentId == expected.DeploymentId);
         var actor = WebServiceAudit.GitOps(request.Provenance.SourceId, request.Provenance.RunId);
         foreach (var added in hostnames.Except(snapshot.CurrentHostnames, StringComparer.Ordinal))
             await appendAuditRecord(
@@ -332,7 +332,7 @@ internal sealed class WebServiceHostnameAttachmentCapability(
                 null,
                 null,
                 next.Spec,
-                WebServiceDeploymentWorkflow.ToReleaseDeployments(changed.Placements),
+                WebServiceDeploymentWorkflow.ToReleaseDeployment(deployment),
                 null,
                 null,
                 new WebServiceReleaseFactory.CreateOptions(

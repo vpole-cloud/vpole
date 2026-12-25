@@ -53,24 +53,21 @@ the image tag, which can point to different bytes later. Source-build provenance
 repository IDs for navigation; recovery trace/correlation IDs come from its actual update event.
 
 The resource workspace's Releases section pages bounded history, distinguishes Pending/Succeeded/
-Failed/PartiallyFailed/Superseded, and shows actor/time, image and configuration/reference counts.
-It hides values and native failure messages. Retryable target failures keep a release Pending;
-Operations exposes their current exact state. Viewer can read history, while recovery requires
+Failed/Superseded, and shows actor/time, image and configuration/reference counts.
+It hides values and native failure messages. A retryable failure keeps a release Pending, also when
+the release starts while the deployment waits for a retry; Operations shows the current failure. Viewer can read history, while recovery requires
 a writer, explicit confirmation and a fresh revision. Polling and reconnect refresh persisted
 history; read failures retain the loaded page as stale, scope changes cancel and clear it, and
 conflict keeps the selected context until an explicit refresh and new confirmation.
 
-Shared desired-state changes advance one logical resource revision and transactionally fan out to the
-desired deployment set. Update, rollback, redeploy, image-tag and source-build releases exclude targets
-already being removed; inventory and finalization still retain those targets for cleanup. Configuration
+A change of the desired state advances one logical resource revision and updates the one deployment in
+the same transaction. A deployment that is being deleted gets no new release. Configuration
 comparisons use values across serialization boundaries, including literal and logical environment
 references. Tags-only updates advance the logical revision without restarting physical reconciliation or
 replacing its current claim. A request with identical configuration, tags, exposure, replicas and compute
 profile creates neither a revision nor a release and records only an audit entry; redeploy remains the
-explicit request to reapply them. Reconciliation then proceeds independently per physical generation.
-Release entries identify the exact deployment, resource revision, generation, and operation they track,
-allowing an aggregate release to report success, failure, or partial failure without a completion from one
-target masking the state of another.
+explicit request to reapply them. The `deployment` of a release identifies the exact deployment, resource
+revision and generation that it tracks, so a stale or repeated result does not change the release.
 
 Web Services default to `Private`: creation does not reserve a public hostname or create an Ingress,
 and no public endpoint is advertised. `Public` is an explicit exposure choice that requires a
@@ -118,8 +115,8 @@ is 404 `resource-connections.not-found`. A new use is a connection, value kind a
 current configuration does not have; references it already has are kept without this check. The service
 and its release history show the IDs of referenced connections to every reader of the service, but not
 the connections' values.
-Runtime resolution uses the exact physical consumer deployment and its current connection snapshot;
-each target receives its own service DNS and service port. Native service names are not user input.
+Runtime resolution uses the exact physical consumer deployment and its current connection snapshot,
+with the service DNS and service port of that target. Native service names are not user input.
 
 `Spec.Config.SecretEnvironmentReferences` maps environment names to logical Secret IDs and source
 keys. Secrets owns binding authorization, same-group/scope and deployment coverage checks, and native
@@ -221,8 +218,8 @@ serialization. Tests cover collection creation, `collMod`, strict/error settings
 populated optional shapes, both lifecycle variants, missing tenant scope, and invalid lifecycle
 documents.
 
-`WebServiceReleaseSchemaValidationMigration` independently validates the multi-target release
-shape, including polymorphic provenance and exact deployment entries. Deployment tokens retain
+`WebServiceReleaseSchemaValidationMigration` and `WebServiceSingleDeploymentReleaseSchemaMigration`
+independently validate the release shape, including polymorphic provenance and its one deployment. Deployment tokens retain
 their own migration and persistence rules.
 
 ## Resource-group read scope

@@ -547,7 +547,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
                 service.Exposure.Mode.ToString(),
                 service.Exposure.GeneratedHostnameLabelPrefix),
             service.Tags,
-            [])
+            new WebServiceDesiredDeploymentSnapshot("deployment", "target", service.ActiveRevision, 1, []))
         {
             EventCore = EventCore.Create(service.TenantId),
         };

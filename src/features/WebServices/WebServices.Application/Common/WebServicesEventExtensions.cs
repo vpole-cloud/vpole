@@ -13,7 +13,7 @@ internal static class WebServicesEventExtensions
 {
     extension(WebService webService)
     {
-        internal WebServiceCreatedEvent ToCreateEvent(ImmutableList<WebServiceDesiredDeploymentSnapshot> deployments) =>
+        internal WebServiceCreatedEvent ToCreateEvent(WebServiceDesiredDeploymentSnapshot? deployment) =>
             new(
                 webService.Id,
                 webService.Name,
@@ -24,7 +24,7 @@ internal static class WebServicesEventExtensions
                 webService.Spec.ToSnapshot(),
                 webService.Exposure.ToSnapshot(),
                 webService.Tags,
-                deployments) { EventCore = EventCore.Create(webService.TenantId) };
+                deployment) { EventCore = EventCore.Create(webService.TenantId) };
 
         internal WebServiceDeletedEvent ToDeleteEvent() => new(
             webService.Id,
@@ -36,7 +36,7 @@ internal static class WebServicesEventExtensions
             webService.Tags) { EventCore = EventCore.Create(webService.TenantId) };
 
         internal WebServiceUpdatedEvent
-            ToUpdatedEvent(ImmutableList<WebServiceDesiredDeploymentSnapshot> deployments) => new(
+            ToUpdatedEvent(WebServiceDesiredDeploymentSnapshot deployment) => new(
             webService.Id,
             webService.Name,
             webService.ResourceGroupId,
@@ -46,7 +46,7 @@ internal static class WebServicesEventExtensions
             webService.Spec.ToSnapshot(),
             webService.Exposure.ToSnapshot(),
             webService.Tags,
-            deployments) { EventCore = EventCore.Create(webService.TenantId) };
+            deployment) { EventCore = EventCore.Create(webService.TenantId) };
     }
 
     extension(WebServiceCreatedEvent createEvent)

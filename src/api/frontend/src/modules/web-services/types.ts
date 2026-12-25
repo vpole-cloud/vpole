@@ -88,7 +88,6 @@ export interface WebServiceReleaseDeployment {
   deploymentTargetId: string
   resourceRevision: number
   deploymentGeneration: number
-  operation: string
   outcome: string
   completedAtUtc?: string | null
   failureCode?: string | null
@@ -103,7 +102,7 @@ export interface WebServiceRelease {
   requestedAtUtc: string
   completedAtUtc?: string | null
   failureMessage?: string | null
-  deployments: WebServiceReleaseDeployment[]
+  deployment: WebServiceReleaseDeployment
   traceId?: string | null
   correlationId?: string | null
   actorUserId: string | null

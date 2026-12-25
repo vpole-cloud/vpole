@@ -45,7 +45,7 @@ public sealed class WebServiceDeploymentConsumerTests(
         var consumer = fixture.CreateDeploymentConsumer();
         var applied = CreateDeploymentEvent(release) with
         {
-            Generation = release.Deployments[0].DeploymentGeneration + 1,
+            Generation = release.Deployment.DeploymentGeneration + 1,
         };
 
         await consumer.Handle(applied);
@@ -129,18 +129,15 @@ public sealed class WebServiceDeploymentConsumerTests(
             "test-user",
             "test-user@example.test",
             spec,
-            [
-                new WebServiceReleaseDeployment(
-                    "507f1f77bcf86cd799439051",
-                    "507f1f77bcf86cd799439052",
-                    ResourceRevision: 2,
-                    DeploymentGeneration: 3,
-                    WebServiceReleaseDeploymentOperation.Apply,
-                    WebServiceReleaseDeploymentOutcome.Pending,
-                    CompletedAtUtc: null,
-                    FailureCode: null,
-                    FailureMessage: null),
-            ],
+            new WebServiceReleaseDeployment(
+                "507f1f77bcf86cd799439051",
+                "507f1f77bcf86cd799439052",
+                ResourceRevision: 2,
+                DeploymentGeneration: 3,
+                WebServiceReleaseDeploymentOutcome.Pending,
+                CompletedAtUtc: null,
+                FailureCode: null,
+                FailureMessage: null),
             "trace-1",
             "correlation-1",
             new WebServiceReleaseFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow),
@@ -151,26 +148,26 @@ public sealed class WebServiceDeploymentConsumerTests(
     }
 
     private static ResourceDeploymentAppliedEvent CreateDeploymentEvent(WebServiceRelease release) => new(
-        release.Deployments[0].ResourceDeploymentId,
+        release.Deployment.ResourceDeploymentId,
         WebServiceResourceDeployment.ResourceType.Value,
         release.WebServiceId,
         "507f1f77bcf86cd799439052",
-        release.Deployments[0].DeploymentGeneration,
-        release.Deployments[0].ResourceRevision)
+        release.Deployment.DeploymentGeneration,
+        release.Deployment.ResourceRevision)
     {
         EventCore = EventCore.Create(release.TenantId),
     };
 
     private static ResourceDeploymentFailedEvent CreateFailureEvent(WebServiceRelease release, bool retryable) => new(
-        release.Deployments[0].ResourceDeploymentId,
+        release.Deployment.ResourceDeploymentId,
         WebServiceResourceDeployment.ResourceType.Value,
         release.WebServiceId,
         "507f1f77bcf86cd799439052",
-        release.Deployments[0].DeploymentGeneration,
+        release.Deployment.DeploymentGeneration,
         "Apply",
         "ManifestInvalid",
         retryable,
-        release.Deployments[0].ResourceRevision)
+        release.Deployment.ResourceRevision)
     {
         EventCore = EventCore.Create(release.TenantId),
     };

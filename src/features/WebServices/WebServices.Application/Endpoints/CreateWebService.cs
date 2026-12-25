@@ -138,9 +138,7 @@ public sealed class CreateWebServiceHandler(
                 : new ActiveWebServiceLifecycle(),
         };
         var spec = request.Body.Spec.ToDomain();
-        var quotaInput = WebServiceDeploymentWorkflow.ToQuotaInput(
-            [(compute, request.Body.Replicas)],
-            spec);
+        var quotaInput = WebServiceDeploymentWorkflow.ToQuotaInput(compute, request.Body.Replicas, spec);
 
         return await quotaAdmissionExecutor.ExecuteOutcomeAsync<WebServiceQuotaInput, CreateWebServiceOutcome>(
             new ExecuteQuotaAdmissionRequest<WebServiceQuotaInput, CreateWebServiceOutcome>(
@@ -326,7 +324,7 @@ public sealed class CreateWebServiceHandler(
         var placement = (PlacementSummaryDto)deploymentResult.Value;
 
         var eventCore = EventCore.Create(webService.TenantId);
-        var createdEvent = webService.ToCreateEvent(WebServiceDeploymentWorkflow.ToEventDeployments([placement]));
+        var createdEvent = webService.ToCreateEvent(WebServiceDeploymentWorkflow.ToEventDeployment(placement));
         var persisted = await persistCreatedWebService(
             transaction.Session,
             webService,
@@ -356,7 +354,7 @@ public sealed class CreateWebServiceHandler(
             request.User.UserId,
             request.User.Email,
             webService.Spec,
-            WebServiceDeploymentWorkflow.ToReleaseDeployments([placement]),
+            WebServiceDeploymentWorkflow.ToReleaseDeployment(placement),
             eventCore.TraceId,
             eventCore.CorrelationId,
             new WebServiceReleaseFactory.CreateOptions(

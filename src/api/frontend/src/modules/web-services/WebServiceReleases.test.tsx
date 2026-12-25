@@ -90,18 +90,15 @@ function release(revision: number): WebServiceRelease {
             gitOpsRunId: null,
           }
         : null,
-    deployments: [
-      {
-        resourceDeploymentId: 'deployment',
-        deploymentTargetId: 'target',
-        resourceRevision: revision,
-        deploymentGeneration: revision,
-        operation: 'Apply',
-        outcome: revision === 12 ? 'Failed' : 'Succeeded',
-        failureCode: revision === 12 ? 'KubernetesApplyFailed' : null,
-        failureMessage: 'raw-target-canary',
-      },
-    ],
+    deployment: {
+      resourceDeploymentId: 'deployment',
+      deploymentTargetId: 'target',
+      resourceRevision: revision,
+      deploymentGeneration: revision,
+      outcome: revision === 12 ? 'Failed' : 'Succeeded',
+      failureCode: revision === 12 ? 'KubernetesApplyFailed' : null,
+      failureMessage: 'raw-target-canary',
+    },
   }
 }
 beforeEach(() => {

@@ -77,7 +77,7 @@ public sealed class WebServiceDerivedWriteGuardTests(
             snapshot,
             new WebServiceExposureSnapshot(next.Exposure.Mode.ToString(), next.Exposure.GeneratedHostnameLabelPrefix),
             next.Tags,
-            []) { EventCore = EventCore.Create(next.TenantId) };
+            new WebServiceDesiredDeploymentSnapshot("deployment", "target", next.ActiveRevision, 1, [])) { EventCore = EventCore.Create(next.TenantId) };
         var outcome = await Services.GetRequiredService<PersistWebServiceArtifactPromotion>()(
             new WebServiceArtifactPromotionWrite(current, next, changed, promotion),
             session,

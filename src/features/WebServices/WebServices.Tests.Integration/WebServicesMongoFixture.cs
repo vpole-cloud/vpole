@@ -36,13 +36,7 @@ public sealed class WebServicesMongoFixture : MongoReplicaSetFixture
                 _) => throw new InvalidOperationException("Unexpected hostname lookup."),
             deleteHostnameBindingsForDeployment: (
                 _, _,
-                _) => throw new InvalidOperationException("Unexpected hostname cleanup."),
-            getExactResourceDeploymentFinalizationReadiness: (
-                _, _,
-                _) => throw new InvalidOperationException("Unexpected deletion readiness check."),
-            purgeExactDeletedResourceDeployment: (
-                _, _,
-                _) => throw new InvalidOperationException("Unexpected deployment purge."));
+                _) => throw new InvalidOperationException("Unexpected hostname cleanup."));
         return new WebServiceDeploymentConsumer(complete.InvokeAsync, TimeProvider.System);
     }
 }

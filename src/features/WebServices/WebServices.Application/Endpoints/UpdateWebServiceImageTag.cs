@@ -153,7 +153,7 @@ public sealed class UpdateWebServiceImageTagHandler(
                     webService,
                     updatedWebService,
                     updatedWebService.ToUpdatedEvent(
-                        WebServiceDeploymentWorkflow.ToEventDeployments([updatedPlacement])),
+                        WebServiceDeploymentWorkflow.ToEventDeployment(updatedPlacement)),
                     ct);
                 if (persisted is WebServiceUpdateConflict persistenceError)
                     return transaction.Abort(Error(new UpdateWebServiceImageTagError(persistenceError)));
@@ -189,7 +189,7 @@ public sealed class UpdateWebServiceImageTagHandler(
                     authorization.ActorUserId,
                     authorization.ActorEmail,
                     updatedWebService.Spec,
-                    WebServiceDeploymentWorkflow.ToReleaseDeployments([updatedPlacement]),
+                    WebServiceDeploymentWorkflow.ToReleaseDeployment(updatedPlacement),
                     traceId: null,
                     correlationId: null,
                     new WebServiceReleaseFactory.CreateOptions(

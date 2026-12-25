@@ -406,14 +406,12 @@ public sealed class SearchIntegrationTests(
         TestData.ValidWebServiceSpecSnapshot(),
         new WebServiceExposureSnapshot("Public", "portal"),
         ImmutableHashSet<string>.Empty,
-        ImmutableList.Create(
-            new WebServiceDesiredDeploymentSnapshot(
-                ObjectId.GenerateNewId().ToString(),
-                TestData.DefaultDeploymentTargetId,
-                1,
-                1,
-                "Apply",
-                ImmutableList.Create("portal.example.test"))))
+        new WebServiceDesiredDeploymentSnapshot(
+            ObjectId.GenerateNewId().ToString(),
+            TestData.DefaultDeploymentTargetId,
+            1,
+            1,
+            ImmutableList.Create("portal.example.test")))
     {
         EventCore = EventCore.Create(Data.TenantId),
     };
@@ -431,14 +429,12 @@ public sealed class SearchIntegrationTests(
         TestData.ValidWebServiceSpecSnapshot(),
         new WebServiceExposureSnapshot("Public", "portal"),
         ImmutableHashSet<string>.Empty,
-        ImmutableList.Create(
-            new WebServiceDesiredDeploymentSnapshot(
-                ObjectId.GenerateNewId().ToString(),
-                TestData.DefaultDeploymentTargetId,
-                2,
-                2,
-                "Apply",
-                ImmutableList.Create("renamed.example.test"))))
+        new WebServiceDesiredDeploymentSnapshot(
+            ObjectId.GenerateNewId().ToString(),
+            TestData.DefaultDeploymentTargetId,
+            2,
+            2,
+            ImmutableList.Create("renamed.example.test")))
     {
         EventCore = EventCore.Create(Data.TenantId),
     };

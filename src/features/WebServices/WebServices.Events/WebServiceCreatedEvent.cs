@@ -18,7 +18,7 @@ public sealed record WebServiceCreatedEvent(
     WebServiceSpecSnapshot Spec,
     WebServiceExposureSnapshot Exposure,
     ImmutableHashSet<string> Tags,
-    ImmutableList<WebServiceDesiredDeploymentSnapshot> Deployments
+    WebServiceDesiredDeploymentSnapshot? Deployment
 ) : IPoleEvent
 {
     public EventCore EventCore { get; init; } = EventCore.Create();
@@ -34,6 +34,5 @@ public sealed record WebServiceDesiredDeploymentSnapshot(
     string DeploymentTargetId,
     long ResourceRevision,
     long DeploymentGeneration,
-    string Operation,
     ImmutableList<string> Hostnames
 );

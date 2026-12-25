@@ -134,36 +134,78 @@ public sealed class WebServiceSchemaValidationTests(
     }
 
     [Fact]
-    public async Task ReleaseMigration_accepts_retry_deployment_action()
+    public async Task ReleaseMigration_accepts_every_action_and_outcome_of_a_release()
+    {
+        await MigrateReleasesAsync();
+        var release = CreateRelease();
+
+        await ReleaseContract()
+            .AssertAcceptsAsync(
+            [
+                .. Enum.GetValues<WebServiceReleaseAction>()
+                    .Select(action => release with { Id = ObjectId.GenerateNewId().ToString(), Action = action }),
+                .. Enum.GetValues<WebServiceReleaseOutcome>()
+                    .Select(outcome => release with { Id = ObjectId.GenerateNewId().ToString(), Outcome = outcome }),
+                .. Enum.GetValues<WebServiceReleaseDeploymentOutcome>()
+                    .Select(outcome => release with
+                    {
+                        Id = ObjectId.GenerateNewId().ToString(),
+                        Deployment = release.Deployment with { Outcome = outcome },
+                    }),
+            ]);
+    }
+
+    [Fact]
+    public async Task ReleaseMigration_rejects_a_list_of_deployments_and_removed_values()
+    {
+        await MigrateReleasesAsync();
+        var contract = ReleaseContract();
+
+        await contract.AssertRejectsAsync(
+            CreateRelease(),
+            document =>
+            {
+                document["Deployments"] = new BsonArray { document["Deployment"] };
+                document.Remove("Deployment");
+            });
+        await contract.AssertRejectsAsync(CreateRelease(), document => document.Remove("Deployment"));
+        await contract.AssertRejectsAsync(CreateRelease(), document => document["Outcome"] = "PartiallyFailed");
+        await contract.AssertRejectsAsync(CreateRelease(), document => document["Action"] = "AddDeployment");
+        await contract.AssertRejectsAsync(
+            CreateRelease(),
+            document => document["Deployment"].AsBsonDocument["Outcome"] = "Removed");
+    }
+
+    private async Task MigrateReleasesAsync()
     {
         await new WebServiceReleaseSchemaValidationMigration().Up(fixture.Database);
-        var deployment = new WebServiceReleaseDeployment(
+        await new WebServiceSingleDeploymentReleaseSchemaMigration().Up(fixture.Database);
+    }
+
+    private MongoDocumentContractTester<WebServiceRelease> ReleaseContract() =>
+        new(fixture.Database, ReleaseCollectionName);
+
+    private static WebServiceRelease CreateRelease() => WebServiceReleaseFactory.CreatePending(
+        TenantId,
+        ObjectId.GenerateNewId().ToString(),
+        2,
+        WebServiceReleaseAction.Update,
+        null,
+        null,
+        CreateWebService(new ActiveWebServiceLifecycle()).Spec,
+        new WebServiceReleaseDeployment(
             ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString(),
             ResourceRevision: 2,
             DeploymentGeneration: 1,
-            WebServiceReleaseDeploymentOperation.Apply,
             WebServiceReleaseDeploymentOutcome.Pending,
             CompletedAtUtc: null,
             FailureCode: null,
-            FailureMessage: null);
-        var release = WebServiceReleaseFactory.CreatePending(
-            TenantId,
-            ObjectId.GenerateNewId().ToString(),
-            2,
-            WebServiceReleaseAction.RetryDeployment,
-            null,
-            null,
-            CreateWebService(new ActiveWebServiceLifecycle()).Spec,
-            [deployment],
-            null,
-            null,
-            new WebServiceReleaseFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow),
-            WebServiceExposure.Create(WebServiceExposureMode.Public));
-
-        await new MongoDocumentContractTester<WebServiceRelease>(fixture.Database, ReleaseCollectionName)
-            .AssertAcceptsAsync([release]);
-    }
+            FailureMessage: null),
+        null,
+        null,
+        new WebServiceReleaseFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow),
+        WebServiceExposure.Create(WebServiceExposureMode.Public));
 
     private MongoDocumentContractTester<WebService> CreateContract() => new(fixture.Database, CollectionName);
 
