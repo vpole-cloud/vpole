@@ -82,6 +82,8 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
         ConnectionTargetSnapshot snapshot,
         CancellationToken cancellationToken = default)
     {
+        // The first failure is reported. It stops granting access, but not closing the access that is no longer wanted.
+        ResourceConnectionPolicyApplyOutcome? failure = null;
         try
         {
             var baseline = await ensureBaseline(
@@ -91,55 +93,48 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
                     DeploymentTargetId: snapshot.TargetId,
                     KubernetesNamespace: snapshot.DestinationNamespace),
                 cancellationToken: cancellationToken);
-            var baselineFailure = BaselineFailure(baseline);
-            if (baselineFailure is { } failure)
-                return failure;
+            failure = BaselineFailure(baseline);
+            if (failure?.Value is ResourceConnectionPolicyTargetUnavailable)
+                return failure.Value;
 
             var client = await clients.GetAsync(snapshot.TargetId, cancellationToken);
             // Ingress opens last, so a connection is usable only when both ends are in place.
-            foreach (var egress in ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot))
-                if (await WriteAsync(
+            var opened = ImmutableList<ConnectionSourcePlacement>.Empty;
+            if (failure is null)
+                foreach (var source in snapshot.Sources)
+                {
+                    var egress = await TryApplyAsync(() => WriteEgressAsync(
                         client,
-                        egress,
-                        existing => ResourceConnectionPolicyManifestBuilder.IsOwnedEgress(
-                            existing,
-                            connection.TenantId,
-                            connection.Id),
-                        ct => IsCurrentApplyAsync(connection, snapshot, ct),
-                        cancellationToken) is { } egressFailure)
-                    return egressFailure;
-            if (await WriteAsync(
-                    client,
-                    ResourceConnectionPolicyManifestBuilder.Build(connection, snapshot),
-                    existing => ResourceConnectionPolicyManifestBuilder.IsOwned(
-                        existing,
-                        connection.TenantId,
-                        connection.Id,
-                        snapshot.PolicyLocation),
-                    ct => IsCurrentApplyAsync(connection, snapshot, ct),
-                    cancellationToken) is { } ingressFailure)
-                return ingressFailure;
+                        connection,
+                        snapshot,
+                        source,
+                        cancellationToken));
+                    if (egress is null)
+                        opened = opened.Add(source);
+                    else if (egress.Value.Value is ResourceConnectionPolicyDesiredStateChanged)
+                        return egress.Value;
+                    failure ??= egress;
+                }
 
-            var stale = await ListEgressAsync(
+            var ingress = await TryApplyAsync(() => WriteIngressAsync(
                 client,
-                connection.TenantId,
-                connection.Id,
-                snapshot.PolicyLocation,
-                cancellationToken);
-            var desiredNames = snapshot.Sources
-                .Select(source => (source.Namespace, ResourceConnectionPolicyManifestBuilder.EgressPolicyName(
-                    connection.Id,
-                    source.ResourceDeploymentId)))
-                .ToHashSet();
-            stale = stale.RemoveAll(policy =>
-                desiredNames.Contains((policy.Metadata.NamespaceProperty, policy.Metadata.Name)));
-            if (stale.IsEmpty)
-                return new ResourceConnectionPolicySucceeded();
-            if (!await IsCurrentApplyAsync(connection, snapshot, cancellationToken))
-                return new ResourceConnectionPolicyDesiredStateChanged();
-            foreach (var policy in stale)
-                await DeleteExactAsync(client, policy, cancellationToken);
-            return new ResourceConnectionPolicySucceeded();
+                connection,
+                snapshot,
+                opened,
+                cancellationToken));
+            if (ingress?.Value is ResourceConnectionPolicyDesiredStateChanged)
+                return ingress.Value;
+            failure ??= ingress;
+
+            var stale = await TryApplyAsync(() => DeleteStaleEgressAsync(
+                client,
+                connection,
+                snapshot,
+                opened,
+                cancellationToken));
+            if (stale?.Value is ResourceConnectionPolicyDesiredStateChanged)
+                return stale.Value;
+            return failure ?? stale ?? new ResourceConnectionPolicySucceeded();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -147,16 +142,17 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
         }
         catch (DeploymentTargetUnavailableException)
         {
-            return new ResourceConnectionPolicyTargetUnavailable();
+            return failure ?? new ResourceConnectionPolicyTargetUnavailable();
         }
         catch (HttpOperationException exception)
         {
-            return ApplyFailureForHttp(exception);
+            return failure ?? ApplyFailureForHttp(exception);
         }
         catch (Exception exception) when (exception is HttpRequestException or TimeoutException ||
                                           exception is OperationCanceledException)
         {
-            return new ResourceConnectionPolicyTransportUnavailable();
+            // The remaining calls would only wait for the same server, so the revocation waits for the next attempt.
+            return failure ?? new ResourceConnectionPolicyTransportUnavailable();
         }
     }
 
@@ -187,36 +183,56 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
         Func<CancellationToken, Task<bool>> isAuthorized,
         CancellationToken cancellationToken)
     {
+        // The first failure is reported, but the other policies are still removed: either end closes the connection.
+        ResourceConnectionPolicyDeleteOutcome? failure = null;
         try
         {
             var client = await clients.GetAsync(snapshot.TargetId, cancellationToken);
-            var ingress = await ReadAsync(
-                client,
-                ResourceConnectionPolicyManifestBuilder.PolicyName(connectionId),
-                snapshot.DestinationNamespace,
-                cancellationToken);
-            if (ingress is not null && !ResourceConnectionPolicyManifestBuilder.IsOwned(
-                    ingress,
-                    tenantId,
-                    connectionId,
-                    snapshot.PolicyLocation))
-                return new ResourceConnectionPolicyOwnershipConflict();
-            var egress = await ListEgressAsync(
-                client,
-                tenantId,
-                connectionId,
-                snapshot.PolicyLocation,
-                cancellationToken);
-            if (ingress is null && egress.IsEmpty)
-                return new ResourceConnectionPolicySucceeded();
-            if (!await isAuthorized(cancellationToken))
-                return new ResourceConnectionPolicyDesiredStateChanged();
+            var policies = ImmutableList<V1NetworkPolicy>.Empty;
+            failure = await TryDeleteAsync(async () =>
+            {
+                var ingress = await ReadAsync(
+                    client,
+                    ResourceConnectionPolicyManifestBuilder.PolicyName(connectionId),
+                    snapshot.DestinationNamespace,
+                    cancellationToken);
+                if (ingress is null)
+                    return null;
+                if (!ResourceConnectionPolicyManifestBuilder.IsOwned(
+                        ingress,
+                        tenantId,
+                        connectionId,
+                        snapshot.PolicyLocation))
+                    return new ResourceConnectionPolicyOwnershipConflict();
+                policies = policies.Add(ingress);
+                return null;
+            });
+            var listFailure = await TryDeleteAsync(async () =>
+            {
+                policies = policies.AddRange(
+                    await ListEgressAsync(
+                        client,
+                        tenantId,
+                        connectionId,
+                        snapshot.PolicyLocation,
+                        cancellationToken));
+                return null;
+            });
+            failure ??= listFailure;
 
-            if (ingress is not null)
-                await DeleteExactAsync(client, ingress, cancellationToken);
-            foreach (var policy in egress)
-                await DeleteExactAsync(client, policy, cancellationToken);
-            return new ResourceConnectionPolicySucceeded();
+            foreach (var policy in policies)
+            {
+                if (!await isAuthorized(cancellationToken))
+                    return new ResourceConnectionPolicyDesiredStateChanged();
+                var deletion = await TryDeleteAsync(async () =>
+                {
+                    await DeleteExactAsync(client, policy, cancellationToken);
+                    return null;
+                });
+                failure ??= deletion;
+            }
+
+            return failure ?? new ResourceConnectionPolicySucceeded();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -224,34 +240,161 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
         }
         catch (DeploymentTargetUnavailableException)
         {
-            return new ResourceConnectionPolicyTargetUnavailable();
+            return failure ?? new ResourceConnectionPolicyTargetUnavailable();
+        }
+        catch (HttpOperationException exception)
+        {
+            return failure ?? DeleteFailureForHttp(exception);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TimeoutException ||
+                                          exception is OperationCanceledException)
+        {
+            return failure ?? new ResourceConnectionPolicyTransportUnavailable();
+        }
+    }
+
+    // Kubernetes answered with an error. Transport errors and timeouts pass through and stop the attempt.
+    private static async Task<ResourceConnectionPolicyApplyOutcome?> TryApplyAsync(
+        Func<Task<ResourceConnectionPolicyApplyOutcome?>> step)
+    {
+        try
+        {
+            return await step();
+        }
+        catch (HttpOperationException exception)
+        {
+            return ApplyFailureForHttp(exception);
+        }
+    }
+
+    private static async Task<ResourceConnectionPolicyDeleteOutcome?> TryDeleteAsync(
+        Func<Task<ResourceConnectionPolicyDeleteOutcome?>> step)
+    {
+        try
+        {
+            return await step();
         }
         catch (HttpOperationException exception)
         {
             return DeleteFailureForHttp(exception);
         }
-        catch (Exception exception) when (exception is HttpRequestException or TimeoutException ||
-                                          exception is OperationCanceledException)
-        {
-            return new ResourceConnectionPolicyTransportUnavailable();
-        }
     }
 
-    private static async Task<ResourceConnectionPolicyApplyOutcome?> WriteAsync(
+    private async Task<ResourceConnectionPolicyApplyOutcome?> WriteEgressAsync(
         IKubernetes client,
-        V1NetworkPolicy desired,
-        Func<V1NetworkPolicy, bool> isOwned,
-        Func<CancellationToken, Task<bool>> isCurrent,
+        ResourceConnection connection,
+        ConnectionTargetSnapshot snapshot,
+        ConnectionSourcePlacement source,
         CancellationToken cancellationToken)
     {
+        var desired = ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot, source);
         var existing = await ReadAsync(
             client,
             desired.Metadata.Name,
             desired.Metadata.NamespaceProperty,
             cancellationToken);
-        if (existing is not null && !isOwned(existing))
+        if (existing is not null &&
+            !ResourceConnectionPolicyManifestBuilder.IsOwnedEgress(existing, connection.TenantId, connection.Id))
+            return new ResourceConnectionPolicyOwnershipConflict();
+        return await WriteAsync(
+            client,
+            existing,
+            desired,
+            ct => IsCurrentApplyAsync(connection, snapshot, ct),
+            cancellationToken);
+    }
+
+    /// <summary>
+    ///     Allows the sources whose egress is open. Another current source keeps what the existing policy already gives it
+    ///     on the same port, but is never added.
+    /// </summary>
+    private async Task<ResourceConnectionPolicyApplyOutcome?> WriteIngressAsync(
+        IKubernetes client,
+        ResourceConnection connection,
+        ConnectionTargetSnapshot snapshot,
+        ImmutableList<ConnectionSourcePlacement> opened,
+        CancellationToken cancellationToken)
+    {
+        var existing = await ReadAsync(
+            client,
+            ResourceConnectionPolicyManifestBuilder.PolicyName(connection.Id),
+            snapshot.DestinationNamespace,
+            cancellationToken);
+        if (existing is not null && !ResourceConnectionPolicyManifestBuilder.IsOwned(
+                existing,
+                connection.TenantId,
+                connection.Id,
+                snapshot.PolicyLocation))
             return new ResourceConnectionPolicyOwnershipConflict();
 
+        var allowed = snapshot.Sources.FindAll(source => opened.Contains(source) || (existing is not null &&
+            ResourceConnectionPolicyManifestBuilder.AlreadyAllows(
+                existing,
+                ResourceConnectionPolicyManifestBuilder.Build(connection, snapshot with { Sources = [source] }))));
+        if (!allowed.IsEmpty)
+            return await WriteAsync(
+                client,
+                existing,
+                ResourceConnectionPolicyManifestBuilder.Build(connection, snapshot with { Sources = allowed }),
+                ct => IsCurrentApplyAsync(connection, snapshot, ct),
+                cancellationToken);
+        if (existing is null)
+            return null;
+        if (!await IsCurrentApplyAsync(connection, snapshot, cancellationToken))
+            return new ResourceConnectionPolicyDesiredStateChanged();
+        await DeleteExactAsync(client, existing, cancellationToken);
+        return null;
+    }
+
+    /// <summary>
+    ///     Deletes the egress policies of removed sources, and those that still open an old port because their new version
+    ///     could not be written.
+    /// </summary>
+    private async Task<ResourceConnectionPolicyApplyOutcome?> DeleteStaleEgressAsync(
+        IKubernetes client,
+        ResourceConnection connection,
+        ConnectionTargetSnapshot snapshot,
+        ImmutableList<ConnectionSourcePlacement> opened,
+        CancellationToken cancellationToken)
+    {
+        var existing = await ListEgressAsync(
+            client,
+            connection.TenantId,
+            connection.Id,
+            snapshot.PolicyLocation,
+            cancellationToken);
+        var stale = existing.RemoveAll(policy => snapshot.Sources.Any(source =>
+        {
+            var desired = ResourceConnectionPolicyManifestBuilder.BuildEgress(connection, snapshot, source);
+            return policy.Metadata.Name == desired.Metadata.Name &&
+                policy.Metadata.NamespaceProperty == desired.Metadata.NamespaceProperty &&
+                (opened.Contains(source) ||
+                    ResourceConnectionPolicyManifestBuilder.AllowsOnlyPort(policy, desired));
+        }));
+
+        ResourceConnectionPolicyApplyOutcome? failure = null;
+        foreach (var policy in stale)
+        {
+            if (!await IsCurrentApplyAsync(connection, snapshot, cancellationToken))
+                return new ResourceConnectionPolicyDesiredStateChanged();
+            var deletion = await TryApplyAsync(async () =>
+            {
+                await DeleteExactAsync(client, policy, cancellationToken);
+                return null;
+            });
+            failure ??= deletion;
+        }
+
+        return failure;
+    }
+
+    private static async Task<ResourceConnectionPolicyApplyOutcome?> WriteAsync(
+        IKubernetes client,
+        V1NetworkPolicy? existing,
+        V1NetworkPolicy desired,
+        Func<CancellationToken, Task<bool>> isCurrent,
+        CancellationToken cancellationToken)
+    {
         // The read and baseline call can take time. Check the Mongo authority
         // immediately before a cluster write; a later change is repaired by
         // its own outbox request and the periodic recovery scan.
