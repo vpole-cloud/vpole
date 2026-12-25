@@ -92,7 +92,9 @@ function useSnapshot<T extends Snapshot>(
             detail.targetId !== placement.deploymentTargetId))
       )
         throw new ApiError(
-          'This deployment changed. Refresh operations before opening runtime diagnostics.',
+          diagnostics
+            ? 'This deployment changed. Refresh operations before opening runtime diagnostics.'
+            : 'This deployment changed, so its earlier state is not shown.',
           409,
         )
       if (!Number.isFinite(Date.parse(snapshot.checkedAtUtc)))

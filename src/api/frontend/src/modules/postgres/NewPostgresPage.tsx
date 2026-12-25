@@ -145,11 +145,9 @@ function NewPostgresForm() {
     versionRequirement.kind === 'gone' ? undefined : (version ?? capabilities.resource?.to)
   const profile = storageProfiles.find((item) => item.id === storageProfile)
   const minimumSize = Math.max(1, profile?.sizeLimits?.minSizeGb ?? 1)
-  const maximumSize = profile?.sizeLimits?.maxSizeGb ?? undefined
-  const size =
-    chosenSize ?? Math.min(Math.max(defaultStorage, minimumSize), maximumSize ?? defaultStorage)
-  const validSize =
-    Number.isInteger(size) && size >= minimumSize && size <= (maximumSize ?? Infinity)
+  const maximumSize = profile?.sizeLimits?.maxSizeGb ?? Infinity
+  const size = chosenSize ?? Math.min(Math.max(defaultStorage, minimumSize), maximumSize)
+  const validSize = Number.isInteger(size) && size >= minimumSize && size <= maximumSize
   const targetName = targets.resource?.find((item) => item.id === target)?.displayName
   const canReadCredentials = tenant.can(postgresPermissions.credentialsRead, {
     resourceGroupId: group,
@@ -194,8 +192,10 @@ function NewPostgresForm() {
     ['Storage profile', requirements.storage],
     ['Compute profile', requirements.compute],
   ]
-  // The choices update themselves, so only a failure or a gap leaves something to read again.
-  const rereadable = required.some(([, { kind }]) => kind === 'failed' || kind === 'missing')
+  // A refusal can mean that a choice is gone. Without a realtime connection nothing else rereads them.
+  const rereadable =
+    Boolean(mutation.error) ||
+    required.some(([, { kind }]) => kind === 'failed' || kind === 'missing')
   const passwordSummary =
     ownPassword !== null
       ? 'your own'
@@ -338,8 +338,10 @@ function NewPostgresForm() {
           <div className="field-pair">
             <Field
               label="Storage per instance (GiB)"
-              hint={`It can grow later, but not shrink.${
-                maximumSize ? ` From ${minimumSize} to ${maximumSize} GiB.` : ''
+              hint={`It can grow later, but not shrink. ${
+                maximumSize < Infinity
+                  ? `From ${minimumSize} to ${maximumSize} GiB.`
+                  : `At least ${minimumSize} GiB.`
               }`}
               required
             >
@@ -347,7 +349,7 @@ function NewPostgresForm() {
                 className="field__control"
                 type="number"
                 min={minimumSize}
-                max={maximumSize}
+                max={maximumSize < Infinity ? maximumSize : undefined}
                 step="1"
                 value={size}
                 onChange={(event) => setSize(Number(event.target.value))}
@@ -364,7 +366,8 @@ function NewPostgresForm() {
                 <RequirementPlaceholder state={requirements.compute} choose="Select a profile" />
                 {compute.resource?.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.displayName}: {item.resources.requests.cpuMillis} mCPU,{' '}
+                    {item.displayName}
+                    {item.isDefault ? ' (default)' : ''}: {item.resources.requests.cpuMillis} mCPU,{' '}
                     {item.resources.requests.memoryMi} MiB
                   </option>
                 ))}

@@ -34,7 +34,8 @@ export function useObservedPods({
     result.desiredGeneration === placement.desiredGeneration
   const value = fresh ? result.observation : null
   const stale =
-    details.status === 'error' ||
+    // The error of the last read stays while the next one runs, so the status does not jump.
+    Boolean(details.error) ||
     !fresh ||
     Boolean(result && now - Date.parse(result.checkedAtUtc) > staleAfter)
   const observed: Observed | null = value?.kind === 'Observed' ? value : null

@@ -93,6 +93,9 @@ let pendingReveal: Promise<Response> | undefined
 let availableTargets: { id: string; displayName: string }[]
 let observation: Record<string, unknown>
 let refusal: object | undefined
+let sizeLimits: { minSizeGb: number | null; maxSizeGb: number | null } | undefined
+/** Answers the reads of the pods in place of `observation`. */
+let observationAnswer: (() => Promise<Response>) | undefined
 let pendingDetails: Promise<Response> | undefined
 const requests = strictFetch()
 const fetchMock = requests.fetch
@@ -140,6 +143,8 @@ beforeEach(() => {
   availableTargets = [{ id: 'target', displayName: 'Local cluster' }]
   observation = { kind: 'Unavailable', reason: 'Unsupported' }
   refusal = undefined
+  sizeLimits = undefined
+  observationAnswer = undefined
   requests.reset()
   fetchMock.mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
@@ -259,7 +264,7 @@ beforeEach(() => {
         },
       ])
     if (url.pathname.endsWith('/storage-profiles'))
-      return json([{ id: 'disk', displayName: 'Standard disk', isDefault: true }])
+      return json([{ id: 'disk', displayName: 'Standard disk', isDefault: true, sizeLimits }])
     if (url.pathname.endsWith('/resource-deployments/operations'))
       return json({
         items: [],
@@ -270,13 +275,16 @@ beforeEach(() => {
         counts: { waiting: 0, accepted: 0, running: 0, applied: 0, retrying: 0, failed: 0 },
       })
     if (url.pathname.endsWith('/observation'))
-      return json({
-        deploymentId: cluster.placement.deploymentId,
-        deploymentRevision: cluster.placement.deploymentRevision,
-        desiredGeneration: cluster.placement.desiredGeneration,
-        checkedAtUtc: new Date().toISOString(),
-        observation,
-      })
+      return (
+        observationAnswer?.() ??
+        json({
+          deploymentId: cluster.placement.deploymentId,
+          deploymentRevision: cluster.placement.deploymentRevision,
+          desiredGeneration: cluster.placement.desiredGeneration,
+          checkedAtUtc: new Date().toISOString(),
+          observation,
+        })
+      )
     if (url.pathname.endsWith('/resource-connections/endpoints'))
       return json({
         availability: 'Supported',
@@ -511,6 +519,37 @@ it('opens the settings that need a choice and asks for it at the field', async (
   await fill('Deployment target', 'other')
   await submit('Name')
   expect(created().placement.deploymentTargetId).toBe('other')
+})
+
+it.each([
+  [{ minSizeGb: null, maxSizeGb: null }, 10, 'At least 1 GiB.'],
+  [{ minSizeGb: 20, maxSizeGb: null }, 20, 'At least 20 GiB.'],
+  [{ minSizeGb: null, maxSizeGb: 5 }, 5, 'From 1 to 5 GiB.'],
+  [{ minSizeGb: 2, maxSizeGb: 500 }, 10, 'From 2 to 500 GiB.'],
+])('starts with a size that the storage profile allows: %j', async (limits, size, hint) => {
+  sizeLimits = limits
+  await render()
+  await click('New database')
+  await fill('Name', 'orders')
+  expect(text()).toContain(hint)
+  await submit('Name')
+  expect(created().storage).toBe(size)
+})
+
+it('rereads the choices after a refusal and keeps the draft', async () => {
+  availableTargets.push({ id: 'other', displayName: 'Other cluster' })
+  refusal = { title: 'The deployment target is not available.' }
+  await render()
+  await click('New database')
+  await fill('Name', 'orders')
+  await fill('Deployment target', 'other')
+  expect(text()).not.toContain('Refresh choices')
+  await submit('Name')
+  expect(text()).toContain('The deployment target is not available.')
+  availableTargets.pop()
+  await click('Refresh choices')
+  expect(field('Name').value).toBe('orders')
+  expect(text()).toContain('The selected deployment target is no longer available.')
 })
 
 it('says at the field which quota refused the database', async () => {
@@ -989,6 +1028,20 @@ it('says Ready in every section only while the pods are observed ready', async (
   expect(status()).toBe('ordersStarting')
   observation = { kind: 'Unavailable', reason: 'Timeout' }
   await reread()
+  expect(status()).toBe('ordersDeployed')
+})
+
+it('does not trust the earlier pods while it repeats a failed read', async () => {
+  observation = seen([pod('orders-1')])
+  await open()
+  expect(status()).toBe('ordersReady')
+  observationAnswer = () => Promise.resolve(new Response('{}', { status: 503 }))
+  await reread()
+  expect(status()).toBe('ordersDeployed')
+  observationAnswer = () => new Promise(() => {})
+  await act(async () => {
+    void querySession.client.refetchQueries({ type: 'active' })
+  })
   expect(status()).toBe('ordersDeployed')
 })
 

@@ -20,7 +20,7 @@ const observationProblems: Record<string, string> = {
   ClusterUnavailable: 'The cluster could not be reached.',
   Timeout: 'The observation timed out.',
   Superseded:
-    'A newer deployment revision replaced this observation. Refresh for the current state.',
+    'A newer deployment revision replaced this observation. The next one shows the current state.',
   ResourceNotFound: 'The logical resource is no longer available.',
 }
 
