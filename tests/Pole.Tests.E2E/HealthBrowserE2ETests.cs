@@ -88,7 +88,7 @@ public sealed class HealthBrowserE2ETests(
             await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Not ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
             await Assertions.Expect(content.Locator("[data-testid='operation-status']:visible"))
-                .ToHaveTextAsync("Applied");
+                .ToHaveTextAsync("Deployed");
             var warnings = healthTarget.Locator("details");
             var warningsToggle = healthTarget.GetByText("Pods and warnings");
             await warningsToggle.ClickAsync();

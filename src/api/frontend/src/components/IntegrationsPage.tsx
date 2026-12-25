@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { Field, FieldAction, RequiredFieldsNote } from '../ui/components'
+import { Button, Field, FieldAction, Notice, RequiredFieldsNote } from '../ui/components'
 import { useState } from 'react'
 import type { GitHubConnectionNotice } from '../modules/platform/integrationsState'
 import type { GitIntegrationsManager } from '../modules/platform/useGitIntegrationsManager'
@@ -27,7 +27,7 @@ const callbackErrors: Record<string, string> = {
   'git-providers.github.setup-not-found':
     'This GitHub setup expired, was already used, or was started by another user or in another tenant. Connect GitHub again.',
   'git-providers.github.installation-already-linked':
-    'This GitHub installation belongs to another Pole tenant.',
+    'This GitHub installation belongs to another vPole tenant.',
   'git-providers.connections.name-conflict': 'This connection name is already used in the tenant.',
   'git-providers.connections.name-mismatch':
     'This installation is already connected with a different immutable name.',
@@ -70,7 +70,7 @@ export function IntegrationsPage({
   const disconnect = async (connectionId: string) => {
     if (
       window.confirm(
-        'Remove this connection from Pole? The GitHub App installation will remain installed on GitHub.',
+        'Remove this connection from vPole? The GitHub App installation will remain installed on GitHub.',
       )
     ) {
       await manager.disconnect(connectionId)
@@ -78,7 +78,7 @@ export function IntegrationsPage({
   }
 
   const unlink = async (sourceRepositoryId: string, fullName: string) => {
-    if (window.confirm(`Unlink ${fullName} from Pole?`)) {
+    if (window.confirm(`Unlink ${fullName} from vPole?`)) {
       await manager.unlink(sourceRepositoryId)
     }
   }
@@ -128,20 +128,23 @@ export function IntegrationsPage({
       <RequiredFieldsNote />
 
       {notice && (
-        <div
-          className={`integration-notice integration-notice--${notice.status}`}
-          role={notice.status === 'error' ? 'alert' : 'status'}
-        >
-          <span>
+        <div className="ui-notification">
+          <Notice
+            tone={
+              notice.status === 'error'
+                ? 'error'
+                : notice.status === 'confirming'
+                  ? 'info'
+                  : 'success'
+            }
+          >
             {notice.status === 'error'
               ? (callbackErrors[notice.reason] ?? 'GitHub connection failed.')
               : notice.status === 'confirming'
                 ? 'Finishing the GitHub connection…'
                 : 'GitHub installation connected.'}
-          </span>
-          <button onClick={onDismissNotice} type="button">
-            Dismiss
-          </button>
+          </Notice>
+          <Button onClick={onDismissNotice}>Dismiss</Button>
         </div>
       )}
 
@@ -182,9 +185,7 @@ export function IntegrationsPage({
         </button>
       </div>
       {(manager.error || manager.actionError) && (
-        <div className="integration-notice integration-notice--error" role="alert">
-          <span>{manager.actionError || manager.error}</span>
-        </div>
+        <Notice tone="error">{manager.actionError || manager.error}</Notice>
       )}
 
       <div className="integrations-metrics" aria-label="Integration summary">
@@ -256,7 +257,7 @@ export function IntegrationsPage({
         <section className="panel integrations-linked">
           <div className="panel__header">
             <div>
-              <p className="panel__eyebrow">Pole sources</p>
+              <p className="panel__eyebrow">vPole sources</p>
               <h2 className="panel__title">Linked repositories</h2>
             </div>
             <span className="panel__meta">{manager.sourceRepositories.length} total</span>
@@ -493,11 +494,7 @@ export function IntegrationsPage({
                   <span className="analysis-candidate__body">
                     <span className="analysis-candidate__title">
                       <strong>{candidate.displayName}</strong>
-                      <small
-                        className={`confidence confidence--${candidate.confidence.toLowerCase()}`}
-                      >
-                        {candidate.confidence}
-                      </small>
+                      <small>{candidate.confidence}</small>
                     </span>
                     <code>{candidate.manifestPath}</code>
                     <small>{candidate.signals.join(' · ')}</small>

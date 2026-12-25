@@ -101,7 +101,7 @@ test('a failing PostgreSQL deployment shows its retry and recovers without a tra
 
   // The page reads the result by itself.
   become({ desiredGeneration: 2, observedGeneration: 2, deploymentRevision: 3 })
-  await expect(status).toHaveText('Applied')
+  await expect(status).toHaveText('Deployed')
   await expect(main.getByText('attempt')).toHaveCount(0)
 })
 
@@ -117,7 +117,7 @@ test('a final failure is red and explains the way out', async ({ page, api }) =>
   await page.goto('/postgres/pg-orders')
   await expect(page.getByTestId('deployment-status')).toHaveText('Failed')
   await expect(page.getByRole('alert')).toContainText(
-    'Reconciliation failed: ManifestInvalid. Pole does not retry this failure. Change the configuration',
+    'Reconciliation failed: ManifestInvalid. vPole does not retry this failure. Change the configuration',
   )
   await expect(page.getByRole('button', { name: 'Retry now' })).toHaveCount(0)
 })

@@ -140,7 +140,7 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     if (document.activeElement === document.body)
       document.getElementById('app-content')?.focus({ preventScroll: true })
   }, [page, tenantId])
-  const title = [view?.label, activeTenant?.name, 'Pole'].filter(Boolean).join(' · ')
+  const title = [view?.label, activeTenant?.name, 'vPole'].filter(Boolean).join(' · ')
   useEffect(() => {
     document.title = title
   }, [title])

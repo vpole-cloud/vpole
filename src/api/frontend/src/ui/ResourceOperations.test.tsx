@@ -255,15 +255,13 @@ async function click(label: string) {
   )
 }
 
-it('separates Applied from current readiness and preserves a failed sibling target', async () => {
+it('separates Deployed from current readiness and preserves a failed sibling target', async () => {
   nativeReady = false
   await render()
-  expect(text()).toContain('Applied')
+  expect(text()).toContain('Deployed')
   expect(text()).toContain('Rollout in progress')
   expect(
-    [...container.querySelectorAll('.status-pill')].some(
-      (element) => element.textContent === 'Ready',
-    ),
+    [...container.querySelectorAll('.status')].some((element) => element.textContent === 'Ready'),
   ).toBe(false)
   expect(text()).toContain('KubernetesApplyFailed')
   expect(text()).toContain('selected target is unavailable')

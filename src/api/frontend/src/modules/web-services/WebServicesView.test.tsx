@@ -803,7 +803,7 @@ it('keeps the catalog separate, then creates an image with auth/tenant headers a
   expect(workspaceTab('New service')).toBeUndefined()
   await click('Deployments')
   expect(visibleText()).toContain('Physical deployments')
-  expect(visibleText()).toContain('PendingApply')
+  expect(visibleText()).toContain('Creating')
 })
 
 it('preserves a rejected creation draft and its concrete API failure', async () => {
@@ -1865,7 +1865,7 @@ it('shows by itself that an automatic retry succeeded', async () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000)
     })
-    expect(status()).toBe('Applied')
+    expect(status()).toBe('Deployed')
   } finally {
     vi.useRealTimers()
   }

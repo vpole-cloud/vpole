@@ -113,7 +113,7 @@ export function ResourceEndpoints({
         </Notice>
       )}
       {value?.topology.status === 'Eligible' && (
-        <StatusBadge tone="success">Deployment targets match</StatusBadge>
+        <StatusBadge tone="done">Deployment targets match</StatusBadge>
       )}
       {value?.topology.status === 'NotEvaluated' && (
         <p className="field__hint">

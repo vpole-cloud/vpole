@@ -132,7 +132,7 @@ export function WebServicesPage({
                 label: 'Deployments',
                 render: (item) => (
                   <>
-                    <StatusBadge tone="info">
+                    <StatusBadge>
                       {item.deployments.length} target{item.deployments.length === 1 ? '' : 's'}
                     </StatusBadge>
                     <small>{item.exposure.mode}</small>

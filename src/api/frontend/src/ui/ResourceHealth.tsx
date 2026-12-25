@@ -108,7 +108,15 @@ export function ResourceHealthTarget({
         <div className="row-actions">
           <StatusBadge
             data-testid="readiness-status"
-            tone={ready ? 'success' : stale ? 'warning' : 'info'}
+            tone={
+              ready
+                ? 'success'
+                : !observed || stale
+                  ? 'neutral'
+                  : observed.rolloutCurrent
+                    ? 'warning'
+                    : 'info'
+            }
           >
             {stale && result
               ? 'Stale observation'

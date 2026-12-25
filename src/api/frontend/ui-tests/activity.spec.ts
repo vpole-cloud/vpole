@@ -48,7 +48,7 @@ test('an owner reads tenant activity, including a deleted resource', async ({ pa
   await expect(entry).toContainText('Change accepted')
   await expect(entry).toContainText('By GitOps source source-platform')
   await expect(entry).toContainText('legacy-billing')
-  await expect(page.getByRole('main')).not.toContainText('Applied')
+  await expect(page.getByRole('main')).not.toContainText(/Applied|Deployed/)
 })
 
 test('filters are sent to the server and paging follows its cursor', async ({ page, api }) => {

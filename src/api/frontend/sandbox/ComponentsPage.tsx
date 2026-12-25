@@ -138,7 +138,7 @@ export function Components({ theme }: { theme: Theme }) {
       </Group>
       <Group title="Status badge">
         <div className="row-actions">
-          {(['neutral', 'info', 'success', 'warning', 'danger'] as const).map((tone) => (
+          {(['neutral', 'done', 'info', 'success', 'warning', 'danger'] as const).map((tone) => (
             <StatusBadge key={tone} tone={tone}>
               {tone}
             </StatusBadge>

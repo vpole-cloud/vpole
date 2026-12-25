@@ -33,7 +33,7 @@ export function PlacementFailure({
   if (kind === 'failed')
     return (
       <Notice tone="error">
-        Reconciliation failed: {placement.failureCode}. Pole does not retry this failure.{' '}
+        Reconciliation failed: {placement.failureCode}. vPole does not retry this failure.{' '}
         {placement.desiredOperation === 'Delete'
           ? 'The deletion has stopped. Ask a platform administrator to check the deployment target.'
           : 'Change the configuration to start a new attempt.'}
@@ -48,7 +48,7 @@ export function PlacementFailure({
         : 'The next attempt is in progress.'}{' '}
       Failed attempts in a row: {placement.failedAttempts}.
       {persistent &&
-        ' Pole keeps trying, but the problem lasts. Check the configuration and the deployment target.'}
+        ' vPole keeps trying, but the problem lasts. Check the configuration and the deployment target.'}
       {onRetry && placement.retryable && (
         <>
           {' '}
@@ -99,12 +99,23 @@ export function PlacementSummary({
   onRetry?: () => void
   busy?: boolean
 }) {
+  // The server's own word appears only where it adds the step of the work. Beside "Retrying" it would
+  // name the failure of the last attempt, which reads as a second status; `PlacementFailure` explains that.
+  const step =
+    deploymentStatus(placement).kind === 'normal' &&
+    ['WaitingForRuntimeCell', 'Pending', 'Reconciling'].includes(placement.status)
   return (
     <section className="panel">
       <div className="panel__header">
         <h2 className="panel__title">Deployment</h2>
       </div>
       <dl className="web-service-facts">
+        {step && (
+          <div>
+            <dt>Last recorded server state</dt>
+            <dd>{placement.status}</dd>
+          </div>
+        )}
         <div>
           <dt>Target</dt>
           <dd>{targetName ?? placement.deploymentTargetId}</dd>
@@ -139,8 +150,8 @@ export function PlacementSummary({
       </dl>
       <PlacementFailure placement={placement} onRetry={onRetry} busy={busy} />
       <p className="field__hint">
-        Applied reports workload reconciliation. It does not confirm that the database accepts
-        application connections.
+        Deployed means that the configuration was applied. It does not confirm that the database
+        accepts application connections.
       </p>
     </section>
   )

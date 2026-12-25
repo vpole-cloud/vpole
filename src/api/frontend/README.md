@@ -73,7 +73,7 @@ Deletion is confirmed, deleting resources are read-only, and failed reconciliati
 The Redis dialog lists the connections that go with the service, and only counts those in groups the
 user cannot see. It sends back the confirmation of that list; after a 409 it shows the new list.
 Native StatefulSet storage size is fixed after creation; Redis updates only compute and tags.
-`Applied` describes reconciliation; application connectivity is verified separately. Resource
+`Deployed` describes reconciliation; application connectivity is verified separately. Resource
 catalog links on Overview are rendered from module registrations, including PostgreSQL and Redis.
 
 Modules contribute view registrations, stable resource type identities and contextual commands.
@@ -301,7 +301,7 @@ Source configuration and placement/alias drafts participate in the same guard. V
 remains read-only. A late creation completion refreshes the catalog without reopening a closed tab.
 
 Successful image creation opens the resource's Overview and reports configuration acceptance.
-`Applied` reports reconciliation, not observed application readiness. Restored resources are read
+`Deployed` reports reconciliation, not observed application readiness. Restored resources are read
 directly by ID, independently of the first catalog page; missing/unavailable resources show an
 explicit retry state. All other overview, resource-group, domain, Git integration and storage
 screens remain registered.
@@ -389,8 +389,28 @@ otherwise open sign-in as soon as a session is lost.
 
 The `src/shell` directory owns AppShell, AppContext, module contracts and navigation guards.
 Shared components in `src/ui/components.tsx` cover buttons, fields, tables, status, notices,
-empty/error states and accessible confirmation dialogs. Semantic tokens in `src/index.css` provide
-light/dark themes, with responsive layout in `src/App.css`.
+empty/error states and accessible confirmation dialogs.
+
+### Look
+
+| File                    | Holds                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `src/ui/tokens.css`     | every color of both themes, corner, font, text size and spacing step             |
+| `src/ui/components.css` | the shared parts: buttons, fields, statuses, notices, panels, tables, menus, ... |
+| `src/index.css`         | plain elements such as headings, links and the focus outline                     |
+| `src/App.css`           | the layout of single pages                                                       |
+| `src/shell/shell.css`   | the sidebar, the top band and the page header                                    |
+
+Colors are named by their role. `ui/styleRules.test.ts` rejects a color, corner, font or text size that is
+not a token, as well as unknown and unused tokens, and checks the contrast of the color pairs in both
+themes. `ui-tests/sandbox.spec.ts` checks the text of every view, section and create form in both themes.
+
+- A state has an icon and a word, never only a color. Teal means observed to be ready, blue means work in
+  progress and coral means that something needs attention. Do not use these colors for anything else.
+- Yellow marks the current place and the main action on navy. It is never text and never a warning.
+- `deploymentStatus.ts` holds all words for the status of a deployment and of its operations. "Deployed"
+  says that the configuration was applied; only an observation of the pods may say "Ready".
+- The font is Fixel by MacPaw. The console serves it itself, with its license at `/licenses/Fixel-OFL.txt`.
 
 Use `Field` for every native control: it names the control from the label alone and links the hint as a
 description while preserving existing validation descriptions. It also marks a required control. Set
@@ -447,7 +467,7 @@ Its prerequisites and cleanup are documented in
 
 Tenant overview and group Operations show paginated durable deployment state with whole-scope
 reconciliation totals and independently observed targets. WebService, Redis and PostgreSQL have
-Operations sections; their overview also reports runtime readiness. Applied and Ready are separate
+Operations sections; their overview also reports runtime readiness. Deployed and Ready are separate
 signals. WebServices additionally display retained build/release operations and existing trace and
 correlation identifiers. Owner-supported retries confirm one selected operation and carry its
 expected revision/operation. Closing observations does not cancel accepted server work; reload

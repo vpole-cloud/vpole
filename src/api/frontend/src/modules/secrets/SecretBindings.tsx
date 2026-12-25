@@ -600,7 +600,7 @@ export function SecretProjections({ secret }: { secret: SecretMetadata }) {
                       : item.health === 'Ready' &&
                           item.desiredVersion === secret.currentVersion &&
                           item.appliedVersion === secret.currentVersion
-                        ? 'success'
+                        ? 'done'
                         : 'neutral'
                   }
                 >

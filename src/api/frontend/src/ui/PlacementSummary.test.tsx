@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createTestApp } from '../test/TestApp'
 import type { ResourcePlacement } from '../types'
 import { webService } from '../test/fixtures'
-import { PlacementFailure, ResourceStatus } from './PlacementSummary'
+import { PlacementFailure, PlacementSummary, ResourceStatus } from './PlacementSummary'
 
 let app: ReturnType<typeof createTestApp>
 beforeEach(() => {
@@ -74,14 +74,14 @@ it.each([
   ['Apply', 'Change the configuration to start a new attempt.'],
   ['Delete', 'Ask a platform administrator to check the deployment target.'],
 ] as const)(
-  'shows a final failure of %s in red, with the way out and no retry',
+  'shows a final failure of %s as an error, with the way out and no retry',
   async (op, text) => {
     await show(
       failing({ retryable: false, retryNotBeforeUtc: null, desiredOperation: op }),
       () => {},
     )
     expect(notice()?.getAttribute('role')).toBe('alert')
-    expect(notice()?.textContent).toContain('Pole does not retry this failure.')
+    expect(notice()?.textContent).toContain('vPole does not retry this failure.')
     expect(notice()?.textContent).toContain(text)
     expect(button()).toBeNull()
   },
@@ -92,20 +92,37 @@ it('shows nothing for a deployment that does not fail', async () => {
   expect(app.container.textContent).toBe('')
 })
 
+it('adds the state of the server only as a step of the work, never as a second status', async () => {
+  const facts = async (changes: Partial<ResourcePlacement>) => {
+    await act(async () => app.root.render(<PlacementSummary placement={failing(changes)} />))
+    return app.container.querySelector('dl')!.textContent
+  }
+  const healthy = { failedAttempts: 0, retryable: false, failureCode: null }
+  for (const status of ['Failed', 'Pending', 'Reconciling'])
+    expect(await facts({ status })).not.toContain(status)
+  expect(await facts({ retryable: false })).not.toContain('Failed')
+  expect(await facts({ ...healthy, status: 'Applied' })).not.toContain('Applied')
+  for (const status of ['Pending', 'Reconciling'])
+    expect(await facts({ ...healthy, status })).toContain(`Last recorded server state${status}`)
+})
+
 it('shows the state of the resource only when it says something else', async () => {
   const badges = async (lifecycle: string, placement: ResourcePlacement | null) => {
     await act(async () =>
       app.root.render(<ResourceStatus lifecycle={lifecycle} placement={placement} />),
     )
-    return [...app.container.querySelectorAll('.status-pill')].map((item) => item.textContent)
+    return [...app.container.querySelectorAll('.status')].map((item) => item.textContent)
   }
   expect(await badges('Active', failing({}))).toEqual(['Retrying'])
   expect(await badges('Deleting', failing({ status: 'DeleteFailed' }))).toEqual([
     'Deleting',
     'Retrying',
   ])
-  expect(await badges('Deleting', failing({ status: 'Deleting', failedAttempts: 0 }))).toEqual([
-    'Deleting',
-  ])
+  expect(
+    await badges(
+      'Deleting',
+      failing({ status: 'Deleting', desiredOperation: 'Delete', failedAttempts: 0 }),
+    ),
+  ).toEqual(['Deleting'])
   expect(await badges('Active', null)).toEqual(['Deployment unavailable'])
 })

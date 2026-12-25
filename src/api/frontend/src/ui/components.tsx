@@ -3,6 +3,7 @@
 
 import { Children, cloneElement, isValidElement, useEffect, useId, useRef } from 'react'
 import type { ComponentProps, HTMLAttributes, ReactElement, ReactNode } from 'react'
+import { AttentionIcon, CheckIcon, UpdatingIcon } from './icons'
 
 export function Button({
   variant = 'default',
@@ -34,7 +35,8 @@ export function Notice({
       className={`ui-notice ui-notice--${tone}`}
       role={tone === 'error' ? 'alert' : 'status'}
     >
-      {children}
+      {tone === 'success' ? <CheckIcon /> : tone !== 'info' && <AttentionIcon />}
+      <div className="ui-notice__content">{children}</div>
     </div>
   )
 }
@@ -53,23 +55,38 @@ export function EmptyState({
       className={`empty-state${error ? ' empty-state--error' : ''}`}
       role={error ? 'alert' : 'status'}
     >
+      {error && <AttentionIcon />}
       <strong>{title}</strong>
       {children && <div>{children}</div>}
     </div>
   )
 }
 
+const statusIcons = {
+  neutral: null,
+  done: CheckIcon,
+  info: UpdatingIcon,
+  success: CheckIcon,
+  warning: AttentionIcon,
+  danger: AttentionIcon,
+}
+export type StatusTone = keyof typeof statusIcons
+
+/**
+ * A word about the state of something; the icon repeats it, so color is never the only sign. `success` is
+ * only for what was observed to work and `done` for a finished step, `info` for work in progress, `warning`
+ * for a problem that vPole still works on and `danger` for one that it does not. `neutral` is a plain label.
+ */
 export function StatusBadge({
   children,
   tone = 'neutral',
   className = '',
   ...props
-}: HTMLAttributes<HTMLSpanElement> & {
-  children: ReactNode
-  tone?: 'neutral' | 'info' | 'success' | 'warning' | 'danger'
-}) {
+}: HTMLAttributes<HTMLSpanElement> & { children: ReactNode; tone?: StatusTone }) {
+  const Icon = statusIcons[tone]
   return (
-    <span {...props} className={`status-pill status-pill--${tone} ${className}`}>
+    <span {...props} className={`status status--${tone} ${className}`}>
+      {Icon && <Icon />}
       {children}
     </span>
   )

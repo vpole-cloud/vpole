@@ -20,7 +20,13 @@ import {
   createStorageProfileCommand,
   updateStorageProfileCommand,
 } from '../modules/platform/storageModel'
-import { ConfirmationDialog, Field, Notice, RequiredFieldsNote } from '../ui/components'
+import {
+  ConfirmationDialog,
+  Field,
+  Notice,
+  RequiredFieldsNote,
+  StatusBadge,
+} from '../ui/components'
 import { useUnsavedChanges } from '../shell/useUnsavedChanges'
 
 interface StorageSettingsPageProps {
@@ -355,11 +361,9 @@ export function StorageSettingsPage({
                       <p>{profile.description || 'No description provided yet.'}</p>
                     </div>
                     <div className="list-row__secondary">
-                      <span
-                        className={`status-pill${profile.isDefault ? ' status-pill--accent' : ''}`}
-                      >
+                      <StatusBadge>
                         {profile.isDefault ? 'Default' : profile.isEnabled ? 'Enabled' : 'Disabled'}
-                      </span>
+                      </StatusBadge>
                       <span className="list-row__meta">
                         {classLabel(profile)} · {profileResourceLabel(profile)}
                       </span>
@@ -691,10 +695,10 @@ function StorageProfileForm({
         </p>
       )}
       {conflict && (
-        <div className="form-message form-message--error">
+        <Notice tone="error">
           This profile changed on the server. Refresh and explicitly discard this draft before
           editing the current revision.
-        </div>
+        </Notice>
       )}
       <form
         className="resource-group-form"
@@ -702,10 +706,7 @@ function StorageProfileForm({
         onSubmit={(event) => void handleSubmit(event)}
       >
         <RequiredFieldsNote />
-        <fieldset
-          disabled={submitStatus === 'loading'}
-          style={{ border: 0, padding: 0, minWidth: 0 }}
-        >
+        <fieldset className="web-service-form__fields" disabled={submitStatus === 'loading'}>
           <Field label="Technical name">
             <input
               className="field__control"
@@ -918,7 +919,7 @@ function StorageProfileForm({
           </div>
 
           {(validationError || submitError) && (
-            <div className="form-message form-message--error">{validationError || submitError}</div>
+            <Notice tone="error">{validationError || submitError}</Notice>
           )}
 
           <div className="resource-group-form__actions">

@@ -71,7 +71,7 @@ function InvitationContent({ capability }: { capability: InvitationCapability })
           if (capability.signal.aborted) return
           setMessage(
             result.setupEmailSent
-              ? 'Check your email to finish account setup or verify your email. Then open your Pole invitation email to continue.'
+              ? 'Check your email to finish account setup or verify your email. Then open your vPole invitation email to continue.'
               : 'Your account is ready. Sign in to accept this invitation.',
           )
         },
@@ -109,7 +109,7 @@ function InvitationContent({ capability }: { capability: InvitationCapability })
     <main className="app-shell__content" aria-label="Tenant invitation">
       <h1>{unavailable ? 'Invitation unavailable' : 'Join a tenant'}</h1>
       {!secret ? (
-        <Notice>Open your Pole invitation email to continue.</Notice>
+        <Notice>Open your vPole invitation email to continue.</Notice>
       ) : unavailable ? (
         <Notice tone="error">
           This invitation has expired, was revoked, or has already been used. Ask the tenant

@@ -1,37 +1,44 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { ResourcePlacement } from './types'
+import type { StatusTone } from '../../ui/components'
+import type { ResourceDeploymentOperation, ResourcePlacement } from './types'
 
 /**
  * From this many failed attempts in a row the console warns, about ten minutes after the first failure.
  * Fewer would warn during a healthy first deployment: some providers report waiting for pods as a
- * failure that Pole retries.
+ * failure that vPole retries.
  */
 export const persistentFailures = 5
 
 type Placement = Pick<
   ResourcePlacement,
-  'status' | 'desiredGeneration' | 'observedGeneration' | 'failedAttempts' | 'retryable'
+  | 'desiredOperation'
+  | 'status'
+  | 'desiredGeneration'
+  | 'observedGeneration'
+  | 'failedAttempts'
+  | 'retryable'
 >
 
 export interface DeploymentStatus {
   kind: 'normal' | 'retrying' | 'failed'
   label: string
-  tone: 'info' | 'success' | 'warning' | 'danger'
+  tone: StatusTone
 }
 
 /**
- * The one status of a deployment for every resource kind. "Retrying" lasts from the first failed attempt
- * until one succeeds, also while the next attempt waits or runs, so the status does not jump. Red is only
- * for a failure that Pole does not retry. The totals of the server use the same rule.
+ * The one status of a deployment for every resource kind, and all of its words. "Retrying" lasts from the
+ * first failed attempt until one succeeds, also while the next attempt waits or runs, so the status does not
+ * jump. A failure that vPole does not retry is the only one in the color of attention. The totals of the
+ * server use the same rule. "Deployed" says nothing about the pods: this status never observes them.
  */
 export function deploymentStatus(placement: Placement): DeploymentStatus {
-  const stopped = placement.status === 'Failed' || placement.status === 'DeleteFailed'
-  if (stopped && !placement.retryable)
+  const { status, desiredOperation, desiredGeneration, observedGeneration } = placement
+  if ((status === 'Failed' || status === 'DeleteFailed') && !placement.retryable)
     return {
       kind: 'failed',
-      label: placement.status === 'Failed' ? 'Failed' : 'Deletion failed',
+      label: status === 'Failed' ? 'Failed' : 'Deletion failed',
       tone: 'danger',
     }
   if (placement.failedAttempts > 0)
@@ -40,13 +47,41 @@ export function deploymentStatus(placement: Placement): DeploymentStatus {
       label: 'Retrying',
       tone: placement.failedAttempts >= persistentFailures ? 'warning' : 'info',
     }
+  if (status === 'Deleted') return { kind: 'normal', label: 'Deleted', tone: 'neutral' }
+  // A deletion requested during another attempt waits for it, so the status does not say it yet.
+  if (desiredOperation === 'Delete') return { kind: 'normal', label: 'Deleting', tone: 'info' }
+  if (status === 'Prepared') return { kind: 'normal', label: 'Prepared', tone: 'neutral' }
+  // The server observes a generation when it finished deploying it, so none means the first time. It also
+  // checks an unchanged deployment from time to time; that check is pending or runs like a change.
+  if (observedGeneration === 0) return { kind: 'normal', label: 'Creating', tone: 'info' }
+  if (observedGeneration < desiredGeneration)
+    return { kind: 'normal', label: 'Updating', tone: 'info' }
+  return { kind: 'normal', label: 'Deployed', tone: 'done' }
+}
+
+/** The words of an operation's phase, for the operations and for their totals. */
+export const operationPhases: Record<ResourceDeploymentOperation['phase'], string> = {
+  // The server counts a prepared deployment as waiting.
+  Prepared: 'Waiting',
+  Waiting: 'Waiting',
+  Accepted: 'Accepted',
+  Running: 'Running',
+  Applied: 'Deployed',
+  Failed: 'Failed',
+  Deleted: 'Deleted',
+}
+
+/** The status of the current operation of a deployment, in the words that its total has. */
+export function operationStatus({
+  phase,
+  deployment,
+}: Pick<ResourceDeploymentOperation, 'phase' | 'deployment'>): Omit<DeploymentStatus, 'kind'> {
+  const { kind, label, tone } = deploymentStatus(deployment.placement)
+  if (kind === 'retrying') return { label, tone }
+  if (kind === 'failed') return { label: operationPhases.Failed, tone }
   return {
-    kind: 'normal',
-    label: placement.status,
-    tone:
-      placement.status === 'Applied' && placement.desiredGeneration === placement.observedGeneration
-        ? 'success'
-        : 'info',
+    label: operationPhases[phase],
+    tone: phase === 'Applied' ? 'done' : phase === 'Deleted' ? 'neutral' : 'info',
   }
 }
 

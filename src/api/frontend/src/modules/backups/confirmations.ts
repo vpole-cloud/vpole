@@ -141,7 +141,7 @@ export function backupConfirmationText(selection: BackupConfirmation): {
       return {
         title: `Forget archive for ${selection.archive.resourceName}?`,
         description:
-          'Remove this archive from Pole. Its backups stay in S3. Restoring this archive through Pole requires its metadata, which this action removes.',
+          'Remove this archive from vPole. Its backups stay in S3. Restoring this archive through vPole requires its metadata, which this action removes.',
       }
     case 'restoreCopy':
     case 'restoreTime':

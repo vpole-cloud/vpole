@@ -1,0 +1,121 @@
+/* Copyright (C) 2026 Victor Shnaider and vPole contributors */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/*
+ * The look of the console. Every color, corner, font and text size of the other style sheets comes from
+ * here; `styleRules.test.ts` rejects a literal one and checks the contrast of the color pairs.
+ */
+
+/* Fixel by MacPaw, under the SIL Open Font License, which the console serves at /licenses/Fixel-OFL.txt. */
+@font-face {
+  font-family: 'Fixel';
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/FixelText-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Fixel';
+  font-weight: 500;
+  font-display: swap;
+  src: url('./fonts/FixelText-Medium.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Fixel';
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/FixelText-SemiBold.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Fixel Display';
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/FixelDisplay-SemiBold.woff2') format('woff2');
+}
+
+:root {
+  --font-text: 'Fixel', system-ui, sans-serif;
+  --font-heading: 'Fixel Display', 'Fixel', system-ui, sans-serif;
+  --font-code: ui-monospace, 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
+
+  --text-small: 0.8125rem;
+  --text-body: 0.875rem;
+  --text-heading: 1rem;
+  --text-title: 1.75rem;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* Cards, buttons and fields; parts inside a control; pictures of people and dots. */
+  --corner: 6px;
+  --corner-inner: 4px;
+  --corner-round: 50%;
+}
+
+:root {
+  color-scheme: light;
+
+  /* The page is also the background of insets inside a surface. */
+  --color-page: #f1f4f7;
+  --color-surface: #ffffff;
+  /* The item under the pointer or chosen in a list. */
+  --color-selected: #e3ebf5;
+  /* Separates blocks. A border that alone shows where a control is needs `--color-control`. */
+  --color-line: #d9e0e8;
+  --color-control: #74859c;
+
+  --color-text: #122641;
+  --color-text-soft: #4f6079;
+  --color-link: #1c5b9e;
+  /* The main action, the current section and the focus outline. */
+  --color-action: #122641;
+  --color-on-action: #ffffff;
+  --color-focus: #1c5b9e;
+
+  /* Only for a state, always with an icon and a word. */
+  --color-ready: #17695b;
+  --color-updating: #1c5b9e;
+  --color-attention: #ad3420;
+  --color-attention-surface: #ffeeea;
+
+  /* The sidebar stays navy in both themes. */
+  --color-sidebar: #122641;
+  --color-sidebar-selected: #1f3a5e;
+  --color-sidebar-line: #35527a;
+  --color-sidebar-text: #c6d3e4;
+  --color-sidebar-text-strong: #ffffff;
+
+  /* The logo; the sun also marks the current place on navy. */
+  --color-sun: #fddd26;
+  --color-field: #79d7c4;
+
+  --color-backdrop: rgb(10 21 36 / 55%);
+  --shadow-raised: 0 12px 32px rgb(10 21 36 / 22%);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-page: #0a1524;
+  --color-surface: #122641;
+  --color-selected: #1f3a5e;
+  --color-line: #27405f;
+  --color-control: #7088a8;
+
+  --color-text: #eaf1f8;
+  --color-text-soft: #a9bad0;
+  --color-link: #9cc8f7;
+  --color-action: #fddd26;
+  --color-on-action: #122641;
+  --color-focus: #9cc8f7;
+
+  --color-ready: #79d7c4;
+  --color-updating: #a9cdf5;
+  --color-attention: #ff9d89;
+  --color-attention-surface: #3b2632;
+
+  --color-sidebar: #0f1f36;
+}

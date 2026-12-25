@@ -113,7 +113,7 @@ test('a nullable enum accepts null and its values but nothing else', () => {
         commitSha: 'c'.repeat(40),
         recipe: { dockerfile: 'FROM scratch' },
         state: {
-          status: 'Succeeded',
+          status: 'succeeded',
           phase,
           startedAtUtc: '2026-11-01T09:00:00Z',
           completedAtUtc: null,

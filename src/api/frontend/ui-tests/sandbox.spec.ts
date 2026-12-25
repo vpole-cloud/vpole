@@ -8,6 +8,7 @@ import type { SandboxCatalog } from '../sandbox/browser'
 import { sandboxResources } from '../sandbox/resources'
 import { problemHeader } from '../sandbox/state'
 import { expect as baseExpect, test as base } from './support/fixtures'
+import { expectReadableText } from './support/layout'
 import { sandboxUrlVariable } from './support/globalSetup'
 import { expectTenant, selectTenant, signOut } from './support/shell'
 
@@ -74,6 +75,14 @@ const expectLoaded = async (page: Page, what: string) => {
   await expect(main.getByRole('alert').filter({ visible: true }), what).toHaveCount(0)
 }
 
+/** Expects readable text on the whole loaded page in both themes, without loading it again. */
+const expectReadableInBothThemes = async (page: Page, what: string) => {
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme)
+    await test.step(`${what}, ${theme}`, () => expectReadableText(page.locator('.app-shell')))
+  }
+}
+
 const resources = sandboxResources({ content: 'typical', deployments: 'healthy' })
 /** One typical resource of each registered type. A new type needs one here and in the sandbox. */
 const examples: Record<string, string> = {
@@ -109,6 +118,7 @@ const openViews = async (page: Page, access: 'tenant' | 'platform', hidden: stri
     await link.click()
     await expect(link).toHaveAttribute('aria-current', 'page')
     await expectLoaded(page, view.label)
+    await expectReadableInBothThemes(page, view.label)
   }
 }
 
@@ -141,12 +151,14 @@ test('one resource of every registered type opens with all its sections', async 
     // Backups shows its destinations and policies on one page.
     await page.goto(viewId === 'backups' ? path : `${path}/${encodeURIComponent(examples[id])}`)
     await expectLoaded(page, id)
+    await expectReadableInBothThemes(page, id)
     const sections = page
       .locator('[data-testid=section-links] a, [data-testid=section-tabs] [role=tab]')
       .filter({ visible: true })
     for (const name of await sections.allTextContents()) {
       await sections.getByText(name, { exact: true }).click()
       await expectLoaded(page, `${id}, ${name}`)
+      await expectReadableInBothThemes(page, `${id}, ${name}`)
     }
   }
 })
@@ -158,6 +170,7 @@ test('every create form opens with its choices', async ({ page }) => {
   for (const { id, viewId } of resourceTypes.filter((type) => type.viewId !== 'backups')) {
     await page.goto(`/${viewId}/new`)
     await expectLoaded(page, `create ${id}`)
+    await expectReadableInBothThemes(page, `create ${id}`)
     await expect(
       page.getByRole('main').locator('form').filter({ visible: true }).first(),
     ).toBeVisible()
@@ -202,7 +215,7 @@ test('the panel changes content, user and deployments', async ({ page }) => {
   await expect(status).toHaveText('Retrying')
   await expect(page.getByText('Failed attempts in a row: 2.')).toBeVisible()
   await select(page, 'Deployments', 'retrying-long')
-  await expect(page.getByText('Pole keeps trying, but the problem lasts.')).toBeVisible()
+  await expect(page.getByText('vPole keeps trying, but the problem lasts.')).toBeVisible()
 })
 
 test('the panel removes a requirement of the create forms', async ({ page }) => {
@@ -267,6 +280,7 @@ test('the component page shows every state in both themes', async ({ page }) => 
     const frame = page.frameLocator(`iframe[title="Components, ${theme}"]`)
     await expect(frame.locator('html')).toHaveAttribute('data-theme', theme)
     await expect(frame.getByRole('heading', { name: `Shared components, ${theme}` })).toBeVisible()
+    await expectReadableText(frame.locator('body'))
     const deployments = frame.getByRole('region', { name: 'Deployment, health and operations' })
     for (const text of ['Ready', 'Rollout in progress', 'Not ready', 'Readiness unavailable'])
       await expect(

@@ -107,7 +107,7 @@ export interface ResourceDeploymentOperation {
     updatedAtUtc: string
   }
   resourceDisplayName: string | null
-  phase: 'Waiting' | 'Accepted' | 'Running' | 'Applied' | 'Failed' | 'Deleted'
+  phase: 'Prepared' | 'Waiting' | 'Accepted' | 'Running' | 'Applied' | 'Failed' | 'Deleted'
   attemptCount: number
   sinceUtc: string
   retryable: boolean

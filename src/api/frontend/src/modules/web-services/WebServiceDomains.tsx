@@ -158,7 +158,7 @@ export function WebServiceDomains({
           )}
         </div>
         <p className="field__hint">
-          An accepted alias reserves ownership and requests ingress configuration. Applied does not
+          An accepted alias reserves ownership and requests ingress configuration. Deployed does not
           establish external DNS, certificate readiness or application reachability.
         </p>
       </section>

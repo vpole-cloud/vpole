@@ -389,7 +389,7 @@ export function WebServiceDependencies({
                           target.status === 'Failed'
                             ? 'danger'
                             : target.status === 'Applied' || target.status === 'Completed'
-                              ? 'success'
+                              ? 'done'
                               : 'info'
                         }
                       >
@@ -920,7 +920,7 @@ function DependencySecretAccess({
                         item.health === 'Failed'
                           ? 'danger'
                           : item.health === 'Ready' && item.appliedVersion === secret.currentVersion
-                            ? 'success'
+                            ? 'done'
                             : 'info'
                       }
                     >

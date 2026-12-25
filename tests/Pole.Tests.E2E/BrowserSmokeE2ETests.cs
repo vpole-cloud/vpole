@@ -257,7 +257,7 @@ public sealed class BrowserSmokeE2ETests(
                         AriaRole.Button,
                         new PageGetByRoleOptions { Name = "Refresh service details", Exact = true })
                     .ClickAsync();
-                await page.GetByText("Applied", new PageGetByTextOptions { Exact = true }).WaitForAsync();
+                await page.GetByText("Deployed", new PageGetByTextOptions { Exact = true }).WaitForAsync();
                 await ExpectWorkspaceAsync(page, "overview", serviceId);
                 await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Deployments", Exact = true })
                     .ClickAsync();
