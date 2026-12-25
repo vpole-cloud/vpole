@@ -86,12 +86,18 @@ memory of each server process, so a restart or another replica may start it agai
 response, such as a refused connection or a timeout, does not count and leaves the gateway in place; the
 [runtime cell's own check](../../../docs/workload-placement.md) counts it, and a failed cell withdraws the gateway.
 
-Deployment targets are handled side by side, so one that does not answer does not hold up the others. After 30 seconds
-a target starts nothing more in this pass and writes the number of items left to the log. In the next pass, the item
-that has waited longest has the first turn, and at least one more item starts after it. So an item waits for at most
-one pass more than there were items waiting before it. Otherwise new work comes first, beginning with the removal of
-gateways and endpoints, and then the work that started longest ago. This order is kept in the memory of each server
-process.
+Deployment targets are handled side by side, and so are up to 4 tenants of a target. One tenant's work on a target
+runs one step after another, and a step ends after 30 seconds. A tenant starts nothing more in the same pass after
+10 seconds, and a target after 30 seconds. What is left out is counted in the log and waits for the next pass.
+
+- **Fewer than 4 slow tenants on a target:** the work of any other tenant waits at most about 40 seconds for its next
+  turn, however many endpoints or gateways the slow tenants have.
+- **4 or more slow tenants:** others can miss a pass. The tenant that missed one and has waited longest is then the
+  first. The wait grows with the number of tenants that wait, not with their work.
+
+In a pass, tenants with a new removal of a gateway or endpoints come next, and then the tenant that started longest ago.
+A tenant's own work has the same order: first what was left out and has waited longest, then new removals, other new
+work and the rest. This order is kept in the memory of each server process.
 
 Reconciliation installs or updates a single restricted gateway
 Deployment and exact NetworkPolicies before registering its certificate pin. Revoked or expired

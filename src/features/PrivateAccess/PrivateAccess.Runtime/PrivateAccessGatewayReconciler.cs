@@ -96,19 +96,21 @@ public sealed class PrivateAccessGatewayReconciler(
         await targetPass.RunAsync(
             work,
             item => item.DeploymentTargetId,
+            item => item.TenantId,
             item => $"{item.TenantId}/{item.DeploymentTargetId}/{item.Kind}",
             item => item.RemovesAccess,
-            item => RunIsolatedAsync(item, cancellationToken),
+            (item, itemToken) => RunIsolatedAsync(item, itemToken, cancellationToken),
             cancellationToken);
     }
 
-    private async Task RunIsolatedAsync(GatewayWork work, CancellationToken cancellationToken)
+    private async Task RunIsolatedAsync(
+        GatewayWork work,
+        CancellationToken itemToken,
+        CancellationToken cancellationToken)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
-            await work.RunAsync(timeout.Token);
+            await work.RunAsync(itemToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -298,7 +300,10 @@ public sealed class PrivateAccessGatewayReconciler(
         Func<CancellationToken, Task> RunAsync
     );
 
-    /// <summary>Two items of a gateway need this removal, and one pass tries it only once.</summary>
+    /// <summary>
+    ///     Two items of a gateway need this removal, and one pass tries it only once. They belong to one tenant, so they
+    ///     never run at the same time.
+    /// </summary>
     private sealed class StaleEndpointRemoval(
         IReadOnlyList<PrivateAccessGatewayEndpointSnapshot> stale,
         DeletePrivateAccessGatewayEndpoint deleteEndpoint

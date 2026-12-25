@@ -24,7 +24,11 @@ public sealed class FunctionScalerOptions
 
     [Range(1, 60)] public int PollIntervalSeconds { get; set; } = 2;
 
-    [Range(1, 30)] public int AgentStatusTimeoutSeconds { get; set; } = 2;
+    /// <remarks>
+    ///     One turn of a revision can wait for this twice, and all of it must fit into the limit of
+    ///     <see cref="KubernetesTargetPass{TLoop}.ItemLimit" />.
+    /// </remarks>
+    [Range(1, 10)] public int AgentStatusTimeoutSeconds { get; set; } = 2;
 }
 
 public sealed class FunctionScalerOptionsValidator : IValidateOptions<FunctionScalerOptions>
@@ -67,25 +71,36 @@ public sealed class FunctionScaler(
         foreach (var stale in states.Keys.Where(key => !liveKeys.Contains(key)))
             states.TryRemove(stale, out _);
 
-        // Each revision has its own state here and its own lease, so targets can run side by side.
+        // Each revision has its own state here and its own lease, so targets and tenants can run side by side.
         await targetPass.RunAsync(
             targets,
             target => target.App.Placement.DeploymentTargetId,
+            target => target.App.TenantId,
             Key,
             _ => false,
-            target => ReconcileIsolatedAsync(target, cancellationToken),
+            (target, itemToken) => ReconcileIsolatedAsync(target, itemToken, cancellationToken),
             cancellationToken);
     }
 
-    private async Task ReconcileIsolatedAsync(FunctionScaleTarget target, CancellationToken cancellationToken)
+    private async Task ReconcileIsolatedAsync(
+        FunctionScaleTarget target,
+        CancellationToken itemToken,
+        CancellationToken cancellationToken)
     {
         try
         {
-            await ReconcileAsync(target, cancellationToken);
+            await ReconcileAsync(target, itemToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (OperationCanceledException) when (itemToken.IsCancellationRequested)
+        {
+            // Every change is stored as an intent before it reaches Kubernetes, so the next pass continues it.
+            logger.LogWarning(
+                "[function-scaler-reconcile-timeout] Function revision {RevisionId} did not finish its turn in time; the next pass continues",
+                target.Revision.Id);
         }
         catch (Exception exception)
         {

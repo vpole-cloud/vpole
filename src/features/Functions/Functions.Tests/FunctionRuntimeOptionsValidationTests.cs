@@ -79,7 +79,7 @@ public sealed class FunctionRuntimeOptionsValidationTests
     [Fact]
     public void Scaler_validator_applies_property_ranges()
     {
-        var options = new FunctionScalerOptions { AgentStatusTimeoutSeconds = 31 };
+        var options = new FunctionScalerOptions { AgentStatusTimeoutSeconds = 11 };
 
         var result = new FunctionScalerOptionsValidator().Validate(null, options);
 

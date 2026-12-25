@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Configuration;
@@ -321,39 +322,80 @@ public sealed class PrivateAccessGatewayReconcilerTests
     }
 
     [Fact]
-    public async Task EveryNewRemovalOfAccess_ComesBeforeAnyEnsureOnTheTarget()
+    public async Task StalledGateway_DoesNotKeepOtherTenantsOfTheTargetWaiting_AndDoesOneThingAtATime()
+    {
+        var targetId = new string('b', 24);
+        var release = new TaskCompletionSource<DeletePrivateAccessGatewayOutcome>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var ensured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var steps = new ConcurrentQueue<string>();
+        // The first tenant has a removal, which goes first, and an ensure.
+        var reconciler = Reconciler(
+            [State(1, targetId, Endpoint(6379)), State(2, targetId)],
+            [Gateway(1, targetId, [Endpoint(5432)])],
+            ensure: (identity, _) =>
+            {
+                if (identity.TenantId == TenantId(2))
+                    ensured.SetResult();
+                else
+                    steps.Enqueue("ensure");
+                return Task.FromResult<EnsurePrivateAccessGatewayOutcome>(new PrivateAccessGatewayCredentialMissing());
+            },
+            delete: _ => steps.Enqueue("unexpected"),
+            deleteEndpointAsync: async () =>
+            {
+                steps.Enqueue("removal starts");
+                var outcome = await release.Task;
+                steps.Enqueue("removal ends");
+                return outcome;
+            });
+
+        var pass = reconciler.RunAsync(CancellationToken.None);
+
+        await ensured.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(pass.IsCompleted);
+        release.SetResult(new PrivateAccessGatewayDeleted());
+        await pass.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(["removal starts", "removal ends", "ensure"], steps);
+    }
+
+    [Fact]
+    public async Task TenantsWithANewRemovalOfAccess_ComeFirst_AndEachRemovesBeforeItEnsures()
     {
         var targetId = new string('b', 24);
         var kept = Endpoint(6379);
         var stale = Endpoint(5432);
-        // Many gateways, because the order within a group is random.
+        // Many gateways, because the order of new items is random. Tenants 0 to 3 only have an ensure, 4 to 7 also have a
+        // stale endpoint, and 8 to 11 only have a withdrawal.
         var states = Enumerable.Range(0, 8).Select(index => State(index, targetId, kept)).ToArray();
         var registered = Enumerable.Range(4, 8)
             .Select(index => Gateway(index, targetId, index < 8 ? [stale, kept] : [kept]))
             .ToArray();
-        var steps = new List<string>();
+        var steps = new List<(string Step, string TenantId)>();
         var reconciler = Reconciler(
             states,
             registered,
-            ensure: (_, _) =>
+            ensure: (identity, _) =>
             {
-                steps.Add("ensure");
+                steps.Add(("ensure", identity.TenantId));
                 return Task.FromResult<EnsurePrivateAccessGatewayOutcome>(new PrivateAccessGatewayCredentialMissing());
             },
-            delete: _ => steps.Add("withdraw"),
-            deleteEndpoint: port =>
+            delete: identity => steps.Add(("withdraw", identity.TenantId)),
+            deleteEndpoint: (identity, port) =>
             {
                 Assert.Equal(5432, port);
-                steps.Add("stale");
+                steps.Add(("stale", identity.TenantId));
                 return new PrivateAccessGatewayDeleted();
             });
 
         await reconciler.RunAsync(CancellationToken.None);
 
-        Assert.Equal(4, steps.Count(step => step == "withdraw"));
-        Assert.Equal(4, steps.Count(step => step == "stale"));
-        Assert.DoesNotContain("ensure", steps.Take(8));
-        Assert.Equal(8, steps.Count(step => step == "ensure"));
+        Assert.Equal(16, steps.Count);
+        var onlyEnsured = Enumerable.Range(0, 4).Select(TenantId).ToHashSet();
+        Assert.Equal(onlyEnsured, steps.Skip(12).Select(step => step.TenantId).ToHashSet());
+        Assert.Equal(4, steps.Count(step => step.Step == "withdraw"));
+        foreach (var tenantId in Enumerable.Range(4, 4).Select(TenantId))
+            Assert.Equal(["stale", "ensure"], steps.Where(step => step.TenantId == tenantId).Select(step => step.Step));
     }
 
     [Fact]
@@ -380,10 +422,10 @@ public sealed class PrivateAccessGatewayReconcilerTests
                             new PrivateAccessGatewayCredentialMissing());
                     },
                     delete: _ => steps.Add("unexpected"),
-                    deleteEndpoint: _ =>
+                    deleteEndpoint: (_, _) =>
                     {
                         steps.Add("stale");
-                        clock.Advance(KubernetesTargetPass<PrivateAccessGatewayReconciler>.StartLimit);
+                        clock.Advance(KubernetesTargetPass<PrivateAccessGatewayReconciler>.TargetStartLimit);
                         return new PrivateAccessGatewayCleanupPending();
                     },
                     pass: pass)
@@ -413,13 +455,13 @@ public sealed class PrivateAccessGatewayReconcilerTests
                 return Task.FromResult<EnsurePrivateAccessGatewayOutcome>(new PrivateAccessGatewayCredentialMissing());
             },
             delete: _ => steps.Add("unexpected"),
-            deleteEndpoint: _ =>
+            deleteEndpoint: (_, _) =>
             {
                 steps.Add("stale");
                 if (steps.Count > 1)
                     return new PrivateAccessGatewayDeleted();
                 // The first removal fills its pass, so the ensure is next.
-                clock.Advance(KubernetesTargetPass<PrivateAccessGatewayReconciler>.StartLimit);
+                clock.Advance(KubernetesTargetPass<PrivateAccessGatewayReconciler>.TargetStartLimit);
                 return new PrivateAccessGatewayCleanupPending();
             },
             pass: pass);
@@ -458,7 +500,7 @@ public sealed class PrivateAccessGatewayReconcilerTests
                 return Task.FromResult<EnsurePrivateAccessGatewayOutcome>(new PrivateAccessGatewayCredentialMissing());
             },
             delete: _ => { },
-            deleteEndpoint: _ => new PrivateAccessGatewayCleanupPending());
+            deleteEndpoint: (_, _) => new PrivateAccessGatewayCleanupPending());
 
         await reconciler.RunAsync(CancellationToken.None);
 
@@ -470,14 +512,16 @@ public sealed class PrivateAccessGatewayReconcilerTests
         IReadOnlyList<PersistedGateway> registered,
         Func<PrivateAccessGatewayIdentity, CancellationToken, Task<EnsurePrivateAccessGatewayOutcome>> ensure,
         Action<PrivateAccessGatewayIdentity> delete,
-        Func<int, DeletePrivateAccessGatewayOutcome>? deleteEndpoint = null,
+        Func<PrivateAccessGatewayIdentity, int, DeletePrivateAccessGatewayOutcome>? deleteEndpoint = null,
+        Func<Task<DeletePrivateAccessGatewayOutcome>>? deleteEndpointAsync = null,
         KubernetesTargetPass<PrivateAccessGatewayReconciler>? pass = null) => new(
         _ => Task.FromResult(desired),
         _ => Task.FromResult(registered),
         (_, _) => Task.FromResult(true),
         (_, _) => Task.FromResult(true),
         (identity, _, _, _, ct) => ensure(identity, ct),
-        (_, endpoint, _) => Task.FromResult(deleteEndpoint!(endpoint.ServicePort.Value)),
+        (identity, endpoint, _) => deleteEndpointAsync?.Invoke() ??
+            Task.FromResult(deleteEndpoint!(identity, endpoint.ServicePort.Value)),
         (identity, _, _) =>
         {
             delete(identity);
