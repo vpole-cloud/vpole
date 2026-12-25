@@ -14,7 +14,7 @@ namespace Pole.Features.WebServices.Application.Queries;
 /// </summary>
 internal sealed class WebServiceGroupLocator(
     IMongoCollection<WebService> webServices
-) : IResourceGroupLocator<WebService>
+) : IResourceNameLocator<WebService>
 {
     public static ResourceNotFoundProblem NotFound { get; } = new(
         "web-services.not-found",
@@ -27,5 +27,13 @@ internal sealed class WebServiceGroupLocator(
         CancellationToken cancellationToken) => webServices
         .Find(WebServiceFilters.VisibleById(scope, resourceId))
         .Project(service => (string?)service.ResourceGroupId)
+        .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<LocatedResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken) => await webServices
+        .Find(WebServiceFilters.VisibleByName(scope, name))
+        .Project(service => new LocatedResource(service.Id, service.ResourceGroupId))
         .FirstOrDefaultAsync(cancellationToken);
 }

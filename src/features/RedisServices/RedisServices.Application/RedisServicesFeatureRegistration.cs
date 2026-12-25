@@ -35,7 +35,8 @@ public static class RedisServicesFeatureRegistration
             new NamedResourceType(
                 RedisResourceDeployment.ResourceType.Value,
                 RedisServicesPermissions.Read,
-                RedisServicesPermissions.Write));
+                RedisServicesPermissions.Write,
+                "RedisService"));
 
     public static IServiceCollection AddRedisServicesFeature(this IServiceCollection services)
     {
@@ -47,8 +48,6 @@ public static class RedisServicesFeatureRegistration
         services.AddScoped<RedisReferenceResolver>();
         services.AddScoped<RedisProvisioning>();
         services.AddScoped<RedisCommandTransaction>();
-        services.AddSingleton(
-            new ResourceConnectionDeclarationKind("RedisService", RedisResourceDeployment.ResourceType));
         services.AddSingleton(new ResourceConnectionSourceCapability(RedisResourceDeployment.ResourceType));
         services.AddSingleton(new BindableTelemetryResource(RedisResourceDeployment.ResourceType, "RedisService"));
         services.TryAddSingleton<RedisServiceCountQuota>();

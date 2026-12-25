@@ -135,7 +135,12 @@ public sealed class CreateResourceConnectionValidator : AbstractValidator<Create
             request => request.Body is not null,
             () =>
             {
-                RuleFor(request => request.Body.Name).NotEmpty().MaximumLength(30).Matches("^[a-z0-9-]+$");
+                RuleFor(request => request.Body.Name)
+                    .Must(ResourceConnectionName.IsValid)
+                    .WithMessage(
+                        "Name must start with a lowercase letter, end with a letter or digit, and contain only " +
+                        $"lowercase letters, digits and hyphens (at most {ResourceConnectionName.MaximumLength} " +
+                        "characters).");
                 RuleFor(request => request.Body.SourceResourceType)
                     .Must(value => ResourceTypeId.TryCreate(value, out _));
                 RuleFor(request => request.Body.DestinationResourceType)

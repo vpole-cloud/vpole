@@ -16,7 +16,7 @@ namespace Pole.Features.Functions.Application.FunctionApps;
 /// </summary>
 internal sealed class FunctionAppGroupLocator(
     IMongoCollection<FunctionApp> functionApps
-) : IResourceGroupLocator<FunctionApp>
+) : IResourceNameLocator<FunctionApp>
 {
     public static ResourceNotFoundProblem NotFound { get; } = new(
         "function-apps.not-found",
@@ -26,7 +26,8 @@ internal sealed class FunctionAppGroupLocator(
     public static NamedResourceType Named { get; } = new(
         FunctionResourceDeployment.ResourceType.Value,
         FunctionsPermissions.Read,
-        FunctionsPermissions.Write);
+        FunctionsPermissions.Write,
+        "FunctionApp");
 
     public Task<string?> LocateAsync(
         TenantReadScope scope,
@@ -34,5 +35,13 @@ internal sealed class FunctionAppGroupLocator(
         CancellationToken cancellationToken) => functionApps
         .Find(FunctionAppFilters.VisibleById(scope, resourceId))
         .Project(app => (string?)app.ResourceGroupId)
+        .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<LocatedResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken) => await functionApps
+        .Find(FunctionAppFilters.VisibleByName(scope, name))
+        .Project(app => new LocatedResource(app.Id, app.ResourceGroupId))
         .FirstOrDefaultAsync(cancellationToken);
 }

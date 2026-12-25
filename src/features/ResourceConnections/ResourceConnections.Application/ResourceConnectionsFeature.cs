@@ -40,7 +40,8 @@ public static class ResourceConnectionsFeature
                 new NamedResourceType(
                     ResourceConnectionResourceType.Id.Value,
                     ResourceConnectionsPermissions.Read,
-                    ResourceConnectionsPermissions.Write));
+                    ResourceConnectionsPermissions.Write,
+                    DeclarativeResourceConnectionProvider.ResourceKind));
         // A connection belongs to both its resources' groups: each hint carries both, and reaches only recipients who
         // read both. Resource IDs only filter hints, like the list's source query.
         services.AddSingleton(

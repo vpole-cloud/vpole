@@ -37,7 +37,8 @@ public static class SeaweedFSFeatureRegistration
             new NamedResourceType(
                 SeaweedFSResourceDeployment.ResourceType.Value,
                 SeaweedFSPermissions.Read,
-                SeaweedFSPermissions.Write));
+                SeaweedFSPermissions.Write,
+                SeaweedFSResourceDeployment.GitOpsKind));
 
     public static IServiceCollection AddSeaweedFSFeature(this IServiceCollection services)
     {
@@ -117,10 +118,6 @@ public static class SeaweedFSFeatureRegistration
             sp.GetRequiredService<DeclarativeSeaweedFSProvider>());
         services.AddScoped<IDeclarativeLifecycleDependencyProvider>(sp =>
             sp.GetRequiredService<DeclarativeSeaweedFSProvider>());
-        services.AddSingleton(
-            new ResourceConnectionDeclarationKind(
-                SeaweedFSResourceDeployment.GitOpsKind,
-                SeaweedFSResourceDeployment.ResourceType));
         return services;
     }
 

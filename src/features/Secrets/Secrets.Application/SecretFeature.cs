@@ -37,7 +37,11 @@ public static class SecretFeature
         .AddTenantPermissions(SecretsPermissions.Set)
         .AddResourceGroupLocator<Secret, SecretGroupLocator>(
             SecretGroupLocator.NotFound,
-            new NamedResourceType(SecretResource.Type.Value, SecretsPermissions.Read, SecretsPermissions.Write))
+            new NamedResourceType(
+                SecretResource.Type.Value,
+                SecretsPermissions.Read,
+                SecretsPermissions.Write,
+                "Secret"))
         .AddStoredResourceTargets<BindSecretRequest, BindSecretTargets>()
         .AddStoredResourceTargets<DetachSecretBindingRequest, DetachSecretBindingTargets>();
 

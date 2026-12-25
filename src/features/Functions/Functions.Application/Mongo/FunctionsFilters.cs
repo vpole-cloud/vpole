@@ -38,6 +38,11 @@ internal static class FunctionAppFilters
             Builders<FunctionApp>.Filter.ForReadScope(scope),
             Builders<FunctionApp>.Filter.Eq(app => app.Id, functionAppId));
 
+    /// <summary>An app the caller can see, by its technical name.</summary>
+    public static FilterDefinition<FunctionApp> VisibleByName(TenantReadScope scope, string name) =>
+        Builders<FunctionApp>.Filter.ForReadScope(scope) &
+        Builders<FunctionApp>.Filter.Eq(app => app.NormalizedName, name);
+
     public static FilterDefinition<FunctionApp> ForList(FunctionAppListQuery query)
     {
         var filter = Builders<FunctionApp>.Filter.ForReadScope(query.Scope);

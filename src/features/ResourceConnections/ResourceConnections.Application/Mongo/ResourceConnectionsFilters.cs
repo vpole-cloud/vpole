@@ -39,6 +39,10 @@ internal static class ResourceConnectionFilters
     public static FilterDefinition<ResourceConnection> VisibleById(TenantReadScope scope, string connectionId) =>
         InReadScope(scope) & Builders<ResourceConnection>.Filter.Eq(item => item.Id, connectionId);
 
+    /// <summary>A connection the caller can see, by its name.</summary>
+    public static FilterDefinition<ResourceConnection> VisibleByName(TenantReadScope scope, string name) =>
+        InReadScope(scope) & Builders<ResourceConnection>.Filter.Eq(item => item.Name, name);
+
     /// <summary>The connections a caller may list, optionally of one exact source.</summary>
     public static FilterDefinition<ResourceConnection> ForList(
         TenantReadScope scope,

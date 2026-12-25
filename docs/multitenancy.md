@@ -338,6 +338,9 @@ permission there, after validation and the active-tenant checks, and handlers ne
 - `ITenantResourceByNameOperation<TResource>` with `ResourceName` and `ITenantResourceGroupByNameTarget` with
   `ResourceGroupName`: the same two checks for a command that names its resource or the group of a new one
   (see [targets given by name](#targets-given-by-name)).
+- `ITenantResourceByKindOperation` with `PrimaryResource` and `PrimaryResourceKindField`: an existing resource that the
+  request gives by its manifest kind and name, such as the source of a new connection (see
+  [targets given by kind and name](#targets-given-by-kind-and-name)).
 - `ITenantAllResourceGroupsOperation`: an object outside every existing group, such as a new resource
   group. The permission must be granted in every group of the tenant (`ReadScopeFor(permission)` is
   `AllResourceGroups`), which means a tenant-wide role; group roles alone, even Admin in each
@@ -381,6 +384,23 @@ group of the resource that has the name. The handler reads the authorized ID fro
 actor the value is null, and its authority does not cover this second resource: the handler takes the ID from the
 actor's accepted plan.
 
+##### Targets given by kind and name
+
+A request can also choose the type of a resource, as a manifest does: `{ kind, name }`, a `ResourceReference`. The
+primary target is then an `ITenantResourceByKindOperation`, and another resource is `ResourceTarget.ByKind(reference,
+access | permission, field)`. The type states its kind once, in the `NamedResourceType` it registers.
+
+- An unknown kind, or one whose locator does not find resources by name, is a 400 keyed by the request field. The
+  pipeline checks every kind of a request before it looks for any resource, so this answer says nothing about what
+  exists.
+- A hidden and a missing resource get the same 404 of the feature that owns the kind, with the name in `resourceName`.
+- The handler learns the type and the ID from authorization: `AuthorizedNames.ResourceOf(command, actor)` for the primary
+  resource and `AuthorizedNames.TargetOf(command, target, actor)` for another one. A target with another kind, name,
+  access or permission than the authorized one throws. For an automation actor both are null, and the handler takes
+  the type and ID from the actor's accepted plan.
+
+Which kinds an operation supports stays a rule of its feature.
+
 ##### Documents of two groups
 
 A resource connection belongs to its source's and its destination's groups. It stores
@@ -390,7 +410,8 @@ creation transaction and never changed. Its lists, totals and by-ID reads filter
 the scope, so a connection is visible only when both groups are readable. Its locator implements
 `IMultiGroupResourceLocator<T>` and is registered with `AddMultiGroupResourceLocator`: it returns the
 groups primary first, or null when the connection is missing or either group is hidden, and the pipeline
-then requires the operation's permission in every returned group. A resource type registers exactly one kind
+then requires the operation's permission in every returned group. A locator that implements
+`IMultiGroupResourceNameLocator<T>` finds the connection by name under the same rules. A resource type registers exactly one kind
 of locator; registering both kinds for one type fails at startup. A delete therefore needs the delete
 permission in both groups; with it in only one the answer is the 403, and with either group hidden the
 feature's 404. Creation declares the source as its named primary target and the destination as a named
@@ -444,7 +465,8 @@ access | permission, field)` when the request names the type at runtime (a Secre
 id, access | permission)` when the server chooses a named type: another feature's type from its
   contracts, or a stored consumer type. `ResourceTarget.KnownByName(type, name, access)` is the same for a command that
   gives the resource's name; the type's locator must find resources by name, otherwise the request fails with a server
-  error. An unregistered known type is a server error, never a 400 that
+  error. `ResourceTarget.ByKind(reference, access | permission, field)` is for a request that gives the kind and name.
+  An unregistered known type is a server error, never a 400 that
   blames a request field. A named type resolves through the registry of named locators, keyed by the stable
   resource type (`pole/web-service`, `pole/function-app`, `pole/postgresql`, `pole/redis`, `pole/seaweedfs`,
   `pole/backup-destination`, `pole/secret`, `pole/resource-connection`, `pole/telemetry-destination`); `ResourceAccess.Read`/`Write` maps

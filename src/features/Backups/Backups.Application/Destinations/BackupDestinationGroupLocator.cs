@@ -26,7 +26,8 @@ internal sealed class BackupDestinationGroupLocator(
     public static NamedResourceType Named { get; } = new(
         BackupResourceTypes.Destination.Value,
         BackupsPermissions.Read,
-        BackupsPermissions.Write);
+        BackupsPermissions.Write,
+        BackupDeclarationKinds.Destination);
 
     public Task<string?> LocateAsync(
         TenantReadScope scope,

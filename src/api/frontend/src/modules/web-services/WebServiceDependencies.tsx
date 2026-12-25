@@ -3,6 +3,11 @@
 
 import { eligibilityKeys } from '../../data/queryKeys'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
+import {
+  resourceNameMaximumLength,
+  resourceNamePattern,
+  resourceNameRule,
+} from '../../data/resourceName'
 import { groupInterests } from '../../realtime/resourceInterests'
 import { secretInterests } from '../secrets/realtime'
 import { endpointInterests, endpointCompositeInterests } from '../operations/endpointRealtime'
@@ -523,11 +528,12 @@ export function WebServiceDependencies({
                   ))}
                 </select>
               </Field>
-              <Field label="Connection name">
+              <Field label="Connection name" hint={resourceNameRule}>
                 <input
                   className="field__control"
                   required
-                  maxLength={100}
+                  maxLength={resourceNameMaximumLength}
+                  pattern={resourceNamePattern}
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                 />
