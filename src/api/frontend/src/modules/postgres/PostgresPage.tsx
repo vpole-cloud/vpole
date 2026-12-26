@@ -218,7 +218,10 @@ function Database({
                     id: 'delete',
                     label: 'Delete database',
                     danger: true,
-                    onSelect: () => setDeleting(true),
+                    onSelect: () => {
+                      mutation.clearError()
+                      setDeleting(true)
+                    },
                   },
                 ],
               },
@@ -243,7 +246,7 @@ function Database({
             busy={mutation.busy}
             onRetry={can.retry ? retry : undefined}
           />
-          {mutation.error instanceof Error && (
+          {!deleting && mutation.error instanceof Error && (
             <Notice tone="error">{mutation.error.message}</Notice>
           )}
         </>
@@ -376,7 +379,10 @@ function Database({
           title={`Delete ${cluster.name}?`}
           confirmLabel="Delete database"
           busy={mutation.busy}
-          onCancel={() => setDeleting(false)}
+          onCancel={() => {
+            mutation.clearError()
+            setDeleting(false)
+          }}
           onConfirm={() => {
             if (!canDelete) return
             void mutation
@@ -393,6 +399,10 @@ function Database({
         >
           This removes the database workload and its storage. Applications using it will lose
           access.
+          {/* The page behind an open dialog cannot be read. */}
+          {mutation.error instanceof Error && (
+            <Notice tone="error">{mutation.error.message}</Notice>
+          )}
         </ConfirmationDialog>
       )}
     </ResourcePage>
