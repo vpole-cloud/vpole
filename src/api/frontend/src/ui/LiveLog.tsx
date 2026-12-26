@@ -3,6 +3,7 @@
 
 import { memo, useState } from 'react'
 import { useApiScope } from '../data/useApiScope'
+import { inInstanceOrder } from '../modules/operations/instanceOrder'
 import { asText, type LogLine } from '../modules/operations/liveLogLines'
 import type { ResourcePlacement, RuntimeDiagnosticInstance } from '../modules/operations/types'
 import { useLiveLog, type LogSource } from '../modules/operations/useLiveLog'
@@ -48,10 +49,7 @@ function InstanceChoice({ placement, resourceType, resourceId, name }: Props) {
   // A new revision has no list for a moment, and the last one still names the instances.
   if (found && found !== listed) setListed(found)
   const [choice, setChoice] = useState<Choice | null>(null)
-  // The same order and numbers as the instances on the other pages.
-  const instances = [...(listed ?? [])].sort((one, other) =>
-    one.name.localeCompare(other.name, 'en', { numeric: true }),
-  )
+  const instances = inInstanceOrder(listed ?? [])
   const number = (uid: string) => instances.findIndex((item) => item.uid === uid) + 1
   const best = (without?: string) => {
     const others = instances.filter(({ uid, containers }) => uid !== without && containers.length)

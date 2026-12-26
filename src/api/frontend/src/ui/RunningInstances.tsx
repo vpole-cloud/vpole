@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { podErrors } from '../modules/operations/deploymentStatus'
+import { inInstanceOrder } from '../modules/operations/instanceOrder'
 import type { ObservedPods } from '../modules/operations/useObservedPods'
 import { Button, Notice } from './components'
 import { AttentionIcon, CheckIcon, UpdatingIcon } from './icons'
@@ -23,9 +24,7 @@ export function RunningInstances({ pods }: { pods: ObservedPods }) {
           : 'Checking the instances…'}
       </p>
     )
-  const names = [...observed.pods].sort((one, other) =>
-    one.name.localeCompare(other.name, 'en', { numeric: true }),
-  )
+  const names = inInstanceOrder(observed.pods)
   const count = Math.max(observed.desiredReplicas, names.length)
   return (
     <>

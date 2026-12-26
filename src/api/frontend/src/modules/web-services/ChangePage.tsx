@@ -8,10 +8,18 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, EmptyState, Notice } from '../../ui/components'
+import { CopyFact } from '../../ui/CopyButton'
 import { fieldLabel, fromTo } from '../audit/fields'
+import { inInstanceOrder } from '../operations/instanceOrder'
 import type { ObservedPods } from '../operations/useObservedPods'
 import { fetchWebServiceChange } from './changesApi'
-import { isPending, rollbackRefusals, webAddress } from './changeModel'
+import {
+  isPending,
+  ownInstances,
+  rollbackRefusals,
+  webAddress,
+  type RolloutNow,
+} from './changeModel'
 import type { WebServiceChangeDetails } from './changeTypes'
 import { ChangeSummary } from './ChangeSummary'
 import { RollbackAction } from './ReleaseActions'
@@ -92,6 +100,7 @@ export function ChangePage({
       </>
     )
   const { change, buildsIncluded } = details
+  const now = rolloutNow(service, pods)
   const refusal = change.release && rollbackRefusals[change.release.rollback]
   return (
     <>
@@ -107,7 +116,7 @@ export function ChangePage({
           service={service}
           change={change}
           buildsIncluded={buildsIncluded}
-          now={rolloutNow(service, pods)}
+          now={now}
           known={[change]}
           actor={actorOf(change.actor)}
           actions={<RollbackAction service={service} change={change} onAccepted={onChanged} />}
@@ -115,14 +124,14 @@ export function ChangePage({
         {refusal && !change.release?.isCurrent && (
           <p className="field__hint">No rollback: {refusal}</p>
         )}
-        <Facts details={details} />
+        <Facts details={details} now={now} />
       </article>
       {change.build && <SourceBuildLogViewer jobId={change.build.id} webServiceId={service.id} />}
     </>
   )
 }
 
-function Facts({ details }: { details: WebServiceChangeDetails }) {
+function Facts({ details, now }: { details: WebServiceChangeDetails; now: RolloutNow }) {
   const { change } = details
   const { build, commit, release } = change
   const image = release?.image
@@ -164,8 +173,25 @@ function Facts({ details }: { details: WebServiceChangeDetails }) {
         <FactList
           facts={identifiers.map(([label, value]) => [label, value && <code>{value}</code>])}
         />
+        <PodNames observed={ownInstances(change, now)} />
       </details>
     </>
+  )
+}
+
+/** What Kubernetes calls the instances of this release, with the numbers that every page uses. */
+function PodNames({ observed }: { observed: RolloutNow['observed'] }) {
+  const pods = inInstanceOrder(observed?.pods ?? [])
+  if (!pods.some(({ currentGeneration }) => currentGeneration)) return null
+  return (
+    <dl className="web-service-facts">
+      {pods.map(
+        ({ name, currentGeneration }, index) =>
+          currentGeneration && (
+            <CopyFact key={name} name={`Pod of instance ${index + 1}`} value={name} />
+          ),
+      )}
+    </dl>
   )
 }
 
