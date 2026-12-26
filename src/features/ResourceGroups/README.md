@@ -102,7 +102,7 @@ mutation APIs are intentionally not exposed.
 
 `deployment` is the state of the resource's deployment, read through the ResourceDeployments contract with one
 query for each resource type on the page. It never names a deployment target. It is null for a resource without a
-deployment, and for a caller without `pole/resource-deployments.read` in the group.
+deployment or with several, and for a caller without `pole/resource-deployments.read` in the group.
 
 `GET /api/v1/resource-groups/{resourceGroupId}/connections` belongs to
 [ResourceConnections](../ResourceConnections/README.md#connections-of-a-group).

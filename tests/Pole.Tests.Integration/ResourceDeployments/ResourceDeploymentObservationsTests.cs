@@ -6,7 +6,10 @@ using System.Net;
 using System.Text.Json;
 using k8s.Autorest;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
+using MongoDB.Driver;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Common;
 using Pole.Features.ResourceDeployments.Application.Observation;
@@ -125,14 +128,18 @@ public sealed class ResourceDeploymentObservationsTests(
         var first = harness.Batch.InvokeAsync(deployments[..3], CancellationToken.None);
         var second = harness.Batch.InvokeAsync(deployments[3..], CancellationToken.None);
         await harness.StartedAsync(2);
-        // Both free places answer at once, while the batches still wait for their own.
+        // Two other reads start while the batches hold their places and still wait for more.
+        using var otherStarted = new SemaphoreSlim(0);
         var others = Enumerable.Range(0, 2)
             .Select(_ => harness.Budget.ReadAsync(async ct =>
             {
+                otherStarted.Release();
                 await release.Task.WaitAsync(ct);
                 return harness.Active;
             }))
             .ToArray();
+        for (var index = 0; index < others.Length; index++)
+            Assert.True(await otherStarted.WaitAsync(Wait), "Another read found no free place.");
         Assert.Equal(2, harness.Active);
         Assert.Equal(2, harness.Started);
 
@@ -169,6 +176,90 @@ public sealed class ResourceDeploymentObservationsTests(
         Assert.Equal(4, harness.Started);
     }
 
+    [Fact]
+    public async Task With_time_for_only_some_the_first_ones_of_the_request_are_answered()
+    {
+        var seeded = new List<ResourceDeployment>();
+        for (var index = 0; index < 6; index++)
+            seeded.Add(await SeedAsync());
+        var requested = seeded.Select(deployment => deployment.Id).OrderDescending(StringComparer.Ordinal).ToArray();
+        groupAccess.Select(Data.TenantId, seeded.Select(deployment => deployment.ResourceGroupId).ToArray());
+        using var harness = new Harness(Persistence());
+        var answered = 0;
+        harness.Read = async (_, ct) =>
+        {
+            if (Interlocked.Increment(ref answered) > 2)
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return Ready;
+        };
+
+        var deployments = await Persistence().LoadVisibleAsync(
+            TenantReadScope.AllGroups(Data.TenantId),
+            [.. requested, requested[0]],
+            CancellationToken.None);
+        var batch = harness.Batch.InvokeAsync(deployments, CancellationToken.None);
+        await harness.StartedAsync(4);
+        harness.Clock.Advance(ObserveResourceDeployments.BatchTimeout);
+        var answers = await batch.WaitAsync(Wait);
+
+        Assert.Equal(requested, answers.Select(answer => answer.DeploymentId));
+        Assert.All(answers.Take(2), answer => Assert.IsType<ObservedWorkload>(answer.Observation));
+        Assert.All(answers.Skip(2), answer => Assert.Equal("Timeout", Reason(answer)));
+
+        // The endpoint keeps the same order.
+        using var body = JsonDocument.Parse(await ReadAsync(HttpStatusCode.OK, requested));
+        Assert.Equal(
+            requested,
+            body.RootElement.EnumerateArray().Select(item => item.GetProperty("deploymentId").GetString()));
+    }
+
+    [Fact]
+    public async Task An_unexpected_error_of_one_deployment_leaves_the_others()
+    {
+        var (broken, ready) = (await SeedAsync(), await SeedAsync());
+        using var harness = new Harness(Persistence());
+        harness.Read = (deployment, _) => deployment.Id == broken.Id
+            ? throw new JsonException("native object")
+            : Task.FromResult(Ready);
+
+        var answers = await harness.Batch.InvokeAsync([broken, ready], CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Equal("ObservationFailed", Reason(answers[0]));
+        Assert.IsType<ObservedWorkload>(answers[1].Observation);
+        await Assert.ThrowsAsync<MongoException>(() => ReadWithAsync(new MongoException("database")));
+        var unreachable = await Assert.ThrowsAsync<TimeoutException>(() =>
+            ReadWithAsync(new TimeoutException("database")));
+        Assert.Equal("database", unreachable.Message);
+
+        Task ReadWithAsync(Exception exception)
+        {
+            harness.Read = (_, _) => throw exception;
+            return harness.Batch.InvokeAsync([broken, ready], CancellationToken.None).WaitAsync(Wait);
+        }
+    }
+
+    /// <summary>A read can answer the end of the request with another exception than a cancellation.</summary>
+    [Fact]
+    public async Task A_cancelled_request_ends_the_batch_also_when_a_read_fails_unexpectedly()
+    {
+        ResourceDeployment[] deployments = [await SeedAsync(), await SeedAsync(), await SeedAsync()];
+        using var harness = new Harness(Persistence());
+        using var caller = new CancellationTokenSource();
+        harness.Read = async (_, ct) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw new JsonException("cut off");
+        };
+
+        var batch = harness.Batch.InvokeAsync(deployments, caller.Token);
+        await harness.StartedAsync(2);
+        await caller.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<Exception>(() => batch.WaitAsync(Wait));
+        Assert.True(batch.IsCompleted);
+        Assert.Equal(2, harness.Started);
+    }
+
     /// <summary>Two reads can run at once again only when both places came back.</summary>
     [Theory]
     [InlineData("cancelled")]
@@ -197,7 +288,7 @@ public sealed class ResourceDeploymentObservationsTests(
                 break;
             case "failed":
                 release.SetResult();
-                await Assert.ThrowsAsync<InvalidOperationException>(() => batch.WaitAsync(Wait));
+                Assert.All(await batch.WaitAsync(Wait), answer => Assert.Equal("ObservationFailed", Reason(answer)));
                 break;
             default:
                 harness.Clock.Advance(ObserveResourceDeployments.BatchTimeout);
@@ -385,7 +476,11 @@ public sealed class ResourceDeploymentObservationsTests(
                         (_, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target)),
                     new ResourceDeploymentObservationOptions { Enabled = shared }),
                 Budget);
-            Batch = new ObserveResourceDeployments(Single, Places, Clock);
+            Batch = new ObserveResourceDeployments(
+                Single,
+                Places,
+                Clock,
+                NullLogger<ObserveResourceDeployments>.Instance);
         }
 
         public Func<ResourceDeploymentReconciliationSnapshot, CancellationToken, Task<WorkloadObservation>> Read { get; set; }
@@ -435,7 +530,6 @@ public sealed class ResourceDeploymentObservationsTests(
             while (Started < count)
                 Assert.True(await startedAgain.WaitAsync(Wait), "The expected reads did not start.");
         }
-
 
         private async Task<WorkloadObservation> RunAsync(
             ResourceDeploymentReconciliationSnapshot deployment,

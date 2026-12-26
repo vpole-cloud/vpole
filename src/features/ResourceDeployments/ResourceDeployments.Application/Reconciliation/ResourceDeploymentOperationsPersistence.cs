@@ -48,14 +48,21 @@ public sealed class ResourceDeploymentOperationsPersistence(
         .Find(ResourceDeploymentFilters.ForTenantDeployment(tenantId, deploymentId))
         .FirstOrDefaultAsync(cancellationToken);
 
-    /// <summary>The deployments among these IDs in <paramref name="scope" />; another ID is left out.</summary>
+    /// <summary>
+    ///     The deployments among these IDs in <paramref name="scope" />, in the order of the IDs. An ID that is not
+    ///     visible is left out, and a repeated one counts once.
+    /// </summary>
     public async Task<IReadOnlyList<ResourceDeployment>> LoadVisibleAsync(
         TenantReadScope scope,
         IReadOnlyCollection<string> deploymentIds,
-        CancellationToken cancellationToken) => await deployments
-        .Find(ResourceDeploymentFilters.VisibleByIds(scope, deploymentIds))
-        .SortBy(deployment => deployment.Id)
-        .ToListAsync(cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        var ids = deploymentIds.Distinct(StringComparer.Ordinal).ToArray();
+        var visible = await deployments.Find(ResourceDeploymentFilters.VisibleByIds(scope, ids))
+            .ToListAsync(cancellationToken);
+        var byId = visible.ToDictionary(deployment => deployment.Id, StringComparer.Ordinal);
+        return ids.Where(byId.ContainsKey).Select(id => byId[id]).ToArray();
+    }
 
     /// <summary>
     ///     A page of the operations in <paramref name="scope" />, the tenant and groups the caller may list. Items,

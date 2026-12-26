@@ -19,7 +19,8 @@ namespace Pole.Features.ResourceDeployments.Application.Endpoints;
 
 /// <summary>
 ///     Observes the named deployments that the caller may read. An ID that is missing or hidden is left out, so the
-///     answer does not tell one from the other.
+///     answer does not tell one from the other. The answer keeps the order of the request, and the first IDs are read
+///     first.
 /// </summary>
 [RequiresTenantPermission(ResourceDeploymentsPermissions.Read)]
 public sealed record GetResourceDeploymentObservationsRequest
@@ -61,7 +62,7 @@ public sealed class GetResourceDeploymentObservationsHandler(
     {
         var deployments = await persistence.LoadVisibleAsync(
             permissions.ReadScopeFor(request),
-            request.DeploymentId.Select(id => ObjectId.Parse(id.Trim()).ToString()).Distinct().ToArray(),
+            request.DeploymentId.Select(id => ObjectId.Parse(id.Trim()).ToString()).ToArray(),
             cancellationToken);
         return new ResourceDeploymentObservationsResult(await observe.InvokeAsync(deployments, cancellationToken));
     }

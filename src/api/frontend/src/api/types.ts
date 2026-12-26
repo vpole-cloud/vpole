@@ -35,7 +35,7 @@ export interface ResourceRegistration {
   owningPluginId?: string | null
   createdAtUtc: string
   updatedAtUtc: string
-  /** Null without a deployment, and for a reader who may not see deployments of the group. */
+  /** Null without a deployment or with several, and for a reader who may not see deployments of the group. */
   deployment: ResourceDeploymentState | null
 }
 

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Microsoft.Extensions.Logging;
+using MongoDB.Driver;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Observation;
@@ -35,13 +37,15 @@ public sealed class ObservationBatchPlaces : IDisposable
 }
 
 /// <summary>
-///     Observes several deployments for one page. Each deployment answers for itself: one that is slow, refused or
-///     missing is unavailable with its reason and does not change the others.
+///     Observes several deployments for one page. Each deployment answers for itself: one that is slow, refused, missing
+///     or unreadable is unavailable with its reason and does not change the others. Live reads start in the order of
+///     the list, so when the time is short the first ones are answered.
 /// </summary>
 public sealed class ObserveResourceDeployments(
     ObserveResourceDeployment observe,
     ObservationBatchPlaces places,
-    TimeProvider clock
+    TimeProvider clock,
+    ILogger<ObserveResourceDeployments> logger
 )
 {
     public const int MaximumDeployments = 50;
@@ -102,6 +106,16 @@ public sealed class ObserveResourceDeployments(
                 {
                     answers[item.Index] = TimedOut(deployment);
                 }
+                catch (Exception exception) when (!cancellationToken.IsCancellationRequested && !IsDatabase(exception))
+                {
+                    // The message can hold a part of a native object, so only the type and the stack are logged.
+                    logger.LogError(
+                        "Observation of deployment {DeploymentId} failed: {ExceptionType}; {StackTrace}",
+                        deployment.Id,
+                        exception.GetType().FullName,
+                        exception.StackTrace);
+                    answers[item.Index] = Unavailable(deployment, "ObservationFailed");
+                }
             });
         return answers.Select(WithoutEvents).ToArray();
     }
@@ -116,12 +130,21 @@ public sealed class ObserveResourceDeployments(
         return await observe.CompleteAsync(deployment, read, false, item.Token);
     }
 
-    private ResourceDeploymentObservationDto TimedOut(ResourceDeployment deployment) => new(
+    /// <summary>
+    ///     A database that does not answer is no fact about one deployment, so it ends the request. The driver reports a
+    ///     server that it cannot reach as a <see cref="TimeoutException" />.
+    /// </summary>
+    private static bool IsDatabase(Exception exception) => exception is MongoException or TimeoutException;
+
+    private ResourceDeploymentObservationDto TimedOut(ResourceDeployment deployment) =>
+        Unavailable(deployment, "Timeout");
+
+    private ResourceDeploymentObservationDto Unavailable(ResourceDeployment deployment, string reason) => new(
         deployment.Id,
         deployment.Revision,
         deployment.DesiredGeneration,
         clock.GetUtcNow().UtcDateTime,
-        new UnavailableWorkloadObservation("Timeout"));
+        new UnavailableWorkloadObservation(reason));
 
     // A shared snapshot carries events. The answers look the same wherever they come from.
     private static ResourceDeploymentObservationDto WithoutEvents(ResourceDeploymentObservationDto answer) =>

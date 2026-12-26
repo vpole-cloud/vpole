@@ -58,9 +58,12 @@ workload specifications, commands, environment, credential material or native ex
 
 `GET /resource-deployments/observations?deploymentId=...` answers for 1 to 50 deployments, for a page that
 shows many of them. An ID that is missing or outside the caller's read scope is left out. Each item answers for
-itself: one that is slow, refused or missing is unavailable with its reason. `ObserveResourceDeployments` first
-uses fresh shared snapshots, then reads the rest from the cluster:
+itself: one that is slow, refused or missing is unavailable with its reason, and an unexpected error of one is
+logged and answers `ObservationFailed`. Only a database failure ends the request. `ObserveResourceDeployments`
+first uses fresh shared snapshots, then reads the rest from the cluster:
 
+- The answer and the live reads keep the order of the request. A slow cluster leaves no time for the last IDs, so a
+  client names the most important ones first.
 - All batches of a process together hold at most two of the four places of `IObservationReadBudget`
   (`ObservationBatchPlaces`), so two places stay free for single observations and other tenants.
 - One live read has 5 seconds and a batch 10 seconds. What is not finished answers Timeout.

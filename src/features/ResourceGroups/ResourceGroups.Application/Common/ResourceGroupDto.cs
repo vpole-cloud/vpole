@@ -24,8 +24,8 @@ public sealed record ResourceGroupDto(
 ///     The kind that names this resource in a manifest and in a request, or null for a type that has none.
 /// </param>
 /// <param name="Deployment">
-///     How far the configuration of this resource reached its cluster. Null when it has no deployment, and when the
-///     caller may not read deployments in this group.
+///     How far the configuration of this resource reached its cluster. Null when it has no deployment or several,
+///     and when the caller may not read deployments in this group.
 /// </param>
 public sealed record ResourceRegistrationDto(
     string RegistrationId,
