@@ -61,7 +61,7 @@ public static class SeaweedFSHttpMappings
         PostgresManagedDatabaseIneligible => Problem(
             422,
             "metadata-postgres-ineligible",
-            "Metadata Postgres must be synchronous HA on the same deployment target"),
+            "Metadata Postgres must be synchronous HA"),
         PostgresManagedDatabaseChanged => Problem(
             409,
             "metadata-postgres-changed",

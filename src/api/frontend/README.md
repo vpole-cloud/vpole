@@ -603,7 +603,7 @@ schedule, otherwise after the second planned time, because the schedule may have
 
 Storage inherits the resource group and isolation scope of the selected Secret, and a database uses only
 storage of its own group and scope. Completed copies are read from the storage on demand. A restore creates a
-new, manually managed database on the same deployment target from a copy or from a chosen time, which the
+new, manually managed database from a copy or from a chosen time, which the
 browser converts from local time to UTC. "Back up now" and a restore keep their idempotency key until the
 server accepts them, so a retry after an unknown outcome cannot run twice. Every confirmation is checked
 again when the data behind it changes (`BackupConfirmation.tsx`), and a changed policy keeps the draft and
