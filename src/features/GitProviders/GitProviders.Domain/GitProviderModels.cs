@@ -165,7 +165,9 @@ public enum GitHubInstallationStatus
     CheckFailed,
 }
 
-/// <param name="RepositoryCount">All repositories of the installation, or null when they were not counted.</param>
+/// <param name="RepositoryCount">
+///     All repositories of the installation; null when the user cannot read all of them or they were not counted.
+/// </param>
 public sealed record CheckedGitHubInstallation(
     GitHubInstallationMetadata Installation,
     GitHubInstallationStatus Status,

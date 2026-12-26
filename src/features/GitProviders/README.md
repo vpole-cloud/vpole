@@ -75,7 +75,8 @@ with the authorization:
    the App can read contents, and the user can read every repository. Pole then drops the user's token and returns to
    the console with a one-time setup token in the URL fragment.
 3. The installations route returns the checked list. `CheckFailed` means that GitHub gave no usable answer, not that the
-   user has no access. The list has up to 100 installations.
+   user has no access. The list has up to 100 installations. It shows the number of
+   repositories only when the user can read all of them, or when there are none.
 4. The connect route takes the chosen installation and the connection name. Pole accepts only an available installation
    of that list and reads it again as the App. If it changed, the user must start again. This check compares the number
    of repositories, so it does not notice when one repository was exchanged for another within the ten minutes.

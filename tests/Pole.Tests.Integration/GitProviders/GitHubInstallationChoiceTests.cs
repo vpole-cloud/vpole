@@ -94,7 +94,7 @@ public sealed class GitHubInstallationChoiceTests(
         Assert.True(body.RootElement.GetProperty("hasMore").GetBoolean());
         Assert.Equal(
             [
-                ("1", "Available", 1), ("2", "IncompleteAccess", 3), ("3", "Suspended", null),
+                ("1", "Available", 1), ("2", "IncompleteAccess", null), ("3", "Suspended", null),
                 ("4", "ContentsPermissionRequired", null), ("5", "CheckFailed", null), ("6", "CheckFailed", null),
                 ("7", "IncompleteAccess", 0), ("8", "CheckFailed", null),
             ],
@@ -313,6 +313,29 @@ public sealed class GitHubInstallationChoiceTests(
         Assert.Equal(1, await ConnectionCountAsync());
         using var retried = await ConnectAsync(tokens[loser], loser == 0 ? "1" : "2", "second-name");
         Assert.Equal(HttpStatusCode.OK, retried.StatusCode);
+    }
+
+    [Fact]
+    public async Task Two_tenants_racing_for_one_installation_leave_it_with_one_of_them()
+    {
+        GitHubClient.UserInstallations = [Installation("1", "contested"), Installation("2", "free")];
+        var tenants = new[] { Data.TenantId, await AddTenantAsync() };
+        var tokens = new[] { await StartAsync(tenants[0]), await StartAsync(tenants[1]) };
+
+        var responses = await Task.WhenAll(
+            ConnectAsync(tokens[0], "1", "first-name", tenants[0]),
+            ConnectAsync(tokens[1], "1", "second-name", tenants[1]));
+
+        var loser = Array.FindIndex(responses, response => response.StatusCode is not HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.OK, responses[1 - loser].StatusCode);
+        await AssertProblemAsync(
+            responses[loser],
+            HttpStatusCode.Conflict,
+            "git-providers.github.installation-already-linked");
+        var connection = await Fixture.DbContext.GitProviderConnections.Find(_ => true).SingleAsync();
+        Assert.Equal(tenants[1 - loser], connection.TenantId);
+        using var another = await ConnectAsync(tokens[loser], "2", "another-name", tenants[loser]);
+        Assert.Equal(HttpStatusCode.OK, another.StatusCode);
     }
 
     [Fact]

@@ -33,7 +33,9 @@ public sealed record AuthorizeGitHubResponse(
 );
 
 /// <summary>An installation of the GitHub App that the user of a setup can see on GitHub.</summary>
-/// <param name="RepositoryCount">All repositories of the installation, or null when they were not counted.</param>
+/// <param name="RepositoryCount">
+///     All repositories of the installation; null when the user cannot read all of them or they were not counted.
+/// </param>
 /// <param name="ConnectedAs">The name of the connection when the current tenant already uses the installation.</param>
 /// <param name="GitHubUrl">The page of the installation on GitHub, when GitHub gave a usable address.</param>
 public sealed record GitHubSetupInstallationDto(

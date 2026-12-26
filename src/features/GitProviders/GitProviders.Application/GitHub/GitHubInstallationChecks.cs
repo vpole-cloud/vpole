@@ -111,11 +111,11 @@ internal sealed class GitHubInstallationChecks(
             var installed = await gitHubClient.CountInstallationRepositoriesAsync(installation.Id, deadline);
             // The user's repositories are a subset of the installation's, so equal numbers mean the same repositories.
             // An installation without repositories shows nothing about the access of the user.
-            return Result(
-                readable > 0 && readable == installed
-                    ? GitHubInstallationStatus.Available
-                    : GitHubInstallationStatus.IncompleteAccess,
-                installed);
+            if (readable > 0 && readable == installed)
+                return Result(GitHubInstallationStatus.Available, installed);
+
+            // GitHub does not tell the user how many repositories they cannot read, so the list does not either.
+            return Result(GitHubInstallationStatus.IncompleteAccess, installed == 0 ? 0 : null);
         }
         catch (Exception exception) when (exception.IsGitHubFailure(cancellationToken))
         {
