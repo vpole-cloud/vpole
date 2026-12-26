@@ -10,7 +10,7 @@ import {
   sendJson,
 } from '../../api/transport'
 import type { PaginatedResponse } from '../../types'
-import { currentReplicas } from './formModel'
+import { currentReplicas, editedSpec } from './formModel'
 import type {
   WebService,
   WebServiceInput,
@@ -203,17 +203,17 @@ export async function createWebService(
 
 export function updateWebService(
   apiBaseUrl: string,
-  id: string,
+  service: WebService,
   input: WebServiceInput,
   token?: string,
   tenantId?: string,
 ) {
   return sendUpdate(
     apiBaseUrl,
-    id,
+    service.id,
     {
       expectedRevision: input.expectedRevision,
-      spec: buildWebServiceSpec(input),
+      spec: editedSpec(service.spec, input),
       exposure: input.exposure,
       replicas: input.replicas,
       computeProfileId: input.computeProfileId,

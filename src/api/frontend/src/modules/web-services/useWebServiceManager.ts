@@ -101,9 +101,9 @@ export function useWebServicesManager({
     )
   }
 
-  const update = async (id: string, input: WebServiceInput) => {
+  const update = async (service: WebService, input: WebServiceInput) => {
     return submit(
-      () => updateWebService(apiBaseUrl, id, input, credential(), tenantId),
+      () => updateWebService(apiBaseUrl, service, input, credential(), tenantId),
       'Unable to update the web service.',
     )
   }

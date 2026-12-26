@@ -12,7 +12,7 @@ import { createTestApp } from '../../test/TestApp'
 import { jsonResponse as json, strictFetch } from '../../test/http'
 import { resourceGroup, webService } from '../../test/fixtures'
 import { requiredLabels } from '../../test/requiredLabels'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestAppShell } from '../../test/tenantAccess'
 import { overrideTenantAccess, withTenantAccess } from '../../test/tenantAccessFetch'
 import { accessFor } from '../../test/permissionCatalog'
@@ -1679,6 +1679,80 @@ it('sends the current replicas with a configuration change', async () => {
   const body = JSON.parse(puts()[0][1]!.body as string)
   expect(body.replicas).toBe(5)
   expect(body).not.toHaveProperty('computeProfileId')
+})
+
+describe('a service that was made through the API', () => {
+  const probe = (path: string, port: string, initialDelaySeconds: number) => ({
+    path,
+    port,
+    initialDelaySeconds,
+    periodSeconds: 20,
+    timeoutSeconds: 2,
+    failureThreshold: 6,
+    successThreshold: 1,
+  })
+  const spec: WebService['spec'] = {
+    ...service.spec,
+    config: {
+      environmentVariables: { GREETING: '  hello  ', CERTIFICATE: 'first line\nsecond line' },
+      portMappings: [
+        { servicePort: 80, targetPort: '8080', protocol: 'TCP', name: 'web' },
+        { servicePort: 5353, targetPort: '5353', protocol: 'UDP', name: 'names' },
+      ],
+    },
+    probes: {
+      startup: probe('/ready', '8080', 60),
+      liveness: probe('/alive', '8081', 30),
+      readiness: probe('/ready', '8080', 5),
+    },
+  }
+  const saved = async () => {
+    await submit()
+    return JSON.parse(puts()[0][1]!.body as string).spec as WebService['spec']
+  }
+  const field = (label: string) =>
+    [...container.querySelectorAll('label')]
+      .find((item) => visible(item) && item.textContent!.startsWith(label))!
+      .querySelector<HTMLInputElement>('input')!
+  beforeEach(async () => {
+    created = true
+    records.set(service.id, { ...service, spec })
+    await openService()
+  })
+
+  it('keeps what the form does not show when another field changes', async () => {
+    await fill(textInput('latest'), 'new-tag')
+    const after = await saved()
+    expect(after.image!.tag).toBe('new-tag')
+    expect({ ...after, image: null }).toEqual({ ...spec, image: null })
+  })
+
+  it('changes the checks that share the edited path, and keeps their times and the other one', async () => {
+    await fill(field('Probe path'), '/up')
+    const { probes } = await saved()
+    expect(probes).toEqual({
+      startup: probe('/up', '8080', 60),
+      liveness: probe('/alive', '8081', 30),
+      readiness: probe('/up', '8080', 5),
+    })
+  })
+
+  it('gives no port to a service without one', async () => {
+    const config = { ...spec.config, portMappings: [] }
+    records.set(service.id, { ...service, activeRevision: 2, spec: { ...spec, config } })
+    await reread()
+    await fill(textInput('latest'), 'new-tag')
+    expect((await saved()).config.portMappings).toEqual([])
+  })
+
+  it('changes only the port of the web traffic', async () => {
+    await fill(field('Container port'), '3000')
+    const { config } = await saved()
+    expect(config.portMappings).toEqual([
+      { servicePort: 80, targetPort: '3000', protocol: 'TCP', name: 'web' },
+      spec.config.portMappings[1],
+    ])
+  })
 })
 
 it('refreshes a mounted service and catalog after an accepted operational retry', async () => {

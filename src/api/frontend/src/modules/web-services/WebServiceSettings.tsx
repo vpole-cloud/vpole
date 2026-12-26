@@ -102,7 +102,7 @@ export function WebServiceSettings({
             if (save.kind !== 'idle') return
             setSave({ kind: 'saving' })
             try {
-              const accepted = await manager.update(id, input)
+              const accepted = await manager.update(service, input)
               setSave({ kind: 'accepted', revision: accepted.resourceRevision })
               await onChanged()
               if (isCurrent()) notifications.publish(`Configuration accepted for ${service.name}.`)
