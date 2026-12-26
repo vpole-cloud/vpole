@@ -60,7 +60,6 @@ const registry = createAppRegistry([
 ])
 const placement = (id: string): ResourcePlacement => ({
   deploymentId: id,
-  deploymentTargetId: id,
   isolationScopeId: 'scope',
   runtimeCellId: 'cell',
   desiredGeneration: 2,
@@ -264,7 +263,7 @@ it('separates Deployed from current readiness and preserves a failed sibling tar
     [...container.querySelectorAll('.status')].some((element) => element.textContent === 'Ready'),
   ).toBe(false)
   expect(text()).toContain('KubernetesApplyFailed')
-  expect(text()).toContain('selected target is unavailable')
+  expect(text()).toContain('cluster is unavailable')
   expect(text()).toContain('Restarts')
   expect(text()).toContain('earlier generation')
   nativeReady = true
@@ -281,7 +280,7 @@ it('retries only the confirmed failed revision and restores saved operation stat
   await render()
   await click('Retry this apply')
   expect(container.querySelector('dialog')?.textContent).toContain(
-    'Only deployment failed on target failed',
+    'Only deployment failed will be retried.',
   )
   await click('Retry selected operation')
   const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')

@@ -170,7 +170,7 @@ function ResourceOperationsContent({
       {value && (
         <p className="field__hint">
           {value.totalCount} persisted deployment{value.totalCount === 1 ? '' : 's'} in this scope.
-          Runtime observations cover the {value.items.length} targets on this page. Refreshed{' '}
+          Runtime observations cover the {value.items.length} deployments on this page. Refreshed{' '}
           {new Date(value.checkedAtUtc).toLocaleString()}.
         </p>
       )}
@@ -229,7 +229,6 @@ function ResourceOperationsContent({
               live={live}
               placement={placement}
               active={active}
-              targetName={operation.targetDisplayName ?? undefined}
               resourceType={deployment.resourceType}
             />
             <ResourceRuntimeDiagnostics operation={operation} active={active} />
@@ -242,7 +241,7 @@ function ResourceOperationsContent({
             disabled={page === 1 || operations.status === 'loading'}
             onClick={() => setPage(page - 1)}
           >
-            Previous targets
+            Previous deployments
           </Button>
           <span>
             Page {page} of {Math.max(1, Math.ceil(value.totalCount / value.pageSize))}
@@ -251,7 +250,7 @@ function ResourceOperationsContent({
             disabled={page * value.pageSize >= value.totalCount || operations.status === 'loading'}
             onClick={() => setPage(page + 1)}
           >
-            Next targets
+            Next deployments
           </Button>
         </div>
       )}
@@ -270,7 +269,7 @@ function ResourceOperationsContent({
       )}
       {selected && onRetry && (
         <ConfirmationDialog
-          title={`Retry ${selected.deployment.placement.desiredOperation?.toLowerCase()} on this target?`}
+          title={`Retry ${selected.deployment.placement.desiredOperation?.toLowerCase()} of this deployment?`}
           confirmLabel="Retry selected operation"
           busy={mutation.busy}
           confirmDisabled={!eligibleSelection}
@@ -315,9 +314,8 @@ function ResourceOperationsContent({
               .catch(() => {})
           }}
         >
-          Only deployment <code>{selected.deployment.id}</code> on target{' '}
-          <code>{selected.deployment.placement.deploymentTargetId}</code> will be retried.
-          Successful targets and other resources are untouched.
+          Only deployment <code>{selected.deployment.id}</code> will be retried. Other resources are
+          untouched.
           {!eligibleSelection && (
             <Notice>
               The selected operation changed or its current state is unavailable. Refresh operations

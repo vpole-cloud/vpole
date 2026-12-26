@@ -75,8 +75,6 @@ export interface BackupArchive {
   createdAt: string
   supportsPointInTimeRecovery: boolean
   storageGiB: number
-  /** A restore creates the new resource on this target. */
-  deploymentTargetId: string
   computeProfile: ArchiveComputeProfile
   storageProfile: ArchiveStorageProfile
 }

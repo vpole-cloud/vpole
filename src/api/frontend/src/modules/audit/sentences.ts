@@ -213,8 +213,10 @@ export const isOwn = (subject: AuditSubject, own: Words['own']) =>
 
 /** The name of a subject for this reader; null when the record names nothing. */
 export function subjectName(subject: AuditSubject): string | null {
-  // A deployment is recorded with the ID of the cluster that runs it, which tenants do not see.
-  if (subject.hidden || subject.type === 'pole/resource-deployment') return null
+  if (subject.hidden) return null
+  // Earlier records name a deployment by the ID of the cluster that runs it, which tenants do not see.
+  if (subject.type === 'pole/resource-deployment' && /^[0-9a-f]{24}$/.test(subject.name ?? ''))
+    return null
   if (subject.type === 'pole/gitops-source' && subject.name)
     return subject.name.replace(/^https?:\/\/[^/]+\//, '').replace(/\.git$/, '') || subject.name
   return subject.name

@@ -55,17 +55,7 @@ export function useSecretQuery<T>(
   const realtime =
     key[0] === 'resource-groups'
       ? groupInterests(api.tenantId, typeof key[2] === 'string' ? key[2] : undefined)
-      : key[0] === 'eligibility' && key[1] === 'deployment-targets'
-        ? [
-            ...groupInterests(api.tenantId, resourceGroupId),
-            { topic: 'deployment-target-eligibility' as const, tenantId: api.tenantId },
-          ]
-        : secretInterests(api.tenantId, key)
-  if (key[0] === 'secrets' && key[1] === 'projection-targets')
-    realtime.push(...groupInterests(api.tenantId, resourceGroupId), {
-      topic: 'deployment-target-eligibility',
-      tenantId: api.tenantId,
-    })
+      : secretInterests(api.tenantId, key)
   return useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key,

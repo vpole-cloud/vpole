@@ -125,17 +125,8 @@ it.each(sandboxOptions.requirements)(
     expect(JSON.parse(cluster.answer.body)).toMatchObject({
       acceptsWorkloads: requirements !== 'no-target',
     })
-    const targets = await items(
-      '/deployment-targets/available?resourceType=pole/redis&requiresPublicIngress=false',
-    )
     const profiles = await items('/storage-profiles?resourceType=pole/redis')
-    expect([targets.length, profiles.length]).toEqual(
-      {
-        complete: [1, 1],
-        'no-profile': [1, 0],
-        'no-target': [0, 1],
-      }[requirements],
-    )
+    expect(profiles).toHaveLength(requirements === 'no-profile' ? 0 : 1)
   },
 )
 

@@ -6,7 +6,6 @@ import {
   addWebServiceHostnameBinding,
   createWebService,
   deleteWebServiceHostnameBinding,
-  fetchAvailableDeploymentTargets,
   fetchWebServiceHostnameBindings,
   normalizeTenantRole,
   fetchResourceGroups,
@@ -173,50 +172,6 @@ describe('tenant role normalization', () => {
 })
 
 describe('web service placement API', () => {
-  it('sends tenant-scoped target discovery for public web service placement', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => [],
-    })
-    vi.stubGlobal('fetch', fetchMock)
-
-    await fetchAvailableDeploymentTargets(
-      'https://pole.test',
-      '507f1f77bcf86cd799439011',
-      'token',
-      '507f1f77bcf86cd799439012',
-    )
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://pole.test/api/v1/deployment-targets/available?resourceType=pole%2Fweb-service&requiresPublicIngress=true&isolationScopeId=507f1f77bcf86cd799439011',
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          Authorization: 'Bearer token',
-          'X-Pole-Tenant-ID': '507f1f77bcf86cd799439012',
-        }),
-      }),
-    )
-  })
-
-  it('loads private workload targets without requiring public ingress', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] })
-    vi.stubGlobal('fetch', fetchMock)
-
-    await fetchAvailableDeploymentTargets(
-      'https://pole.test',
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      false,
-    )
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://pole.test/api/v1/deployment-targets/available?resourceType=pole%2Fweb-service&requiresPublicIngress=false',
-      expect.any(Object),
-    )
-  })
-
   it('sends one placement and never sends replicas in the specification', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

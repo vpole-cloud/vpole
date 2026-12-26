@@ -59,7 +59,6 @@ export interface PostgresUpdateInput {
 export interface PostgresManagedDatabaseCandidate {
   id: string
   name: string
-  deploymentTargetId: string
   resourceGroupId: string
   isolationScopeId: string
   instances: number

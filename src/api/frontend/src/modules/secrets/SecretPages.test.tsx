@@ -74,7 +74,6 @@ const initial: SecretMetadata = {
 const placement = {
   deploymentId: 'deployment',
   isolationScopeId: 'scope',
-  deploymentTargetId: 'target',
   status: 'Applied',
   desiredOperation: 'Apply',
 } as ResourcePlacement
@@ -192,7 +191,6 @@ beforeEach(() => {
         {
           resourceDeploymentId: 'deployment',
           bindingId: 'binding',
-          deploymentTargetId: 'target',
           desiredVersion: secret.currentVersion,
           appliedVersion: secret.currentVersion,
           health: 'Ready',
@@ -202,7 +200,6 @@ beforeEach(() => {
         {
           resourceDeploymentId: 'failed',
           bindingId: 'binding',
-          deploymentTargetId: 'target',
           desiredVersion: secret.currentVersion,
           appliedVersion: 1,
           health: 'Failed',
@@ -240,8 +237,6 @@ beforeEach(() => {
           lifecycle: 'active',
         },
       ])
-    if (url.pathname.endsWith('/deployment-targets/available'))
-      return json([{ id: 'target', displayName: 'Local cluster' }])
     if (url.pathname.endsWith('/bindings')) return json(secret)
     // Whoever acted in the activity is named after the members of the tenant.
     if (url.pathname.endsWith('/members')) return json([])

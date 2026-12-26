@@ -86,10 +86,7 @@ function useSnapshot<T extends Snapshot>(
       const detail = snapshot as ResourceDeploymentDiagnostics
       if (
         !same ||
-        (diagnostics &&
-          (detail.resourceType !== resourceType ||
-            detail.resourceId !== resourceId ||
-            detail.targetId !== placement.deploymentTargetId))
+        (diagnostics && (detail.resourceType !== resourceType || detail.resourceId !== resourceId))
       )
         throw new ApiError(
           diagnostics
@@ -150,7 +147,6 @@ export function useRuntimeDiagnostics(identity: Identity) {
       placement.deploymentId,
       resourceType,
       resourceId,
-      placement.deploymentTargetId,
       placement.deploymentRevision ?? 1,
       placement.desiredGeneration,
     ],

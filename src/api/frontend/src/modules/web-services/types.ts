@@ -87,7 +87,6 @@ export interface SecretEnvironmentReference {
 
 export interface WebServiceReleaseDeployment {
   resourceDeploymentId: string
-  deploymentTargetId: string
   resourceRevision: number
   deploymentGeneration: number
   outcome: string

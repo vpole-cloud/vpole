@@ -48,12 +48,11 @@ export const secretUsage = (
 
 /** The copy of a Secret that `deployment` reads, current unless `changes` say otherwise. */
 export const secretProjection = (
-  deployment: { deploymentId: string; deploymentTargetId: string },
+  deployment: { deploymentId: string },
   changes: Record<string, unknown> = {},
 ) => ({
   resourceDeploymentId: deployment.deploymentId,
   bindingId: 'binding-1',
-  deploymentTargetId: deployment.deploymentTargetId,
   desiredVersion: 1,
   appliedVersion: 1,
   health: 'Ready',

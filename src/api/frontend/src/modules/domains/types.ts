@@ -8,7 +8,6 @@ export interface TenantDomainZone {
   id: string
   tenantId: string
   technicalName: string | null
-  deploymentTargetId: string
   label: string
   domain: string
   kind: 'generated' | 'managed-reservation' | string
@@ -24,7 +23,6 @@ export interface HostnameBinding {
   tenantId: string
   technicalName: string | null
   tenantDomainZoneId: string
-  deploymentTargetId: string
   resourceType: string
   resourceId: string
   resourceDeploymentId: string

@@ -4,19 +4,6 @@
 // Include every server filter. Absent optional scope IDs have one canonical identity.
 export const eligibilityKeys = {
   scopes: (groupId: string | undefined) => ['resource-groups', 'scopes', groupId ?? null] as const,
-  targets: (
-    resourceType: string | undefined,
-    isolationScopeId: string | null | undefined,
-    publicIngress: boolean,
-  ) =>
-    [
-      'eligibility',
-      'deployment-targets',
-      resourceType ?? null,
-      isolationScopeId ?? null,
-      publicIngress,
-    ] as const,
-  /** Under the targets, because the same events change both. */
   cluster: ['eligibility', 'deployment-targets', 'cluster'] as const,
   compute: (resourceType: string) => ['eligibility', 'compute-profiles', resourceType] as const,
   storage: (resourceType: string) => ['eligibility', 'storage-profiles', resourceType] as const,

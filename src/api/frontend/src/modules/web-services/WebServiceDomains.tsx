@@ -208,11 +208,7 @@ function DeploymentDomains({
     2500,
     domainInterests(api.tenantId),
   )
-  const eligible = zones.filter(
-    (zone) =>
-      zone.deploymentTargetId === deployment.deploymentTargetId &&
-      zone.kind === 'managed-reservation',
-  )
+  const eligible = zones.filter((zone) => zone.kind === 'managed-reservation')
   const selected = eligible.find((zone) => zone.id === zoneId)
   const validTechnicalName = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(technicalName.trim())
   const validName =
@@ -527,8 +523,8 @@ function DeploymentDomains({
               })
           }}
         >
-          This releases this custom hostname reservation and requests removal from the target’s
-          ingress. The application and the zone remain.
+          This releases this custom hostname reservation and requests removal from the ingress. The
+          application and the zone remain.
         </ConfirmationDialog>
       )}
     </section>

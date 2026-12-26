@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, it } from 'vitest'
+import { eligibilityKeys } from '../data/queryKeys'
 import { matchesPilotQuery } from './pilotQueries'
 import { groupContentInterests, groupInterests, operationInterests } from './resourceInterests'
 import type { RealtimeChange } from './types'
@@ -18,13 +19,7 @@ it('targets Secret metadata by Secret ID, refreshes composite dependencies broad
     tenantId: 'alpha',
     resourceId: 'secret',
   }
-  for (const kind of [
-    'detail',
-    'usage',
-    'projections',
-    'binding-placements',
-    'projection-targets',
-  ]) {
+  for (const kind of ['detail', 'usage', 'projections', 'binding-placements']) {
     expect(matchesPilotQuery(['secrets', kind, 'secret'], event)).toBe(true)
     expect(matchesPilotQuery(['secrets', kind, 'other'], event)).toBe(false)
     expect(secretInterests('alpha', ['secrets', kind, 'secret'])).toEqual([
@@ -51,18 +46,7 @@ it('targets Secret metadata by Secret ID, refreshes composite dependencies broad
     topic: 'deployment-target-eligibility',
     tenantId: 'alpha',
   }
-  expect(
-    matchesPilotQuery(
-      ['secrets', 'projection-targets', 'secret', 'scope', ['pole/redis']],
-      targetEligibility,
-    ),
-  ).toBe(true)
-  expect(
-    matchesPilotQuery(
-      ['eligibility', 'deployment-targets', 'pole/redis', 'scope', false],
-      targetEligibility,
-    ),
-  ).toBe(true)
+  expect(matchesPilotQuery(eligibilityKeys.cluster, targetEligibility)).toBe(true)
   expect(matchesPilotQuery(['secrets', 'values', 'secret'], targetEligibility)).toBe(false)
 })
 
@@ -145,20 +129,7 @@ it('refreshes matching group metadata and scope choices, retaining shared comput
   }
   expect(matchesPilotQuery(['resource-groups', 'scopes', 'group'], group)).toBe(true)
   expect(matchesPilotQuery(['resource-groups', 'scopes', 'other'], group)).toBe(false)
-  expect(
-    matchesPilotQuery(
-      ['eligibility', 'deployment-targets', 'pole/postgresql', 'scope', false],
-      group,
-      { resourceGroupId: 'group' },
-    ),
-  ).toBe(true)
-  expect(
-    matchesPilotQuery(
-      ['eligibility', 'deployment-targets', 'pole/postgresql', 'elsewhere', false],
-      group,
-      { resourceGroupId: 'other' },
-    ),
-  ).toBe(false)
+  expect(matchesPilotQuery(eligibilityKeys.cluster, group)).toBe(false)
   expect(
     matchesPilotQuery(
       ['eligibility', 'compute-profiles', 'pole/postgresql', 'shared-target'],

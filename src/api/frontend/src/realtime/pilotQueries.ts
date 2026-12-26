@@ -70,10 +70,7 @@ export function matchesPilotQuery(
     return namespace === 'eligibility' && kind === 'compute-profiles'
   if (event.topic === 'secrets') return matchesSecretQuery(key, event)
   if (event.topic === 'deployment-target-eligibility')
-    return (
-      (namespace === 'eligibility' && kind === 'deployment-targets') ||
-      (namespace === 'secrets' && kind === 'projection-targets')
-    )
+    return namespace === 'eligibility' && kind === 'deployment-targets'
   if (event.topic === 'storage-eligibility')
     return namespace === 'eligibility' && kind === 'storage-profiles'
   if (event.topic === 'storage-profiles' || event.topic === 'deployment-targets')
@@ -89,12 +86,10 @@ export function matchesPilotQuery(
     const groupId =
       event.resourceGroupId ?? (event.topic === 'resource-groups' ? event.resourceId : undefined)
     if (namespace === 'overview' || matchesGroup(key, groupId)) return true
-    if (namespace === 'secrets' && kind === 'projection-targets')
-      return sameGroup(meta?.resourceGroupId, groupId)
     if (namespace === 'eligibility') {
-      // Target eligibility belongs to an isolation scope. Compute/storage profiles can be shared
-      // by several groups on the same target; a single observer's group cannot narrow that cache.
-      return kind !== 'deployment-targets' || sameGroup(meta?.resourceGroupId, groupId)
+      // The state of the cluster does not depend on a group. Compute and storage profiles are shared
+      // by several groups, so the group of a single observer cannot narrow that cache.
+      return kind !== 'deployment-targets'
     }
     if (namespace === 'operations')
       return (

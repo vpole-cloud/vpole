@@ -22,7 +22,6 @@ const usage = (deployments: string[], binding: Partial<SecretUsage['binding']> =
 const projection = (changes: Partial<SecretProjection> = {}): SecretProjection => ({
   resourceDeploymentId: 'a',
   bindingId: 'binding',
-  deploymentTargetId: 'target',
   desiredVersion: 3,
   appliedVersion: 3,
   health: 'Ready',
@@ -144,10 +143,10 @@ it('explains a delivery with the version that the resource has', () => {
     'checkout did not get version 3. The cluster could not be reached (TransportUnavailable). It still has version 2.',
   )
   expect(textOf(failed('TargetDisabled', null))).toBe(
-    'It did not get version 3. The deployment target is disabled (TargetDisabled).',
+    'It did not get version 3. The cluster is disabled (TargetDisabled).',
   )
   expect(textOf(failed('TargetDisabled', 3))).toBe(
-    'The last check failed. The deployment target is disabled (TargetDisabled).',
+    'The last check failed. The cluster is disabled (TargetDisabled).',
   )
   expect(textOf(failed('SomethingNew', null))).toBe('It did not get version 3. SomethingNew.')
 })

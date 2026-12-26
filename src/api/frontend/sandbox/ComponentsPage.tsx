@@ -454,12 +454,11 @@ export function Components({ theme }: { theme: Theme }) {
                 {within(
                   { deployments },
                   <>
-                    <PlacementSummary placement={placements[0]} targetName="Primary cluster" />
+                    <PlacementSummary placement={placements[0]} />
                     <Instances deployments={deployments} />
                     <ResourceHealth
                       placements={placements}
                       active
-                      targetNames={{ 'target-1': 'Primary cluster' }}
                       resourceType="pole/web-service"
                     />
                     <ResourceOperations

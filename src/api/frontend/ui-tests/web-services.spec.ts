@@ -536,7 +536,6 @@ test.describe('web service operation, release and dependency states fit desktop 
               generation: 2,
               targets: [
                 {
-                  targetId: 'target-1',
                   phase: 'Apply',
                   status: 'Failed',
                   host: 'postgres-payments.' + 'group-apps-default.'.repeat(3) + 'svc',

@@ -11,7 +11,6 @@ import { useEffect, useState } from 'react'
 import {
   ApiError,
   fetchAvailableComputeProfiles,
-  fetchAvailableDeploymentTargets,
   fetchAvailableStorageProfiles,
   fetchIsolationScopes,
   fetchRedisService,
@@ -112,26 +111,6 @@ export function RedisResourceView({
         origin.credential(),
         api.tenantId,
         signal,
-      ),
-  })
-  const targets = useScopedQuery({
-    scope,
-    key: eligibilityKeys.targets(redisType, placement?.isolationScopeId, false),
-    enabled: Boolean(placement),
-    ...interest,
-    realtime: [
-      ...interest.realtime,
-      { topic: 'deployment-target-eligibility', tenantId: api.tenantId },
-    ],
-    load: (signal) =>
-      fetchAvailableDeploymentTargets(
-        api.baseUrl,
-        placement!.isolationScopeId ?? undefined,
-        origin.credential(),
-        api.tenantId,
-        signal,
-        false,
-        redisType,
       ),
   })
   const storage = useScopedQuery({
@@ -318,10 +297,6 @@ export function RedisResourceView({
         {placement ? (
           <PlacementSummary
             placement={placement}
-            targetName={
-              targets.resource?.find((item) => item.id === placement.deploymentTargetId)
-                ?.displayName
-            }
             busy={mutation.busy}
             onRetry={can.retry ? retry : undefined}
           />
@@ -332,9 +307,6 @@ export function RedisResourceView({
           resourceType="pole/redis"
           placements={placement ? [placement] : []}
           active={active && section === 'overview'}
-          targetNames={Object.fromEntries(
-            (targets.resource ?? []).map((target) => [target.id, target.displayName]),
-          )}
         />
         {active && section === 'overview' && (
           <ResourceEndpoints resourceType={redisType} resourceId={id} />
@@ -459,8 +431,8 @@ function RedisConfiguration({
     <section className="panel">
       <h2 className="panel__title">Redis configuration</h2>
       <p className="field__hint">
-        Name, group, target and storage are fixed after creation. This native StatefulSet does not
-        support storage resizing. Compute and tags can be updated.
+        Name, group and storage are fixed after creation. This native StatefulSet does not support
+        storage resizing. Compute and tags can be updated.
       </p>
       {conflict && (
         <Notice tone="error">

@@ -110,7 +110,6 @@ export {
 } from './modules/web-services/buildApi'
 export {
   fetchAvailableStorageProfiles,
-  fetchAvailableDeploymentTargets,
   fetchCluster,
   fetchAvailableComputeProfiles,
 } from './api/eligibility'

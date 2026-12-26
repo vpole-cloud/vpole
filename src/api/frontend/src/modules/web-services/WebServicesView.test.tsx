@@ -50,12 +50,6 @@ const scope = (id: string, resourceGroupId = group.id, isDefault = false): Isola
   createdAtUtc: '',
   updatedAtUtc: '',
 })
-const target = {
-  id: 'target',
-  displayName: 'Local target',
-  workloadConfigurationRevision: 1,
-  hasPublicIngress: true,
-}
 const service = webService()
 const secondService: WebService = { ...service, id: 'second', name: 'worker' }
 let root: Root
@@ -153,7 +147,6 @@ beforeEach(() => {
     }
     if (path.endsWith('/resource-groups')) return json(page([group]))
     if (path.endsWith('/cluster')) return json(paused ? pausedCluster : openCluster)
-    if (path.endsWith('/deployment-targets/available')) return json(paused ? [] : [target])
     if (path.endsWith('/compute-profiles/available'))
       return json([{ id: 'profile', displayName: 'Default', isDefault: true }])
     if (path.endsWith('/releases')) return json({ activeRevision: 1, releases: page([]) })

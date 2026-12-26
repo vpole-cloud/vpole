@@ -67,7 +67,7 @@ export function DisconnectDialog({
       }}
     >
       <p>
-        This deletes the connection declaration and requests policy cleanup on its targets. The
+        This deletes the connection declaration and requests cleanup of its network policies. The
         database, Secret bindings and saved application configuration remain. Connection references
         become unavailable; update application configuration separately.
       </p>

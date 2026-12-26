@@ -17,7 +17,6 @@ import type { CreateStorageProfileInput } from '../types'
 vi.mock('../api', () => ({
   fetchTenants: vi.fn(),
   fetchDomainZones: vi.fn(),
-  fetchAvailableDeploymentTargets: vi.fn(),
   createDomainZone: vi.fn(),
   deleteDomainZone: vi.fn(),
   createStorageProfile: vi.fn(),
@@ -46,7 +45,7 @@ function useDomainProbe(tenantId: string) {
     refresh: async () => {
       await query.refresh()
     },
-    create: async (input: { deploymentTargetId: string; label: string; technicalName: string }) => {
+    create: async (input: { label: string; technicalName: string }) => {
       await mutation.run(
         (signal) => api.createDomainZone('/api', input, origin.credential(), tenantId, signal),
         async () => {
@@ -194,7 +193,6 @@ describe('loading scope changes', () => {
   it('aborts an old tenant domain-zone refresh when the tenant changes', async () => {
     const oldRequest = deferred<Awaited<ReturnType<typeof api.fetchDomainZones>>>()
     vi.mocked(api.fetchDomainZones).mockResolvedValue([])
-    vi.mocked(api.fetchAvailableDeploymentTargets).mockResolvedValue([])
     let state!: ReturnType<typeof useDomainProbe>
     function Probe({ tenantId }: { tenantId: string }) {
       const value = useDomainProbe(tenantId)
@@ -236,7 +234,6 @@ it('does not append a completed zone mutation to a different tenant', async () =
   const mutation = deferred<Awaited<ReturnType<typeof api.createDomainZone>>>()
   vi.mocked(api.createDomainZone).mockReturnValue(mutation.promise)
   vi.mocked(api.fetchDomainZones).mockResolvedValue([])
-  vi.mocked(api.fetchAvailableDeploymentTargets).mockResolvedValue([])
   let state!: ReturnType<typeof useDomainProbe>
   function Probe({ tenantId }: { tenantId: string }) {
     const value = useDomainProbe(tenantId)
@@ -250,7 +247,7 @@ it('does not append a completed zone mutation to a different tenant', async () =
   })
   let create!: Promise<void>
   await act(async () => {
-    create = state.create({ deploymentTargetId: 'target', label: 'old', technicalName: 'old-zone' })
+    create = state.create({ label: 'old', technicalName: 'old-zone' })
   })
   await act(async () => {
     root.render(<Probe tenantId="new" />)
@@ -259,7 +256,6 @@ it('does not append a completed zone mutation to a different tenant', async () =
     mutation.resolve({
       id: 'zone',
       tenantId: 'old',
-      deploymentTargetId: 'target',
       label: 'old',
       domain: 'old.test',
       technicalName: null,

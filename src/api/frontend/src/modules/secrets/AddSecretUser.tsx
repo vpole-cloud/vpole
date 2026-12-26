@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import { bindSecret, fetchAvailableDeploymentTargets, fetchResourceDeploymentSet } from '../../api'
+import { bindSecret, fetchResourceDeploymentSet } from '../../api'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
-import { eligibilityKeys } from '../../data/queryKeys'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import type { SecretMetadata } from '../../types'
@@ -63,22 +62,6 @@ export function AddSecretUser({
           )
         : Promise.resolve([]),
     { enabled: Boolean(consumer), interval: 60000 },
-  )
-  const targets = useSecretQuery(
-    eligibilityKeys.targets(consumer?.resourceTypeId, secret.isolationScopeId, false),
-    (token, signal) =>
-      consumer
-        ? fetchAvailableDeploymentTargets(
-            api.baseUrl,
-            secret.isolationScopeId,
-            token,
-            api.tenantId,
-            signal,
-            false,
-            consumer.resourceTypeId,
-          )
-        : Promise.resolve([]),
-    { enabled: Boolean(consumer) && !all, resourceGroupId: secret.resourceGroupId },
   )
   const { live, eligible: matchesScope } = liveBindingPlacements(
     placements.resource ?? [],
@@ -224,9 +207,7 @@ export function AddSecretUser({
                         )
                       }
                     />
-                    {targets.resource?.find((target) => target.id === item.deploymentTargetId)
-                      ?.displayName ?? item.deploymentTargetId}{' '}
-                    · {deploymentStatus(item).label} · {item.deploymentId.slice(0, 8)}
+                    {deploymentStatus(item).label} · {item.deploymentId.slice(0, 8)}
                   </label>
                 ))}
               </fieldset>

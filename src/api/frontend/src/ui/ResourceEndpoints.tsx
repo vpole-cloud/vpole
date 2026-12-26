@@ -46,8 +46,7 @@ export function ResourceEndpoints({
     SourceUnsupported: 'This resource cannot initiate connections.',
     DestinationUnsupported: 'This resource does not publish connection endpoints.',
     SourceHasNoPlacements: 'The source has no current deployment.',
-    DestinationTargetMissing:
-      'The destination has no deployment on the target of the source. Cross-target transport is unavailable.',
+    DestinationHasNoPlacement: 'The destination has no deployment yet.',
   }
   return (
     <section className="panel">
@@ -116,11 +115,12 @@ export function ResourceEndpoints({
         </Notice>
       )}
       {value?.topology.status === 'Eligible' && (
-        <StatusBadge tone="done">Deployment targets match</StatusBadge>
+        <StatusBadge tone="done">Both sides are deployed</StatusBadge>
       )}
       {value?.topology.status === 'NotEvaluated' && (
         <p className="field__hint">
-          Select a source resource when configuring a dependency to check deployment targets.
+          Select a source resource when configuring a dependency to check whether both sides are
+          deployed.
         </p>
       )}
     </section>

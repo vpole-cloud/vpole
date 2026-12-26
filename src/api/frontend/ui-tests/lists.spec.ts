@@ -39,8 +39,6 @@ const newTenant = (api: FakePoleApi) => {
     // The create forms read the profiles before a group is chosen.
     'compute-profiles/available',
     'storage-profiles',
-    // Names of targets in the lists.
-    'deployment-targets/available',
     'domain-zones',
     'git-provider-connections',
     'source-repositories',

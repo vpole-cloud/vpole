@@ -16,7 +16,7 @@ const observationProblems: Record<string, string> = {
   Forbidden: 'The target credentials cannot read this workload.',
   NotFound: 'No owned native workload was found. Provisioning or cleanup may still be in progress.',
   OwnershipMismatch: 'Native ownership could not be verified.',
-  TargetUnavailable: 'The selected target is unavailable.',
+  TargetUnavailable: 'The cluster is unavailable.',
   ClusterUnavailable: 'The cluster could not be reached.',
   Timeout: 'The observation timed out.',
   Superseded:

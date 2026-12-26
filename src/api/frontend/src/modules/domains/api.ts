@@ -22,18 +22,18 @@ const domainProblems: Record<string, string> = {
   'domains.hostname.name-conflict':
     'This hostname binding technical name is already used in the active tenant.',
   'domains.zone.not-found': 'This zone is unavailable in the active tenant. Refresh the catalog.',
-  'domains.zone.already-reserved':
-    'This zone label is already reserved on the target. Choose another label.',
+  'domains.zone.already-reserved': 'This zone label is already reserved. Choose another label.',
   'domains.zone.delete.generated':
     'Generated zones are maintained by deployment ownership and cannot be removed here.',
   'domains.zone.delete.has-hostname-bindings':
     'Detach the zone’s hostname aliases from their owning resources before removing the reservation.',
   'domains.zone.delete.conflict': 'The zone changed. Refresh its ownership before trying again.',
   'domains.zone.delete.reference-removal-rejected':
-    'The target could not release this reservation. Refresh and retry.',
+    'The cluster could not release this reservation. Refresh and retry.',
   'domains.hostname.already-bound':
     'This hostname is already reserved in the configured routing scope. Choose another name. Other owners are not disclosed.',
-  'domains.hostname.zone-target-mismatch': 'Choose a zone on this deployment target.',
+  'domains.hostname.zone-target-mismatch':
+    'This zone cannot be used with the cluster. Choose another zone.',
   'domains.hostname.zone-not-found':
     'The selected zone is unavailable in this tenant. Refresh zones.',
   'domains.hostname.zone-unavailable':
@@ -62,7 +62,7 @@ export class DomainApiError extends ApiError {
           ? 'Your tenant role cannot perform this domain action.'
           : status === 400
             ? 'Check the zone and hostname labels. Use valid DNS labels.'
-            : 'The domain request failed. Refresh ownership and target state before retrying.'),
+            : 'The domain request failed. Refresh ownership and deployment state before retrying.'),
       status,
     )
     this.code = code

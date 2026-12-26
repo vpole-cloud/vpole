@@ -8,7 +8,6 @@ import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } fro
 import {
   availableComputeProfile,
   availableStorageProfile,
-  availableDeploymentTarget,
   postgresCluster,
   redisService,
   resourceGroup,
@@ -293,7 +292,6 @@ test('Back and Forward between two databases ask about a draft', async ({ page, 
 
 test('a created database replaces the form in the history', async ({ page, api }) => {
   world(api)
-  api.json('GET', '/api/v1/deployment-targets/available', [availableDeploymentTarget])
   api.json('POST', '/api/v1/postgres', orders, 202)
   await page.goto('/postgres')
   await main(page).getByRole('link', { name: 'New database' }).click()

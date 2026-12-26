@@ -98,7 +98,7 @@ export function PostgresConfiguration({
     <section className="panel">
       <h2 className="panel__title">Database configuration</h2>
       <p className="field__hint">
-        Name, PostgreSQL version, group, target and storage profile are fixed after creation.{' '}
+        Name, PostgreSQL version, group and storage profile are fixed after creation.{' '}
         Operator-managed storage can grow; shrinking is rejected.
       </p>
       {conflict && (

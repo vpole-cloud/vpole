@@ -27,7 +27,7 @@ const failures: Record<string, { state: DeliveryState; reason: string }> = {
     state: 'retrying',
     reason: 'The namespace of the resource does not exist yet',
   },
-  TargetDisabled: { state: 'failed', reason: 'The deployment target is disabled' },
+  TargetDisabled: { state: 'failed', reason: 'The cluster is disabled' },
   OwnershipConflict: {
     state: 'failed',
     reason: 'The cluster has another object with the same name, which vPole does not overwrite',

@@ -19,7 +19,6 @@ export interface ResourceConnection {
   gitOps?: GitOpsStatus | null
   generation: number
   targets: {
-    targetId: string
     phase: 'Apply' | 'Cleanup'
     status: string
     host: string

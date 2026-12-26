@@ -44,7 +44,6 @@ export const placement = (
   deploymentId: `${id}-deployment`,
   isolationScopeId: group.defaultIsolationScopeId,
   runtimeCellId: 'cell-1',
-  deploymentTargetId: 'target-1',
   desiredGeneration: 1,
   observedGeneration: 1,
   status: 'Applied',
@@ -131,7 +130,6 @@ export const operation = (
   retryable: false,
   retryNotBeforeUtc: null,
   operationGeneration: deployment.desiredGeneration,
-  targetDisplayName: 'Primary cluster',
   ...changes,
 })
 
@@ -213,7 +211,6 @@ export const runtimeCell = (
   id: `cell-${scope.id}`,
   resourceGroupId: scope.resourceGroupId,
   isolationScopeId: scope.id,
-  deploymentTargetId: 'target-1',
   kubernetesNamespace: `pole-t-alpha-is-${scope.id}`,
   desiredGeneration: 1,
   observedGeneration: 1,
@@ -385,7 +382,6 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   })
   tenantMembers(api)
   api.json('GET', '/api/v1/compute-profiles/available', [])
-  api.json('GET', '/api/v1/deployment-targets/available', [])
   api.json('GET', '/api/v1/source-build-configurations', [])
   api.json('GET', '/api/v1/source-repositories', [])
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: page(request) }))
@@ -419,7 +415,6 @@ export const serviceRelease = (service: Service, changes: Record<string, unknown
     },
     deployment: {
       resourceDeploymentId: placement.deploymentId,
-      deploymentTargetId: placement.deploymentTargetId,
       resourceRevision: service.activeRevision,
       deploymentGeneration: placement.desiredGeneration,
       outcome: 'Succeeded',
@@ -470,7 +465,6 @@ export const redisService = (id: string, group: Group, changes: Record<string, u
 export const domainZone = {
   id: 'zone-1',
   tenantId: 'tenant-a',
-  deploymentTargetId: 'target-1',
   label: 'Customer domains',
   domain: 'apps.' + 'customer-'.repeat(4) + 'example.com',
   kind: 'Delegated',
@@ -484,12 +478,11 @@ export const domainZone = {
 /** A hostname a web service placement claims in `domainZone`. */
 export const hostnameBinding = (
   service: { id: string; name: string },
-  deployment: { deploymentId: string; deploymentTargetId: string },
+  deployment: { deploymentId: string },
 ) => ({
   id: `${service.id}-hostname`,
   tenantId: domainZone.tenantId,
   tenantDomainZoneId: domainZone.id,
-  deploymentTargetId: deployment.deploymentTargetId,
   resourceType: 'pole/web-service',
   resourceId: service.id,
   resourceDeploymentId: deployment.deploymentId,
@@ -557,24 +550,6 @@ export const deploymentTarget = {
   isDefault: true,
   createdAtUtc: '2026-11-01T09:00:00Z',
   updatedAtUtc: '2026-11-01T09:00:00Z',
-  technicalName: 'primary',
-  networkPolicy: {
-    enforcement: 'Supported',
-    readiness: 'EnforcementAttested',
-    reason: 'OperatorAttestedSupported',
-    lastCheckedAtUtc: null,
-    evidenceSource: 'OperatorAttestation',
-    overrideEnabled: false,
-  },
-}
-
-/** `deploymentTarget` as it is offered to a tenant. */
-export const availableDeploymentTarget = {
-  id: 'target-1',
-  displayName: 'Primary cluster',
-  workloadConfigurationRevision: 1,
-  hasPublicIngress: false,
-  publicBaseDomain: null,
   technicalName: 'primary',
   networkPolicy: {
     enforcement: 'Supported',

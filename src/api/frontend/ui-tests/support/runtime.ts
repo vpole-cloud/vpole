@@ -22,13 +22,12 @@ export const runtimeInstance = (
 export const runtimeDiagnostics = (
   resourceType: string,
   resourceId: string,
-  deployment: { deploymentId: string; deploymentTargetId: string },
+  deployment: { deploymentId: string },
   diagnostics: Record<string, unknown>,
 ) => ({
   deploymentId: deployment.deploymentId,
   resourceType,
   resourceId,
-  targetId: deployment.deploymentTargetId,
   deploymentRevision: 1,
   desiredGeneration: 1,
   checkedAtUtc: '2026-11-01T09:00:00Z',

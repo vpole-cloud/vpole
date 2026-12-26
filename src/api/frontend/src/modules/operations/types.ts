@@ -21,7 +21,6 @@ export interface ResourcePlacement {
   deploymentId: string
   isolationScopeId?: string | null
   runtimeCellId: string
-  deploymentTargetId: string
   desiredGeneration: number
   observedGeneration: number
   status: string
@@ -58,7 +57,6 @@ export interface ResourceDeploymentDiagnostics {
   deploymentId: string
   resourceType: string
   resourceId: string
-  targetId: string
   deploymentRevision: number
   desiredGeneration: number
   checkedAtUtc: string
@@ -113,7 +111,6 @@ export interface ResourceDeploymentOperation {
   retryable: boolean
   retryNotBeforeUtc: string | null
   operationGeneration?: number
-  targetDisplayName?: string | null
 }
 
 export interface ResourceDeploymentOperationsPage extends PaginatedResponse<ResourceDeploymentOperation> {
