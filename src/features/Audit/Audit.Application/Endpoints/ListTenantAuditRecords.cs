@@ -51,7 +51,8 @@ public sealed class ListTenantAuditRecordsValidator : AbstractValidator<ListTena
 
 public sealed class ListTenantAuditRecordsHandler(
     ITenantPermissionEvaluator permissions,
-    LoadAuditRecordPage loadPage
+    LoadAuditRecordPage loadPage,
+    AuditSettings settings
 ) : IMediatorOutcomeHandler<ListTenantAuditRecordsRequest, ListTenantAuditRecordsOutcome>
 {
     public async Task<ListTenantAuditRecordsOutcome> HandleAsync(
@@ -73,7 +74,7 @@ public sealed class ListTenantAuditRecordsHandler(
                 AuditQueryParameters.Cursor(request.After),
                 request.PageSize ?? AuditQueryParameters.DefaultPageSize),
             ct);
-        return AuditRecordViews.Page(page, administrator, AllResourceGroups.Instance);
+        return AuditRecordViews.Page(page, administrator, AllResourceGroups.Instance, settings.RetentionDays);
     }
 }
 

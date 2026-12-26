@@ -70,6 +70,12 @@ internal static class AuditFilters
         return Builders<PlatformAuditRecord>.Filter.And(filters);
     }
 
+    /// <summary>Unexpired platform records of signed-in users.</summary>
+    public static FilterDefinition<PlatformAuditRecord> PlatformUsers(DateTime nowUtc) =>
+        Builders<PlatformAuditRecord>.Filter.And(
+            PlatformRecords.Unexpired(nowUtc),
+            PlatformRecords.Actor(new AuditActorFilter(AuditActorKind.User, null)));
+
     /// <summary>
     ///     Criteria shared by tenant and platform records, built from each record type's own fields so both
     ///     collections are queried with the same expiry, history selection, cursor and order.
@@ -131,7 +137,7 @@ internal static class AuditFilters
                 yield return Actor(actorFilter);
         }
 
-        private FilterDefinition<TRecord> Actor(AuditActorFilter filter) => (filter.Kind, filter.Id) switch
+        public FilterDefinition<TRecord> Actor(AuditActorFilter filter) => (filter.Kind, filter.Id) switch
         {
             (AuditActorKind.User, null) => Filter.OfType<AuditActorRecord, UserAuditActorRecord>(actor),
             (AuditActorKind.User, { } userId) => Filter.OfType<AuditActorRecord, UserAuditActorRecord>(

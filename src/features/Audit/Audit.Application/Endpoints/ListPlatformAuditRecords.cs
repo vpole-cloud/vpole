@@ -48,7 +48,8 @@ public sealed class ListPlatformAuditRecordsValidator : AbstractValidator<ListPl
 }
 
 public sealed class ListPlatformAuditRecordsHandler(
-    LoadPlatformAuditRecordPage loadPage
+    LoadPlatformAuditRecordPage loadPage,
+    AuditSettings settings
 ) : IMediatorOutcomeHandler<ListPlatformAuditRecordsRequest, ListPlatformAuditRecordsOutcome>
 {
     public async Task<ListPlatformAuditRecordsOutcome> HandleAsync(
@@ -66,7 +67,7 @@ public sealed class ListPlatformAuditRecordsHandler(
                 AuditQueryParameters.Cursor(request.After),
                 request.PageSize ?? AuditQueryParameters.DefaultPageSize),
             ct);
-        return AuditRecordViews.Page(page);
+        return AuditRecordViews.Page(page, settings.RetentionDays);
     }
 }
 

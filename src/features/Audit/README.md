@@ -280,6 +280,10 @@ without opening a record.
 
 ## Reading records
 
+Every page of the three histories carries `retentionDays`, the installation's `Audit:RetentionDays`. A record
+keeps the expiry it got when it was written, so after a change of the setting older records can expire
+earlier or later than this number says.
+
 - `GET /api/v1/audit-records` returns the tenant history and requires `pole/audit.tenant.read`
   (Admin and Owner). It filters by `from` (inclusive) and `to` (exclusive), `actorType` with an
   optional `actorId` (a user, credential, source or component ID), and `subjectType`.
@@ -388,6 +392,13 @@ What is recorded:
 and cursor as the tenant history. Its route group requires a platform administrator and has no
 tenant context. The history uses the time index for every filter. The console shows it in the
 Platform activity view, available only to platform administrators.
+
+`GET /api/v1/platform/audit-records/people` returns the user ID and the latest recorded email of every
+user with an unexpired platform record, the one with the latest record first, for the filter "Who" of that
+page. It returns at most 200 people and says when there are more. It names nobody who is not in the records,
+so it is not a list of all users, and it has the same requirement as the platform history. The query groups
+the whole log, so it has a time limit of 5 seconds; when it fails, the page keeps its records and its other
+filters.
 
 ## Endpoint coverage
 

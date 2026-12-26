@@ -73,6 +73,7 @@ public static class AuditFeatureRegistration
             .GetRequiredService<MongoAppendPlatformAuditRecord>()
             .InvokeAsync);
         services.TryAddSingleton<LoadPlatformAuditRecordPage>();
+        services.TryAddSingleton<LoadPlatformAuditPeople>();
         return services;
     }
 
@@ -86,12 +87,13 @@ public static class AuditFeatureRegistration
     }
 
     /// <summary>
-    ///     Maps the platform audit read. The caller supplies a group without tenant context that requires a
+    ///     Maps the platform audit reads. The caller supplies a group without tenant context that requires a
     ///     platform administrator.
     /// </summary>
     public static IEndpointRouteBuilder MapPlatformAuditEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapListPlatformAuditRecords();
+        endpoints.MapListPlatformAuditPeople();
         return endpoints;
     }
 }

@@ -43,7 +43,8 @@ public sealed class ListResourceAuditRecordsValidator : AbstractValidator<ListRe
 
 public sealed class ListResourceAuditRecordsHandler(
     ITenantPermissionEvaluator permissions,
-    LoadAuditRecordPage loadPage
+    LoadAuditRecordPage loadPage,
+    AuditSettings settings
 ) : IMediatorOutcomeHandler<ListResourceAuditRecordsRequest, ListResourceAuditRecordsOutcome>
 {
     public async Task<ListResourceAuditRecordsOutcome> HandleAsync(
@@ -60,7 +61,7 @@ public sealed class ListResourceAuditRecordsHandler(
                 AuditQueryParameters.Cursor(request.After),
                 request.PageSize ?? AuditQueryParameters.DefaultPageSize),
             ct);
-        return AuditRecordViews.Page(page, administrator, scope.Groups);
+        return AuditRecordViews.Page(page, administrator, scope.Groups, settings.RetentionDays);
     }
 }
 

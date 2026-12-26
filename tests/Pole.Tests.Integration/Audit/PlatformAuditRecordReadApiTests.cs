@@ -20,6 +20,7 @@ public sealed class PlatformAuditRecordReadApiTests(
 ) : IsolatedApiIntegrationTestBase(fixture)
 {
     private const string PlatformHistory = "/api/v1/platform/audit-records";
+    private const string PlatformPeople = PlatformHistory + "/people";
 
     [Fact]
     public async Task Platform_admin_pages_through_unexpired_records_newest_first()
@@ -43,18 +44,44 @@ public sealed class PlatformAuditRecordReadApiTests(
         Assert.Equal(records.Select(record => record.Id).Reverse(), items.Select(item => item.Id));
     }
 
-    [Fact]
-    public async Task Tenant_owner_is_refused_and_anonymous_caller_is_unauthenticated()
+    [Theory]
+    [InlineData(PlatformHistory)]
+    [InlineData(PlatformPeople)]
+    public async Task Tenant_owner_is_refused_and_anonymous_caller_is_unauthenticated(string uri)
     {
         await SeedAsync(1);
 
-        using var owner = await Client.GetAsync(PlatformHistory);
-        using var anonymousRequest = new HttpRequestMessage(HttpMethod.Get, PlatformHistory);
+        using var owner = await Client.GetAsync(uri);
+        using var anonymousRequest = new HttpRequestMessage(HttpMethod.Get, uri);
         anonymousRequest.Headers.Add("X-Test-Unauthenticated", "true");
         using var anonymous = await Client.SendAsync(anonymousRequest);
 
         Assert.Equal(HttpStatusCode.Forbidden, owner.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+    }
+
+    [Fact]
+    public async Task Platform_admin_reads_the_people_of_unexpired_records()
+    {
+        await Fixture.Database
+            .PlatformAuditRecords()
+            .InsertManyAsync(
+            [
+                Record(DateTime.UtcNow.AddMinutes(-3)),
+                Record(DateTime.UtcNow.AddMinutes(-2)) with { Actor = new UserAuditActorRecord("admin-2", null) },
+                Record(DateTime.UtcNow.AddMinutes(-1)) with { Actor = new SystemAuditActorRecord("pole/tenants") },
+            ]);
+        Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
+
+        using var json = JsonDocument.Parse(await Client.GetStringAsync(PlatformPeople));
+
+        Assert.False(json.RootElement.GetProperty("isTruncated").GetBoolean());
+        Assert.Equal(
+            [("admin-2", null), ("admin-1", "admin@example.test")],
+            json.RootElement
+                .GetProperty("items")
+                .EnumerateArray()
+                .Select(item => (item.GetProperty("userId").GetString(), item.GetProperty("email").GetString())));
     }
 
     [Fact]

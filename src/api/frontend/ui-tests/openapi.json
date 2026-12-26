@@ -6446,6 +6446,24 @@
         }
       }
     },
+    "/api/v1/platform/audit-records/people": {
+      "get": {
+        "tags": ["PlatformAudit"],
+        "operationId": "Audit.ListPlatformAuditPeople",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAuditPeople"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/compute-profiles/available": {
       "get": {
         "tags": ["ComputeProfiles"],
@@ -10696,7 +10714,7 @@
         }
       },
       "AuditRecordPage": {
-        "required": ["items", "nextCursor"],
+        "required": ["items", "nextCursor", "retentionDays"],
         "type": "object",
         "properties": {
           "items": {
@@ -10707,6 +10725,11 @@
           },
           "nextCursor": {
             "type": ["null", "string"]
+          },
+          "retentionDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
           }
         }
       },
@@ -16740,6 +16763,33 @@
           }
         }
       },
+      "PlatformAuditPeople": {
+        "required": ["items", "isTruncated"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformAuditPersonDto"
+            }
+          },
+          "isTruncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PlatformAuditPersonDto": {
+        "required": ["userId", "email"],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "email": {
+            "type": ["null", "string"]
+          }
+        }
+      },
       "PlatformAuditRecordDto": {
         "required": [
           "id",
@@ -16790,7 +16840,7 @@
         }
       },
       "PlatformAuditRecordPage": {
-        "required": ["items", "nextCursor"],
+        "required": ["items", "nextCursor", "retentionDays"],
         "type": "object",
         "properties": {
           "items": {
@@ -16801,6 +16851,11 @@
           },
           "nextCursor": {
             "type": ["null", "string"]
+          },
+          "retentionDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
           }
         }
       },
