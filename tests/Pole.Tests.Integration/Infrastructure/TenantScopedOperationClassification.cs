@@ -61,9 +61,12 @@ public static class TenantScopedOperationClassification
             [F + "GitOps.Application.Endpoints.Sources.SyncRepositorySourceRequest"] = TenantObject,
             [F + "GitOps.Application.Endpoints.Sources.UpdateRepositorySourceRequest"] = TenantObject,
             // Provider connections and repositories hold no group data.
+            [F + "GitProviders.Application.Endpoints.Connections.AuthorizeGitHubRequest"] = TenantObject,
             [F + "GitProviders.Application.Endpoints.Connections.BeginGitHubInstallationRequest"] = TenantObject,
             [F + "GitProviders.Application.Endpoints.Connections.CompleteGitHubInstallationRequest"] = TenantObject,
+            [F + "GitProviders.Application.Endpoints.Connections.ConnectGitHubInstallationRequest"] = TenantObject,
             [F + "GitProviders.Application.Endpoints.Connections.DeleteGitProviderConnectionRequest"] = TenantObject,
+            [F + "GitProviders.Application.Endpoints.Connections.GetGitHubSetupInstallationsRequest"] = TenantObject,
             [F + "GitProviders.Application.Endpoints.Connections.GetGitProviderConnectionsRequest"] = TenantObject,
             [F + "GitProviders.Application.Endpoints.Repositories.AnalyzeProviderRepositoryRequest"] = TenantObject,
             [F + "GitProviders.Application.Endpoints.Repositories.GetProviderBranchesRequest"] = TenantObject,

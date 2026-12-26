@@ -84,6 +84,15 @@ public sealed class GitHubStubInstallationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CountingAsTheAppThrowsARefusal()
+    {
+        var refused = await Assert.ThrowsAsync<GitHubApiException>(() =>
+            _client.CountInstallationRepositoriesAsync("44"));
+
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+    }
+
+    [Fact]
     public async Task AnotherTokenThanTheOneOfTheUserReadsNothing()
     {
         await InstallAsync(42);

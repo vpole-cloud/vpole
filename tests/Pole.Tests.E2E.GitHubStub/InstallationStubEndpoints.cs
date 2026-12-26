@@ -34,6 +34,8 @@ public static class InstallationStubEndpoints
         new StubInstallation(DefaultInstallation, "pole-e2e", Repositories: 2, UserRepositories: 2, Suspended: false),
         new StubInstallation(43, "pole-e2e-partial", Repositories: 3, UserRepositories: 1, Suspended: false),
         new StubInstallation(44, "pole-e2e-suspended", Repositories: 1, UserRepositories: 1, Suspended: true),
+        // For scenarios that connect and disconnect: the others share the connection of the default installation.
+        new StubInstallation(45, "pole-e2e-second", Repositories: 1, UserRepositories: 1, Suspended: false),
     }.ToDictionary(installation => installation.Id);
 
     public static void MapInstallationStub(

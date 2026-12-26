@@ -55,6 +55,21 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
 
     public RepositorySourceSnapshot Snapshot { get; set; }
 
+    /// <summary>What the user sees on GitHub; only <see cref="Installation" /> unless a test says otherwise.</summary>
+    public IReadOnlyList<GitHubInstallation>? UserInstallations { get; set; }
+
+    public bool HasMoreUserInstallations { get; set; }
+    public GitHubApiException? UserInstallationsFailure { get; set; }
+
+    /// <summary>Repositories that the user can read, by installation; one when a test says nothing.</summary>
+    public Dictionary<string, int> UserRepositories { get; } = [];
+
+    /// <summary>All repositories by installation; one when a test says nothing.</summary>
+    public Dictionary<string, int> InstallationRepositories { get; } = [];
+
+    /// <summary>What reading a single installation throws.</summary>
+    public Dictionary<string, Exception> CheckFailures { get; } = [];
+
     public GitHubInstallationAccess InstallationAccess { get; set; } = GitHubInstallationAccess.AllRepositories;
     public GitHubApiException? RepositoryFailure { get; set; }
     public int RepositoryCalls { get; private set; }
@@ -83,7 +98,11 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
 
     public Task<GitHubInstallation> GetInstallationAsync(
         string installationId,
-        CancellationToken cancellationToken = default) => Task.FromResult(Installation);
+        CancellationToken cancellationToken = default)
+    {
+        ThrowConfiguredFailure(installationId);
+        return Task.FromResult(UserInstallations?.FirstOrDefault(item => item.Id == installationId) ?? Installation);
+    }
 
     public Task<string> ExchangeOAuthCodeAsync(
         string code,
@@ -101,7 +120,14 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
         CancellationToken cancellationToken = default)
     {
         LastUserAccessToken = userAccessToken;
-        return Task.FromResult(new ProviderPage<GitHubInstallation>([Installation], page, pageSize, false));
+        if (UserInstallationsFailure is not null)
+            throw UserInstallationsFailure;
+        return Task.FromResult(
+            new ProviderPage<GitHubInstallation>(
+                UserInstallations ?? [Installation],
+                page,
+                pageSize,
+                HasMoreUserInstallations));
     }
 
     public Task<int> CountUserRepositoriesAsync(
@@ -110,12 +136,23 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
         CancellationToken cancellationToken = default)
     {
         LastUserAccessToken = userAccessToken;
-        return Task.FromResult(1);
+        ThrowConfiguredFailure(installationId);
+        return Task.FromResult(UserRepositories.GetValueOrDefault(installationId, 1));
     }
 
     public Task<int> CountInstallationRepositoriesAsync(
         string installationId,
-        CancellationToken cancellationToken = default) => Task.FromResult(1);
+        CancellationToken cancellationToken = default)
+    {
+        ThrowConfiguredFailure(installationId);
+        return Task.FromResult(InstallationRepositories.GetValueOrDefault(installationId, 1));
+    }
+
+    private void ThrowConfiguredFailure(string installationId)
+    {
+        if (CheckFailures.TryGetValue(installationId, out var failure))
+            throw failure;
+    }
 
     public Task<GitHubInstallationAccess> GetUserInstallationAccessAsync(
         string userAccessToken,

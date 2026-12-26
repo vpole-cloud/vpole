@@ -49,6 +49,7 @@ public sealed class GitProviderApiTests(
                 State = new AwaitingGitHubOAuth(
                     sharedStateHash,
                     "protected-code-verifier",
+                    "github-test",
                     new GitHubInstallationMetadata(
                         "42",
                         "account-1",

@@ -87,7 +87,6 @@ public sealed record GitHubSetupAttempt(
     string Id,
     string TenantId,
     string InitiatedByUserId,
-    string TechnicalName,
     GitHubSetupState State,
     DateTime CreatedAtUtc,
     DateTime ExpiresAtUtc
@@ -98,16 +97,20 @@ public sealed record GitHubSetupAttempt(
     typeof(AwaitingGitHubInstallation),
     typeof(AwaitingGitHubOAuth),
     typeof(AwaitingGitHubConfirmation),
+    typeof(AwaitingGitHubAuthorization),
+    typeof(AwaitingGitHubInstallationChoice),
     typeof(ConsumedGitHubSetup))]
 public abstract record GitHubSetupState;
 
 public sealed record AwaitingGitHubInstallation(
-    string InstallStateHash
+    string InstallStateHash,
+    string TechnicalName
 ) : GitHubSetupState;
 
 public sealed record AwaitingGitHubOAuth(
     string OAuthStateHash,
     string ProtectedCodeVerifier,
+    string TechnicalName,
     GitHubInstallationMetadata Installation
 ) : GitHubSetupState;
 
@@ -117,7 +120,24 @@ public sealed record AwaitingGitHubOAuth(
 /// </summary>
 public sealed record AwaitingGitHubConfirmation(
     string ConfirmationTokenHash,
+    string TechnicalName,
     GitHubInstallationMetadata Installation
+) : GitHubSetupState;
+
+/// <summary>The user authorizes the app first and then chooses among the installations they can see.</summary>
+public sealed record AwaitingGitHubAuthorization(
+    string OAuthStateHash,
+    string ProtectedCodeVerifier
+) : GitHubSetupState;
+
+/// <summary>
+///     The installations that GitHub showed to whoever authorized the app, already checked. The user who started
+///     the setup must still choose one with their own session, because anyone can follow the GitHub links.
+/// </summary>
+public sealed record AwaitingGitHubInstallationChoice(
+    string ConfirmationTokenHash,
+    ImmutableList<CheckedGitHubInstallation> Installations,
+    bool HasMore
 ) : GitHubSetupState;
 
 public sealed record ConsumedGitHubSetup(
@@ -130,6 +150,27 @@ public sealed record GitHubInstallationMetadata(
     string AccountLogin,
     GitProviderAccountType AccountType,
     GitProviderRepositorySelection RepositorySelection
+);
+
+public enum GitHubInstallationStatus
+{
+    Available,
+
+    /// <summary>The installation has repositories that the user cannot read.</summary>
+    IncompleteAccess,
+    Suspended,
+    ContentsPermissionRequired,
+
+    /// <summary>GitHub gave no usable answer, which says nothing about the access of the user.</summary>
+    CheckFailed,
+}
+
+/// <param name="RepositoryCount">All repositories of the installation, or null when they were not counted.</param>
+public sealed record CheckedGitHubInstallation(
+    GitHubInstallationMetadata Installation,
+    GitHubInstallationStatus Status,
+    int? RepositoryCount,
+    string? WebUrl
 );
 
 public static class GitHubSetupAttemptFactory
@@ -146,8 +187,19 @@ public static class GitHubSetupAttemptFactory
         options.Id,
         tenantId,
         initiatedByUserId,
-        ResourceTechnicalName.Require(technicalName),
-        new AwaitingGitHubInstallation(installStateHash),
+        new AwaitingGitHubInstallation(installStateHash, ResourceTechnicalName.Require(technicalName)),
+        options.CreatedAtUtc,
+        options.ExpiresAtUtc);
+
+    public static GitHubSetupAttempt CreateAuthorization(
+        string tenantId,
+        string initiatedByUserId,
+        AwaitingGitHubAuthorization authorization,
+        CreateOptions options) => new(
+        options.Id,
+        tenantId,
+        initiatedByUserId,
+        authorization,
         options.CreatedAtUtc,
         options.ExpiresAtUtc);
 

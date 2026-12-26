@@ -68,6 +68,8 @@ public static class GitProviderApplicationRegistration
         services.TryAddSingleton<GitHubSetupTokenService>();
         services.TryAddScoped<GitHubSetupPersistence>();
         services.TryAddScoped<GitHubSetupService>();
+        services.TryAddScoped<GitHubAuthorizationRequests>();
+        services.TryAddScoped<GitHubInstallationChecks>();
         services.TryAddScoped<RepositorySourceAnalyzer>();
         services.TryAddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
             .GetCollection<SourceRepository>("SourceRepositories"));
@@ -105,6 +107,11 @@ public static class GitProviderApplicationRegistration
         services.AddCapability<MongoCreateGitHubSetupAttempt, CreateGitHubSetupAttempt>(persistence =>
             persistence.InvokeAsync);
         services.AddCapability<GitHubSetupConfirmation, ConfirmGitHubSetup>(confirmation => confirmation.InvokeAsync);
+        services.AddCapability<GitHubAuthorizationStart, StartGitHubAuthorization>(start => start.InvokeAsync);
+        services.AddCapability<GitHubSetupInstallationsLoader, LoadGitHubSetupInstallations>(loader =>
+            loader.InvokeAsync);
+        services.AddCapability<CheckedGitHubInstallationConnector, ConnectCheckedGitHubInstallation>(connector =>
+            connector.InvokeAsync);
         services.AddCapability<MongoFindNamedGitProviderConnection, FindNamedGitProviderConnection>(persistence =>
             persistence.InvokeAsync);
         services.AddCapability<MongoLoadGitProviderConnection, LoadGitProviderConnection>(persistence =>

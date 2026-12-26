@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Text.Json;
+using Microsoft.AspNetCore.WebUtilities;
 using Pole.Testing;
 using Pole.Tests.E2E.Infrastructure;
 using Xunit;
@@ -85,5 +86,78 @@ public sealed class AuthenticationAndGitHubE2ETests(
         Assert.NotNull(journal);
         Assert.Contains(journal, request => request.GetProperty("path").GetString() == "/app/installations/42");
         Assert.Contains(journal, request => request.GetProperty("path").GetString() == "/login/oauth/access_token");
+    }
+
+    [Fact]
+    public async Task Installed_app_is_connected_disconnected_and_connected_again_by_choosing_it()
+    {
+        using var caseTiming = _timings.Measure("e2e.case");
+        using var testEvidence
+            = new TestPhaseJournal(nameof(Installed_app_is_connected_disconnected_and_connected_again_by_choosing_it))
+                .Activate();
+        using (var installed = await fixture.Stub.PutAsJsonAsync(
+                   "/__e2e/installations",
+                   new { ids = new[] { 42, 43, 44, 45 } }))
+            installed.EnsureSuccessStatusCode();
+        try
+        {
+            // GitHub shows the settings of an installed app and never calls back, so this setup cannot finish.
+            using var begun = await PostAsync("github/install", new { TechnicalName = "never-finished" });
+            using var installationPage
+                = await fixture.Stub.GetAsync(begun.RootElement.GetProperty("installUrl").GetString());
+            Assert.Equal(HttpStatusCode.OK, installationPage.StatusCode);
+            Assert.Equal("/apps/pole-e2e/installations/new", installationPage.RequestMessage!.RequestUri!.AbsolutePath);
+
+            for (var round = 0; round < 2; round++)
+            {
+                var setupToken = await AuthorizeAsync();
+                using var list = await PostAsync("github/installations", new { SetupToken = setupToken });
+                Assert.Equal(
+                    ["42:Available", "43:IncompleteAccess", "44:Suspended", "45:Available"],
+                    list.RootElement
+                        .GetProperty("items")
+                        .EnumerateArray()
+                        .Select(item => $"{item.GetProperty("installationId")}:{item.GetProperty("status")}"));
+
+                using var connected = await PostAsync(
+                    "github/connect",
+                    new { SetupToken = setupToken, InstallationId = "45", TechnicalName = "chosen-github" });
+                using var disconnect = fixture.CreateAuthenticatedRequest(
+                    HttpMethod.Delete,
+                    $"/api/v1/git-provider-connections/{connected.RootElement.GetProperty("connectionId")}",
+                    fixture.Alpha,
+                    fixture.Alpha.DefaultTenantId);
+                using var disconnected = await fixture.Api.SendAsync(disconnect);
+                Assert.Equal(HttpStatusCode.NoContent, disconnected.StatusCode);
+            }
+        }
+        finally
+        {
+            using var reset = await fixture.Stub.PostAsync("/__e2e/reset", content: null);
+        }
+    }
+
+    private async Task<string> AuthorizeAsync()
+    {
+        using var started = await PostAsync("github/authorize", body: null);
+        using var callback = await fixture.Stub.GetAsync(started.RootElement.GetProperty("authorizeUrl").GetString());
+        callback.EnsureSuccessStatusCode();
+        var returned = callback.RequestMessage!.RequestUri!;
+        Assert.Equal("/integrations/connect", returned.AbsolutePath);
+        return QueryHelpers.ParseQuery(returned.Fragment.TrimStart('#'))["github-setup"].Single()!;
+    }
+
+    private async Task<JsonDocument> PostAsync(string route, object? body)
+    {
+        using var request = fixture.CreateAuthenticatedRequest(
+            HttpMethod.Post,
+            $"/api/v1/git-provider-connections/{route}",
+            fixture.Alpha,
+            fixture.Alpha.DefaultTenantId);
+        if (body is not null)
+            request.Content = JsonContent.Create(body);
+        using var response = await fixture.Api.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
     }
 }
