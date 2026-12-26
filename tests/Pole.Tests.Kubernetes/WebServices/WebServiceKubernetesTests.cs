@@ -104,7 +104,7 @@ public sealed class WebServiceKubernetesTests(
 
     /// <summary>
     ///     The API server fills defaults into the Deployment and its ReplicaSet. Only a real one proves that their
-    ///     templates still compare as equal.
+    ///     templates still compare as equal, and that the pods can be told apart by the release they run.
     /// </summary>
     [KubernetesFact]
     public async Task Pods_survive_a_hostname_change_and_are_replaced_by_a_new_configuration_hash()
@@ -157,7 +157,10 @@ public sealed class WebServiceKubernetesTests(
                     manifest.PlacementIdentity,
                     generation,
                     CancellationToken.None));
-            if (observed.Ready)
+            // Kubernetes copies the release to the ReplicaSet a moment after it accepts the Deployment.
+            var release = $"release-{generation}";
+            Assert.DoesNotContain(observed.Pods, pod => !pod.CurrentGeneration && pod.ReleaseId == release);
+            if (observed.Ready && observed.Pods.Any(pod => pod.CurrentGeneration && pod.ReleaseId == release))
             {
                 // A replaced pod stays in the list while it terminates.
                 var current = Assert.Single(observed.Pods, pod => pod.CurrentGeneration);

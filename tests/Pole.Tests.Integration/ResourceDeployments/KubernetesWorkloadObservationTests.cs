@@ -118,6 +118,62 @@ public sealed class KubernetesWorkloadObservationTests
     }
 
     [Fact]
+    public async Task Each_pod_names_the_release_of_its_own_replica_set()
+    {
+        var controller = new V1Deployment
+        {
+            Metadata = Metadata("application", "controller"),
+            Spec = new V1DeploymentSpec
+                { Replicas = 2, Template = new V1PodTemplateSpec { Metadata = Metadata("template", "template") } },
+        };
+        controller.Metadata.Annotations[PoleMetadataKeys.ReleaseId] = "new";
+        var replicas = new Dictionary<string, string?>
+            {
+                ["a-new"] = "new", ["b-old"] = "old", ["c-none"] = null, ["d-foreign"] = "secret canary: token",
+            }.Select(item =>
+            {
+                var replica = ReplicaSet(item.Key, controller, "1");
+                if (item.Value is not null)
+                    replica.Metadata.Annotations[PoleMetadataKeys.ReleaseId] = item.Value;
+                return replica;
+            })
+            .ToArray();
+        using var handler = new ReadHandler(request => request.RequestUri!.AbsolutePath.Split('/')[^1] switch
+        {
+            "application" => KubernetesJson.Serialize(controller),
+            "replicasets" => KubernetesJson.Serialize(
+                new V1ReplicaSetList { Metadata = new V1ListMeta(), Items = replicas }),
+            "pods" => KubernetesJson.Serialize(
+                new V1PodList
+                {
+                    Metadata = new V1ListMeta(),
+                    Items = replicas.Select(replica => Pod(
+                            $"pod-{replica.Metadata.Name}",
+                            $"pod-{replica.Metadata.Uid}",
+                            replica.Metadata.Uid,
+                            2))
+                        .ToArray(),
+                }),
+            _ => throw new InvalidOperationException("Unexpected request."),
+        });
+        using var client = new Kubernetes(
+            new KubernetesClientConfiguration { Host = "http://observation.test" },
+            handler);
+
+        var observed = Assert.IsType<ObservedWorkload>(
+            await KubernetesWorkloadObservation.DeploymentAsync(
+                client,
+                "application",
+                "owned",
+                Identity,
+                2,
+                CancellationToken.None,
+                withEvents: false));
+
+        Assert.Equal(["new", "old", null, null], observed.Pods.Select(pod => pod.ReleaseId));
+    }
+
+    [Fact]
     public async Task Without_events_the_same_workload_is_read_and_no_event_is_requested()
     {
         var controller = new V1Deployment

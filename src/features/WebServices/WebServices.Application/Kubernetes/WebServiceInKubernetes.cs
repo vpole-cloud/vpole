@@ -79,7 +79,6 @@ public readonly record struct WebServiceInKubernetes(
 )
 {
     public const string RevisionAnnotation = PoleMetadataKeys.Prefix + "revision";
-    public const string ReleaseIdAnnotation = PoleMetadataKeys.Prefix + "release-id";
     public const string ConfigurationHashAnnotation = PoleMetadataKeys.Prefix + "configuration-hash";
     public const string RestartRevisionAnnotation = PoleMetadataKeys.Prefix + "restart-revision";
 
@@ -503,10 +502,10 @@ public readonly record struct WebServiceInKubernetes(
         switch (deploymentMetadata)
         {
             case WebServiceReleaseDeploymentMetadata release:
-                annotations = annotations.SetItem(ReleaseIdAnnotation, release.ReleaseId);
+                annotations = annotations.SetItem(PoleMetadataKeys.ReleaseId, release.ReleaseId);
                 break;
             case WebServiceResourceDeploymentMetadata deployment:
-                annotations = annotations.SetItem(ReleaseIdAnnotation, deployment.ReleaseId)
+                annotations = annotations.SetItem(PoleMetadataKeys.ReleaseId, deployment.ReleaseId)
                     .SetItem(
                         PoleMetadataKeys.DeploymentGeneration,
                         deployment.DesiredGeneration.ToString(CultureInfo.InvariantCulture));
