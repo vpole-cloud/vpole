@@ -36,6 +36,18 @@ class FormatChangedTests(unittest.TestCase):
         result = formatter.commands(self.root, ["templates/feature/README.md.tpl", "Resource.cs.tpl"], False)
         self.assertEqual([[str(executable), "--parser", "markdown", "--check", "templates/feature/README.md.tpl"]], result)
 
+    def test_only_the_templates_of_a_chart_are_left_out_of_prettier(self):
+        executable = self.root / "src/api/frontend/node_modules/.bin/prettier"
+        executable.parent.mkdir(parents=True)
+        executable.touch()
+        (self.root / "chart").mkdir()
+        (self.root / "chart/Chart.yaml").touch()
+        result = formatter.commands(self.root, [
+            "chart/Chart.yaml", "chart/templates/agent.yaml", "chart/templates/nested/rbac.yaml", "chart/values.yaml",
+            "other/templates/plain.yaml"], False)
+        self.assertEqual([[str(executable), "--check", "chart/Chart.yaml", "chart/values.yaml",
+                           "other/templates/plain.yaml"]], result)
+
     def test_write_refuses_partial_staging_without_invoking_formatter(self):
         path = self.root / "file with spaces.cs"
         path.write_text("record B;\n")
