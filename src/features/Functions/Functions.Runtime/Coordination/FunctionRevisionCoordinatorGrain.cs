@@ -13,6 +13,13 @@ public sealed class FunctionRevisionCoordinatorGrain(
     TimeProvider timeProvider
 ) : Grain, IFunctionRevisionCoordinatorGrain
 {
+    /// <summary>
+    ///     How far a start jumps after the state was lost. The previous owner may still hold numbers above the one on the
+    ///     Deployment, because closing admissions and refused writes also take numbers. A stop does not jump: it must
+    ///     lose against a start of the previous owner that it did not see.
+    /// </summary>
+    private const long PreviousOwnerStep = 1_000_000;
+
     private readonly Dictionary<string, AdmissionLease> admissions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> handlerAdmissions = new(StringComparer.Ordinal);
     private long admissionBytes;
@@ -144,10 +151,13 @@ public sealed class FunctionRevisionCoordinatorGrain(
     {
         var now = timeProvider.GetUtcNow();
         PurgeExpiredAdmissions(now);
-        if (string.IsNullOrWhiteSpace(request.OperationId) || request.DesiredReplicas <= 0)
+        if (string.IsNullOrWhiteSpace(request.OperationId) || request.DesiredReplicas <= 0 ||
+            request.ObservedGeneration < 0 || request.ObservedReplicas < 0)
             return ActivationRejected(FunctionActivationRejection.InvalidRequest);
 
-        var currentActivation = persistentState.State.ActivationIntent;
+        // Kubernetes can never accept an open operation of a state that is behind, so nothing waits for it.
+        var isBehind = IsBehind(persistentState.State, request.ObservedGeneration);
+        var currentActivation = isBehind ? null : persistentState.State.ActivationIntent;
         if (currentActivation is not null && IsActive(currentActivation, now))
         {
             if (currentActivation.DesiredReplicas != request.DesiredReplicas)
@@ -162,7 +172,7 @@ public sealed class FunctionRevisionCoordinatorGrain(
                 0);
         }
 
-        var pendingScale = persistentState.State.PendingScaleIntent;
+        var pendingScale = isBehind ? null : persistentState.State.PendingScaleIntent;
         if (pendingScale is not null && IsActive(pendingScale, now))
             return new FunctionActivationBeginDecision(
                 FunctionActivationBeginDecisionKind.Busy,
@@ -170,13 +180,17 @@ public sealed class FunctionRevisionCoordinatorGrain(
                 FunctionActivationRejection.ScaleTransitionInProgress,
                 RetryAfterMilliseconds(pendingScale.ExpiresAtUtc, now));
 
+        if (!HasRoomForStep(persistentState.State, request.ObservedGeneration))
+            return ActivationRejected(FunctionActivationRejection.GenerationOutOfRange);
+
         FunctionActivationIntent? activation = null;
         await PersistAsync(state =>
         {
+            CatchUp(state, request.ObservedGeneration, request.ObservedReplicas);
             CleanExpiredTransitions(state, now);
             InvalidateQuiescing(state);
             var previousDesiredReplicas = state.DesiredReplicas;
-            state.Generation = checked(state.Generation + 1);
+            AdvanceForStart(state);
             state.DesiredReplicas = Math.Max(state.DesiredReplicas ?? 0, request.DesiredReplicas);
             activation = new FunctionActivationIntent(
                 request.OperationId,
@@ -305,10 +319,13 @@ public sealed class FunctionRevisionCoordinatorGrain(
     {
         var now = timeProvider.GetUtcNow();
         PurgeExpiredAdmissions(now);
-        if (string.IsNullOrWhiteSpace(request.OperationId))
+        if (string.IsNullOrWhiteSpace(request.OperationId) || request.ObservedGeneration < 0 ||
+            request.ObservedReplicas < 0)
             return QuiescingDecision(FunctionQuiescingDecisionKind.Rejected);
         if (!IsValidScalerToken(request.ScalerToken, now))
             return QuiescingDecision(FunctionQuiescingDecisionKind.Stale);
+        if (!HasRoomForStep(persistentState.State, request.ObservedGeneration))
+            return QuiescingDecision(FunctionQuiescingDecisionKind.Rejected);
 
         var current = persistentState.State.QuiescingIntent;
         if (current is not null && IsActive(current, now))
@@ -343,6 +360,10 @@ public sealed class FunctionRevisionCoordinatorGrain(
         FunctionQuiescingIntent? quiescing = null;
         await PersistAsync(state =>
         {
+            // The epoch can reach the number on the Deployment and hide that this state was behind. The number itself
+            // follows with the stop, from an observation behind the closed admissions.
+            if (IsBehind(state, request.ObservedGeneration))
+                TakeOverDeployment(state, request.ObservedReplicas);
             CleanExpiredTransitions(state, now);
             state.Generation = checked(state.Generation + 1);
             quiescing = new FunctionQuiescingIntent(
@@ -392,12 +413,15 @@ public sealed class FunctionRevisionCoordinatorGrain(
         var now = timeProvider.GetUtcNow();
         PurgeExpiredAdmissions(now);
         if (string.IsNullOrWhiteSpace(request.OperationId) || request.DesiredReplicas < 0 ||
-            request.ObservedReplicas < 0)
+            request.ObservedReplicas < 0 || request.ObservedGeneration < 0)
             return ScaleDecision(FunctionScaleBeginDecisionKind.Rejected);
         if (!IsValidScalerToken(request.ScalerToken, now))
             return ScaleDecision(FunctionScaleBeginDecisionKind.Stale);
+        if (!HasRoomForStep(persistentState.State, request.ObservedGeneration))
+            return ScaleDecision(FunctionScaleBeginDecisionKind.Rejected);
 
         var effectiveState = persistentState.State.Copy();
+        CatchUp(effectiveState, request.ObservedGeneration, request.ObservedReplicas);
         CleanExpiredTransitions(effectiveState, now);
         var currentScale = effectiveState.PendingScaleIntent;
         if (currentScale is not null && IsActive(currentScale, now))
@@ -464,11 +488,15 @@ public sealed class FunctionRevisionCoordinatorGrain(
         FunctionScaleIntent? scale = null;
         await PersistAsync(state =>
         {
+            CatchUp(state, request.ObservedGeneration, request.ObservedReplicas);
             CleanExpiredTransitions(state, now);
             if (!isScaleDown)
                 InvalidateQuiescing(state);
             var previousDesiredReplicas = state.DesiredReplicas;
-            state.Generation = checked(state.Generation + 1);
+            if (isScaleDown)
+                state.Generation = checked(state.Generation + 1);
+            else
+                AdvanceForStart(state);
             state.DesiredReplicas = request.DesiredReplicas;
             var expiresAtUtc = now.AddSeconds(coordinationOptions.ScaleTransitionLeaseSeconds);
             if (scaleDownQuiescing is not null && scaleDownQuiescing.ExpiresAtUtc < expiresAtUtc)
@@ -629,6 +657,49 @@ public sealed class FunctionRevisionCoordinatorGrain(
             DeactivateOnIdle();
             throw;
         }
+    }
+
+    /// <remarks>
+    ///     Never true in a healthy installation: every number is stored here before it is written to Kubernetes, so an
+    ///     observation can be old but not higher. A higher one proves that this state was lost or replaced by an older one.
+    /// </remarks>
+    private static bool IsBehind(FunctionRevisionCoordinatorState state, long observedGeneration) =>
+        observedGeneration > state.Generation;
+
+    /// <summary>
+    ///     Continues from the Deployment when this state is behind it. Call it before anything else raises the number.
+    /// </summary>
+    private static void CatchUp(
+        FunctionRevisionCoordinatorState state,
+        long observedGeneration,
+        int observedReplicas)
+    {
+        if (!IsBehind(state, observedGeneration))
+            return;
+
+        state.Generation = observedGeneration;
+        TakeOverDeployment(state, observedReplicas);
+    }
+
+    /// <summary>Replaces what a state that is behind remembers, except for its number.</summary>
+    private static void TakeOverDeployment(FunctionRevisionCoordinatorState state, int observedReplicas)
+    {
+        state.DesiredReplicas = observedReplicas;
+        state.ActivationIntent = null;
+        state.PendingScaleIntent = null;
+        state.StartMustPassPreviousOwner = true;
+    }
+
+    /// <summary>A stop needs the room too: without it, the revision could never start again.</summary>
+    private static bool HasRoomForStep(FunctionRevisionCoordinatorState state, long observedGeneration) =>
+        (!state.StartMustPassPreviousOwner && !IsBehind(state, observedGeneration)) ||
+        // Closing admissions, cleaning expired operations and a stop take single numbers before the step.
+        Math.Max(state.Generation, observedGeneration) < long.MaxValue - 2 * PreviousOwnerStep;
+
+    private static void AdvanceForStart(FunctionRevisionCoordinatorState state)
+    {
+        state.Generation = checked(state.Generation + (state.StartMustPassPreviousOwner ? PreviousOwnerStep : 1));
+        state.StartMustPassPreviousOwner = false;
     }
 
     private static void CleanExpiredTransitions(FunctionRevisionCoordinatorState state, DateTimeOffset now)

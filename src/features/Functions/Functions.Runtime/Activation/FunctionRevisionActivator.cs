@@ -79,11 +79,30 @@ public sealed class FunctionRevisionActivator(
         var operationId = Guid.NewGuid().ToString("N");
         try
         {
+            // Read before the decision: a write that lands in between makes this start the older one.
+            FunctionReplicaStateOutcome read;
+            try
+            {
+                read = await kubernetesManager.ReadReplicaStateAsync(subject, timeoutCancellation.Token);
+            }
+            catch (OperationCanceledException exception) when (timeoutCancellation.IsCancellationRequested)
+            {
+                read = FunctionRevisionKubernetesFailures.Classify("Unable to read the Function revision", exception);
+            }
+
+            if (read is FunctionRevisionKubernetesOperationError readFailure)
+                return new FunctionRevisionActivationError(new FunctionActivationScaleRejected(readFailure));
+            var observed = (FunctionReplicaState)read.Value;
+
             while (!timeoutCancellation.IsCancellationRequested)
             {
                 var decision = await coordinator.BeginActivationAsync(
                     key,
-                    new FunctionActivationBeginRequest(operationId, desiredReplicas),
+                    new FunctionActivationBeginRequest(
+                        operationId,
+                        desiredReplicas,
+                        observed.CoordinationGeneration,
+                        Math.Min(observed.Desired, subject.Revision.Spec.Scaling.MaxInstances)),
                     timeoutCancellation.Token);
                 if (decision.Kind == FunctionActivationBeginDecisionKind.Busy)
                 {
@@ -97,7 +116,9 @@ public sealed class FunctionRevisionActivator(
                 if (decision.Kind == FunctionActivationBeginDecisionKind.Rejected)
                     return new FunctionRevisionActivationError(
                         new FunctionActivationCoordinatorRejected(
-                            "Function revision activation was rejected by the coordinator."));
+                            decision.Rejection == FunctionActivationRejection.GenerationOutOfRange
+                                ? "The scale generation on the Function revision Deployment is too high to continue from."
+                                : "Function revision activation was rejected by the coordinator."));
 
                 if (decision.Kind == FunctionActivationBeginDecisionKind.Granted)
                 {

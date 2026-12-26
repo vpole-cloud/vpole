@@ -99,6 +99,7 @@ sequenceDiagram
     end
     Gateway->>Coordinator: acquire admission lease
     alt revision has no ready endpoint
+        Gateway->>K8s: read replicas and scale generation
         Gateway->>Coordinator: begin activation
         Coordinator-->>Gateway: activation lease and generation
         Gateway->>K8s: scale to at least one replica
@@ -226,6 +227,30 @@ aborted and admissions reopen.
 
 An inactive draining revision scales to zero. It becomes retired only after Kubernetes has
 converged to zero and it has no durable invocation left to process.
+
+### Lost or older Orleans state
+
+After a restore of an older MongoDB backup, or when the Orleans data is lost, the coordinator counts from a number
+below the annotation `vpole.cloud/function-scale-generation` of the Deployment. Every start and scale operation passes
+the number and the instance count that it read from the Deployment before its decision. The coordinator stores its
+number before every write, so an observed number above its own proves the loss. Then it continues from the Deployment:
+
+- It drops its open activation or scale operation, whose lower number Kubernetes can never accept, and takes over the
+  instance count.
+- The first start or scale-up jumps 1,000,000 numbers ahead, because the previous owner can still hold numbers above
+  the annotation. A stop takes only the next number, so it loses against a start of the previous owner that it did not
+  see. The jump then follows with the next start.
+
+The check of the write itself never changes: a refused write is not repeated with a newer number. A missing annotation
+counts as 0. An unreadable one refuses every write until the revision is replaced, because nobody can tell which
+decision is newer. A number that leaves no room for the jump refuses every operation.
+
+Known limits:
+
+- A late start of a previous server that still runs can start a pod after the new owner stopped the revision. No
+  request is lost, and the scaler stops the pod again.
+- A restored number that has already reached the one on the Deployment does not show the loss. A number one below it
+  can reach it when a request cleans up an expired stop.
 
 ### Drain limit of a replaced revision
 

@@ -195,7 +195,7 @@ public sealed class FunctionScaler(
                     state,
                     ownership,
                     desired,
-                    replicas.Desired,
+                    replicas,
                     quiescingEpoch: null,
                     cancellationToken);
             return;
@@ -210,7 +210,7 @@ public sealed class FunctionScaler(
                 state,
                 ownership,
                 target.Revision.Spec.Scaling.MinInstances,
-                replicas.Desired,
+                replicas,
                 quiescingEpoch: null,
                 cancellationToken);
             return;
@@ -240,6 +240,7 @@ public sealed class FunctionScaler(
                 state,
                 ownership,
                 idleDesired,
+                replicas,
                 cancellationToken);
             return;
         }
@@ -334,7 +335,7 @@ public sealed class FunctionScaler(
                     state,
                     ownership,
                     new ScaleOperation(pendingScale.OperationId, pendingScale.DesiredReplicas, QuiescingEpoch: null),
-                    replicas.Desired,
+                    replicas,
                     cancellationToken);
                 return true;
             }
@@ -422,14 +423,21 @@ public sealed class FunctionScaler(
         RevisionState state,
         FunctionScalerOwnershipToken ownership,
         int desiredReplicas,
+        FunctionReplicaState replicas,
         CancellationToken cancellationToken)
     {
         var decision = await scalingCoordinator.BeginQuiescingAsync(
             coordinationKey,
-            new FunctionQuiescingBeginRequest(state.GetOrCreateQuiescingOperationId(), ownership),
+            new FunctionQuiescingBeginRequest(
+                state.GetOrCreateQuiescingOperationId(),
+                ownership,
+                replicas.CoordinationGeneration,
+                Math.Min(replicas.Desired, target.Revision.Spec.Scaling.MaxInstances)),
             cancellationToken);
         if (decision.Kind != FunctionQuiescingDecisionKind.Granted || decision.Lease is null)
         {
+            if (decision.Kind == FunctionQuiescingDecisionKind.Rejected)
+                LogRejected(target, desiredReplicas, replicas);
             if (decision.Kind is FunctionQuiescingDecisionKind.Stale or FunctionQuiescingDecisionKind.Rejected)
                 state.ClearQuiescingOperation();
             return;
@@ -506,7 +514,7 @@ public sealed class FunctionScaler(
                 state,
                 ownership,
                 new ScaleOperation(pendingScale.OperationId, pendingScale.DesiredReplicas, pendingScale.QuiescingEpoch),
-                guarded.Replicas.Desired,
+                guarded.Replicas,
                 cancellationToken);
         else
             outcome = await ApplyFreshScaleAsync(
@@ -516,7 +524,7 @@ public sealed class FunctionScaler(
                 state,
                 ownership,
                 desiredReplicas,
-                guarded.Replicas.Desired,
+                guarded.Replicas,
                 quiescing.Epoch,
                 cancellationToken);
 
@@ -619,7 +627,7 @@ public sealed class FunctionScaler(
         RevisionState state,
         FunctionScalerOwnershipToken ownership,
         int replicas,
-        int observedReplicas,
+        FunctionReplicaState observed,
         long? quiescingEpoch,
         CancellationToken cancellationToken) => ApplyScaleOperationAsync(
         target,
@@ -628,7 +636,7 @@ public sealed class FunctionScaler(
         state,
         ownership,
         state.GetOrCreateScaleOperation(replicas, quiescingEpoch),
-        observedReplicas,
+        observed,
         cancellationToken);
 
     private async Task<ScaleApplyOutcome> ApplyScaleOperationAsync(
@@ -638,7 +646,7 @@ public sealed class FunctionScaler(
         RevisionState state,
         FunctionScalerOwnershipToken ownership,
         ScaleOperation operation,
-        int observedReplicas,
+        FunctionReplicaState observed,
         CancellationToken cancellationToken)
     {
         var begin = await scalingCoordinator.BeginScaleAsync(
@@ -648,7 +656,8 @@ public sealed class FunctionScaler(
                 ownership,
                 operation.DesiredReplicas,
                 operation.QuiescingEpoch,
-                observedReplicas),
+                observed.Desired,
+                observed.CoordinationGeneration),
             cancellationToken);
         if (begin.Kind == FunctionScaleBeginDecisionKind.AlreadyDesired)
         {
@@ -659,6 +668,8 @@ public sealed class FunctionScaler(
 
         if (begin.Kind != FunctionScaleBeginDecisionKind.Granted || begin.Lease is null)
         {
+            if (begin.Kind == FunctionScaleBeginDecisionKind.Rejected)
+                LogRejected(target, operation.DesiredReplicas, observed);
             if (begin.Kind is FunctionScaleBeginDecisionKind.Stale or FunctionScaleBeginDecisionKind.Rejected)
                 state.ClearScaleOperation();
             return ScaleApplyOutcome.Deferred;
@@ -684,8 +695,8 @@ public sealed class FunctionScaler(
                 // timeout or conflict. Only the fenced generation plus desired replicas can
                 // prove the command was applied; otherwise recovery owns the pending intent.
                 var observedResult = await kubernetesManager.ReadReplicaStateAsync(subject, cancellationToken);
-                if (observedResult is FunctionReplicaState observed &&
-                    observed.CoordinationGeneration == lease.Generation && observed.Desired == lease.DesiredReplicas)
+                if (observedResult is FunctionReplicaState current &&
+                    current.CoordinationGeneration == lease.Generation && current.Desired == lease.DesiredReplicas)
                 {
                     var observedApplied = await CompleteScaleAsync(
                         coordinationKey,
@@ -736,6 +747,15 @@ public sealed class FunctionScaler(
             lease.Generation);
         return ScaleApplyOutcome.Applied;
     }
+
+    private void LogRejected(
+        FunctionScaleTarget target,
+        int replicas,
+        FunctionReplicaState observed) => logger.LogWarning(
+        "[function-scaler-scale-rejected] The coordinator refused to scale Function revision {RevisionId} to {Replicas}; its Deployment has scale generation {Generation}",
+        target.Revision.Id,
+        replicas,
+        observed.CoordinationGeneration);
 
     private async Task<bool> CompleteScaleAsync(
         FunctionRevisionCoordinationKey key,
