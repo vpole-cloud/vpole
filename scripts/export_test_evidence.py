@@ -24,9 +24,11 @@ PHASES = {
     "RequestCancelled", "RequestFailed", "SnapshotAccepted", "StreamOpening", "StreamReading",
     "StreamEnded", "StreamFailed", "Cleanup", "Completed", "Failed", "Truncated",
     "BodyCompleted", "ProblemReceived", "ContainerPortTaken", "ContainerStarted",
+    "ContainerWaiting", "ContainerStarting", "ContainerStartFailed", "ContainerExited", "ContainerStateUnknown",
+    "RealmImported", "ServerListening", "DiscoveryAnswered",
 }
 HASH_FIELDS = ("scenario", "resource", "instance", "container")
-INTEGER_FIELDS = ("elapsedMs", "request", "revision", "generation", "observationVersion", "omitted", "attempt")
+INTEGER_FIELDS = ("elapsedMs", "request", "revision", "generation", "observationVersion", "omitted", "attempt", "exitCode")
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 HTTP_STATUSES = {"BadRequest": 400, "Unauthorized": 401, "Forbidden": 403, "NotFound": 404,
                  "Conflict": 409, "Gone": 410, "UnprocessableEntity": 422, "TooManyRequests": 429,

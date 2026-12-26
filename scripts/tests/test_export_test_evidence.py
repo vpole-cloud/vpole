@@ -94,6 +94,14 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
         taken = {"phase": "ContainerPortTaken", "attempt": 1}
         self.assertEqual(taken, evidence.safe_phase({**taken, "port": 40001, "container": "name-canary"}))
 
+    def test_exports_the_exit_code_of_a_container_and_no_other_text(self):
+        exited = {"phase": "ContainerExited", "attempt": 2, "exitCode": 137}
+        self.assertEqual(exited, evidence.safe_phase({**exited, "state": "state-canary", "log": "password-canary"}))
+        for code in (-1, True, "137 canary", None):
+            with self.subTest(code=code):
+                self.assertEqual({"phase": "ContainerExited"},
+                                 evidence.safe_phase({"phase": "ContainerExited", "exitCode": code}))
+
     def test_controlled_failed_run_preserves_failure_and_exports_no_sensitive_output(self):
         failed = subprocess.run(["python3", "-c", "raise SystemExit(3)"])
         (self.raw / "run.trx").write_text('''<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">

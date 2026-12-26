@@ -37,7 +37,6 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
     private readonly List<(string TimingPhase, Func<CancellationToken, Task> Action)> _cleanup = [];
     private readonly string _githubClientSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     private readonly string _keycloakAdminPassword = $"E2e-{Guid.NewGuid():N}-1!";
-    private readonly TcpListener _keycloakPortReservation = ReserveTcpPort();
     private IKubernetes? _kubernetesClient;
     private readonly string _kubernetesNamespacePrefix;
     private readonly Dictionary<string, RecordedNamespace> _kubernetesNamespaces = new(StringComparer.Ordinal);
@@ -119,8 +118,6 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
     private string BuildKitAddress =>
         $"tcp://127.0.0.1:{_buildKitPortForward?.LocalPort ?? throw new InvalidOperationException("BuildKit access is not active.")}";
 
-    private int KeycloakPort => ((IPEndPoint)_keycloakPortReservation.LocalEndpoint).Port;
-
     public async Task InitializeAsync()
     {
         using var timing = _timings.Measure("fixture.e2e.initialize");
@@ -165,7 +162,6 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
         using (_timings.Measure("fixture.e2e.cleanup.port-reservations"))
         {
-            _keycloakPortReservation.Stop();
             foreach (var reservation in _realtimeReplicaPortReservations)
                 reservation.Stop();
         }
@@ -314,7 +310,6 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
                 githubClientId,
                 _scratchDirectory,
                 _kubernetesNamespacePrefix,
-                KeycloakPort,
                 _keycloakAdminPassword,
                 _harborCredentials?.Password ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),
                 _githubClientSecret,
@@ -366,7 +361,10 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             _application = await appHost.BuildAsync(_shutdown.Token);
         }
 
-        _keycloakPortReservation.Stop();
+        await using var keycloakStartup = new KeycloakStartup(TestPhaseJournal.Current);
+        keycloakStartup.Watch(
+            _application.ResourceNotifications,
+            _application.Services.GetRequiredService<ResourceLoggerService>());
         using (var startup = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token))
         {
             using var mongoWatch = CancellationTokenSource.CreateLinkedTokenSource(startup.Token);
@@ -459,7 +457,8 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         using (_timings.Measure("fixture.e2e.keycloak.discovery.ready"))
         {
             await WaitForKeycloakDiscoveryAsync(
-                _application.CreateHttpClient("pole-keycloak", "http"),
+                _application.GetEndpoint(KeycloakStartup.ResourceName, "http"),
+                keycloakStartup,
                 _shutdown.Token);
         }
 
@@ -1812,13 +1811,12 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         await portForward.DisposeAsync();
     }
 
-    private static string[] CreateAppHostArguments(
+    internal static string[] CreateAppHostArguments(
         string privateKeyPath,
         string envelopeEncryptionKeyPath,
         string githubClientId,
         string scratchDirectory,
         string kubernetesNamespacePrefix,
-        int keycloakPort,
         string keycloakAdminPassword,
         string harborAdminPassword,
         string githubClientSecret,
@@ -1830,7 +1828,6 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             "E2E:Enabled=true",
             "Realtime:Enabled=true",
             "LocalSourceBuilds:Enabled=false",
-            $"E2E:KeycloakPort={keycloakPort}",
             $"E2E:KubernetesNamespacePrefix={kubernetesNamespacePrefix}",
             "Parameters:mongo-username=pole-e2e",
             $"Parameters:mongo-password={mongoPassword}",
@@ -2156,32 +2153,60 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         }
     }
 
-    private static async Task WaitForKeycloakDiscoveryAsync(HttpClient keycloak, CancellationToken cancellationToken)
+    internal static async Task WaitForKeycloakDiscoveryAsync(
+        Uri keycloak,
+        KeycloakStartup startup,
+        CancellationToken cancellationToken,
+        HttpMessageHandler? handler = null)
     {
-        await TestWait.UntilAsync(
-            async phase =>
-            {
-                try
+        // Aspire's test clients repeat failed requests and would hide the status or the connection error.
+        using var client = new HttpClient(handler ?? new SocketsHttpHandler()) { BaseAddress = keycloak };
+        (TestPhase Phase, HttpStatusCode? Status) last = (TestPhase.RequestFailed, null);
+        try
+        {
+            await TestWait.UntilAsync(
+                async phase =>
                 {
-                    using var response = await keycloak.GetAsync(
-                        "/realms/pole.control-plane/.well-known/openid-configuration",
-                        phase);
-                    if (response.IsSuccessStatusCode)
-                        return true;
-                }
-                catch (HttpRequestException)
-                {
-                    // Keycloak is still importing the realm.
-                }
+                    if (startup.StaysStopped)
+                        throw new InvalidOperationException($"Keycloak stopped before it was ready. {startup}");
+                    // Until Keycloak listens, the Aspire proxy can accept a connection and never answer.
+                    using var request = CancellationTokenSource.CreateLinkedTokenSource(phase);
+                    request.CancelAfter(TimeSpan.FromSeconds(5));
+                    try
+                    {
+                        using var response = await client.GetAsync(
+                            "/realms/pole.control-plane/.well-known/openid-configuration",
+                            request.Token);
+                        last = (TestPhase.ResponseReceived, response.StatusCode);
+                        return response.IsSuccessStatusCode;
+                    }
+                    catch (HttpRequestException)
+                    {
+                        // Keycloak is still importing the realm.
+                        last = (TestPhase.RequestFailed, null);
+                    }
+                    catch (OperationCanceledException) when (!phase.IsCancellationRequested)
+                    {
+                        last = (TestPhase.RequestCancelled, null);
+                    }
 
-                return false;
-            },
-            TimeSpan.FromMinutes(2),
-            "Keycloak did not expose OpenID discovery within two minutes.",
-            cancellationToken,
-            TimeSpan.FromSeconds(1));
+                    return false;
+                },
+                TimeSpan.FromMinutes(2),
+                "Keycloak did not expose OpenID discovery within two minutes.",
+                cancellationToken,
+                TimeSpan.FromSeconds(1));
+        }
+        catch (Exception exception) when (exception is TimeoutException or InvalidOperationException)
+        {
+            TestPhaseJournal.Current?.Record(last.Phase, status: (int?)last.Status);
+            if (exception is TimeoutException)
+                throw new TimeoutException($"{exception.Message} {startup}", exception);
+            throw;
+        }
+
+        TestPhaseJournal.Current?.Record(TestPhase.DiscoveryAnswered);
     }
-
 
     private async Task<int> RunKubectlAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {

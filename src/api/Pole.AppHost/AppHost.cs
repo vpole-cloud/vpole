@@ -11,7 +11,6 @@ var builder = DistributedApplication.CreateBuilder(args);
 var e2eEnabled = builder.Configuration.GetValue("E2E:Enabled", false);
 var realtimeEnabled = builder.Configuration.GetValue("Realtime:Enabled", false);
 var e2eBuildKitPort = e2eEnabled ? builder.Configuration.GetValue<int?>("E2E:BuildKitPort") : null;
-var e2eKeycloakPort = e2eEnabled ? builder.Configuration.GetValue<int?>("E2E:KeycloakPort") : null;
 var mongoEntrypointPath = Path.Combine(builder.AppHostDirectory, "MongoDb", "mongo-entrypoint.sh");
 var mongoEntrypointScript = File.ReadAllText(mongoEntrypointPath);
 
@@ -76,17 +75,7 @@ if (!e2eEnabled)
 }
 else
 {
-    if (e2eKeycloakPort is { } e2ePort)
-        keycloak.WithEndpoint(
-            "http",
-            endpoint =>
-            {
-                endpoint.Port = e2ePort;
-                endpoint.TargetPort = 8080;
-                endpoint.IsProxied = false;
-            },
-            createIfNotExists: true);
-
+    // Aspire chooses the port and holds it. The container binds its own port only after the images are downloaded.
     keycloak.WithLifetime(ContainerLifetime.Session);
 }
 
@@ -321,9 +310,10 @@ api.WaitFor(mail);
 api.WithEnvironment("Cors__FrontendOrigin", frontend.GetEndpoint("http"));
 api.WithEnvironment("Realtime__AllowedOrigins__0", frontend.GetEndpoint("http"));
 api.WithEnvironment("KeycloakAdmin__BaseUrl", keycloak.GetEndpoint("http"));
-if (e2eKeycloakPort is { } keycloakPort)
+if (e2eEnabled)
 {
-    var keycloakIssuer = "http://localhost:" + keycloakPort + "/realms/pole.control-plane";
+    var keycloakIssuer = ReferenceExpression.Create(
+        $"http://localhost:{keycloak.GetEndpoint("http").Property(EndpointProperty.Port)}/realms/pole.control-plane");
     api.WithEnvironment("Authentication__ValidIssuer", keycloakIssuer);
     api.WithEnvironment("Cli__Issuer", keycloakIssuer);
 }
