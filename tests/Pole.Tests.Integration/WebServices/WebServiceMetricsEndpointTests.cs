@@ -39,7 +39,9 @@ public sealed class WebServiceMetricsEndpointTests(
         await Database.WebServices()
             .UpdateOneAsync(
                 service => service.Id == with.Id,
-                Builders<WebService>.Update.Set(service => service.Spec.Metrics, new WebServiceMetrics(9464, "/other")));
+                Builders<WebService>.Update.Set(
+                    service => service.Spec.Metrics,
+                    new WebServiceMetrics(9464, "/other")));
         Assert.Equal("/other", Assert.Single((await LoadAsync())[with.Id]).Path);
 
         Task<IReadOnlyDictionary<string, ImmutableArray<TelemetryMetricsEndpoint>>> LoadAsync() => provider.LoadAsync(

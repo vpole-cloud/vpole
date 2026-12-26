@@ -193,8 +193,8 @@ public sealed class OperationAccessArchitectureTests
                 ["FunctionApp"] = "logs: function-agent; metrics: none; traces: True",
                 ["PostgresCluster"] = "logs: postgres; metrics: postgres/metrics:9187/metrics; traces: False",
                 ["RedisService"] = "logs: redis; metrics: metrics/metrics:9121/metrics; traces: False",
-                ["SeaweedFSService"] =
-                    "logs: master, volume, filer, s3; metrics: master/master-metrics:9324/metrics, " +
+                ["SeaweedFSService"]
+                    = "logs: master, volume, filer, s3; metrics: master/master-metrics:9324/metrics, " +
                     "volume/volume-metrics:9325/metrics, filer/filer-metrics:9326/metrics, " +
                     "s3/s3-metrics:9327/metrics; traces: False",
                 ["WebService"] = "logs: every container; metrics: per resource; traces: True",

@@ -20,7 +20,8 @@ public sealed class TelemetryMetricsEndpointReads(
     {
         RegisteredResourceIdentity[] requested =
         [
-            .. request.Resources.Where(resource => bindable.Contains(resource.ResourceType.Value))
+            .. request.Resources
+                .Where(resource => bindable.Contains(resource.ResourceType.Value))
                 .Distinct()
                 .Select(resource => new RegisteredResourceIdentity(resource.ResourceType, resource.ResourceId)),
         ];

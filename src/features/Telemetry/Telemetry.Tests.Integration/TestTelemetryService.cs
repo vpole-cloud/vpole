@@ -52,9 +52,7 @@ internal sealed class TestMetricsSettings : ITelemetryMetricsEndpointProvider
         Task.FromResult<IReadOnlyDictionary<string, ImmutableArray<TelemetryMetricsEndpoint>>>(
             resourceIds.ToDictionary(
                 id => id,
-                id => Endpoints.TryGetValue(id, out var endpoint)
-                    ? ImmutableArray.Create(endpoint)
-                    : [],
+                id => Endpoints.TryGetValue(id, out var endpoint) ? ImmutableArray.Create(endpoint) : [],
                 StringComparer.Ordinal));
 }
 
