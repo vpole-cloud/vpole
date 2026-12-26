@@ -171,7 +171,9 @@ public sealed class WebServiceKubernetesTests(
                     CancellationToken.None));
             // Kubernetes copies the release to the ReplicaSet a moment after it accepts the Deployment.
             var release = $"release-{generation}";
-            Assert.DoesNotContain(observed.Pods, pod => !pod.CurrentGeneration && pod.ReleaseId == release);
+            Assert.All(
+                observed.Pods.Where(pod => !pod.CurrentGeneration),
+                pod => Assert.Equal($"release-{generation - 1}", pod.ReleaseId));
             if (observed.Ready && observed.Pods.Any(pod => pod.CurrentGeneration && pod.ReleaseId == release))
             {
                 // A replaced pod stays in the list while it terminates.
