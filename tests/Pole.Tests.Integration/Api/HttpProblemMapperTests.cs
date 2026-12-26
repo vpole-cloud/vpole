@@ -269,7 +269,7 @@ public sealed class HttpProblemMapperTests
         var problem = mapper.Map(error);
 
         Assert.Equal((int)HttpStatusCode.NotFound, problem.StatusCode);
-        Assert.Equal("tag:pole.dev,2026:problem:deployment-targets.not-found", problem.Type);
+        Assert.Equal("tag:vpole.cloud,2026:problem:deployment-targets.not-found", problem.Type);
         Assert.Equal("deployment-targets.not-found", problem.Code);
         Assert.Equal("target-1", problem.Extensions["deploymentTargetId"]);
     }
@@ -284,7 +284,7 @@ public sealed class HttpProblemMapperTests
         var problem = mapper.Map(consumerError);
 
         Assert.Equal((int)HttpStatusCode.Conflict, problem.StatusCode);
-        Assert.Equal("tag:pole.dev,2026:problem:deployment-targets.disabled", problem.Type);
+        Assert.Equal("tag:vpole.cloud,2026:problem:deployment-targets.disabled", problem.Type);
         Assert.Equal("deployment-targets.disabled", problem.Code);
         Assert.Equal("target-2", problem.Extensions["deploymentTargetId"]);
     }
@@ -296,7 +296,7 @@ public sealed class HttpProblemMapperTests
             new ManagedDomainZoneAlreadyReserved("app.example.test"));
 
         Assert.Equal((int)HttpStatusCode.Conflict, problem.StatusCode);
-        Assert.Equal("tag:pole.dev,2026:problem:domains.zone.already-reserved", problem.Type);
+        Assert.Equal("tag:vpole.cloud,2026:problem:domains.zone.already-reserved", problem.Type);
         Assert.Equal("domains.zone.already-reserved", problem.Code);
         Assert.Equal("app.example.test", problem.Extensions["domain"]);
     }
@@ -378,7 +378,7 @@ public sealed class HttpProblemMapperTests
         var problem = mapper.Map(new TenantPlatformAdminRequired());
 
         Assert.Equal((int)HttpStatusCode.Forbidden, problem.StatusCode);
-        Assert.Equal("tag:pole.dev,2026:problem:tenant.authorization.platform-admin-required", problem.Type);
+        Assert.Equal("tag:vpole.cloud,2026:problem:tenant.authorization.platform-admin-required", problem.Type);
         Assert.Equal("tenant.authorization.platform-admin-required", problem.Code);
     }
 

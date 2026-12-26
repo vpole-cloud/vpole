@@ -12,9 +12,6 @@ namespace Pole.Tests.Architecture;
 /// </summary>
 public sealed partial class KubernetesMetadataKeyTests
 {
-    /// <summary>The prefix of PoleProblemTypeId, the only identifier that still uses another domain.</summary>
-    private const string ProblemTypePrefix = "tag:pole.dev,2026:problem:";
-
     private static readonly HashSet<string> TextExtensions = new(StringComparer.Ordinal)
     {
         ".cs", ".fs", ".ts", ".tsx", ".js", ".mjs", ".css", ".html", ".json", ".yaml", ".yml", ".tpl", ".md", ".sh",
@@ -38,8 +35,7 @@ public sealed partial class KubernetesMetadataKeyTests
                 File.ReadAllText(path)))
             .Where(source => !source.RelativePath.StartsWith("src/api/frontend/dist/", StringComparison.Ordinal))
             .SelectMany(source => source.Lines
-                .Where(line =>
-                    ForeignDomain().IsMatch(line.Text.Replace(ProblemTypePrefix, "", StringComparison.Ordinal)))
+                .Where(line => ForeignDomain().IsMatch(line.Text))
                 .Where(line => (source.RelativePath, line.Text.Trim()) != RefusedApiVersion)
                 .Select(line => ArchitectureSources.Describe(source, line.Number, line.Text.Trim())))
             .ToArray();

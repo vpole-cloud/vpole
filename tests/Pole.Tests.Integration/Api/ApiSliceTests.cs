@@ -100,7 +100,7 @@ public sealed class ApiSliceTests(
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("users.email.already-exists", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal(
-            "tag:pole.dev,2026:problem:users.email.already-exists",
+            "tag:vpole.cloud,2026:problem:users.email.already-exists",
             problem.RootElement.GetProperty("type").GetString());
         Assert.Equal(request.Email, problem.RootElement.GetProperty("email").GetString());
     }
@@ -178,7 +178,7 @@ public sealed class ApiSliceTests(
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(
-            "tag:pole.dev,2026:problem:resource-deployments.not-found",
+            "tag:vpole.cloud,2026:problem:resource-deployments.not-found",
             problem.RootElement.GetProperty("type").GetString());
         Assert.Equal("resource-deployments.not-found", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal(missingDeploymentId, problem.RootElement.GetProperty("deploymentId").GetString());
@@ -195,7 +195,7 @@ public sealed class ApiSliceTests(
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         var payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(
-            "tag:pole.dev,2026:problem:web-services.not-found",
+            "tag:vpole.cloud,2026:problem:web-services.not-found",
             payload.RootElement.GetProperty("type").GetString());
         Assert.Equal("Web service not found", payload.RootElement.GetProperty("title").GetString());
         Assert.Equal("web-services.not-found", payload.RootElement.GetProperty("code").GetString());

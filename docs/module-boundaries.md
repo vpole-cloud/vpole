@@ -141,7 +141,7 @@ feature's `Add<Feature>Feature` composition method. Apply the same exhaustive-sw
 local error unions. Open pipeline/plugin rejections continue to use the dynamic mapper.
 
 Core Pole problem types use stable, non-dereferenceable identifiers derived from their codes:
-`tag:pole.dev,2026:problem:<code>`. The tag authority is part of the public contract and never
+`tag:vpole.cloud,2026:problem:<code>`. The tag authority is part of the public contract and never
 changes with a self-hosted installation's hostname. A plugin owns the namespace and HTTP mapping
 for its own problem types; the host does not rewrite those identities.
 
