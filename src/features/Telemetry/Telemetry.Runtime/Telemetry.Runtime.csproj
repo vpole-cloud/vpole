@@ -16,5 +16,6 @@
     <ItemGroup>
         <InternalsVisibleTo Include="Pole.Features.Telemetry.Tests"/>
         <InternalsVisibleTo Include="Pole.Features.Telemetry.Tests.Integration"/>
+        <InternalsVisibleTo Include="Pole.Tests.Kubernetes"/>
     </ItemGroup>
 </Project>

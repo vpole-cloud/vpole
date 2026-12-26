@@ -113,15 +113,16 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             Target.StorageClassName,
             StorageGib: 1);
         var exporterHost = $"{TelemetryExporterManifest.Name}.{export}.svc";
-        using (var certificates = new TelemetryCertificates())
-        {
-            await CreateSecretAsync(
-                export,
-                certificates.Issue(TelemetryExporterManifest.TlsSecretName, exporterHost),
-                ct);
-            await CreateSecretAsync(collector, certificates.Issue("vpole-telemetry-agent-tls", "agent"), ct);
-            await CreateSecretAsync(collector, certificates.Issue("vpole-telemetry-receiver-tls", "receiver"), ct);
-        }
+        var cluster = new TelemetryExporterCluster(Kubernetes, exporter);
+        var now = DateTimeOffset.UtcNow;
+        var authority = await cluster.EnsureAuthorityAsync(now, ct);
+        foreach (var (namespaceName, secret, names) in ((string, string, IReadOnlyCollection<string>)[])
+                 [
+                     (export, TelemetryExporterManifest.TlsSecretName, [exporterHost]),
+                     (collector, TelemetryExporterReconciler.AgentTlsSecretName, []),
+                     (collector, TelemetryExporterReconciler.ReceiverTlsSecretName, []),
+                 ])
+            Assert.True(await cluster.EnsureCertificateAsync(namespaceName, secret, authority, names, now, ct));
 
         await Kubernetes.CoreV1.CreateNamespacedServiceAsync(
             TelemetryExporterManifest.BuildService(exporter),
@@ -146,6 +147,11 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             ct);
         await WaitForExporterAsync(export, ct);
         Record(Fact.Installed, 1);
+        var installation = await InspectAsync(collector, release, export, ct);
+        Assert.Equal(TelemetryCollectorInspection.ChartVersion, installation.ChartVersion);
+        Assert.Equal(new TelemetryCollectorPods(nodes.Length, nodes.Length), installation.Agent);
+        // This test starts the exporter itself, so vPole has no state of it.
+        Assert.Equal([TelemetryCollectorProblem.ExporterNotReady], installation.Problems);
 
         await AllowMetricsAsync(cellA, a, collector, release, ct);
         await AllowMetricsAsync(cellB, b, collector, release, ct);
@@ -752,10 +758,15 @@ public sealed partial class TelemetryCollectorKubernetesTests(
     private async Task<SinkState> ReadStateAsync(CancellationToken ct) =>
         JsonSerializer.Deserialize<SinkState>(await ReadSinkAsync("state", ct), SinkState.Json)!;
 
-    private async Task<string> ReadSinkAsync(string path, CancellationToken ct)
+    private Task<string> ReadSinkAsync(string path, CancellationToken ct) => ReadPodAsync("sink:8080", path, ct);
+
+    private async Task<string> ReadPodAsync(
+        string pod,
+        string path,
+        CancellationToken ct)
     {
         await using var stream = await Kubernetes.CoreV1.ConnectGetNamespacedPodProxyWithPathAsync(
-            "sink:8080",
+            pod,
             NamespaceName,
             path,
             cancellationToken: ct);
@@ -850,6 +861,11 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         LongLogLines = 19,
         AgentReplacedWithoutExporter = 20,
         RecordsOfLargeRequest = 21,
+        ExporterStartedByReconciler = 22,
+        RequestsToAllowedAddress = 23,
+        RequestsToClosedAddresses = 24,
+        ControlRequestsToClosedAddresses = 25,
+        SecondsUntilRevokedValueWasGone = 26,
     }
 
     private sealed record Workload(
