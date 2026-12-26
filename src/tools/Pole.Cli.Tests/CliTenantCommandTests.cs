@@ -105,6 +105,39 @@ public sealed class CliTenantCommandTests : IDisposable
             cli.Output.ToString());
     }
 
+    [Theory]
+    [InlineData("Acme\ufe0f")]
+    [InlineData("Ac\u034fme")]
+    [InlineData("Acme\u3164")]
+    [InlineData("\u2800Acme")]
+    [InlineData("Acme\uffa0")]
+    [InlineData("Ac me")]
+    [InlineData("\uff21cme")]
+    public async Task Names_that_differ_only_in_what_nobody_sees_show_their_ids(string name)
+    {
+        cli.Tenants = [Acme, Beta with { Name = name }];
+        await cli.SignInAsync();
+
+        Assert.Equal(0, await cli.RunAsync(null, ["tenant", "list"]));
+
+        Assert.Equal(
+            Lines("  Acme (ID tenant-1)\tOwner", $"  {name} (ID tenant-2)\tViewer"),
+            cli.Output.ToString());
+    }
+
+    [Theory]
+    [InlineData("\u3164", "  \u3164 (ID tenant-1)\tOwner")]
+    [InlineData("Heart \u2764\ufe0f", "  Heart \u2764\ufe0f\tOwner")]
+    public async Task Only_a_name_without_any_visible_character_needs_its_id(string name, string expected)
+    {
+        cli.Tenants = [Acme with { Name = name }];
+        await cli.SignInAsync();
+
+        Assert.Equal(0, await cli.RunAsync(null, ["tenant", "list"]));
+
+        Assert.Equal(Lines(expected), cli.Output.ToString());
+    }
+
     [Fact]
     public async Task Select_without_a_name_offers_a_list_in_a_terminal()
     {

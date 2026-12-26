@@ -26,7 +26,7 @@ internal sealed class NameLabels<T>(
     {
         var name = getName(item);
         var shown = Shown(item);
-        return string.IsNullOrWhiteSpace(name) || !string.Equals(shown, name, StringComparison.Ordinal) || items.Any(other =>
+        return Appearance(shown).Length == 0 || !string.Equals(shown, name, StringComparison.Ordinal) || items.Any(other =>
             !ReferenceEquals(other, item) &&
             (string.Equals(getId(other), name, StringComparison.OrdinalIgnoreCase) || string.Equals(
                 Appearance(shown),
@@ -36,8 +36,25 @@ internal sealed class NameLabels<T>(
 
     private string Shown(T item) => CliConsoleText.SafeValue(getName(item), MaximumLength);
 
-    /// <summary>Differences in spaces and in the encoding of the same character cannot be seen.</summary>
-    private static string Appearance(string shown) => string.Join(
-        ' ',
-        shown.Normalize(NormalizationForm.FormKC).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    /// <summary>
+    ///     What a reader can tell apart. Spaces, characters without a visible shape and different encodings of the same
+    ///     character are left out.
+    /// </summary>
+    private static string Appearance(string shown)
+    {
+        var visible = new StringBuilder();
+        foreach (var rune in shown.EnumerateRunes())
+            if (!Rune.IsWhiteSpace(rune) && !IsInvisible(rune.Value))
+                visible.Append(rune.ToString());
+        return visible.ToString().Normalize(NormalizationForm.FormKC);
+    }
+
+    /// <summary>
+    ///     Unicode's default-ignorable characters that are letters or marks, and the blank braille pattern.
+    ///     <see cref="CliConsoleText.SafeValue" /> replaces the other ones and keeps these, because emoji and some
+    ///     scripts need them.
+    /// </summary>
+    private static bool IsInvisible(int character) => character is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5
+        or (>= 0x180B and <= 0x180F) or 0x2800 or 0x3164 or (>= 0xFE00 and <= 0xFE0F) or 0xFFA0
+        or (>= 0xE0100 and <= 0xE01EF);
 }
