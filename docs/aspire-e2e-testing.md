@@ -397,6 +397,14 @@ raw log lines, payloads and credentials are excluded. These records are independ
 journal limit. Diagnostic storage failures do not replace a scenario failure, and nested spans
 must not be added together as wall time.
 
+The phase journal of the fixture start always records how Keycloak starts: `ContainerWaiting`,
+`ContainerStarting`, `ContainerStarted` with the number of the start, `RealmImported`,
+`ServerListening` and `DiscoveryAnswered`, or `ContainerStartFailed` and `ContainerExited` with its
+exit code. When Keycloak does not become ready, the journal also has the last discovery result:
+`ResponseReceived` with its status, `RequestFailed` without a connection, or `RequestCancelled`
+without an answer. The wait ends early only when the container has stopped and Aspire does not start it
+again for 15 seconds.
+
 ## CI
 
 The [Test workflow](../.github/workflows/kubernetes-lab.yml) runs the full lab and the complete

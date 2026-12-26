@@ -15,6 +15,8 @@ public enum TestPhase
     RequestCancelled, RequestFailed, SnapshotAccepted, StreamOpening, StreamReading,
     StreamEnded, StreamFailed, Cleanup, Completed, Failed, Truncated, BodyCompleted,
     ProblemReceived, ContainerPortTaken, ContainerStarted,
+    ContainerWaiting, ContainerStarting, ContainerStartFailed, ContainerExited, ContainerStateUnknown,
+    RealmImported, ServerListening, DiscoveryAnswered,
 }
 
 /// <summary>Bounded diagnostic metadata. Caller-owned identifiers are hashed; payloads are never accepted.</summary>
@@ -74,7 +76,8 @@ public sealed class TestPhaseJournal
         long? generation = null,
         long? observationVersion = null,
         string? code = null,
-        int? attempt = null)
+        int? attempt = null,
+        int? exitCode = null)
     {
         lock (_lock)
         {
@@ -96,6 +99,7 @@ public sealed class TestPhaseJournal
                     observationVersion,
                     code,
                     attempt,
+                    exitCode,
                 });
             try
             {
