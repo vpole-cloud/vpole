@@ -2,14 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ResourceTypeRegistration } from '../../shell/contracts'
-import type {
-  AuditActor,
-  AuditChange,
-  AuditNetwork,
-  AuditNetworkAttribute,
-  AuditNetworkSource,
-  UserAuditActor,
-} from './types'
+import type { AuditNetwork, AuditNetworkAttribute, AuditNetworkSource } from './types'
 
 /** "pole/web-service.image-tag-changed" reads "Image tag changed"; an unknown action keeps its ID readable. */
 export function actionLabel(actionId: string) {
@@ -19,14 +12,12 @@ export function actionLabel(actionId: string) {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-// Subjects without a registered console resource type. A deployment is named by its target ID, a
-// function invocation by its ID and a runtime cell by its namespace; Function Apps have no console
-// module yet, domain zones open from their own Domains view and connections from their resources.
-// Members and invitations are named by email, a Private Access grant by its endpoint and a SeaweedFS bucket
-// by its name; bucket records also name their instance. Platform subjects have no console resource type.
+// Subjects without a registered console resource type. Function Apps have no console module yet, domain zones
+// open from their own Domains view and connections from their resources. Platform subjects have no console
+// resource type.
 const subjectLabels: Record<string, string> = {
-  'pole/resource-deployment': 'deployment target',
-  'pole/function-app': 'Function App',
+  'pole/resource-deployment': 'deployment',
+  'pole/function-app': 'function app',
   'pole/function-invocation': 'invocation',
   'pole/isolation-scope': 'isolation scope',
   'pole/runtime-cell': 'runtime cell',
@@ -34,31 +25,65 @@ const subjectLabels: Record<string, string> = {
   'pole/resource-connection': 'connection',
   'pole/tenant-member': 'member',
   'pole/tenant-invitation': 'invitation',
-  'pole/private-access-grant': 'Private Access grant',
+  'pole/private-access-grant': 'private access grant',
   'pole/gitops-source': 'GitOps source',
   'pole/git-provider-connection': 'Git provider connection',
   'pole/source-repository': 'source repository',
   'pole/source-build-configuration': 'source build',
   'pole/seaweedfs-bucket': 'bucket',
+  'pole/web-service-deployment-token': 'deployment token',
   'pole/compute-profile': 'compute profile',
   'pole/storage-profile': 'storage profile',
-  'pole/deployment-target': 'deployment target',
+  'pole/deployment-target': 'cluster',
   'pole/encryption-key': 'encryption key',
   'pole/user': 'user',
   'pole/tenant': 'tenant',
 }
 
-/** Subjects of platform records, offered by the platform history's resource type filter. */
-export const platformSubjectTypes: readonly { id: string; label: string }[] = [
-  { id: 'pole/compute-profile', label: 'Compute profile' },
-  { id: 'pole/storage-profile', label: 'Storage profile' },
-  { id: 'pole/deployment-target', label: 'Deployment target' },
-  { id: 'pole/encryption-key', label: 'Encryption key' },
-  { id: 'pole/user', label: 'User' },
-  { id: 'pole/tenant', label: 'Tenant' },
-  { id: 'pole/tenant-member', label: 'Member' },
-  { id: 'pole/tenant-invitation', label: 'Invitation' },
+interface TypeChoice {
+  id: string
+  /** Several of them, as the filter lists them. */
+  label: string
+}
+/** What the filter of a tenant's Activity offers: everything with a name that people know. */
+export const tenantSubjectTypes: readonly TypeChoice[] = [
+  { id: 'pole/web-service', label: 'Web services' },
+  { id: 'pole/function-app', label: 'Function apps' },
+  { id: 'pole/postgresql', label: 'PostgreSQL' },
+  { id: 'pole/redis', label: 'Redis' },
+  { id: 'pole/seaweedfs', label: 'SeaweedFS' },
+  { id: 'pole/seaweedfs-bucket', label: 'Buckets' },
+  { id: 'pole/secret', label: 'Secrets' },
+  { id: 'pole/domain-zone', label: 'Domain zones' },
+  { id: 'pole/resource-group', label: 'Resource groups' },
+  { id: 'pole/resource-connection', label: 'Connections' },
+  { id: 'pole/backup-policy', label: 'Backup policies' },
+  { id: 'pole/backup-destination', label: 'Backup storage' },
+  { id: 'pole/telemetry-destination', label: 'Telemetry destinations' },
+  { id: 'pole/gitops-source', label: 'GitOps sources' },
+  { id: 'pole/git-provider-connection', label: 'Git accounts' },
+  { id: 'pole/source-repository', label: 'Repositories' },
+  { id: 'pole/source-build-configuration', label: 'Source builds' },
+  { id: 'pole/tenant-member', label: 'Members' },
+  { id: 'pole/tenant-invitation', label: 'Invitations' },
+  { id: 'pole/private-access-grant', label: 'Private access' },
+  { id: 'pole/tenant', label: 'Tenant and its limits' },
 ]
+/** The same for the installation. */
+export const platformSubjectTypes: readonly TypeChoice[] = [
+  { id: 'pole/tenant', label: 'Tenants' },
+  { id: 'pole/user', label: 'Users' },
+  { id: 'pole/tenant-member', label: 'Members' },
+  { id: 'pole/tenant-invitation', label: 'Invitations' },
+  { id: 'pole/deployment-target', label: 'Cluster' },
+  { id: 'pole/compute-profile', label: 'Compute profiles' },
+  { id: 'pole/storage-profile', label: 'Storage profiles' },
+  { id: 'pole/encryption-key', label: 'Encryption keys' },
+]
+
+/** What every record means, for the one place of a page that says it. */
+export const recordMeaning =
+  'Each record is an action that vPole accepted. Applying a change takes time and can fail.'
 
 export function resourceTypeLabel(
   type: string,
@@ -67,34 +92,21 @@ export function resourceTypeLabel(
   return (
     resourceTypes.find((registration) => registration.id === type)?.label ??
     subjectLabels[type] ??
-    type
+    // A type of a newer feature is still readable: "pole/backup-policy" is a backup policy.
+    type.replace(/^pole\//, '').replaceAll('-', ' ')
   )
 }
-
-const userLabel = (user: UserAuditActor) => user.email ?? user.userId
-
-export function actorLabel(actor: AuditActor, resourceTypes: readonly ResourceTypeRegistration[]) {
-  switch (actor.kind) {
-    case 'User':
-      return userLabel(actor)
-    case 'Credential':
-      return `${actor.name} (${resourceTypeLabel(actor.credentialType, resourceTypes)})`
-    case 'Automation': {
-      const source = `${resourceTypeLabel(actor.sourceType, resourceTypes)} ${actor.sourceId}`
-      return actor.requestedBy ? `${source}, requested by ${userLabel(actor.requestedBy)}` : source
-    }
-    case 'System':
-      return `vPole (${actor.component})`
-  }
-}
-
-/** A field without a recorded value is shown as changed; a missing side means added or removed. */
-export function changeLabel(change: AuditChange) {
-  if (!change.values) return `${change.field} changed`
-  const { before, after } = change.values
-  if (before === null) return `${change.field} set to ${after ?? ''}`
-  if (after === null) return `${change.field} removed (was ${before})`
-  return `${change.field}: ${before} → ${after}`
+/** A label in the middle of a sentence, such as "web service"; proper names keep their capital. */
+export const inSentence = (label: string) =>
+  /^(?!Redis\b|Git\b)[A-Z][a-z]+( |$)/.test(label)
+    ? label.charAt(0).toLowerCase() + label.slice(1)
+    : label
+export const typeInSentence = (type: string, resourceTypes: readonly ResourceTypeRegistration[]) =>
+  inSentence(resourceTypeLabel(type, resourceTypes))
+/** The type where it starts a line, such as "Web service". */
+export const typeHeading = (type: string, resourceTypes: readonly ResourceTypeRegistration[]) => {
+  const label = resourceTypeLabel(type, resourceTypes)
+  return label.charAt(0).toUpperCase() + label.slice(1)
 }
 
 type NetworkAttributeName = AuditNetworkAttribute['name']

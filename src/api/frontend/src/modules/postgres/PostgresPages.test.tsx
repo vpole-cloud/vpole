@@ -149,6 +149,8 @@ beforeEach(() => {
   fetchMock.mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname.endsWith('/supported-versions')) return json({ from: 16, to: 17 })
+    // Whoever acted in the activity is named after the members of the tenant.
+    if (url.pathname.endsWith('/members')) return json([])
     if (url.pathname.endsWith('/audit-records/resource'))
       return json({
         items: [
@@ -170,6 +172,7 @@ beforeEach(() => {
           },
         ],
         nextCursor: null,
+        retentionDays: 365,
       })
     if (url.pathname.endsWith('/connection-string'))
       return (
@@ -658,7 +661,7 @@ it('shows the database activity and keeps a revealed connection string out of it
     fetchMock.mock.calls
       .map(([url]) => new URL(String(url), 'http://localhost'))
       .filter((url) => url.pathname.endsWith('/audit-records/resource'))
-  expect(text()).toContain('instances: 1 → 3')
+  expect(text()).toContain('ada changed the instances from 1 to 3')
   expect(history().at(-1)?.searchParams.get('resourceType')).toBe('pole/postgresql')
   expect(history().at(-1)?.searchParams.get('resourceId')).toBe(cluster.id)
   await section('Credentials')
@@ -1098,8 +1101,7 @@ it('shows the last changes only to a reader of the activity', async () => {
     .map(([url]) => new URL(String(url), 'http://localhost'))
     .filter((url) => url.pathname.endsWith('/audit-records/resource'))
   expect(recent.map((url) => url.searchParams.get('pageSize'))).toEqual(['3'])
-  expect(text()).toContain('ada@example.com')
-  expect(text()).toContain('instances: 1 → 3')
+  expect(text()).toContain('ada changed the instances from 1 to 3')
 })
 
 it('names the resource group of each database in the list', async () => {

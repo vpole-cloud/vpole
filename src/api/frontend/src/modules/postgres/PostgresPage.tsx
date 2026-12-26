@@ -366,7 +366,6 @@ function Database({
       )}
       {section === 'activity' && (
         <ResourceActivity
-          live
           resourceType={postgresType}
           resourceId={id}
           resourceGroupId={resourceGroupId}

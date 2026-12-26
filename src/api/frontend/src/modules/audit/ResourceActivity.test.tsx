@@ -3,7 +3,7 @@
 
 // @vitest-environment jsdom
 import { inMenu } from '../../test/inMenu'
-import { act } from 'react'
+import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { deferred, jsonResponse, strictFetch } from '../../test/http'
@@ -19,9 +19,13 @@ import type { AuditRecord, AuditRecordPage } from './types'
 function View() {
   const { api } = useAppServices()
   const scope = useApiScope(api)
+  const [id, setId] = useState('svc-1')
   return (
     <>
-      <ResourceActivity resourceType="pole/web-service" resourceId="svc-1" />
+      <ResourceActivity resourceType="pole/web-service" resourceId={id} />
+      <button type="button" onClick={() => setId('svc-2')}>
+        Open another service
+      </button>
       <button type="button" onClick={() => void invalidateWebServiceState(scope)}>
         Simulate accepted change
       </button>
@@ -38,6 +42,14 @@ const registry = createAppRegistry([
         path: '/activity-test',
         navigation: inMenu,
         component: View,
+        access: 'tenant',
+      },
+      {
+        id: 'activity',
+        label: 'Activity',
+        path: '/activity',
+        navigation: inMenu,
+        component: () => null,
         access: 'tenant',
       },
     ],
@@ -62,6 +74,7 @@ const record = (id: string, overrides: Partial<AuditRecord> = {}): AuditRecord =
 
 let root: Root
 let container: HTMLDivElement
+let members: () => Promise<Response>
 let pages: Record<string, AuditRecordPage | number | Promise<Response>>
 const requests = strictFetch()
 const fetchMock = requests.fetch
@@ -74,9 +87,11 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  pages = { 'active:first': { items: [record('r1')], nextCursor: null } }
+  members = () => jsonResponse([{ userId: 'user-1', email: 'dev@example.test' }])
+  pages = { 'active:first': { items: [record('r1')], nextCursor: null, retentionDays: 90 } }
   fetchMock.mockReset().mockImplementation((input, init) => {
     const url = new URL(String(input))
+    if (url.pathname.endsWith('/members')) return members()
     if (url.pathname !== '/api/v1/audit-records/resource') return requests.unhandled(input, init)
     const tenant = (init?.headers as Record<string, string>)['X-Pole-Tenant-ID']
     const page = pages[`${tenant}:${url.searchParams.get('after') ?? 'first'}`]
@@ -128,15 +143,19 @@ async function click(label: string) {
   )
 }
 
-it('shows accepted changes with their actor, subject and changed fields', async () => {
+const historyReads = () =>
+  fetchMock.mock.calls.filter(([url]) => String(url).includes('/audit-records/resource'))
+const row = (id: string) => container.querySelector(`[data-testid="audit-record-${id}"]`)!
+const toggle = (id: string) =>
+  act(async () => row(id).querySelector<HTMLButtonElement>('button')!.click())
+
+it('says what happened without repeating the resource of the page', async () => {
   await render()
-  expect(text()).toContain('Image tag changed')
-  expect(text()).toContain('Change accepted')
+  expect(row('r1').textContent).toContain('dev changed the image to 1.1')
+  expect(text()).toContain('Each record is an action that vPole accepted.')
+  expect(text()).toContain('Kept for 90 days.')
   expect(text()).not.toContain('Applied')
-  expect(text()).toContain('By dev@example.test on Web service orders')
-  expect(text()).toContain('image.tag: 1.0 → 1.1')
-  expect(text()).toContain('environmentVariables changed')
-  const [url, init] = fetchMock.mock.calls[0]
+  const [url, init] = historyReads()[0]
   const query = new URL(String(url)).searchParams
   expect(query.get('resourceType')).toBe('pole/web-service')
   expect(query.get('resourceId')).toBe('svc-1')
@@ -146,94 +165,120 @@ it('shows accepted changes with their actor, subject and changed fields', async 
   )
 })
 
-it('names a subject in a hidden resource group without its ID or name', async () => {
+it('opens a record to every recorded field and announces its state', async () => {
+  await render()
+  const button = row('r1').querySelector('button')!
+  expect(button.getAttribute('aria-expanded')).toBe('false')
+  expect(button.getAttribute('aria-label')).toBe('Details: dev changed the image to 1.1')
+  expect(row('r1').querySelector('table')).toBeNull()
+
+  await toggle('r1')
+
+  expect(button.getAttribute('aria-expanded')).toBe('true')
+  expect(document.getElementById(button.getAttribute('aria-controls')!)).not.toBeNull()
+  const cells = [...row('r1').querySelectorAll('tbody tr')].map((line) =>
+    [...line.children].map((cell) => cell.textContent),
+  )
+  expect(cells).toEqual([
+    ['Image', '1.0', '1.1'],
+    ['Environment variables', 'Value is not recorded'],
+  ])
+  expect(row('r1').textContent).toContain('dev@example.test')
+
+  await toggle('r1')
+  expect(row('r1').querySelector('table')).toBeNull()
+})
+
+it('keeps a hidden resource without a name, an ID and a link', async () => {
   pages['active:first'] = {
     items: [
       record('r1', {
+        actionId: 'pole/resource-connection.created',
+        changes: [],
         subjects: [
           { type: 'pole/web-service', id: 'svc-1', name: 'orders', resourceGroupId: 'g1' },
           { type: 'pole/web-service', id: null, name: null, resourceGroupId: null, hidden: true },
+          {
+            type: 'pole/resource-connection',
+            id: null,
+            name: null,
+            resourceGroupId: null,
+            hidden: true,
+          },
         ],
       }),
     ],
     nextCursor: null,
+    retentionDays: 90,
   }
   await render()
-  expect(text()).toContain('on Web service orders, Web service in a hidden resource group')
+  await toggle('r1')
+  expect(text()).toContain('to a resource that you cannot see')
+  expect(row('r1').textContent).toContain('Web service that you cannot see')
+  expect(row('r1').querySelectorAll('a')).toHaveLength(0)
   expect(text()).not.toContain('null')
 })
 
-it('shows where a request came from and credits the network data sources', async () => {
-  pages['active:first'] = {
-    items: [
-      record('r1', {
-        requestContext: {
-          clientAddress: '81.2.69.7',
-          userAgent: 'Mozilla/5.0 Test',
-          sessionId: 'session-1',
-          network: {
-            attributes: [
-              { name: 'countryCode', value: 'GB', source: 0 },
-              { name: 'country', value: 'United Kingdom', source: 0 },
-              { name: 'city', value: 'London', source: 0 },
-              { name: 'asn', value: 'AS20712', source: 1 },
-              { name: 'asName', value: 'Andrews & Arnold', source: 1 },
-              { name: 'asDomain', value: 'aa.net.uk', source: 1 },
-            ],
-            sources: [
-              {
-                provider: 'DB-IP',
-                database: 'DBIP-City-Lite',
-                builtAtUtc: '2026-12-01T00:00:00Z',
-                attribution: 'IP Geolocation by DB-IP',
-                attributionUrl: 'https://db-ip.com',
-              },
-              {
-                provider: 'DB-IP',
-                database: 'DBIP-ASN-Lite',
-                builtAtUtc: '2026-12-01T00:00:00Z',
-                attribution: 'IP Geolocation by DB-IP',
-                attributionUrl: 'https://db-ip.com',
-              },
-              {
-                provider: 'Local',
-                database: 'asn',
-                builtAtUtc: '2026-12-01T00:00:00Z',
-                attribution: null,
-                attributionUrl: 'javascript:alert(1)',
-              },
-            ],
-          },
-        },
-      }),
-      record('r2'),
-    ],
-    nextCursor: null,
-  }
-  await render('active', 'Owner')
+const source = (provider: string, attribution: string | null, attributionUrl: string | null) => ({
+  provider,
+  database: `${provider}-data`,
+  builtAtUtc: '2026-12-01T00:00:00Z',
+  attribution,
+  attributionUrl,
+})
+const withRequest = record('r1', {
+  requestContext: {
+    clientAddress: '81.2.69.7',
+    userAgent: 'Mozilla/5.0 Test',
+    sessionId: 'session-1',
+    network: {
+      attributes: [
+        { name: 'country', value: 'United Kingdom', source: 0 },
+        { name: 'city', value: 'London', source: 0 },
+        { name: 'asn', value: 'AS20712', source: 1 },
+        { name: 'asName', value: 'Andrews & Arnold', source: 1 },
+        { name: 'asDomain', value: 'aa.net.uk', source: 1 },
+      ],
+      sources: [
+        source('DB-IP', 'IP Geolocation by DB-IP', 'https://db-ip.com'),
+        source('DB-IP', 'IP Geolocation by DB-IP', 'https://db-ip.com'),
+        source('Local', null, 'javascript:alert(1)'),
+      ],
+    },
+  },
+})
 
-  const request = container.querySelector('[data-testid="audit-record-r1"] [aria-label="Request"]')!
-  expect(request.textContent).toContain(
-    'From 81.2.69.7 · London, United Kingdom · AS20712 Andrews & Arnold (aa.net.uk)',
-  )
-  expect(request.textContent).toContain('User agent: Mozilla/5.0 Test · Session session-1')
-  expect(request.textContent).toContain('Network data: IP Geolocation by DB-IP, Local')
-  const links = [...request.querySelectorAll('a')]
-  expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+it('credits each source of location data once, also while no record is open', async () => {
+  pages['active:first'] = { items: [withRequest], nextCursor: null, retentionDays: 90 }
+  await render('active', 'Owner')
+  expect(text()).toContain('Location data: IP Geolocation by DB-IP, Local.')
+  const credits = [...container.querySelectorAll('.activity-footnote a')]
+  expect(credits.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
     ['IP Geolocation by DB-IP', 'https://db-ip.com'],
   ])
-  expect(
-    container.querySelector('[data-testid="audit-record-r2"] [aria-label="Request"]'),
-  ).toBeNull()
+  expect(text()).not.toContain('81.2.69.7')
+
+  await toggle('r1')
+
+  for (const part of [
+    '81.2.69.7',
+    'London, United Kingdom, AS20712 Andrews & Arnold (aa.net.uk)',
+    'DB-IP, DB-IP-data, ',
+    'Mozilla/5.0 Test',
+    'session-1',
+  ])
+    expect(row('r1').textContent).toContain(part)
 })
 
 it('shows loading, then an empty timeline', async () => {
   const held = deferred<Response>()
   pages['active:first'] = held.promise
   await render()
-  expect(text()).toContain('Loading activity')
-  await act(async () => held.resolve(new Response(JSON.stringify({ items: [], nextCursor: null }))))
-  expect(text()).toContain('No accepted changes are recorded for this resource yet.')
+  expect(text()).toContain('Loading actions')
+  await act(async () =>
+    held.resolve(new Response(JSON.stringify({ items: [], nextCursor: null, retentionDays: 90 }))),
+  )
+  expect(text()).toContain('No actions yet')
 })
 
 it('explains a refused read without showing a server message', async () => {
@@ -243,27 +288,58 @@ it('explains a refused read without showing a server message', async () => {
   expect(text()).not.toContain('raw-secret-canary')
 })
 
-it('keeps the last page marked stale when a refresh fails', async () => {
+it('keeps the last page and offers another try when a later read fails', async () => {
   await render()
+  await toggle('r1')
   pages['active:first'] = 503
-  await click('Refresh activity')
-  expect(text()).toContain('may be out of date')
-  expect(text()).toContain('Image tag changed')
+  await click('Simulate accepted change')
+  expect(text()).toContain('Activity is unavailable.')
+  expect(row('r1').querySelector('table')).not.toBeNull()
+  expect(text()).not.toContain('raw-secret-canary')
+  expect([...container.querySelectorAll('button')].map((item) => item.textContent)).toContain(
+    'Try again',
+  )
+})
+
+it('keeps the whole address while the names of the members are unknown', async () => {
+  members = () => Promise.resolve(new Response('raw-secret-canary', { status: 503 }))
+  await render()
+  expect(row('r1').textContent).toContain('dev@example.test changed the image to 1.1')
   expect(text()).not.toContain('raw-secret-canary')
 })
 
+it('reads the members once for the pages of several resources', async () => {
+  await render()
+  await click('Open another service')
+  expect(historyReads()).toHaveLength(2)
+  expect(text()).toContain('dev changed the image of orders to 1.1')
+  expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/members'))).toHaveLength(1)
+})
+
+it('does not read the members when no record names a person', async () => {
+  pages['active:first'] = {
+    items: [record('r1', { actor: { kind: 'System', component: 'retention' } })],
+    nextCursor: null,
+    retentionDays: 90,
+  }
+  await render()
+  expect(text()).toContain('vPole changed the image to 1.1')
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
 it('pages older and newer by cursor', async () => {
-  pages['active:first'] = { items: [record('r1')], nextCursor: 'cursor-1' }
+  pages['active:first'] = { items: [record('r1')], nextCursor: 'cursor-1', retentionDays: 90 }
   pages['active:cursor-1'] = {
     items: [record('r2', { actionId: 'pole/web-service.redeployed', changes: [] })],
     nextCursor: null,
+    retentionDays: 90,
   }
   await render()
-  await click('Older activity')
-  expect(text()).toContain('Redeployed')
-  expect(text()).not.toContain('Image tag changed')
-  await click('Newer activity')
-  expect(text()).toContain('Image tag changed')
+  await click('Show older')
+  expect(text()).toContain('dev started another deployment of the web service')
+  expect(text()).not.toContain('changed the image')
+  await click('Show newer')
+  expect(text()).toContain('changed the image')
 })
 
 it('does not show the previous tenant or role activity after a switch', async () => {
@@ -272,42 +348,48 @@ it('does not show the previous tenant or role activity after a switch', async ()
       record('r1', { visibility: 'Administrators', actionId: 'pole/web-service.secret-read' }),
     ],
     nextCursor: null,
+    retentionDays: 90,
   }
   await render('active', 'Owner')
   expect(text()).toContain('Secret read')
-  expect(text()).toContain('Admins only')
+  await toggle('r1')
+  expect(text()).toContain('Only administrators see this record.')
 
   const held = deferred<Response>()
   pages['active:first'] = held.promise
   await render('active', 'Viewer')
   expect(text()).not.toContain('Secret read')
-  await act(async () => held.resolve(new Response(JSON.stringify({ items: [], nextCursor: null }))))
-  expect(text()).toContain('No accepted changes')
+  await act(async () =>
+    held.resolve(new Response(JSON.stringify({ items: [], nextCursor: null, retentionDays: 90 }))),
+  )
+  expect(text()).toContain('No actions yet')
 
   pages['other:first'] = {
     items: [record('r9', { actionId: 'pole/web-service.created' })],
     nextCursor: null,
+    retentionDays: 90,
   }
   await render('other', 'Viewer')
-  expect(text()).toContain('Created')
+  expect(text()).toContain('dev created the web service')
   expect(text()).not.toContain('Secret read')
-  expect(fetchMock.mock.calls.at(-1)![1]?.headers).toEqual(
+  expect(historyReads().at(-1)![1]?.headers).toEqual(
     expect.objectContaining({ 'X-Pole-Tenant-ID': 'other' }),
   )
 })
 
 it('refetches the open timeline after a web service change in the console', async () => {
   await render()
-  expect(text()).toContain('Image tag changed')
+  await toggle('r1')
   pages['active:first'] = {
     items: [record('r2', { actionId: 'pole/web-service.redeployed', changes: [] }), record('r1')],
     nextCursor: null,
+    retentionDays: 90,
   }
 
   await click('Simulate accepted change')
 
-  expect(
-    fetchMock.mock.calls.filter(([url]) => String(url).includes('/audit-records/resource')),
-  ).toHaveLength(2)
-  expect(text()).toContain('Redeployed')
+  expect(historyReads()).toHaveLength(2)
+  expect(text()).toContain('started another deployment')
+  // The open record stays open.
+  expect(row('r1').querySelector('table')).not.toBeNull()
 })

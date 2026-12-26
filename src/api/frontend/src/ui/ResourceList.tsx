@@ -29,6 +29,7 @@ export function ResourceList<T>({
   read,
   items = [],
   filter,
+  noMatch,
   onClearFilters,
   onFirstPage,
   create,
@@ -43,6 +44,8 @@ export function ResourceList<T>({
   items?: readonly T[]
   /** The text that the user searched for; a list with other filters leaves it out. */
   filter?: string
+  /** One sentence that says what the filters did not find. */
+  noMatch?: string
   onClearFilters?: () => void
   onFirstPage?: () => void
   /** Opens the creation page or tab. Without it the message offers no action. */
@@ -115,6 +118,7 @@ export function ResourceList<T>({
               filter ? `No ${kind.one} matches “${filter}”` : `No ${kind.many} match these filters`
             }
           >
+            {noMatch && <p>{noMatch}</p>}
             {onClearFilters && <Button onClick={from(onClearFilters)}>Clear filters</Button>}
           </Message>
         )

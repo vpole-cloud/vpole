@@ -103,6 +103,8 @@ beforeEach(() => {
   requests.reset()
   fetchMock.mockImplementation((input, init) => {
     const url = new URL(String(input), 'http://localhost')
+    // Whoever acted in the activity is named after the members of the tenant.
+    if (url.pathname.endsWith('/members')) return json([])
     if (url.pathname.endsWith('/audit-records/resource'))
       return json({
         items: [
@@ -124,6 +126,7 @@ beforeEach(() => {
           },
         ],
         nextCursor: null,
+        retentionDays: 365,
       })
     if (url.pathname.endsWith('/redis-services/')) {
       if (init?.method === 'POST') return json({ redisId: redis.id, placement: redis.placement })
@@ -335,7 +338,7 @@ it('shows the Redis service activity from its resource history', async () => {
     .map(([url]) => new URL(String(url), 'http://localhost'))
     .filter((url) => url.pathname.endsWith('/audit-records/resource'))
     .at(-1)
-  expect(text()).toContain('storage.sizeGb: 5 → 10')
+  expect(text()).toContain('ada changed the storage from 5 to 10 GiB')
   expect(request?.searchParams.get('resourceType')).toBe('pole/redis')
   expect(request?.searchParams.get('resourceId')).toBe(redis.id)
 })

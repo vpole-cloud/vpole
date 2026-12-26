@@ -7,10 +7,12 @@ import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
 import {
+  auditPage,
   auditRecord,
   redisService,
   resourceGroup,
   serviceWorkspace,
+  tenantMembers,
   webService,
 } from './support/resources'
 import {
@@ -43,8 +45,10 @@ const newTenant = (api: FakePoleApi) => {
     'backups/archives',
   ])
     api.json('GET', `/api/v1/${list}`, [])
-  for (const list of ['secrets', 'audit-records', 'backups/operations'])
+  for (const list of ['secrets', 'backups/operations'])
     api.json('GET', `/api/v1/${list}`, { items: [], nextCursor: null })
+  api.json('GET', '/api/v1/audit-records', auditPage([]))
+  tenantMembers(api)
   api.json('GET', '/api/v1/seaweedfs/capacity', { storageGb: 1, workloadInstances: 4 })
   api.on('GET', '/api/v1/gitops/sources', (request) => ({ body: gitOpsPage(request) }))
 }
@@ -153,8 +157,8 @@ const lists: {
   },
   {
     path: '/activity',
-    title: 'No changes yet',
-    purpose: 'Changes made by people, Git and vPole appear here.',
+    title: 'No actions yet',
+    purpose: 'What people, Git and vPole do appears here.',
   },
 ]
 
@@ -308,13 +312,12 @@ test('filters of Activity that match nothing can be cleared with the form', asyn
   newTenant(api)
 
   await page.goto('/activity')
-  await page.getByLabel('Actor type').selectOption({ index: 1 })
-  await page.getByRole('button', { name: 'Apply filters' }).click()
-  await expect(page.getByText('No changes match these filters')).toBeVisible()
+  await page.getByLabel('Who').selectOption('vPole')
+  await expect(page.getByText('No actions match these filters')).toBeVisible()
   await page.getByRole('button', { name: 'Clear filters' }).click()
 
-  await expect(page.getByText('No changes yet', { exact: true })).toBeVisible()
-  await expect(page.getByLabel('Actor type')).toHaveValue('')
+  await expect(page.getByText('No actions yet', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Who')).toHaveValue('')
   // The button is gone, so focus stays with the list instead of returning to the top of the page.
   await expect(page.locator('.resource-list')).toBeFocused()
 })
@@ -324,17 +327,16 @@ test('clearing the filters of Activity leads to its newest records', async ({ pa
   newTenant(api)
   const service = webService('svc-orders', apps, { name: 'orders' })
   api.on('GET', '/api/v1/audit-records', (request) => {
-    if (request.query.get('actorType')) return { body: { items: [], nextCursor: null } }
+    if (request.query.get('actorType')) return { body: auditPage([]) }
     return request.query.get('after')
-      ? { body: { items: [auditRecord(service, { id: 'older' })], nextCursor: null } }
-      : { body: { items: [auditRecord(service, { id: 'newest' })], nextCursor: 'next' } }
+      ? { body: auditPage([auditRecord(service, { id: 'older' })]) }
+      : { body: auditPage([auditRecord(service, { id: 'newest' })], 'next') }
   })
 
   await page.goto('/activity')
-  await page.getByRole('button', { name: 'Older activity' }).click()
+  await page.getByRole('button', { name: 'Show older' }).click()
   await expect(page.getByTestId('audit-record-older')).toBeVisible()
-  await page.getByLabel('Actor type').selectOption({ index: 1 })
-  await page.getByRole('button', { name: 'Apply filters' }).click()
+  await page.getByLabel('Who').selectOption('vPole')
   await page.getByRole('button', { name: 'Clear filters' }).click()
 
   await expect(page.getByTestId('audit-record-newest')).toBeVisible()

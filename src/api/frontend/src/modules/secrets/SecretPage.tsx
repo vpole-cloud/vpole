@@ -247,7 +247,6 @@ function LoadedSecret({
       )}
       {section === 'activity' && (
         <ResourceActivity
-          live
           resourceType={secretType}
           resourceId={id}
           resourceGroupId={resourceGroupId}

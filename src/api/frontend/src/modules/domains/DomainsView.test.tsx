@@ -263,6 +263,8 @@ beforeEach(() => {
       )
     if (url.pathname.endsWith('/resource-groups/group'))
       return json({ id: 'group', name: 'Production' })
+    // Whoever acted in the activity is named after the members of the tenant.
+    if (url.pathname.endsWith('/members')) return json([])
     if (url.pathname.endsWith('/audit-records/resource'))
       return json({
         items: [
@@ -284,6 +286,7 @@ beforeEach(() => {
           },
         ],
         nextCursor: null,
+        retentionDays: 365,
       })
     if (/\/web-services\/(app|Application)\/hostnames$/.test(url.pathname)) {
       if (init?.method === 'POST' && attachFails)
@@ -447,7 +450,7 @@ it('shows zone activity from the zone timeline', async () => {
     .at(-1)
   expect(request?.searchParams.get('resourceType')).toBe('pole/domain-zone')
   expect(request?.searchParams.get('resourceId')).toBe(zone.id)
-  expect(text()).toContain('label set to company')
+  expect(text()).toContain('ada created the domain zone')
   const owners = [...container.querySelectorAll('h2')].find(
     (item) => item.textContent === 'Hostname owners',
   )!

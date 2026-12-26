@@ -250,8 +250,9 @@ beforeEach(() => {
           }
         }),
       )
+    if (path.endsWith('/members')) return jsonResponse([])
     if (path === '/audit-records/resource')
-      return jsonResponse({ items: history, nextCursor: null })
+      return jsonResponse({ items: history, nextCursor: null, retentionDays: 365 })
     const [, id, part, child, action] = path.match(
       /^\/resource-groups\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/,
     ) ?? [undefined, undefined]
@@ -669,7 +670,7 @@ it('shows the activity of the group with its isolation scopes', async () => {
   const query = new URL(String(url)).searchParams
   expect(query.get('resourceType')).toBe('pole/resource-group')
   expect(query.get('resourceId')).toBe('group')
-  expect(main().textContent).toContain('Isolation scope created')
+  expect(main().textContent).toContain('ada created the isolation scope staging')
 })
 
 it('offers the first resource of an empty group once', async () => {

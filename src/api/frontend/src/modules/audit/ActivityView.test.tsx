@@ -26,7 +26,10 @@ const registry = createAppRegistry([
         access: 'tenant',
       },
     ],
-    resourceTypes: [{ id: 'pole/web-service', label: 'Web service', viewId: 'home' }],
+    resourceTypes: [
+      { id: 'pole/web-service', label: 'Web service', viewId: 'home' },
+      { id: 'pole/gitops-source', label: 'GitOps source', viewId: 'home' },
+    ],
   },
   {
     id: 'audit',
@@ -44,9 +47,35 @@ const registry = createAppRegistry([
   },
 ])
 
+const byGitOps = {
+  id: 'r1',
+  actionId: 'pole/web-service.deletion-requested',
+  occurredAtUtc: '2026-12-09T10:00:00Z',
+  actor: {
+    kind: 'Automation',
+    sourceType: 'pole/gitops-source',
+    sourceId: 'src-1',
+    runId: 'run-1',
+    requestedBy: null,
+  },
+  subjects: [{ type: 'pole/web-service', id: 'gone', name: 'legacy', resourceGroupId: null }],
+  changes: [],
+  visibility: 'ResourceReaders',
+  requestContext: null,
+}
+const byPerson = (id: string, userId: string, email: string) => ({
+  ...byGitOps,
+  id,
+  actor: { kind: 'User', userId, email },
+})
+
 let root: Root
 let container: HTMLDivElement
 let denied: boolean
+let records: unknown[]
+let nextCursor: string | null
+let members: () => Promise<Response>
+let gitOps: (path: string) => Promise<Response>
 const requests = strictFetch()
 const fetchMock = requests.fetch
 
@@ -59,32 +88,21 @@ beforeEach(() => {
   document.body.append(container)
   root = createRoot(container)
   denied = false
+  records = [byGitOps]
+  nextCursor = null
+  members = () =>
+    jsonResponse([
+      { userId: 'ada', email: 'ada@example.test' },
+      { userId: 'vera', email: 'vera@example.test' },
+    ])
+  gitOps = () => Promise.resolve(new Response('raw-secret-canary', { status: 503 }))
   fetchMock.mockReset().mockImplementation((input, init) => {
     const url = new URL(String(input))
+    if (url.pathname.endsWith('/members')) return members()
+    if (url.pathname.startsWith('/api/v1/gitops/')) return gitOps(url.pathname)
     if (url.pathname !== '/api/v1/audit-records') return requests.unhandled(input, init)
     if (denied) return Promise.resolve(new Response('{}', { status: 403 }))
-    return jsonResponse({
-      items: [
-        {
-          id: 'r1',
-          actionId: 'pole/web-service.deletion-requested',
-          occurredAtUtc: '2026-12-09T10:00:00Z',
-          actor: {
-            kind: 'Automation',
-            sourceType: 'pole/gitops-source',
-            sourceId: 'src-1',
-            runId: 'run-1',
-            requestedBy: null,
-          },
-          subjects: [
-            { type: 'pole/web-service', id: 'gone', name: 'legacy', resourceGroupId: null },
-          ],
-          changes: [],
-          visibility: 'ResourceReaders',
-        },
-      ],
-      nextCursor: null,
-    })
+    return jsonResponse({ items: records, nextCursor, retentionDays: 365 })
   })
   vi.stubGlobal('fetch', withTenantAccess(fetchMock))
 })
@@ -124,78 +142,216 @@ const navLabels = () =>
   [...container.querySelectorAll('nav[aria-label="Primary"] a')].map((link) => link.textContent)
 const text = () => container.querySelector('#app-content')!.textContent!
 
+const queries = () =>
+  fetchMock.mock.calls
+    .map(([url]) => new URL(String(url)))
+    .filter((url) => url.pathname === '/api/v1/audit-records')
+    .map((url) => Object.fromEntries(url.searchParams))
+const field = (label: string) =>
+  [...container.querySelectorAll('label')]
+    .find((item) => item.firstChild?.textContent === label)!
+    .querySelector<HTMLInputElement | HTMLSelectElement>('input, select')!
+const choose = (label: string, value: string) =>
+  act(async () => {
+    const element = field(label)
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value')!.set!.call(
+      element,
+      value,
+    )
+    element.dispatchEvent(
+      new Event(element instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
+    )
+  })
+const click = (label: string) =>
+  act(async () =>
+    [...container.querySelectorAll('button')]
+      .find((button) => button.textContent === label)!
+      .click(),
+  )
+const row = (id: string) => container.querySelector(`[data-testid="audit-record-${id}"]`)!
+const open = (id: string) =>
+  act(async () => row(id).querySelector<HTMLButtonElement>('button')!.click())
+const goTo = (address: string) => window.history.replaceState(null, '', address)
+
 it.each(['Owner', 'Admin'] as const)('shows tenant activity to %s', async (role) => {
   await render(role)
   expect(navLabels()).toContain('Activity')
-  expect(text()).toContain('Deletion requested')
-  expect(text()).toContain('GitOps source src-1')
-  expect(text()).toContain('Web service legacy')
+  expect(text()).toContain('GitOps started the deletion of legacy')
+  expect(text()).toContain('Kept for 365 days.')
 })
 
 it.each(['Member', 'Viewer'] as const)('hides tenant activity from %s', async (role) => {
   await render(role)
   expect(navLabels()).not.toContain('Activity')
-  expect(text()).not.toContain('Deletion requested')
+  expect(text()).not.toContain('legacy')
   expect(text()).toContain('Your access does not include tenant activity.')
   expect(fetchMock).not.toHaveBeenCalled()
 })
 
-it('resets applied filters together with the form after a role change', async () => {
+it('keeps filters in the address and starts again at the first page', async () => {
+  goTo('/activity?after=c1')
   await render('Admin')
-  const select = container.querySelector<HTMLSelectElement>('form select')!
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(
-      select,
-      'System',
-    )
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+  expect(queries().at(-1)).toMatchObject({ after: 'c1' })
+  await choose('Who', 'user:vera')
+  expect(window.location.search).toBe('?who=user%3Avera')
+  await choose('Resource', 'pole/web-service')
+  expect(queries().at(-1)).toEqual({
+    pageSize: '50',
+    actorType: 'User',
+    actorId: 'vera',
+    subjectType: 'pole/web-service',
   })
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click(),
-  )
-  expect(new URL(String(fetchMock.mock.calls.at(-1)![0])).searchParams.get('actorType')).toBe(
-    'System',
-  )
-
-  await render('Owner')
-
-  expect(container.querySelector<HTMLSelectElement>('form select')!.value).toBe('')
-  expect(new URL(String(fetchMock.mock.calls.at(-1)![0])).searchParams.get('actorType')).toBeNull()
 })
 
-it('sends the applied filters as UTC query parameters', async () => {
+it('reads the filters and the page from the address', async () => {
+  goTo(
+    '/activity?who=automation&resource=pole%2Fsecret&from=2026-12-01&to=2026-12-02&after=a&after=b',
+  )
   await render('Admin')
-  const form = container.querySelector('form[aria-label="Activity filters"]')!
-  const [from, to, actorType, actorId, subjectType] = [
-    ...form.querySelectorAll('input, select'),
-  ] as (HTMLInputElement | HTMLSelectElement)[]
-  const set = (element: HTMLInputElement | HTMLSelectElement, value: string) => {
-    const prototype =
-      element instanceof HTMLSelectElement
-        ? HTMLSelectElement.prototype
-        : HTMLInputElement.prototype
-    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value)
-    element.dispatchEvent(
-      new Event(element instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
-    )
-  }
-  await act(async () => {
-    set(from, '2026-12-01T00:00')
-    set(to, '2026-12-02T00:00')
-    set(actorType, 'User')
+  expect(field('Who').value).toBe('automation')
+  expect(field('Resource').value).toBe('pole/secret')
+  expect([field('From').value, field('To').value]).toEqual(['2026-12-01', '2026-12-02'])
+  expect(queries().at(-1)).toMatchObject({
+    actorType: 'Automation',
+    from: new Date(2026, 11, 1).toISOString(),
+    to: new Date(2026, 11, 3).toISOString(),
+    after: 'b',
   })
-  await act(async () => {
-    set(actorId, 'user-7')
-    set(subjectType, 'pole/web-service')
-  })
-  await act(async () => form.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+})
 
-  const query = new URL(String(fetchMock.mock.calls.at(-1)![0])).searchParams
-  expect(query.get('from')).toBe(new Date('2026-12-01T00:00').toISOString())
-  expect(query.get('to')).toBe(new Date('2026-12-02T00:00').toISOString())
-  expect(query.get('actorType')).toBe('User')
-  expect(query.get('actorId')).toBe('user-7')
-  expect(query.get('subjectType')).toBe('pole/web-service')
+it('asks for days in order before it applies them', async () => {
+  await render('Admin')
+  await choose('When', 'dates')
+  const before = queries().length
+  expect(window.location.search).toBe('')
+  await choose('From', '2026-12-05')
+  await choose('To', '2026-12-04')
+  expect(text()).toContain('The first day must not be after the last one.')
+  expect(window.location.search).toBe('?from=2026-12-05')
+  await choose('To', '2026-12-06')
+  expect(window.location.search).toBe('?from=2026-12-05&to=2026-12-06')
+  expect(queries().length).toBe(before + 2)
+})
+
+it('keeps the start of a period for all its pages and every render', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  try {
+    vi.setSystemTime(new Date('2026-12-20T10:00:00Z'))
+    goTo('/activity?when=7d')
+    nextCursor = 'c1'
+    await render('Admin')
+    await act(async () => vi.advanceTimersByTime(45000))
+    await render('Admin')
+    await click('Show older')
+    expect(window.location.search).toBe('?when=7d&after=c1')
+    const starts = queries().map(({ from }) => from)
+    expect(new Set(starts)).toEqual(new Set(['2026-12-13T10:00:00.000Z']))
+    expect(queries()).toHaveLength(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('says what the filters did not find and clears them', async () => {
+  records = []
+  goTo('/activity?who=user:vera&resource=pole/web-service&when=7d')
+  await render('Admin')
+  expect(text()).toContain('vera has not changed web services in the last 7 days.')
+  await click('Clear filters')
+  expect(window.location.search).toBe('')
+  expect(text()).toContain('No actions yet')
+})
+
+it('shows the whole address when a short name could mean another member', async () => {
+  records = [byPerson('p1', 'ada', 'ada@example.test'), byPerson('p2', 'vera', 'vera@example.test')]
+  members = () =>
+    jsonResponse([
+      { userId: 'ada', email: 'ada@example.test' },
+      { userId: 'ada-2', email: 'ada@partner.test' },
+      { userId: 'vera', email: 'vera@example.test' },
+    ])
+  await render('Admin')
+  expect(row('p1').textContent).toContain('ada@example.test started')
+  expect(row('p2').textContent).toContain('vera started')
+})
+
+it('keeps the records and the other choices when the members cannot be read', async () => {
+  records = [byPerson('p1', 'ada', 'ada@example.test')]
+  members = () => Promise.resolve(new Response('raw-secret-canary', { status: 503 }))
+  await render('Admin')
+  expect(row('p1').textContent).toContain('ada@example.test started')
+  expect([...(field('Who') as HTMLSelectElement).options].map((option) => option.text)).toEqual([
+    'Everyone',
+    'ada@example.test',
+    'GitOps and builds',
+    'Tokens',
+    'vPole',
+  ])
+  expect(text()).not.toContain('raw-secret-canary')
+})
+
+it('names a person of the address who is not a member without showing an ID', async () => {
+  records = []
+  goTo('/activity?who=user:u-left')
+  await render('Admin')
+  expect(field('Who').value).toBe('user:u-left')
+  expect(text()).toContain('A person who is not a member has not changed anything.')
+  expect(text()).not.toContain('u-left')
+})
+
+it('reads the source and the run of a GitOps record only when it is opened', async () => {
+  gitOps = (path) =>
+    path.endsWith('/runs/run-1')
+      ? jsonResponse({ id: 'run-1', trigger: 'Manual', requestedByUserId: 'vera' })
+      : jsonResponse({ id: 'src-1', repository: { displayUrl: 'https://git.example/team/shop' } })
+  await render('Admin')
+  const reads = () =>
+    fetchMock.mock.calls.filter(([url]) => String(url).includes('/gitops/')).length
+  expect(reads()).toBe(0)
+  await open('r1')
+  expect(reads()).toBe(2)
+  expect(row('r1').textContent).toContain('team/shop')
+  expect(row('r1').textContent).toContain('Started byvera@example.test')
+  expect(row('r1').textContent).toContain('Only changes by this source')
+})
+
+it('keeps the recorded source when it cannot be read', async () => {
+  await render('Admin')
+  await open('r1')
+  expect(row('r1').textContent).toContain('src-1')
+  expect(row('r1').textContent).toContain('Open the run')
+  expect(text()).not.toContain('raw-secret-canary')
+  expect(container.querySelector('[role="alert"]')).toBeNull()
+})
+
+it('links a deleted resource and offers its changes only where a page has them', async () => {
+  records = [
+    byGitOps,
+    {
+      ...byGitOps,
+      id: 'policy',
+      subjects: [{ type: 'pole/backup-policy', id: 'p', name: 'nightly', resourceGroupId: null }],
+      actionId: 'pole/backup-policy.deletion-requested',
+    },
+  ]
+  await render('Admin')
+  expect(row('r1').querySelector('a')!.getAttribute('href')).toContain('/home')
+  await open('r1')
+  expect(row('r1').textContent).toContain('All changes of legacy')
+  await open('policy')
+  expect(row('policy').textContent).toContain('the backup policy nightly')
+  expect(row('policy').textContent).not.toContain('All changes')
+})
+
+it('opens a record by a click on its row, but not by a click on a link in it', async () => {
+  await render('Admin')
+  const expanded = () => row('r1').querySelector('button')!.getAttribute('aria-expanded')
+  const link = row('r1').querySelector('a')!
+  link.addEventListener('click', (event) => event.preventDefault())
+  await act(async () => link.click())
+  expect(expanded()).toBe('false')
+  await act(async () => row('r1').querySelector('time')!.click())
+  expect(expanded()).toBe('true')
 })
 
 it('shows a refusal when the server denies the tenant view', async () => {

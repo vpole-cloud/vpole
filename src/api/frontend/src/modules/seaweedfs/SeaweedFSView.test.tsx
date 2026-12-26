@@ -122,6 +122,8 @@ beforeEach(() => {
         { id: 'bucket', name: 'assets', revision: 1, lifecycle: 'Active', secretId: 'secret' },
       ])
     if (path.endsWith('/instance/credentials')) return reveal
+    // Whoever acted in the activity is named after the members of the tenant.
+    if (path.endsWith('/members')) return json([])
     if (path.endsWith('/audit-records/resource'))
       return json({
         items: [
@@ -149,6 +151,7 @@ beforeEach(() => {
           },
         ],
         nextCursor: null,
+        retentionDays: 365,
       })
     if (path.endsWith('/resource-connections/endpoints'))
       return json({
@@ -240,8 +243,7 @@ it('shows the instance activity, including its bucket records', async () => {
     .at(-1)
   expect(request?.searchParams.get('resourceType')).toBe('pole/seaweedfs')
   expect(request?.searchParams.get('resourceId')).toBe('instance')
-  expect(container.textContent).toContain('version: 1 → 2')
-  expect(container.textContent).toContain('bucket assets')
+  expect(container.textContent).toContain('ada replaced the credentials of the bucket assets')
   // The hidden overview drops the revealed credential.
   expect(container.textContent).not.toContain('only-test-value')
 })

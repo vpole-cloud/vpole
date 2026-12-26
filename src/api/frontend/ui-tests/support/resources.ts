@@ -5,7 +5,8 @@
 // The Vitest fixtures in src/test/fixtures.ts only fill what the console's types need.
 import type { ResourceGroup, WebService, WebServiceDeployment } from '../../src/types'
 import type { FakePoleApi, RecordedRequest } from './fakePoleApi'
-import { page } from './world'
+import { member } from './members'
+import { alpha, page } from './world'
 
 const created = '2026-11-01T09:00:00Z'
 
@@ -380,8 +381,9 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
         : id === domainZone.id
           ? [domainZoneAuditRecord]
           : []
-    return { body: { items, nextCursor: null } }
+    return { body: auditPage(items) }
   })
+  tenantMembers(api)
   api.json('GET', '/api/v1/compute-profiles/available', [])
   api.json('GET', '/api/v1/deployment-targets/available', [])
   api.json('GET', '/api/v1/source-build-configurations', [])
@@ -666,6 +668,19 @@ export const domainZoneAuditRecord = {
   visibility: 'ResourceReaders',
   requestContext: null,
 }
+
+/** A page of audit records of an installation with the default retention time. */
+export const auditPage = (items: readonly unknown[], nextCursor: string | null = null) => ({
+  items,
+  nextCursor,
+  retentionDays: 365,
+})
+
+/** The members of Alpha, who give the people in the activity their short names. */
+export const tenantMembers = (api: FakePoleApi) =>
+  api.json('GET', `/api/v1/tenants/${alpha.id}/members`, [
+    { ...member('m-ada', 'ada@example.com', 'Owner'), userId: 'user-ada' },
+  ])
 
 /** An accepted image tag change of `service` by ada; `changes` vary the action, actor or fields. */
 export const auditRecord = (

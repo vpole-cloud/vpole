@@ -14,6 +14,7 @@ import {
   useTheme,
 } from './support/layout'
 import {
+  auditPage,
   auditRecord,
   availableComputeProfile,
   availableDeploymentTarget,
@@ -146,7 +147,7 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     },
     'postgres activity': {
       url: workspace('postgres', postgres.id, 'activity'),
-      heading: 'Activity',
+      heading: postgres.name,
     },
     'postgres credentials': {
       url: workspace('postgres', postgres.id, 'credentials'),
@@ -166,7 +167,7 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       url: workspace('redis', redis.id, 'configuration'),
       heading: 'Redis configuration',
     },
-    'redis activity': { url: workspace('redis', redis.id, 'activity'), heading: 'Activity' },
+    'redis activity': { url: workspace('redis', redis.id, 'activity'), heading: redis.name },
     'redis deletion': {
       url: workspace('redis', redis.id, 'overview'),
       heading: `Delete ${redis.name}?`,
@@ -228,12 +229,9 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     })
     api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
     api.on('GET', '/api/v1/audit-records/resource', (request) => ({
-      body: {
-        items: [
-          request.query.get('resourceType') === 'pole/redis' ? redisActivity : postgresActivity,
-        ],
-        nextCursor: null,
-      },
+      body: auditPage([
+        request.query.get('resourceType') === 'pole/redis' ? redisActivity : postgresActivity,
+      ]),
     }))
   }
 

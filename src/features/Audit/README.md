@@ -26,7 +26,7 @@ the host.
 subjects and the changes. The first subject is the resource the record belongs to; deployment,
 token or hostname actions add a second subject (for example `pole/resource-deployment`) so a
 timeline can name the exact deployment. WebService deployment subjects are named by their
-deployment target ID, and the console shows them as "deployment target <ID>". The contract
+deployment target ID, which the console never shows to a tenant. The contract
 rejects a call outside a transaction and throws on invalid input, which aborts the caller's
 transaction.
 
@@ -273,9 +273,10 @@ over the old one). A missing or unreadable
 file, and a failed lookup, are logged as warnings: the record is written with the attributes from
 the databases that answered, or none, and the change is never blocked. Files are read into memory.
 
-The console shows the request context under each entry: the address, place and network, the user
-agent and session, and a "Network data" credit for every source, linked when the source has an
-`AttributionUrl`.
+The console shows the request context when a record is opened: the address, place and network, the
+client and session, and the provider, database and build date of every source. The credit of every
+source stands below the list, linked when the source has an `AttributionUrl`, so it is visible
+without opening a record.
 
 ## Reading records
 
@@ -331,11 +332,14 @@ stores one group per subject, so it would only speed up requests for resources t
 see, at the cost of another multikey index entry per subject on every audit write. It is not
 added.
 
-The console shows the tenant history in the Activity view, hidden from Viewers and Members, and a
-resource's timeline in its Activity tab for WebServices, Redis and PostgreSQL. Function Apps have
-no console module yet; their records appear in the tenant history. Entries say "Change accepted",
-never "Applied", and fields without a recorded value are shown as changed. A successful change in
-the console refetches open timelines; there is no realtime topic.
+The console shows the tenant history on the page Activity, hidden from Viewers and Members, and a
+resource's timeline in the section Activity of its page. Function Apps have no console module yet;
+their records appear in the tenant history. Each record is a sentence that opens to its details. The
+page says that a record is an accepted action, never an applied one, and a field without a recorded
+value is shown as "Value is not recorded". A new action needs no console change: until
+`modules/audit/sentences.ts` has a sentence for it, the console shows its action ID in words with its
+first subject. A successful change in the console refetches open timelines, and the newest page is read
+again every minute; there is no realtime topic.
 
 ## Platform log
 

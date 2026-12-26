@@ -1,19 +1,17 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react'
 import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
 import { EmptyState } from '../../ui/components'
-import { ActivityFilters } from './ActivityView'
+import { ActivityPage } from './ActivityPage'
 import { auditApi } from './api'
-import { AuditRecordList } from './AuditRecordList'
 import { platformSubjectTypes } from './labels'
-import type { TenantAuditFilter } from './types'
+import { usePlatformPeople } from './useActivity'
 
 const deniedMessage = 'Platform activity is available to platform administrators.'
 
-/** Platform operations for platform administrators: catalogs, deployment targets, users, tenants and quotas. */
+/** Platform operations for platform administrators: catalogs, the cluster, users, tenants and quotas. */
 export function PlatformActivityView() {
   const { api, auth } = useAppServices()
   const scope = useApiScope(api)
@@ -24,27 +22,26 @@ export function PlatformActivityView() {
         <EmptyState title="Activity unavailable">{deniedMessage}</EmptyState>
       </section>
     )
-  // Filters and pages belong to one reader.
+  // Open records belong to one reader.
   return <PlatformActivity key={scope.identity} />
 }
 
 function PlatformActivity() {
   const { api } = useAppServices()
   const scope = useApiScope(api)
-  const [filter, setFilter] = useState<TenantAuditFilter>({})
+  const people = usePlatformPeople()
   const client = auditApi(api.baseUrl, scope.credential)
   return (
-    <section className="panel" aria-label="Platform activity">
-      <h1>Platform activity</h1>
-      <ActivityFilters onApply={setFilter} subjectTypes={platformSubjectTypes} />
-      <AuditRecordList
-        key={JSON.stringify(filter)}
-        label="Platform activity"
-        queryKey={['platform', filter]}
-        load={(after, signal) => client.platform(filter, after, signal)}
-        deniedMessage={deniedMessage}
-        emptyMessage="No accepted platform changes match these filters."
-      />
-    </section>
+    <ActivityPage
+      title="Platform activity"
+      label="Platform activity"
+      queryKey={['platform']}
+      load={client.platform}
+      people={people}
+      actors={['system']}
+      resourceTypes={platformSubjectTypes}
+      stranger="A person without recent records"
+      deniedMessage={deniedMessage}
+    />
   )
 }

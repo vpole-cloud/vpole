@@ -109,7 +109,7 @@ for (const theme of ['light', 'dark'] as const)
     ['Resources', `${address}/resources`, 'PostgreSQL'],
     ['Isolation', `${address}/isolation`, 'The namespace of “staging” is not ready'],
     ['Configuration', `${address}/configuration`, 'Edit resource group'],
-    ['Activity', `${address}/activity`, 'Activity'],
+    ['Activity', `${address}/activity`, 'created the isolation scope'],
   ] as const)
     test(`${name} of resource groups fits desktop and phone in the ${theme} theme`, async ({
       page,
