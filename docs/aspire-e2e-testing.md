@@ -279,11 +279,12 @@ and never queues a Hangfire job for every tick. Removing the optional interval d
 The first browser run may take several minutes while the pinned Playwright image is downloaded.
 Later runs reuse the local image and start the browser test immediately.
 
-## Multi-cluster and source-build behavior
+## One-cluster and source-build behavior
 
-The default full lab provides `default`, `workload-a`, and `workload-b`. Multi-cluster tests register
-the workload targets through the platform API, reconcile a WebService to both, disable one target,
-observe the isolated failure, re-enable it, and retry only its failed physical deployment.
+The default full lab provides `default`, `workload-a`, and `workload-b`. The installation under test manages
+only `default`. `MultiClusterWebServiceE2ETests` checks that `workload-a` is refused as a second cluster. Then it
+runs two services, disables the target, redeploys one of them, observes its failure, enables the target again and
+retries only the failed deployment.
 
 Source-build tests use Harbor and BuildKit running inside the lab's default cluster. The fixture
 opens temporary port-forwards for host-side API/buildctl access while image references use the
@@ -482,19 +483,19 @@ prerequisites and pre-existing failures block it. No focused result alone is a f
 Each family establishes an authoritative condition and owns restoration before changing state.
 Shared helpers do not remove tenant, ownership, UID, revision or generation fences.
 
-| Family              | Required condition                                                                           | Owned changes and cleanup                                                                        |
-| ------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Runtime logs        | Exact deployment, replacement Pod UID, container and read mode; one click starts one request | Owned workload; cancel exact stream on replacement, scope exit or close                          |
-| Source builds       | Accepted build/release IDs and terminal server state                                         | Register BuildKit recovery and Git stub revision restoration before mutation                     |
-| Multi-cluster       | Placement target and accepted rollout with current native observed generation                | Register target restoration before disable; remove each owned namespace with UID checks          |
-| Releases            | Accepted new release revision and current native readiness after retry                       | Restore target settings even if the mutation response was lost; then remove owned workload       |
-| Tenant workspace    | Known resource IDs and owned Pod/container, isolated tenant callbacks                        | Restore tenant context; cancel the exact old runtime request                                     |
-| Auth and GitHub     | Non-null journal and explicit authentication/source state                                    | Restore stub revision and temporary client/user settings                                         |
-| Functions / Orleans | Both owned silos admitted and expected cross-silo execution/stop behavior                    | Remove owned function/release resources; preserve normal stop budget                             |
-| Provider journeys   | Known profile/resource IDs and read-back configuration; loaded workspace before assertions   | Remove owned workloads before disabling their eligible profiles                                  |
-| Health              | Accepted revision/generation, Applied distinct from readiness, native observed rollout       | Remove owned workload and probe configuration; preserve freshness windows                        |
-| Storage             | Current target, known discovery IDs and bounded monotonic probes                             | Restore temporary target/storage settings; remove only owned resources                           |
-| Realtime            | Current acknowledged coverage and successful reads, independent transport outcomes           | Clear coverage on close/unsubscribe/navigation; fault held phases on intercepted request failure |
+| Family              | Required condition                                                                           | Owned changes and cleanup                                                                                    |
+| ------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Runtime logs        | Exact deployment, replacement Pod UID, container and read mode; one click starts one request | Register restoration of the original connection before rotation; cancel exact stream on replacement or close |
+| Source builds       | Accepted build/release IDs and terminal server state                                         | Register BuildKit recovery and Git stub revision restoration before mutation                                 |
+| Multi-cluster       | Placement target and accepted rollout with current native observed generation                | Register target restoration before disable; remove the owned namespace                                       |
+| Releases            | Accepted new release revision and current native readiness after retry                       | Restore target settings even if the mutation response was lost; then remove owned workload                   |
+| Tenant workspace    | Known resource IDs and owned Pod/container, isolated tenant callbacks                        | Restore tenant context; cancel the exact old runtime request                                                 |
+| Auth and GitHub     | Non-null journal and explicit authentication/source state                                    | Restore stub revision and temporary client/user settings                                                     |
+| Functions / Orleans | Both owned silos admitted and expected cross-silo execution/stop behavior                    | Remove owned function/release resources; preserve normal stop budget                                         |
+| Provider journeys   | Known profile/resource IDs and read-back configuration; loaded workspace before assertions   | Remove owned workloads before disabling their eligible profiles                                              |
+| Health              | Accepted revision/generation, Applied distinct from readiness, native observed rollout       | Remove owned workload and probe configuration; preserve freshness windows                                    |
+| Storage             | Current target, known discovery IDs and bounded monotonic probes                             | Restore temporary target/storage settings; remove only owned resources                                       |
+| Realtime            | Current acknowledged coverage and successful reads, independent transport outcomes           | Clear coverage on close/unsubscribe/navigation; fault held phases on intercepted request failure             |
 
 Use `TestResourceScope.RunAsync` to preserve body and cleanup failures together. Register every
 restoration before changing shared state, then attempt remaining cleanup even if one action fails.

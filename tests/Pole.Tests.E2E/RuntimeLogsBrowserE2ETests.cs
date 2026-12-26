@@ -49,12 +49,19 @@ public sealed class RuntimeLogsBrowserE2ETests(
             Assert.True(
                 replacedConfig != kubeconfig,
                 "The target kubeconfig server must be replaced without changing TLS identity.");
-            // The rotated connection reaches the same cluster through the relay, so the test can interrupt it.
-            var targetId = await RotateConnectionAsync(replacedConfig, lab.Context, ct);
+            // All later tests use the same target, and the relay ends with this test. So the restoration is registered
+            // before the rotation, whose response can be lost, and has its own time limit after a slow cleanup.
             resources.Defer(
                 "restore the original target connection",
-                cleanup => RotateConnectionAsync(kubeconfig, lab.Context, cleanup),
+                async _ =>
+                {
+                    relay.Resume();
+                    using var restoration = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+                    await RotateConnectionAsync(kubeconfig, lab.Context, restoration.Token);
+                },
                 "cleanup.target.restore");
+            // The rotated connection reaches the same cluster through the relay, so the test can interrupt it.
+            var targetId = await RotateConnectionAsync(replacedConfig, lab.Context, ct);
             var compute = await SendAsync(
                 HttpMethod.Post,
                 "/api/v1/platform/compute-profiles/",

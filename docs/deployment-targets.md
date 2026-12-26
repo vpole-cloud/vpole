@@ -221,7 +221,7 @@ All deployment-target endpoints require the platform-admin role:
 
 Configuration updates and credential rotation are revision-fenced. `POST` connects the cluster when bootstrap is disabled and makes it the default. When a cluster is already connected, `POST` returns `409 deployment-targets.cluster-already-connected`.
 
-The connected cluster cannot be deleted. To move to another cluster, install vPole again. The deletion described below still applies to a target that is not the default one, which only a damaged database can contain.
+The connected cluster cannot be deleted. To move to another cluster, install vPole again. The deletion described below still applies to a target that is not the default one. No current version creates such a target, but an earlier one could leave it in the database.
 
 Deletion is a retryable two-phase operation. Pole first persists `DeletionRequestedAtUtc` and turns off `AcceptsWorkloads`; this durable fence prevents any new workload or durable reference from being admitted. It then performs one indexed lookup in the central `DeploymentTargetReferences` registry and finally deletes the exact fenced version. If a reference still exists, the target remains visible as pending deletion and does not accept new workloads; remove the references and retry the same delete request.
 
