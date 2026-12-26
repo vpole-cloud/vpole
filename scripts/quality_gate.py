@@ -456,6 +456,8 @@ def check_e2e_shards(lanes, profile):
 
 
 def changed_csharp(base):
+    # Files that only the base changed since the branch started do not belong to this change.
+    base = git("merge-base", base, "HEAD")
     paths = set()
     for args in (("diff", "--name-only", "--diff-filter=ACMR", base), ("ls-files", "--others", "--exclude-standard")):
         paths.update(git(*args).splitlines())

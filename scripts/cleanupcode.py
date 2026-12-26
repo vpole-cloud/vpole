@@ -5,6 +5,7 @@
 """Check or apply pinned, formatting-only CleanupCode on selected C# files."""
 
 import argparse
+from collections import Counter
 import difflib
 import hashlib
 import json
@@ -21,16 +22,25 @@ PROFILE = "Pole Safe Cleanup"
 SETTINGS = "Pole.sln.DotSettings"
 TOOL = "jetbrains.resharper.globaltools"
 BATCH_CHAR_LIMIT = 20000
+MAX_PASSES = 3
+# The tool exits with 0 when it has expired, skips a file or cannot save one. Every batch therefore
+# contains this badly formatted file, and the log must name every file of the batch as cleaned.
+SAMPLE = "public   class PoleFormatSample{ public int  Sum( int a,int b ){return a+b;} }\n"
+CLEANED = re.compile(r"^<CleanupCode>[\\/](?:.*[\\/])?([^\\/]+\.cs)$")
+SKIPPED = re.compile(r"^<CleanupCode>[\\/].* - Skipping\b.*$")
+WARNING = re.compile(r"^warning\b", re.IGNORECASE)
+ERROR = re.compile(r"^(?:error|fatal)\b|^--- EXCEPTION", re.IGNORECASE)
 
 
 def validate_settings(root):
     manifest = json.loads((root / ".config/dotnet-tools.json").read_text())
     tool = manifest["tools"][TOOL]
     version = tool.get("version")
-    if (not isinstance(version, str)
-            or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", version)
-            or "jb" not in tool.get("commands", [])):
+    if not isinstance(version, str) or "jb" not in tool.get("commands", []):
         raise ValueError("CleanupCode must be pinned in .config/dotnet-tools.json")
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2,3}", version):
+        raise ValueError("CleanupCode must be pinned to a released version in .config/dotnet-tools.json, "
+                         f"because early-access builds expire: {version}")
     profiles = []
     for entry in ET.parse(root / SETTINGS).getroot():
         if "/CodeCleanup/Profiles/" in entry.get("{http://schemas.microsoft.com/winfx/2006/xaml}Key", ""):
@@ -122,6 +132,69 @@ def batches(paths):
         yield batch
 
 
+def batch_problem(copied, names, sample, lines):
+    """Explain why a batch with exit code 0 is no evidence, or return None."""
+    skipped = [line for line in lines if SKIPPED.match(line)]
+    if skipped:
+        return "CleanupCode skipped files: " + "; ".join(skipped)
+    # Runs on one computer share caches of the tool, and it warns when another run uses them.
+    # Only a warning that names a file of this run, for example an unsaved one, concerns the result.
+    problems = [line for line in lines if ERROR.match(line) or WARNING.match(line) and str(copied) in line]
+    if problems:
+        return "CleanupCode reported a problem: " + "; ".join(problems[:5])
+    text = sample.read_text(encoding="utf-8-sig")
+    if text == SAMPLE or "".join(text.split()) != "".join(SAMPLE.split()):
+        return "CleanupCode did not format the sample file, so it did not run correctly"
+    # The log has only base names, so files with the same name are counted.
+    cleaned = Counter(match.group(1) for match in map(CLEANED.match, lines) if match)
+    missing = Counter(Path(name).name for name in names) - cleaned
+    if missing:
+        return "CleanupCode did not name these files as cleaned: " + ", ".join(
+            name for name in names if Path(name).name in missing)
+    return None
+
+
+def format_copies(root, copied, paths, version, output, report, execute):
+    """Run the tool once on the temporary copies; return its exit code and require proof that it worked."""
+    # Without a solution CleanupCode can only format. It cannot remove casts,
+    # imports, argument names or reorder members, even if another profile drifts.
+    options = ["--settings=" + str(copied / SETTINGS), "--profile=" + PROFILE, "--no-updates", "--no-build",
+               "--verbosity=INFO", "--disable-settings-layers=GlobalAll;GlobalPerProduct;"
+               "SolutionShared;SolutionPersonal;ProjectShared;ProjectPersonal"]
+    planned = list(batches([str(copied / path) for path in paths]))
+    report["batches"] += len(planned)
+    print(f"CleanupCode {version}: {len(paths)} C# files, {len(planned)} batches.", flush=True)
+    sample = copied / f"pole-format-sample-{uuid.uuid4().hex}" / "PoleFormatSample.cs"
+    sample.parent.mkdir()
+    log_path = output / "tool.log"
+    for index, batch in enumerate(planned, 1):
+        print(f"CleanupCode batch {index}/{len(planned)}", flush=True)
+        sample.write_text(SAMPLE)
+        command = ["dotnet", "tool", "run", "jb", "--", "cleanupcode", *batch, str(sample), *options]
+        start = log_path.stat().st_size if log_path.exists() else 0
+        # A shared stream could join a harmless warning with a line that names a file of this run.
+        # The file is not on the disk of the copies: when that is full, the tool saves a truncated file
+        # with exit code 0, and its warning must not be lost as well.
+        with log_path.open("ab") as log, (output / "tool-errors.log").open("w+b") as errors:
+            result = execute(command, cwd=root, stdout=log, stderr=errors, check=False)
+            errors.seek(0)
+            log.write(b"\n" + errors.read())
+        report["tool_exit_code"] = result.returncode
+        lines = log_path.read_bytes()[start:].decode(errors="replace").splitlines()
+        names = [Path(path).relative_to(copied).as_posix() for path in batch]
+        problem = None if result.returncode else batch_problem(copied, names, sample, lines)
+        if result.returncode or problem:
+            print("\n".join(lines[-20:]), file=sys.stderr)
+            print(f"CleanupCode failed; inspect {log_path}.", file=sys.stderr)
+        if result.returncode:
+            report["status"] = "tool-failed"
+            return result.returncode
+        if problem:
+            report.update(status="incomplete", problem=problem)
+            raise ValueError(problem)
+    return 0
+
+
 def run(root, paths, write=False, execute=subprocess.run):
     root = Path(root).resolve()
     paths = selected_files(root, paths)
@@ -134,7 +207,7 @@ def run(root, paths, write=False, execute=subprocess.run):
     output = root / ".artifacts/cleanupcode" / uuid.uuid4().hex
     output.mkdir(parents=True)
     report = {"tool_version": version, "profile": PROFILE, "mode": "write" if write else "check",
-              "files": paths, "status": "running", "changed": [],
+              "files": paths, "status": "running", "changed": [], "batches": 0, "passes": 0,
               "settings_sha256": {p: hashlib.sha256(data).hexdigest() for p, data in configuration.items()}}
     try:
         with tempfile.TemporaryDirectory(prefix="pole-cleanupcode-") as temporary:
@@ -143,26 +216,20 @@ def run(root, paths, write=False, execute=subprocess.run):
                 target = copied / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
-            # Without a solution CleanupCode can only format. It cannot remove casts,
-            # imports, argument names or reorder members, even if another profile drifts.
-            options = ["--settings=" + str(copied / SETTINGS), "--profile=" + PROFILE, "--no-updates", "--no-build",
-                       "--verbosity=WARN", "--disable-settings-layers=GlobalAll;GlobalPerProduct;"
-                       "SolutionShared;SolutionPersonal;ProjectShared;ProjectPersonal"]
-            planned = list(batches([str(copied / path) for path in paths]))
-            report["batches"] = len(planned)
-            print(f"CleanupCode {version}: {len(paths)} C# files, {len(planned)} batches.", flush=True)
-            with (output / "tool.log").open("wb") as log:
-                for index, batch in enumerate(planned, 1):
-                    print(f"CleanupCode batch {index}/{len(planned)}", flush=True)
-                    command = ["dotnet", "tool", "run", "jb", "--", "cleanupcode", *batch, *options]
-                    result = execute(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, check=False)
-                    report["tool_exit_code"] = result.returncode
-                    if result.returncode:
-                        report["status"] = "tool-failed"
-                        diagnostics = (output / "tool.log").read_text(errors="replace").splitlines()[-20:]
-                        print("\n".join(diagnostics), file=sys.stderr)
-                        print(f"CleanupCode failed; inspect {output / 'tool.log'}.", file=sys.stderr)
-                        return result.returncode
+            # The first output of the tool is not always stable. Repeat it when writing, so that
+            # a later check accepts what was written.
+            pending = paths
+            while pending:
+                if report["passes"] == MAX_PASSES:
+                    report["status"] = "unstable"
+                    raise ValueError(f"The output of CleanupCode is not stable after {MAX_PASSES} passes, "
+                                     "nothing was written: " + ", ".join(pending))
+                report["passes"] += 1
+                previous = {path: (copied / path).read_bytes() for path in pending}
+                code = format_copies(root, copied, pending, version, output, report, execute)
+                if code:
+                    return code
+                pending = [path for path in pending if write and (copied / path).read_bytes() != previous[path]]
             after = {path: (copied / path).read_bytes() for path in paths}
             if any(not (root / p).is_file() or (root / p).is_symlink()
                    or (root / p).read_bytes() != data for p, data in {**before, **configuration}.items()):
