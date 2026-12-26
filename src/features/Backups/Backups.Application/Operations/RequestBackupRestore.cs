@@ -10,6 +10,7 @@ using Pole.Features.Backups.Application.Reconciliation;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
 using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.StorageProfiles.Contracts;
@@ -32,6 +33,7 @@ public union RequestBackupRestoreOutcome(
     BackupArchiveMissing,
     BackupCommandIdempotencyConflict,
     BackupRestoreStorageTooSmall,
+    DeploymentTargetWorkloadAdmissionError,
     BackupRestoreProfileChoiceRequired,
     BackupRestoreComputeRuntimeClassUnsupported,
     ComputeProfileResolutionError,
@@ -49,6 +51,7 @@ public union RequestBackupRestoreOutcome(
 public sealed class RequestBackupRestore(
     IMongoCollection<BackupArchive> archives,
     IMongoCollection<BackupOperation> operations,
+    AdmitDeploymentTargetForWorkload admitTarget,
     CheckBackupRestoreProfiles checkProfiles,
     VerifyBackupRestoreTarget verify,
     MongoRunTransaction transactions,
@@ -69,6 +72,12 @@ public sealed class RequestBackupRestore(
             return new BackupArchiveMissing();
         if (command.StorageGiB is { } storage && storage < archive.StorageGiB)
             return new BackupRestoreStorageTooSmall();
+
+        // A restore creates a new resource, so a pause refuses it here. Creating the resource repeats the check.
+        if (await admitTarget(
+                archive.Placement.DeploymentTargetId,
+                ct) is DeploymentTargetWorkloadAdmissionError paused)
+            return paused;
 
         var available = await checkProfiles.ExecuteAsync(archive, command.Profiles, command.StorageGiB, ct);
         return available switch

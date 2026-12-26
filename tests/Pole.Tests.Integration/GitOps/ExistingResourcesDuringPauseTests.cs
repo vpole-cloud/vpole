@@ -19,6 +19,7 @@ using Pole.Features.RedisServices.Application.Endpoints;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.SeaweedFS.Application.Commands;
 using Pole.Features.SeaweedFS.Application.Endpoints.Services;
+using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Domain;
@@ -61,15 +62,18 @@ public sealed class ExistingResourcesDuringPauseTests(
     [Fact]
     public async Task Postgres()
     {
+        await SeedPostgresPlanningCatalog();
+        await AssertCreationRefusedAsync(PostgresSnapshot());
         await InitializePostgres();
         await AssertUpdatesPassAsync(change => PostgresSnapshot(size: 5 + change));
+        await AssertRemovalWorksAsync(1);
     }
 
     [Fact]
     public async Task Web_services()
     {
         await EnablePublicWebTargetAsync();
-        await AssertUpdatesPassAsync(change => WebSnapshot("Public", change));
+        await AssertUpdatesPassAsync(change => WebSnapshot("Public", change), refusesCreation: true);
     }
 
     [Fact]
@@ -123,30 +127,24 @@ public sealed class ExistingResourcesDuringPauseTests(
         }
     }
 
+    /// <summary>PostgreSQL has its removal in <see cref="Postgres" />.</summary>
     [Fact]
     public async Task Removal_works()
     {
-        await AssertAppliedAsync(WebSnapshot("Private", 0));
-        var service = await Service();
-        await PauseAsync("turned off");
+        await ApplyEveryKindAsync();
 
-        await ConfirmRemovalAsync([], "remove-everything");
+        await AssertRemovalWorksAsync(3);
 
-        var current = await WebServices.Find(item => item.Id == service.Id).SingleOrDefaultAsync();
-        Assert.True(current is null || current.Lifecycle is DeletingWebServiceLifecycle);
+        Assert.IsType<DeletingSeaweedFSLifecycle>(
+            (await Fixture.Database.SeaweedFSServices().Find(_ => true).SingleAsync()).Lifecycle);
+        Assert.Equal(0, await DomainZones.CountDocumentsAsync(item => item.Domain.StartsWith("company.")));
     }
 
     /// <summary>The PostgreSQL feature tests cover its endpoints.</summary>
     [Fact]
     public async Task A_user_changes_and_deletes_every_kind()
     {
-        await EnablePublicWebTargetAsync();
-        await AddFunctionGatewayAsync();
-        await AssertAppliedAsync(
-        [
-            .. RedisSnapshot(), .. SeaweedFSSnapshot(), .. FunctionSnapshot(),
-            .. WebSnapshot("Public", 0), .. DomainZoneSnapshot(),
-        ]);
+        await ApplyEveryKindAsync();
 
         // Without the ownership of the source these are ordinary resources that a user manages.
         await Inventory.DeleteManyAsync(_ => true);
@@ -160,6 +158,31 @@ public sealed class ExistingResourcesDuringPauseTests(
 
         await PauseAsync("turned off");
         await DeleteAsUserAsync();
+    }
+
+    private async Task ApplyEveryKindAsync()
+    {
+        await EnablePublicWebTargetAsync();
+        await AddFunctionGatewayAsync();
+        await AssertAppliedAsync(
+        [
+            .. RedisSnapshot(), .. SeaweedFSSnapshot(), .. FunctionSnapshot(),
+            .. WebSnapshot("Public", 0), .. DomainZoneSnapshot(),
+        ]);
+    }
+
+    private async Task AssertRemovalWorksAsync(int workloads)
+    {
+        await PauseAsync("turned off");
+
+        await ConfirmRemovalAsync([], "remove-everything");
+
+        // A deleted storage service keeps its workload until its retention period ends.
+        var placements = await DbContext.ResourceDeployments
+            .Find(item => item.ResourceType != "pole/seaweedfs")
+            .ToListAsync();
+        Assert.Equal(workloads, placements.Count);
+        Assert.All(placements, item => Assert.Equal(ResourceDeploymentOperation.Delete, item.DesiredOperation));
     }
 
     /// <summary>The public target of the web tests has no source for the function gateway.</summary>
@@ -249,13 +272,7 @@ public sealed class ExistingResourcesDuringPauseTests(
         Func<Task>? settle = null)
     {
         if (refusesCreation)
-            foreach (var cause in Causes)
-            {
-                var target = await PauseAsync(cause);
-                await AssertBlockedAsync(snapshot(0), cause);
-                Assert.Equal(0, await DbContext.ResourceDeployments.CountDocumentsAsync(_ => true));
-                await ResumeAsync(target);
-            }
+            await AssertCreationRefusedAsync(snapshot(0));
 
         await AssertAppliedAsync(snapshot(0));
         var change = 0;
@@ -265,6 +282,17 @@ public sealed class ExistingResourcesDuringPauseTests(
                 await settle();
             var target = await PauseAsync(cause);
             await AssertAppliedAsync(snapshot(++change), cause);
+            await ResumeAsync(target);
+        }
+    }
+
+    private async Task AssertCreationRefusedAsync(ManifestFile[] files)
+    {
+        foreach (var cause in Causes)
+        {
+            var target = await PauseAsync(cause);
+            await AssertBlockedAsync(files, cause);
+            Assert.Equal(0, await DbContext.ResourceDeployments.CountDocumentsAsync(_ => true));
             await ResumeAsync(target);
         }
     }

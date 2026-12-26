@@ -147,7 +147,9 @@ export function NewWebServiceView({
             : 'Choose a source, configure the service, then build and deploy from Git.'}
         </p>
       </section>
-      {!creation.locked && <ClusterPauseNotice cluster={cluster} />}
+      {!creation.locked && (
+        <ClusterPauseNotice cluster={cluster} onCheck={() => void manager.refreshTargets()} />
+      )}
       {gitVisited && (
         <div hidden={mode !== 'git'}>
           <GitSourcePicker

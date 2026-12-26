@@ -21,6 +21,8 @@
         <ProjectReference Include="../../Outbox/Outbox.Contracts/Outbox.Contracts.csproj"/>
         <ProjectReference Include="../../ComputeProfiles/ComputeProfiles.Contracts/ComputeProfiles.Contracts.csproj"/>
         <ProjectReference Include="../../ComputeProfiles/ComputeProfiles.Contracts.HttpMapping/ComputeProfiles.Contracts.HttpMapping.csproj"/>
+        <ProjectReference Include="../../DeploymentTargets/DeploymentTargets.Contracts/DeploymentTargets.Contracts.csproj"/>
+        <ProjectReference Include="../../DeploymentTargets/DeploymentTargets.Contracts.HttpMapping/DeploymentTargets.Contracts.HttpMapping.csproj"/>
         <ProjectReference Include="../../StorageProfiles/StorageProfiles.Contracts/StorageProfiles.Contracts.csproj"/>
         <ProjectReference Include="../../StorageProfiles/StorageProfiles.Contracts.HttpMapping/StorageProfiles.Contracts.HttpMapping.csproj"/>
         <ProjectReference Include="../../ResourceGroups/ResourceGroups.Contracts/ResourceGroups.Contracts.csproj"/>

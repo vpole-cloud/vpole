@@ -153,7 +153,7 @@ beforeEach(() => {
     }
     if (path.endsWith('/resource-groups')) return json(page([group]))
     if (path.endsWith('/cluster')) return json(paused ? pausedCluster : openCluster)
-    if (path.endsWith('/deployment-targets/available')) return json([target])
+    if (path.endsWith('/deployment-targets/available')) return json(paused ? [] : [target])
     if (path.endsWith('/compute-profiles/available'))
       return json([{ id: 'profile', displayName: 'Default', isDefault: true }])
     if (path.endsWith('/releases')) return json({ activeRevision: 1, releases: page([]) })
@@ -276,6 +276,10 @@ async function fill(
 }
 async function fillCreateForm() {
   await click('New service')
+  await fillForm()
+}
+
+async function fillForm() {
   expect(requiredLabels(container)).toEqual([
     'Name',
     'Resource group',
@@ -823,6 +827,9 @@ it('creates no service while new applications are paused', async () => {
   await click('Check again')
   await vi.waitFor(() => expect(visibleText()).not.toContain('New applications are paused'))
   expect(textInput('pole-api').matches(':disabled')).toBe(false)
+  await fillForm()
+  await submit()
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true)
 })
 
 it('preserves a rejected creation draft and its concrete API failure', async () => {

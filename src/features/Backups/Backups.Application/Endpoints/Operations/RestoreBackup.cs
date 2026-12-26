@@ -16,6 +16,8 @@ using Pole.Features.Backups.Domain;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Contracts.HttpMapping;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.DeploymentTargets.Contracts.HttpMapping;
 using Pole.Features.StorageProfiles.Contracts;
 using Pole.Features.StorageProfiles.Contracts.HttpMapping;
 using Pole.Mediator;
@@ -54,6 +56,7 @@ public union RestoreBackupOutcome(
     BackupArchiveMissing,
     BackupCommandIdempotencyConflict,
     BackupRestoreStorageTooSmall,
+    DeploymentTargetWorkloadAdmissionError,
     BackupRestoreProfileChoiceRequired,
     BackupRestoreComputeRuntimeClassUnsupported,
     ComputeProfileResolutionError,
@@ -145,6 +148,7 @@ public sealed class RestoreBackupHandler(
             BackupArchiveMissing error => error,
             BackupCommandIdempotencyConflict error => error,
             BackupRestoreStorageTooSmall error => error,
+            DeploymentTargetWorkloadAdmissionError error => error,
             BackupRestoreProfileChoiceRequired error => error,
             BackupRestoreComputeRuntimeClassUnsupported error => error,
             ComputeProfileResolutionError error => error,
@@ -176,6 +180,8 @@ public static class RestoreBackupEndpoint
                     BackupArchiveMissing error => MapArchiveMissing(error),
                     BackupCommandIdempotencyConflict error => MapCommandIdempotencyConflict(error),
                     BackupRestoreStorageTooSmall error => MapRestoreStorageTooSmall(error),
+                    DeploymentTargetWorkloadAdmissionError error => DeploymentTargetContractHttpMappings
+                        .MapWorkloadAdmissionError(error),
                     BackupRestoreProfileChoiceRequired error => MapRestoreProfileChoiceRequired(error),
                     BackupRestoreComputeRuntimeClassUnsupported error => MapRestoreRuntimeClassUnsupported(error),
                     ComputeProfileResolutionError error => ComputeProfileContractHttpMappings.MapResolutionError(error),

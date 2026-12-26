@@ -69,7 +69,7 @@ public static class DeploymentTargetContractHttpMappings
                 ("eligibleDeploymentTargetIds", selection.EligibleDeploymentTargetIds)),
         };
 
-    private static HttpProblem MapWorkloadAdmissionError(DeploymentTargetWorkloadAdmissionError error) => error switch
+    public static HttpProblem MapWorkloadAdmissionError(DeploymentTargetWorkloadAdmissionError error) => error switch
     {
         DeploymentTargetNotFound notFound => ForTarget(
             HttpStatusCode.NotFound,

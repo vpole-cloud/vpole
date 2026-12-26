@@ -165,6 +165,7 @@ export function useWebServiceEligibility(
     availableTargets: targets.resource ?? [],
     targetsStatus: usableStatus(targets),
     targetsError: targets.error,
+    refreshTargets: targets.refresh,
     loadAvailableTargets,
     loadComputeProfiles,
     computeProfilesByTarget: Object.fromEntries(

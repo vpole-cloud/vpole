@@ -741,11 +741,19 @@ public sealed class BackupApiTests(
             restorePath,
             new { body.idempotencyKey, body.name, body.backupId, body.confirmed, storageGiB = 4 });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, tooSmall.StatusCode);
+        var targets = host.Services.GetRequiredService<TestDeploymentTargetLookup>();
+        targets.RejectNewWorkloads = true;
+        using var paused = await client.PostAsJsonAsync(restorePath, body);
+        Assert.Equal(HttpStatusCode.Conflict, paused.StatusCode);
+        Assert.Contains("deployment-targets.new-workloads-unavailable", await paused.Content.ReadAsStringAsync());
+        targets.RejectNewWorkloads = false;
         using var response = await client.PostAsJsonAsync(restorePath, body);
         Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
         var first = (await response.Content.ReadFromJsonAsync<BackupOperationDto>())!;
+        targets.RejectNewWorkloads = true;
         using var repeated = await client.PostAsJsonAsync(restorePath, body);
         Assert.Equal(first.Id, (await repeated.Content.ReadFromJsonAsync<BackupOperationDto>())!.Id);
+        targets.RejectNewWorkloads = false;
         using var conflict = await client.PostAsJsonAsync(
             restorePath,
             new { body.idempotencyKey, name = "another", body.backupId, body.confirmed });
