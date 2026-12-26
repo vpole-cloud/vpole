@@ -118,6 +118,7 @@ beforeEach(() => {
           currentGeneration: true,
           restartCount: 0,
           reasons: [],
+          releaseId: null,
         },
       ],
       events: [],
