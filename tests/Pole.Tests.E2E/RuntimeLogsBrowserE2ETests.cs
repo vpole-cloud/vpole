@@ -192,7 +192,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
             Assert.Equal(TestRunIdentity.Owner, nativeNamespace.Metadata.Labels[TestRunIdentity.OwnerLabel]);
             readinessTiming.Dispose();
             using var logContainersTiming = _timings.Measure("e2e.log-containers.ready");
-            var name = $"runtime-a-{suffix}";
+            var name = $"redis-runtime-a-{suffix}";
             var workload = await native.AppsV1.ReadNamespacedStatefulSetAsync(name, ns, cancellationToken: ct);
             var identity = new WorkloadIdentityLabels(
                 fixture.Alpha.DefaultTenantId,

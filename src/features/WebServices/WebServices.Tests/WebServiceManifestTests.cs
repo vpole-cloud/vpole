@@ -154,7 +154,7 @@ public sealed class WebServiceManifestTests
 
         var configMap = manifest.ToConfigMap();
 
-        Assert.Equal("api-gateway-config", configMap.Metadata.Name);
+        Assert.Equal("web-api-gateway-config", configMap.Metadata.Name);
         Assert.Equal("pole-apps", configMap.Metadata.NamespaceProperty);
         Assert.Equal("Development", configMap.Data["ASPNETCORE_ENVIRONMENT"]);
         Assert.Equal("pole-server", configMap.Metadata.Annotations["app.kubernetes.io/managed-by"]);
@@ -169,7 +169,7 @@ public sealed class WebServiceManifestTests
         var deployment = manifest.ToDeployment();
         var container = Assert.Single(deployment.Spec.Template.Spec.Containers);
 
-        Assert.Equal("api-gateway", deployment.Metadata.Name);
+        Assert.Equal("web-api-gateway", deployment.Metadata.Name);
         Assert.Equal("pole-apps", deployment.Metadata.NamespaceProperty);
         Assert.Equal(2, deployment.Spec.Replicas);
         Assert.Equal("registry.example.com/platform/api-gateway:2026.04.1", container.Image);
@@ -178,7 +178,7 @@ public sealed class WebServiceManifestTests
         Assert.Equal(8080, port.ContainerPort);
         Assert.Equal("TCP", port.Protocol);
         Assert.Equal("p0-80", port.Name);
-        Assert.Equal("api-gateway-config", Assert.Single(container.EnvFrom).ConfigMapRef.Name);
+        Assert.Equal("web-api-gateway-config", Assert.Single(container.EnvFrom).ConfigMapRef.Name);
         Assert.Equal("/health/startup", container.StartupProbe.HttpGet.Path);
         Assert.Equal("/health/live", container.LivenessProbe.HttpGet.Path);
         Assert.Equal("/health/ready", container.ReadinessProbe.HttpGet.Path);
@@ -424,7 +424,7 @@ public sealed class WebServiceManifestTests
 
         var service = manifest.ToService();
 
-        Assert.Equal("api-gateway-svc", service.Metadata.Name);
+        Assert.Equal("web-api-gateway-svc", service.Metadata.Name);
         Assert.Equal("pole-apps", service.Metadata.NamespaceProperty);
         Assert.Equal("ClusterIP", service.Spec.Type);
 
@@ -452,14 +452,14 @@ public sealed class WebServiceManifestTests
         var path = Assert.Single(ingress.Spec.Rules[0].Http.Paths);
         var tls = Assert.Single(ingress.Spec.Tls);
 
-        Assert.Equal("api-gateway-ing", ingress.Metadata.Name);
+        Assert.Equal("web-api-gateway-ing", ingress.Metadata.Name);
         Assert.Equal("pole-apps", ingress.Metadata.NamespaceProperty);
         Assert.Equal("nginx-private", ingress.Spec.IngressClassName);
-        Assert.Equal("api-gateway-svc", path.Backend.Service.Name);
+        Assert.Equal("web-api-gateway-svc", path.Backend.Service.Name);
         Assert.Equal(80, path.Backend.Service.Port.Number);
         Assert.Equal("pole-private-issuer", ingress.Metadata.Annotations["cert-manager.io/cluster-issuer"]);
         Assert.Equal(["api.example.com", "api.example.net"], tls.Hosts);
-        Assert.Equal("api-gateway-tls", tls.SecretName);
+        Assert.Equal("web-api-gateway-tls", tls.SecretName);
     }
 
     [Fact]
@@ -511,11 +511,28 @@ public sealed class WebServiceManifestTests
         var hpa = manifest.ToHorizontalPodAutoscaler();
 
         Assert.NotNull(hpa);
-        Assert.Equal("api-gateway-hpa", hpa.Metadata.Name);
+        Assert.Equal("web-api-gateway-hpa", hpa.Metadata.Name);
         Assert.Equal("pole-apps", hpa.Metadata.NamespaceProperty);
-        Assert.Equal("api-gateway", hpa.Spec.ScaleTargetRef.Name);
+        Assert.Equal("web-api-gateway", hpa.Spec.ScaleTargetRef.Name);
         Assert.Equal(2, hpa.Spec.MinReplicas);
         Assert.Equal(5, hpa.Spec.MaxReplicas);
+    }
+
+    [Fact]
+    public void Longest_name_stays_within_the_limit_of_a_Service_name()
+    {
+        var name = new string('a', 30);
+
+        Assert.All(
+            [
+                WebServiceInKubernetes.BuildDeploymentName(name),
+                WebServiceInKubernetes.BuildConfigMapName(name),
+                WebServiceInKubernetes.BuildServiceName(name),
+                WebServiceInKubernetes.BuildIngressName(name),
+                WebServiceInKubernetes.BuildTlsSecretName(name),
+                WebServiceInKubernetes.BuildAutoscalerName(name),
+            ],
+            item => Assert.InRange(item.Length, 1, 63));
     }
 
     private static WebServiceInKubernetes CreateSubject(

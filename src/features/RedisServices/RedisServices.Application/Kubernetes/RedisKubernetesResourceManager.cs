@@ -15,10 +15,30 @@ public sealed record RedisKubernetesApplyFailed(
 
 public sealed record RedisKubernetesApplied;
 
-public union RedisKubernetesApplyOutcome(RedisKubernetesApplied, RedisKubernetesApplyFailed);
+/// <summary>An object with one of our names belongs to something else. It was left unchanged.</summary>
+public sealed record RedisKubernetesOwnershipConflict(
+    string Message
+);
+
+public union RedisKubernetesApplyOutcome(
+    RedisKubernetesApplied,
+    RedisKubernetesApplyFailed,
+    RedisKubernetesOwnershipConflict);
+
+public sealed record RedisKubernetesDeleted;
+
+public union RedisKubernetesDeleteOutcome(RedisKubernetesDeleted, RedisKubernetesOwnershipConflict);
+
+public sealed record RedisKubernetesCleanup(
+    string Name,
+    string Namespace,
+    WorkloadIdentityLabels Identity
+);
 
 public static class RedisKubernetesResourceManager
 {
+    private const int MaximumDeleteAttempts = 3;
+
     public static async Task CreateAsync(
         IKubernetes kubernetes,
         RedisInKubernetes redis,
@@ -79,8 +99,16 @@ public static class RedisKubernetesResourceManager
             stage = "preparing the Service manifest";
             var service = redis.ToService();
 
+            stage = "checking the volume claim";
+            if (await ReadIfExistsAsync(() => kubernetes.CoreV1.ReadNamespacedPersistentVolumeClaimAsync(
+                    redis.VolumeClaimName,
+                    redis.Namespace,
+                    cancellationToken: cancellationToken)) is { } claim &&
+                !KubernetesWorkloadObservation.Owns(claim.Metadata, redis.PlacementIdentity))
+                return Conflict("PersistentVolumeClaim");
+
             stage = "applying the StatefulSet";
-            await CreateOrReplaceAsync(
+            var statefulSetApplied = await CreateOrReplaceAsync(
                 () => kubernetes.AppsV1.CreateNamespacedStatefulSetAsync(
                     statefulSet,
                     redis.Namespace,
@@ -91,16 +119,22 @@ public static class RedisKubernetesResourceManager
                         statefulSet.Metadata.Name,
                         redis.Namespace,
                         cancellationToken: cancellationToken);
+                    if (!KubernetesWorkloadObservation.Owns(existing.Metadata, redis.PlacementIdentity))
+                        return false;
+
                     statefulSet.Metadata.ResourceVersion = existing.Metadata.ResourceVersion;
                     await kubernetes.AppsV1.ReplaceNamespacedStatefulSetAsync(
                         statefulSet,
                         statefulSet.Metadata.Name,
                         redis.Namespace,
                         cancellationToken: cancellationToken);
+                    return true;
                 });
+            if (!statefulSetApplied)
+                return Conflict("StatefulSet");
 
             stage = "applying the Service";
-            await CreateOrReplaceAsync(
+            var serviceApplied = await CreateOrReplaceAsync(
                 () => kubernetes.CoreV1.CreateNamespacedServiceAsync(
                     service,
                     redis.Namespace,
@@ -111,15 +145,19 @@ public static class RedisKubernetesResourceManager
                         service.Metadata.Name,
                         redis.Namespace,
                         cancellationToken: cancellationToken);
+                    if (!KubernetesWorkloadObservation.Owns(existing.Metadata, redis.PlacementIdentity))
+                        return false;
+
                     PreserveServiceOwnedFields(service, existing);
                     await kubernetes.CoreV1.ReplaceNamespacedServiceAsync(
                         service,
                         service.Metadata.Name,
                         redis.Namespace,
                         cancellationToken: cancellationToken);
+                    return true;
                 });
 
-            return new RedisKubernetesApplied();
+            return serviceApplied ? new RedisKubernetesApplied() : Conflict("Service");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -131,32 +169,106 @@ public static class RedisKubernetesResourceManager
         }
     }
 
-    public static async Task DeleteAsync(
+    /// <summary>Deletes every object of this Redis. An object of another owner stays and is reported afterwards.</summary>
+    public static async Task<RedisKubernetesDeleteOutcome> DeleteAsync(
         IKubernetes kubernetes,
-        string redisName,
-        string @namespace,
+        RedisKubernetesCleanup request,
         CancellationToken cancellationToken = default)
     {
-        await KubernetesExtensions.DeleteIfExistsAsync(() => kubernetes.AppsV1.DeleteNamespacedStatefulSetAsync(
-            name: redisName,
-            namespaceParameter: @namespace,
-            cancellationToken: cancellationToken));
+        var statefulSetName = RedisInKubernetes.BuildStatefulSetName(request.Name);
+        var statefulSetDeleted = await DeleteOwnedAsync(
+            () => kubernetes.AppsV1.ReadNamespacedStatefulSetAsync(
+                statefulSetName,
+                request.Namespace,
+                cancellationToken: cancellationToken),
+            options => kubernetes.AppsV1.DeleteNamespacedStatefulSetAsync(
+                statefulSetName,
+                request.Namespace,
+                body: options,
+                cancellationToken: cancellationToken),
+            request.Identity);
 
-        await KubernetesExtensions.DeleteIfExistsAsync(() => kubernetes.CoreV1.DeleteNamespacedServiceAsync(
-            name: RedisInKubernetes.BuildServiceName(redisName),
-            namespaceParameter: @namespace,
-            cancellationToken: cancellationToken));
+        var serviceName = RedisInKubernetes.BuildServiceName(request.Name);
+        var serviceDeleted = await DeleteOwnedAsync(
+            () => kubernetes.CoreV1.ReadNamespacedServiceAsync(
+                serviceName,
+                request.Namespace,
+                cancellationToken: cancellationToken),
+            options => kubernetes.CoreV1.DeleteNamespacedServiceAsync(
+                serviceName,
+                request.Namespace,
+                body: options,
+                cancellationToken: cancellationToken),
+            request.Identity);
+
+        if (!statefulSetDeleted)
+            return Conflict("StatefulSet");
+
+        return serviceDeleted ? new RedisKubernetesDeleted() : Conflict("Service");
     }
 
-    private static async Task CreateOrReplaceAsync(Func<Task> createCall, Func<Task> replaceCall)
+    private static RedisKubernetesOwnershipConflict Conflict(string kind) =>
+        new($"A {kind} with the name of this Redis belongs to another resource.");
+
+    /// <summary>Returns false when the object belongs to something else and was not deleted.</summary>
+    private static async Task<bool> DeleteOwnedAsync<T>(
+        Func<Task<T>> read,
+        Func<V1DeleteOptions, Task> delete,
+        WorkloadIdentityLabels identity)
+        where T : class, IKubernetesObject<V1ObjectMeta>
+    {
+        for (var attempt = 1;; attempt++)
+        {
+            if (await ReadIfExistsAsync(read) is not { } existing)
+                return true;
+            if (!KubernetesWorkloadObservation.Owns(existing.Metadata, identity))
+                return false;
+
+            var checkedObject = new V1DeleteOptions
+            {
+                Preconditions = new V1Preconditions
+                {
+                    Uid = existing.Metadata.Uid,
+                    ResourceVersion = existing.Metadata.ResourceVersion,
+                },
+            };
+            try
+            {
+                await KubernetesExtensions.DeleteIfExistsAsync(() => delete(checkedObject));
+                return true;
+            }
+            catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.Conflict &&
+                                                    attempt < MaximumDeleteAttempts)
+            {
+                // The object changed after the check, for example its status, so check it again.
+            }
+        }
+    }
+
+    private static async Task<T?> ReadIfExistsAsync<T>(Func<Task<T>> read)
+        where T : class
+    {
+        try
+        {
+            return await read();
+        }
+        catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Returns false when the existing object belongs to something else and was not replaced.</summary>
+    private static async Task<bool> CreateOrReplaceAsync(Func<Task> createCall, Func<Task<bool>> replaceOwnedCall)
     {
         try
         {
             await createCall();
+            return true;
         }
         catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.Conflict)
         {
-            await replaceCall();
+            return await replaceOwnedCall();
         }
     }
 

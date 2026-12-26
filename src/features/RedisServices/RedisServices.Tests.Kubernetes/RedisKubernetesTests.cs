@@ -52,27 +52,28 @@ public sealed class RedisKubernetesTests(
             redisInKubernetes,
             RedisResourceDeploymentMetadata.Create(1, DateTime.UtcNow));
         Assert.IsType<RedisKubernetesApplied>(outcome.Value);
-        await WaitForStatefulSetReadyAsync(redis.Name);
+        await WaitForStatefulSetReadyAsync(redisInKubernetes.StatefulSetName);
 
         await using var portForward = await KubernetesPortForwardSession.StartAsync(
             Target,
             NamespaceName,
-            $"service/{RedisInKubernetes.BuildServiceName(redis.Name)}",
+            $"service/{redisInKubernetes.ServiceName}",
             remotePort: 6379);
         await using var connection = await ConnectionMultiplexer.ConnectAsync(
             $"127.0.0.1:{portForward.LocalPort},connectTimeout=15000,syncTimeout=15000,abortConnect=false");
         var pong = await connection.GetDatabase().PingAsync();
 
         Assert.True(pong > TimeSpan.Zero);
+        var podName = $"{redisInKubernetes.StatefulSetName}-0";
 
         for (var scrape = 0; scrape < 20; scrape++)
             Assert.Contains(
                 "\nredis_up 1\n",
-                await ReadPodMetricsAsync($"{redis.Name}-0", RedisMetricsExporter.Port),
+                await ReadPodMetricsAsync(podName, RedisMetricsExporter.Port),
                 StringComparison.Ordinal);
 
         // A restarted exporter would make the pod unready and take Redis out of its Service.
-        var pod = await Kubernetes.CoreV1.ReadNamespacedPodAsync($"{redis.Name}-0", NamespaceName);
+        var pod = await Kubernetes.CoreV1.ReadNamespacedPodAsync(podName, NamespaceName);
         Assert.Equal(
             [("metrics", true, 0), ("redis", true, 0)],
             pod.Status.ContainerStatuses.Select(status => (status.Name, status.Ready, status.RestartCount)).Order());
@@ -138,18 +139,20 @@ public sealed class RedisKubernetesTests(
             };
         await Kubernetes.AppsV1.CreateNamespacedStatefulSetAsync(statefulSet, NamespaceName);
         await Kubernetes.CoreV1.CreateNamespacedServiceAsync(manifest.ToService(), NamespaceName);
-        await WaitForStatefulSetReadyAsync(redis.Name);
+        await WaitForStatefulSetReadyAsync(manifest.StatefulSetName);
 
-        await RedisKubernetesResourceManager.DeleteAsync(Kubernetes, redis.Name, NamespaceName);
+        Assert.IsType<RedisKubernetesDeleted>(
+            (await RedisKubernetesResourceManager.DeleteAsync(
+                Kubernetes,
+                new RedisKubernetesCleanup(redis.Name, NamespaceName, manifest.PlacementIdentity))).Value);
+        var podName = $"{manifest.StatefulSetName}-0";
 
         await AssertResourceDeletedAsync(
-            $"PersistentVolumeClaim/redis-data-{redis.Name}-0",
-            () => Kubernetes.CoreV1.ReadNamespacedPersistentVolumeClaimAsync(
-                $"redis-data-{redis.Name}-0",
-                NamespaceName));
+            $"PersistentVolumeClaim/{manifest.VolumeClaimName}",
+            () => Kubernetes.CoreV1.ReadNamespacedPersistentVolumeClaimAsync(manifest.VolumeClaimName, NamespaceName));
         await AssertResourceDeletedAsync(
-            $"Pod/{redis.Name}-0",
-            () => Kubernetes.CoreV1.ReadNamespacedPodAsync($"{redis.Name}-0", NamespaceName));
+            $"Pod/{podName}",
+            () => Kubernetes.CoreV1.ReadNamespacedPodAsync(podName, NamespaceName));
     }
 
     /// <summary>Waits until Pole reports the generation as ready and returns the UID of its current pod.</summary>

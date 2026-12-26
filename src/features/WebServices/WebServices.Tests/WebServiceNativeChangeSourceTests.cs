@@ -66,11 +66,11 @@ public sealed class WebServiceNativeChangeSourceTests
         Assert.Contains(
             api.Requests,
             uri => Uri.UnescapeDataString(uri.Query)
-                .Contains("metadata.name=application-svc", StringComparison.Ordinal));
+                .Contains("metadata.name=web-application-svc", StringComparison.Ordinal));
         Assert.Contains(
             api.Requests,
             uri => Uri.UnescapeDataString(uri.Query)
-                .Contains("metadata.name=application-ing", StringComparison.Ordinal));
+                .Contains("metadata.name=web-application-ing", StringComparison.Ordinal));
         cancellation.Cancel();
         await changes.DisposeAsync();
     }
@@ -544,7 +544,7 @@ internal sealed class NativeObservationTestApi : DelegatingHandler
             new V1ServiceList
             {
                 Metadata = ListMetadata("service-list"),
-                Items = [new V1Service { Metadata = Metadata("application-svc", "service") }],
+                Items = [new V1Service { Metadata = Metadata("web-application-svc", "service") }],
             }),
         "ingresses" => KubernetesJson.Serialize(
             new V1IngressList
@@ -588,7 +588,7 @@ internal sealed class NativeObservationTestApi : DelegatingHandler
     {
         ApiVersion = "apps/v1",
         Kind = "Deployment",
-        Metadata = Metadata("application", ControllerUid),
+        Metadata = Metadata("web-application", ControllerUid),
     };
 
     public V1ReplicaSet Replica(string uid, string parent) => new()

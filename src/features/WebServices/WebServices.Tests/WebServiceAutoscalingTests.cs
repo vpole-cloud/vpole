@@ -108,9 +108,12 @@ public sealed class WebServiceAutoscalingTests
             };
 
         Assert.IsType<WebServiceKubernetesApplyRejected>((await Apply(client, service)).Value);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            WebServiceKubernetesResourceManager.DeleteAsync(client, Cleanup(service)));
         Assert.Empty(handler.Writes);
+
+        Assert.IsType<WebServiceKubernetesOwnershipConflict>(
+            (await WebServiceKubernetesResourceManager.DeleteAsync(client, Cleanup(service))).Value);
+        Assert.True(handler.Contains("horizontalpodautoscalers", service.AutoscalerName));
+        Assert.False(handler.Contains("deployments", service.DeploymentName));
     }
 
     [Fact]
@@ -166,7 +169,7 @@ public sealed class WebServiceAutoscalingTests
         handler.Resource("deployments", service.DeploymentName)["metadata"]!["labels"]!["vpole.cloud/resource-id"]
             = "foreign";
 
-        Assert.IsType<WebServiceKubernetesApplyFailed>((await Apply(client, service)).Value);
+        Assert.IsType<WebServiceKubernetesApplyRejected>((await Apply(client, service)).Value);
         Assert.False(handler.Contains("horizontalpodautoscalers", service.AutoscalerName));
     }
 

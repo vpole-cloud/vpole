@@ -89,7 +89,7 @@ public sealed class RedisNativeObservationTests
         var controllerQuery = Uri.UnescapeDataString(api.Requests.First().Query);
         foreach (var key in Identity.ToDictionary().Keys)
             Assert.Contains(key, controllerQuery);
-        Assert.Contains("metadata.name=cache", controllerQuery);
+        Assert.Contains("metadata.name=redis-cache", controllerQuery);
         cancellation.Cancel();
         await changes.DisposeAsync();
         Assert.All(api.Streams, stream => Assert.True(stream.Disposed));
@@ -532,7 +532,7 @@ internal sealed class RedisNativeTestApi : DelegatingHandler
 
         var data = kind switch
         {
-            "cache" => KubernetesJson.Serialize(ReadController()),
+            "redis-cache" => KubernetesJson.Serialize(ReadController()),
             "statefulsets" => KubernetesJson.Serialize(
                 new V1StatefulSetList
                 {
@@ -620,7 +620,7 @@ internal sealed class RedisNativeTestApi : DelegatingHandler
 
     internal V1StatefulSet Controller()
     {
-        var meta = Metadata("cache", ControllerUid);
+        var meta = Metadata("redis-cache", ControllerUid);
         if (ControllerMismatch == "namespace")
             meta.NamespaceProperty = "foreign";
         else if (ControllerMismatch == "name")
@@ -674,7 +674,7 @@ internal sealed class RedisNativeTestApi : DelegatingHandler
     {
         ApiVersion = "v1",
         Kind = "Service",
-        Metadata = Metadata("cache-svc", ServiceUid),
+        Metadata = Metadata("redis-cache-svc", ServiceUid),
     };
 
     internal V1EndpointSlice Slice(string uid) => new()
@@ -690,11 +690,13 @@ internal sealed class RedisNativeTestApi : DelegatingHandler
             Uid = uid,
             NamespaceProperty = "owned",
             ResourceVersion = "opaque-" + uid,
-            Labels = new Dictionary<string, string> { ["kubernetes.io/service-name"] = "cache-svc" },
+            Labels = new Dictionary<string, string> { ["kubernetes.io/service-name"] = "redis-cache-svc" },
             OwnerReferences =
             [
                 new V1OwnerReference
-                    { Name = "cache-svc", Uid = ServiceUid, Kind = "Service", ApiVersion = "v1", Controller = true },
+                {
+                    Name = "redis-cache-svc", Uid = ServiceUid, Kind = "Service", ApiVersion = "v1", Controller = true
+                },
             ],
         },
     };

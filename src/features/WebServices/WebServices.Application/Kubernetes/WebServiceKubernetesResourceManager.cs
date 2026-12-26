@@ -27,6 +27,15 @@ public union WebServiceKubernetesApplyOutcome(
     WebServiceKubernetesApplyFailed,
     WebServiceKubernetesApplyRejected);
 
+public sealed record WebServiceKubernetesDeleted;
+
+/// <summary>Objects with our names belong to something else. They were left unchanged.</summary>
+public sealed record WebServiceKubernetesOwnershipConflict(
+    string Message
+);
+
+public union WebServiceKubernetesDeleteOutcome(WebServiceKubernetesDeleted, WebServiceKubernetesOwnershipConflict);
+
 public sealed record WebServiceKubernetesCleanup(
     string Name,
     string Namespace,
@@ -35,6 +44,12 @@ public sealed record WebServiceKubernetesCleanup(
 
 public static class WebServiceKubernetesResourceManager
 {
+    public const string OwnershipConflictCode = "KubernetesOwnershipConflict";
+
+    // cert-manager writes the TLS Secret, so it carries this name of its certificate and none of our labels.
+    private const string CertificateNameAnnotation = "cert-manager.io/certificate-name";
+    private const int MaximumDeleteAttempts = 3;
+
     public static async Task<bool> DeleteIngressForGenerationAsync(
         IKubernetes kubernetes,
         WebServiceInKubernetes webService,
@@ -122,6 +137,7 @@ public static class WebServiceKubernetesResourceManager
         if (secret is null)
             return;
 
+        // The web services of a namespace share this Secret, so it has no single owner to check.
         await CreateOrReplaceAsync(
             () => kubernetes.CoreV1.CreateNamespacedSecretAsync(
                 secret,
@@ -139,6 +155,7 @@ public static class WebServiceKubernetesResourceManager
                     secret.Metadata.Name,
                     webService.Namespace,
                     cancellationToken: cancellationToken);
+                return true;
             });
     }
 
@@ -298,7 +315,7 @@ public static class WebServiceKubernetesResourceManager
             var ingress = webService.ToIngress(deploymentMetadata);
 
             stage = "applying the ConfigMap";
-            await CreateOrReplaceAsync(
+            var configMapApplied = await CreateOrReplaceAsync(
                 () => kubernetes.CoreV1.CreateNamespacedConfigMapAsync(
                     configMap,
                     webService.Namespace,
@@ -309,15 +326,22 @@ public static class WebServiceKubernetesResourceManager
                         configMap.Metadata.Name,
                         webService.Namespace,
                         cancellationToken: cancellationToken);
+                    if (!KubernetesWorkloadObservation.Owns(existing.Metadata, webService.PlacementIdentity))
+                        return false;
+
                     configMap.Metadata.ResourceVersion = existing.Metadata.ResourceVersion;
                     await kubernetes.CoreV1.ReplaceNamespacedConfigMapAsync(
                         configMap,
                         configMap.Metadata.Name,
                         webService.Namespace,
                         cancellationToken: cancellationToken);
+                    return true;
                 });
+            if (!configMapApplied)
+                return ApplyConflict("ConfigMap");
+
             stage = "applying the Deployment";
-            await CreateOrReplaceAsync(
+            var deploymentApplied = await CreateOrReplaceAsync(
                 () => kubernetes.AppsV1.CreateNamespacedDeploymentAsync(
                     deployment,
                     webService.Namespace,
@@ -328,13 +352,20 @@ public static class WebServiceKubernetesResourceManager
                         deployment.Metadata.Name,
                         webService.Namespace,
                         cancellationToken: cancellationToken);
+                    if (!KubernetesWorkloadObservation.Owns(existing.Metadata, webService.PlacementIdentity))
+                        return false;
+
                     PreserveDeploymentScale(deployment, existing, webService);
                     await kubernetes.AppsV1.ReplaceNamespacedDeploymentAsync(
                         deployment,
                         deployment.Metadata.Name,
                         webService.Namespace,
                         cancellationToken: cancellationToken);
+                    return true;
                 });
+            if (!deploymentApplied)
+                return ApplyConflict("Deployment");
+
             if (webService.WebService.Spec.Autoscaling is not null)
             {
                 stage = "applying the autoscaling policy";
@@ -347,7 +378,7 @@ public static class WebServiceKubernetesResourceManager
             }
 
             stage = "applying the Service";
-            await CreateOrReplaceAsync(
+            var serviceApplied = await CreateOrReplaceAsync(
                 () => kubernetes.CoreV1.CreateNamespacedServiceAsync(
                     service,
                     webService.Namespace,
@@ -358,13 +389,20 @@ public static class WebServiceKubernetesResourceManager
                         service.Metadata.Name,
                         webService.Namespace,
                         cancellationToken: cancellationToken);
+                    if (!KubernetesWorkloadObservation.Owns(existing.Metadata, webService.PlacementIdentity))
+                        return false;
+
                     PreserveServiceOwnedFields(service, existing);
                     await kubernetes.CoreV1.ReplaceNamespacedServiceAsync(
                         service,
                         service.Metadata.Name,
                         webService.Namespace,
                         cancellationToken: cancellationToken);
+                    return true;
                 });
+            if (!serviceApplied)
+                return ApplyConflict("Service");
+
             stage = "applying the Ingress";
             if (ingress is null)
             {
@@ -404,46 +442,150 @@ public static class WebServiceKubernetesResourceManager
         }
     }
 
-    public static async Task DeleteAsync(
+    /// <summary>Deletes every object of this web service. Objects of another owner stay and are reported afterwards.</summary>
+    public static async Task<WebServiceKubernetesDeleteOutcome> DeleteAsync(
         IKubernetes kubernetes,
         WebServiceKubernetesCleanup request,
         CancellationToken cancellationToken = default)
     {
-        var existing = await ReadAutoscalerAsync(kubernetes, request, cancellationToken);
-        if (existing is not null)
+        var tlsSecretName = WebServiceInKubernetes.BuildTlsSecretName(request.Name);
+        (string Kind, Func<Task<bool>> DeleteOwned)[] objects =
+        [
+            ("HorizontalPodAutoscaler",
+                () => DeleteOwnedAsync(
+                    () => ReadAutoscalerAsync(kubernetes, request, cancellationToken),
+                    existing => OwnsAutoscaler(existing, request),
+                    existing => DeleteAutoscalerAsync(kubernetes, existing, cancellationToken))),
+            ("Ingress",
+                () => DeleteOwnedAsync(
+                    () => ReadIfExistsAsync(() => kubernetes.NetworkingV1.ReadNamespacedIngressAsync(
+                        WebServiceInKubernetes.BuildIngressName(request.Name),
+                        request.Namespace,
+                        cancellationToken: cancellationToken)),
+                    Owns,
+                    existing => kubernetes.NetworkingV1.DeleteNamespacedIngressAsync(
+                        existing.Metadata.Name,
+                        request.Namespace,
+                        body: OnlyIfUnchanged(existing.Metadata),
+                        cancellationToken: cancellationToken))),
+            ("Service",
+                () => DeleteOwnedAsync(
+                    () => ReadIfExistsAsync(() => kubernetes.CoreV1.ReadNamespacedServiceAsync(
+                        WebServiceInKubernetes.BuildServiceName(request.Name),
+                        request.Namespace,
+                        cancellationToken: cancellationToken)),
+                    Owns,
+                    existing => kubernetes.CoreV1.DeleteNamespacedServiceAsync(
+                        existing.Metadata.Name,
+                        request.Namespace,
+                        body: OnlyIfUnchanged(existing.Metadata),
+                        cancellationToken: cancellationToken))),
+            ("Deployment",
+                () => DeleteOwnedAsync(
+                    () => ReadIfExistsAsync(() => kubernetes.AppsV1.ReadNamespacedDeploymentAsync(
+                        WebServiceInKubernetes.BuildDeploymentName(request.Name),
+                        request.Namespace,
+                        cancellationToken: cancellationToken)),
+                    Owns,
+                    existing => kubernetes.AppsV1.DeleteNamespacedDeploymentAsync(
+                        existing.Metadata.Name,
+                        request.Namespace,
+                        body: OnlyIfUnchanged(existing.Metadata),
+                        cancellationToken: cancellationToken))),
+            ("ConfigMap",
+                () => DeleteOwnedAsync(
+                    () => ReadIfExistsAsync(() => kubernetes.CoreV1.ReadNamespacedConfigMapAsync(
+                        WebServiceInKubernetes.BuildConfigMapName(request.Name),
+                        request.Namespace,
+                        cancellationToken: cancellationToken)),
+                    Owns,
+                    existing => kubernetes.CoreV1.DeleteNamespacedConfigMapAsync(
+                        existing.Metadata.Name,
+                        request.Namespace,
+                        body: OnlyIfUnchanged(existing.Metadata),
+                        cancellationToken: cancellationToken))),
+            ("Secret",
+                () => DeleteOwnedAsync(
+                    () => ReadIfExistsAsync(() => kubernetes.CoreV1.ReadNamespacedSecretAsync(
+                        tlsSecretName,
+                        request.Namespace,
+                        cancellationToken: cancellationToken)),
+                    existing => existing.Metadata.Annotations?.TryGetValue(
+                        CertificateNameAnnotation,
+                        out var certificate) == true && certificate == tlsSecretName,
+                    existing => kubernetes.CoreV1.DeleteNamespacedSecretAsync(
+                        existing.Metadata.Name,
+                        request.Namespace,
+                        body: OnlyIfUnchanged(existing.Metadata),
+                        cancellationToken: cancellationToken))),
+        ];
+
+        List<string> foreign = [];
+        foreach (var (kind, deleteOwned) in objects)
+            if (!await deleteOwned())
+                foreign.Add(kind);
+
+        return foreign.Count == 0
+            ? new WebServiceKubernetesDeleted()
+            : new WebServiceKubernetesOwnershipConflict(ConflictMessage(string.Join(", ", foreign)));
+
+        bool Owns(IKubernetesObject<V1ObjectMeta> existing) =>
+            KubernetesWorkloadObservation.Owns(existing.Metadata, request.Identity);
+    }
+
+    private static WebServiceKubernetesApplyRejected ApplyConflict(string kind) =>
+        new(OwnershipConflictCode, ConflictMessage(kind));
+
+    private static string ConflictMessage(string kinds) =>
+        $"Another resource owns an object with the name of this web service: {kinds}.";
+
+    private static V1DeleteOptions OnlyIfUnchanged(V1ObjectMeta metadata) => new()
+    {
+        Preconditions = new V1Preconditions
         {
-            if (!OwnsAutoscaler(existing, request))
-                throw new InvalidOperationException("An unowned autoscaler cannot be deleted.");
+            Uid = metadata.Uid,
+            ResourceVersion = metadata.ResourceVersion,
+        },
+    };
 
-            await DeleteAutoscalerAsync(kubernetes, existing, cancellationToken);
+    /// <summary>Returns false when the object belongs to something else and was not deleted.</summary>
+    private static async Task<bool> DeleteOwnedAsync<T>(
+        Func<Task<T?>> read,
+        Func<T, bool> owns,
+        Func<T, Task> delete)
+        where T : class, IKubernetesObject<V1ObjectMeta>
+    {
+        for (var attempt = 1;; attempt++)
+        {
+            if (await read() is not { } existing)
+                return true;
+            if (!owns(existing))
+                return false;
+
+            try
+            {
+                await KubernetesExtensions.DeleteIfExistsAsync(() => delete(existing));
+                return true;
+            }
+            catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.Conflict &&
+                                                    attempt < MaximumDeleteAttempts)
+            {
+                // The object changed after the check, for example its status, so check it again.
+            }
         }
+    }
 
-        var webServiceName = request.Name;
-        var @namespace = request.Namespace;
-        await KubernetesExtensions.DeleteIfExistsAsync(() => kubernetes.NetworkingV1.DeleteNamespacedIngressAsync(
-            name: WebServiceInKubernetes.BuildIngressName(webServiceName),
-            namespaceParameter: @namespace,
-            cancellationToken: cancellationToken));
-
-        await KubernetesExtensions.DeleteIfExistsAsync(() => kubernetes.CoreV1.DeleteNamespacedServiceAsync(
-            name: WebServiceInKubernetes.BuildServiceName(webServiceName),
-            namespaceParameter: @namespace,
-            cancellationToken: cancellationToken));
-
-        await KubernetesExtensions.DeleteIfExistsAsync(() => kubernetes.AppsV1.DeleteNamespacedDeploymentAsync(
-            name: WebServiceInKubernetes.BuildDeploymentName(webServiceName),
-            namespaceParameter: @namespace,
-            cancellationToken: cancellationToken));
-
-        await KubernetesExtensions.DeleteIfExistsAsync(() => kubernetes.CoreV1.DeleteNamespacedConfigMapAsync(
-            name: WebServiceInKubernetes.BuildConfigMapName(webServiceName),
-            namespaceParameter: @namespace,
-            cancellationToken: cancellationToken));
-
-        await KubernetesExtensions.DeleteIfExistsAsync(() => kubernetes.CoreV1.DeleteNamespacedSecretAsync(
-            name: WebServiceInKubernetes.BuildTlsSecretName(webServiceName),
-            namespaceParameter: @namespace,
-            cancellationToken: cancellationToken));
+    private static async Task<T?> ReadIfExistsAsync<T>(Func<Task<T>> read)
+        where T : class
+    {
+        try
+        {
+            return await read();
+        }
+        catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
     }
 
     private static async Task ApplyUnversionedAutoscalerAsync(
@@ -554,23 +696,14 @@ public static class WebServiceKubernetesResourceManager
                 out var generation) && generation <= requested;
     }
 
-    private static async Task<V2HorizontalPodAutoscaler?> ReadAutoscalerAsync(
+    private static Task<V2HorizontalPodAutoscaler?> ReadAutoscalerAsync(
         IKubernetes kubernetes,
         WebServiceKubernetesCleanup request,
-        CancellationToken ct)
-    {
-        try
-        {
-            return await kubernetes.AutoscalingV2.ReadNamespacedHorizontalPodAutoscalerAsync(
-                WebServiceInKubernetes.BuildAutoscalerName(request.Name),
-                request.Namespace,
-                cancellationToken: ct);
-        }
-        catch (HttpOperationException error) when (error.Response?.StatusCode == HttpStatusCode.NotFound)
-        {
-            return null;
-        }
-    }
+        CancellationToken ct) => ReadIfExistsAsync(() =>
+        kubernetes.AutoscalingV2.ReadNamespacedHorizontalPodAutoscalerAsync(
+            WebServiceInKubernetes.BuildAutoscalerName(request.Name),
+            request.Namespace,
+            cancellationToken: ct));
 
     private static bool OwnsAutoscaler(V2HorizontalPodAutoscaler existing, WebServiceKubernetesCleanup request) =>
         existing.Metadata?.NamespaceProperty == request.Namespace && !string.IsNullOrEmpty(existing.Metadata.Uid) &&
@@ -579,7 +712,7 @@ public static class WebServiceKubernetesResourceManager
             .ToDictionary()
             .All(pair => existing.Metadata.Labels.TryGetValue(pair.Key, out var value) && value == pair.Value) &&
         existing.Spec?.ScaleTargetRef is { ApiVersion: "apps/v1", Kind: "Deployment" } target &&
-        target.Name == request.Name;
+        target.Name == WebServiceInKubernetes.BuildDeploymentName(request.Name);
 
     private static async Task DeleteAutoscalerAsync(
         IKubernetes kubernetes,
@@ -771,15 +904,17 @@ public static class WebServiceKubernetesResourceManager
             : throw new InvalidOperationException(
                 "Resource ingress reconciliation requires a resource deployment generation.");
 
-    private static async Task CreateOrReplaceAsync(Func<Task> createCall, Func<Task> replaceCall)
+    /// <summary>Returns false when the existing object belongs to something else and was not replaced.</summary>
+    private static async Task<bool> CreateOrReplaceAsync(Func<Task> createCall, Func<Task<bool>> replaceOwnedCall)
     {
         try
         {
             await createCall();
+            return true;
         }
         catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.Conflict)
         {
-            await replaceCall();
+            return await replaceOwnedCall();
         }
     }
 

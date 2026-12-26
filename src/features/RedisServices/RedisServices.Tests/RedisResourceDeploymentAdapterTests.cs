@@ -4,14 +4,14 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Text;
-using System.Text.Json;
 using k8s;
+using k8s.Models;
 using Pole.Features.Core.Kubernetes;
-using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Kubernetes;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Testing.Kubernetes;
 using Xunit;
 using Redis = Pole.Features.RedisServices.Domain.Redis;
 
@@ -90,8 +90,8 @@ public sealed class RedisResourceDeploymentAdapterTests
     public async Task Apply_UsesContextClientNamespaceAndResolvedStorage()
     {
         var loader = new RecordingRedisLoader(CreateRedis());
-        using var handler = new RecordingKubernetesHandler();
-        using var kubernetes = CreateKubernetes(handler);
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
         var subject = new RedisResourceDeploymentAdapter(
             loader.InvokeAsync,
             new FixedKubernetesClientProvider(kubernetes));
@@ -105,32 +105,41 @@ public sealed class RedisResourceDeploymentAdapterTests
         Assert.Equal(6379, endpoint.Port);
         Assert.Equal("redis", endpoint.Scheme);
         Assert.Equal([(TenantId, ResourceId)], loader.Requests);
-        Assert.Equal(2, handler.Requests.Count);
-        Assert.All(
-            handler.Requests,
-            request => Assert.Contains($"/namespaces/{KubernetesNamespace}/", request.Path, StringComparison.Ordinal));
+        Assert.NotNull(api.Get<V1Service>(KubernetesNamespace, "redis-cache-svc"));
 
-        using var statefulSet = JsonDocument.Parse(
-            Assert.Single(handler.Requests, request => request.Path.EndsWith("/statefulsets", StringComparison.Ordinal))
-                .Body);
-        var root = statefulSet.RootElement;
-        Assert.Equal(KubernetesNamespace, root.GetProperty("metadata").GetProperty("namespace").GetString());
-        Assert.Equal(
-            StorageClassName,
-            root.GetProperty("spec").GetProperty("volumeClaimTemplates")[0]
-                .GetProperty("spec")
-                .GetProperty("storageClassName")
-                .GetString());
-        var annotations = root.GetProperty("metadata").GetProperty("annotations");
-        var labels = root.GetProperty("metadata").GetProperty("labels");
-        Assert.Equal(DeploymentId, labels.GetProperty("vpole.cloud/resource-deployment-id").GetString());
-        Assert.Equal(RuntimeCellId, labels.GetProperty("vpole.cloud/runtime-cell-id").GetString());
-        Assert.Equal(TargetId, labels.GetProperty("vpole.cloud/deployment-target-id").GetString());
-        Assert.Equal("1", annotations.GetProperty("vpole.cloud/deployment-generation").GetString());
-        var podSpec = root.GetProperty("spec").GetProperty("template").GetProperty("spec");
-        var resources = podSpec.GetProperty("containers")[0].GetProperty("resources");
-        Assert.Equal("250m", resources.GetProperty("requests").GetProperty("cpu").GetString());
-        Assert.Equal("1Gi", resources.GetProperty("limits").GetProperty("memory").GetString());
+        var statefulSet = api.Get<V1StatefulSet>(KubernetesNamespace, "redis-cache")!;
+        Assert.Equal(StorageClassName, Assert.Single(statefulSet.Spec.VolumeClaimTemplates).Spec.StorageClassName);
+        var labels = statefulSet.Metadata.Labels;
+        Assert.Equal(DeploymentId, labels["vpole.cloud/resource-deployment-id"]);
+        Assert.Equal(RuntimeCellId, labels["vpole.cloud/runtime-cell-id"]);
+        Assert.Equal(TargetId, labels["vpole.cloud/deployment-target-id"]);
+        Assert.Equal("1", statefulSet.Metadata.Annotations["vpole.cloud/deployment-generation"]);
+        var resources = statefulSet.Spec.Template.Spec.Containers[0].Resources;
+        Assert.Equal("250m", resources.Requests["cpu"].ToString());
+        Assert.Equal("1Gi", resources.Limits["memory"].ToString());
+    }
+
+    [Fact]
+    public async Task Object_of_another_owner_is_reported_and_tried_again()
+    {
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
+        var subject = new RedisResourceDeploymentAdapter(
+            new RecordingRedisLoader(CreateRedis()).InvokeAsync,
+            new FixedKubernetesClientProvider(kubernetes));
+        Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(await subject.ApplyAsync(CreateContext()));
+        api.Modify<V1Service>(
+            KubernetesNamespace,
+            "redis-cache-svc",
+            service => service.Metadata.Labels["vpole.cloud/resource-id"] = "foreign");
+
+        foreach (var result in new[]
+                     { await subject.ApplyAsync(CreateContext()), await subject.DeleteAsync(CreateContext()) })
+        {
+            var failure = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
+            Assert.Equal("KubernetesOwnershipConflict", failure.FailureCode);
+            Assert.True(failure.Retryable);
+        }
     }
 
     [Fact]
@@ -156,26 +165,24 @@ public sealed class RedisResourceDeploymentAdapterTests
     public async Task Delete_UsesContextClientAndPersistedNamespace()
     {
         var loader = new RecordingRedisLoader(CreateRedis());
-        using var handler = new RecordingKubernetesHandler();
-        using var kubernetes = CreateKubernetes(handler);
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
         var subject = new RedisResourceDeploymentAdapter(
             loader.InvokeAsync,
             new FixedKubernetesClientProvider(kubernetes));
+        await subject.ApplyAsync(CreateContext());
+        loader.Requests.Clear();
 
         var result = await subject.DeleteAsync(CreateContext());
 
         var succeeded = Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(result);
         Assert.Empty(succeeded.Endpoints);
         Assert.Equal([(TenantId, ResourceId)], loader.Requests);
-        Assert.Equal(2, handler.Requests.Count);
-        Assert.All(
-            handler.Requests,
-            request =>
-            {
-                Assert.Equal(HttpMethod.Delete, request.Method);
-                Assert.Contains($"/namespaces/{KubernetesNamespace}/", request.Path, StringComparison.Ordinal);
-            });
+        Assert.Empty(api.List<V1StatefulSet>());
+        Assert.Empty(api.List<V1Service>());
     }
+
+    private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi().AddNamespace(KubernetesNamespace);
 
     private static IKubernetes CreateKubernetes(DelegatingHandler handler) => new Kubernetes(
         new KubernetesClientConfiguration
@@ -224,7 +231,7 @@ public sealed class RedisResourceDeploymentAdapterTests
 
     private static Redis CreateRedis() => RedisFactory.Create(
         tenantId: TenantId,
-        name: "redis-cache",
+        name: "cache",
         resourceGroupId: ResourceGroupId,
         spec: new RedisSpec(new Storage(12, StorageProfileId)),
         options: RedisFactory.DefaultCreateOptions with
@@ -273,19 +280,4 @@ public sealed class RedisResourceDeploymentAdapterTests
         string Path,
         string Body
     );
-
-    private sealed class FixedKubernetesClientProvider(
-        IKubernetes kubernetes
-    ) : IKubernetesClientProvider
-    {
-        public Task<IKubernetes> GetAsync(string deploymentTargetId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(kubernetes);
-
-        public Task<IKubernetes> GetForCleanupAsync(
-            string deploymentTargetId,
-            CancellationToken cancellationToken = default) => GetAsync(deploymentTargetId, cancellationToken);
-
-        public Task<IKubernetes> GetDefaultAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(kubernetes);
-    }
 }

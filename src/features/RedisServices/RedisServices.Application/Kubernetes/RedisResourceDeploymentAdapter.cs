@@ -45,15 +45,7 @@ public sealed class RedisResourceDeploymentAdapter(
             context.Deployment.Placement.KubernetesNamespace,
             context.Deployment.Placement.Storage!,
             context.Deployment.Placement.Compute,
-            new WorkloadIdentityLabels(
-                context.Deployment.TenantId,
-                context.Deployment.ResourceGroupId,
-                context.Deployment.IsolationScopeId,
-                context.Deployment.RuntimeCellId,
-                context.Deployment.Placement.DeploymentTargetId,
-                RedisResourceDeployment.KubernetesResourceTypeLabel,
-                context.Deployment.ResourceId,
-                context.Deployment.Id));
+            Identity(context));
         var metadata = RedisResourceDeploymentMetadata.Create(
             context.Deployment.DesiredGeneration,
             context.Deployment.UpdatedAtUtc);
@@ -67,6 +59,8 @@ public sealed class RedisResourceDeploymentAdapter(
                 "KubernetesApplyFailed",
                 "Kubernetes could not apply the Redis deployment.",
                 retryable: true);
+        if (applyResult is RedisKubernetesOwnershipConflict applyConflict)
+            return OwnershipConflict(applyConflict);
 
         return ResourceDeploymentAdapterResult.Succeeded.Create(
         [
@@ -97,14 +91,32 @@ public sealed class RedisResourceDeploymentAdapter(
                 "The logical Redis resource no longer exists.",
                 retryable: false);
 
-        await RedisKubernetesResourceManager.DeleteAsync(
+        var deleteResult = await RedisKubernetesResourceManager.DeleteAsync(
             kubernetes,
-            redis.Name,
-            context.Deployment.Placement.KubernetesNamespace,
+            new RedisKubernetesCleanup(redis.Name, context.Deployment.Placement.KubernetesNamespace, Identity(context)),
             cancellationToken);
 
-        return ResourceDeploymentAdapterResult.Succeeded.Create();
+        return deleteResult is RedisKubernetesOwnershipConflict deleteConflict
+            ? OwnershipConflict(deleteConflict)
+            : ResourceDeploymentAdapterResult.Succeeded.Create();
     }
+
+    private static WorkloadIdentityLabels Identity(ResourceDeploymentReconciliationContext context) => new(
+        context.Deployment.TenantId,
+        context.Deployment.ResourceGroupId,
+        context.Deployment.IsolationScopeId,
+        context.Deployment.RuntimeCellId,
+        context.Deployment.Placement.DeploymentTargetId,
+        RedisResourceDeployment.KubernetesResourceTypeLabel,
+        context.Deployment.ResourceId,
+        context.Deployment.Id);
+
+    // The other object can disappear without a change of this resource, so a later attempt can succeed.
+    private static ResourceDeploymentAdapterResult.Failed
+        OwnershipConflict(RedisKubernetesOwnershipConflict conflict) => ResourceDeploymentAdapterResult.Failed.Create(
+        "KubernetesOwnershipConflict",
+        conflict.Message,
+        retryable: true);
 
     private static ResourceDeploymentAdapterResult.Failed? ValidateContext(
         ResourceDeploymentReconciliationContext context)

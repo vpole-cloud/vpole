@@ -104,7 +104,7 @@ public sealed partial class PoleE2EFixture
                 Assert.Contains(
                     container.Env,
                     item => item.Name == "CACHE_HOST" &&
-                        item.Value == $"mixed-redis-svc.{redisNamespace}.svc.cluster.local");
+                        item.Value == $"redis-mixed-redis-svc.{redisNamespace}.svc.cluster.local");
                 Assert.Contains(container.Env, item => item.Name == "CACHE_PORT" && item.Value == "6379");
                 var ingresses = await KubernetesClient.NetworkingV1.ListNamespacedIngressAsync(
                     ns,

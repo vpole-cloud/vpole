@@ -302,7 +302,7 @@ public sealed class WebServiceResourceDeploymentAdapter(
                 "The logical web service no longer exists.",
                 retryable: false);
 
-        await WebServiceKubernetesResourceManager.DeleteAsync(
+        var deleteResult = await WebServiceKubernetesResourceManager.DeleteAsync(
             kubernetes,
             new WebServiceKubernetesCleanup(
                 webService.Name,
@@ -318,7 +318,13 @@ public sealed class WebServiceResourceDeploymentAdapter(
                     context.Deployment.Id)),
             cancellationToken);
 
-        return ResourceDeploymentAdapterResult.Succeeded.Create();
+        // The other object can disappear without a change of this resource, so a later attempt can succeed.
+        return deleteResult is WebServiceKubernetesOwnershipConflict conflict
+            ? ResourceDeploymentAdapterResult.Failed.Create(
+                WebServiceKubernetesResourceManager.OwnershipConflictCode,
+                conflict.Message,
+                retryable: true)
+            : ResourceDeploymentAdapterResult.Succeeded.Create();
     }
 
     private static ResourceDeploymentAdapterResult.Failed? ValidateContext(

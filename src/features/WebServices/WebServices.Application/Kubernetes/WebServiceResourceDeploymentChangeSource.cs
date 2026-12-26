@@ -134,6 +134,7 @@ public sealed class WebServiceResourceDeploymentChangeSource(
         private readonly List<StreamState> _allStreams = [];
         private readonly TimeProvider _clock;
         private readonly ResourceDeploymentObservationContext _context;
+        private readonly string _deploymentName;
         private readonly WorkloadIdentityLabels _identity;
         private readonly CancellationTokenSource _lifetime;
 
@@ -166,6 +167,7 @@ public sealed class WebServiceResourceDeploymentChangeSource(
             _owner = owner;
             _context = context;
             _name = resource.Name;
+            _deploymentName = WebServiceInKubernetes.BuildDeploymentName(resource.Name);
             _observeAutoscaler = resource.Spec.Autoscaling is not null;
             _namespace = context.Deployment.Placement.KubernetesNamespace;
             _identity = new WorkloadIdentityLabels(
@@ -394,7 +396,7 @@ public sealed class WebServiceResourceDeploymentChangeSource(
                     ct,
                     (client, token) => client.AppsV1.ListNamespacedDeploymentAsync(
                         _namespace,
-                        fieldSelector: $"metadata.name={_name}",
+                        fieldSelector: $"metadata.name={_deploymentName}",
                         labelSelector: _selector,
                         limit: 100,
                         continueParameter: continuation,
@@ -411,14 +413,14 @@ public sealed class WebServiceResourceDeploymentChangeSource(
                 client => client.AppsV1.WatchListNamespacedDeploymentAsync(
                     _namespace,
                     allowWatchBookmarks: true,
-                    fieldSelector: $"metadata.name={_name}",
+                    fieldSelector: $"metadata.name={_deploymentName}",
                     labelSelector: _selector,
                     resourceVersion: version,
                     timeoutSeconds: 300,
                     onError: error,
                     cancellationToken: ct)),
             item => item.Metadata,
-            item => Project(item.Metadata, _name));
+            item => Project(item.Metadata, _deploymentName));
 
         private void StartDependents()
         {

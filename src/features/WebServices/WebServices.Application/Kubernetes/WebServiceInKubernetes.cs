@@ -142,11 +142,14 @@ public readonly record struct WebServiceInKubernetes(
     }
 
     private Dictionary<string, string> IdentityLabels() => PlacementIdentity.ToDictionary();
-    public static string BuildConfigMapName(string webServiceName) => $"{webServiceName}-config";
-    public static string BuildIngressName(string webServiceName) => $"{webServiceName}-ing";
-    public static string BuildServiceName(string webServiceName) => $"{webServiceName}-svc";
-    public static string BuildDeploymentName(string webServiceName) => webServiceName;
-    public static string BuildTlsSecretName(string webServiceName) => $"{webServiceName}-tls";
+
+    // Names are unique per kind, so the prefix keeps other kinds with the same name away from these objects.
+    public static string BuildDeploymentName(string webServiceName) => $"web-{webServiceName}";
+    public static string BuildConfigMapName(string webServiceName) => $"{BuildDeploymentName(webServiceName)}-config";
+    public static string BuildIngressName(string webServiceName) => $"{BuildDeploymentName(webServiceName)}-ing";
+    public static string BuildServiceName(string webServiceName) => $"{BuildDeploymentName(webServiceName)}-svc";
+    public static string BuildTlsSecretName(string webServiceName) => $"{BuildDeploymentName(webServiceName)}-tls";
+    public static string BuildAutoscalerName(string webServiceName) => $"{BuildDeploymentName(webServiceName)}-hpa";
 
     public V1Deployment ToDeployment(WebServiceDeploymentMetadata? deploymentMetadata = null) => new()
     {
@@ -154,7 +157,7 @@ public readonly record struct WebServiceInKubernetes(
         Kind = "Deployment",
         Metadata = new V1ObjectMeta
         {
-            Name = WebService.Name,
+            Name = DeploymentName,
             NamespaceProperty = Namespace,
             Labels = IdentityLabels(),
             Annotations = BuildReleaseAnnotations(deploymentMetadata),
@@ -420,8 +423,6 @@ public readonly record struct WebServiceInKubernetes(
             },
         };
     }
-
-    public static string BuildAutoscalerName(string webServiceName) => $"{webServiceName}-hpa";
 
     public V2HorizontalPodAutoscaler? ToHorizontalPodAutoscaler(WebServiceDeploymentMetadata? deploymentMetadata = null)
     {

@@ -77,6 +77,7 @@ public sealed class MultiClusterWebServiceE2ETests(
 
             var webServiceA = await CreateServiceAsync(serviceNameA);
             var webServiceB = await CreateServiceAsync(serviceNameB);
+            var (deploymentNameA, deploymentNameB) = ($"web-{serviceNameA}", $"web-{serviceNameB}");
             foreach (var webServiceId in new[] { webServiceA, webServiceB })
                 Assert.Equal(
                     targetId,
@@ -88,15 +89,16 @@ public sealed class MultiClusterWebServiceE2ETests(
                 $"wait for namespace '{namespaceName}'",
                 token => WaitForNamespaceDeletionAsync(client, namespaceName, token));
             await AssertNamespaceOwnershipAsync(client, namespaceName, cancellationToken);
-            await WaitForDeploymentAvailableAsync(client, serviceNameA, namespaceName, cancellationToken);
-            await WaitForDeploymentAvailableAsync(client, serviceNameB, namespaceName, cancellationToken);
+            await WaitForDeploymentAvailableAsync(client, deploymentNameA, namespaceName, cancellationToken);
+            await WaitForDeploymentAvailableAsync(client, deploymentNameB, namespaceName, cancellationToken);
 
-            var initialB = await client.AppsV1.ReadNamespacedDeploymentAsync(serviceNameB, namespaceName);
+            var initialB = await client.AppsV1.ReadNamespacedDeploymentAsync(deploymentNameB, namespaceName);
             var initialBRelease = RequiredReleaseId(initialB.Metadata.Annotations);
             var healthyBeforeFailurePlacement = await WaitForPlacementAsync(webServiceA, IsApplied, cancellationToken);
             var healthyDesiredGeneration = healthyBeforeFailurePlacement.GetProperty("desiredGeneration").GetInt64();
             var healthyObservedGeneration = healthyBeforeFailurePlacement.GetProperty("observedGeneration").GetInt64();
-            var healthyBeforeFailure = await client.AppsV1.ReadNamespacedDeploymentAsync(serviceNameA, namespaceName);
+            var healthyBeforeFailure
+                = await client.AppsV1.ReadNamespacedDeploymentAsync(deploymentNameA, namespaceName);
             var healthyRelease = RequiredReleaseId(healthyBeforeFailure.Metadata.Annotations);
 
             resources.Defer(
@@ -170,9 +172,9 @@ public sealed class MultiClusterWebServiceE2ETests(
             Assert.Equal("Apply", retryQuery["expectedOperation"]);
 
             await WaitForPlacementAsync(webServiceB, IsApplied, cancellationToken);
-            await WaitForDeploymentAvailableAsync(client, serviceNameB, namespaceName, cancellationToken);
-            var healthyAfterRetry = await client.AppsV1.ReadNamespacedDeploymentAsync(serviceNameA, namespaceName);
-            var retriedB = await client.AppsV1.ReadNamespacedDeploymentAsync(serviceNameB, namespaceName);
+            await WaitForDeploymentAvailableAsync(client, deploymentNameB, namespaceName, cancellationToken);
+            var healthyAfterRetry = await client.AppsV1.ReadNamespacedDeploymentAsync(deploymentNameA, namespaceName);
+            var retriedB = await client.AppsV1.ReadNamespacedDeploymentAsync(deploymentNameB, namespaceName);
 
             var healthyAfterRetryPlacement = await WaitForPlacementAsync(webServiceA, IsApplied, cancellationToken);
             Assert.Equal(
