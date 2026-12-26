@@ -648,13 +648,39 @@ describe('Overview', () => {
     expect(panel('Running now')).not.toContain('newer')
   })
 
-  it('names the release that still serves while the newest one starts', async () => {
-    server.pods = [
-      pod({ name: 'old', currentGeneration: false, releaseId: 'release-12' }),
-      pod({ name: 'new', ready: false, reasons: ['ContainersNotReady'] }),
-    ]
+  const old = (changes = {}) =>
+    pod({ name: 'old', currentGeneration: false, releaseId: 'release-12', ...changes })
+  const facts = () =>
+    [...container.querySelectorAll('[data-testid^="release-"]')].map((item) => item.textContent)
+
+  it('shows the facts of the release that runs while the newest one starts', async () => {
+    server.pods = [old(), pod({ name: 'new', ready: false, reasons: ['ContainersNotReady'] })]
     await open(overview())
-    expect(panel('Running now')).toContain('Release 12 still serves requests.')
+    expect(facts()).toEqual([expect.stringMatching(/^Release12/)])
+    expect(container.querySelector('[data-testid="newest-release"]')?.textContent).toMatch(
+      /^Release 14 is starting\. The application has not answered/,
+    )
+    expect(link('Release 14')?.getAttribute('href')).toBe(`${deployments()}/release-14`)
+  })
+
+  it('names both releases while ready instances run both', async () => {
+    server.pods = [old(), pod({ name: 'new' })]
+    await open(overview())
+    expect(facts()).toEqual([
+      expect.stringMatching(/^Release12/),
+      expect.stringMatching(/^Release14/),
+    ])
+  })
+
+  it('does not call a release running when no instance is ready or its release is not known', async () => {
+    server.pods = [pod({ ready: false, reasons: ['CrashLoopBackOff'] })]
+    await open(overview())
+    expect(facts()).toEqual([expect.stringMatching(/^Newest release14/)])
+    expect(panel('Running now')).toContain('Release 14 does not start: ')
+    server.pods = [old({ releaseId: null }), pod({ name: 'new', ready: false })]
+    await open(overview())
+    expect(facts()).toEqual([expect.stringMatching(/^Newest release14/)])
+    expect(panel('Running now')).toContain('Its release is not known.')
   })
 
   it('shows the addresses only of a public service, with the port of the application', async () => {

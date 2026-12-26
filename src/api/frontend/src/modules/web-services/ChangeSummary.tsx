@@ -2,11 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { ReactNode } from 'react'
-import { useApiScope } from '../../data/useApiScope'
-import { useScopedQuery } from '../../data/useScopedQuery'
-import { useAppServices } from '../../shell/AppContext'
 import { RelativeTime } from '../../ui/RelativeTime'
-import { fetchWebServiceChange } from './changesApi'
 import {
   changeSteps,
   changeTitle,
@@ -21,6 +17,7 @@ import {
 import type { WebServiceChange } from './changeTypes'
 import { ChangeSteps } from './ChangeSteps'
 import type { WebService } from './types'
+import { useRelease } from './useRelease'
 
 /** One change: its heading, who made it and when, its steps, and why it stopped or still waits. */
 export function ChangeSummary({
@@ -63,13 +60,12 @@ export function ChangeSummary({
         {actions}
       </div>
       <ChangeSteps steps={changeSteps(change, buildsIncluded, now)} />
-      <ChangeExplanation service={service} change={change} now={now} known={known} />
+      <Explanation service={service} change={change} now={now} known={known} />
     </>
   )
 }
 
-/** Why a change stopped or still waits, and which earlier release serves meanwhile. */
-export function ChangeExplanation({
+function Explanation({
   service,
   change,
   now,
@@ -132,18 +128,6 @@ function ReleaseName({
   releaseId: string
   known: readonly WebServiceChange[]
 }) {
-  const { api } = useAppServices()
-  const { credential } = useApiScope(api)
-  const listed = known.find(({ release }) => release?.id === releaseId)?.release
-  const read = useScopedQuery({
-    scope: [api.baseUrl, api.tenantId],
-    key: ['web-services', 'change', serviceId, releaseId],
-    enabled: !listed,
-    // The number of a release never changes.
-    freshFor: Infinity,
-    load: (signal) =>
-      fetchWebServiceChange(api.baseUrl, serviceId, releaseId, credential(), api.tenantId, signal),
-  })
-  const revision = (listed ?? read.resource?.change.release)?.revision
+  const revision = useRelease(serviceId, releaseId, known).change?.release?.revision
   return revision ? <>Release {revision}</> : <>An earlier release</>
 }

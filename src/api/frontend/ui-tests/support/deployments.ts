@@ -269,12 +269,13 @@ export const deploymentsOf = (api: FakePoleApi, name: DeploymentScene) => {
   const plain = webService('svc-checkout', applications)
   const source = scene.source ?? scene.changes.some((item) => item.build)
   const first = scene.changes.length === 0
+  const running = scene.changes.find((item) => item.release?.isCurrent)?.release?.image ?? null
   const service = webService('svc-checkout', applications, {
     name: 'checkout',
     placement: { ...plain.placement, ...scene.placement },
     spec: {
       ...plain.spec,
-      ...(first && { image: null }),
+      image: running && { server: running.server, name: running.name, tag: running.tag },
       imageAuthority: source
         ? {
             mode: first ? 'PendingSourceBuild' : 'DeliveredSourceBuild',

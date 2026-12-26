@@ -41,6 +41,7 @@
   overflow-wrap: anywhere;
 }
 .change__reason + .web-service-facts,
+.web-service-facts + .web-service-facts,
 .change-steps + .web-service-facts {
   margin-top: var(--space-4);
 }

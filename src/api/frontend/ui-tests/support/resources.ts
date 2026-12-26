@@ -370,23 +370,7 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
     api.json('GET', `/api/v1/web-services/${service.id}/hostnames`, [
       { ...hostnameBinding(service, service.placement), gitOps: null },
     ])
-    api.json('GET', `/api/v1/web-services/${service.id}/changes`, {
-      items: [serviceChange(service)],
-      nextCursor: null,
-      buildsIncluded: true,
-    })
-    api.json('GET', `/api/v1/web-services/${service.id}/changes/current`, {
-      change: serviceChange(service),
-      buildsIncluded: true,
-      externalSource: null,
-      externalBuildUrl: null,
-      variableCount: 0,
-      portCount: 1,
-      deploymentId: service.placement.deploymentId,
-      deploymentGeneration: service.placement.desiredGeneration,
-      traceId: null,
-      correlationId: null,
-    })
+    oneRelease(api, service)
   }
   api.on('GET', '/api/v1/audit-records/resource', (request) => {
     const id = request.query.get('resourceId')
@@ -405,6 +389,27 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.json('GET', '/api/v1/source-build-configurations', [])
   api.json('GET', '/api/v1/source-repositories', [])
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: page(request) }))
+}
+
+/** The deployments of a service that has only its first release. */
+export const oneRelease = (api: FakePoleApi, service: Service) => {
+  api.json('GET', `/api/v1/web-services/${service.id}/changes`, {
+    items: [serviceChange(service)],
+    nextCursor: null,
+    buildsIncluded: true,
+  })
+  api.json('GET', `/api/v1/web-services/${service.id}/changes/current`, {
+    change: serviceChange(service),
+    buildsIncluded: true,
+    externalSource: null,
+    externalBuildUrl: null,
+    variableCount: 0,
+    portCount: 1,
+    deploymentId: service.placement.deploymentId,
+    deploymentGeneration: service.placement.desiredGeneration,
+    traceId: null,
+    correlationId: null,
+  })
 }
 
 /** The release that `service` runs, as its list of deployments shows it. */

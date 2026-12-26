@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test } from './support/fixtures'
-import { resourceGroup, running, serviceWorkspace, webService } from './support/resources'
+import {
+  oneRelease,
+  resourceGroup,
+  running,
+  serviceWorkspace,
+  webService,
+} from './support/resources'
 import { ada, alpha, groupMemberOf, page as pageOf } from './support/world'
 
 const apps = resourceGroup('group-apps', { name: 'Applications' })
@@ -25,6 +31,10 @@ test('services are offered for change only in the groups that allow it', async (
 
   api.json('GET', `/api/v1/web-services/${other.id}`, other)
   api.json('GET', `/api/v1/resource-groups/${billing.id}`, billing)
+  api.on('GET', `/api/v1/resource-groups/${billing.id}/connections`, (request) => ({
+    body: pageOf(request),
+  }))
+  oneRelease(api, other)
   running(api, 'pole/web-service', other, billing.id, [other.placement])
 
   await page.goto('/web-services')
