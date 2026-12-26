@@ -280,7 +280,7 @@ imports and an object cast needed for serializer overload inference.
 For a safe combined changed-file check, use
 `python3 scripts/format_changed.py --base <review-base> --check`. It checks C# with
 the pinned CleanupCode formatter and supported frontend/document files with the locally
-installed Prettier. Use `--write` to apply formatting before review. Write mode
+installed Prettier. Templates of a Helm chart are left out, because Prettier cannot read them. Use `--write` to apply formatting before review. Write mode
 refuses files with both staged and unstaged edits. Neither mode stages, stashes,
 downloads tools, installs hooks, or changes Git configuration. A fully staged
 file's formatted working copy still needs deliberate review and staging. Project
