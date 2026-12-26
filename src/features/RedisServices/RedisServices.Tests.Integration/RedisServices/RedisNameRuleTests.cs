@@ -124,7 +124,6 @@ public sealed class RedisNameRuleTests(
                                                      spec:
                                                        resourceGroup: shop
                                                        placement:
-                                                         deploymentTarget: primary
                                                          computeProfile: small
                                                        storage:
                                                          sizeGb: 5

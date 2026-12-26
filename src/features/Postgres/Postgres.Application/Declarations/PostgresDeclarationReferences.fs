@@ -23,7 +23,7 @@ type PostgresDeclarationReferences
     (
         git: IGitOpsMutations,
         transactions: MongoRunTransaction,
-        resolveTarget: ResolveNamedDeploymentTarget,
+        resolveTarget: ResolveOnlyDeploymentTarget,
         findComputeId: FindComputeProfileId,
         findStorageId: FindStorageProfileId,
         planning: PostgresPlanningReader,
@@ -51,8 +51,7 @@ type PostgresDeclarationReferences
         task {
             let spec = DeclarationJson.Read<PostgresDeclaration> operation.Declaration.Spec
 
-            let targetAddress =
-                ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget)
+            let targetAddress = ClusterReference.Address
 
             let computeAddress =
                 ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile)
@@ -124,18 +123,17 @@ type PostgresDeclarationReferences
                     else
                         let! found =
                             resolveTarget.Invoke(
-                                NamedDeploymentTargetRequest(
+                                OnlyDeploymentTargetRequest(
                                     operation.Context.TenantId,
                                     PostgresResourceDeployment.ResourceType,
-                                    targetAddress.Name,
                                     not (isNull pinned.Placement) && pinned.Placement.Runs
                                 ),
                                 ct
                             )
 
-                        match found.Value with
-                        | :? DeploymentTargetLookupDto as target -> return! pin operation targetAddress target.Id ct
-                        | _ -> return PostgresPlanning.rejected PostgresDeclarationError.DeploymentTargetUnavailable
+                        match found with
+                        | null -> return PostgresPlanning.rejected PostgresDeclarationError.DeploymentTargetUnavailable
+                        | target -> return! pin operation targetAddress target.Id ct
                 }
 
             let selection targetId profileId =

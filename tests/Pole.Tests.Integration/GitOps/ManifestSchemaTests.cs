@@ -67,7 +67,7 @@ public sealed class ManifestSchemaTests(
                 "trigger":{"exposure":"Internal","methods":["GET"],"route":"hello","type":"http"}}],
                 "image":{"name":"function","server":"example.test","tag":"one"},
                 "internetAccess":false,
-                "placement":{"computeProfile":"small","deploymentTarget":"lab","isolationScope":"function-scope"},
+                "placement":{"computeProfile":"small","isolationScope":"function-scope"},
                 "resourceGroup":"function-group",
                 "resources":{"limits":{"cpuMillis":500,"memoryMi":512},"requests":{"cpuMillis":100,"memoryMi":256}},
                 "scaling":{"activationTimeoutSeconds":120,"maxConcurrencyPerInstance":10,
@@ -76,7 +76,7 @@ public sealed class ManifestSchemaTests(
                 "tags":["functions"]}
                 """.ReplaceLineEndings(""),
             function.Spec.GetRawText());
-        Assert.Equal("44F85C6AADE92C0D100662AB810E55B737DB33FB9A906925D53F880DF6065CEB", function.Hash);
+        Assert.Equal("D4C80B1049486E17DFE1E1C4CF52F99726DDA28EC1B6A21530395D726D2712F9", function.Hash);
     }
 
     [Theory]

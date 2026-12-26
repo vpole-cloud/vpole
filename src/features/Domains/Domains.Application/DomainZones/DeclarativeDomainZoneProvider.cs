@@ -17,13 +17,10 @@ using Pole.Workloads;
 namespace Pole.Features.Domains.Application.DomainZones;
 
 public sealed record DomainZoneDeclaration(
-    string DeploymentTarget,
     string Label
 );
 
 public sealed record DomainZoneDeclarationTargetUnavailable : IDeclarationFailure;
-
-public sealed record DomainZoneDeclarationTargetAmbiguous : IDeclarationFailure;
 
 public sealed record DomainZoneDeclarationAlreadyReserved : IDeclarationFailure;
 
@@ -31,7 +28,7 @@ internal sealed class DeclarativeDomainZoneProvider(
     IMongoCollection<TenantDomainZone> zones,
     IGitOpsMutations git,
     MongoRunTransaction transactions,
-    ResolveNamedDomainReservationTarget resolveTargetName,
+    ResolveOnlyDomainReservationTarget resolveTarget,
     ResolveDomainReservationTargetPlanningSnapshot readTarget,
     FenceDomainReservationTargetPlanningSnapshot fenceTarget,
     CreateManagedDomainZoneReservation createZone,
@@ -61,8 +58,7 @@ internal sealed class DeclarativeDomainZoneProvider(
 
         var references = ((GitPreviewReferencesSnapshot)read.Value).References;
         var spec = DeclarationJson.Read<DomainZoneDeclaration>(request.Declaration.Spec);
-        var target = references.Single(item =>
-            item.Address == new ResourceAddress("DeploymentTarget", spec.DeploymentTarget));
+        var target = references.Single(item => item.Address == ClusterReference.Address);
         return new GitLifecycleAdoptionPreview(
             found,
             Project(target.ResourceId, spec.Label) with
@@ -78,7 +74,7 @@ internal sealed class DeclarativeDomainZoneProvider(
         CancellationToken cancellationToken)
     {
         var spec = DeclarationJson.Read<DomainZoneDeclaration>(request.Consumer.Spec);
-        var address = new ResourceAddress("DeploymentTarget", spec.DeploymentTarget);
+        var address = ClusterReference.Address;
         var accepted = request.References.SingleOrDefault(item => item.Address == address);
         var targetId = accepted?.ResourceId;
         var reserved = await IsReservedAsync(
@@ -87,8 +83,8 @@ internal sealed class DeclarativeDomainZoneProvider(
             session,
             cancellationToken);
         if (targetId is null)
-            targetId = await resolveTargetName(
-                new NamedDomainReservationTargetRequest(request.TenantId, spec.DeploymentTarget, reserved),
+            targetId = await resolveTarget(
+                new OnlyDomainReservationTargetRequest(request.TenantId, reserved),
                 cancellationToken) is DeploymentTargetLookupDto found
                 ? found.Id
                 : null;
@@ -113,7 +109,7 @@ internal sealed class DeclarativeDomainZoneProvider(
         CancellationToken cancellationToken)
     {
         var spec = DeclarationJson.Read<DomainZoneDeclaration>(operation.Declaration.Spec);
-        var address = new ResourceAddress("DeploymentTarget", spec.DeploymentTarget);
+        var address = ClusterReference.Address;
         var accepted = await transactions.InvokeOutcomeAsync<AcceptedTarget>(
             async (transaction, ct) => transaction.Commit(
                 new AcceptedTarget(
@@ -130,14 +126,11 @@ internal sealed class DeclarativeDomainZoneProvider(
         if (accepted.Id is not null)
             return new DeclarationReferencesPrepared();
 
-        var found = await resolveTargetName(
-            new NamedDomainReservationTargetRequest(operation.Context.TenantId, address.Name, accepted.Reserved),
+        var found = await resolveTarget(
+            new OnlyDomainReservationTargetRequest(operation.Context.TenantId, accepted.Reserved),
             cancellationToken);
         if (found is not DeploymentTargetLookupDto target)
-            return new DeclarationReadBlocked(
-                found is NamedDeploymentTargetAmbiguous
-                    ? new DomainZoneDeclarationTargetAmbiguous()
-                    : new DomainZoneDeclarationTargetUnavailable());
+            return new DeclarationReadBlocked(new DomainZoneDeclarationTargetUnavailable());
 
         var pinned = await git.PinReferenceAsync(
             new PinGitReferenceRequest(
@@ -215,7 +208,6 @@ internal sealed class DeclarativeDomainZoneProvider(
     public string DescribeFailure(IDeclarationFailure failure) => failure switch
     {
         DomainZoneDeclarationTargetUnavailable => nameof(DomainZoneDeclarationTargetUnavailable),
-        DomainZoneDeclarationTargetAmbiguous => nameof(DomainZoneDeclarationTargetAmbiguous),
         DomainZoneDeclarationAlreadyReserved => nameof(DomainZoneDeclarationAlreadyReserved),
         _ => throw new ArgumentException("The failure belongs to another declaration provider.", nameof(failure)),
     };
@@ -223,9 +215,6 @@ internal sealed class DeclarativeDomainZoneProvider(
     public JsonElement NormalizeAndValidate(JsonElement spec)
     {
         var declaration = DeclarationJson.Read<DomainZoneDeclaration>(spec);
-        DeclarationJson.Require(
-            ResourceTechnicalName.IsValid(declaration.DeploymentTarget),
-            DeclarationFieldPaths.DeploymentTarget);
         DeclarationJson.Require(
             DnsLabel.IsValid(declaration.Label) && TenantDomainZoneLabelPolicy.IsManagedLabelAllowed(declaration.Label),
             "spec.label");
@@ -394,14 +383,14 @@ internal sealed class DeclarativeDomainZoneProvider(
                 new ResolveAcceptedGitReferenceRequest(
                     operation.Context,
                     operation.ResourceId,
-                    new ResourceAddress("DeploymentTarget", spec.DeploymentTarget)),
+                    ClusterReference.Address),
                 session,
                 cancellationToken);
         }
         else
         {
-            var found = await resolveTargetName(
-                new NamedDomainReservationTargetRequest(tenantId, spec.DeploymentTarget, reserved),
+            var found = await resolveTarget(
+                new OnlyDomainReservationTargetRequest(tenantId, reserved),
                 cancellationToken);
             targetId = found is DeploymentTargetLookupDto target ? target.Id : null;
         }

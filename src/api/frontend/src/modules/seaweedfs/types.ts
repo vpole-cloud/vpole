@@ -20,7 +20,7 @@ export interface SeaweedFSInput {
   mode: SeaweedFSMode
   storage: { sizeGb: number; profile: string }
   tags: string[]
-  placement: { isolationScope: string; deploymentTarget: string; computeProfile: string }
+  placement: { isolationScope: string; computeProfile: string }
   metadata?: { postgresCluster: string }
 }
 export interface SeaweedFSInstance {

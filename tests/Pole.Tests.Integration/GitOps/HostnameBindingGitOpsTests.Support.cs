@@ -25,7 +25,6 @@ public abstract partial class DeclarativePipelineTestBase
               spec:
                 zone: company-zone
                 resource: {kind: WebService, name: demo-api}
-                deploymentTarget: {{NamedCatalogTestData.TargetName}}
                 relativeName: {{relativeName}}
               """),
     ];

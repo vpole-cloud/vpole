@@ -17,7 +17,7 @@ public sealed class PostgresDeclarationTests
         """
         {
           "resourceGroup":"data",
-          "placement":{"deploymentTarget":"lab","computeProfile":"small"},
+          "placement":{"computeProfile":"small"},
           "storage":{"sizeGb":10,"profile":"persistent"},
           "version":16,
           "bootstrapPassword":{"secret":"database-password","key":"password"}

@@ -25,7 +25,7 @@ internal sealed class WebServiceDeclarationPlanner(
     LoadResourceDeploymentPlanningSnapshot loadPlanningPlacements,
     SelectPlacementCompute selectCompute,
     ResolveDeploymentTargetPlanningSnapshot resolvePlanningTarget,
-    ResolveNamedDeploymentTarget resolveTargetName,
+    ResolveOnlyDeploymentTarget resolveTarget,
     FindComputeProfileId findProfileId
 )
 {
@@ -129,13 +129,12 @@ internal sealed class WebServiceDeclarationPlanner(
         var placement = await planningReader.LoadCurrentPlacementAsync(current, session, cancellationToken);
         var bound = current?.DeclaredPlacement;
         string targetId;
-        if (bound?.DeploymentTargetName == spec.Placement.DeploymentTarget)
+        if (bound is not null)
             targetId = bound.DeploymentTargetId;
-        else if (await resolveTargetName(
-                     new NamedDeploymentTargetRequest(
+        else if (await resolveTarget(
+                     new OnlyDeploymentTargetRequest(
                          request.TenantId,
                          WebServiceResourceDeployment.ResourceType,
-                         spec.Placement.DeploymentTarget,
                          AlreadyRuns(spec, placement)),
                      cancellationToken) is DeploymentTargetLookupDto target)
             targetId = target.Id;

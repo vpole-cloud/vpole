@@ -253,10 +253,7 @@ public sealed class PostgresLifecycleTests(
                 new
                 {
                     resourceGroup = group.Name,
-                    placement = new
-                    {
-                        deploymentTarget = "lab", computeProfile = compute.TechnicalName,
-                    },
+                    placement = new { computeProfile = compute.TechnicalName },
                     storage = new { sizeGb = 10, profile = storage.TechnicalName },
                     version = 17,
                     instances = 1,

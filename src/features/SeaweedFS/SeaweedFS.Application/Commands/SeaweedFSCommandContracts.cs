@@ -16,7 +16,6 @@ namespace Pole.Features.SeaweedFS.Application.Commands;
 
 /// <summary>Where a new instance runs. A name that is not given means the default.</summary>
 public sealed record SeaweedFSPlacementSpec(
-    string? DeploymentTarget = null,
     string? ComputeProfile = null,
     string? IsolationScope = null
 );
@@ -40,7 +39,6 @@ public sealed record SeaweedFSSaved(
 public enum SeaweedFSReference
 {
     IsolationScope,
-    DeploymentTarget,
     ComputeProfile,
     StorageProfile,
     MetadataPostgres,

@@ -131,11 +131,7 @@ public abstract partial class DeclarativePipelineTestBase(
                             new
                             {
                                 resourceGroup = "demo", image = new { server = "docker.io", name = "nginx", tag },
-                                placement = new
-                                {
-                                    deploymentTarget = NamedCatalogTestData.TargetName,
-                                    computeProfile,
-                                },
+                                placement = new { computeProfile },
                                 ports = new[]
                                     { new { servicePort = 80, targetPort = "8080", protocol = "TCP", name = "http" } },
                                 probes = new

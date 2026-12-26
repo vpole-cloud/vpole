@@ -251,11 +251,8 @@ test('the panel changes content, user and deployments', async ({ page }) => {
 
 test('the panel removes a requirement of the create forms', async ({ page }) => {
   await page.goto('/redis/new')
-  await select(page, 'Requirements', 'other-target')
-  await page.getByLabel('Deployment target').selectOption({ label: 'Primary cluster' })
-  await expect(
-    page.getByText('No storage profile for Redis fits Primary cluster. Select Secondary cluster'),
-  ).toBeVisible()
+  await select(page, 'Requirements', 'no-profile')
+  await expect(page.getByText('No storage profile is available for Redis.')).toBeVisible()
   await select(page, 'Requirements', 'no-target')
   await expect(page.getByText('New applications are paused')).toBeVisible()
 })

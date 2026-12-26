@@ -84,7 +84,6 @@ public sealed class HostnameBindingDeclarationTests
                 {
                     zone = "company",
                     resource = new { kind = "WebService", name = "api" },
-                    deploymentTarget = "public-target",
                     relativeName = "api",
                     hostname = "cannot-override.example",
                 })));
@@ -94,7 +93,6 @@ public sealed class HostnameBindingDeclarationTests
         {
             zone = "company",
             resource = new { kind, name = "api" },
-            deploymentTarget = "public-target",
             relativeName = relative,
         });
 

@@ -135,7 +135,6 @@ public sealed class SeaweedFSNameRuleTests(
                                                        resourceGroup: shop
                                                        mode: SingleNode
                                                        placement:
-                                                         deploymentTarget: primary
                                                          computeProfile: small
                                                        storage:
                                                          sizeGb: 5

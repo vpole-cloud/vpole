@@ -12,7 +12,6 @@ internal sealed record GitOpsExampleImage(
 );
 
 internal sealed record GitOpsExampleEnvironment(
-    string Target,
     string Profile,
     string Connection,
     string ApplicationRepositoryId,
@@ -30,7 +29,6 @@ internal static class GitOpsRepositoryExamples
     private static string Substitute(RepositoryExampleFile file, GitOpsExampleEnvironment environment)
     {
         var content = file.Content
-            .Replace("demo-target", environment.Target, StringComparison.Ordinal)
             .Replace("demo-compute", environment.Profile, StringComparison.Ordinal)
             .Replace("demo-storage", environment.Profile, StringComparison.Ordinal);
 

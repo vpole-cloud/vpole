@@ -117,7 +117,6 @@ public abstract partial class DeclarativePipelineTestBase
               spec:
                 resourceGroup: objects
                 placement:
-                  deploymentTarget: lab
                   computeProfile: small
                 mode: {{mode}}
                 storage:

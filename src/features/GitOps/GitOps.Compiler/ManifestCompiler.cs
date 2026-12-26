@@ -68,7 +68,7 @@ public sealed class ManifestCompiler(
                             envelope.Metadata!.Name!.Length <= provider.MaximumNameLength,
                             DeclarationFieldPaths.MetadataName);
                         var address = new ResourceAddress(provider.Kind, envelope.Metadata!.Name!);
-                        var spec = Canonical(provider.NormalizeAndValidate(envelope.Spec));
+                        var spec = Normalize(provider, envelope.Spec);
                         var hash = System.Convert.ToHexString(
                             SHA256.HashData(Encoding.UTF8.GetBytes(spec.GetRawText())));
                         declarations.Add(
@@ -82,8 +82,7 @@ public sealed class ManifestCompiler(
                     }
                     catch (DeclarationSchemaException ex)
                     {
-                        diagnostics.Add(
-                            new DeclarationDiagnostic(file.Path, index + 1, ex.Field, "InvalidDeclaration"));
+                        diagnostics.Add(new DeclarationDiagnostic(file.Path, index + 1, ex.Field, ex.Code));
                     }
                     catch (ArgumentException)
                     {
@@ -134,14 +133,13 @@ public sealed class ManifestCompiler(
                     DeclarationNames.Valid(item.Name) && item.Name.Length <= provider.MaximumNameLength,
                     DeclarationFieldPaths.MetadataName);
                 var address = new ResourceAddress(item.Kind, item.Name);
-                var spec = Canonical(
-                    provider.NormalizeAndValidate(JsonSerializer.Deserialize<JsonElement>(item.SpecJson)));
+                var spec = Normalize(provider, JsonSerializer.Deserialize<JsonElement>(item.SpecJson));
                 var hash = System.Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(spec.GetRawText())));
                 declarations.Add(new CompiledDeclaration(address, spec, hash, provider.Steps(address, spec), file, 1));
             }
             catch (DeclarationSchemaException ex)
             {
-                diagnostics.Add(new DeclarationDiagnostic(file, 1, ex.Field, "InvalidDeclaration"));
+                diagnostics.Add(new DeclarationDiagnostic(file, 1, ex.Field, ex.Code));
             }
             catch (JsonException)
             {
@@ -243,6 +241,14 @@ public sealed class ManifestCompiler(
                 .ThenBy(item => item.Address.Name, StringComparer.Ordinal)
                 .ToArray(),
             diagnostics);
+    }
+
+    private static JsonElement Normalize(IDeclarativeResourceProvider provider, JsonElement spec)
+    {
+        // An installation has one cluster, so no kind names it.
+        DeclarationJson.RefuseRemoved(spec, DeclarationFieldPaths.DeploymentTarget);
+        DeclarationJson.RefuseRemoved(spec, DeclarationFieldPaths.PlacementDeploymentTarget);
+        return Canonical(provider.NormalizeAndValidate(spec));
     }
 
     public static JsonElement Canonical(JsonElement value) => JsonSerializer.SerializeToElement(Sort(value));

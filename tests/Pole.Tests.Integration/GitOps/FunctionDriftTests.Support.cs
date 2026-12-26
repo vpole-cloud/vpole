@@ -52,7 +52,6 @@ public abstract partial class DeclarativePipelineTestBase
                 resourceGroup: function-group
                 functionRoute: {{route}}-{{Data.TenantId}}
                 placement:
-                  deploymentTarget: lab
                   computeProfile: small
                   {{(scope is null ? "" : $"isolationScope: {scope}")}}
                 image: {server: example.test, name: function, tag: one}

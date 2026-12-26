@@ -27,6 +27,7 @@ public static class DeclarationFailureDiagnostics
         DeclarationAdoptionRequired => nameof(DeclarationAdoptionRequired),
         DeclarationReplacementRequired => nameof(DeclarationReplacementRequired),
         DeclarationPostconditionFailed => nameof(DeclarationPostconditionFailed),
+        StoredSnapshotInvalid => nameof(StoredSnapshotInvalid),
         DeclarationIdentityChanged => nameof(DeclarationIdentityChanged),
         DeclarationPlanningUnsupported => nameof(DeclarationPlanningUnsupported),
         DeclarationReferenceUnavailable => nameof(DeclarationReferenceUnavailable),

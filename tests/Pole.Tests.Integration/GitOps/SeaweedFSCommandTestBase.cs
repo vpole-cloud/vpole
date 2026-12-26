@@ -75,7 +75,7 @@ public abstract class SeaweedFSCommandTestBase(
         mode,
         new SeaweedFSStorageSpec(10, "seaweedfs-storage"),
         ["production", "media"],
-        new SeaweedFSPlacementSpec(NamedCatalogTestData.TargetName, NamedCatalogTestData.ProfileName),
+        new SeaweedFSPlacementSpec(NamedCatalogTestData.ProfileName),
         metadata);
 
     private protected static ManifestFile[] Declaration(

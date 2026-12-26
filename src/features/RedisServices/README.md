@@ -90,14 +90,13 @@ deleted as well.
 
 ## Repository declarations
 
-`RedisService` accepts `spec.resourceGroup`, optional `placement.isolationScope`, an explicit
-`placement.deploymentTarget`, `placement.computeProfile: <name>`,
+`RedisService` accepts `spec.resourceGroup`, optional `placement.isolationScope`, `placement.computeProfile: <name>`,
 `storage: { sizeGb, profile: <name> }`, and tags. Catalog references resolve by
 technical name once; accepted IDs remain pinned. The provider contributes Prepare and Configure
 phases. Prepare allocates an inert logical resource and deferred placement; Configure activates
 that placement. No Bind operation is required for Redis.
 
-Group, scope, target, storage profile/class and size are immutable after creation.
+Group, scope, storage profile/class and size are immutable after creation.
 The planner compares actual placement compute and sorted tags to the accepted desired configuration.
 The same commit repairs managed drift, while a verified no-op changes no business revision or event.
 A missing previously created resource is blocked. A newly selected profile,

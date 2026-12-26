@@ -29,11 +29,11 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         fixture.EnableGitOpsNamespaceCleanup();
         var connection = await ConnectAsync(ct);
         const string profile = "console-adoption-profile";
-        var target = await CreateMixedCatalogAsync(ct, profile);
+        await CreateMixedCatalogAsync(ct, profile);
         var value = "console-value-" + Guid.NewGuid().ToString("N");
         var identities = await CreateConsoleManualInventoryAsync(profile, value, ct);
         var adoptedCommit = new string('b', 39) + "1";
-        await PublishConsoleAsync(adoptedCommit, ConsoleAdoptionFiles(target, profile), ct);
+        await PublishConsoleAsync(adoptedCommit, ConsoleAdoptionFiles(profile), ct);
         var source = await CreateConsoleSourceAsync(connection, ct);
         var blocked = await WaitAsync(source, item => item.GetProperty("status").GetString() == "Blocked", ct);
         await LifecycleActivityAsync(source, "pause", blocked, ct);

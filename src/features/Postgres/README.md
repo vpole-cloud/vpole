@@ -152,7 +152,7 @@ on the existing claim; changing its selected host requires a new consumer identi
 
 ## Repository GitOps
 
-`PostgresCluster` declarations use `spec.resourceGroup`, `placement.deploymentTarget`,
+`PostgresCluster` declarations use `spec.resourceGroup`,
 `placement.computeProfile: <name>`, optional `placement.isolationScope`, and
 `storage: {sizeGb, profile: <name>}`. Version is an integer. `instances` defaults to one.
 `bootstrapPassword: {secret, key}` supplies the initial password for the SQL superuser `postgres`.

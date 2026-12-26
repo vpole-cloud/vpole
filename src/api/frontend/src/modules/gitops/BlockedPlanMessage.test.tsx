@@ -12,6 +12,7 @@ import {
   BlockedPlanError,
   blockedPlanNextStep,
   blockedPlanSentence,
+  manifestSentence,
   type BlockedPlanContext,
 } from './blockedPlan'
 import { BlockedPlanMessage } from './BlockedPlanMessage'
@@ -249,6 +250,14 @@ describe('the reason', () => {
 
   it('has no next step when there is nothing to solve', () => {
     expect(blockedPlanNextStep('GitLifecycleNoChanges', 'preview')).toBeNull()
+  })
+
+  it('asks for a new commit when the stored manifests cannot be read', () => {
+    for (const context of ['run', 'paused-run', 'confirmed-run'] as const)
+      expect(blockedPlanNextStep('StoredSnapshotInvalid', context)).toContain(
+        'Push a new commit to the branch.',
+      )
+    expect(manifestSentence('FieldRemoved')).toContain('Remove it from the manifest.')
   })
 
   it('takes the label of a registered type', () => {

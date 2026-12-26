@@ -80,7 +80,6 @@ public sealed class RedisInputRuleTests(
                                                                    spec:
                                                                      resourceGroup: shop
                                                                      placement:
-                                                                       deploymentTarget: primary
                                                                        computeProfile: small
                                                                      storage:
                                                                        sizeGb: {{sizeGb}}

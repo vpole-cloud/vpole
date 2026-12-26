@@ -11,6 +11,7 @@ import {
 } from '../../data/resourceName'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useCluster } from '../../data/useCluster'
+import { isBlocking } from '../../data/requirements'
 import { useResourceChoices } from '../../data/useResourceChoices'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
@@ -42,7 +43,6 @@ export function NewRedisView({
   const [tags, setTags] = useState('')
   const [groupId, setGroupId] = useState('')
   const [scopeId, setScopeId] = useState('')
-  const [targetId, setTargetId] = useState('')
   const [computeId, setComputeId] = useState('')
   const [storageId, setStorageId] = useState('')
   const {
@@ -52,11 +52,9 @@ export function NewRedisView({
     refresh,
     groups,
     scopes,
-    targets,
     compute,
     group,
     isolation,
-    target,
     computeProfile,
     storageProfile,
     profiles,
@@ -69,7 +67,6 @@ export function NewRedisView({
     {
       groupId,
       isolationScopeId: scopeId,
-      deploymentTargetId: targetId,
       computeProfileId: computeId,
       storageProfileId: storageId,
     },
@@ -82,24 +79,25 @@ export function NewRedisView({
   const mutation = useScopedMutation(scopeKey)
   const dirty =
     !submitted &&
-    Boolean(name || tags || groupId || scopeId || targetId || computeId || storageId || size !== 1)
+    Boolean(name || tags || groupId || scopeId || computeId || storageId || size !== 1)
   const onDirty = actions.dirty
   useUnsavedChanges(dirty, 'New Redis service')
   useEffect(() => {
     onDirty('create', dirty)
     return () => onDirty('create', false)
   }, [dirty, onDirty])
-  const resetTarget = () => {
-    setTargetId('')
+  const resetPlacement = () => {
     setComputeId('')
     setStorageId('')
   }
+  // The form does not ask for the cluster, so the first choice that needs it says why there is none.
+  const clusterMissing = isBlocking(requirements.target)
+  const storageRequirement = clusterMissing ? requirements.target : requirements.storage
   const note = (name: RequirementName) => (
     <RequirementNote
       name={name}
       state={requirements[name]}
       resource="Redis"
-      target={targets.resource?.find((item) => item.id === target)?.displayName}
       groupsWithoutPermission={groupsWithoutPermission}
     />
   )
@@ -110,7 +108,7 @@ export function NewRedisView({
         <div>
           <p className="ui-page-eyebrow">Redis</p>
           <h1>Create Redis service</h1>
-          <p>One persistent Redis instance on one deployment target.</p>
+          <p>One persistent Redis instance.</p>
         </div>
       </header>
       <ClusterPauseNotice cluster={cluster} onCheck={refresh} />
@@ -142,7 +140,6 @@ export function NewRedisView({
                     resourceGroup: names.resourceGroup,
                     placement: {
                       isolationScope: names.isolationScope,
-                      deploymentTarget: names.deploymentTarget,
                       computeProfile: names.computeProfile,
                     },
                     storage: { sizeGb: size, profile: names.storageProfile },
@@ -192,7 +189,7 @@ export function NewRedisView({
                 onChange={(event) => {
                   setGroupId(event.target.value)
                   setScopeId('')
-                  resetTarget()
+                  resetPlacement()
                 }}
               >
                 <GroupOptions groups={groups.items} selected={group} state={requirements.group} />
@@ -212,7 +209,7 @@ export function NewRedisView({
                 value={isolation}
                 onChange={(event) => {
                   setScopeId(event.target.value)
-                  resetTarget()
+                  resetPlacement()
                 }}
               >
                 {!scopes.items.some((item) => item.id === isolation) && (
@@ -233,32 +230,6 @@ export function NewRedisView({
                 <span className="field-error">{error('Placement.IsolationScope')}</span>
               )}
             </Field>
-            <Field label="Deployment target" note={note('target')}>
-              <select
-                className="field__control"
-                required
-                value={target}
-                onChange={(event) => {
-                  setTargetId(event.target.value)
-                  setComputeId('')
-                  setStorageId('')
-                }}
-              >
-                <RequirementPlaceholder
-                  state={requirements.target}
-                  choose="Select a target"
-                  waiting="Select a scope first"
-                />
-                {targets.resource?.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.displayName}
-                  </option>
-                ))}
-              </select>
-              {error('Placement.DeploymentTarget') && (
-                <span className="field-error">{error('Placement.DeploymentTarget')}</span>
-              )}
-            </Field>
             <Field label="Storage (GiB)">
               <input
                 className="field__control"
@@ -274,14 +245,18 @@ export function NewRedisView({
                 <span className="field-error">{error('Storage.SizeGb')}</span>
               )}
             </Field>
-            <Field label="Storage profile" note={note('storage')}>
+            <Field label="Storage profile" note={note(clusterMissing ? 'target' : 'storage')}>
               <select
                 className="field__control"
                 required
                 value={storageProfile}
                 onChange={(event) => setStorageId(event.target.value)}
               >
-                <RequirementPlaceholder state={requirements.storage} choose="Select a profile" />
+                <RequirementPlaceholder
+                  state={storageRequirement}
+                  choose="Select a profile"
+                  waiting="Select a scope first"
+                />
                 {profiles.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.displayName}
@@ -300,7 +275,11 @@ export function NewRedisView({
                 value={computeProfile}
                 onChange={(event) => setComputeId(event.target.value)}
               >
-                <RequirementPlaceholder state={requirements.compute} choose="Select a profile" />
+                <RequirementPlaceholder
+                  state={requirements.compute}
+                  choose="Select a profile"
+                  waiting="Select a scope first"
+                />
                 {compute.resource?.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.displayName}
@@ -327,8 +306,7 @@ export function NewRedisView({
           fields={[
             ['Resource group', requirements.group],
             ['Isolation scope', requirements.isolation],
-            ['Deployment target', requirements.target],
-            ['Storage profile', requirements.storage],
+            ['Storage profile', storageRequirement],
             ['Compute profile', requirements.compute],
           ]}
         />

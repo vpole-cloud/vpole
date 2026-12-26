@@ -291,11 +291,6 @@ public static class WebServiceHttpMappings
             HttpStatusCode.Conflict,
             "deployment-targets.no-public-workload-target",
             "No deployment target accepts public web-service workloads"),
-        DeploymentTargetSelectionRequired selection => Problem(
-            HttpStatusCode.UnprocessableEntity,
-            "deployment-targets.selection-required",
-            "A deployment target must be selected",
-            ("eligibleDeploymentTargetIds", selection.EligibleDeploymentTargetIds)),
         CreateWebServiceTargetUnavailable unavailable => Problem(
             HttpStatusCode.Conflict,
             "deployment-targets.unavailable-for-web-service",

@@ -10,7 +10,6 @@ using Pole.Features.RedisServices.Domain;
 namespace Pole.Features.RedisServices.Application.Declarations;
 
 public sealed record RedisDeclarationPlacement(
-    string DeploymentTarget,
     string ComputeProfile,
     string? IsolationScope
 );
@@ -81,9 +80,6 @@ internal static class RedisDeclarations
         var value = DeclarationJson.Read<RedisDeclaration>(spec);
         DeclarationJson.Require(DeclarationNames.Valid(value.ResourceGroup), DeclarationFieldPaths.ResourceGroup);
         DeclarationJson.Require(value.Placement is not null, DeclarationFieldPaths.Placement);
-        DeclarationJson.Require(
-            DeclarationNames.Valid(value.Placement.DeploymentTarget),
-            DeclarationFieldPaths.PlacementDeploymentTarget);
         DeclarationJson.Require(
             value.Placement.IsolationScope is null || (DeclarationNames.Valid(value.Placement.IsolationScope) &&
                 value.Placement.IsolationScope != "default"),

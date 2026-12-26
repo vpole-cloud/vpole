@@ -52,9 +52,8 @@ accepts server-allocated IDs so GitOps inventory and domain reservations can sha
 
 ## Declarative zones
 
-`DomainZone` declarations reserve a label under a named DeploymentTarget and retain the accepted
-target ID. The provider creates once and verifies no-op thereafter; moving the target or changing
-the DNS label requires a later lifecycle operation. Deleted managed identities are reported as
+`DomainZone` declarations reserve a label under the base domain of the cluster and retain its accepted
+ID. The provider creates once and verifies no-op thereafter; changing the DNS label requires a later lifecycle operation. Deleted managed identities are reported as
 missing rather than recreated. Domain-specific target admission verifies current public ingress
 without treating a zone as a workload. Target revision/configuration and zone reference fences
 are checked inside the same transaction as inventory, receipt, reference registration and outbox.

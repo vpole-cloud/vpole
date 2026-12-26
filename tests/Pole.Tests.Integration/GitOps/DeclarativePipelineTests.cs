@@ -563,8 +563,8 @@ public sealed class DeclarativePipelineCoreTests(
             {
                 Content = file.Content
                     .Replace(
-                        "\"deploymentTarget\":\"lab\"",
-                        "\"deploymentTargetId\":\"" + TestData.DefaultDeploymentTargetId + "\"")
+                        "\"placement\":{",
+                        "\"placement\":{\"deploymentTargetId\":\"" + TestData.DefaultDeploymentTargetId + "\",")
                     .Replace("\"name\":\"small\"", "\"id\":\"" + TestData.DefaultComputeProfileId + "\""),
             })
             .ToArray();

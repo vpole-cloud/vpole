@@ -18,8 +18,7 @@ const valueLabels: Partial<Record<string, string>> = {
   newcomer: 'without a tenant',
   'retrying-long': 'retrying for long',
   'no-profile': 'no storage profile',
-  'other-target': 'storage profile on another target',
-  'no-target': 'no deployment target',
+  'no-target': 'new applications paused',
 }
 const optionNames = Object.keys(sandboxOptions) as SandboxOption[]
 

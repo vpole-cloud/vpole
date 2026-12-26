@@ -226,10 +226,7 @@ internal sealed class RedisDeclarationPlanner(
 
         var placement = placements?.Items[0];
         var targetId = await git.ResolveAcceptedAsync(
-            new ResolveAcceptedGitReferenceRequest(
-                context,
-                operation.ResourceId,
-                new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget)),
+            new ResolveAcceptedGitReferenceRequest(context, operation.ResourceId, ClusterReference.Address),
             session,
             ct);
         if (targetId is null || await loadTarget(

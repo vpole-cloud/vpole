@@ -38,6 +38,9 @@ public sealed class GitLifecyclePreviewReferences(
         IClientSessionHandle session,
         CancellationToken ct)
     {
+        if (Restore(consumer) is not { } declaration)
+            return new DeclarationReadBlocked(new StoredSnapshotInvalid());
+
         var accepted = Arguments(snapshot, consumer.ResourceId, pinned).ToList();
         var original = await inventory.Find(
                 session,
@@ -61,7 +64,7 @@ public sealed class GitLifecyclePreviewReferences(
 
         return providers.Find(consumer.Kind) is IDeclarativePreviewReferenceProvider provider
             ? await provider.ReadPreviewReferencesAsync(
-                new ReadPreviewReferencesRequest(tenant, Restore(consumer), accepted),
+                new ReadPreviewReferencesRequest(tenant, declaration, accepted),
                 session,
                 ct)
             : new GitPreviewReferencesSnapshot(accepted);
@@ -131,13 +134,16 @@ public sealed class GitLifecyclePreviewReferences(
         foreach (var consumerGroup in expected.GroupBy(item => item.ConsumerResourceId))
         {
             var consumer = repository.Snapshot.Resources.Single(item => item.ResourceId == consumerGroup.Key);
+            if (Restore(consumer) is not { } declaration)
+                return false;
+
             var current = new List<GitPreviewResolvedReference>();
             if (providers.Find(consumer.Kind) is IDeclarativePreviewReferenceProvider provider)
             {
                 var read = await provider.ReadPreviewReferencesAsync(
                     new ReadPreviewReferencesRequest(
                         source.Source.TenantId,
-                        Restore(consumer),
+                        declaration,
                         Arguments(repository.Snapshot, consumer.ResourceId, expected)),
                     session,
                     ct);
@@ -229,10 +235,13 @@ public sealed class GitLifecyclePreviewReferences(
             providers.Find(resource.Kind) is not IDeclarativeAdoptionPreviewProvider provider)
             return expected;
         var consumer = input.Snapshot.Resources.Single(item => item.ResourceId == resource.ResourceId);
+        if (Restore(consumer) is not { } declaration)
+            return null;
+
         var preview = await provider.PreviewAdoptionAsync(
             new PreviewLifecycleAdoptionRequest(
                 tenant,
-                Restore(consumer),
+                declaration,
                 resource.ResourceId,
                 Arguments(input.Snapshot, resource.ResourceId, request.References)),
             session,
@@ -287,11 +296,12 @@ public sealed class GitLifecyclePreviewReferences(
         .OrderBy(item => item.DocumentId, StringComparer.Ordinal)
         .ToImmutableArray();
 
-    private CompiledDeclaration Restore(AcceptedDeclaration consumer) => compiler.Restore(
+    /// <summary>A stored declaration, or null when a newer version of vPole no longer accepts its schema.</summary>
+    public CompiledDeclaration? Restore(AcceptedDeclaration consumer) => compiler.Restore(
             SnapshotSchema.ApiVersion,
             [new AcceptedManifestDeclaration(consumer.Kind, consumer.Name, consumer.SpecJson)])
         .Declarations
-        .Single();
+        .SingleOrDefault();
 
     private static bool Same(IEnumerable<GitResourceVersion> expected, DeclarationVersionToken current) => expected
         .OrderBy(item => item.DocumentId, StringComparer.Ordinal)
