@@ -33,6 +33,7 @@ public sealed class ResourceEgressPolicyTests
         [DeploymentTargetNetworkDestinationsDto.BackupStorageName], InternetAccess: false);
 
     private readonly FakeKubernetesApi _api = new FakeKubernetesApi().AddNamespace(Namespace);
+    private int _setUpReplacements;
     private long _targetRevision = 1;
     private ResourceDeployment _deployment = Deployment();
 
@@ -176,9 +177,120 @@ public sealed class ResourceEgressPolicyTests
     }
 
     [Fact]
+    public async Task NewPolicy_IsCreatedClosedAndOpenedByASecondWrite()
+    {
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(DatabaseRules)).Value);
+
+        var created = Assert.Single(_api.Requests, request => request.Is("create", "networkpolicies"));
+        Assert.Empty(created.Json!["spec"]!["egress"]?.AsArray() ?? []);
+        var opened = Assert.Single(_api.Requests, request => request.Is("update", "networkpolicies"));
+        Assert.Equal(2, opened.Json!["spec"]!["egress"]!.AsArray().Count);
+        Assert.NotNull(opened.Json!["metadata"]!["resourceVersion"]);
+        Assert.Equal(2, Policy().Spec.Egress.Count);
+    }
+
+    [Fact]
+    public async Task NewPolicyWithoutRules_NeedsOneWrite()
+    {
+        await ReconcileAsync(ResourceEgressRules.None);
+
+        Assert.Single(_api.Requests, request => request.Is("create", "networkpolicies"));
+        Assert.Equal(0, Replacements);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreateThatArrivesAfterTheDeletion_NeverOpensAndLeavesNothing(bool withoutRules)
+    {
+        var gate = _api.Gate(request => request.Is("create", "networkpolicies"));
+        var late = ReconcileAsync(withoutRules ? ResourceEgressRules.None : DatabaseRules);
+        await gate.Reached;
+        RequestDeletion();
+        gate.Release();
+
+        Assert.IsType<ResourceEgressPolicyNotApplied>((await late).Value);
+
+        Assert.Empty(_api.List<V1NetworkPolicy>(Namespace));
+        Assert.Equal(0, Replacements);
+    }
+
+    [Fact]
+    public async Task CreateThatArrivesAfterTheDeletion_LeavesAnEmptyPolicyWhenItsRemovalFails()
+    {
+        _api.Fail(request => request.Is("delete", "networkpolicies"), HttpStatusCode.InternalServerError);
+        var gate = _api.Gate(request => request.Is("create", "networkpolicies"));
+        var late = ReconcileAsync(DatabaseRules);
+        await gate.Reached;
+        RequestDeletion();
+        gate.Release();
+
+        Assert.IsType<ResourceEgressPolicyNotApplied>((await late).Value);
+
+        Assert.Empty(Policy().Spec.Egress ?? []);
+    }
+
+    [Fact]
+    public async Task CreateThatArrivesAfterTheDeletion_KeepsAPolicyThatChangedMeanwhile()
+    {
+        var create = _api.Gate(
+            request => request.Is("create", "networkpolicies"),
+            FakeKubernetesGatePoint.AfterHandling);
+        var late = ReconcileAsync(DatabaseRules);
+        await create.Reached;
+        RequestDeletion();
+        _api.Modify<V1NetworkPolicy>(Namespace, PolicyName, policy => policy.Metadata.Labels["example.com/extra"] = "yes");
+        create.Release();
+
+        Assert.IsType<ResourceEgressPolicyNotApplied>((await late).Value);
+
+        Assert.Equal("yes", Policy().Metadata.Labels["example.com/extra"]);
+        Assert.Empty(Policy().Spec.Egress ?? []);
+    }
+
+    [Fact]
+    public async Task CreateThatArrivesAfterANewerTargetRevision_LeavesTheClosedPolicyToIt()
+    {
+        var gate = _api.Gate(request => request.Is("create", "networkpolicies"));
+        var late = ReconcileAsync(DatabaseRules);
+        await gate.Reached;
+        _targetRevision = 2;
+        gate.Release();
+
+        Assert.IsType<ResourceEgressPolicyNotApplied>((await late).Value);
+        Assert.Empty(Policy().Spec.Egress ?? []);
+
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(DatabaseRules)).Value);
+        Assert.Equal(2, Policy().Spec.Egress.Count);
+    }
+
+    [Fact]
+    public async Task FailureBeforeTheOpeningWrite_IsRepairedByTheNextCheck()
+    {
+        _api.Fail(request => request.Is("update", "networkpolicies"), HttpStatusCode.InternalServerError);
+
+        Assert.IsType<ResourceEgressPolicyNotApplied>((await ReconcileAsync(DatabaseRules)).Value);
+        Assert.Empty(Policy().Spec.Egress ?? []);
+
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(DatabaseRules)).Value);
+        Assert.Equal(2, Policy().Spec.Egress.Count);
+    }
+
+    [Fact]
+    public async Task Closing_DoesNotCreateAMissingPolicy()
+    {
+        RequestDeletion();
+
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(null)).Value);
+
+        Assert.DoesNotContain(_api.Requests, request => request.Is("create", "networkpolicies"));
+        Assert.Empty(_api.List<V1NetworkPolicy>(Namespace));
+    }
+
+    [Fact]
     public async Task UnchangedPolicy_IsNotWrittenAgain()
     {
-        await ReconcileAsync(DatabaseRules);
+        await SetUpPolicyAsync(DatabaseRules);
         await ReconcileAsync(DatabaseRules);
 
         Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(DatabaseRules)).Value);
@@ -192,7 +304,7 @@ public sealed class ResourceEgressPolicyTests
     public async Task UnchangedPolicyWithoutRules_IsNotWrittenAgain(bool closing)
     {
         var rules = closing ? null : ResourceEgressRules.None;
-        await ReconcileAsync(rules);
+        await SetUpPolicyAsync(ResourceEgressRules.None);
         // The API server returns an empty list of rules as a missing one.
         _api.Modify<V1NetworkPolicy>(Namespace, PolicyName, policy => policy.Spec.Egress = null);
 
@@ -205,7 +317,7 @@ public sealed class ResourceEgressPolicyTests
     public async Task UnchangedPolicy_StillReportsAMissingDestination()
     {
         _destinations = DeploymentTargetNetworkDestinationsDto.None;
-        await ReconcileAsync(DatabaseRules);
+        await SetUpPolicyAsync(DatabaseRules);
 
         var outcome = await ReconcileAsync(DatabaseRules);
 
@@ -243,7 +355,7 @@ public sealed class ResourceEgressPolicyTests
     public async Task AnyDifference_IsRepairedWithOneWrite(string difference)
     {
         _targetRevision = 2;
-        await ReconcileAsync(DatabaseRules);
+        await SetUpPolicyAsync(DatabaseRules);
         var expected = Stored();
         ChangeStored(difference);
         Assert.False(JsonNode.DeepEquals(expected, Stored()));
@@ -257,7 +369,7 @@ public sealed class ResourceEgressPolicyTests
     [Fact]
     public async Task ClosingRequest_ReplacesAnOpenPolicyOfTheSameRevision()
     {
-        await ReconcileAsync(DatabaseRules);
+        await SetUpPolicyAsync(DatabaseRules);
         Assert.NotEmpty(Policy().Spec.Egress);
 
         Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(null)).Value);
@@ -272,7 +384,7 @@ public sealed class ResourceEgressPolicyTests
     [InlineData("newer-target-revision")]
     public async Task EqualRules_DoNotHideAForeignOrNewerPolicy(string difference)
     {
-        await ReconcileAsync(DatabaseRules);
+        await SetUpPolicyAsync(DatabaseRules);
         ChangeStored(difference);
 
         var outcome = await ReconcileAsync(DatabaseRules);
@@ -286,7 +398,7 @@ public sealed class ResourceEgressPolicyTests
     [Fact]
     public async Task DeploymentDeletedDuringTheRead_IsNotReportedAsApplied()
     {
-        await ReconcileAsync(DatabaseRules);
+        await SetUpPolicyAsync(DatabaseRules);
         var gate = _api.Gate(request => request.Method == "GET");
         var check = ReconcileAsync(DatabaseRules);
         await gate.Reached;
@@ -303,7 +415,7 @@ public sealed class ResourceEgressPolicyTests
     [InlineData("{}")]
     public async Task UnreadableAnswer_IsNeverTakenForAnUnchangedPolicy(string body)
     {
-        await ReconcileAsync(DatabaseRules);
+        await SetUpPolicyAsync(DatabaseRules);
         _api.Respond(request => request.Method == "GET", HttpStatusCode.OK, body);
 
         Assert.IsType<ResourceEgressPolicyNotApplied>((await ReconcileAsync(DatabaseRules)).Value);
@@ -338,7 +450,17 @@ public sealed class ResourceEgressPolicyTests
         Assert.False(Assert.IsType<ResourceEgressPolicyNotApplied>(outcome.Value).OwnershipConflict);
     }
 
-    private int Replacements => _api.Requests.Count(request => request.Method == "PUT");
+    private void RequestDeletion() =>
+        _deployment = _deployment.RequestDeletion(new DateTime(2026, 9, 27, 10, 1, 0, DateTimeKind.Utc));
+
+    /// <summary>The replacing writes since the policy was set up.</summary>
+    private int Replacements => _api.Requests.Count(request => request.Method == "PUT") - _setUpReplacements;
+
+    private async Task SetUpPolicyAsync(ResourceEgressRules rules)
+    {
+        await ReconcileAsync(rules);
+        _setUpReplacements = Replacements;
+    }
 
     /// <summary>The stored policy without the values that the API server changes on every write.</summary>
     private JsonNode Stored()

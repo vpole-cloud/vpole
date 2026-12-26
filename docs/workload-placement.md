@@ -293,6 +293,20 @@ Turning it off therefore takes effect at the next check of the deployment after 
 within about six minutes and later if that check fails. If the new revision fails, the access stays open, because the
 active revision still has it. A web service rollback keeps the current value, so an old release cannot reopen the internet.
 
+A new policy is created without rules. A second write adds them after the deployment was read again, so a create that
+arrives after a deletion never opens traffic. The workload is applied only after both writes. A deletion closes the
+policies of the deployment, confirms the baseline of the namespace and then removes them, each with its exact UID and
+version. It does not wait for pods: a policy without rules adds nothing to the baseline, which also covers a pod that is
+still stopping. A baseline that cannot be confirmed for now is retried.
+
+Closed policies can stay behind in three cases. They allow nothing, and they go with the namespace:
+
+- The runtime cell has failed or is being deleted, or its namespace or a baseline policy belongs to someone else. The
+  deletion then finishes without the removal and logs the reason.
+- A late create of a deployment that is already deleted is not followed by its removal: vPole stops, the answer to the
+  create is lost, the check after it fails, or Kubernetes refuses the removal.
+- The deployment was deleted by a version that did not remove policies yet.
+
 The agreed IaC-facing address is `(tenant, resource type, normalized name)`, represented as
 `kind + name` (or `kind/name`); typed reference fields may omit the kind. Group and isolation
 scope remain ownership/admission constraints, not name qualifiers. Providers enforce naming

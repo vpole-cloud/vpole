@@ -93,6 +93,7 @@ public sealed class RuntimeCellVerificationReaderTests(
             (id, _) => Target(id),
             (_, _) => BaselineAsync(cell, Unit.Value),
             (_, _) => Task.FromResult<ReconcileResourceEgressPolicyOutcome>(new ResourceEgressPolicyApplied()),
+            (_, _, _) => throw new InvalidOperationException("An apply must not remove network policies."),
             metrics,
             NullLogger<ResourceDeploymentReconciler>.Instance);
 

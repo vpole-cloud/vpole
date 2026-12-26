@@ -958,6 +958,15 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             ct);
     }
 
+    /// <summary>A resource that is reported as deleted leaves none of its own network policies in the cluster.</summary>
+    public async Task AssertNoResourcePoliciesAsync(string resourceId, CancellationToken cancellationToken)
+    {
+        var policies = await KubernetesClient.NetworkingV1.ListNetworkPolicyForAllNamespacesAsync(
+            labelSelector: $"vpole.cloud/resource-id={resourceId},vpole.cloud/policy-purpose",
+            cancellationToken: cancellationToken);
+        Assert.Empty(policies.Items.Select(policy => policy.Metadata.Name));
+    }
+
     public async Task WaitForNamespaceDeletionAsync(string resourceGroupId, CancellationToken cancellationToken)
     {
         if (!_kubernetesNamespaces.TryGetValue(resourceGroupId, out var recorded))

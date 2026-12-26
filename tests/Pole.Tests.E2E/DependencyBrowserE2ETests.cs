@@ -424,6 +424,7 @@ public sealed class DependencyBrowserE2ETests(
             "The dependency resource did not finish deletion.",
             ct,
             pollInterval: TimeSpan.FromSeconds(2));
+        await fixture.AssertNoResourcePoliciesAsync(id, ct);
     }
 
     private async Task DeleteGroupAsync(string id, CancellationToken ct)
