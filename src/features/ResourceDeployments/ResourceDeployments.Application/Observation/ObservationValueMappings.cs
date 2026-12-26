@@ -56,7 +56,8 @@ internal static class ObservationValueMappings
                         pod.Ready,
                         pod.CurrentGeneration,
                         pod.RestartCount,
-                        Reasons(pod.Reasons)))
+                        Reasons(pod.Reasons),
+                        pod.ReleaseId is null ? null : Name(pod.ReleaseId)))
                     .OrderBy(pod => pod.Name, StringComparer.Ordinal)
                     .ToArray(),
                 observed.Events
@@ -134,7 +135,8 @@ internal static class ObservationValueMappings
                     pod.Ready,
                     pod.CurrentGeneration,
                     pod.RestartCount,
-                    pod.Reasons))
+                    pod.Reasons,
+                    pod.ReleaseId))
                 .ToArray(),
             observed.Events
                 .Select(item => new ObservedWorkloadEvent(item.Reason, item.Count, item.LastSeenAtUtc))

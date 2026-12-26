@@ -104,6 +104,7 @@ public sealed class WebServicePodRestartTests
                 metadata.DesiredGeneration,
                 CancellationToken.None));
         Assert.True(observed.Ready);
+        Assert.All(observed.Pods, pod => Assert.Equal(metadata.ReleaseId, pod.ReleaseId));
     }
 
     private static async Task<string[]> PodUidsAsync(IKubernetes client) =>

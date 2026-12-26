@@ -105,7 +105,8 @@ public sealed record StoredPod(
     bool Ready,
     bool CurrentGeneration,
     int RestartCount,
-    string[] Reasons
+    string[] Reasons,
+    [property: BsonIgnoreIfNull] string? ReleaseId
 );
 
 public sealed record StoredEvent(

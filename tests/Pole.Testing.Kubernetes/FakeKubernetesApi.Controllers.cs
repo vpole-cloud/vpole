@@ -156,6 +156,24 @@ public sealed partial class FakeKubernetesApi
                 CommitScope.Everything)!;
         }
 
+        // The Deployment controller copies the annotations of the Deployment to its current ReplicaSet only.
+        if (deployment["metadata"]?["annotations"] is JsonObject annotations && annotations.Any(item =>
+                !JsonNode.DeepEquals(replicaSet["metadata"]?["annotations"]?[item.Key], item.Value)))
+        {
+            var annotated = (JsonObject)replicaSet.DeepClone();
+            var target = Metadata(annotated)["annotations"] as JsonObject;
+            if (target is null)
+                Metadata(annotated)["annotations"] = target = new JsonObject();
+            foreach (var (annotation, value) in annotations)
+                target[annotation] = value?.DeepClone();
+            replicaSet = Commit(
+                Type("apps/v1", "replicasets"),
+                replicaSetKey,
+                replicaSet,
+                annotated,
+                CommitScope.Everything)!;
+        }
+
         var ready = Count(replicaSet, "readyReplicas");
         var current
             = owned.Where(entry => entry.Key.Name != replicaSetName).Sum(entry => Count(entry.Item, "replicas")) +
