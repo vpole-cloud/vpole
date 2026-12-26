@@ -4,8 +4,12 @@ A public web service gets a generated address. Reserve a domain zone to give it 
 
 ## When to use it
 
-A web service is private until you set **Exposure** to **Public**. vPole then generates a long address for it, which is
-enough for a test.
+A web service is private until you open it to the internet:
+
+- When you create it, set **Exposure** to **Public**.
+- Later, in its **Configuration** section, set **Who can open it** to **Everyone on the internet**.
+
+vPole then generates a long address for it, which is enough for a test.
 
 For an address that you give to others, reserve a zone. For example, if the domain of your installation is
 `apps.example.com`, the zone `shop` lets your services use `shop.apps.example.com` and `api.shop.apps.example.com`.
@@ -20,7 +24,7 @@ For an address that you give to others, reserve a zone. For example, if the doma
 ## Add an address
 
 1. On the **Domains** page, choose **Reserve zone** and enter the label of the zone, such as `shop`.
-2. Open the web service and go to its **Domains** section.
+2. Open the web service and go to its **Configuration** section.
 3. Select the zone and enter the first part of the address, such as `api`. Enter `@` to use the name of the zone itself.
 4. Choose **Attach alias**.
 
@@ -37,5 +41,6 @@ for HTTPS. If the deployment is healthy and the address still does not open, ask
 - Every address is below the domain of the installation. You cannot attach a domain of your own, such as
   `www.example.com`.
 - The generated address cannot be removed while the service is public.
-- Making a service private removes all its addresses, including the ones that you added.
+- Remove the addresses that you added before you make a service private. vPole refuses the change until then. The
+  generated address goes with it.
 - A zone can be removed only when no service uses it.

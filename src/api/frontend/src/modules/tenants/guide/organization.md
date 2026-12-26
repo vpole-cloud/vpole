@@ -22,12 +22,12 @@ of one application together.
 
 A member has a role in the whole tenant, roles in selected groups, or both. Each role includes the ones above it.
 
-| Role   | What it adds                                                         |
-| ------ | -------------------------------------------------------------------- |
-| Viewer | See resources, their state and their logs                            |
-| Member | Create, change and delete resources                                  |
-| Admin  | Read and replace passwords of databases and storage, restore backups |
-| Owner  | Give the role Owner to others and take it away                       |
+| Role   | What it adds                                                                            |
+| ------ | --------------------------------------------------------------------------------------- |
+| Viewer | See resources, their state and their logs                                               |
+| Member | Create, change and delete resources                                                     |
+| Admin  | Read and replace the passwords of PostgreSQL and the keys of SeaweedFS, restore backups |
+| Owner  | Give the role Owner to others and take it away                                          |
 
 Some work concerns the whole tenant, so a role in a group does not allow it:
 
@@ -41,8 +41,8 @@ A platform administrator looks after the installation. That gives no access to t
 
 ## Quota
 
-A tenant can have a quota. It limits CPU, memory, the number of running instances, the number of resources of each type
-and the space for SeaweedFS. vPole refuses a change that would go over it.
+A tenant can have a quota. It limits CPU, memory, the number of instances, the number of resources of each type and the
+space on disks. vPole refuses a change that would go over it.
 
 ---
 

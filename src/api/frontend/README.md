@@ -243,8 +243,9 @@ the page. The build refuses HTML, images, nested lists and any link that is not 
 `src/modules/guide/articles.test.ts` fails for a text without a registration, for a different title, and for a link to
 a missing article or section.
 
-Write what the console does today, in plain English, and check every statement in the code. State a limit in one
-article and link to it from the others.
+Write what the console does today, in plain English, and check every statement in the code. A change that renames a
+control or changes a rule also changes the article that names it. State a limit in one article and link to it from the
+others.
 
 ## Query, draft and mutation lifetimes
 

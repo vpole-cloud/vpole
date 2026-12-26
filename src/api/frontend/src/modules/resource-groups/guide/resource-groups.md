@@ -37,4 +37,4 @@ scope when you create a resource.
 
 ---
 
-Next: [Public addresses and domains](../../domains/guide/public-addresses.md).
+Next: [Web services](../../web-services/guide/web-services.md).
