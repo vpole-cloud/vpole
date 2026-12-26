@@ -7,9 +7,8 @@ using Pole.Features.Functions.Domain;
 
 namespace Pole.Features.Functions.Application.Runtime.Metering;
 
-public delegate Task AggregateFunctionMeterEvent(
-    FunctionMeterEvent meter,
-    CancellationToken cancellationToken = default);
+/// <summary>Adds a record to the usage of its hour, once. A record that is already counted changes nothing.</summary>
+public delegate Task AggregateFunctionMeterEvent(string meterEventId, CancellationToken cancellationToken = default);
 
 public sealed class MongoAggregateFunctionMeterEvent(
     IMongoClient mongoClient,
@@ -18,19 +17,19 @@ public sealed class MongoAggregateFunctionMeterEvent(
     TimeProvider timeProvider
 )
 {
-    public async Task InvokeAsync(FunctionMeterEvent meter, CancellationToken cancellationToken = default)
+    public async Task InvokeAsync(string meterEventId, CancellationToken cancellationToken = default)
     {
         using var session = await mongoClient.StartSessionAsync(cancellationToken: cancellationToken);
         await session.WithTransactionAsync(
             async (transaction, transactionCancellationToken) =>
             {
                 var aggregatedAtUtc = timeProvider.GetUtcNow();
-                var marked = await functionMeterEvents.UpdateOneAsync(
+                var meter = await functionMeterEvents.FindOneAndUpdateAsync(
                     transaction,
-                    FunctionMeterAggregationFilters.UnaggregatedById(meter.Id),
+                    FunctionMeterAggregationFilters.UnaggregatedById(meterEventId),
                     Builders<FunctionMeterEvent>.Update.Set(candidate => candidate.AggregatedAtUtc, aggregatedAtUtc),
                     cancellationToken: transactionCancellationToken);
-                if (marked.ModifiedCount != 1)
+                if (meter is null)
                     return true;
 
                 var hour = FunctionUsageBucket.ToHour(meter.OccurredAtUtc);

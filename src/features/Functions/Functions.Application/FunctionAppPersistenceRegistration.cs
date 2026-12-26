@@ -78,6 +78,8 @@ public static class FunctionAppPersistenceRegistration
             implementation.InvokeAsync);
         services.AddSingletonCapability<MongoAggregateFunctionMeterEvent, AggregateFunctionMeterEvent>(implementation =>
             implementation.InvokeAsync);
+        services.AddSingletonCapability<MongoPostponeFunctionMeterEvent, PostponeFunctionMeterEvent>(implementation =>
+            implementation.InvokeAsync);
         services.AddSingletonCapability<MongoPersistFunctionMeterEvent, PersistFunctionMeterEvent>(implementation =>
             implementation.InvokeAsync);
         services.AddSingletonCapability<

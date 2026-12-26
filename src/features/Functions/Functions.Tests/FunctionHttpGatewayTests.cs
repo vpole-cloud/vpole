@@ -142,6 +142,92 @@ public sealed class FunctionHttpGatewayTests
         Assert.Equal(2, meter.CancelledPostStartWrites);
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-40, -40)]
+    [InlineData(-40, 0)]
+    [InlineData(400, 400)]
+    [InlineData(0, 400)]
+    public async Task Clock_of_the_pod_does_not_change_the_usage_of_a_request(
+        int startIsAheadByDays,
+        int endIsAheadByDays)
+    {
+        var clock = new MovingClock(Now);
+        var fixture = new GatewayFixture(
+            agent: CreateTimedAgent(clock, Now.AddDays(startIsAheadByDays), Now.AddDays(endIsAheadByDays)),
+            timeProvider: clock);
+
+        await fixture.Gateway.InvokeAsync(fixture.CreateContext(), "orders", "items/42");
+
+        Assert.Equal(
+            [
+                (FunctionMeterEventPhase.Admitted, Now),
+                (FunctionMeterEventPhase.Started, Now.AddSeconds(1)),
+                (FunctionMeterEventPhase.Completed, Now.AddSeconds(3)),
+            ],
+            fixture.Meter.Events.Select(meter => (meter.Phase, meter.OccurredAtUtc)));
+        Assert.InRange(fixture.Meter.Events[2].ExecutionDurationMilliseconds!.Value, 0, 3_000);
+    }
+
+    /// <remarks>The server sees the attempt for 3 seconds. No value means that the pod sends no time.</remarks>
+    [Theory]
+    [InlineData(0, 2, 2_000)]
+    [InlineData(-7_200, -7_198, 2_000)]
+    [InlineData(-40 * 86_400, 2, 3_000)]
+    [InlineData(2, 0, 3_000)]
+    [InlineData(null, 2, 3_000)]
+    [InlineData(0, null, 3_000)]
+    public async Task Execution_time_is_that_of_the_pod_but_never_longer_than_the_server_saw(
+        int? startIsAheadBySeconds,
+        int? endIsAheadBySeconds,
+        long expectedMilliseconds)
+    {
+        var clock = new MovingClock(Now);
+        var fixture = new GatewayFixture(
+            agent: CreateTimedAgent(
+                clock,
+                startIsAheadBySeconds is { } start ? Now.AddSeconds(start) : default,
+                endIsAheadBySeconds is { } end ? Now.AddSeconds(end) : default),
+            timeProvider: clock);
+
+        await fixture.Gateway.InvokeAsync(fixture.CreateContext(), "orders", "items/42");
+
+        Assert.Equal(expectedMilliseconds, fixture.Meter.Events[2].ExecutionDurationMilliseconds);
+    }
+
+    [Fact]
+    public async Task Repeated_status_of_an_attempt_records_its_start_once()
+    {
+        var clock = new MovingClock(Now);
+        var observations = 0;
+        var fixture = new GatewayFixture(
+            agent: new RecordingAgentClient
+            {
+                ReserveHandler = (_, request) => ReservationAt(clock, request),
+                ExecuteHandler = (
+                    _, _,
+                    _) => throw new HttpRequestException("The answer to Execute is lost."),
+                ObserveHandler = (endpoint, attemptId) =>
+                {
+                    clock.Advance(TimeSpan.FromSeconds(1));
+                    return ++observations < 3
+                        ? Status(endpoint, new StartedFunctionAttemptStatus(attemptId, Now.AddDays(observations)))
+                        : Status(endpoint, Completed(attemptId, Now, Now));
+                },
+            },
+            timeProvider: clock);
+
+        await fixture.Gateway.InvokeAsync(fixture.CreateContext(), "orders", "items/42");
+
+        Assert.Equal(
+            [
+                (FunctionMeterEventPhase.Admitted, Now),
+                (FunctionMeterEventPhase.Started, Now.AddSeconds(1)),
+                (FunctionMeterEventPhase.Completed, Now.AddSeconds(3)),
+            ],
+            fixture.Meter.Events.Select(meter => (meter.Phase, meter.OccurredAtUtc)));
+    }
+
     [Fact]
     public async Task Cold_request_activates_revision_and_dispatches_to_activated_endpoint()
     {
@@ -686,6 +772,79 @@ public sealed class FunctionHttpGatewayTests
         Assert.Equal("507f1f77bcf86cd799439012", release.Key.RevisionId);
     }
 
+    /// <summary>An agent that needs 1 second to answer Execute and 2 more to end, and reports these times.</summary>
+    private static RecordingAgentClient CreateTimedAgent(
+        MovingClock clock,
+        DateTimeOffset startedAtUtc,
+        DateTimeOffset completedAtUtc) => new()
+    {
+        ReserveHandler = (_, request) => ReservationAt(clock, request),
+        ExecuteHandler = (
+            _, attemptId,
+            _) =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            return new FunctionAgentProtocolResponse<StartFunctionAttemptResponse>(
+                HttpStatusCode.Accepted,
+                new StartFunctionAttemptResponse(
+                    attemptId,
+                    startedAtUtc,
+                    false,
+                    PoleFunctionProtocol.AttemptStatusPath(attemptId)),
+                null);
+        },
+        ObserveHandler = (endpoint, attemptId) =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(2));
+            return Status(endpoint, Completed(attemptId, startedAtUtc, completedAtUtc));
+        },
+    };
+
+    private static FunctionAgentProtocolResponse<ReserveFunctionAttemptResponse> ReservationAt(
+        MovingClock clock,
+        ReserveFunctionAttemptRequest request) => new(
+        HttpStatusCode.OK,
+        new ReserveFunctionAttemptResponse(
+            request.Attempt.AttemptId,
+            "reservation-token",
+            clock.GetUtcNow(),
+            clock.GetUtcNow().AddSeconds(5),
+            false),
+        null);
+
+    private static FunctionAgentProtocolResponse<FunctionAttemptStatusResponse> Status(
+        FunctionEndpoint endpoint,
+        FunctionAttemptStatus status) => new(
+        HttpStatusCode.OK,
+        new FunctionAttemptStatusResponse(endpoint.TargetUid!, Now, status),
+        null);
+
+    private static CompletedFunctionAttemptStatus Completed(
+        string attemptId,
+        DateTimeOffset startedAtUtc,
+        DateTimeOffset completedAtUtc) => new(
+        attemptId,
+        startedAtUtc,
+        completedAtUtc,
+        FunctionAttemptOutcome.Succeeded,
+        new HttpFunctionInvocationResult(StatusCodes.Status200OK, [], []),
+        null);
+
+    private sealed class MovingClock(
+        DateTimeOffset now
+    ) : TimeProvider
+    {
+        private DateTimeOffset utcNow = now;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override DateTimeOffset GetUtcNow() => utcNow;
+
+        public override long GetTimestamp() => utcNow.UtcTicks;
+
+        public void Advance(TimeSpan time) => utcNow += time;
+    }
+
     private sealed class GatewayFixture
     {
         private static readonly FunctionEndpoint DefaultEndpoint = new("10.0.0.1", 8080, "pod-1");
@@ -700,7 +859,8 @@ public sealed class FunctionHttpGatewayTests
             FakeAdmissionCoordinator? admissionCoordinator = null,
             FakeTrafficCoordinator? trafficCoordinator = null,
             IFunctionResourcePlacementResolver? placementResolver = null,
-            IFunctionRuntimeRouteResolver? routeResolver = null)
+            IFunctionRuntimeRouteResolver? routeResolver = null,
+            TimeProvider? timeProvider = null)
         {
             Options = options ?? CreateOptions();
             var resolved = CreateResolvedRoute();
@@ -724,7 +884,7 @@ public sealed class FunctionHttpGatewayTests
                 TrafficCoordinator,
                 meterWriter ?? Meter,
                 Options,
-                TimeProvider.System);
+                timeProvider ?? TimeProvider.System);
         }
 
         public FunctionGatewayOptions Options { get; }

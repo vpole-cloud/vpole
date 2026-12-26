@@ -216,6 +216,9 @@ Timer meter facts commit with durable invocation transitions. For HTTP, Pole req
 fact before dispatch but writes started/completed facts best-effort after user code may have begun;
 usage is therefore operational telemetry rather than billing-grade accounting.
 
+Usage and the start and end that a timer run shows use the clock of the server, not that of the Pod. See
+[times and counting of usage](docs/runtime-architecture.md#times-and-counting-of-usage).
+
 ## Dependencies and configuration
 
 The feature uses:

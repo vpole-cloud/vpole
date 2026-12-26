@@ -16,6 +16,7 @@ public interface IFunctionUsageAggregator
 public sealed class FunctionUsageAggregator(
     LoadUnaggregatedFunctionMeterEvents loadUnaggregated,
     AggregateFunctionMeterEvent aggregateMeter,
+    PostponeFunctionMeterEvent postponeMeter,
     FunctionTimerOptions options,
     ILogger<FunctionUsageAggregator> logger
 ) : IFunctionUsageAggregator
@@ -26,19 +27,32 @@ public sealed class FunctionUsageAggregator(
         foreach (var meter in events)
             try
             {
-                await aggregateMeter(meter, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
+                await aggregateMeter(meter.Id, cancellationToken);
             }
             catch (Exception exception)
             {
-                logger.LogError(
-                    exception,
-                    "[function-meter-aggregate-failed] Failed to aggregate meter event {MeterEventId}",
-                    meter.Id);
+                // A stopping server says nothing about the record, which stays due.
+                cancellationToken.ThrowIfCancellationRequested();
+                if (await PostponeAsync(meter, cancellationToken))
+                    logger.LogError(
+                        exception,
+                        "[function-meter-aggregate-failed] Failed to aggregate meter event {MeterEventId}",
+                        meter.Id);
             }
+    }
+
+    /// <returns>False when another server has counted or postponed the record, so this failure does not matter.</returns>
+    private async Task<bool> PostponeAsync(DueFunctionMeterEvent meter, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await postponeMeter(meter, cancellationToken);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // MongoDB does not answer. The record stays due, and the caller logs why it was not counted.
+            return true;
+        }
     }
 }
 

@@ -72,7 +72,7 @@ public sealed class FunctionDurableExecutionMigration : IMigration
         await meterEvents.Indexes.CreateManyAsync(
             [
                 new CreateIndexModel<BsonDocument>(
-                    Builders<BsonDocument>.IndexKeys.Ascending("AggregatedAtUtc").Ascending("OccurredAtUtcDateTime"),
+                    Builders<BsonDocument>.IndexKeys.Ascending("AggregatedAtUtc").Ascending("AggregationDueAtUtc"),
                     new CreateIndexOptions { Name = "IX_FunctionMeterEvents_Aggregation" }),
                 new CreateIndexModel<BsonDocument>(
                     Builders<BsonDocument>.IndexKeys.Ascending("OccurredAtUtcDateTime"),
