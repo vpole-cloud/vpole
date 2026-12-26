@@ -1,0 +1,310 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type { Page } from '@playwright/test'
+import { expect, test } from './support/fixtures'
+import type { FakePoleApi } from './support/fakePoleApi'
+import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import {
+  availableComputeProfile,
+  resourceGroup,
+  serviceWorkspace,
+  webService,
+} from './support/resources'
+import { buildConfiguration, sourceRepository } from './support/sourceBuilds'
+import { ada, alpha, memberOf } from './support/world'
+
+test.beforeEach(async ({ signIn }) => {
+  await signIn(ada)
+})
+
+const group = resourceGroup('group-apps', { name: 'Applications' })
+const base = webService('svc-checkout', group)
+const checkout = {
+  ...base,
+  name: 'checkout',
+  spec: {
+    ...base.spec,
+    autoscaling: null,
+    config: {
+      ...base.spec.config,
+      environmentVariables: { LOG_LEVEL: 'Information', FEATURE_OLD: 'false' },
+      connectionEnvironmentReferences: {
+        ORDERS_DB_HOST: { connectionId: 'd'.repeat(24), valueKind: 'Host' as const },
+      },
+    },
+  },
+  placement: { ...base.placement, fixedReplicas: 2 },
+}
+type Service = typeof checkout
+const address = `/api/v1/web-services/${checkout.id}`
+const settingsPage = `/web-services/${checkout.id}/configuration`
+
+const world = (api: FakePoleApi, service: object = checkout, tenant = alpha) => {
+  memberOf(api, tenant)
+  serviceWorkspace(api, group, [service as Service])
+  api.json('GET', '/api/v1/compute-profiles/available', [
+    availableComputeProfile,
+    {
+      ...availableComputeProfile,
+      id: 'large',
+      displayName: 'Large',
+      isDefault: false,
+      resources: {
+        ...availableComputeProfile.resources,
+        requests: { cpuMillis: 500, memoryMi: 512 },
+      },
+    },
+  ])
+}
+/** Accepts an update as the server does: the next read has it. */
+const accepts = (api: FakePoleApi) =>
+  api.on('PUT', address, ({ body }) => {
+    const { spec, replicas } = body as { spec: object; replicas: number }
+    api.json('GET', address, {
+      ...checkout,
+      activeRevision: 2,
+      spec,
+      placement: { ...checkout.placement, fixedReplicas: replicas },
+    })
+    return {
+      status: 202,
+      body: { id: checkout.id, resourceRevision: 2, placement: checkout.placement },
+    }
+  })
+const saveButton = (page: Page) => page.getByRole('button', { name: 'Save and roll out' })
+
+for (const theme of ['light', 'dark'] as const)
+  test(`the page fits a phone and is readable, ${theme}`, async ({ page, api }) => {
+    world(api)
+    await useTheme(page, theme)
+    await page.setViewportSize(mobile)
+    await page.goto(settingsPage)
+    await page.getByLabel('Instances').fill('3')
+    await page.getByText('Advanced: health check, ports').click()
+    await expect(page.getByLabel('Service port')).toBeVisible()
+    await expect(saveButton(page)).toBeInViewport()
+    await expectFitsViewport(page)
+    await expectReadableText(page.locator('.save-bar'))
+    await expectReadableText(page.locator('.settings'))
+  })
+
+test('one save sends all changes, with the keyboard alone, and names them before', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  accepts(api)
+  await page.goto(settingsPage)
+  await expect(saveButton(page)).toHaveCount(0)
+
+  await page.getByLabel('Instances').focus()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('3')
+  await page.getByRole('button', { name: 'Add variable' }).focus()
+  await page.keyboard.press('Enter')
+  // The new row is ready for its name.
+  await page.keyboard.type('NOTE')
+  await page.keyboard.press('Tab')
+  await page.keyboard.type(' two')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('lines ')
+  await page.getByRole('button', { name: 'Remove FEATURE_OLD' }).press('Enter')
+  await expect(page.locator('.save-bar')).toContainText(
+    '3 changes Instances from 2 to 3, new variable NOTE, variable FEATURE_OLD removed',
+  )
+  await saveButton(page).press('Enter')
+
+  await expect(page.getByText('The changes of checkout are saved and roll out now.')).toBeVisible()
+  await expect(saveButton(page)).toHaveCount(0)
+  await expect(page.getByLabel('Instances')).toHaveValue('3')
+  const [{ body }] = api.requestsTo('PUT', address)
+  expect(body).toMatchObject({ expectedRevision: 1, replicas: 3, exposure: 'Private' })
+  expect((body as Service).spec).toEqual({
+    ...checkout.spec,
+    config: {
+      ...checkout.spec.config,
+      environmentVariables: { LOG_LEVEL: 'Information', NOTE: ' two\nlines ' },
+    },
+  })
+  expect(body).not.toHaveProperty('computeProfileId')
+})
+
+test('pasted lines become variables, and a name that is taken cannot be saved', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  accepts(api)
+  await page.goto(settingsPage)
+  await page.getByRole('button', { name: 'Add variable' }).click()
+  await page.getByLabel('Name of the new variable').evaluate((input) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text', 'FIRST=1\nLOG_LEVEL=Debug\nORDERS_DB_HOST=here')
+    input.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    )
+  })
+  await expect(page.getByLabel('Value of FIRST')).toHaveValue('1')
+  // Both rows with one name are there; the new one says what is wrong.
+  await expect(page.getByText('Another variable has this name.')).toHaveCount(1)
+  await expect(page.getByText('A connection or a secret already sets this variable.')).toBeVisible()
+  await saveButton(page).click()
+  await expect(page.getByLabel('Name of LOG_LEVEL').last()).toBeFocused()
+  expect(api.requestsTo('PUT', address)).toEqual([])
+
+  await page.getByRole('button', { name: 'Remove LOG_LEVEL' }).last().click()
+  await page.getByRole('button', { name: 'Remove ORDERS_DB_HOST' }).click()
+  await saveButton(page).click()
+  await expect.poll(() => api.requestsTo('PUT', address).length).toBe(1)
+})
+
+test('a field under Advanced opens when it stops the save', async ({ page, api }) => {
+  world(api)
+  await page.goto(settingsPage)
+  await page.getByText('Advanced: health check, ports').click()
+  await page.getByLabel('Service port').fill('70000')
+  await page.getByText('Advanced: health check, ports').click()
+  await expect(page.getByLabel('Service port')).toBeHidden()
+  await saveButton(page).click()
+  await expect(page.getByLabel('Service port')).toBeFocused()
+  await expect(page.getByText('Use a port from 1 to 65535.')).toBeVisible()
+  expect(api.requestsTo('PUT', address)).toEqual([])
+})
+
+test('the health check moves with the application port, and the bar says so', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  accepts(api)
+  await page.goto(settingsPage)
+  await page.getByLabel('Application port').fill('3000')
+  await expect(page.locator('.save-bar')).toContainText(
+    'Application port from 80 to 3000, Health check port from 80 to 3000',
+  )
+  await page.getByText('Advanced: health check, ports').click()
+  await page.getByLabel('Port', { exact: true }).fill('9000')
+  await expect(page.getByText('The application has to listen on both.')).toBeVisible()
+})
+
+test('a quota refusal is shown at the number of instances and keeps the draft', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  api.on('PUT', address, () => ({
+    status: 409,
+    body: {
+      title: 'Quota exceeded',
+      status: 409,
+      code: 'quotas.exceeded',
+      quota: 'WorkloadInstances',
+      limit: 5,
+      requested: 9,
+    },
+  }))
+  await page.goto(settingsPage)
+  await page.getByLabel('Instances').fill('9')
+  await saveButton(page).click()
+  await expect(
+    page.getByText('This needs 9 instances. The tenant quota for instances is 5'),
+  ).toBeVisible()
+  await expect(page.getByLabel('Instances')).toHaveValue('9')
+  await expect(saveButton(page)).toBeEnabled()
+})
+
+test('discarding asks first and names what is lost', async ({ page, api }) => {
+  world(api)
+  await page.goto(settingsPage)
+  await page.getByLabel('Who can open it').selectOption('Public')
+  await page.locator('.save-bar').getByRole('button', { name: 'Discard' }).click()
+  const question = page.getByRole('dialog', { name: 'Discard the changes?' })
+  await expect(question).toContainText('Who can open it from only connected resources to everyone')
+  await question.getByRole('button', { name: 'Discard changes' }).click()
+  await expect(page.getByLabel('Who can open it')).toHaveValue('Private')
+  await expect(page.locator('.save-bar')).toHaveCount(0)
+})
+
+test('a reader sees every value and no control', async ({ page, api }) => {
+  world(api, checkout, { ...alpha, role: 'Viewer' })
+  await page.goto(settingsPage)
+  const settings = page.locator('.settings')
+  await page.getByText('Advanced: health check, ports').click()
+  for (const text of ['library/nginx', 'Small: 100 mCPU, 128 MiB', 'LOG_LEVEL', 'ORDERS_DB_HOST'])
+    await expect(settings).toContainText(text)
+  await expect(settings.locator('input, select, textarea, button')).toHaveCount(0)
+})
+
+test('Git changes the settings of its service, so the page only shows them', async ({
+  page,
+  api,
+}) => {
+  world(api, {
+    ...checkout,
+    gitOps: {
+      sourceId: 'source',
+      sourceUrl: 'https://github.com/example-org/configuration',
+      blocker: null,
+      pendingRemoval: false,
+      configurationApplied: true,
+    },
+  })
+  await page.goto(settingsPage)
+  await expect(page.getByText('Git manages this configuration')).toBeVisible()
+  await expect(page.locator('.settings').locator('input, select, textarea, button')).toHaveCount(0)
+})
+
+test('autoscaling decides the number of instances', async ({ page, api }) => {
+  const autoscaling = { ...base.spec.autoscaling, minReplicas: 2, maxReplicas: 5 }
+  world(api, { ...checkout, spec: { ...checkout.spec, autoscaling } })
+  accepts(api)
+  await page.goto(settingsPage)
+  await expect(page.getByText('2 to 5. Autoscaling sets the number')).toBeVisible()
+  await page.getByLabel('Tag').fill('next')
+  await saveButton(page).click()
+  await expect.poll(() => api.requestsTo('PUT', address).length).toBe(1)
+  expect(api.requestsTo('PUT', address)[0].body).toMatchObject({ spec: { autoscaling } })
+})
+
+test('the Dockerfile saves on its own and starts no rollout', async ({ page, api }) => {
+  const repository = sourceRepository({
+    repositoryFullName: 'example-org/checkout',
+    branch: 'main',
+  })
+  const configuration = buildConfiguration(checkout, repository, {
+    recipe: { dockerfile: 'FROM scratch' },
+  })
+  world(api, {
+    ...checkout,
+    spec: {
+      ...checkout.spec,
+      imageAuthority: {
+        mode: 'DeliveredSourceBuild',
+        configurationId: configuration.id,
+        jobId: null,
+        generation: 1,
+        digest: null,
+      },
+    },
+  })
+  api.json('GET', '/api/v1/source-repositories', [repository])
+  api.json('GET', '/api/v1/source-build-configurations', [configuration])
+  const recipe = `/api/v1/source-build-configurations/${configuration.id}`
+  api.on('PUT', recipe, ({ body }) => {
+    const saved = { ...configuration, revision: 2, recipe: (body as typeof configuration).recipe }
+    api.json('GET', '/api/v1/source-build-configurations', [saved])
+    return { body: saved }
+  })
+
+  await page.goto(settingsPage)
+  await expect(page.locator('.settings')).toContainText('example-org/checkout')
+  // The service uses this configuration, so there is no button that the server would refuse.
+  await expect(page.getByRole('button', { name: 'Remove build configuration' })).toHaveCount(0)
+  await page.locator('summary', { hasText: 'Dockerfile' }).click()
+  await page.getByLabel('Dockerfile').fill('FROM busybox')
+  await expect(saveButton(page)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Save Dockerfile' }).click()
+  await expect(page.locator('.settings')).toContainText('revision 2')
+  expect(api.requestsTo('PUT', address)).toEqual([])
+})

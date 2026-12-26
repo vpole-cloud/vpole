@@ -38,6 +38,9 @@ export function WebServiceSource({
   const repository = manager.sourceRepositories.find(
     (item) => item.id === configuration?.sourceRepositoryId,
   )
+  const authority = service.spec.imageAuthority
+  // A service that runs an image can still have a configuration that somebody made for it.
+  const unused = !authority || authority.mode === 'Direct'
   const bound = service.spec.imageAuthority?.configurationId === configuration?.id
   const connectable =
     !configuration &&
@@ -54,11 +57,13 @@ export function WebServiceSource({
   const failure = manager.error || (removing ? '' : manager.actionError)
   return (
     <SettingsSection
-      title="Source"
+      title={unused ? 'Unused build configuration' : 'Source'}
       description={
-        configuration
-          ? 'A deployment builds the latest commit of this branch.'
-          : 'The repository that this service is built from.'
+        unused
+          ? 'This service runs an image, so nothing is built from this repository.'
+          : configuration
+            ? 'A deployment builds the latest commit of this branch.'
+            : 'The repository that this service is built from.'
       }
     >
       {failure && (

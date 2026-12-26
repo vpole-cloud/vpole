@@ -349,7 +349,7 @@ test.describe('every web service and resource group screen fits desktop and phon
     },
     configuration: {
       url: resource('configuration'),
-      heading: 'Service configuration',
+      heading: 'Size',
     },
     connections: {
       url: resource('connections'),

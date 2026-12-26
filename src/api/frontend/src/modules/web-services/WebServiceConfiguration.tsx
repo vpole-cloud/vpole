@@ -324,6 +324,8 @@ export function WebServiceConfiguration({
   )
   const authority = service.spec.imageAuthority
   const fromImage = !authority || authority.mode === 'Direct'
+  const hasSource =
+    !fromImage || builds.configurations.some((item) => item.webServiceId === service.id)
   const failure =
     mutation.error instanceof Error && !isOutdated(mutation.error) ? mutation.error.message : ''
 
@@ -554,7 +556,7 @@ export function WebServiceConfiguration({
         <Notice>The changes are saved. This page is loading the new version.</Notice>
       )}
       <div className="panel settings">
-        {!fromImage && (
+        {hasSource && (
           <WebServiceSource
             service={service}
             manager={builds}
