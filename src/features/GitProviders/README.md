@@ -85,8 +85,13 @@ branch can be linked only once per connection.
 and does not start a build. Generated Dockerfiles set a numeric non-root user, which
 [runtime cells require](../../../docs/workload-placement.md#pod-security). Repositories whose file tree GitHub truncates are rejected.
 
-**Delete.** A connection cannot be deleted while it has source repositories. A source repository cannot be deleted while
-a build configuration uses it. The API also refuses to delete a source repository that GitOps manages.
+**Delete.** A connection cannot be deleted while it has source repositories, or while an active, paused or detaching
+GitOps source uses it. Move the source to another repository or detach it from Git to free the connection; both work
+even when GitHub no longer accepts the connection. A plan to move a source does not protect the new connection until it
+is confirmed. The refusal names the sources only to a caller who may read them.
+
+A source repository cannot be deleted while a build configuration uses it. The API also refuses to delete a source
+repository that GitOps manages.
 
 **Push webhook.** Pole verifies the signature, finds the connection by its installation ID, and publishes an event for
 a branch push. The event asks GitOps to synchronize matching sources; it never starts a source build. See
@@ -97,7 +102,9 @@ a branch push. The event asks GitOps to synchronize matching sources; it never s
 - [SourceBuilds](../SourceBuilds/README.md) uses `GitProviders.Contracts` to resolve a branch to a commit, check current
   access, download an archive and fence a source repository in its own transaction.
 - [GitOps](../GitOps/README.md) defines `IRepositorySnapshotProvider`, which this feature implements for GitHub. The
-  implementation reads only YAML manifests and does not extract the archive to disk.
+  implementation reads only YAML manifests and does not extract the archive to disk. GitOps also calls it to fence the
+  connection in the transaction that creates a source or confirms its move. Before this feature deletes a connection, it
+  asks GitOps through `EnsureNoGitSourceUsesConnection` in the same transaction.
 - This feature also provides the `SourceRepository` declaration kind. The
   [repository contract](../GitOps/docs/repository-contracts.md) describes its fields and rules.
 
