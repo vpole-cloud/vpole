@@ -335,7 +335,8 @@ public enum FunctionScalerOwnershipReleaseDecision
 public sealed record FunctionQuiescingBeginRequest(
     [property: Id(0)] string OperationId,
     [property: Id(1)] FunctionScalerOwnershipToken ScalerToken,
-    [property: Id(2)] long ObservedGeneration
+    [property: Id(2)] long ObservedGeneration,
+    [property: Id(3)] int ObservedReplicas
 );
 
 [GenerateSerializer]

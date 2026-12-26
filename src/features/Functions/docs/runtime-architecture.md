@@ -243,13 +243,14 @@ number before every write, so an observed number above its own proves the loss. 
 
 The check of the write itself never changes: a refused write is not repeated with a newer number. A missing annotation
 counts as 0. An unreadable one refuses every write until the revision is replaced, because nobody can tell which
-decision is newer. A number that leaves no room for the jump refuses starts.
+decision is newer. A number that leaves no room for the jump refuses every operation.
 
 Known limits:
 
 - A late start of a previous server that still runs can start a pod after the new owner stopped the revision. No
   request is lost, and the scaler stops the pod again.
-- A restored number that has already reached the one on the Deployment does not show the loss.
+- A restored number that has already reached the one on the Deployment does not show the loss. A number one below it
+  can reach it when a request cleans up an expired stop.
 
 ### Drain limit of a replaced revision
 

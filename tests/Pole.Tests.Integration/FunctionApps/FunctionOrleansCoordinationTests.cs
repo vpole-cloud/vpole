@@ -56,7 +56,7 @@ public sealed class FunctionOrleansCoordinationTests(
                 new FunctionScalerOwnershipRequest("owner-operation", "owner"));
             var ownerToken = Assert.IsType<FunctionScalerOwnershipToken>(ownership.Token);
             var quiescing = await grain.BeginQuiescingAsync(
-                new FunctionQuiescingBeginRequest("quiescing-operation", ownerToken, 0));
+                new FunctionQuiescingBeginRequest("quiescing-operation", ownerToken, 0, 1));
             Assert.Equal(FunctionQuiescingDecisionKind.Granted, quiescing.Kind);
 
             await Task.Delay(TimeSpan.FromMilliseconds(1_200));
@@ -293,7 +293,7 @@ public sealed class FunctionOrleansCoordinationTests(
                 new FunctionScalerOwnershipRequest("scale-owner-1", "silo-1"));
             var ownershipToken = Assert.IsType<FunctionScalerOwnershipToken>(ownership.Token);
             var quiescing = await firstRevision.BeginQuiescingAsync(
-                new FunctionQuiescingBeginRequest("quiesce-1", ownershipToken, 0));
+                new FunctionQuiescingBeginRequest("quiesce-1", ownershipToken, 0, 1));
             var quiescingLease = Assert.IsType<FunctionQuiescingLease>(quiescing.Lease);
             var blocked = await secondRevision.AcquireAdmissionAsync(
                 new FunctionAdmissionRequest(

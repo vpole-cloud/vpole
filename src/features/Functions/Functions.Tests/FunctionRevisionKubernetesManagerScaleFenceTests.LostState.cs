@@ -65,31 +65,9 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
     {
         using var api = new Api(replicas: up ? 0 : 1);
         if (!up)
-            api.Subject = api.Subject with
-            {
-                Revision = api.Subject.Revision with
-                {
-                    // Long past the drain limit, so the scaler stops it without asking its pod.
-                    Status = new DrainingFunctionRevisionStatus(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch),
-                },
-            };
+            api.ReplaceRevision();
         var owner = await OwnerAsync(api, olderState);
-        var target = new FunctionScaleTarget(
-            api.Subject.App,
-            api.Subject.Revision,
-            IsServing: up,
-            up ? new Dictionary<string, int> { ["webhook"] = 1 } : new Dictionary<string, int>());
-        using var scaler = new FunctionScaler(
-            new SingleTarget(target),
-            new FunctionEndpointRegistry(TimeProvider.System),
-            agentClient: null!,
-            silo.Client,
-            new ReadyPlacement(api.Subject.Placement),
-            api.Manager,
-            new FunctionScalerOptions(),
-            new FunctionGatewayOptions(),
-            TimeProvider.System,
-            NullLogger<FunctionScaler>.Instance);
+        using var scaler = CreateScaler(api, up);
 
         await scaler.RunOnceAsync(CancellationToken.None);
 
@@ -233,9 +211,42 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
     }
 
     [Fact]
-    public async Task Number_without_room_for_the_step_is_refused()
+    public async Task Start_after_an_aborted_stop_that_hid_the_loss_keeps_the_running_pods()
     {
-        using var api = new Api(replicas: 0, generation: long.MaxValue - 5);
+        using var api = new Api(replicas: 3, generation: 2);
+        var owner = await OwnerAsync(api);
+        await owner.AbortStopAsync(observed: 2, observedReplicas: 3);
+        Assert.Equal(api.Generation, (await owner.SnapshotAsync()).Generation);
+
+        await StartAsync(api, owner);
+
+        Assert.Equal(3, api.Replicas);
+    }
+
+    [Fact]
+    public async Task Stop_that_ended_after_closing_admissions_is_continued_and_not_taken_for_applied()
+    {
+        using var api = new Api(replicas: 1);
+        api.ReplaceRevision();
+        var owner = await OwnerAsync(api);
+        // The older state remembers a stop, but a pod has been started since.
+        using var earlier = new Api(replicas: 1, generation: 0);
+        await owner.StopAsync(earlier);
+        await owner.CloseAdmissionsAsync(Lost, observedReplicas: 1);
+        await owner.ReleaseAsync();
+        using var scaler = CreateScaler(api, isServing: false);
+
+        await scaler.RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal((0, Lost + 1), (api.Replicas, api.Generation));
+    }
+
+    [Theory]
+    [InlineData(long.MaxValue - 5)]
+    [InlineData(long.MaxValue)]
+    public async Task Number_without_room_for_the_step_is_refused(long generation)
+    {
+        using var api = new Api(replicas: 0, generation);
         var owner = await OwnerAsync(api);
 
         var result = await StartAsync(api, owner);
@@ -245,7 +256,9 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
             "scale generation",
             Assert.IsType<FunctionActivationCoordinatorRejected>(error.Value).Message,
             StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(FunctionScaleBeginDecisionKind.Rejected, (await owner.TryScaleUpAsync(api.Generation)).Kind);
+        Assert.Equal(FunctionScaleBeginDecisionKind.Rejected, (await owner.TryScaleAsync(2, 0, generation)).Kind);
+        Assert.Equal(FunctionScaleBeginDecisionKind.Rejected, (await owner.TryScaleAsync(0, 1, generation)).Kind);
+        Assert.Equal(FunctionQuiescingDecisionKind.Rejected, (await owner.TryCloseAdmissionsAsync(generation, 1)).Kind);
         Assert.Empty(api.Handler.PutRequests);
         Assert.Equal(0, (await owner.SnapshotAsync()).Generation);
     }
@@ -281,6 +294,26 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
         var error = Assert.IsType<FunctionRevisionActivationError>(result.Value);
         Assert.Equal(temporary, Assert.IsType<FunctionActivationScaleRejected>(error.Value).Error.IsTemporary());
         Assert.Null((await owner.SnapshotAsync()).ActivationIntent);
+    }
+
+    private FunctionScaler CreateScaler(Api api, bool isServing)
+    {
+        var target = new FunctionScaleTarget(
+            api.Subject.App,
+            api.Subject.Revision,
+            isServing,
+            isServing ? new Dictionary<string, int> { ["webhook"] = 1 } : new Dictionary<string, int>());
+        return new FunctionScaler(
+            new SingleTarget(target),
+            new FunctionEndpointRegistry(TimeProvider.System),
+            agentClient: null!,
+            silo.Client,
+            new ReadyPlacement(api.Subject.Placement),
+            api.Manager,
+            new FunctionScalerOptions(),
+            new FunctionGatewayOptions(),
+            TimeProvider.System,
+            NullLogger<FunctionScaler>.Instance);
     }
 
     private async Task<FunctionRevisionActivationOutcome> StartAsync(Api api, Owner owner)
@@ -371,18 +404,26 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
 
         public async Task<Lease> BeginScaleUpAsync(long observed)
         {
-            var lease = Assert.IsType<FunctionScaleLease>((await TryScaleUpAsync(observed)).Lease);
+            var lease = Assert.IsType<FunctionScaleLease>((await TryScaleAsync(2, 0, observed)).Lease);
             return new Lease(lease.IntentId, lease.Generation, lease.DesiredReplicas);
         }
 
-        public async Task<FunctionScaleBeginDecision> TryScaleUpAsync(long observed) =>
-            await silo.Client.BeginScaleAsync(
-                Key,
-                new FunctionScaleBeginRequest("scale-up", await TokenAsync(), 2, QuiescingEpoch: null, 0, observed));
+        public async Task<FunctionScaleBeginDecision> TryScaleAsync(
+            int replicas,
+            int observedReplicas,
+            long observed) => await silo.Client.BeginScaleAsync(
+            Key,
+            new FunctionScaleBeginRequest(
+                $"scale-to-{replicas}",
+                await TokenAsync(),
+                replicas,
+                QuiescingEpoch: null,
+                observedReplicas,
+                observed));
 
         public async Task<Lease> BeginStopAsync(long observed, int observedReplicas = 1)
         {
-            await CloseAdmissionsAsync(observed);
+            await CloseAdmissionsAsync(observed, observedReplicas);
             var decision = await silo.Client.BeginScaleAsync(
                 Key,
                 new FunctionScaleBeginRequest(
@@ -396,10 +437,29 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
             return new Lease(lease.IntentId, lease.Generation, lease.DesiredReplicas);
         }
 
-        public async Task AbortStopAsync(long observed)
+        public async Task AbortStopAsync(long observed, int observedReplicas = 1)
         {
-            await CloseAdmissionsAsync(observed);
+            await CloseAdmissionsAsync(observed, observedReplicas);
             await OpenAdmissionsAsync(FunctionQuiescingCompletionOutcome.Aborted);
+        }
+
+        public async Task CloseAdmissionsAsync(long observed, int observedReplicas) => quiescing
+            = Assert.IsType<FunctionQuiescingLease>((await TryCloseAdmissionsAsync(observed, observedReplicas)).Lease);
+
+        public async Task<FunctionQuiescingDecision> TryCloseAdmissionsAsync(long observed, int observedReplicas) =>
+            await silo.Client.BeginQuiescingAsync(
+                Key,
+                new FunctionQuiescingBeginRequest(
+                    Guid.NewGuid().ToString("N"),
+                    await TokenAsync(),
+                    observed,
+                    observedReplicas));
+
+        /// <summary>Lets the real scaler own the revision.</summary>
+        public async Task ReleaseAsync()
+        {
+            await silo.Client.ReleaseOwnershipAsync(Key, await TokenAsync());
+            token = null;
         }
 
         public async Task StopAsync(Api api)
@@ -428,11 +488,6 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
                 await Task.Delay(20, timeout.Token);
             token = null;
         }
-
-        private async Task CloseAdmissionsAsync(long observed) => quiescing = Assert.IsType<FunctionQuiescingLease>(
-            (await silo.Client.BeginQuiescingAsync(
-                Key,
-                new FunctionQuiescingBeginRequest(Guid.NewGuid().ToString("N"), await TokenAsync(), observed))).Lease);
 
         private async Task OpenAdmissionsAsync(FunctionQuiescingCompletionOutcome outcome) => Assert.Equal(
             FunctionQuiescingCompleteDecision.Completed,
@@ -483,7 +538,7 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
         public V1Deployment Deployment { get; }
         public DeploymentHandler Handler { get; }
         public FunctionRevisionKubernetesManager Manager { get; }
-        public FunctionRevisionInKubernetes Subject { get; set; }
+        public FunctionRevisionInKubernetes Subject { get; private set; }
         public int Replicas => Deployment.Spec.Replicas ?? 0;
 
         public long Generation =>
@@ -496,6 +551,15 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests(
             kubernetes.Dispose();
             Handler.Dispose();
         }
+
+        /// <summary>Another revision serves for long enough that the scaler stops this one without asking its pods.</summary>
+        public void ReplaceRevision() => Subject = Subject with
+        {
+            Revision = Subject.Revision with
+            {
+                Status = new DrainingFunctionRevisionStatus(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch),
+            },
+        };
 
         public async Task<bool> WriteAsync(Lease lease) =>
             await Manager.ScaleAsync(Subject, lease.Replicas, lease.Generation) is

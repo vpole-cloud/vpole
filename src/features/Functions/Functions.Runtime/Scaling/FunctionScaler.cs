@@ -431,10 +431,13 @@ public sealed class FunctionScaler(
             new FunctionQuiescingBeginRequest(
                 state.GetOrCreateQuiescingOperationId(),
                 ownership,
-                replicas.CoordinationGeneration),
+                replicas.CoordinationGeneration,
+                Math.Min(replicas.Desired, target.Revision.Spec.Scaling.MaxInstances)),
             cancellationToken);
         if (decision.Kind != FunctionQuiescingDecisionKind.Granted || decision.Lease is null)
         {
+            if (decision.Kind == FunctionQuiescingDecisionKind.Rejected)
+                LogRejected(target, desiredReplicas, replicas);
             if (decision.Kind is FunctionQuiescingDecisionKind.Stale or FunctionQuiescingDecisionKind.Rejected)
                 state.ClearQuiescingOperation();
             return;
@@ -666,11 +669,7 @@ public sealed class FunctionScaler(
         if (begin.Kind != FunctionScaleBeginDecisionKind.Granted || begin.Lease is null)
         {
             if (begin.Kind == FunctionScaleBeginDecisionKind.Rejected)
-                logger.LogWarning(
-                    "[function-scaler-scale-rejected] The coordinator refused to scale Function revision {RevisionId} to {Replicas}; its Deployment has scale generation {Generation}",
-                    target.Revision.Id,
-                    operation.DesiredReplicas,
-                    observed.CoordinationGeneration);
+                LogRejected(target, operation.DesiredReplicas, observed);
             if (begin.Kind is FunctionScaleBeginDecisionKind.Stale or FunctionScaleBeginDecisionKind.Rejected)
                 state.ClearScaleOperation();
             return ScaleApplyOutcome.Deferred;
@@ -748,6 +747,15 @@ public sealed class FunctionScaler(
             lease.Generation);
         return ScaleApplyOutcome.Applied;
     }
+
+    private void LogRejected(
+        FunctionScaleTarget target,
+        int replicas,
+        FunctionReplicaState observed) => logger.LogWarning(
+        "[function-scaler-scale-rejected] The coordinator refused to scale Function revision {RevisionId} to {Replicas}; its Deployment has scale generation {Generation}",
+        target.Revision.Id,
+        replicas,
+        observed.CoordinationGeneration);
 
     private async Task<bool> CompleteScaleAsync(
         FunctionRevisionCoordinationKey key,
