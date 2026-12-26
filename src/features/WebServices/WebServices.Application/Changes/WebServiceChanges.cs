@@ -84,7 +84,8 @@ internal static class WebServiceChanges
         WebService service,
         WebServiceRelease release,
         SourceBuildSummary? build,
-        bool isCurrent)
+        bool isCurrent,
+        bool managedByGit)
     {
         var failed = release.Outcome is WebServiceReleaseOutcome.Failed;
         return new WebServiceChangeDto(
@@ -111,7 +112,7 @@ internal static class WebServiceChanges
                     ? new WebServiceChangeImageDto(image.Server, image.Name, image.Tag, Digest(release.Provenance))
                     : null,
                 release.Changes?.Select(ToField).ToArray(),
-                WebServiceRollback.Check(service, release)));
+                WebServiceRollback.Check(service, release, managedByGit)));
     }
 
     public static WebServiceChangeDetailsDto ToDetails(

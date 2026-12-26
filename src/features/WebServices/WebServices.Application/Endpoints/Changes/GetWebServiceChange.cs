@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using MongoDB.Bson;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.SourceBuilds.Contracts;
 using Pole.Features.WebServices.Application.Changes;
 using Pole.Features.WebServices.Application.Common;
@@ -57,7 +58,8 @@ public sealed class GetWebServiceChangeHandler(
     LoadWebServiceById loadWebService,
     ReadWebServiceReleases readReleases,
     FindWebServiceChangeRelease findRelease,
-    FindWebServiceSourceBuilds findBuilds
+    FindWebServiceSourceBuilds findBuilds,
+    IGitOpsMutations git
 ) : IMediatorOutcomeHandler<GetWebServiceChangeRequest, GetWebServiceChangeOutcome>
 {
     public async Task<GetWebServiceChangeOutcome> HandleAsync(
@@ -77,9 +79,12 @@ public sealed class GetWebServiceChangeHandler(
             ObjectId.TryParse(buildId, out var id) ? [id.ToString()] : [],
             cancellationToken);
         var build = buildsRead is SourceBuildSummaries found ? found.Items.SingleOrDefault() : null;
+        var managedByGit = await git.StatusAsync(
+            new LoadGitResourceStatusRequest(service.TenantId, "WebService", service.Id),
+            cancellationToken) is not null;
         var change = release is not null
             ?
-            WebServiceChanges.ToChange(service, release, build, release.Id == newest?.Id)
+            WebServiceChanges.ToChange(service, release, build, release.Id == newest?.Id, managedByGit)
             : build is not null
                 ? WebServiceChanges.ToChange(build)
                 : null;

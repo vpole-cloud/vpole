@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.SourceBuilds.Contracts;
 using Pole.Features.WebServices.Application.Changes;
 using Pole.Features.WebServices.Application.Common;
@@ -49,7 +50,8 @@ public sealed class GetWebServiceChangesHandler(
     ReadWebServiceReleases readReleases,
     FindReleasedSourceBuilds findReleasedBuilds,
     ReadWebServiceSourceBuilds readBuilds,
-    FindWebServiceSourceBuilds findBuilds
+    FindWebServiceSourceBuilds findBuilds,
+    IGitOpsMutations git
 ) : IMediatorOutcomeHandler<GetWebServiceChangesRequest, GetWebServiceChangesOutcome>
 {
     private const int DefaultPageSize = 20;
@@ -99,6 +101,9 @@ public sealed class GetWebServiceChangesHandler(
 
         // Only the first page can have the newest release, and it is the first one there.
         var current = after?.ReleaseRevision is null ? releases.FirstOrDefault()?.Id : null;
+        var managedByGit = await git.StatusAsync(
+            new LoadGitResourceStatusRequest(service.TenantId, "WebService", service.Id),
+            cancellationToken) is not null;
         return new WebServiceChangePageDto(
             page.Rows
                 .Select(row => row switch
@@ -107,7 +112,8 @@ public sealed class GetWebServiceChangesHandler(
                         service,
                         release,
                         WebServiceChanges.BuildId(release) is { } buildId ? known.GetValueOrDefault(buildId) : null,
-                        release.Id == current),
+                        release.Id == current,
+                        managedByGit),
                     { Build: { } build } => WebServiceChanges.ToChange(build),
                     _ => throw new InvalidOperationException("A change has a release or a build."),
                 })

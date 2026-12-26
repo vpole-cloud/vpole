@@ -7,7 +7,9 @@ using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Changes;
 
-/// <summary>Whether a rollback to a release would be accepted now, and otherwise the first reason why not.</summary>
+/// <summary>
+///     Whether the state of the service and the release allows a rollback, and otherwise the first reason why not.
+/// </summary>
 public enum WebServiceRollbackAvailability
 {
     Available,
@@ -17,6 +19,9 @@ public enum WebServiceRollbackAvailability
 
     /// <summary>It is the newest release, so there is nothing to go back to.</summary>
     CurrentRelease,
+
+    /// <summary>A repository manages the service, so its configuration changes only there.</summary>
+    ManagedByGit,
 
     /// <summary>Only a release that Kubernetes took can be restored.</summary>
     ReleaseNotSucceeded,
@@ -30,13 +35,21 @@ public enum WebServiceRollbackAvailability
 
 internal static class WebServiceRollback
 {
-    /// <summary>The same rules as the rollback command, which checks them again.</summary>
-    public static WebServiceRollbackAvailability Check(WebService service, WebServiceRelease release)
+    /// <summary>
+    ///     The same rules as the rollback command, which checks them again. Only the command also checks what the restored
+    ///     configuration needs at that moment, such as quota, connections and secrets.
+    /// </summary>
+    public static WebServiceRollbackAvailability Check(
+        WebService service,
+        WebServiceRelease release,
+        bool managedByGit)
     {
         if (service.Lifecycle is not ActiveWebServiceLifecycle)
             return WebServiceRollbackAvailability.ServiceNotActive;
         if (release.ResourceRevision >= service.ActiveRevision)
             return WebServiceRollbackAvailability.CurrentRelease;
+        if (managedByGit)
+            return WebServiceRollbackAvailability.ManagedByGit;
         if (release.Outcome is not WebServiceReleaseOutcome.Succeeded)
             return WebServiceRollbackAvailability.ReleaseNotSucceeded;
         if (service.Spec.Image is not ImageInfo || release.Spec.Image is not ImageInfo)

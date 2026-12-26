@@ -42,6 +42,7 @@ public sealed class WebServicesReadScopeContractTests(
     [
         $"{Route}/{resourceId}",
         $"{Route}/{resourceId}/releases",
+        $"{Route}/{resourceId}/changes",
         $"{Route}/{resourceId}/hostnames",
         $"{Route}/{resourceId}/deployment-tokens",
     ];

@@ -4,14 +4,17 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.GitOps.Domain;
+using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceGroups.Domain;
-using Pole.Features.SourceBuilds.Application.Execution;
-using Pole.Features.SourceBuilds.Contracts;
+using Pole.Features.SourceBuilds.Application;
 using Pole.Features.SourceBuilds.Domain;
 using Pole.Features.WebServices.Application.Changes;
+using Pole.Features.WebServices.Application.Endpoints;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Http;
 using Pole.Tests.Integration.Infrastructure;
@@ -27,10 +30,18 @@ public sealed class WebServiceChangesApiTests(
 {
     private static readonly DateTime Start = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
     private readonly TestResourceGroupAccess groupAccess = new();
+    private bool mayReadBuilds = true;
     private ResourceGroup group = null!;
     private WebService service = null!;
 
-    protected override void ConfigureTestServices(IServiceCollection services) => groupAccess.ReplaceIn(services);
+    protected override void ConfigureTestServices(IServiceCollection services)
+    {
+        groupAccess.ReplaceIn(services);
+        services.Replace(
+            ServiceDescriptor.Scoped<ITenantPermissionEvaluator>(provider => new Evaluator(
+                ActivatorUtilities.CreateInstance<TenantPermissionEvaluator>(provider),
+                () => mayReadBuilds)));
+    }
 
     public override async Task InitializeAsync()
     {
@@ -129,15 +140,84 @@ public sealed class WebServiceChangesApiTests(
     }
 
     [Fact]
-    public async Task Builds_are_kept_from_a_caller_without_their_permission()
+    public async Task A_caller_who_may_not_read_builds_sees_releases_without_them()
     {
-        var build = await InsertBuildAsync(0, "Hidden title");
-        var reader = new MongoWebServiceSourceBuilds(Fixture.DbContext.SourceBuildJobs, new NoPermissions());
-        var request = new WebServiceSourceBuildsRequest(Data.TenantId, group.Id, service.Id);
+        var delivered = await InsertBuildAsync(0, "Hidden title");
+        await InsertReleaseAsync(1, 1, delivered);
+        var waiting = await InsertBuildAsync(2, "Hidden title");
+        mayReadBuilds = false;
 
-        Assert.IsType<SourceBuildsNotReadable>(
-            (await reader.ReadAsync(new WebServiceSourceBuildsPageRequest(request, null, 10), default)).Value);
-        Assert.IsType<SourceBuildsNotReadable>((await reader.FindAsync(request, [build.Id], default)).Value);
+        var page = await GetAsync("changes");
+
+        Assert.False(page.BuildsIncluded);
+        var change = Assert.Single(page.Items);
+        Assert.Equal(delivered.Id, change.Id);
+        Assert.Null(change.Build);
+        Assert.Equal(new WebServiceChangeCommitDto(delivered.CommitSha, null), change.Commit);
+        var details = await GetDetailsAsync(delivered.Id);
+        Assert.False(details.BuildsIncluded);
+        Assert.Null(details.Change.Commit!.Title);
+        await AssertNotFoundAsync($"{service.Id}/changes/{waiting.Id}");
+    }
+
+    [Fact]
+    public async Task Rollback_is_available_exactly_when_the_command_accepts_it()
+    {
+        using var create = await Client.PostAsJsonAsync(
+            "/api/v1/web-services",
+            Data.CreateWebServiceRequest(group.Id, "rolled-back").Body);
+        Assert.Equal(HttpStatusCode.Accepted, create.StatusCode);
+        var id = (await create.Content.ReadFromJsonAsync<CreateWebServiceResponse>())!.WebServiceId;
+        using var redeploy = await Client.PostAsync($"/api/v1/web-services/{id}/redeploy?expectedRevision=1", null);
+        Assert.Equal(HttpStatusCode.Accepted, redeploy.StatusCode);
+        await Fixture.Database
+            .WebServiceReleases()
+            .UpdateOneAsync(
+                item => item.WebServiceId == id && item.ResourceRevision == 1,
+                Builders<WebServiceRelease>.Update.Set(item => item.Outcome, WebServiceReleaseOutcome.Succeeded));
+        var inventory = Fixture.Database.GetCollection<ManagedDeclaration>("ManagedDeclarations");
+        var owner = new ManagedDeclaration(
+            $"{Data.TenantId}/WebService/rolled-back",
+            Data.TenantId,
+            "WebService",
+            "rolled-back",
+            ObjectId.GenerateNewId().ToString(),
+            "https://example.test/repository",
+            id,
+            "hash",
+            "hash",
+            null,
+            false,
+            ObjectId.GenerateNewId().ToString(),
+            "Completed",
+            0,
+            GitResourceMaterialization.Created,
+            GitManagedProjectionsFactory.Empty());
+
+        await inventory.InsertOneAsync(owner);
+        Assert.Equal(WebServiceRollbackAvailability.ManagedByGit, await AvailabilityAsync());
+        using (var refused = await RollbackAsync())
+        {
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            Assert.Contains("web-services.git-owned", await refused.Content.ReadAsStringAsync());
+        }
+
+        await inventory.DeleteOneAsync(item => item.Id == owner.Id);
+        Assert.Equal(WebServiceRollbackAvailability.Available, await AvailabilityAsync());
+        using var accepted = await RollbackAsync();
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+
+        async Task<WebServiceRollbackAvailability> AvailabilityAsync()
+        {
+            var listed = (await GetAsync("changes", id)).Items.Single(item => item.Release!.Revision == 1);
+            var details = await GetDetailsAsync(listed.Id, id);
+            Assert.Equal(listed.Release!.Rollback, details.Change.Release!.Rollback);
+            return listed.Release.Rollback;
+        }
+
+        Task<HttpResponseMessage> RollbackAsync() => Client.PostAsJsonAsync(
+            $"/api/v1/web-services/{id}/rollback",
+            new { targetRevision = 1, expectedRevision = 2 });
     }
 
     [Theory]
@@ -158,9 +238,9 @@ public sealed class WebServiceChangesApiTests(
         return JsonSerializer.Deserialize<WebServiceChangePageDto>(body, JsonSerializerOptions.Web)!;
     }
 
-    private async Task<WebServiceChangeDetailsDto> GetDetailsAsync(string id)
+    private async Task<WebServiceChangeDetailsDto> GetDetailsAsync(string id, string? serviceId = null)
     {
-        using var response = await Client.GetAsync($"/api/v1/web-services/{service.Id}/changes/{id}");
+        using var response = await Client.GetAsync($"/api/v1/web-services/{serviceId ?? service.Id}/changes/{id}");
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.IsSuccessStatusCode, body);
         return JsonSerializer.Deserialize<WebServiceChangeDetailsDto>(body, JsonSerializerOptions.Web)!;
@@ -235,13 +315,22 @@ public sealed class WebServiceChangesApiTests(
         return release;
     }
 
-    private sealed class NoPermissions : ITenantPermissionEvaluator
+    /// <summary>Every built-in role reads builds, so a role without that permission is only possible here.</summary>
+    private sealed class Evaluator(
+        ITenantPermissionEvaluator production,
+        Func<bool> mayReadBuilds
+    ) : ITenantPermissionEvaluator
     {
-        public TenantReadScope ReadScope => throw new NotSupportedException();
-        public bool Has(string permissionId) => false;
-        public bool Has(string permissionId, string resourceGroupId) => false;
-        public TenantReadScope ReadScopeFor(string permissionId) => throw new NotSupportedException();
+        public TenantReadScope ReadScope => production.ReadScope;
 
-        public TenantReadScope ReadScopeFor(ITenantReadScopedOperation operation) => throw new NotSupportedException();
+        public bool Has(string permissionId) => production.Has(permissionId);
+
+        public bool Has(string permissionId, string resourceGroupId) =>
+            (permissionId != SourceBuildsPermissions.Read || mayReadBuilds()) &&
+            production.Has(permissionId, resourceGroupId);
+
+        public TenantReadScope ReadScopeFor(string permissionId) => production.ReadScopeFor(permissionId);
+
+        public TenantReadScope ReadScopeFor(ITenantReadScopedOperation operation) => production.ReadScopeFor(operation);
     }
 }

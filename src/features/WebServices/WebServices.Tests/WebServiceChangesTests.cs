@@ -89,12 +89,13 @@ public sealed class WebServiceChangesTests
         var release = Release(1, Start.AddMinutes(1), build.Id);
 
         var before = WebServiceChanges.ToChange(build);
-        var after = WebServiceChanges.ToChange(Service(), release, build, isCurrent: true);
+        var after = WebServiceChanges.ToChange(Service(), release, build, isCurrent: true, managedByGit: false);
 
         Assert.Equal(before.Id, after.Id);
         Assert.Equal(nameof(WebServiceReleaseAction.SourceBuild), before.Action);
         Assert.Equal("Fix the header", after.Commit!.Title);
-        Assert.Null(WebServiceChanges.ToChange(Service(), release, null, isCurrent: true).Commit!.Title);
+        Assert.Null(
+            WebServiceChanges.ToChange(Service(), release, null, isCurrent: true, managedByGit: false).Commit!.Title);
     }
 
     [Fact]
@@ -113,7 +114,7 @@ public sealed class WebServiceChangesTests
         Assert.Equal(
             WebServiceChangeStep.Release,
             WebServiceChanges.ToChange(built with { Failure = failure }).StoppedAt);
-        var rollout = WebServiceChanges.ToChange(Service(), failed, null, isCurrent: true);
+        var rollout = WebServiceChanges.ToChange(Service(), failed, null, isCurrent: true, managedByGit: false);
         Assert.Equal(WebServiceChangeStep.Rollout, rollout.StoppedAt);
         Assert.Equal("ApplyFailed", rollout.Failure!.Code);
     }
@@ -151,8 +152,9 @@ public sealed class WebServiceChangesTests
                 }));
         Assert.Null(Actor(release with { ActorUserId = null }));
 
-        static WebServiceChangeActorDto? Actor(WebServiceRelease release) =>
-            WebServiceChanges.ToChange(Service(), release, null, isCurrent: true).Actor;
+        static WebServiceChangeActorDto? Actor(WebServiceRelease release) => WebServiceChanges
+            .ToChange(Service(), release, null, isCurrent: true, managedByGit: false)
+            .Actor;
     }
 
     [Fact]
@@ -162,32 +164,36 @@ public sealed class WebServiceChangesTests
         var release = Release(3, Start) with { Outcome = WebServiceReleaseOutcome.Succeeded };
         var source = WebServiceImageFactory.Pending(ObjectId.GenerateNewId().ToString());
 
-        Assert.Equal(WebServiceRollbackAvailability.Available, WebServiceRollback.Check(service, release));
+        Assert.Equal(WebServiceRollbackAvailability.Available, Check(service, release));
         Assert.Equal(
             WebServiceRollbackAvailability.CurrentRelease,
-            WebServiceRollback.Check(service, release with { ResourceRevision = 5 }));
+            Check(service, release with { ResourceRevision = 5 }));
         Assert.Equal(
             WebServiceRollbackAvailability.ReleaseNotSucceeded,
-            WebServiceRollback.Check(service, release with { Outcome = WebServiceReleaseOutcome.Failed }));
+            Check(service, release with { Outcome = WebServiceReleaseOutcome.Failed }));
         Assert.Equal(
             WebServiceRollbackAvailability.BuiltFromSource,
-            WebServiceRollback.Check(service with { Spec = service.Spec with { Image = source } }, release));
+            Check(service with { Spec = service.Spec with { Image = source } }, release));
         Assert.Equal(
             WebServiceRollbackAvailability.BuiltFromSource,
-            WebServiceRollback.Check(service, release with { Spec = release.Spec with { Image = source } }));
+            Check(service, release with { Spec = release.Spec with { Image = source } }));
         Assert.Equal(
             WebServiceRollbackAvailability.ServiceNotActive,
-            WebServiceRollback.Check(
-                service with { Lifecycle = new DeletingWebServiceLifecycle(DateTime.UnixEpoch) },
-                release));
+            Check(service with { Lifecycle = new DeletingWebServiceLifecycle(DateTime.UnixEpoch) }, release));
         Assert.Equal(
             WebServiceRollbackAvailability.NoPublicPort,
-            WebServiceRollback.Check(
+            Check(
                 service with { Exposure = WebServiceExposure.Create(WebServiceExposureMode.Public) },
                 release with
                 {
                     Spec = release.Spec with { Config = release.Spec.Config with { PortMappings = [] } },
                 }));
+        Assert.Equal(
+            WebServiceRollbackAvailability.ManagedByGit,
+            WebServiceRollback.Check(service, release, managedByGit: true));
+
+        static WebServiceRollbackAvailability Check(WebService service, WebServiceRelease release) =>
+            WebServiceRollback.Check(service, release, managedByGit: false);
     }
 
     private static List<WebServiceChangeRow> ReadAll(

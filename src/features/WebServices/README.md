@@ -81,7 +81,8 @@ moves once.
 - **Paging.** `pageSize` is 20 by default and at most 50. `nextCursor` holds a position in both histories: a release
   revision, and the time and ID of a build. A page can be shorter than asked for. A build that gets its release between
   two pages moves to the first page, so a client reads that page again and drops repeated IDs.
-- **Cost.** A page takes at most four history queries, each limited to one page and served by an index:
+- **Cost.** A page takes one lookup of the Git owner and at most four history queries, each limited to one page and served
+  by an index:
   `IX_SourceBuildJobs_Tenant_WebService_CreatedAt_Id`, the unique revision index of releases and
   `IX_WebServiceReleases_Tenant_Service_Build`. `WebServiceChangesIndexTests` checks their plans.
 - **Builds.** SourceBuilds checks `pole/source-builds.read` in the group itself. Without it `buildsIncluded` is false:
@@ -91,8 +92,9 @@ moves once.
   stored without the field return `null`.
 - **Where it stopped.** `stoppedAt` is `Build`, `Release` (there is an image, but no release) or `Rollout`. A
   `Succeeded` release was taken by Kubernetes; whether its instances are ready is a question for their observation.
-- **Rollback.** `rollback` is `Available` or the first reason why the rollback command would refuse. The command checks
-  the same rules again.
+- **Rollback.** `rollback` is `Available` or the first reason why the state of the service or the release forbids it, such
+  as `ManagedByGit`. The command checks the same rules again. `Available` does not promise success: only the command
+  checks what the restored configuration needs at that moment, such as quota, connections and secrets.
 
 Web Services default to `Private`: creation does not reserve a public hostname or create an Ingress,
 and no public endpoint is advertised. `Public` is an explicit exposure choice that requires a

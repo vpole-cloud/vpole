@@ -217,6 +217,27 @@ public sealed class SourceBuildRealtimePersistenceTests(
     }
 
     [Fact]
+    public async Task Progress_StoresWhenTheBuildEnded()
+    {
+        var current = Job().StartCloning(DateTime.UtcNow.AddMinutes(-1)) with
+        {
+            Execution = new ClaimedSourceBuildExecution("worker", 1, DateTime.UtcNow.AddMinutes(2)),
+        };
+        await DbContext.SourceBuildJobs.InsertOneAsync(current);
+        var failed = current.Fail(
+            SourceBuildPhase.Cloning,
+            "test",
+            "No such branch.",
+            new DateTime(2026, 12, 26, 8, 0, 0, DateTimeKind.Utc));
+
+        Assert.True(await Services.GetRequiredService<TryPersistSourceBuildJob>()(current, failed));
+
+        var stored = await DbContext.SourceBuildJobs.Find(x => x.Id == current.Id).SingleAsync();
+        Assert.Equal(failed.BuildFinishedAtUtc, stored.BuildFinishedAtUtc);
+        Assert.NotNull(stored.BuildStartedAtUtc);
+    }
+
+    [Fact]
     public async Task ProgressCas_CommitsStateAndSanitizedOutbox_AndRejectsStaleReplacement()
     {
         var current = Job().StartCloning(DateTime.UtcNow.AddMinutes(-1)) with
