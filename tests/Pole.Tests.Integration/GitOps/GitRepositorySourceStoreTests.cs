@@ -6,8 +6,10 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Audit.Contracts;
+using Pole.Features.GitOps.Application;
 using Pole.Features.GitOps.Application.Runs;
 using Pole.Features.GitOps.Application.Sources;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -26,6 +28,9 @@ public sealed class GitRepositorySourceStoreTests(
 
     private IMongoCollection<GitSynchronizationState> States =>
         Services.GetRequiredService<IMongoCollection<GitSynchronizationState>>();
+
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.AddSingleton<IRepositorySnapshotProvider>(new TestRepositorySnapshots("Example"));
 
     public override async Task InitializeAsync()
     {
@@ -107,6 +112,7 @@ public sealed class GitRepositorySourceStoreTests(
             States,
             Services.GetRequiredService<IMongoCollection<GitReconciliationRun>>(),
             Services.GetRequiredService<IMongoCollection<GitSourceRequestReceipt>>(),
+            Services.GetRequiredService<RepositoryProviderRegistry>(),
             Services.GetRequiredService<MongoRunTransaction>(),
             (
                 _, _,

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using MongoDB.Driver;
+
 namespace Pole.Features.GitOps.Contracts;
 
 // Server-created bootstrap identifiers. These are never accepted from resource YAML.
@@ -45,6 +47,10 @@ public union CheckRepositoryAccessOutcome(
     RepositoryAccessDenied,
     RepositoryNotFound,
     RepositoryTemporarilyUnavailable);
+
+public sealed record RepositoryConnectionFenced;
+
+public union FenceRepositoryConnectionOutcome(RepositoryConnectionFenced, RepositoryAccessDenied);
 
 public sealed record RepositoryAccessDenied;
 
@@ -104,5 +110,15 @@ public interface IRepositorySnapshotProvider
 
     Task<ReadRepositorySnapshotOutcome> ReadSnapshotAsync(
         ReadRepositorySnapshotRequest request,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Joins the transaction that makes a source use the connection. It writes a document that the deletion of the
+    ///     connection also writes, or denies access when the connection is gone. It must not change a version that
+    ///     lifecycle plans pin, because the run of a confirmed plan compares those versions again.
+    /// </summary>
+    Task<FenceRepositoryConnectionOutcome> FenceConnectionAsync(
+        RepositorySourceReference repository,
+        IClientSessionHandle session,
         CancellationToken cancellationToken);
 }

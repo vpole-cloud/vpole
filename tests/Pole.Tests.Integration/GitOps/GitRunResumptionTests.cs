@@ -11,6 +11,7 @@ using Pole.Features.GitOps.Application;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Runs;
 using Pole.Features.GitOps.Application.Sources;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Events;
 using Pole.Observability;
@@ -41,6 +42,7 @@ public sealed class GitRunResumptionTests(
 
     protected override void ConfigureServices(IServiceCollection services)
     {
+        services.AddSingleton<IRepositorySnapshotProvider>(new TestRepositorySnapshots("Example"));
         services.AddSingleton<IOptions<GitOpsWorkerOptions>>(Options.Create(_workerOptions));
         services.AddScoped<StoreOutboxWrites>(_ => async (
             session, writes,

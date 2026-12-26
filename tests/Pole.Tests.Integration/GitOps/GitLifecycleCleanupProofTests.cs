@@ -472,5 +472,11 @@ public sealed class GitLifecycleCleanupProofTests(
             ReadRepositorySnapshotRequest request,
             CancellationToken cancellationToken) => Task.FromResult<ReadRepositorySnapshotOutcome>(
             new RepositorySnapshotRead(request.Commit, []));
+
+        public Task<FenceRepositoryConnectionOutcome> FenceConnectionAsync(
+            RepositorySourceReference repository,
+            IClientSessionHandle session,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<FenceRepositoryConnectionOutcome>(new RepositoryConnectionFenced());
     }
 }

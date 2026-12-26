@@ -161,6 +161,7 @@ public sealed class GitMetadataOutboxTests(
             "connection-delete" => new MongoDeleteGitProviderConnection(
                 Fixture.DbContext.GitProviderConnections,
                 Fixture.DbContext.SourceRepositories,
+                Services.GetRequiredService<EnsureNoGitSourceUsesConnection>(),
                 Transactions,
                 failing,
                 Services.GetRequiredService<AppendTenantAuditRecord>()).InvokeAsync(

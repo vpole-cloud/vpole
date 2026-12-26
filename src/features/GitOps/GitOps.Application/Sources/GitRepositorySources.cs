@@ -10,6 +10,7 @@ using Pole.Database;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.GitOps.Application.Mongo;
 using Pole.Features.GitOps.Application.Runs;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Events;
 using Pole.Features.Outbox.Contracts;
@@ -21,6 +22,7 @@ public sealed class GitRepositorySources(
     IMongoCollection<GitSynchronizationState> states,
     IMongoCollection<GitReconciliationRun> runs,
     IMongoCollection<GitSourceRequestReceipt> requests,
+    RepositoryProviderRegistry repositories,
     MongoRunTransaction transactions,
     StoreOutboxWrites outbox,
     AppendTenantAuditRecord appendAuditRecord
@@ -70,6 +72,13 @@ public sealed class GitRepositorySources(
                         return existing.CreationHash == hash
                             ? tx.Commit(existing)
                             : tx.Abort(new GitSourceIdempotencyConflict());
+
+                    if (await repositories.FenceConnectionAsync(
+                            candidate.TenantId,
+                            candidate.Repository,
+                            tx.Session,
+                            token) is RepositoryAccessDenied denied)
+                        return tx.Abort(denied);
 
                     var state = GitSynchronizationStateFactory
                         .Create(

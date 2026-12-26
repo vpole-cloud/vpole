@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitProviders.Application.Common;
 using Pole.Features.GitProviders.Application.Mongo;
 using Pole.Features.GitProviders.Domain;
@@ -15,7 +16,8 @@ public sealed record GitProviderConnectionDeleted;
 public union PersistDeletedGitProviderConnectionOutcome(
     GitProviderConnectionDeleted,
     GitProviderConnectionNotFound,
-    GitProviderConnectionHasSourceRepositories);
+    GitProviderConnectionHasSourceRepositories,
+    GitProviderConnectionHasGitOpsSources);
 
 public delegate Task<PersistDeletedGitProviderConnectionOutcome> DeleteGitProviderConnection(
     string tenantId,
@@ -26,6 +28,7 @@ public delegate Task<PersistDeletedGitProviderConnectionOutcome> DeleteGitProvid
 internal sealed class MongoDeleteGitProviderConnection(
     IMongoCollection<GitProviderConnection> gitProviderConnections,
     IMongoCollection<SourceRepository> sourceRepositories,
+    EnsureNoGitSourceUsesConnection ensureNoGitSource,
     MongoRunTransaction transactions,
     StoreOutboxWrites outbox,
     AppendTenantAuditRecord appendAuditRecord
@@ -42,7 +45,8 @@ internal sealed class MongoDeleteGitProviderConnection(
         return await transactions.InvokeOutcomeAsync<PersistDeletedGitProviderConnectionOutcome>(
             async (tx, ct) =>
             {
-                if (!await connections.Find(tx.Session, connectionFilter).AnyAsync(ct))
+                var current = await connections.Find(tx.Session, connectionFilter).FirstOrDefaultAsync(ct);
+                if (current is null)
                     return tx.Abort(new GitProviderConnectionNotFound(connectionId));
 
                 var repositories = sourceRepositories;
@@ -51,6 +55,12 @@ internal sealed class MongoDeleteGitProviderConnection(
                             GitProviderFilters.SourceRepositoriesByTenantAndConnection(tenantId, connectionId))
                         .AnyAsync(ct))
                     return tx.Abort(new GitProviderConnectionHasSourceRepositories(connectionId));
+
+                if (await ensureNoGitSource(
+                        new GitConnectionUseRequest(current.TenantId, current.Provider.ToString(), current.Id),
+                        tx.Session,
+                        ct) is GitSourcesUseConnection used)
+                    return tx.Abort(new GitProviderConnectionHasGitOpsSources(connectionId, used.Known));
 
                 var deleted = await connections.FindOneAndDeleteAsync(
                     tx.Session,

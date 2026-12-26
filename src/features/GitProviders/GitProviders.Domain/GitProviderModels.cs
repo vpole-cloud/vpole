@@ -26,6 +26,11 @@ public enum GitProviderRepositorySelection
     Selected,
 }
 
+/// <param name="ReferenceFence">Written by source repositories. Lifecycle plans pin its value.</param>
+/// <param name="GitSourceFence">
+///     Written when a GitOps source starts to use the connection. It is apart from the reference fence, so that the plan
+///     that moves a source does not change a version that it pins. A document without the field reads as zero.
+/// </param>
 public sealed record GitProviderConnection(
     [property: BsonId]
     [property: BsonRepresentation(BsonType.ObjectId)]
@@ -40,6 +45,7 @@ public sealed record GitProviderConnection(
     GitProviderRepositorySelection RepositorySelection,
     string CreatedByUserId,
     long ReferenceFence,
+    [property: BsonDefaultValue(0L)] long GitSourceFence,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc
 ) : ITenantOwned;
@@ -70,6 +76,7 @@ public static class GitProviderConnectionFactory
         accountType,
         repositorySelection,
         createdByUserId,
+        0,
         0,
         options.CreatedAtUtc,
         options.UpdatedAtUtc);

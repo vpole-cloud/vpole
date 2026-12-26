@@ -32,6 +32,9 @@ public sealed class GitSourceLifecycleStoreTests(
     private IMongoCollection<ManagedDeclaration> Inventory =>
         Services.GetRequiredService<IMongoCollection<ManagedDeclaration>>();
 
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.AddSingleton<IRepositorySnapshotProvider>(new TestRepositorySnapshots("Example"));
+
     [Fact]
     public async Task Pause_interrupts_detaching_source_and_retains_remaining_ownership()
     {
@@ -123,6 +126,7 @@ public sealed class GitSourceLifecycleStoreTests(
             states,
             runs,
             Services.GetRequiredService<IMongoCollection<GitSourceRequestReceipt>>(),
+            Services.GetRequiredService<RepositoryProviderRegistry>(),
             transactions,
             (
                 _, _,

@@ -56,6 +56,9 @@ public static class GitOpsFeature
         services.AddScoped<RepositoryProviderRegistry>();
         services.AddSingleton(GitOpsSourceAudit.Actions);
         services.AddScoped<GitRepositorySources>();
+        services.AddScoped<GitConnectionUse>();
+        services.AddScoped<EnsureNoGitSourceUsesConnection>(sp =>
+            sp.GetRequiredService<GitConnectionUse>().EnsureNoneAsync);
         services.AddScoped<GitSourceLifecycleStore>();
         services.AddScoped<GitSourceScheduling>();
         services.AddScoped<IGitSourceScheduler>(sp => sp.GetRequiredService<GitSourceScheduling>());

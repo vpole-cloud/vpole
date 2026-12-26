@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 
 namespace Pole.Features.GitOps.Application.Sources;
@@ -60,7 +61,8 @@ public sealed record GitSourceScheduled(
 public union CreateGitRepositorySourceOutcome(
     RepositorySource,
     GitSourceIdempotencyConflict,
-    GitSourceCreationDeleted);
+    GitSourceCreationDeleted,
+    RepositoryAccessDenied);
 
 public union RequestGitSourceSyncOutcome(
     GitSourceScheduled,

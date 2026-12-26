@@ -251,6 +251,12 @@ public sealed partial class GitLifecyclePreviewProjectionTests(
             ReadRepositorySnapshotRequest request,
             CancellationToken ct) =>
             Task.FromResult<ReadRepositorySnapshotOutcome>(new RepositorySnapshotRead(request.Commit, Files));
+
+        public Task<FenceRepositoryConnectionOutcome> FenceConnectionAsync(
+            RepositorySourceReference repository,
+            IClientSessionHandle session,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<FenceRepositoryConnectionOutcome>(new RepositoryConnectionFenced());
     }
 
     private sealed record Spec(

@@ -71,6 +71,10 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
     public Dictionary<string, Exception> CheckFailures { get; } = [];
 
     public GitHubApiException? RepositoryFailure { get; set; }
+
+    /// <summary>Runs before one repository is read, with the ID of the installation. It can throw what GitHub answers.</summary>
+    public Func<string, Task>? BeforeRepositoryRead { get; set; }
+
     public int RepositoryCalls { get; private set; }
     public string? LastCodeVerifier { get; private set; }
     public string? LastUserAccessToken { get; private set; }
@@ -169,10 +173,15 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
         return Task.FromResult(new ProviderPage<ProviderRepository>([Repository], page, pageSize, false));
     }
 
-    public Task<ProviderRepository> GetRepositoryAsync(
+    public async Task<ProviderRepository> GetRepositoryAsync(
         string installationId,
         string repositoryId,
-        CancellationToken cancellationToken = default) => Task.FromResult(Repository);
+        CancellationToken cancellationToken = default)
+    {
+        if (BeforeRepositoryRead is { } before)
+            await before(installationId);
+        return Repository;
+    }
 
     public Task<ProviderPage<ProviderBranch>> GetBranchesAsync(
         string installationId,
