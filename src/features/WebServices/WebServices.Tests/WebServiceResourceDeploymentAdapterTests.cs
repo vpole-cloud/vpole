@@ -719,7 +719,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
     }
 
     [Fact]
-    public async Task Delete_UsesOnlyTheContextClientAndPersistedNamespace()
+    public async Task Delete_removes_the_applied_objects_from_the_persisted_namespace()
     {
         var reader = new RecordingReader(CreateWebService());
         var api = CreateApi();
@@ -735,12 +735,22 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash);
 
-        var result = await subject.DeleteAsync(CreateContext(includeIngress: true));
+        var context = CreateContext(includeIngress: true);
+        Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(await subject.ApplyAsync(context));
+        Assert.NotNull(api.Get<V1ConfigMap>(KubernetesNamespace, "web-api-config"));
+        Assert.NotNull(api.Get<V1Deployment>(KubernetesNamespace, "web-api"));
+        Assert.NotNull(api.Get<V1Service>(KubernetesNamespace, "web-api-svc"));
+        Assert.NotNull(api.Get<V1Ingress>(KubernetesNamespace, "web-api-ing"));
+
+        var result = await subject.DeleteAsync(context);
 
         var succeeded = Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(result);
         Assert.Empty(succeeded.Endpoints);
         Assert.Equal([(TenantId, ResourceId)], reader.DeleteRequests);
-        Assert.Equal(6, api.Requests.Count);
+        Assert.Null(api.Get<V1ConfigMap>(KubernetesNamespace, "web-api-config"));
+        Assert.Null(api.Get<V1Deployment>(KubernetesNamespace, "web-api"));
+        Assert.Null(api.Get<V1Service>(KubernetesNamespace, "web-api-svc"));
+        Assert.Null(api.Get<V1Ingress>(KubernetesNamespace, "web-api-ing"));
         Assert.All(
             api.Requests,
             request => Assert.Contains($"/namespaces/{KubernetesNamespace}/", request.Path, StringComparison.Ordinal));

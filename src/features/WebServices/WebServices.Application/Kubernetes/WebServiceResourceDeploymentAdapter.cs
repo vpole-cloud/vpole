@@ -188,15 +188,7 @@ public sealed class WebServiceResourceDeploymentAdapter(
                 context.Deployment.Placement.Ingress,
                 context.Deployment.Placement.Compute,
                 context.Deployment.FixedReplicas,
-                new WorkloadIdentityLabels(
-                    context.Deployment.TenantId,
-                    context.Deployment.ResourceGroupId,
-                    context.Deployment.IsolationScopeId,
-                    context.Deployment.RuntimeCellId,
-                    context.Deployment.Placement.DeploymentTargetId,
-                    WebServiceResourceDeployment.KubernetesResourceTypeLabel,
-                    context.Deployment.ResourceId,
-                    context.Deployment.Id)) with
+                Identity(context)) with
             {
                 // The order of a dictionary differs between processes, and a new order would restart the pods.
                 ResolvedEnvironment = [.. resolvedEnvironment.OrderBy(item => item.Name, StringComparer.Ordinal)],
@@ -307,15 +299,7 @@ public sealed class WebServiceResourceDeploymentAdapter(
             new WebServiceKubernetesCleanup(
                 webService.Name,
                 context.Deployment.Placement.KubernetesNamespace,
-                new WorkloadIdentityLabels(
-                    context.Deployment.TenantId,
-                    context.Deployment.ResourceGroupId,
-                    context.Deployment.IsolationScopeId,
-                    context.Deployment.RuntimeCellId,
-                    context.Deployment.Placement.DeploymentTargetId,
-                    WebServiceResourceDeployment.KubernetesResourceTypeLabel,
-                    context.Deployment.ResourceId,
-                    context.Deployment.Id)),
+                Identity(context)),
             cancellationToken);
 
         // The other object can disappear without a change of this resource, so a later attempt can succeed.
@@ -326,6 +310,16 @@ public sealed class WebServiceResourceDeploymentAdapter(
                 retryable: true)
             : ResourceDeploymentAdapterResult.Succeeded.Create();
     }
+
+    private static WorkloadIdentityLabels Identity(ResourceDeploymentReconciliationContext context) => new(
+        context.Deployment.TenantId,
+        context.Deployment.ResourceGroupId,
+        context.Deployment.IsolationScopeId,
+        context.Deployment.RuntimeCellId,
+        context.Deployment.Placement.DeploymentTargetId,
+        WebServiceResourceDeployment.KubernetesResourceTypeLabel,
+        context.Deployment.ResourceId,
+        context.Deployment.Id);
 
     private static ResourceDeploymentAdapterResult.Failed? ValidateContext(
         ResourceDeploymentReconciliationContext context)

@@ -9,6 +9,7 @@ using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Shared.Models;
 using Pole.Features.WebServices.Application.Common;
+using Pole.Features.WebServices.Application.Declarations;
 using Pole.Features.WebServices.Application.Kubernetes;
 using Pole.Features.WebServices.Domain;
 using Pole.Workloads;
@@ -521,7 +522,7 @@ public sealed class WebServiceManifestTests
     [Fact]
     public void Longest_name_stays_within_the_limit_of_a_Service_name()
     {
-        var name = new string('a', 30);
+        var name = new string('a', WebServiceDeclarationRules.MaximumNameLength);
 
         Assert.All(
             [

@@ -233,8 +233,8 @@ An image that breaks the last rule does not start. The workload's pods and event
 
 ### Object names and owners
 
-Resources of different kinds share a namespace, and a name is unique only within its kind. So the name of every
-Kubernetes object starts with a prefix that belongs to one kind:
+Resources of different kinds share a namespace, and a name is unique only within its kind. So the names of the objects
+that belong to one resource start with a prefix of its kind:
 
 | Kind        | Object names                                                                           |
 | ----------- | -------------------------------------------------------------------------------------- |
@@ -244,7 +244,8 @@ Kubernetes object starts with a prefix that belongs to one kind:
 | PostgreSQL  | `pg-{ID}`; its operator adds suffixes                                                  |
 | SeaweedFS   | `sw-{ID}`, `b-{ID}` and `p-{ID}`, some with suffixes                                   |
 
-A new kind needs its own prefix. Keep the longest result within 63 characters without shortening the name of the
+Objects that vPole adds for connections, policies, projected Secrets and registry access start with `pole-`. A new kind
+needs its own prefix. Keep the longest result within 63 characters without shortening the name of the
 resource, because two shortened names can be equal.
 
 Web services and Redis replace or delete an existing object only when it carries all identity labels of their
