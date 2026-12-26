@@ -32,6 +32,8 @@ export function gitOpsTestServices(overrides: Partial<AppServices> = {}): AppSer
     theme: { value: 'light', set: () => {} },
     notifications: { publish: () => {} },
     resourceTypes: [],
+    views: [],
+    articles: [],
     ...overrides,
   }
 }

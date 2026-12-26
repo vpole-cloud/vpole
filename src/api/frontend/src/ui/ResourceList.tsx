@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { guideViewId } from '../shell/articles'
 import { useAppServices } from '../shell/AppContext'
 import { Button, DataTable, Notice } from './components'
 import {
@@ -55,7 +56,7 @@ export function ResourceList<T>({
   /** Leaves out the picture, for a list that stands beside the main one of its page. */
   plain?: boolean
 } & Content<T>) {
-  const { tenant } = useAppServices()
+  const { navigation, tenant } = useAppServices()
   const container = useRef<HTMLDivElement>(null)
   /** The button that is used here can disappear with its message, so focus stays in the list. */
   const from = (action: () => unknown) => () => {
@@ -167,6 +168,11 @@ export function ResourceList<T>({
               {kind.create!.label}
             </Button>
           ))}
+        {kind.article && !plain && (
+          <a className="list-message__article" href={navigation.href(guideViewId, kind.article.id)}>
+            How {kind.many} work
+          </a>
+        )}
       </Message>
     )
   }

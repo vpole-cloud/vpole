@@ -103,7 +103,9 @@ export function matchRoute(views: readonly AppView[], pathname: string, search =
   )
     return { kind: 'not-found' }
   if (resourceId === newSegment)
-    return section === undefined ? { kind: 'new', viewId } : { kind: 'not-found' }
+    return section === undefined && (view.workspace || view.pages?.new)
+      ? { kind: 'new', viewId }
+      : { kind: 'not-found' }
   if (
     section !== undefined &&
     view.pages &&

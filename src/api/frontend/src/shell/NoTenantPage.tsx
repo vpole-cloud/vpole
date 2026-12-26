@@ -11,12 +11,14 @@ export function NoTenantPage({
   email,
   none,
   platformHref,
+  guideHref,
   onSignOut,
 }: {
   email?: string
   none: NoTenants
   /** The first platform page, for a platform administrator. */
   platformHref?: string
+  guideHref?: string
   onSignOut: () => void
 }) {
   const [state, setState] = useState<'idle' | 'checking' | 'none' | 'failed'>('idle')
@@ -46,6 +48,11 @@ export function NoTenantPage({
       {platformHref && (
         <p>
           You are a platform administrator. <a href={platformHref}>Open the platform pages</a>
+        </p>
+      )}
+      {guideHref && (
+        <p>
+          <a href={guideHref}>Read how vPole works</a>
         </p>
       )}
       <p>

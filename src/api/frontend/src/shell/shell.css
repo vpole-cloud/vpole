@@ -19,6 +19,8 @@
   min-width: 0;
   min-height: 100vh;
   display: grid;
+  /* The top band shortens a long tenant name instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
 .app-shell__top-band {
@@ -37,6 +39,45 @@
 .app-shell__menu-button,
 .app-shell__tenant {
   display: none;
+}
+.app-shell--no-menu {
+  grid-template-columns: minmax(0, 1fr);
+}
+.app-shell--no-menu .page {
+  margin-inline: auto;
+}
+.app-shell__brand {
+  margin-right: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+/* The mark is drawn for a dark background. */
+.app-shell__brand svg {
+  padding: 2px;
+  border-radius: var(--corner);
+  background: var(--color-sidebar);
+}
+.app-shell__link {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-radius: var(--corner);
+  color: var(--color-text);
+  font-weight: 500;
+  text-decoration: none;
+}
+.app-shell__link:hover,
+.app-shell__link[aria-current] {
+  background: var(--color-page);
+}
+.app-shell__link[aria-current] {
+  font-weight: 600;
 }
 .app-shell__search {
   width: 280px;
@@ -310,7 +351,18 @@
   .app-shell__content {
     padding: var(--space-4) var(--space-3);
   }
+  .app-shell__link {
+    padding: 0 var(--space-2);
+  }
+  .app-shell__link span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .app-shell__search span,
+  .app-shell--no-menu .app-shell__tenant,
   .user-menu__name,
   .user-menu .ui-menu__button .ui-icon {
     display: none;

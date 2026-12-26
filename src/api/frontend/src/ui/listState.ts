@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { LoadStatus } from '../api/types'
+import type { GuideArticle } from '../shell/articles'
 import type { AppServices } from '../shell/contracts'
 import type { Permission, PermissionContext } from '../shell/permissions'
 
@@ -12,6 +13,8 @@ export interface ListKind {
   many: string
   /** One sentence that says what the resource is for. */
   purpose: string
+  /** The article that explains the resource; the message of an empty list links to it. */
+  article?: GuideArticle
   /** What to do next, for a user who may create. */
   next?: string
   /**

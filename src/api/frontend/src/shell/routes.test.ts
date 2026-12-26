@@ -146,6 +146,21 @@ describe('selection of a view with tabs', () => {
   })
 })
 
+it('has no creation page for a view whose entries the console cannot create', () => {
+  const guide: AppView = {
+    ...view('guide', '/guide'),
+    pages: {
+      resource: { component: () => null, sections: [{ id: 'article', label: 'Article' }] },
+    },
+  }
+  expect(matchRoute([guide], '/guide/new')).toEqual({ kind: 'not-found' })
+  expect(matchRoute([guide], '/guide/redis')).toEqual({
+    kind: 'resource',
+    viewId: 'guide',
+    resourceId: 'redis',
+  })
+})
+
 describe('registered paths', () => {
   const register = (...entries: AppView[]) => createAppRegistry([{ id: 'test', views: entries }])
   it.each(reservedSegments.filter((segment) => /^[a-z-]+$/.test(segment)))(

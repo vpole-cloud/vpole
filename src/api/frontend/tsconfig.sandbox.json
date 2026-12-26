@@ -5,5 +5,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["vite/client", "node"]
   },
-  "include": ["sandbox"]
+  "include": ["sandbox", "src/shell/markdown.d.ts"]
 }

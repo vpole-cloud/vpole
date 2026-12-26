@@ -49,6 +49,8 @@ beforeEach(() => {
     theme: { value: 'light', set: vi.fn() },
     notifications: { publish: vi.fn() },
     resourceTypes: [],
+    views: [],
+    articles: [],
   }
 })
 afterEach(async () => {

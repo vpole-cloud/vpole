@@ -3,6 +3,7 @@
 
 import type { ComponentType } from 'react'
 import type { Tenant } from '../types'
+import type { GuideArticle } from './articles'
 import type { Permission, PermissionContext } from './permissions'
 import type { PageRoute } from './routes'
 
@@ -29,6 +30,8 @@ export interface AppServices {
   }
   tenant: {
     active: Tenant | null
+    /** The API answered that the user belongs to no tenant. */
+    none?: boolean
     /**
      * Whether the signed-in user's effective access in the active tenant grants a permission,
      * optionally within a resource group. False while access is loading, missing, failed or
@@ -53,7 +56,7 @@ export interface AppServices {
      */
     search: string
     setSearch: (params: URLSearchParams, options?: { replace?: boolean }) => void
-    goTo: (viewId: string) => void
+    goTo: (viewId: string, resourceId?: string) => void
     /** The address of a view, or of its resource. A plain `<a href>` with it stays in the console. */
     href: (viewId: string, resourceId?: string, section?: string, item?: string) => string
     /**
@@ -67,6 +70,8 @@ export interface AppServices {
   theme: { value: Theme; set: (theme: Theme) => void }
   notifications: { publish: (message: string, tone?: 'info' | 'error') => void }
   resourceTypes: readonly ResourceTypeRegistration[]
+  views: readonly AppView[]
+  articles: readonly GuideArticle[]
 }
 
 /** The groups of the navigation, in order. `General` comes first and has no heading. */
@@ -81,7 +86,8 @@ export const navigationGroups = [
 export type NavigationGroup = (typeof navigationGroups)[number]
 
 export interface ResourcePages {
-  new: ComponentType
+  /** Left out when the console cannot create an entry, such as an article. */
+  new?: ComponentType
   /** One page for all sections, so drafts survive switching between them. */
   resource: {
     component: ComponentType<{ id: string; section: string; item?: string }>
@@ -105,9 +111,13 @@ export interface AppView {
   path: string
   /**
    * Its place in the navigation, with an icon of `ui/icons.tsx`. A view `within` another one has no entry
-   * of its own: the pages of that view link to it, and the menu marks the entry of that view.
+   * of its own: the pages of that view link to it, and the menu marks the entry of that view. A view in
+   * the `topBar` stands beside the user on every page, because it belongs to no tenant.
    */
-  navigation: { group: NavigationGroup; icon: ComponentType } | { within: string }
+  navigation:
+    | { group: NavigationGroup; icon: ComponentType }
+    | { topBar: true; icon: ComponentType }
+    | { within: string }
   /** The view itself, or the list when the view has `pages`. */
   component: ComponentType
   /** The creation and resource pages below `path`: `new`, `<id>` and `<id>/<section>`. */
@@ -146,10 +156,12 @@ export interface AppModule {
   views: readonly AppView[]
   resourceTypes?: readonly ResourceTypeRegistration[]
   commands?: readonly AppCommand[]
+  articles?: readonly GuideArticle[]
 }
 
 export interface AppRegistry {
   views: readonly AppView[]
   resourceTypes: readonly ResourceTypeRegistration[]
   commands: readonly AppCommand[]
+  articles: readonly GuideArticle[]
 }

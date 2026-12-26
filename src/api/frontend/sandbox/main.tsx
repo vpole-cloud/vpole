@@ -52,8 +52,10 @@ async function start() {
       path,
       access,
       ...('within' in navigation && { within: navigation.within }),
+      ...('topBar' in navigation && { topBar: true }),
     })),
     resourceTypes: appRegistry.resourceTypes.map(({ id, viewId }) => ({ id, viewId })),
+    articles: appRegistry.articles.map(({ id }) => id),
   }
   await import('../src/main')
 }
