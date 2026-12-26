@@ -16,6 +16,8 @@ the only eligible target is used; several eligible targets need a choice.
 | `PUT /web-services/{id}`                                                                   | Replaces the specification, exposure and tags together with `replicas` (required) and `computeProfileId` (omitted: keep the current one). One request makes at most one revision and one release. |
 | `GET /web-services/{id}/hostnames`                                                         | Lists the hostnames of the service.                                                                                                                                                               |
 | `POST /web-services/{name}/hostnames`, `DELETE /web-services/{name}/hostnames/{bindingId}` | Adds or removes an alias. The service is named, so a name that moved to another service after authorization is refused as not found.                                                              |
+| `GET /web-services/{id}/changes`                                                           | Lists builds and releases as one history, newest first; see [changes](#changes).                                                                                                                  |
+| `GET /web-services/{id}/changes/{changeId}`                                                | Reads one change by the ID of its build or release, or the one with the newest release as `current`.                                                                                              |
 | `POST /resource-deployments/{deploymentId}/retry`                                          | Retries a failed apply or deletion, as for every other resource; needs `pole/resource-deployments.write`. The release that waits for the deployment completes, and no new release appears.        |
 
 MongoDB remains the source of truth, but application consumers do not receive a feature-wide
@@ -68,6 +70,31 @@ replacing its current claim. A request with identical configuration, tags, expos
 profile creates neither a revision nor a release and records only an audit entry; redeploy remains the
 explicit request to reapply them. The `deployment` of a release identifies the exact deployment, resource
 revision and generation that it tracks, so a stale or repeated result does not change the release.
+
+### Changes
+
+`GET /web-services/{id}/changes` needs `pole/web-services.read` and answers "what happened to this service": a build
+with the release made from it is one change, and so is a release without a build. A change keeps the ID of its build when
+the release arrives. It is ordered by the time of the release request, or of the build while there is no release, so it
+moves once.
+
+- **Paging.** `pageSize` is 20 by default and at most 50. `nextCursor` holds a position in both histories: a release
+  revision, and the time and ID of a build. A page can be shorter than asked for. A build that gets its release between
+  two pages moves to the first page, so a client reads that page again and drops repeated IDs.
+- **Cost.** A page takes one lookup of the Git owner and at most four history queries, each limited to one page and served
+  by an index:
+  `IX_SourceBuildJobs_Tenant_WebService_CreatedAt_Id`, the unique revision index of releases and
+  `IX_WebServiceReleases_Tenant_Service_Build`. `WebServiceChangesIndexTests` checks their plans.
+- **Builds.** SourceBuilds checks `pole/source-builds.read` in the group itself. Without it `buildsIncluded` is false:
+  builds without a release are missing, and no change shows its build or commit title.
+- **What changed.** A release stores the `Changes` that its audit record has, from the same function
+  (`WebServiceAudit`), so it never shows more: a changed variable appears only as `environmentVariables`. Releases
+  stored without the field return `null`.
+- **Where it stopped.** `stoppedAt` is `Build`, `Release` (there is an image, but no release) or `Rollout`. A
+  `Succeeded` release was taken by Kubernetes; whether its instances are ready is a question for their observation.
+- **Rollback.** `rollback` is `Available` or the first reason why the state of the service or the release forbids it, such
+  as `ManagedByGit`. The command checks the same rules again. `Available` does not promise success: only the command
+  checks what the restored configuration needs at that moment, such as quota, connections and secrets.
 
 Web Services default to `Private`: creation does not reserve a public hostname or create an Ingress,
 and no public endpoint is advertised. `Public` is an explicit exposure choice that requires a
@@ -243,7 +270,8 @@ populated optional shapes, both lifecycle variants, missing tenant scope, and in
 documents.
 
 `WebServiceReleaseSchemaValidationMigration` and `WebServiceSingleDeploymentReleaseSchemaMigration`
-independently validate the release shape, including polymorphic provenance and its one deployment. Deployment tokens retain
+independently validate the release shape, including polymorphic provenance and its one deployment;
+`WebServiceReleaseChangesMigration` adds the optional `Changes`. Deployment tokens retain
 their own migration and persistence rules.
 
 ## Resource-group read scope

@@ -146,7 +146,8 @@ public sealed class RedeployWebServiceHandler(
                     new WebServiceReleaseFactory.CreateOptions(
                         ObjectId.GenerateNewId().ToString(),
                         timeProvider.GetUtcNow().UtcDateTime),
-                    updated.Exposure);
+                    updated.Exposure,
+                    changes: []);
                 await persistCurrentWebServiceRelease(transaction.Session, release, ct);
 
                 return transaction.Commit(

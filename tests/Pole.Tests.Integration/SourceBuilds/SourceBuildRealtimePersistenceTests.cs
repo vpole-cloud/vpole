@@ -66,7 +66,9 @@ public sealed class SourceBuildRealtimePersistenceTests(
         var results = await Task.WhenAll(
             claim(new ClaimSourceBuildJobRequest(job.Id, Guid.NewGuid().ToString("N"))),
             claim(new ClaimSourceBuildJobRequest(job.Id, Guid.NewGuid().ToString("N"))));
-        Assert.Single(results, result => result is not null);
+        var claimed = Assert.Single(results, result => result is not null);
+        Assert.NotNull(claimed!.BuildStartedAtUtc);
+        Assert.Null(claimed.BuildFinishedAtUtc);
         Assert.Null(await claim(new ClaimSourceBuildJobRequest(job.Id, "second")));
         var envelopes = await DbContext.OutboxMessages
             .Find(x => x.TenantId == Data.TenantId && x.EventType == EventName)
@@ -212,6 +214,27 @@ public sealed class SourceBuildRealtimePersistenceTests(
             0,
             await DbContext.OutboxMessages.CountDocumentsAsync(x =>
                 x.TenantId == Data.TenantId && x.EventType == EventName));
+    }
+
+    [Fact]
+    public async Task Progress_StoresWhenTheBuildEnded()
+    {
+        var current = Job().StartCloning(DateTime.UtcNow.AddMinutes(-1)) with
+        {
+            Execution = new ClaimedSourceBuildExecution("worker", 1, DateTime.UtcNow.AddMinutes(2)),
+        };
+        await DbContext.SourceBuildJobs.InsertOneAsync(current);
+        var failed = current.Fail(
+            SourceBuildPhase.Cloning,
+            "test",
+            "No such branch.",
+            new DateTime(2026, 12, 26, 8, 0, 0, DateTimeKind.Utc));
+
+        Assert.True(await Services.GetRequiredService<TryPersistSourceBuildJob>()(current, failed));
+
+        var stored = await DbContext.SourceBuildJobs.Find(x => x.Id == current.Id).SingleAsync();
+        Assert.Equal(failed.BuildFinishedAtUtc, stored.BuildFinishedAtUtc);
+        Assert.NotNull(stored.BuildStartedAtUtc);
     }
 
     [Fact]

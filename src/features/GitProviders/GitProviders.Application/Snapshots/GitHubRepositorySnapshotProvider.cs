@@ -50,8 +50,8 @@ internal sealed class GitHubRepositorySnapshotProvider(
             var commit = await client.ResolveCommitAsync(
                 new GitHubResolveCommitRequest(repository, request.Branch),
                 cancellationToken);
-            return IsCommit(commit)
-                ? new RepositoryCommitResolved(commit.ToLowerInvariant())
+            return IsCommit(commit.Sha)
+                ? new RepositoryCommitResolved(commit.Sha.ToLowerInvariant())
                 : new RepositoryTemporarilyUnavailable();
         }
         catch (GitHubApiException exception) when (AccessDenied(exception))

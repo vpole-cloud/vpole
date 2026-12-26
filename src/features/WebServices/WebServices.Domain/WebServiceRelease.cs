@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using Pole.Multitenancy.Primitives;
@@ -28,6 +29,10 @@ public sealed record WebServiceReleaseDeployment(
     string? FailureMessage
 );
 
+/// <param name="Changes">
+///     What this release changed, exactly as the audit record of the same change says it: a value only where the record
+///     may carry one, and otherwise the name of the field. Null for releases stored without it.
+/// </param>
 public sealed record WebServiceRelease(
     [property: BsonId]
     [property: BsonRepresentation(BsonType.ObjectId)]
@@ -49,8 +54,21 @@ public sealed record WebServiceRelease(
     WebServiceReleaseProvenance? Provenance,
     WebServiceReleaseDeployment Deployment,
     WebServiceSpec Spec,
-    WebServiceExposure Exposure
+    WebServiceExposure Exposure,
+    [property: BsonIgnoreIfNull] ImmutableList<WebServiceReleaseChange>? Changes
 ) : ITenantOwned;
+
+/// <summary>A changed field. <see cref="Values" /> is null when only the change itself is recorded.</summary>
+public sealed record WebServiceReleaseChange(
+    string Field,
+    WebServiceReleaseChangeValues? Values
+);
+
+/// <summary>A missing value means the field was added or removed.</summary>
+public sealed record WebServiceReleaseChangeValues(
+    string? Before,
+    string? After
+);
 
 [BsonDiscriminator(RootClass = true)]
 [BsonKnownTypes(
@@ -103,7 +121,8 @@ public static class WebServiceReleaseFactory
         string? correlationId,
         CreateOptions options,
         WebServiceExposure exposure,
-        WebServiceReleaseProvenance? provenance = null)
+        WebServiceReleaseProvenance? provenance = null,
+        ImmutableList<WebServiceReleaseChange>? changes = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(exposure);
@@ -127,7 +146,8 @@ public static class WebServiceReleaseFactory
             provenance,
             deployment,
             spec,
-            exposure);
+            exposure,
+            changes);
     }
 
     public static WebServiceRelease ApplyCompletion(

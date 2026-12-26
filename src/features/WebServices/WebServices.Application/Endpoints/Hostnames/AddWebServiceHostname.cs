@@ -223,13 +223,14 @@ internal sealed class AddWebServiceHostnameHandler(
         if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
             return Abort(transaction, new WebServiceHostnameError(dependencyUnavailable));
 
+        IReadOnlyList<AuditChange> changes = [AuditChange.WithValues(WebServiceAudit.HostnameField, null, hostname)];
         await appendAuditRecord(
             WebServiceAudit.DeploymentRecord(
                 updated,
                 WebServiceAudit.HostnameAdded,
                 WebServiceAudit.User(request.User),
                 changed,
-                [AuditChange.WithValues(WebServiceAudit.HostnameField, null, hostname)]),
+                changes),
             transaction.Session,
             cancellationToken);
 
@@ -249,7 +250,8 @@ internal sealed class AddWebServiceHostnameHandler(
                 new WebServiceReleaseFactory.CreateOptions(
                     ObjectId.GenerateNewId().ToString(),
                     timeProvider.GetUtcNow().UtcDateTime),
-                updated.Exposure);
+                updated.Exposure,
+                changes: WebServiceAudit.ReleaseChanges(changes));
             await persistRelease(transaction.Session, release, cancellationToken);
         }
 

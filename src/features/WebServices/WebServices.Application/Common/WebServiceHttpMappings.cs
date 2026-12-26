@@ -18,6 +18,7 @@ using Pole.Features.ResourceGroups.Contracts.HttpMapping;
 using Pole.Features.SourceBuilds.Contracts;
 using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Application.Endpoints;
+using Pole.Features.WebServices.Application.Endpoints.Changes;
 using Pole.Features.WebServices.Application.Endpoints.Hostnames;
 using Pole.Features.WebServices.Application.Endpoints.Releases;
 using Pole.Features.WebServices.Application.Queries;
@@ -28,6 +29,13 @@ namespace Pole.Features.WebServices.Application.Common;
 public static class WebServiceHttpMappings
 {
     public static HttpProblem MapError(WebServiceNotFound error) => MapWebServiceNotFound(error);
+
+    public static HttpProblem MapError(WebServiceChangeNotFound error) => Problem(
+        HttpStatusCode.NotFound,
+        "web-services.change-not-found",
+        "Web service change not found",
+        ("webServiceId", error.WebServiceId),
+        ("changeId", error.ChangeId));
 
     public static HttpProblem MapError(WebServiceDeploymentTokenNotFound error) =>
         MapWebServiceDeploymentTokenNotFound(error);

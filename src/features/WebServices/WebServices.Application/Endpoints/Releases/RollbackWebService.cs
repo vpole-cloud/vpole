@@ -172,12 +172,13 @@ public sealed class RollbackWebServiceHandler(
                     if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
                         return transaction.Abort(Error(new RollbackWebServiceError(dependencyUnavailable)));
 
+                    var changes = WebServiceAudit.ConfigurationChanges(webService, updated);
                     await appendAuditRecord(
                         WebServiceAudit.Record(
                             updated,
                             WebServiceAudit.RolledBack,
                             WebServiceAudit.User(request.User),
-                            WebServiceAudit.ConfigurationChanges(webService, updated)),
+                            changes),
                         transaction.Session,
                         ct);
 
@@ -195,7 +196,8 @@ public sealed class RollbackWebServiceHandler(
                         new WebServiceReleaseFactory.CreateOptions(
                             ObjectId.GenerateNewId().ToString(),
                             timeProvider.GetUtcNow().UtcDateTime),
-                        updated.Exposure);
+                        updated.Exposure,
+                        changes: WebServiceAudit.ReleaseChanges(changes));
                     await persistCurrentWebServiceRelease(transaction.Session, release, ct);
 
                     return transaction.Commit(

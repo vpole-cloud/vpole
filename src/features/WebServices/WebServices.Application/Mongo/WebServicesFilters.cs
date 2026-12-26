@@ -92,6 +92,32 @@ internal static class WebServiceReleaseFilters
             Builders<WebServiceRelease>.Filter.ForTenant(tenantId),
             Builders<WebServiceRelease>.Filter.Eq(item => item.WebServiceId, webServiceId));
 
+    public static FilterDefinition<WebServiceRelease> OlderThan(
+        string tenantId,
+        string webServiceId,
+        long? revision) => revision is { } before
+        ? ByWebService(tenantId, webServiceId) &
+        Builders<WebServiceRelease>.Filter.Lt(item => item.ResourceRevision, before)
+        : ByWebService(tenantId, webServiceId);
+
+    public static FilterDefinition<WebServiceRelease> FromBuilds(
+        string tenantId,
+        string webServiceId,
+        IReadOnlyCollection<string> buildIds) => ByWebService(tenantId, webServiceId) &
+        Builders<WebServiceRelease>.Filter.In(
+            item => ((SourceBuildReleaseProvenance)item.Provenance!).BuildJobId,
+            buildIds);
+
+    /// <summary>A change has the ID of its build, or of its release when there was no build.</summary>
+    public static FilterDefinition<WebServiceRelease> ByChange(
+        string tenantId,
+        string webServiceId,
+        string changeId) => ByWebService(tenantId, webServiceId) &
+        (Builders<WebServiceRelease>.Filter.Eq(item => item.Id, changeId) | FromBuilds(
+            tenantId,
+            webServiceId,
+            [changeId]));
+
     public static FilterDefinition<WebServiceRelease> SucceededRevision(
         string tenantId,
         string webServiceId,

@@ -71,10 +71,12 @@ public sealed class SourceBuildExecutionRecoveryTests(
 
         await Jobs.UpdateOneAsync(
             item => item.Id == job.Id,
-            Builders<SourceBuildJob>.Update.Set(
-                item => ((ClaimedSourceBuildExecution)item.Execution).ExpiresAtUtc,
-                DateTime.UtcNow.AddMinutes(-1)));
+            Builders<SourceBuildJob>.Update
+                .Set(item => ((ClaimedSourceBuildExecution)item.Execution).ExpiresAtUtc, DateTime.UtcNow.AddMinutes(-1))
+                .Set(item => item.BuildFinishedAtUtc, DateTime.UtcNow));
         var recovered = Assert.IsType<SourceBuildJob>(await claim(new ClaimSourceBuildJobRequest(job.Id, "third")));
+        Assert.Equal(recovered.UpdatedAtUtc, recovered.BuildStartedAtUtc);
+        Assert.Null(recovered.BuildFinishedAtUtc);
         Assert.Equal(lease.Attempt + 1, ((ClaimedSourceBuildExecution)recovered.Execution).Attempt);
         Assert.False(await renew(identity));
         Assert.False(

@@ -345,6 +345,37 @@ public sealed class GitHubAppClientTests
         Assert.Equal([1, 2, 3, 4], destination.ToArray());
     }
 
+    [Theory]
+    [InlineData("\"commit\":{\"message\":\"Fix the header\\r\\n\\nLong text\"},", "Fix the header")]
+    [InlineData("\"commit\":{\"message\":\"\"},", null)]
+    [InlineData("", null)]
+    public async Task BranchCommitHasTheFirstLineOfItsMessage(string message, string? title)
+    {
+        const string sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var branches = 0;
+        var client = CreateClient(
+            new DelegateHandler(request =>
+            {
+                var path = request.RequestUri!.AbsolutePath;
+                if (path.EndsWith("/access_tokens", StringComparison.Ordinal))
+                    return Token();
+                if (path == "/repositories/9001")
+                    return Repository();
+                Assert.EndsWith("/branches/main", path);
+                branches++;
+                return Json(HttpStatusCode.OK, "{\"commit\":{" + message + "\"sha\":\"" + sha + "\"}}");
+            }));
+
+        var repository = await client.GetRepositoryAsync("42", "9001");
+        var commit = await client.ResolveCommitAsync(
+            new GitHubResolveCommitRequest(new GitHubRepositoryAccess("42", repository), "main"),
+            CancellationToken.None);
+
+        Assert.Equal(sha, commit.Sha);
+        Assert.Equal(title, commit.Title);
+        Assert.Equal(1, branches);
+    }
+
     [Fact]
     public async Task AnalysisContentsUseResolvedCommitWhenBranchMoves()
     {

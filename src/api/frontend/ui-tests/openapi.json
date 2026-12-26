@@ -7366,6 +7366,104 @@
         }
       }
     },
+    "/api/v1/web-services/{Id}/changes": {
+      "get": {
+        "tags": ["WebServices"],
+        "summary": "Retrieves the builds and releases of a web service as one list of changes, newest first.",
+        "operationId": "GetWebServiceChanges",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "After",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebServiceChangePageDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/web-services/{Id}/changes/{ChangeId}": {
+      "get": {
+        "tags": ["WebServices"],
+        "summary": "Retrieves one change of a web service, or the one with the newest release as \"current\".",
+        "operationId": "GetWebServiceChange",
+        "parameters": [
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ChangeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebServiceChangeDetailsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/web-services/{Id}/hostnames": {
       "get": {
         "tags": ["WebServices"],
@@ -22262,6 +22360,415 @@
           }
         }
       },
+      "WebServiceChangeActorDto": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WebServiceChangeActorDtoWebServiceChangeUserDto"
+          },
+          {
+            "$ref": "#/components/schemas/WebServiceChangeActorDtoWebServiceChangeCredentialDto"
+          },
+          {
+            "$ref": "#/components/schemas/WebServiceChangeActorDtoWebServiceChangeAutomationDto"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "User": "#/components/schemas/WebServiceChangeActorDtoWebServiceChangeUserDto",
+            "Credential": "#/components/schemas/WebServiceChangeActorDtoWebServiceChangeCredentialDto",
+            "Automation": "#/components/schemas/WebServiceChangeActorDtoWebServiceChangeAutomationDto"
+          }
+        }
+      },
+      "WebServiceChangeActorDtoWebServiceChangeAutomationDto": {
+        "required": ["sourceType", "sourceId", "runId"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Automation"],
+            "type": "string"
+          },
+          "sourceType": {
+            "type": "string"
+          },
+          "sourceId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "WebServiceChangeActorDtoWebServiceChangeCredentialDto": {
+        "required": ["credentialType", "credentialId", "name"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Credential"],
+            "type": "string"
+          },
+          "credentialType": {
+            "type": "string"
+          },
+          "credentialId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "WebServiceChangeActorDtoWebServiceChangeUserDto": {
+        "required": ["userId", "email"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["User"],
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "email": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "WebServiceChangeBuildDto": {
+        "required": [
+          "id",
+          "sourceRepositoryId",
+          "branch",
+          "progress",
+          "phase",
+          "createdAtUtc",
+          "startedAtUtc",
+          "finishedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sourceRepositoryId": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "progress": {
+            "type": "string"
+          },
+          "phase": {
+            "type": ["null", "string"]
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "finishedAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          }
+        }
+      },
+      "WebServiceChangeCommitDto": {
+        "required": ["sha", "title"],
+        "type": "object",
+        "properties": {
+          "sha": {
+            "type": "string"
+          },
+          "title": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "WebServiceChangeDetailsDto": {
+        "required": [
+          "change",
+          "buildsIncluded",
+          "externalSource",
+          "externalBuildUrl",
+          "variableCount",
+          "portCount",
+          "deploymentId",
+          "deploymentGeneration",
+          "traceId",
+          "correlationId"
+        ],
+        "type": "object",
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/WebServiceChangeDto"
+          },
+          "buildsIncluded": {
+            "type": "boolean"
+          },
+          "externalSource": {
+            "type": ["null", "string"]
+          },
+          "externalBuildUrl": {
+            "type": ["null", "string"]
+          },
+          "variableCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["null", "integer", "string"],
+            "format": "int32"
+          },
+          "portCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["null", "integer", "string"],
+            "format": "int32"
+          },
+          "deploymentId": {
+            "type": ["null", "string"]
+          },
+          "deploymentGeneration": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["null", "integer", "string"],
+            "format": "int64"
+          },
+          "traceId": {
+            "type": ["null", "string"]
+          },
+          "correlationId": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "WebServiceChangedFieldDto": {
+        "required": ["field", "values"],
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "values": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceChangedValuesDto"
+              }
+            ]
+          }
+        }
+      },
+      "WebServiceChangeDto": {
+        "required": [
+          "id",
+          "action",
+          "occurredAtUtc",
+          "actor",
+          "commit",
+          "stoppedAt",
+          "failure",
+          "build",
+          "release"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "occurredAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceChangeActorDto"
+              }
+            ]
+          },
+          "commit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceChangeCommitDto"
+              }
+            ]
+          },
+          "stoppedAt": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceChangeStep"
+              }
+            ]
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceChangeFailureDto"
+              }
+            ]
+          },
+          "build": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceChangeBuildDto"
+              }
+            ]
+          },
+          "release": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceChangeReleaseDto"
+              }
+            ]
+          }
+        }
+      },
+      "WebServiceChangedValuesDto": {
+        "required": ["before", "after"],
+        "type": "object",
+        "properties": {
+          "before": {
+            "type": ["null", "string"]
+          },
+          "after": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "WebServiceChangeFailureDto": {
+        "required": ["code", "message"],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "WebServiceChangeImageDto": {
+        "required": ["server", "name", "tag", "digest"],
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "digest": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "WebServiceChangePageDto": {
+        "required": ["items", "nextCursor", "buildsIncluded"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebServiceChangeDto"
+            }
+          },
+          "nextCursor": {
+            "type": ["null", "string"]
+          },
+          "buildsIncluded": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WebServiceChangeReleaseDto": {
+        "required": [
+          "id",
+          "revision",
+          "outcome",
+          "isCurrent",
+          "requestedAtUtc",
+          "completedAtUtc",
+          "image",
+          "changes",
+          "rollback"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "requestedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "image": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WebServiceChangeImageDto"
+              }
+            ]
+          },
+          "changes": {
+            "type": ["null", "array"],
+            "items": {
+              "$ref": "#/components/schemas/WebServiceChangedFieldDto"
+            }
+          },
+          "rollback": {
+            "$ref": "#/components/schemas/WebServiceRollbackAvailability"
+          }
+        }
+      },
+      "WebServiceChangeStep": {
+        "enum": ["Build", "Release", "Rollout", null]
+      },
       "WebServiceConfigDto": {
         "required": ["environmentVariables", "portMappings"],
         "type": "object",
@@ -22743,6 +23250,17 @@
             "type": ["null", "string"]
           }
         }
+      },
+      "WebServiceRollbackAvailability": {
+        "enum": [
+          "Available",
+          "ServiceNotActive",
+          "CurrentRelease",
+          "ManagedByGit",
+          "ReleaseNotSucceeded",
+          "BuiltFromSource",
+          "NoPublicPort"
+        ]
       },
       "WebServiceSpecDto": {
         "required": ["image", "config", "autoscaling", "probes"],

@@ -243,7 +243,7 @@ public sealed class GitHubAppClient(
             treeResponse.Truncated);
     }
 
-    public async Task<string> ResolveCommitAsync(
+    public async Task<GitHubBranchCommit> ResolveCommitAsync(
         GitHubResolveCommitRequest request,
         CancellationToken cancellationToken)
     {
@@ -254,7 +254,15 @@ public sealed class GitHubAppClient(
             ApiUrl($"/repos/{repositoryPath}/branches/{Escape(request.Branch)}"),
             token);
         var branch = await SendAsync<BranchResponse>(message, cancellationToken, GitHubRequestTarget.Ref);
-        return branch.Commit.Sha;
+        return new GitHubBranchCommit(branch.Commit.Sha, FirstLine(branch.Commit.Commit?.Message));
+    }
+
+    private static string? FirstLine(string? message)
+    {
+        var line = message.AsSpan().TrimStart();
+        var end = line.IndexOfAny('\r', '\n');
+        line = (end < 0 ? line : line[..end]).TrimEnd();
+        return line.IsEmpty ? null : line.ToString();
     }
 
     public async Task<GitHubCommitTree> ReadCommitTreeAsync(
@@ -569,7 +577,12 @@ public sealed class GitHubAppClient(
     );
 
     private sealed record CommitReference(
-        string Sha
+        string Sha,
+        CommitDetails? Commit = null
+    );
+
+    private sealed record CommitDetails(
+        string? Message
     );
 
     private sealed record GitCommitResponse(

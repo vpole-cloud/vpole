@@ -31,6 +31,12 @@ public enum GitHubInstallationAccess
     AllRepositories,
 }
 
+/// <param name="Title">The first line of the message, or null when the commit has none.</param>
+public sealed record GitHubBranchCommit(
+    string Sha,
+    string? Title
+);
+
 public interface IGitHubAppClient
 {
     Task<GitHubInstallation> GetInstallationAsync(string installationId, CancellationToken cancellationToken = default);
@@ -91,7 +97,10 @@ public interface IGitHubAppClient
         string branch,
         CancellationToken cancellationToken = default);
 
-    Task<string> ResolveCommitAsync(GitHubResolveCommitRequest request, CancellationToken cancellationToken);
+    Task<GitHubBranchCommit> ResolveCommitAsync(
+        GitHubResolveCommitRequest request,
+        CancellationToken cancellationToken);
+
     Task<GitHubCommitTree> ReadCommitTreeAsync(GitHubReadTreeRequest request, CancellationToken cancellationToken);
 
     Task DownloadRepositoryArchiveAsync(

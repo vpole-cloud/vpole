@@ -76,8 +76,12 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
     public string? LastCodeVerifier { get; private set; }
     public string? LastUserAccessToken { get; private set; }
 
-    public Task<string> ResolveCommitAsync(GitHubResolveCommitRequest request, CancellationToken cancellationToken) =>
-        Task.FromResult(Snapshot.CommitSha);
+    public string? CommitTitle { get; set; }
+
+    public Task<GitHubBranchCommit> ResolveCommitAsync(
+        GitHubResolveCommitRequest request,
+        CancellationToken cancellationToken) =>
+        Task.FromResult(new GitHubBranchCommit(Snapshot.CommitSha, CommitTitle));
 
     public Task<GitHubCommitTree> ReadCommitTreeAsync(
         GitHubReadTreeRequest request,

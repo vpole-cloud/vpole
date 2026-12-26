@@ -283,17 +283,19 @@ public sealed class UpdateWebServiceHandler(
                     if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
                         return transaction.Abort(Error(new UpdateWebServiceError(dependencyUnavailable)));
 
+                    IReadOnlyList<AuditChange> changes =
+                    [
+                        .. WebServiceAudit.ConfigurationChanges(webService, nextWebService),
+                        .. WebServiceAudit.PlacementChanges(
+                            [WebServiceAudit.Placement(placement)],
+                            [WebServiceAudit.Placement(updatedPlacement)]),
+                    ];
                     await appendAuditRecord(
                         WebServiceAudit.Record(
                             nextWebService,
                             WebServiceAudit.Updated,
                             WebServiceAudit.User(request.User),
-                            [
-                                .. WebServiceAudit.ConfigurationChanges(webService, nextWebService),
-                                .. WebServiceAudit.PlacementChanges(
-                                    [WebServiceAudit.Placement(placement)],
-                                    [WebServiceAudit.Placement(updatedPlacement)]),
-                            ]),
+                            changes),
                         transaction.Session,
                         ct);
 
@@ -311,7 +313,8 @@ public sealed class UpdateWebServiceHandler(
                         new WebServiceReleaseFactory.CreateOptions(
                             ObjectId.GenerateNewId().ToString(),
                             timeProvider.GetUtcNow().UtcDateTime),
-                        exposure: nextWebService.Exposure);
+                        exposure: nextWebService.Exposure,
+                        changes: WebServiceAudit.ReleaseChanges(changes));
                     await persistCurrentWebServiceRelease(transaction.Session, release, ct);
 
                     return transaction.Commit(

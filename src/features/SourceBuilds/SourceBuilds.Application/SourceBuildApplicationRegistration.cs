@@ -113,6 +113,10 @@ public static class SourceBuildApplicationRegistration
             implementation.InvokeAsync);
         services.AddCapability<MongoLoadSourceBuildJobPage, LoadSourceBuildJobPage>(implementation =>
             implementation.InvokeAsync);
+        services.AddCapability<MongoWebServiceSourceBuilds, ReadWebServiceSourceBuilds>(implementation =>
+            implementation.ReadAsync);
+        services.AddCapability<MongoWebServiceSourceBuilds, FindWebServiceSourceBuilds>(implementation =>
+            implementation.FindAsync);
         services.AddCapability<MongoQueueSourceBuildJob, QueueSourceBuildJob>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<MongoRenewSourceBuildExecution, RenewSourceBuildExecution>(implementation =>

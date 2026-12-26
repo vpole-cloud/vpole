@@ -54,9 +54,11 @@ public delegate Task<FenceSourceRepositoryOutcome> FenceSourceRepository(
     IClientSessionHandle session,
     CancellationToken cancellationToken);
 
+/// <param name="CommitTitle">The first line of the commit message, or null when the provider gave none.</param>
 public sealed record SourceRepositoryCommitResolved(
     SourceRepositoryBuildSnapshot Repository,
-    string CommitSha
+    string CommitSha,
+    string? CommitTitle = null
 );
 
 public sealed record SourceRepositoryRemoteNotFound;

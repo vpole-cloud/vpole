@@ -107,7 +107,8 @@ public sealed class StartManualSourceBuildHandler(
             request.User.Email,
             new SourceBuildJobFactory.CreateOptions(
                 ObjectId.GenerateNewId().ToString(),
-                timeProvider.GetUtcNow().UtcDateTime));
+                timeProvider.GetUtcNow().UtcDateTime),
+            commit.CommitTitle);
         var queued = await queueSourceBuildJob(
             build,
             new SourceBuildRequestedEvent(build.Id) { EventCore = EventCore.Create(request.TenantId) },
