@@ -114,8 +114,13 @@ objects.
   certificates with an RSA or a NIST curve key are used.
 - **Values of tenants are text.** The collector replaces `${file:...}` and `${env:...}` in its configuration, which could send
   the exporter's own key to an endpoint. Every value of a tenant passes `Literal`.
-- **Queues** are on disk, one for each destination and signal, and together fill at most half of the volume, unless this
-  gives less than 2 MiB for each. An init container deletes the queues of destinations that are gone.
+- **Queues** are on disk, one for each destination and signal. A full queue needs up to 2.3 times its size on disk, so
+  together they may hold a third of the volume, unless this gives less than 8 MiB for each. An init container deletes the
+  queues of destinations that are gone.
+- **Requests** to a destination have at most 1 MiB, because many servers refuse more than 4 MiB. Each queue sends one
+  request at a time, so a destination that does not answer keeps only a few of them in memory. The memory limit of the pod
+  grows with the number of queues up to 4 GiB. Beyond that, many silent destinations together can make the exporter refuse
+  data of everyone until it has memory again; the agent and the applications then repeat it.
 - **Size:** each file is one Secret of at most 1 MiB. Destinations are split over several files. The routes of one signal are
   not, which allows about 19,000 resources.
 - The same input gives the same files. A new revision gets new Secrets, and the pods are replaced one by one.

@@ -1,10 +1,15 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.ResourceConnections.Contracts;
+using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Telemetry.Contracts;
+using Pole.Features.WebServices.Application.Common;
+using Pole.Testing;
 using Xunit;
 
 namespace Pole.Tests.Integration.Infrastructure;
@@ -176,6 +181,61 @@ public sealed class OperationAccessArchitectureTests
             type => Assert.True(
                 Locators.FindNamed(type) is { FindsByName: true },
                 $"Connections start or end at '{type}', which no locator finds by name."));
+    }
+
+    /// <summary>The collector chart gathers exactly what the features declare, by the type label of their pods.</summary>
+    [Fact]
+    public async Task The_collector_chart_gathers_the_declared_telemetry_sources()
+    {
+        var typeLabels = new Dictionary<string, string>
+        {
+            ["FunctionApp"] = "function-app",
+            ["PostgresCluster"] = "Postgres",
+            ["RedisService"] = RedisResourceDeployment.KubernetesResourceTypeLabel,
+            ["SeaweedFSService"] = SeaweedFSResourceDeployment.KubernetesResourceTypeLabel,
+            ["WebService"] = WebServiceResourceDeployment.KubernetesResourceTypeLabel,
+        };
+        var declared = ProductionFeatures.ProductionRegistrations
+            .Select(descriptor => descriptor.ImplementationInstance)
+            .OfType<BindableTelemetryResource>()
+            .ToDictionary(
+                resource => typeLabels[resource.DeclarationKind],
+                resource => (Logs: LogContainers(resource.Sources.Logs), Metrics: Endpoints(resource.Sources.Metrics)));
+        var path = Path.Combine(
+            RepositoryPaths.FindRoot(),
+            "infrastructure",
+            "telemetry-collector",
+            "files",
+            "sources.json");
+        using var chart = JsonDocument.Parse(await File.ReadAllTextAsync(path));
+
+        Assert.Equal(declared.Keys.Order(), chart.RootElement.EnumerateObject().Select(type => type.Name).Order());
+        foreach (var type in chart.RootElement.EnumerateObject())
+        {
+            Assert.Equal(declared[type.Name].Logs, Values(type.Value, "logs"));
+            Assert.Equal(declared[type.Name].Metrics, Values(type.Value, "metrics"));
+        }
+
+        return;
+
+        static string[] Values(JsonElement type, string property) =>
+        [
+            .. type.GetProperty(property).EnumerateArray().Select(value => value.GetString()!)
+        ];
+
+        static string[] LogContainers(TelemetryLogSource source) => source switch
+        {
+            EveryContainerLogs => ["*"],
+            NamedContainerLogs(var containers) => [.. containers],
+        };
+
+        // Web services have their own scrape rule, because path and port are a setting of each one.
+        static string[] Endpoints(TelemetryMetricsSource source) => source switch
+        {
+            NoMetricsEndpoints or MetricsEndpointsPerResource => [],
+            FixedMetricsEndpoints(var endpoints) =>
+                [.. endpoints.Select(endpoint => $"{endpoint.Container};{endpoint.PortName}")],
+        };
     }
 
     /// <summary>What a collector may gather from each service kind. A change here changes what tenants' destinations get.</summary>

@@ -13,7 +13,8 @@ receivers:
     storage: file_storage
     retry_on_failure: { enabled: true, max_elapsed_time: 0s }
     operators:
-      - { type: container }
+      # A longer line becomes several records, so that every record fits into a request.
+      - { type: container, max_log_size: 262144 }
   kubelet_stats:
     auth_type: serviceAccount
     endpoint: "https://${env:NODE_IP}:10250"
@@ -39,8 +40,11 @@ receivers:
               selectors:
                 - { role: pod, field: "spec.nodeName=${env:NODE_NAME}", label: vpole.cloud/resource-id }
           relabel_configs:
-            - source_labels: [__meta_kubernetes_pod_container_name, __meta_kubernetes_pod_container_port_name]
-              regex: {{ include "vpole-telemetry.agent.managed" . | quote }}
+            - source_labels:
+                - __meta_kubernetes_pod_label_vpole_cloud_resource_type
+                - __meta_kubernetes_pod_container_name
+                - __meta_kubernetes_pod_container_port_name
+              regex: {{ include "vpole-telemetry.sources" (dict "root" . "kind" "metrics") | quote }}
               action: keep
         - job_name: vpole-web-services
           {{- include "vpole-telemetry.agent.scrape" . | nindent 10 }}
@@ -54,8 +58,10 @@ receivers:
             - source_labels: [__meta_kubernetes_pod_node_name]
               regex: "${env:NODE_NAME}"
               action: keep
-            - source_labels: [__meta_kubernetes_pod_container_port_name]
-              regex: metrics
+            - source_labels:
+                - __meta_kubernetes_pod_label_vpole_cloud_resource_type
+                - __meta_kubernetes_pod_container_port_name
+              regex: WebService;metrics
               action: keep
             # The path is a setting of the web service. vPole writes it on the Service, so a new path keeps the pods.
             - source_labels: [__meta_kubernetes_service_annotation_vpole_cloud_metrics_path]
@@ -78,17 +84,31 @@ processors:
     error_mode: propagate
     logs: { log_record: [{{ include "vpole-telemetry.unknown" . | squote }}] }
     metrics: { metric: [{{ include "vpole-telemetry.unknown" . | squote }}] }
+  filter/sources:
+    error_mode: propagate
+    logs:
+      log_record:
+        - >-
+          not IsMatch(Concat([resource.attributes["vpole.resource.type"], resource.attributes["k8s.container.name"]], ";"),
+          "^({{ include "vpole-telemetry.sources" (dict "root" . "kind" "logs") }})$$")
   resource/internal:
-    attributes: [{ key: vpole.namespace.tenant.id, action: delete }]
+    {{- include "vpole-telemetry.internal" . | nindent 4 }}
 exporters:
-  # Logs wait in their files: a position is stored only after the exporter accepted the lines.
+  # Logs wait in their files: a position is stored only after the exporter accepted the lines. This needs the synchronous
+  # emitter, see the arguments of the agent.
   otlp_grpc/logs:
     {{- include "vpole-telemetry.exporter" (dict "root" .) | nindent 4 }}
-    sending_queue: { enabled: false }
+    sending_queue:
+      {{- include "vpole-telemetry.split" . | nindent 6 }}
+      block_on_overflow: true
     retry_on_failure: { enabled: false }
   otlp_grpc/metrics:
     {{- include "vpole-telemetry.exporter" (dict "root" .) | nindent 4 }}
-    sending_queue: { enabled: true, queue_size: 200 }
+    sending_queue:
+      enabled: true
+      sizer: bytes
+      queue_size: 33554432
+      batch: { sizer: bytes, min_size: 0, max_size: 1048576, flush_timeout: 200ms }
     retry_on_failure: { enabled: true, max_elapsed_time: 120s }
 service:
   extensions: [health_check, file_storage]
@@ -97,17 +117,13 @@ service:
   pipelines:
     logs:
       receivers: [file_log]
-      processors: [memory_limiter, resource/strip, transform/strip, k8s_attributes, filter/unknown, resource/internal]
+      processors:
+        [memory_limiter, resource/strip, transform/strip, k8s_attributes, filter/unknown, filter/sources, resource/internal]
       exporters: [otlp_grpc/logs]
     metrics:
       receivers: [prometheus, kubelet_stats]
       processors: [memory_limiter, resource/strip, transform/strip, k8s_attributes, filter/unknown, resource/internal]
       exporters: [otlp_grpc/metrics]
-{{- end }}
-
-{{- /* Container and port name of every managed service that declares a metrics endpoint in TelemetrySources. */}}
-{{- define "vpole-telemetry.agent.managed" -}}
-postgres;metrics|metrics;metrics|master;master-metrics|volume;volume-metrics|filer;filer-metrics|s3;s3-metrics
 {{- end }}
 
 {{- define "vpole-telemetry.agent.scrape" -}}

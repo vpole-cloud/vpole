@@ -180,11 +180,22 @@ public sealed class TelemetryExporterTests
         Assert.Equal(1_500, configuration.Queues.Count);
     }
 
+    /// <summary>A destination that does not answer keeps in memory what its consumers took from the queue.</summary>
+    [Fact]
+    public void What_a_destination_can_keep_in_memory_is_limited_by_size()
+    {
+        var queue = Exporter(Create(Destination(1)), "otlp_http", 1)["sending_queue"]!;
+
+        Assert.Equal(1, (int)queue["num_consumers"]!);
+        Assert.Equal("bytes", (string)queue["batch"]!["sizer"]!);
+        Assert.InRange((int)queue["batch"]!["max_size"]!, 1, 4 * 1024 * 1024);
+    }
+
     [Theory]
     [InlineData(1, 10, TelemetryExporterConfiguration.MaximumQueueBytes)]
-    [InlineData(500, 10, 10L * 1024 * 1024 * 1024 / 2 / 500)]
+    [InlineData(100, 10, 10L * 1024 * 1024 * 1024 / 3 / 100)]
     [InlineData(500, 1, TelemetryExporterConfiguration.MinimumQueueBytes)]
-    public void All_queues_together_fill_half_of_the_volume(
+    public void All_queues_together_fill_a_third_of_the_volume(
         int destinations,
         int gib,
         long expected)
@@ -239,6 +250,19 @@ public sealed class TelemetryExporterTests
             $"exporter_otlp_http_{Id(1)}_logs\n",
             Encoding.UTF8.GetString(
                 secrets.Single(secret => secret.Data.ContainsKey("queues.txt")).Data["queues.txt"]));
+    }
+
+    [Theory]
+    [InlineData(0, "512Mi")]
+    [InlineData(10, "632Mi")]
+    [InlineData(500, "4Gi")]
+    public void Memory_grows_with_the_queues_that_a_silent_destination_can_fill(int destinations, string expected)
+    {
+        var configuration = Create([.. Enumerable.Range(1, destinations).Select(index => Destination(index))]);
+
+        var pod = TelemetryExporterManifest.BuildStatefulSet(Settings, 1, configuration).Spec.Template.Spec;
+
+        Assert.Equal(expected, pod.Containers.Single().Resources.Limits["memory"].ToString());
     }
 
     [Fact]

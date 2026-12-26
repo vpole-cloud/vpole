@@ -48,14 +48,23 @@ The pods start when the Secrets `vpole-telemetry-agent-tls` and `vpole-telemetry
 - **Destination down:** the exporter keeps data on its volume and tries again for up to one hour. A full queue drops data of
   this destination only.
 - **Exporter replaced:** nothing is lost, also for a destination that refuses data at this moment.
-- **Exporter killed:** up to 200 ms of data, which it holds in memory before it writes it to the queue.
-- **Exporter not reachable:** logs wait in their files until Kubernetes rotates them. The agent keeps metrics for up to two
-  minutes. An application that sends OTLP gets an error.
+- **Exporter killed:** nothing that it accepted was lost in tests. A request that it was reading is sent again.
+- **Exporter not reachable:** logs wait in their files until Kubernetes rotates them, also when the agent is replaced
+  meanwhile. The agent keeps metrics for up to two minutes. An application that sends OTLP gets an error.
+- **Large data:** a log line of more than 256 KiB becomes several records. The receiver refuses requests of more than 4 MiB.
 - **Metrics and OTLP while an agent or a receiver restarts:** scrapes of that node are skipped, and applications send to the
   other receiver.
 
 ## Identity
 
-Data of a workload always carries the identity that the cluster knows, never the one that the workload claims. All parts
-delete the attributes `vpole.*` and `k8s.*` that they get. The agent then finds the pod by its UID and the receiver by the
-source address of the connection. Data without a pod of vPole is dropped.
+Data of a workload always carries the identity that the cluster knows, never the one that the workload claims. The agent and
+the receiver delete the attributes `vpole.*` and `k8s.*` that a workload sends. The agent then finds the pod by its UID and
+the receiver by the source address of the connection. Data without a pod of vPole is dropped. The exporter trusts the
+resource attributes that it gets, and takes data only from holders of a client certificate.
+
+Attributes of span links are the exception: the collector cannot change them. Only the resource attributes say where data
+comes from.
+
+[`files/sources.json`](files/sources.json) lists the containers and metrics ports of each resource type. It repeats what the
+features of vPole declare, and a test compares the two. Other containers with the labels of a resource, such as the internal
+PostgreSQL cluster of a SeaweedFS service, have neither their logs nor their metrics collected. Their CPU and memory count.

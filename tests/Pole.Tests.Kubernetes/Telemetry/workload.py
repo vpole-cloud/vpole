@@ -29,22 +29,26 @@ def send(signal, kind, scoped):
         return response.status == 200
 
 
-def log(body):
+def log(*bodies):
     now = str(time.time_ns())
     return send("logs", "Logs", {"logRecords": [
-        {"timeUnixNano": now, "body": {"stringValue": body}, "attributes": values(forged)}]})
+        {"timeUnixNano": now, "body": {"stringValue": body}, "attributes": values(forged)} for body in bodies]})
 
 
 def metric():
-    point = {"timeUnixNano": str(time.time_ns()), "asDouble": 1, "attributes": values(forged)}
-    return send("metrics", "Metrics", {"metrics": [{"name": "forged", "gauge": {"dataPoints": [point]}}]})
+    now = str(time.time_ns())
+    exemplar = {"timeUnixNano": now, "asDouble": 1, "filteredAttributes": values(forged)}
+    point = {"timeUnixNano": now, "asDouble": 1, "attributes": values(forged), "exemplars": [exemplar]}
+    return send("metrics", "Metrics", {"metrics": [
+        {"name": "forged", "metadata": values(forged), "gauge": {"dataPoints": [point]}}]})
 
 
 def span():
     now = time.time_ns()
     return send("traces", "Spans", {"spans": [
         {"traceId": os.urandom(16).hex(), "spanId": os.urandom(8).hex(), "name": "forged", "kind": 1,
-         "startTimeUnixNano": str(now), "endTimeUnixNano": str(now + 1), "attributes": values(forged)}]})
+         "startTimeUnixNano": str(now), "endTimeUnixNano": str(now + 1), "attributes": values(forged),
+         "events": [{"timeUnixNano": str(now), "name": "forged", "attributes": values(forged)}]}]})
 
 
 def attempt(action):
@@ -83,19 +87,48 @@ for _ in range(20):
         while not attempt(action):
             time.sleep(0.2)
 
-number = 0
-while sink:
-    if number % 20 == 0:
-        try:
-            with urllib.request.urlopen(f"{sink}/control", timeout=8) as response:
-                if json.load(response)["stream"] == "stop":
-                    urllib.request.urlopen(f"{sink}/final/{name}/{number}", timeout=8).close()
-                    break
-        except OSError:
-            pass
-    print(f"stdout-{name}-{number}", flush=True)
-    while not attempt(lambda: log(f"stream-{name}-{number}")):
+
+def stopped():
+    try:
+        with urllib.request.urlopen(f"{sink}/control", timeout=8) as response:
+            return json.load(response)["stream"] == "stop"
+    except OSError:
+        return False
+
+
+def finish(kind, count):
+    while not attempt(lambda: urllib.request.urlopen(f"{sink}/final/{kind}.{name}/{count}", timeout=8).close() or True):
         time.sleep(0.2)
-    number += 1
-    time.sleep(0.05)
+
+
+def lines():
+    """Goes on while OTLP waits, because a log file takes lines also when the exporter is gone."""
+    count = long = 0
+    while count % 20 or not stopped():
+        print(f"stdout-{name}-{count}", flush=True)
+        # Together these are longer than a request may be. All of them stay below the size at which Kubernetes rotates.
+        if "LONG" in os.environ and count in (100, 300):
+            for _ in range(20):
+                print(f"long-{name}-{long}|{'x' * 200_000}", flush=True)
+                long += 1
+        count += 1
+        time.sleep(0.05)
+    finish("stdout", count)
+    finish("long", long)
+
+
+if sink:
+    threading.Thread(target=lines, daemon=True).start()
+    if "LONG" in os.environ:
+        # One request, nearly as large as the receiver takes.
+        while not attempt(lambda: log(*(f"large-{name}-{index}|{'x' * 3_000}" for index in range(1_000)))):
+            time.sleep(0.2)
+        finish("large", 1_000)
+    number = 0
+    while number % 20 or not stopped():
+        while not attempt(lambda: log(f"stream-{name}-{number}")):
+            time.sleep(0.2)
+        number += 1
+        time.sleep(0.05)
+    finish("stream", number)
 time.sleep(3600)

@@ -38,6 +38,13 @@ public static class TelemetryExporterManifest
     public const string TlsSecretName = Name + "-tls";
     public const int Replicas = 2;
 
+    // A destination that does not answer keeps the requests of its queues in memory: 11 MB for each queue were measured with
+    // requests of full size. More than the maximum is not reserved for it; the exporter then refuses data until it can
+    // send some, and the agent waits.
+    private const int BaseMemoryMib = 512;
+    private const int MemoryMibPerQueue = 12;
+    private const int MaximumMemoryMib = 4096;
+
     private const long UserId = 10001;
     private const string ConfigurationDirectory = "/etc/vpole-telemetry/config";
     private const string QueueListDirectory = "/etc/vpole-telemetry/queues";
@@ -124,7 +131,7 @@ public static class TelemetryExporterManifest
             Template = new V1PodTemplateSpec
             {
                 Metadata = new V1ObjectMeta { Labels = Labels },
-                Spec = BuildPod(settings, revision, [.. configuration.Files.Keys.Order(StringComparer.Ordinal)]),
+                Spec = BuildPod(settings, revision, configuration),
             },
             VolumeClaimTemplates =
             [
@@ -152,8 +159,10 @@ public static class TelemetryExporterManifest
     private static V1PodSpec BuildPod(
         TelemetryExporterSettings settings,
         long revision,
-        string[] files)
+        TelemetryExporterConfiguration configuration)
     {
+        string[] files = [.. configuration.Files.Keys.Order(StringComparer.Ordinal)];
+        var memory = Math.Min(BaseMemoryMib + MemoryMibPerQueue * configuration.Queues.Count, MaximumMemoryMib);
         var queue = new V1VolumeMount { Name = "queue", MountPath = TelemetryExporterConfiguration.StateDirectory };
         return new V1PodSpec
         {
@@ -223,7 +232,7 @@ public static class TelemetryExporterManifest
                         PeriodSeconds = 2,
                     },
                     SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
-                    Resources = Resources("100m", "256Mi", "896Mi"),
+                    Resources = Resources("100m", "256Mi", string.Create(CultureInfo.InvariantCulture, $"{memory}Mi")),
                     VolumeMounts =
                     [
                         queue,

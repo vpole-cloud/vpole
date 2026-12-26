@@ -5,7 +5,8 @@ receivers:
   otlp:
     protocols:
       grpc: { endpoint: "${env:POD_IP}:4317" }
-      http: { endpoint: "${env:POD_IP}:4318" }
+      # As much as over gRPC, whose limit is 4 MiB by default.
+      http: { endpoint: "${env:POD_IP}:4318", max_request_body_size: 4194304 }
 processors:
   memory_limiter: { check_interval: 1s, limit_percentage: 75, spike_limit_percentage: 20 }
   {{- include "vpole-telemetry.strip" (dict "resource" "^(vpole|k8s)[.]" "traces" true) | nindent 2 }}
@@ -28,13 +29,14 @@ processors:
     metrics: { metric: [{{ include "vpole-telemetry.unknown" . | squote }}] }
     traces: { span: [{{ include "vpole-telemetry.unknown" . | squote }}] }
   resource/internal:
-    attributes: [{ key: vpole.namespace.tenant.id, action: delete }]
+    {{- include "vpole-telemetry.internal" . | nindent 4 }}
 exporters:
-  # Without a queue the workload gets an answer only after the exporter stored the data, and its SDK can retry.
+  # The workload gets an answer only after the exporter stored the data, so its SDK can retry.
   otlp_grpc:
     {{- include "vpole-telemetry.exporter" (dict "root" .) | nindent 4 }}
     timeout: 5s
-    sending_queue: { enabled: false }
+    sending_queue:
+      {{- include "vpole-telemetry.split" . | nindent 6 }}
     retry_on_failure: { enabled: true, initial_interval: 200ms, max_interval: 1s, max_elapsed_time: 5s }
 service:
   extensions: [health_check]

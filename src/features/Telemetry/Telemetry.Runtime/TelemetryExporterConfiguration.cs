@@ -30,12 +30,14 @@ public sealed record TelemetryExporterConfiguration(
     /// <summary>Exporters are split over files of about this size. The signal files grow by about 50 bytes per resource.</summary>
     internal const int DestinationsFileCharacters = 512 * 1024;
 
-    /// <summary>A queue takes one batch at a time, so it must be larger than a batch.</summary>
-    internal const int MinimumQueueBytes = 2 * 1024 * 1024;
+    /// <summary>A queue has to take the largest request of a workload, which is 4 MiB, and more beside it.</summary>
+    internal const int MinimumQueueBytes = 8 * 1024 * 1024;
 
     internal const int MaximumQueueBytes = 64 * 1024 * 1024;
 
-    private const int MaximumBatchItems = 1_000;
+    /// <summary>Destinations refuse requests that are too large, over gRPC those of more than 4 MiB by default.</summary>
+    private const int MaximumRequestBytes = 1024 * 1024;
+
     private const string Logs = "logs";
     private const string Metrics = "metrics";
     private const string Traces = "traces";
@@ -75,9 +77,9 @@ public sealed record TelemetryExporterConfiguration(
                     .Where(signal => signal.Value.Length > 0)
                     .Select(signal => $"exporter_{exporter.Type}_{exporter.Id}_{signal.Key}")),
         ];
-        // The files also hold free pages and data that is being sent, so the queues may fill half of the volume.
+        // A full queue needs up to 2.3 times its size on disk, and its file never becomes smaller.
         var queueBytes = Math.Clamp(
-            storageBytes / 2 / Math.Max(queues.Length, 1),
+            storageBytes / 3 / Math.Max(queues.Length, 1),
             MinimumQueueBytes,
             MaximumQueueBytes);
         var files = new Dictionary<string, string>(StringComparer.Ordinal) { ["base.json"] = Base().ToJsonString() };
@@ -101,9 +103,7 @@ public sealed record TelemetryExporterConfiguration(
             },
             "processors": {
               "memory_limiter": { "check_interval": "1s", "limit_percentage": 80, "spike_limit_percentage": 15 },
-              "batch": {
-                "timeout": "200ms", "send_batch_size": {{MaximumBatchItems}}, "send_batch_max_size": {{MaximumBatchItems}}
-              }
+              "batch": { "send_batch_size": 1 }
             },
             "exporters": { "nop": {} },
             "service": {
@@ -175,7 +175,13 @@ public sealed record TelemetryExporterConfiguration(
         {
             exporter.Settings["sending_queue"] = Parse(
                 $$"""
-                  { "storage": "file_storage", "sizer": "bytes", "queue_size": {{queueBytes}}, "num_consumers": 4 }
+                  {
+                    "storage": "file_storage", "sizer": "bytes", "queue_size": {{queueBytes}}, "num_consumers": 1,
+                    "batch": {
+                      "sizer": "bytes", "min_size": {{MaximumRequestBytes / 4}}, "max_size": {{MaximumRequestBytes}},
+                      "flush_timeout": "200ms"
+                    }
+                  }
                   """);
             var entry = $"\"{exporter.Name}\":{exporter.Settings.ToJsonString()}";
             if (content.Length > 0 && content.Length + entry.Length > DestinationsFileCharacters)
@@ -196,9 +202,10 @@ public sealed record TelemetryExporterConfiguration(
     }
 
     /// <remarks>
-    ///     Every destination has its own batch processor. It answers before the queue of the destination does, so a full
-    ///     queue drops data of that destination. Without it the agent would get the error and send the whole request again,
-    ///     with the data of other destinations in it.
+    ///     Every destination has its own batch processor. It does not collect anything, but it answers before the queue of
+    ///     the destination does, so a full queue drops data of that destination. Without it the agent would get the error
+    ///     and send the whole request again, with the data of other destinations in it. Small requests are joined after the
+    ///     queue, where a crash cannot lose them.
     /// </remarks>
     private static JsonObject Signal(string signal, List<Exporter> exporters)
     {

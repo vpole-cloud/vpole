@@ -23,7 +23,9 @@ spec:
         - name: collector
           image: {{ include "vpole-telemetry.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          args: [--config=/etc/vpole-telemetry/config/config.yaml]
+          # Without this gate the agent collects lines of all files in memory and calls them delivered at once. It would lose
+          # them when it stops, and long lines of one tenant would take short ones of others with them.
+          args: [--config=/etc/vpole-telemetry/config/config.yaml, --feature-gates=stanza.synchronousLogEmitter]
           env:
             - { name: NODE_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
             - { name: NODE_IP, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }

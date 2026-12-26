@@ -4,7 +4,6 @@
 import collections
 import http.server
 import json
-import re
 import threading
 import time
 
@@ -17,7 +16,7 @@ finals = {}
 earliest = {}
 control = {"stream": "run"}
 IDENTITY = ("vpole.tenant.id", "vpole.resource_group.id", "vpole.resource.id", "vpole.resource_deployment.id",
-            "vpole.namespace.tenant.id", "k8s.pod.uid", "k8s.pod.name", "k8s.namespace.name")
+            "vpole.namespace.tenant.id", "vpole.resource.type", "k8s.pod.uid", "k8s.pod.name", "k8s.namespace.name")
 KINDS = {"logs": "Logs", "metrics": "Metrics", "traces": "Spans"}
 
 
@@ -31,12 +30,16 @@ def items(signal, scope):
             yield record.get("body", {}).get("stringValue", ""), record.get("timeUnixNano"), attributes(record)
     elif signal == "traces":
         for span in scope.get("spans", []):
-            yield span["name"], None, attributes(span)
+            events = [key for event in span.get("events", []) for key in attributes(event)]
+            yield span["name"], None, [*attributes(span), *events]
     else:
         for metric in scope.get("metrics", []):
             data = next((metric[kind] for kind in ("gauge", "sum", "histogram", "summary") if kind in metric), {})
             for point in data.get("dataPoints", []):
-                yield metric["name"], None, attributes(point)
+                exemplars = [item["key"] for exemplar in point.get("exemplars", [])
+                             for item in exemplar.get("filteredAttributes", [])]
+                metadata = [item["key"] for item in metric.get("metadata", [])]
+                yield metric["name"], None, [*attributes(point), *exemplars, *metadata]
 
 
 def accept(destination, signal, payload):
@@ -48,12 +51,13 @@ def accept(destination, signal, payload):
             claimed = [key for key in attributes(scope.get("scope", {})) if key.startswith(("vpole.", "k8s."))]
             for name, moment, extra in items(signal, scope):
                 claimed += [key for key in extra if key.startswith(("vpole.", "k8s."))]
-                match = re.fullmatch(r"(stream|stdout)-(\S+)-(\d+)", name)
-                if match:
-                    numbers[f"{destination}/{match[1]}/{match[2]}"][int(match[3])] += 1
-                    if match[1] == "stream" and moment:
+                kind, _, rest = name.partition("-")
+                stream, _, number = rest.partition("|")[0].rpartition("-")
+                if kind in ("stream", "stdout", "long", "large") and number.isdecimal():
+                    numbers[f"{destination}/{kind}/{stream}"][int(number)] += 1
+                    if kind == "stream" and moment:
                         delays[destination].append((now, now - int(moment) / 1e9))
-                    name = match[1]
+                    name = kind
                 if name.startswith("early-"):
                     pod = found.get("k8s.pod.name")
                     earliest[pod] = min(int(name.removeprefix("early-")), earliest.get(pod, 1 << 30))

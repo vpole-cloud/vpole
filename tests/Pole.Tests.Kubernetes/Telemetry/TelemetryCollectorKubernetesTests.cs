@@ -35,9 +35,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
     private const int MaximumObjectBytes = 1024 * 1024;
     private const int FillerDestinations = 500;
     private const int ResourcesPerFillerDestination = 10;
-
-    // Gives each of the 1,509 queues 8 MiB, more than b collects while it refuses. The volume of the lab has no real limit.
-    private const long QueueStorageBytes = 24L << 30;
+    private const int LongLines = 40;
 
     private const string DestinationA = "00000000000000000000000a";
     private const string DestinationB = "00000000000000000000000b";
@@ -153,7 +151,12 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         var claimedByB = Claims(a, Guid.NewGuid().ToString());
         var podB = await CreatePodAsync(
             cellB,
-            Pod("b", b, "workload.py", nodes[0], Environment("b", otlp, claimedByB, sink)),
+            Pod(
+                "b",
+                b,
+                "workload.py",
+                nodes[0],
+                new Dictionary<string, string>(Environment("b", otlp, claimedByB, sink)) { ["LONG"] = "1" }),
             ct);
         await CreatePodAsync(
             cellB,
@@ -188,6 +191,17 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             Environment("a-grpc", "http://127.0.0.1:4318", claimedByA, sink));
         overGrpc.Spec.Containers.Add(GrpcClient($"{release}-receiver.{collector}.svc:4317"));
         podsOfA.Add(await CreatePodAsync(cellA, overGrpc, ct));
+        // It carries the labels of a resource, but no feature declares that this container has logs or metrics.
+        var internalPart = await CreatePodAsync(
+            cellA,
+            Pod(
+                "a-internal",
+                a with { ResourceType = "SeaweedFS" },
+                "workload.py",
+                nodes[0],
+                Environment("a-internal", otlp, claimedByA, sink)),
+            ct);
+        podsOfA.Add(internalPart);
         // Neither has an identity: one has no labels, the other claims them outside a namespace of the tenant.
         await CreatePodAsync(
             NamespaceName,
@@ -207,7 +221,11 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             state => podsOfA.All(pod => sentOverOtlp.All(kind => state.Count("a", pod.Metadata.Uid, kind) >= 20)) &&
                 podsOfA.Take(nodes.Length).All(pod => state.Count("a", pod.Metadata.Uid, "metrics/scraped") > 0) &&
                 gathered.All(kind => state.Count("a", podsOfA[0].Metadata.Uid, kind) > 0) &&
-                sentOverOtlp.All(kind => state.Count("b", podB.Metadata.Uid, kind) >= 20),
+                sentOverOtlp.All(kind => state.Count("b", podB.Metadata.Uid, kind) >= 20) &&
+                // The queue of b could not keep these beside the rest while it refuses.
+                state.Finals.TryGetValue("large.b", out var large) &&
+                state.Numbers.TryGetValue("b/large/b", out var ofLarge) && ofLarge.Unique == large &&
+                state.Numbers.TryGetValue("b/long/b", out var ofLong) && ofLong.Unique == LongLines,
             ct);
 
         // c hangs with a full queue and b refuses, while a has to get its data at once.
@@ -226,6 +244,15 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             Record(Fact.ExporterReplaced, revision);
         }
 
+        // The agent beside a and b is replaced while nothing takes its data.
+        await ScaleExporterAsync(export, 0, ct);
+        await WaitForPodsAsync(export, "", 0, ct);
+        await Task.Delay(TimeSpan.FromSeconds(5), ct);
+        await ReplaceAgentAsync(collector, nodes[0], ct);
+        await ScaleExporterAsync(export, TelemetryExporterManifest.Replicas, ct);
+        await WaitForExporterAsync(export, ct);
+        Record(Fact.AgentReplacedWithoutExporter, 1);
+
         await CommandAsync("mode/b/accept", ct);
         await CommandAsync("stream/stop", ct);
         (Fact Fact, string Stream)[] streams =
@@ -233,10 +260,11 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             (Fact.RecordsOverHttp, "a/stream/a-0"), (Fact.LogLinesBesideHttp, "a/stdout/a-0"),
             (Fact.RecordsOverGrpc, "a/stream/a-grpc"), (Fact.LogLinesBesideGrpc, "a/stdout/a-grpc"),
             (Fact.RecordsToRefusingDestination, "b/stream/b"), (Fact.LogLinesToRefusingDestination, "b/stdout/b"),
+            (Fact.LongLogLines, "b/long/b"), (Fact.RecordsOfLargeRequest, "b/large/b"),
         ];
         var final = await WaitForAsync(
             Fact.EveryRecordArrived,
-            state => streams.All(item => state.Finals.TryGetValue(item.Stream.Split('/')[2], out var sent) &&
+            state => streams.All(item => state.Finals.TryGetValue(item.Stream[2..].Replace('/', '.'), out var sent) &&
                 state.Numbers.TryGetValue(item.Stream, out var numbers) && numbers.Unique == sent &&
                 numbers.Last == sent - 1),
             ct);
@@ -254,6 +282,10 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         Assert.All(final.Groups, group => Assert.Empty(group.Claimed));
         Assert.All(final.Groups, group => Assert.DoesNotContain("target_info", group.Name, StringComparison.Ordinal));
         Assert.All(final.Groups, group => Assert.Null(group.Identity["vpole.namespace.tenant.id"]));
+        Assert.All(final.Groups, group => Assert.Null(group.Identity["vpole.resource.type"]));
+        Assert.True(final.Count("a", internalPart.Metadata.Uid, "logs/stream") > 0);
+        Assert.Equal(0, final.Count("a", internalPart.Metadata.Uid, "logs/stdout"));
+        Assert.Equal(0, final.Count("a", internalPart.Metadata.Uid, "metrics/scraped"));
         Assert.All(final.Groups, group => Assert.Contains(group.Destination, new[] { "a", "b" }));
         Assert.All(
             final.Groups.Where(group => group.Destination == "a"),
@@ -505,7 +537,8 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         CancellationToken ct)
     {
         var namespaceName = settings.Namespace;
-        var configuration = ReadableForSink(TelemetryExporterConfiguration.Create(destinations, QueueStorageBytes));
+        var configuration = ReadableForSink(
+            TelemetryExporterConfiguration.Create(destinations, (long)settings.StorageGib << 30));
         Assert.Empty(configuration.Rejected);
         foreach (var secret in TelemetryExporterManifest.BuildConfiguration(settings, revision, configuration))
             await CreateSecretAsync(namespaceName, secret, ct);
@@ -548,13 +581,63 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 settings["compression"] = "none";
                 settings["retry_on_failure"]!["max_interval"] = "5s";
                 if (exporter == $"otlp_http/{DestinationC}")
-                    settings["sending_queue"]!["queue_size"] = 20_000;
+                {
+                    var queue = settings["sending_queue"]!;
+                    queue["queue_size"] = 20_000;
+                    queue["batch"]!["min_size"] = 0;
+                    queue["batch"]!["max_size"] = 20_000;
+                }
             }
 
             files[name] = file.ToJsonString();
         }
 
         return configuration with { Files = files };
+    }
+
+    private async Task ScaleExporterAsync(
+        string namespaceName,
+        int replicas,
+        CancellationToken ct)
+    {
+        var exporter = await Kubernetes.AppsV1.ReadNamespacedStatefulSetAsync(
+            TelemetryExporterManifest.Name,
+            namespaceName,
+            cancellationToken: ct);
+        exporter.Spec.Replicas = replicas;
+        await Kubernetes.AppsV1.ReplaceNamespacedStatefulSetAsync(
+            exporter,
+            TelemetryExporterManifest.Name,
+            namespaceName,
+            cancellationToken: ct);
+    }
+
+    private async Task ReplaceAgentAsync(
+        string namespaceName,
+        string node,
+        CancellationToken ct)
+    {
+        const string agents = "app.kubernetes.io/component=agent";
+        var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(
+            namespaceName,
+            labelSelector: agents,
+            cancellationToken: ct);
+        var agent = Assert.Single(pods.Items, pod => pod.Spec.NodeName == node);
+        await Kubernetes.CoreV1.DeleteNamespacedPodAsync(agent.Metadata.Name, namespaceName, cancellationToken: ct);
+        var until = DateTime.UtcNow + Patience;
+        while (DateTime.UtcNow < until)
+        {
+            pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(
+                namespaceName,
+                labelSelector: agents,
+                cancellationToken: ct);
+            if (pods.Items.Any(pod => pod.Spec.NodeName == node && pod.Metadata.Uid != agent.Metadata.Uid &&
+                    pod.Status?.ContainerStatuses?.All(status => status.Ready) == true))
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }
+
+        throw await CreateTimeoutExceptionAsync("The telemetry agent was not replaced.");
     }
 
     private async Task WaitForExporterAsync(string namespaceName, CancellationToken ct)
@@ -720,12 +803,16 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         LogLinesBesideGrpc = 16,
         RecordsToRefusingDestination = 17,
         LogLinesToRefusingDestination = 18,
+        LongLogLines = 19,
+        AgentReplacedWithoutExporter = 20,
+        RecordsOfLargeRequest = 21,
     }
 
     private sealed record Workload(
         string TenantId,
         string ResourceId,
-        string DeploymentId
+        string DeploymentId,
+        string ResourceType = "WebService"
     )
     {
         public Dictionary<string, string> Labels =>
@@ -734,6 +821,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 [PoleMetadataKeys.TenantId] = TenantId,
                 [PoleMetadataKeys.ResourceId] = ResourceId,
                 [PoleMetadataKeys.ResourceDeploymentId] = DeploymentId,
+                [PoleMetadataKeys.ResourceType] = ResourceType,
             };
 
         public static Workload Create(string tenantId) => new(
