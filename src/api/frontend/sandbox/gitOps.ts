@@ -405,7 +405,7 @@ const syncing = (): Example => {
   const id = 'source-search'
   const latest = run(id, 'run-search-3', 'Applying', 'a47e9d0', 1, {
     trigger: 'Webhook',
-    operations: counts({ create: 1, update: 1, noOp: 1, pending: 2 }),
+    operations: counts({ noOp: 1, pending: 2 }),
   })
   const items = [
     identity('ResourceGroup', 'search'),
@@ -501,7 +501,7 @@ const approval = (): Example => {
     trigger: 'Webhook',
     diagnostics: [diagnostic('AwaitingConfirmation')],
     operations: counts({
-      update: 1,
+      pending: 3,
       lifecycle: {
         adopt: 0,
         remove: 2,

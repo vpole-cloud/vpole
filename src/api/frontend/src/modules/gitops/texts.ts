@@ -3,7 +3,7 @@
 
 import type { StatusTone } from '../../ui/components'
 import { approvalMatchesSource } from './previewModel'
-import { sourceExecuting } from './model'
+import { runExecuting, sourceExecuting } from './model'
 import type {
   GitOpsOperation,
   GitOpsPreview,
@@ -57,6 +57,13 @@ const triggers: Record<string, string> = {
   Recovery: 'Continued by vPole',
 }
 export const triggerText = (trigger: string) => triggers[trigger] ?? trigger
+
+/**
+ * Whether the applied commit surely belongs to the repository that the source reads now. After a move the
+ * API keeps the commit of the old one until the new one is applied.
+ */
+export const appliedCommitLinked = ({ synchronization }: GitOpsSource) =>
+  synchronization.fullyAppliedCommit === synchronization.observedCommit
 
 export const unknownState: StateWords = { label: 'State unknown', tone: 'neutral' }
 
@@ -132,38 +139,50 @@ export const pruneWords = {
   Prune: { title: 'Remove them', detail: 'Prune' },
 }
 
-/** "1 created, 2 updated, 3 unchanged"; null while nothing is known. */
+/** The run is over, and what it has not done stays undone. A run that needs an approval still waits. */
+const runEnded = ({ status }: Pick<GitOpsRun, 'status'>) =>
+  !runExecuting({ status }) && status !== 'AwaitingConfirmation'
+
+const counted = (
+  parts: readonly [number, string][],
+  text: (count: number, word: string) => string,
+) =>
+  parts
+    .filter(([count]) => count > 0)
+    .map(([count, word]) => text(count, word))
+    .join(', ')
+
+/**
+ * "1 created, 2 updated, 3 left"; null while nothing is known. The API counts creations and updates when
+ * they are done, but the actions of a plan from the start, so those of an unfinished run are named as its plan.
+ */
 export function operationSummary(run: GitOpsRun): string | null {
   const { operations } = run
   if (!operations) return null
   const { lifecycle } = operations
-  const parts: [number, string][] = [
-    [operations.create, 'created'],
-    [operations.update, 'updated'],
-    [lifecycle?.adopt ?? 0, 'adopted'],
-    [lifecycle?.replace ?? 0, 'replaced'],
-    [lifecycle?.remove ?? 0, 'removed'],
-    [lifecycle?.detach ?? 0, 'detached'],
-    [operations.noOp, 'unchanged'],
-    [operations.blocked, 'blocked'],
-  ]
-  // The counters of a run that is not finished say what it plans to do.
-  const planned = runWords[run.status].tone !== 'done'
-  const text = parts
-    .filter(([count]) => count > 0)
-    .map(([count, word]) => `${count} ${planned ? planWords[word] : word}`)
-    .join(', ')
-  return text || 'No resources'
-}
-const planWords: Record<string, string> = {
-  created: 'to create',
-  updated: 'to update',
-  adopted: 'to adopt',
-  replaced: 'to replace',
-  removed: 'to remove',
-  detached: 'to detach',
-  unchanged: 'unchanged',
-  blocked: 'blocked',
+  const finished = runWords[run.status].tone === 'done'
+  const actions = (words: [adopt: string, replace: string, remove: string, detach: string]) =>
+    [lifecycle?.adopt, lifecycle?.replace, lifecycle?.remove, lifecycle?.detach].map(
+      (count, index): [number, string] => [count ?? 0, words[index]],
+    )
+  const done = counted(
+    [
+      [operations.create, 'created'],
+      [operations.update, 'updated'],
+      ...(finished ? actions(['adopted', 'replaced', 'removed', 'detached']) : []),
+      [operations.noOp, 'unchanged'],
+      [operations.blocked, 'blocked'],
+      [operations.pending, runEnded(run) ? 'not reached' : 'left'],
+    ],
+    (count, word) => `${count} ${word}`,
+  )
+  const plan = finished
+    ? ''
+    : counted(
+        actions(['adopt', 'replace', 'remove', 'detach']),
+        (count, word) => `${word} ${count}`,
+      )
+  return [done, plan && `plan: ${plan}`].filter(Boolean).join('; ') || 'No resources'
 }
 
 const operationNames: Record<string, string> = {
@@ -187,6 +206,7 @@ const operationWords: Record<GitOpsOperation['status'], StateWords> = {
   PendingCleanup: { label: 'Removing', tone: 'info' },
   AwaitingConfirmation: { label: 'Needs approval', tone: 'warning' },
 }
+const notReached: StateWords = { label: 'Not reached', tone: 'neutral' }
 
 /** One row for each resource, whatever the number of steps that a run needed for it. */
 interface ResourceChange {
@@ -205,7 +225,15 @@ const urgency: GitOpsOperation['status'][] = [
   'Pending',
   'Succeeded',
 ]
-export function resourceChanges(operations: readonly GitOpsOperation[]): ResourceChange[] {
+export function resourceChanges(
+  operations: readonly GitOpsOperation[],
+  run: Pick<GitOpsRun, 'status'>,
+): ResourceChange[] {
+  // The API keeps a step that never ran as pending, also after the run ended.
+  const wordsOf = (status: GitOpsOperation['status']) =>
+    runEnded(run) && (status === 'Pending' || status === 'AwaitingConfirmation')
+      ? notReached
+      : operationWords[status]
   const byResource = new Map<string, GitOpsOperation[]>()
   for (const item of operations) {
     const key = `${item.kind}/${item.resourceId}`
@@ -217,7 +245,7 @@ export function resourceChanges(operations: readonly GitOpsOperation[]): Resourc
     return {
       resource: change,
       name: operationName(change),
-      words: steps.some((step) => step.lifecycle || changes(step)) ? operationWords[status] : null,
+      words: steps.some((step) => step.lifecycle || changes(step)) ? wordsOf(status) : null,
       changedFields: [
         ...new Set(
           steps.flatMap(

@@ -140,7 +140,7 @@ function PlanForm({
   )
   const items =
     owned.resource?.inventoryRevision === source.inventory.revision
-      ? owned.resource.items.filter((item) => task.intent !== 'Removal' || item.pendingRemoval)
+      ? owned.resource.items
       : undefined
   const available = (resource: ResourceIdentity) =>
     items?.some((item) => keyOf(item) === keyOf(resource)) ?? false
@@ -243,9 +243,14 @@ function PlanForm({
             <Button
               disabled={choosesOwned && !items}
               onClick={() => {
-                // A resource that the source no longer offers cannot stay chosen without being seen.
+                // Nothing stays chosen without being seen, also not a resource that is in the branch again.
                 if (draft.intent === 'Removal')
-                  setDraft({ ...draft, resources: draft.resources.filter(available) })
+                  setDraft({
+                    ...draft,
+                    resources: draft.resources.filter((chosen) =>
+                      items?.some((item) => item.pendingRemoval && keyOf(item) === keyOf(chosen)),
+                    ),
+                  })
                 if (draft.intent === 'Replacement')
                   setDraft({
                     ...draft,
@@ -354,42 +359,15 @@ function TaskFields({
           onChange={(resources) => onChange({ ...draft, resources })}
         />
       )
-    case 'Removal': {
-      if (!items) return <p className="field__hint">Loading resources…</p>
-      if (!items.length)
-        return (
-          <Notice>
-            Every resource of this source still has its manifest in the branch. Remove the manifest
-            there first.
-          </Notice>
-        )
+    case 'Removal':
       return (
-        <div className="gitops-choices" role="group" aria-label="Resources to remove">
-          {items.map((item) => (
-            <label className="toggle-row" key={`${item.kind}/${item.resourceId}`}>
-              <input
-                type="checkbox"
-                checked={draft.resources.some((chosen) => keyOf(chosen) === keyOf(item))}
-                onChange={(event) =>
-                  onChange({
-                    ...draft,
-                    resources: event.target.checked
-                      ? [...draft.resources, resourceIdentity(item)]
-                      : draft.resources.filter((chosen) => keyOf(chosen) !== keyOf(item)),
-                  })
-                }
-              />
-              <span>
-                {kindLabel(item.kind, resourceTypes)} <strong>{item.name}</strong>
-              </span>
-            </label>
-          ))}
-          <p className="field__hint">
-            Only resources whose manifests are gone from the branch are listed.
-          </p>
-        </div>
+        <RemovalFields
+          source={source}
+          items={items}
+          selected={draft.resources}
+          onChange={(resources) => onChange({ ...draft, resources })}
+        />
       )
-    }
     case 'Replacement': {
       const { replacements } = draft
       const set = (index: number, next: (typeof replacements)[number] | null) =>
@@ -477,4 +455,81 @@ function TaskFields({
         </p>
       )
   }
+}
+
+/**
+ * The resources that a plan can remove. Which manifests are gone is known only from the last run, so the
+ * others can be chosen too: vPole reads the branch for the plan and refuses what is still in it.
+ */
+function RemovalFields({
+  source,
+  items,
+  selected,
+  onChange,
+}: {
+  source: GitOpsSource
+  items?: readonly SourceResource[]
+  selected: ResourceIdentity[]
+  onChange: (resources: ResourceIdentity[]) => void
+}) {
+  const { resourceTypes } = useAppServices()
+  const [showsOthers, setShowsOthers] = useState(false)
+  if (!items) return <p className="field__hint">Loading resources…</p>
+  if (!items.length) return <Notice>This source manages no resources.</Notice>
+  const gone = items.filter(({ pendingRemoval }) => pendingRemoval)
+  const others = items.filter(({ pendingRemoval }) => !pendingRemoval)
+  const choices = (label: string, list: readonly SourceResource[]) => (
+    <div className="gitops-choices" role="group" aria-label={label}>
+      {list.map((item) => (
+        <label className="toggle-row" key={keyOf(item)}>
+          <input
+            type="checkbox"
+            checked={selected.some((chosen) => keyOf(chosen) === keyOf(item))}
+            onChange={(event) =>
+              onChange(
+                event.target.checked
+                  ? [...selected, resourceIdentity(item)]
+                  : selected.filter((chosen) => keyOf(chosen) !== keyOf(item)),
+              )
+            }
+          />
+          <span>
+            {kindLabel(item.kind, resourceTypes)} <strong>{item.name}</strong>
+          </span>
+        </label>
+      ))}
+    </div>
+  )
+  return (
+    <>
+      {gone.length ? (
+        choices('Resources to remove', gone)
+      ) : (
+        <Notice>
+          At the last run, every resource of this source still had its manifest in the branch.
+        </Notice>
+      )}
+      {others.length > 0 && (
+        <>
+          <p className="field__hint">
+            {source.activity === 'Paused'
+              ? 'vPole does not read the branch while syncing is paused. '
+              : ''}
+            Is a manifest gone since the last run? Then choose its resource among the others. vPole
+            reads the branch for the plan and refuses it when the manifest is still there.
+          </p>
+          {showsOthers ||
+          others.some((item) => selected.some((chosen) => keyOf(chosen) === keyOf(item))) ? (
+            choices('Resources with a manifest at the last run', others)
+          ) : (
+            <div>
+              <Button onClick={() => setShowsOthers(true)}>
+                Show the others ({others.length})
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  )
 }

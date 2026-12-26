@@ -15,7 +15,14 @@ import { PageControls } from './PageControls'
 import { sourceList } from './pages'
 import { CommitLink, State } from './parts'
 import { gitOpsPermissions } from './permissions'
-import { directoryName, repositoryName, resourceCount, sourceWords, unknownState } from './texts'
+import {
+  appliedCommitLinked,
+  directoryName,
+  repositoryName,
+  resourceCount,
+  sourceWords,
+  unknownState,
+} from './texts'
 import type { GitOpsSource, Page } from './types'
 import { useGitOpsQuery } from './useGitOpsQuery'
 import { usePageNumber } from './usePageNumber'
@@ -99,14 +106,19 @@ function SourceList() {
             {
               id: 'commit',
               label: 'Applied commit',
-              render: ({ activity, repository, synchronization: { fullyAppliedCommit } }) =>
-                activity === 'Detached' ? (
-                  '—'
-                ) : fullyAppliedCommit ? (
-                  <CommitLink commit={fullyAppliedCommit} repository={repository} />
+              render: (source) => {
+                const { fullyAppliedCommit } = source.synchronization
+                if (source.activity === 'Detached') return '—'
+                return fullyAppliedCommit ? (
+                  <CommitLink
+                    commit={fullyAppliedCommit}
+                    repository={source.repository}
+                    linked={appliedCommitLinked(source)}
+                  />
                 ) : (
                   'None yet'
-                ),
+                )
+              },
             },
             {
               id: 'run',

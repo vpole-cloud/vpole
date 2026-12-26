@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { gitOpsRunFixture as run, gitOpsSourceFixture as source } from './testFixtures'
 import {
   intervalText,
+  appliedCommitLinked,
   operationSummary,
   repositoryName,
   resourceChanges,
@@ -69,10 +70,13 @@ describe('the resources of a run', () => {
   const unchanged = { action: 'NoOp', revision: 1, evaluatedAtUtc: '', changedFields: [] } as const
 
   it('joins the steps of one resource and shows the state that matters most', () => {
-    const [change, ...others] = resourceChanges([
-      step({ plan: { ...unchanged, changedFields: [] } }),
-      step({ phase: 'Configure', status: 'Blocked', blocker: 'QuotaExceeded' }),
-    ])
+    const [change, ...others] = resourceChanges(
+      [
+        step({ plan: { ...unchanged, changedFields: [] } }),
+        step({ phase: 'Configure', status: 'Blocked', blocker: 'QuotaExceeded' }),
+      ],
+      run,
+    )
     expect(others).toEqual([])
     expect(change).toMatchObject({
       name: 'Update',
@@ -84,19 +88,43 @@ describe('the resources of a run', () => {
   })
 
   it('claims no work for a resource that stays as it is', () => {
-    expect(resourceChanges([step({ plan: { ...unchanged, changedFields: [] } })])).toMatchObject([
-      { name: 'No change', words: null, exists: true },
-    ])
+    expect(
+      resourceChanges([step({ plan: { ...unchanged, changedFields: [] } })], run),
+    ).toMatchObject([{ name: 'No change', words: null, exists: true }])
   })
 })
 
-it('counts what a run did, and what an unfinished one plans', () => {
-  const operations = { create: 1, update: 2, noOp: 0, blocked: 0, lifecycle: null }
-  const summary = (status: RunStatus) =>
-    operationSummary({ ...run, status, operations } as typeof run)
-  expect(summary('ConfigurationApplied')).toBe('1 created, 2 updated')
-  expect(summary('Applying')).toBe('1 to create, 2 to update')
+it('counts what a run did, and what is left of it', () => {
+  const counts = { create: 1, update: 2, noOp: 0, blocked: 0, pending: 3, lifecycle: null }
+  const summary = (status: RunStatus, changes: object = {}) =>
+    operationSummary({ ...run, status, operations: { ...counts, ...changes } } as typeof run)
+  expect(summary('ConfigurationApplied', { pending: 0 })).toBe('1 created, 2 updated')
+  expect(summary('Applying')).toBe('1 created, 2 updated, 3 left')
+  for (const status of ['Blocked', 'Failed', 'Superseded'] as const)
+    expect(summary(status, { blocked: 1 })).toBe('1 created, 2 updated, 1 blocked, 3 not reached')
   expect(operationSummary(run)).toBeNull()
+})
+
+it('names the actions of a plan as done only when all are', () => {
+  const lifecycle = { adopt: 0, remove: 2, replace: 1, detach: 0 }
+  const summary = (status: RunStatus, pending: number) =>
+    operationSummary({
+      ...run,
+      status,
+      operations: { create: 0, update: 0, noOp: 0, blocked: 0, pending, lifecycle },
+    } as typeof run)
+  expect(summary('AwaitingConfirmation', 3)).toBe('3 left; plan: replace 1, remove 2')
+  expect(summary('LifecycleCompleted', 0)).toBe('1 replaced, 2 removed')
+})
+
+it('links the applied commit only while it is the commit of the current repository', () => {
+  const linked = (observedCommit: string) =>
+    appliedCommitLinked({
+      ...source,
+      synchronization: { ...source.synchronization, observedCommit, fullyAppliedCommit: 'a' },
+    })
+  expect(linked('a')).toBe(true)
+  expect(linked('b')).toBe(false)
 })
 
 it('writes repositories and times as people do', () => {

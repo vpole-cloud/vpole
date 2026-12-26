@@ -39,6 +39,15 @@ it('reads the resources again when the run ends after their last read', async ()
   expect(row()).toContain('Done')
 })
 
+it('says that a run which ended did not reach the rest', async () => {
+  // The branch was read, but its plan was refused before any step was planned.
+  server.run = { ...server.run, status: 'Blocked' }
+  server.operations = [operation({ plan: null, changed: false })]
+  await view.open(path)
+  expect(row()).toContain('Not reached')
+  expect(row()).not.toContain('In progress')
+})
+
 it('shows one row for a resource with several steps, and its blocker', async () => {
   server.operations = [
     operation({ status: 'Succeeded' }),

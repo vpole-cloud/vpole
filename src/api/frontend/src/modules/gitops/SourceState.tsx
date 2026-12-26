@@ -13,6 +13,7 @@ import { RetryAction } from './SourceActions'
 import {
   directoryName,
   intervalText,
+  appliedCommitLinked,
   operationSummary,
   pruneWords,
   repositoryName,
@@ -68,7 +69,11 @@ export function SourceState({
                 <div>
                   <span className="field__hint">Applied in vPole</span>
                   {fullyAppliedCommit ? (
-                    <CommitLink commit={fullyAppliedCommit} repository={repository} />
+                    <CommitLink
+                      commit={fullyAppliedCommit}
+                      repository={repository}
+                      linked={appliedCommitLinked(source)}
+                    />
                   ) : (
                     <strong>None yet</strong>
                   )}

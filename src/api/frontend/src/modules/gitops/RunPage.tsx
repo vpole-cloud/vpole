@@ -65,7 +65,7 @@ export function RunPage({
       </EmptyState>
     )
   const steps = operations.resource?.items ?? []
-  const items = resourceChanges(steps)
+  const items = resourceChanges(steps, run)
   return (
     <>
       <section className="panel" aria-label="Run">
@@ -170,7 +170,11 @@ export function RunPage({
             <p className="field__hint">
               {runExecuting(run)
                 ? 'vPole has not planned the changes yet.'
-                : 'This run stopped before it reached a resource.'}
+                : page > 1
+                  ? 'This page has no resources.'
+                  : runWords[run.status].tone === 'done'
+                    ? 'This run had no resources to change.'
+                    : 'This run stopped before it reached a resource.'}
             </p>
           )
         )}

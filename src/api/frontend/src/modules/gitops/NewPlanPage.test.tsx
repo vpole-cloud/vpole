@@ -67,7 +67,7 @@ describe('applying the branch', () => {
 })
 
 describe('removing', () => {
-  it('offers only resources that are gone from the branch, from every page', async () => {
+  it('offers first the resources that are gone from the branch, from every page', async () => {
     const pages: string[] = []
     server.answer = (_, path, query) => {
       if (path !== '/source/resources') return undefined
@@ -87,6 +87,24 @@ describe('removing', () => {
       'last',
     ])
   })
+
+  it.each(['Active', 'Paused'] as const)(
+    'offers the others too when a manifest is gone since the last run of a source that is %s',
+    async (activity) => {
+      server.source.activity = activity
+      server.resources = [resource('cache', { pendingRemoval: false })]
+      await view.open(`${form}remove`)
+      expect(view.text()).toContain('At the last run, every resource of this source still had')
+      expect(view.text().includes('while syncing is paused')).toBe(activity === 'Paused')
+      expect(show().disabled).toBe(true)
+      await view.click('Show the others (1)')
+      await view.check('input[type=checkbox]')
+      await view.submit()
+      expect(requests()).toEqual([
+        { intent: 'Removal', expectedRevision: 1, resources: [identity('cache')] },
+      ])
+    },
+  )
 
   it('chooses the resource whose row opened the form', async () => {
     await view.open(`${form}remove&resource=RedisService/cache-id`)
