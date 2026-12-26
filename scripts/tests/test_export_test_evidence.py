@@ -90,6 +90,46 @@ secret-stack-canary</StackTrace></ErrorInfo></Output></UnitTestResult>
         self.assertEqual({"category": "invalid.operation", "locations": []}, evidence.safe_failure(
             "System.InvalidOperationException : Bind for 0.0.0.0:40001 failed: port is already allocated", ""))
 
+    def test_mongo_start_failure_exports_only_numbers_and_known_causes(self):
+        states = "pole-mongo: state=Exited, health=none, exit=48; pole-server: state=Waiting, health=Unhealthy, exit=none"
+        first = "MongoDB error: event=20568, code=9001, cause=address-unavailable"
+        second = "MongoDB error: event=22435, code=-31804, cause=unclassified"
+        third = "MongoDB error: event=23092, code=none, cause=disk-full"
+        start = "System.InvalidOperationException : Aspire startup failed. "
+        inner = "\n---- System.InvalidOperationException : inner-canary 192.0.2.1"
+        address = {"event": 20568, "code": 9001, "cause": "address-unavailable"}
+        for message, errors in (
+                (f"{start}{states} {first}{inner}", [address]),
+                (f"{start}{states} {first}".replace("exit=48", "exit=-1"), [address]),
+                (f"{start}pole-mongo: no snapshot {first}{inner}".replace("\n", "\r\n"), [address]),
+                (f"{start}Resource states unavailable. {first}; {second}; {third}{inner}",
+                 [address, {"event": 22435, "code": -31804, "cause": "unclassified"},
+                  {"event": 23092, "cause": "disk-full"}])):
+            with self.subTest(message=message):
+                self.assertEqual({"category": "mongo.startup", "errors": errors, "locations": []},
+                                 evidence.safe_failure(message, "stack-canary"))
+        canary = "2026-12-26T19:33:40.8772320Z mongodb://user-canary@192.0.2.1"
+        for message in (
+                f"{start}{states} {first} {canary}{inner}",
+                f"{start}{states} {first}\n{canary}",
+                f"{start}{states} {first}; {canary}",
+                f"{start}{states} {canary} {first}{inner}",
+                f"{start}{canary} {states} {first}{inner}",
+                f"{start}{states.replace('Exited', canary)} {first}{inner}",
+                f"{start}{states} {first.replace('address-unavailable', '192.0.2.1')}{inner}",
+                f"{start}{states} {first.replace('address-unavailable', 'address-unavailable-canary')}{inner}",
+                f"{start}{states} {first.replace('9001', 'canary')}{inner}",
+                f"{start}{states} {first.replace('9001', '9' * 11)}{inner}",
+                f"{start}{states} {first.replace('20568', '9' * 20)}{inner}",
+                f"{start}{states} {'; '.join([first] * 9)}{inner}",
+                f"{start}{states} MongoDB native error details unavailable.{inner}",
+                f"System.InvalidOperationException : {first}"):
+            with self.subTest(message=message):
+                self.assertEqual({"category": "invalid.operation", "locations": []},
+                                 evidence.safe_failure(message, "stack-canary"))
+        self.assertEqual({"category": "unknown", "locations": []},
+                         evidence.safe_failure(f"{canary}\n{start}{states} {first}{inner}", "stack-canary"))
+
     def test_exports_the_attempts_of_a_container_start(self):
         taken = {"phase": "ContainerPortTaken", "attempt": 1}
         self.assertEqual(taken, evidence.safe_phase({**taken, "port": 40001, "container": "name-canary"}))
