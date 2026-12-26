@@ -15,7 +15,7 @@ const says: Record<DeploymentScene, string> = {
   succeeded: 'Release14',
   building: 'A newer build is running: Speed up the cart query',
   failedBuild: 'A newer build failed: Speed up the cart query',
-  failedRollout: 'Release 15 did not start: The saved registry credential',
+  failedRollout: 'Release 15 did not start.',
   rollingOut: 'Release 15 is starting. The application has not answered',
   managedByGit: 'Release14',
   withoutBuilds: 'Commit4f1c9ab',
@@ -66,4 +66,15 @@ test('a viewer sees what runs, but no way to change it', async ({ page, api }) =
   const address = page.getByRole('region', { name: 'Address' })
   await expect(address.getByRole('link')).toHaveText(['https://checkout.example.com'])
   await expect(page.getByRole('link', { name: 'Connect a resource' })).toHaveCount(0)
+})
+
+test('a release that failed for good is explained once, in words', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const { overview } = deploymentsOf(api, 'failedRollout')
+  await page.goto(overview)
+  await expect(page.getByRole('alert')).toContainText(
+    'Release 15 did not start. The saved registry credential does not belong to the registry of the image. vPole does not retry this failure.',
+  )
+  await expect(page.getByText('RegistryCredentialMismatch')).toHaveCount(0)
+  await expect(page.getByText('The saved registry credential')).toHaveCount(1)
 })

@@ -3,6 +3,7 @@
 
 // Resources as the server sends them: every field its DTO requires, so fake answers pass the contract.
 // The Vitest fixtures in src/test/fixtures.ts only fill what the console's types need.
+import { runtimeDiagnostics, runtimeInstance, runtimeLogStream } from './runtime'
 import type { ResourceGroup, WebService, WebServiceDeployment } from '../../src/types'
 import type { FakePoleApi, RecordedRequest } from './fakePoleApi'
 import { member } from './members'
@@ -371,6 +372,7 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
       { ...hostnameBinding(service, service.placement), gitOps: null },
     ])
     oneRelease(api, service)
+    writesLogs(api, 'pole/web-service', service)
   }
   api.on('GET', '/api/v1/audit-records/resource', (request) => {
     const id = request.query.get('resourceId')
@@ -389,6 +391,34 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.json('GET', '/api/v1/source-build-configurations', [])
   api.json('GET', '/api/v1/source-repositories', [])
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: page(request) }))
+}
+
+/** Two running instances whose log holds a few lines. */
+export const writesLogs = (
+  api: FakePoleApi,
+  resourceType: string,
+  { id, name, placement }: Pick<Service, 'id' | 'name' | 'placement'>,
+) => {
+  const path = `/api/v1/resource-deployments/${placement.deploymentId}`
+  const containers = [{ name, kind: 'Application', previousAvailable: false }]
+  api.json('GET', `${path}/diagnostics`, {
+    ...runtimeDiagnostics(resourceType, id, placement, {
+      kind: 'Available',
+      instances: [1, 2].map((number) =>
+        runtimeInstance(`${name}-${number}`, containers, `pod-uid-${number}`),
+      ),
+      instancesTruncated: false,
+      events: [],
+      eventsTruncated: false,
+      eventsUnavailableReason: null,
+    }),
+    deploymentRevision: placement.deploymentRevision,
+    desiredGeneration: placement.desiredGeneration,
+  })
+  api.on('GET', `${path}/runtime-logs`, () => ({
+    headers: { 'Content-Type': 'application/x-ndjson' },
+    text: runtimeLogStream('2026-12-26T20:41:07.000000000Z Listening on port 80\n', 'StreamEnded'),
+  }))
 }
 
 /** The deployments of a service that has only its first release. */

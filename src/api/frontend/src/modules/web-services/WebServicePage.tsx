@@ -21,7 +21,7 @@ import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { ChevronIcon } from '../../ui/icons'
 import { Menu } from '../../ui/Menu'
 import { PlacementFailure } from '../../ui/PlacementSummary'
-import { ResourceOperations } from '../../ui/ResourceOperations'
+import { LiveLog } from '../../ui/LiveLog'
 import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePage'
 import { ResourceActivity } from '../audit/ResourceActivity'
 import { isUnsettled } from '../operations/deploymentStatus'
@@ -29,6 +29,7 @@ import { resourceDeploymentPermissions } from '../operations/permissions'
 import { secretPermissions } from '../secrets/permissions'
 import { startSourceBuild } from './buildApi'
 import { ChangeList } from './ChangeList'
+import { failedRelease } from './changeModel'
 import { ChangePage } from './ChangePage'
 import { invalidateWebServiceState } from './invalidate'
 import { DeployAgainQuestion } from './ReleaseActions'
@@ -336,6 +337,11 @@ function Service({
               placement={placement}
               busy={mutation.busy}
               onRetry={can.retry ? retry : undefined}
+              failure={
+                placement.desiredOperation === 'Apply' && service.spec.image
+                  ? failedRelease(service.activeRevision, placement.failureCode)
+                  : undefined
+              }
               newAttempt={
                 mayDeploy
                   ? 'Deploy the service again or change its configuration to start a new attempt.'
@@ -383,10 +389,9 @@ function Service({
         </WithPods>
       )}
       {section === 'logs' && (
-        <ResourceOperations
-          live
-          filter={{ resourceType: webServiceType, resourceId: id }}
-          onAccepted={afterWrite}
+        <Logs
+          service={service}
+          canRead={tenant.can(resourceDeploymentPermissions.readLogs, inGroup)}
         />
       )}
       {/* These two stay mounted, so a draft survives a look at another section. */}
@@ -468,4 +473,13 @@ function Service({
       )}
     </ResourcePage>
   )
+}
+
+function Logs({ service, canRead }: { service: WebService; canRead: boolean }) {
+  const { id, name, placement, spec } = service
+  if (!canRead)
+    return <EmptyState title="Your role does not include the logs of this resource group." />
+  // Before the first image nothing can run, so nothing can write.
+  if (!placement || !spec.image) return <EmptyState title="This service does not run yet." />
+  return <LiveLog placement={placement} resourceType={webServiceType} resourceId={id} name={name} />
 }

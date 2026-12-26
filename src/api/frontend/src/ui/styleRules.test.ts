@@ -117,6 +117,7 @@ const onBackground: [background: string, text: string[], edges: string[]][] = [
   ['selected', ['text', 'text-soft', 'link', 'ready', 'updating', 'attention'], ['focus']],
   ['attention-surface', ['text', 'attention', 'link'], ['focus']],
   ['action', ['on-action'], []],
+  ['log', ['log-text', 'log-soft'], []],
   ...['ready', 'updating', 'updating-stripe', 'attention', 'plain'].map(
     (state): [string, string[], string[]] => [`tile-${state}`, ['tile-text'], []],
   ),

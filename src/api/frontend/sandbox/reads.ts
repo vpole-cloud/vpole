@@ -379,7 +379,7 @@ export const tenantReads = (
         kind: 'Available',
         instances: [
           runtimeInstance(`${resource.name}-7d9f8c6b5-x2k4p`, [
-            { name: 'main', kind: 'Main', previousAvailable: deployment.restarted },
+            { name: 'main', kind: 'Application', previousAvailable: deployment.restarted },
           ]),
         ],
         instancesTruncated: false,
@@ -396,8 +396,10 @@ export const tenantReads = (
   api.on('GET', new RegExp(`^${deployments}/[^/]+/runtime-logs$`), () => ({
     headers: { 'Content-Type': 'application/x-ndjson' },
     text: runtimeLogStream(
-      ['Starting', 'Listening on port 80', 'GET / 200 3ms', 'GET /health 200 1ms', ''].join('\n'),
-      'EndOfWindow',
+      ['Starting', 'Listening on port 80', 'GET / 200 3ms', 'GET /health 200 1ms']
+        .map((line, second) => `2026-11-01T09:00:0${second}.000000000Z ${line}\n`)
+        .join(''),
+      'StreamEnded',
     ),
   }))
 

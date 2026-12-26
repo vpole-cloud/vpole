@@ -163,6 +163,22 @@ beforeEach(() => {
     if (path.includes('/changes/')) return json({ code: 'web-services.change-not-found' }, 404)
     if (path.endsWith('/hostnames') || path.endsWith('/domain-zones')) return json([])
     if (path.endsWith('/audit-records/resource')) return json({ items: [], nextCursor: null })
+    if (path.endsWith('/diagnostics'))
+      return json({
+        deploymentId: service.placement!.deploymentId,
+        resourceType: 'pole/web-service',
+        resourceId: service.id,
+        deploymentRevision: service.placement!.deploymentRevision,
+        desiredGeneration: service.placement!.desiredGeneration,
+        checkedAtUtc: new Date().toISOString(),
+        diagnostics: {
+          kind: 'Available',
+          instances: [],
+          instancesTruncated: false,
+          events: [],
+          eventsTruncated: false,
+        },
+      })
     if (/\/resource-groups\/[^/]+\/connections$/.test(path))
       return json({ items: [], pageNumber: 1, pageSize: 200, totalCount: 0 })
     if (path.endsWith('/resource-groups')) return json(page([group]))
@@ -1056,7 +1072,7 @@ it.each([
     expect(visibleText()).toContain('TargetUnavailable')
     expect(visibleText().includes('Retry now')).toBe(offered)
     await click('Logs')
-    expect(visibleText()).toContain('Retrying  1')
+    expect(visibleText()).toContain('No instance runs now.')
     // The notice above the sections offers the retry, so Logs does not repeat it.
     expect(visibleText().includes('Retry now')).toBe(offered)
     expect(container.textContent).not.toContain('Retry this delete')

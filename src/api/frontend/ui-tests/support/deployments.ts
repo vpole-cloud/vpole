@@ -378,6 +378,7 @@ export const deploymentsOf = (api: FakePoleApi, name: DeploymentScene) => {
     service,
     address: `/web-services/${service.id}/deployments`,
     overview: `/web-services/${service.id}/overview`,
+    logs: `/web-services/${service.id}/logs`,
     changes: scene.changes,
   }
 }

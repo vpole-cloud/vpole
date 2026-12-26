@@ -207,6 +207,10 @@ const rolloutFailures: Record<string, string> = {
     'Kubernetes already has a network rule with the name that this service needs, and vPole did not make it.',
 }
 
+/** What the banner of a service says about a release that failed for good. */
+export const failedRelease = (revision: number, code: string | null | undefined) =>
+  `Release ${revision} did not start. ${rolloutFailures[code ?? ''] ?? `It stopped with the code ${code}.`}`
+
 /** Why a change failed, in words; null when only a code says it. */
 export const failureReason = ({ failure, stoppedAt }: WebServiceChange) =>
   // The message of a rollout only repeats its code.

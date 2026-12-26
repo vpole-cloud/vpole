@@ -357,7 +357,8 @@ test.describe('every web service and resource group screen fits desktop and phon
     },
     logs: {
       url: resource('logs'),
-      heading: 'Operations and health',
+      heading: long.name,
+      open: (page) => expect(page.getByRole('log')).toContainText('Listening on port 80'),
     },
     activity: {
       url: resource('activity'),
@@ -377,7 +378,8 @@ test.describe('every web service and resource group screen fits desktop and phon
     },
     'logs as a viewer': {
       url: resource('logs'),
-      heading: 'Operations and health',
+      heading: long.name,
+      open: (page) => expect(page.getByRole('log')).toContainText('Listening on port 80'),
       member: { ...alpha, role: 'Viewer' },
     },
   }
@@ -476,23 +478,12 @@ test.describe('web service operation, release and dependency states fit desktop 
     }
   > = {
     'workload not ready': {
-      section: 'logs',
-      ready: 'Not ready',
-      arrange: (api) => api.json('GET', observationPath, notReady),
-      act: (page) => page.getByText('Pods and warnings').first().click(),
-    },
-    'stale operations': {
-      section: 'logs',
-      ready: 'Previous operation state is stale.',
-      clock: true,
-      act: async (page) => {
-        await expect(page.getByTestId(/^operation-row-/).filter({ visible: true })).toHaveCount(1)
-        await page.route('**/api/v1/resource-deployments/operations?*', (route) =>
-          route.abort('failed'),
-        )
-        // The page updates itself and says when it cannot.
-        await page.clock.runFor(61_000)
-      },
+      section: 'overview',
+      ready: 'Warning: ',
+      arrange: (api) =>
+        api.on('GET', observationPath, () => ({
+          body: { ...notReady, checkedAtUtc: new Date().toISOString() },
+        })),
     },
     'long deployments': {
       section: 'deployments',
@@ -613,28 +604,4 @@ test.describe('web service operation, release and dependency states fit desktop 
           await expectSelectedSectionVisible(page)
         }
       })
-
-  test('pods and warnings open with the mouse and toggle with Enter and Space', async ({
-    page,
-    api,
-  }) => {
-    memberOf(api, alpha)
-    serviceWorkspace(api, group, [service])
-    // A fresh observation: the shared fixture's fixed checkedAtUtc reads as stale.
-    api.json('GET', observationPath, { ...notReady, checkedAtUtc: new Date().toISOString() })
-
-    await page.goto(section('logs'))
-    const target = page.getByTestId(`health-target-${placement.deploymentId}`).first()
-    await expect(target.getByTestId('readiness-status')).toHaveText('Not ready')
-    const warnings = target.locator('details')
-    const toggle = target.getByText('Pods and warnings')
-
-    await toggle.click()
-    await expect(warnings).toHaveAttribute('open', '')
-    await toggle.press('Enter')
-    await expect(warnings).toHaveJSProperty('open', false)
-    await toggle.press('Space')
-    await expect(warnings).toHaveAttribute('open', '')
-    await expect(warnings.getByText('Unhealthy', { exact: false }).first()).toBeVisible()
-  })
 })

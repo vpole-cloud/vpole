@@ -103,6 +103,11 @@
   --color-scene: #122641;
   --color-scene-field: #1b3354;
 
+  /* The output of programs is light on dark in both themes. */
+  --color-log: #0a1524;
+  --color-log-text: #eaf1f8;
+  --color-log-soft: #a9bad0;
+
   --color-backdrop: rgb(10 21 36 / 55%);
   --shadow-raised: 0 12px 32px rgb(10 21 36 / 22%);
 }

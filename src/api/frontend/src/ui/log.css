@@ -1,0 +1,97 @@
+/* Copyright (C) 2026 Victor Shnaider and vPole contributors */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.log {
+  position: relative;
+}
+.log__output {
+  box-sizing: border-box;
+  height: 420px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner);
+  background: var(--color-log);
+  color: var(--color-log-text);
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+  line-height: 1.6;
+}
+.log__line {
+  display: flex;
+  gap: var(--space-3);
+}
+.log__line time {
+  flex: none;
+  color: var(--color-log-soft);
+}
+.log__line span,
+.log__text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log__text {
+  margin: 0;
+  font: inherit;
+}
+.log__note {
+  margin: 0;
+  color: var(--color-log-soft);
+  font-family: var(--font-text);
+}
+.log__end {
+  position: absolute;
+  right: var(--space-5);
+  bottom: var(--space-4);
+}
+.log-choice,
+.log-tools,
+.log-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+/* The choice of the instance and the tools share a row where both fit. */
+.live-log {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+}
+.live-log > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.live-log > .log-choice {
+  flex: 0 1 auto;
+}
+.live-log > .log-tools {
+  flex: 1 1 560px;
+}
+.log-choice__field,
+.log-choice__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.log-choice select {
+  width: auto;
+  min-width: 0;
+}
+.log-tools {
+  justify-content: space-between;
+}
+.log-tools input {
+  flex: 0 1 290px;
+  width: auto;
+  min-width: 0;
+}
+.log-status {
+  color: var(--color-text-soft);
+}
+.log-status p {
+  margin: 0;
+}

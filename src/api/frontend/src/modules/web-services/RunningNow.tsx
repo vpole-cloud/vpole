@@ -195,7 +195,10 @@ function NewestRelease({
   const name = <a href={href(change)}>Release {release.revision}</a>
   return (
     <p className="change__reason" data-testid="newest-release">
-      {failure ? (
+      {failure && service.placement?.status === 'Failed' ? (
+        // The notice above the sections says why.
+        <>{name} did not start.</>
+      ) : failure ? (
         <>
           {name} {isLive(change, now) ? 'runs, but its deployment failed' : 'did not start'}:{' '}
           {failureReason(change) ?? (
