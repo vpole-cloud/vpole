@@ -108,6 +108,9 @@ enum values currently bind as `Allow` and `Skip`. Timer schedules use UTC only.
 
 Updating a Function App creates a new revision. It never mutates the active revision in place.
 
+The pods get `OTEL_SERVICE_NAME` (the name of the Function App) and `OTEL_RESOURCE_ATTRIBUTES`, unless the configuration sets
+them. The [rules](../WebServices/README.md#metrics-and-opentelemetry) are the same as for web services.
+
 Secret references use `secretReferences: { ENV_NAME: { secretId, key } }`. Secrets owns authorization,
 key pins and runtime projections; configuration and events never contain native Kubernetes Secret names
 or values. Supply a runtime SecretBinding for the FunctionApp before adding references to an existing

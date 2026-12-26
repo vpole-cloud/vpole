@@ -34,6 +34,8 @@ public sealed class WebServiceSpecValueTests
     [InlineData("autoscaling")]
     [InlineData("probes")]
     [InlineData("internet-access")]
+    [InlineData("metrics")]
+    [InlineData("metrics-off")]
     public void Configuration_changes_advance_the_revision(string field)
     {
         var service = ConfiguredService();
@@ -102,6 +104,8 @@ public sealed class WebServiceSpecValueTests
                 Probes = spec.Probes with { Readiness = spec.Probes.Readiness with { Path = "/next" } },
             },
             "internet-access" => spec with { InternetAccess = true },
+            "metrics" => spec with { Metrics = spec.Metrics! with { Path = "/next" } },
+            "metrics-off" => spec with { Metrics = null },
             _ => throw new ArgumentOutOfRangeException(nameof(field)),
         };
 
@@ -133,6 +137,7 @@ public sealed class WebServiceSpecValueTests
                     SecretName = "managed-pull-reference",
                 },
                 Autoscaling = new AutoscalingSpec(1, 3, new AutoscalingMetric("cpu", 70)),
+                Metrics = new WebServiceMetrics(9090, WebServiceMetrics.DefaultPath),
                 Config = service.Spec.Config with
                 {
                     EnvironmentVariables = ImmutableDictionary<string, string>.Empty

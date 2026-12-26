@@ -6,6 +6,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -87,6 +88,27 @@ public sealed class WebServiceStageFiveTests(
             RepositoryPipelineStatus.ConfigurationApplied,
             (await Apply(StageFiveWebSnapshot(spec => spec["internetAccess"] = true))).Status);
         Assert.True((await Service()).Spec.InternetAccess);
+    }
+
+    [Fact]
+    public async Task WebService_metrics_come_from_the_declaration_and_are_repaired()
+    {
+        var files = StageFiveWebSnapshot(spec => spec["metrics"] = new JsonObject { ["port"] = 9090 });
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        var declared = await Service();
+        // The same state as REST `metrics: { "port": 9090 }`.
+        Assert.Equal(new WebServiceMetricsDto(9090).ToDomain(), declared.Spec.Metrics);
+
+        await WebServices.ReplaceOneAsync(
+            item => item.Id == declared.Id,
+            declared with { Spec = declared.Spec with { Metrics = null }, Revision = declared.Revision + 1 });
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
+        Assert.Equal(declared.Spec.Metrics, (await Service()).Spec.Metrics);
+
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply(StageFiveWebSnapshot(_ => { }))).Status);
+        Assert.Null((await Service()).Spec.Metrics);
     }
 
     [Fact]

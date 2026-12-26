@@ -418,7 +418,7 @@ function ReleaseHistory({
           </p>
           <p>
             {selected.target
-              ? 'Rollback restores the image reference, literal configuration, probes, autoscaling and logical dependency references. Those references must still be valid.'
+              ? 'Rollback restores the image reference, literal configuration, probes, autoscaling, metrics setting and logical dependency references. Those references must still be valid.'
               : 'Redeploy reapplies current configuration. It does not rebuild source code.'}
           </p>
           <p>

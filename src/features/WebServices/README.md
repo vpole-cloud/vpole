@@ -45,7 +45,7 @@ accepts only a tenant-owned Succeeded release before the active revision. Every 
 creates a new revision and release, including rollback to an identical specification.
 
 Redeploy reapplies the current specification without rebuilding source. Rollback restores image
-reference, literal configuration, probes, autoscaling and logical connection/Secret references;
+reference, literal configuration, probes, autoscaling, the metrics setting and logical connection/Secret references;
 current dependency authority is revalidated. Current tags, desired targets, fixed replicas,
 compute, runtime cells, exposure and hostname snapshots are retained. It restores neither database
 contents nor Secret versions/values. Image digest is recorded provenance; rendering still uses
@@ -182,7 +182,7 @@ Kubernetes replaces pods when their template changes, so the template holds only
 (`WebServiceInKubernetes.BuildPodTemplateAnnotations`). The release, its generation and its placement stand on the
 Deployment itself. Pods restart when:
 
-- the pod changes: image, ports, probes, compute, references, or a value from a resource connection, which stands in
+- the pod changes: image, ports, the metrics port, probes, compute, references, or a value from a resource connection, which stands in
   the template;
 - a value that the pod loads from a Secret or from its literal environment variables changes. The annotation
   `vpole.cloud/configuration-hash` holds a [keyed hash](../Secrets/README.md#configuration-hash) of these names and
@@ -190,7 +190,7 @@ Deployment itself. Pods restart when:
 - someone redeploys the service or updates its image tag, also to the same tag. `RestartRevision` records this.
   With the same tag, a node pulls the image again only for the tag `latest`: that is the Kubernetes default.
 
-Changes of hostnames, exposure, tags, replicas, autoscaling or internet access keep the pods. A rollback or a retry
+Changes of hostnames, exposure, tags, replicas, autoscaling, internet access or the metrics path keep the pods. A rollback or a retry
 restarts them only when the pod differs. The registry pull credential is not part of the hash, because only the node
 uses it.
 
@@ -200,6 +200,28 @@ references needs no hash.
 
 `KubernetesWorkloadObservation` reports a rollout as current when the Deployment carries the wanted generation and
 every pod belongs to its current ReplicaSet: the oldest one with the same pod template, as Kubernetes itself decides.
+
+## Metrics and OpenTelemetry
+
+`spec.metrics` tells where the pods serve Prometheus metrics: `port`, and `path` with the default `/metrics`. Without it
+the service declares no metrics. The console has no field for it yet, but keeps the saved value.
+
+The setting opens nothing. It adds a container port with the name `metrics` (`WebServiceInKubernetes.MetricsPortName`),
+and neither the Service, the Ingress nor a NetworkPolicy changes. A port that is also in the port mappings stays as
+reachable as the mapping makes it, so metrics on the port of a `Public` service are public. Use a separate port for them.
+
+When the metrics port is also in the port mappings, the container port has the name `metrics` instead of the generated one.
+Use port numbers in probes: the names of generated container ports are internal and can change.
+
+The pods also get two variables, which the OpenTelemetry SDKs read:
+
+- `OTEL_SERVICE_NAME`: the name of the service.
+- `OTEL_RESOURCE_ATTRIBUTES`: `vpole.tenant.id`, `vpole.resource_group.id`, `vpole.resource.id` and
+  `vpole.resource_deployment.id`.
+
+A variable that the user sets wins. When the user's own plain `OTEL_RESOURCE_ATTRIBUTES` has a `service.name`, vPole leaves
+out `OTEL_SERVICE_NAME`, because an SDK would prefer it. An application can send any other values, so these variables are
+defaults and never prove who sent the telemetry. `WorkloadTelemetryIdentity` builds them for web services and functions.
 
 ## Mongo document validation
 

@@ -160,7 +160,13 @@ public sealed class WebServiceResourceDeploymentAdapterTests
 
         var template = Assert.Single(api.List<V1Deployment>(KubernetesNamespace)).Spec.Template;
         Assert.Equal("hash", template.Metadata.Annotations["vpole.cloud/configuration-hash"]);
-        Assert.Equal(names, Assert.Single(template.Spec.Containers).Env.Select(item => item.Name));
+        Assert.Equal(
+            [
+                .. names,
+                WorkloadTelemetryIdentity.ServiceNameVariable,
+                WorkloadTelemetryIdentity.ResourceAttributesVariable,
+            ],
+            Assert.Single(template.Spec.Containers).Env.Select(item => item.Name));
         Assert.NotNull(hashed);
         Assert.Equal((TenantId, ResourceId), (hashed.TenantId, hashed.ConsumerId));
         Assert.Equal(["PLAIN"], hashed.Values.Keys);
@@ -881,7 +887,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                 Probes: new ProbeSpec(
                     new ProbeConfig("/health", "8080"),
                     new ProbeConfig("/health", "8080"),
-                    new ProbeConfig("/health", "8080")), InternetAccess: false),
+                    new ProbeConfig("/health", "8080")), InternetAccess: false, Metrics: null),
             exposure: WebServiceExposure.Create(WebServiceExposureMode.Public),
             options: WebServiceFactory.DefaultOptions with
             {

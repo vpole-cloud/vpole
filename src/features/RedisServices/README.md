@@ -34,6 +34,9 @@ Kubernetes treats the pod as ready only while both containers run. An exporter t
 only pod out of the headless Service, and clients can no longer resolve Redis. The exporter has no readiness probe, so
 one that runs but answers slowly does not cause this.
 
+The limits of the exporter are higher than its requests. A Redis whose compute profile has equal requests and limits
+therefore runs as `Burstable` and not as `Guaranteed`, so Kubernetes stops it earlier when a node runs out of memory.
+
 ## Shared commands
 
 `RedisServices.Application/Commands` holds what a user and a repository can both ask for. The commands name the service,

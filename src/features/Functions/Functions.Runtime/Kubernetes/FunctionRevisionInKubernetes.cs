@@ -177,6 +177,15 @@ public readonly record struct FunctionRevisionInKubernetes(
                 },
             }));
         environment.AddRange(
+            new WorkloadTelemetryIdentity(
+                App.Name,
+                App.TenantId,
+                App.ResourceGroupId,
+                App.Id,
+                Placement.ResourceDeploymentId).ToEnvironment(
+                Revision.Spec.Configuration.EnvironmentVariables,
+                Revision.Spec.Configuration.SecretReferences.Keys));
+        environment.AddRange(
         [
             Env("ASPNETCORE_URLS", $"http://+:{AgentPort}"),
             Env("DOTNET_EnableDiagnostics", "0"),

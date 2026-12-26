@@ -163,6 +163,7 @@ internal static class WebServiceAudit
                     InternetAccessField,
                     Format(before.Spec.InternetAccess),
                     Format(after.Spec.InternetAccess)));
+        AddNamed(changes, "metrics", before.Spec.Metrics != after.Spec.Metrics);
         AddNamed(changes, "tags", !before.Tags.SetEquals(after.Tags));
         AddNamed(changes, "exposure", before.Exposure != after.Exposure);
         return changes;

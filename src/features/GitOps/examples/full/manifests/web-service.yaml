@@ -46,6 +46,7 @@ spec:
         failureThreshold: 3,
         successThreshold: 1,
       }
+  metrics: { port: 9090, path: /metrics }
   secretEnvironment:
     STAGE_SIX_SECRET: { secret: gitops-mixed-auth, key: password }
   tags: [gitops]

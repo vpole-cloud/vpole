@@ -71,6 +71,7 @@ public sealed class WebServiceSpecValidationApiTests(
         var spec = TestData.ValidWebServiceSpec() with
         {
             Probes = new ProbeSpecDto(probe, probe, probe with { SuccessThreshold = 10 }),
+            Metrics = new WebServiceMetricsDto(9090),
         };
         var body = Data.CreateWebServiceRequest(group.Id).Body with
         {
@@ -86,6 +87,7 @@ public sealed class WebServiceSpecValidationApiTests(
             new UpdateWebServiceRequestBody(updatedSpec, body.Tags, body.Exposure, Replicas: 2, ExpectedRevision: 1));
         Assert.Equal(HttpStatusCode.Accepted, updated.StatusCode);
         var saved = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
+        Assert.Equal(new WebServiceMetrics(9090, "/metrics"), saved.Spec.Metrics);
         Assert.Equal("http", saved.Spec.Probes.Startup.Port);
         Assert.Equal(1, saved.Spec.Probes.Startup.FailureThreshold);
         Assert.Equal(10, saved.Spec.Probes.Readiness.SuccessThreshold);
@@ -113,6 +115,8 @@ public sealed class WebServiceSpecValidationApiTests(
             yield return (spec with { Probes = ChangeProbe(spec.Probes, phase, null!) }, "Probes." + phase);
         }
 
+        yield return (spec with { Metrics = new WebServiceMetricsDto(0) }, "Metrics.Port");
+        yield return (spec with { Metrics = new WebServiceMetricsDto(9090, "metrics") }, "Metrics.Path");
         yield return (spec with { Probes = null! }, "Probes");
         yield return (spec with { Config = null! }, "Config");
         yield return (spec with { Image = spec.Image! with { Server = new string('a', 256) } }, "Image.Server");

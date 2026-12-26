@@ -259,17 +259,20 @@ public sealed record DeletingWebServiceLifecycle(
 
 /// <summary>Configuration shared by every physical deployment of a logical web service.</summary>
 /// <param name="InternetAccess">Lets the pods open connections to public addresses.</param>
+/// <param name="Metrics">Null when the service serves no metrics.</param>
 public sealed record WebServiceSpec(
     WebServiceImage Image,
     WebServiceConfig Config,
     AutoscalingSpec? Autoscaling,
     ProbeSpec Probes,
-    bool InternetAccess
+    bool InternetAccess,
+    WebServiceMetrics? Metrics
 )
 {
     // Immutable collection instances change at HTTP and persistence boundaries.
     public bool HasSameConfiguration(WebServiceSpec other) => Image == other.Image &&
         Autoscaling == other.Autoscaling && Probes == other.Probes && InternetAccess == other.InternetAccess &&
+        Metrics == other.Metrics &&
         Config.PortMappings.SequenceEqual(other.Config.PortMappings) &&
         SameEntries(Config.EnvironmentVariables, other.Config.EnvironmentVariables) &&
         SameEntries(Config.ConnectionEnvironmentReferences, other.Config.ConnectionEnvironmentReferences) &&

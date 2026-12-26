@@ -10,7 +10,13 @@ public sealed record WebServiceSpecSnapshot(
     WebServiceConfigSnapshot Config,
     AutoscalingSpecSnapshot? Autoscaling,
     WebServiceProbeSpecSnapshot Probes,
-    bool InternetAccess = false
+    bool InternetAccess = false,
+    WebServiceMetricsSnapshot? Metrics = null
+);
+
+public sealed record WebServiceMetricsSnapshot(
+    int Port,
+    string Path
 );
 
 public sealed record WebServiceProbeSpecSnapshot(

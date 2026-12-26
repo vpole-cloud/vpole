@@ -74,7 +74,7 @@ public sealed class WebServiceNativeObservationTests
                 SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
             },
             null,
-            new ProbeSpec(new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080")), InternetAccess: false),
+            new ProbeSpec(new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080")), InternetAccess: false, Metrics: null),
         WebServiceExposure.Create(),
         WebServiceFactory.DefaultOptions with
         {

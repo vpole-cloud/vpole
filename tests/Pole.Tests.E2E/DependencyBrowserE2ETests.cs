@@ -505,8 +505,12 @@ public sealed class DependencyBrowserE2ETests(
         string app,
         CancellationToken ct)
     {
+        // Every web service also gets the two OpenTelemetry variables.
         var expected = new[]
-            { "PGDATABASE", "PGHOST", "PGPASSWORD", "PGPORT", "PGUSER", "REDISDB", "REDISHOST", "REDISPORT" };
+        {
+            "OTEL_RESOURCE_ATTRIBUTES", "OTEL_SERVICE_NAME", "PGDATABASE", "PGHOST", "PGPASSWORD", "PGPORT", "PGUSER",
+            "REDISDB", "REDISHOST", "REDISPORT",
+        };
         return TestWait.UntilAsync(
             async probeToken =>
             {

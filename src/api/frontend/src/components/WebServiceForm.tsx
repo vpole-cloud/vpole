@@ -277,6 +277,7 @@ export function WebServiceForm({
         secretEnvironmentReferences: initialValue?.spec.config.secretEnvironmentReferences ?? {},
         tags: initialValue?.tags ?? [],
         autoscaling: initialValue?.spec.autoscaling ?? null,
+        metrics: initialValue?.spec.metrics ?? null,
         ...(initialValue && mode === 'edit'
           ? { replicas: currentReplicas(initialValue) }
           : { deploymentTargetId: targetId, computeProfileId, replicas }),

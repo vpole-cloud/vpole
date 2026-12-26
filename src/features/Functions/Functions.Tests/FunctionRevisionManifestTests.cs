@@ -110,6 +110,56 @@ public sealed class FunctionRevisionManifestTests
     }
 
     [Fact]
+    public void Deployment_names_the_app_and_its_ids_for_OpenTelemetry()
+    {
+        var subject = CreateSubject();
+
+        var environment = TelemetryEnvironment(subject);
+
+        Assert.Equal(subject.App.Name, environment["OTEL_SERVICE_NAME"]);
+        Assert.Equal(
+            $"vpole.tenant.id={subject.App.TenantId},vpole.resource_group.id={subject.App.ResourceGroupId}," +
+            $"vpole.resource.id={subject.App.Id}," +
+            $"vpole.resource_deployment.id={subject.Placement.ResourceDeploymentId}",
+            environment["OTEL_RESOURCE_ATTRIBUTES"]);
+    }
+
+    [Fact]
+    public void OpenTelemetry_variables_of_the_user_win()
+    {
+        var subject = CreateSubject();
+        var spec = subject.Revision.Spec;
+        var environment = TelemetryEnvironment(
+            subject with
+            {
+                Revision = subject.Revision with
+                {
+                    Spec = spec with
+                    {
+                        Configuration = spec.Configuration with
+                        {
+                            EnvironmentVariables
+                            = spec.Configuration.EnvironmentVariables.SetItem("OTEL_SERVICE_NAME", "mine"),
+                        },
+                    },
+                },
+            });
+
+        Assert.Equal("mine", environment["OTEL_SERVICE_NAME"]);
+        Assert.Contains("OTEL_RESOURCE_ATTRIBUTES", environment.Keys);
+    }
+
+    private static Dictionary<string, string> TelemetryEnvironment(FunctionRevisionInKubernetes subject) => Assert
+        .Single(
+            subject.ToDeployment(
+                    secretProjections: new Dictionary<string, FunctionSecretProjection>
+                        { ["API_KEY"] = new("function-secrets", "API_KEY") })
+                .Spec.Template.Spec.Containers)
+        .Env
+        .Where(item => item.Name.StartsWith("OTEL_", StringComparison.Ordinal))
+        .ToDictionary(item => item.Name, item => item.Value);
+
+    [Fact]
     public void Deployment_injects_only_public_runtime_trust_and_pod_identity()
     {
         var subject = CreateSubject();

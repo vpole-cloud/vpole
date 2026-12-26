@@ -370,6 +370,23 @@ describe('container and probe ports', () => {
     }
   })
 
+  it('sends the metrics setting back, because saving replaces the whole specification', async () => {
+    const service = webService()
+    const metrics = { port: 9090, path: '/metrics' }
+    const onSubmit = vi.fn()
+    const form = await setup({ ...service, spec: { ...service.spec, metrics } }, onSubmit)
+    try {
+      await act(async () =>
+        form.container
+          .querySelector('form')!
+          .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+      )
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ metrics }))
+    } finally {
+      await form.unmount()
+    }
+  })
+
   it('keeps the saved probe port of an existing service', async () => {
     const service = webService()
     const port = { path: '/', port: '9000' }
