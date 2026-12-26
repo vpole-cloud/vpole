@@ -108,7 +108,7 @@ The following scenarios retain independent test boundaries:
 | Six GitOps journeys                           | Webhook and actual recurring Poll; mixed-provider preparation/drift/no-op; source UI settings/access; API approval/independent-source fences; browser reviewed lifecycle; stateful Redis identity/PVC replacement and reviewed removal.                                                   |
 | Realtime replicas, refresh and outage         | Two real API processes with shared cookie/backplane and owned stop/restart/logout; real short-lived token renewal; actual Redis outage/fallback/recovery. Each keeps its own restoration boundary.                                                                                        |
 | Realtime sampling and storage                 | Two **sequential 65-second** quiet windows; **20 metadata samples** with p95≤3s; **20 real Pod deletes** with p95≤5s and Ready outside latency; native-storage 35-second held read/30-second validation and 46-second freshness checks; separate cheap native API/hub authorization case. |
-| RuntimeLogs, MultiCluster and TenantWorkspace | Exact runtime stream/container/UID and independent transport failure; real two-cluster isolated retry with healthy target unchanged; Viewer/Owner tenant switching, stream cancellation and late-response fencing.                                                                        |
+| RuntimeLogs, MultiCluster and TenantWorkspace | Exact runtime stream/container/UID and independent transport failure; a refused second cluster and an isolated retry with the other service unchanged; Viewer/Owner tenant switching, stream cancellation and late-response fencing.                                                      |
 | Storage CRUD and helper tests                 | Admin profile revision/mapping UI; every existing isolated helper assertion and frozen Theory row.                                                                                                                                                                                        |
 
 The image-service lifecycle creates an owned tenant through the platform-admin
@@ -259,8 +259,8 @@ graph in reverse order. Kubernetes namespaces carry the shared test ownership la
 deleted only after their UID and labels are verified.
 
 Before workloads are created, the fixture uses its platform-admin token to explicitly set
-`Unknown` enforcement with `AllowIsolationNotEnforced=true` on the bootstrap target and each
-multi-cluster target. These tests exercise workload flows, not CNI enforcement, so they do not
+`Unknown` enforcement with `AllowIsolationNotEnforced=true` on the bootstrap target. A test that rotates
+the connection does it again, because this evidence belongs to one connection version. These tests exercise workload flows, not CNI enforcement, so they do not
 claim `Supported` enforcement. This test-only API handshake preserves the production default
 that blocks workload admission until enforcement is attested or an operator explicitly overrides it.
 
@@ -320,9 +320,9 @@ real runtime follow stream. A narrowly intercepted, already fetched real Alpha A
 released after switching to Beta; it cannot populate Beta's workspace or persistence.
 `HealthBrowserE2ETests` injects a browser read failure, retains explicitly stale operation state,
 and restores it by reading the real API again. `MultiClusterWebServiceE2ETests` confirms the exact
-failed target retry through Operations and verifies its request revision and the unchanged
-healthy target's native release/generations. The existing runtime relay test covers a real target
-transport outage independently of this browser read injection.
+failed service's retry through Operations and verifies its request revision and the unchanged
+native release/generations of the other service. It also checks that a second cluster is refused. The runtime relay test
+covers a real transport outage of the cluster independently of this browser read injection.
 
 `StorageBrowserE2ETests` signs in as the fixture's real platform administrator, reads native target
 inventory, creates a target-mapped profile, and updates it with the saved revision, then disables

@@ -36,10 +36,8 @@ public sealed record CreateDeploymentTargetRequest(
 
 public union CreateDeploymentTargetOutcome(
     DeploymentTargetDto,
-    DeploymentTargetTechnicalNameConflict,
     DeploymentTargetConnectionRejected,
-    DeploymentTargetPublicBaseDomainConflict,
-    DeploymentTargetIdentityConflict);
+    ClusterAlreadyConnected);
 
 public sealed class CreateDeploymentTargetHandler(
     PersistCreatedDeploymentTarget persistCreatedDeploymentTarget,
@@ -88,14 +86,10 @@ public sealed class CreateDeploymentTargetHandler(
                 target,
                 DeploymentTargetAudit.User(request.User),
                 cancellationToken);
-            if (inserted is DeploymentTarget persisted)
-                return persisted.ToDto();
-
-            return (PersistCreatedDeploymentTargetError)inserted.Value switch
+            return inserted switch
             {
-                DeploymentTargetPublicBaseDomainConflict conflict => conflict,
-                DeploymentTargetIdentityConflict conflict => conflict,
-                DeploymentTargetTechnicalNameConflict conflict => conflict,
+                DeploymentTarget persisted => persisted.ToDto(isDefault: true),
+                ClusterAlreadyConnected conflict => conflict,
             };
         }
     }
@@ -148,9 +142,7 @@ public static class CreateDeploymentTargetEndpoint
                             $"/api/v1/platform/deployment-targets/{target.Id}",
                             target),
                         DeploymentTargetConnectionRejected error => DeploymentTargetHttpMappings.Map(error),
-                        DeploymentTargetPublicBaseDomainConflict error => DeploymentTargetHttpMappings.Map(error),
-                        DeploymentTargetIdentityConflict error => DeploymentTargetHttpMappings.Map(error),
-                        DeploymentTargetTechnicalNameConflict error => DeploymentTargetHttpMappings.Map(error),
+                        ClusterAlreadyConnected error => DeploymentTargetHttpMappings.Map(error),
                     });
                 })
             .WithName("CreateDeploymentTarget")

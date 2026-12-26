@@ -49,8 +49,8 @@ fixture.e2e.keycloak.realm.configure fixture.e2e.keycloak.ui-client.configure
 fixture.e2e.lab-service-access fixture.e2e.platform-user.create fixture.e2e.server.ready
 fixture.e2e.users.prepare
 cleanup.action cleanup.compute.delete cleanup.group.concurrent cleanup.group.delete-and-wait
-cleanup.group.sequence cleanup.namespace.wait-deleted cleanup.redis.healthy cleanup.redis.relay
-cleanup.storage.disable cleanup.target.delete cleanup.total cleanup.transport.restore
+cleanup.group.sequence cleanup.namespace.wait-deleted cleanup.redis.relay
+cleanup.storage.disable cleanup.target.restore cleanup.total cleanup.transport.restore
 e2e.backup.restores e2e.backup.unreachable-recovery
 e2e.browser.acquire e2e.browser.container.dispose e2e.browser.context.dispose e2e.browser.dispose e2e.browser.setup
 e2e.cleanup.DeleteAdminResourceAsync e2e.cleanup.DeleteAsync e2e.cleanup.DeleteComputeProfileAsync
@@ -74,7 +74,7 @@ e2e.readiness.WaitForPlacementFailureAsync e2e.readiness.WaitForPlacementsAsync
 e2e.readiness.WaitForProjectionAsync e2e.readiness.WaitForQuietReleaseRecoveryAsync
 e2e.readiness.WaitForReadyAsync e2e.readiness.WaitForRedisLifecycleRunAsync
 e2e.readiness.WaitForReleaseAsync e2e.readiness.WaitForReleaseOutcomeAsync
-e2e.readiness.WaitForRuntimeCellsAsync e2e.readiness.public-service
+e2e.readiness.WaitForRuntimeCellAsync e2e.readiness.public-service
 e2e.source-build.infrastructure.ready e2e.web-service.ready e2e.workloads.ready
 kubernetes.namespace.create kubernetes.namespace.delete-request kubernetes.namespace.dispose
 kubernetes.namespace.expedite-pods kubernetes.namespace.wait-deleted kubernetes.peer.dispose kubernetes.pod.create-and-ready

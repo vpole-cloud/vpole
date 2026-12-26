@@ -1,8 +1,8 @@
 # Deployment targets
 
-The DeploymentTargets feature is the platform-owned registry of Kubernetes clusters that Pole can deploy to. It
-owns each cluster's connection, encrypted credentials, observed health and workload configuration, and it decides
-whether a cluster may accept new workloads.
+The DeploymentTargets feature owns the connection to the one Kubernetes cluster that an installation of Pole manages: its
+encrypted credentials, observed health and workload configuration. It also decides whether the cluster may accept new
+workloads.
 
 This page describes the module: its data, API, contracts and events. The behavior behind them, including bootstrap,
 connection security, NetworkPolicy attestation and two-phase deletion, is explained in
@@ -10,24 +10,26 @@ connection security, NetworkPolicy attestation and two-phase deletion, is explai
 
 ## Owned data
 
-| Collection                                        | Content                                                                      |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `DeploymentTargets`                               | One document per cluster, with its connection, health and workload settings. |
-| `DeploymentTargetSettings`                        | A single document that names the default target.                             |
-| `DeploymentTargetReferences`                      | Which records of other features use a target. It blocks unsafe deletion.     |
-| `DeploymentTargetPublicBaseDomainAdmissionFences` | A single document that serializes changes of public base domains.            |
+| Collection                                        | Content                                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------------------ |
+| `DeploymentTargets`                               | The only cluster, with its connection, health and workload settings.     |
+| `DeploymentTargetSettings`                        | A single document that names the default target.                         |
+| `DeploymentTargetReferences`                      | Which records of other features use a target. It blocks unsafe deletion. |
+| `DeploymentTargetPublicBaseDomainAdmissionFences` | A single document that serializes changes of public base domains.        |
 
-The technical name and the cluster identity are unique across the platform. Public base domains of two targets must
-not be equal or nested. A base domain cannot change while a domain zone still references the target.
+The unique index `UX_DeploymentTargets_OnlyTarget` lets `DeploymentTargets` hold one document. A request, a bootstrap or
+a second replica that comes later is refused by the database. The base domain cannot change while a domain zone still
+references the target.
 
 The module does not place workloads. [ResourceGroups](../ResourceGroups/README.md) owns runtime cells and namespaces,
 and [ResourceDeployments](../ResourceDeployments/README.md) stores the target chosen for each workload.
 
 ## API and tenant boundary
 
-All data in this module is platform-wide. No document has a tenant ID, and every tenant shares the same targets.
+All data in this module is platform-wide. No document has a tenant ID, and every tenant shares the same target.
 
-Platform administrators manage targets. These routes need no tenant context:
+Platform administrators manage the target. `POST` returns `409 deployment-targets.cluster-already-connected` when a
+cluster is connected, and the connected cluster cannot be deleted. These routes need no tenant context:
 
 ```http
 GET    /api/v1/platform/deployment-targets

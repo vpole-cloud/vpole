@@ -679,6 +679,7 @@ public sealed class RepositorySourceApiCoreGlobalTests(
     [Fact]
     public async Task Newly_created_catalog_entries_are_immediately_resolvable_by_name()
     {
+        await Fixture.DbContext.RemoveDeploymentTargetAsync();
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
         using var targetResponse = await Client.PostAsJsonAsync(
             "/api/v1/platform/deployment-targets/",

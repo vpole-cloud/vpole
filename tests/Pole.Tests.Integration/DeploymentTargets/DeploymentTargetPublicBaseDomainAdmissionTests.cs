@@ -37,67 +37,6 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
     public override Task DisposeAsync() => base.DisposeAsync();
 
     [Fact]
-    public async Task ConcurrentAncestorAndDescendantAdmissions_AllowExactlyOneTarget()
-    {
-        var persistence = new MongoPersistCreatedDeploymentTarget(
-            Fixture.DbContext.DeploymentTargets,
-            CreateNoOverlappingPublicBaseDomain(),
-            new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-            new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
-            PlatformAudit);
-
-        var results = await Task.WhenAll(
-            persistence.InvokeAsync(CreateTarget("example.test"), TestAuditActors.User),
-            persistence.InvokeAsync(CreateTarget("apps.example.test"), TestAuditActors.User));
-
-        Assert.Single(results, result => result is DeploymentTarget);
-        Assert.Single(results, result => result is PersistCreatedDeploymentTargetError);
-        Assert.Equal(
-            1,
-            await Fixture.DbContext.DeploymentTargets.CountDocumentsAsync(Builders<DeploymentTarget>.Filter.Empty));
-    }
-
-    [Fact]
-    public async Task Admission_RejectsOverlappingActiveTargetDomain()
-    {
-        var persistence = new MongoPersistCreatedDeploymentTarget(
-            Fixture.DbContext.DeploymentTargets,
-            CreateNoOverlappingPublicBaseDomain(),
-            new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-            new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
-            PlatformAudit);
-        var first = await persistence.InvokeAsync(CreateTarget("example.test"), TestAuditActors.User);
-        Assert.IsType<DeploymentTarget>(first.Value);
-
-        var overlap = await persistence.InvokeAsync(CreateTarget("api.example.test"), TestAuditActors.User);
-
-        Assert.True(
-            Assert.IsType<PersistCreatedDeploymentTargetError>(overlap.Value).Value is
-                DeploymentTargetPublicBaseDomainConflict);
-    }
-
-    [Fact]
-    public async Task Admission_KeepsDomainReservedUntilPendingTargetIsPhysicallyRemoved()
-    {
-        var persistence = new MongoPersistCreatedDeploymentTarget(
-            Fixture.DbContext.DeploymentTargets,
-            CreateNoOverlappingPublicBaseDomain(),
-            new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-            new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
-            PlatformAudit);
-        var target = CreateTarget("apps.example.test");
-        Assert.IsType<DeploymentTarget>((await persistence.InvokeAsync(target, TestAuditActors.User)).Value);
-        var pending = target.RequestDeletion(target.UpdatedAtUtc.AddSeconds(1));
-        await Fixture.DbContext.DeploymentTargets.ReplaceOneAsync(item => item.Id == target.Id, pending);
-
-        var overlap = await persistence.InvokeAsync(CreateTarget("apps.example.test"), TestAuditActors.User);
-
-        Assert.True(
-            Assert.IsType<PersistCreatedDeploymentTargetError>(overlap.Value).Value is
-                DeploymentTargetPublicBaseDomainConflict);
-    }
-
-    [Fact]
     public async Task TenantAwareAvailability_RequiresPublicIngressSourceAndBaseDomain()
     {
         var publicTarget = CreateTarget("apps.example.test");

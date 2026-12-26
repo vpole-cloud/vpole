@@ -316,78 +316,41 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
 
     [Theory]
     [InlineData("identity")]
-    [InlineData("technical-name")]
-    [InlineData("cluster-identity")]
-    [InlineData("public-domain")]
-    public async Task Create_classifies_its_indexes_using_the_injected_collection_name(string conflict)
+    [InlineData("settings")]
+    [InlineData(DeploymentTargetIndexes.OnlyTarget)]
+    [InlineData(DeploymentTargetIndexes.TechnicalName)]
+    [InlineData(DeploymentTargetIndexes.ClusterIdentity)]
+    [InlineData(DeploymentTargetIndexes.ActivePublicBaseDomain)]
+    public async Task Create_reads_every_index_of_the_injected_collections_as_a_connected_cluster(string conflict)
     {
         var targets = Fixture.Database.GetCollection<DeploymentTarget>("RenamedDeploymentTargets");
+        var settings = Fixture.Database.GetCollection<DeploymentTargetSettings>("RenamedDeploymentTargetSettings");
         var original = CreateTarget();
         var candidate = CreateTarget();
-        var index = conflict switch
-        {
-            "technical-name" => DeploymentTargetIndexes.TechnicalName,
-            "cluster-identity" => DeploymentTargetIndexes.ClusterIdentity,
-            "public-domain" => DeploymentTargetIndexes.ActivePublicBaseDomain,
-            _ => null,
-        };
-        if (index is not null)
-        {
-            var keys = conflict switch
-            {
-                "technical-name" => Builders<DeploymentTarget>.IndexKeys.Ascending(target => target.TechnicalName),
-                "cluster-identity" => Builders<DeploymentTarget>.IndexKeys.Ascending(target => target.ClusterIdentity),
-                _ => Builders<DeploymentTarget>.IndexKeys.Ascending(target =>
-                    target.WorkloadConfiguration.Ingress!.PublicBaseDomain),
-            };
+        if (conflict == "identity")
+            candidate = candidate with { Id = original.Id };
+        else if (conflict == "settings")
+            await settings.InsertOneAsync(DeploymentTargetSettings.Create(original.Id, Now));
+        else
+            // No target has this field, so each index holds null for both of them.
             await targets.Indexes.CreateOneAsync(
-                new CreateIndexModel<DeploymentTarget>(keys, new CreateIndexOptions { Unique = true, Name = index }));
-        }
-
-        if (conflict == "public-domain")
-        {
-            original = original.Reconfigure(
-                original.DisplayName,
-                true,
-                true,
-                DeploymentTargetIngressConfiguration.Create("traefik", "letsencrypt", "example.test"),
-                original.WorkloadConfiguration.NetworkSources,
-                original.WorkloadConfiguration.NetworkDestinations,
-                Now.AddSeconds(1));
-            candidate = candidate.Reconfigure(
-                candidate.DisplayName,
-                true,
-                true,
-                DeploymentTargetIngressConfiguration.Create("traefik", "letsencrypt", "example.test"),
-                candidate.WorkloadConfiguration.NetworkSources,
-                candidate.WorkloadConfiguration.NetworkDestinations,
-                Now.AddSeconds(1));
-        }
-
-        candidate = conflict switch
-        {
-            "identity" => candidate with { Id = original.Id },
-            "technical-name" => candidate with { TechnicalName = original.TechnicalName },
-            "cluster-identity" => candidate with { ClusterIdentity = original.ClusterIdentity },
-            _ => candidate,
-        };
-        await targets.InsertOneAsync(original);
+                new CreateIndexModel<DeploymentTarget>(
+                    new BsonDocument("Missing", 1),
+                    new CreateIndexOptions { Unique = true, Name = conflict }));
+        if (conflict != "settings")
+            await targets.InsertOneAsync(original);
+        var before = await targets.CountDocumentsAsync(FilterDefinition<DeploymentTarget>.Empty);
         var persistence = new MongoPersistCreatedDeploymentTarget(
             targets,
-            NoOverlap(),
+            settings,
             Run().InvokeOutcomeAsync,
             Store(),
             PlatformAudit);
 
         var outcome = await persistence.InvokeAsync(candidate, TestAuditActors.User);
-        var error = Assert.IsType<PersistCreatedDeploymentTargetError>(outcome.Value);
-        if (conflict == "technical-name")
-            Assert.IsType<DeploymentTargetTechnicalNameConflict>(error.Value);
-        else if (conflict == "public-domain")
-            Assert.IsType<DeploymentTargetPublicBaseDomainConflict>(error.Value);
-        else
-            Assert.IsType<DeploymentTargetIdentityConflict>(error.Value);
-        Assert.Equal(1, await targets.CountDocumentsAsync(FilterDefinition<DeploymentTarget>.Empty));
+
+        Assert.IsType<ClusterAlreadyConnected>(outcome.Value);
+        Assert.Equal(before, await targets.CountDocumentsAsync(FilterDefinition<DeploymentTarget>.Empty));
         Assert.Equal(0, await CountEventsAsync());
     }
 
@@ -423,7 +386,7 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
 
     private MongoPersistCreatedDeploymentTarget CreatePersistence(StoreOutboxWrites? store = null) => new(
         Fixture.DbContext.DeploymentTargets,
-        NoOverlap(),
+        Fixture.DbContext.DeploymentTargetSettings,
         Run().InvokeOutcomeAsync,
         store ?? Store(),
         PlatformAudit);

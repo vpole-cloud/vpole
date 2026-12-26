@@ -244,5 +244,5 @@ Lookups are local: vPole sends no address to the provider.
 
 - [Aspire local development](aspire-local-development.md): data resets, validation and
   troubleshooting.
-- [Deployment targets](deployment-targets.md): adding more clusters.
+- [Deployment targets](deployment-targets.md): the connection to the cluster and its settings.
 - [Testing](testing.md): running the test suites.

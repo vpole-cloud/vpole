@@ -7,21 +7,15 @@ using Pole.Features.Audit.Contracts;
 using Pole.Features.DeploymentTargets.Application.Auditing;
 using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Mongo;
-using Pole.Features.DeploymentTargets.Application.References;
 using Pole.Features.DeploymentTargets.Domain;
 using Pole.Features.DeploymentTargets.Events;
 using Pole.Features.Outbox.Contracts;
 
 namespace Pole.Features.DeploymentTargets.Application.Catalog;
 
-public union PersistCreatedDeploymentTargetError(
-    DeploymentTargetPublicBaseDomainConflict,
-    DeploymentTargetIdentityConflict,
-    DeploymentTargetTechnicalNameConflict);
+public union PersistCreatedDeploymentTargetOutcome(DeploymentTarget, ClusterAlreadyConnected);
 
-public union PersistCreatedDeploymentTargetOutcome(DeploymentTarget, PersistCreatedDeploymentTargetError);
-
-/// <summary>Creates a target and records it for the actor.</summary>
+/// <summary>Connects the only target, makes it the default and records it for the actor.</summary>
 public delegate Task<PersistCreatedDeploymentTargetOutcome> PersistCreatedDeploymentTarget(
     DeploymentTarget deploymentTarget,
     AuditActor actor,
@@ -29,7 +23,7 @@ public delegate Task<PersistCreatedDeploymentTargetOutcome> PersistCreatedDeploy
 
 internal sealed class MongoPersistCreatedDeploymentTarget(
     IMongoCollection<DeploymentTarget> deploymentTargets,
-    EnsureNoOverlappingDeploymentTargetPublicBaseDomain ensureNoOverlappingPublicBaseDomain,
+    IMongoCollection<DeploymentTargetSettings> settings,
     RunMongoOutcomeTransaction<PersistCreatedDeploymentTargetOutcome> runMongoTransaction,
     StoreOutboxWrites storeOutboxWrites,
     AppendPlatformAuditRecord appendAuditRecord
@@ -47,17 +41,13 @@ internal sealed class MongoPersistCreatedDeploymentTarget(
             return await runMongoTransaction(
                 async (transaction, ct) =>
                 {
-                    var admitted = await ensureNoOverlappingPublicBaseDomain(
-                        deploymentTarget.Id,
-                        deploymentTarget.WorkloadConfiguration.Ingress?.PublicBaseDomain,
-                        transaction.Session,
-                        ct);
-                    if (admitted is DeploymentTargetPublicBaseDomainConflict admissionError)
-                        return transaction.Abort(new PersistCreatedDeploymentTargetError(admissionError));
-
                     await deploymentTargets.InsertOneAsync(
                         transaction.Session,
                         deploymentTarget,
+                        cancellationToken: ct);
+                    await settings.InsertOneAsync(
+                        transaction.Session,
+                        DeploymentTargetSettings.Create(deploymentTarget.Id, deploymentTarget.CreatedAtUtc),
                         cancellationToken: ct);
                     await storeOutboxWrites(
                         transaction.Session,
@@ -76,31 +66,21 @@ internal sealed class MongoPersistCreatedDeploymentTarget(
                 },
                 cancellationToken);
         }
-        catch (MongoWriteException exception) when (MongoDuplicateKey.IsForIndex(
-                                                        exception,
-                                                        DeploymentTargetIndexes.TechnicalName,
-                                                        deploymentTargets.CollectionNamespace.CollectionName))
+        catch (MongoWriteException exception) when (IsAlreadyConnected(exception))
         {
-            return new PersistCreatedDeploymentTargetError(
-                new DeploymentTargetTechnicalNameConflict(deploymentTarget.TechnicalName));
+            return new ClusterAlreadyConnected();
         }
-        catch (MongoWriteException exception) when (MongoDuplicateKey.IsForIndex(
-                                                        exception,
-                                                        DeploymentTargetIndexes.ActivePublicBaseDomain,
-                                                        deploymentTargets.CollectionNamespace.CollectionName))
-        {
-            return new PersistCreatedDeploymentTargetError(
-                new DeploymentTargetPublicBaseDomainConflict(deploymentTarget.Id));
-        }
-        catch (MongoWriteException exception) when (MongoDuplicateKey.IsForIndex(
-                                                        exception,
-                                                        DeploymentTargetIndexes.ClusterIdentity,
-                                                        deploymentTargets.CollectionNamespace.CollectionName) ||
-                                                    MongoDuplicateKey.IsForIdIndex(
-                                                        exception,
-                                                        deploymentTargets.CollectionNamespace.CollectionName))
-        {
-            return new PersistCreatedDeploymentTargetError(new DeploymentTargetIdentityConflict());
-        }
+    }
+
+    // MongoDB reports the first index that refuses the write. With one target, each of them means the same.
+    private bool IsAlreadyConnected(MongoWriteException exception)
+    {
+        var targets = deploymentTargets.CollectionNamespace.CollectionName;
+        return MongoDuplicateKey.IsForIdIndex(exception, settings.CollectionNamespace.CollectionName) ||
+            MongoDuplicateKey.IsForIdIndex(exception, targets) ||
+            MongoDuplicateKey.IsForIndex(exception, DeploymentTargetIndexes.OnlyTarget, targets) ||
+            MongoDuplicateKey.IsForIndex(exception, DeploymentTargetIndexes.TechnicalName, targets) ||
+            MongoDuplicateKey.IsForIndex(exception, DeploymentTargetIndexes.ClusterIdentity, targets) ||
+            MongoDuplicateKey.IsForIndex(exception, DeploymentTargetIndexes.ActivePublicBaseDomain, targets);
     }
 }

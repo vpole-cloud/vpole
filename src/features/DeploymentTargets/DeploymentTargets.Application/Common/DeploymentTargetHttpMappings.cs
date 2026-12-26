@@ -30,13 +30,7 @@ public static class DeploymentTargetHttpMappings
     public static IResult Map(DeploymentTargetPublicBaseDomainConflict error) =>
         MapDomainConflict(error).ToHttpResult();
 
-    public static IResult Map(DeploymentTargetTechnicalNameConflict error) => Problem(
-            HttpStatusCode.Conflict,
-            "deployment-targets.technical-name-conflict",
-            "The catalog technical name is already used")
-        .ToHttpResult();
-
-    public static IResult Map(DeploymentTargetIdentityConflict error) => MapIdentityConflict(error).ToHttpResult();
+    public static IResult Map(ClusterAlreadyConnected error) => MapAlreadyConnected(error).ToHttpResult();
 
     public static IResult Map(DeploymentTargetConnectionRejected error) => MapConnectionRejected(error).ToHttpResult();
 
@@ -87,10 +81,10 @@ public static class DeploymentTargetHttpMappings
         "Deployment target public base domain overlaps another target",
         ("deploymentTargetId", error.DeploymentTargetId));
 
-    private static HttpProblem MapIdentityConflict(DeploymentTargetIdentityConflict _) => Problem(
+    private static HttpProblem MapAlreadyConnected(ClusterAlreadyConnected _) => Problem(
         HttpStatusCode.Conflict,
-        "deployment-targets.identity-conflict",
-        "A deployment target with this Kubernetes cluster identity already exists");
+        "deployment-targets.cluster-already-connected",
+        "This installation already manages a cluster");
 
     private static HttpProblem MapConnectionRejected(DeploymentTargetConnectionRejected error) => Problem(
         HttpStatusCode.UnprocessableEntity,

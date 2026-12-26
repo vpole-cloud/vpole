@@ -116,6 +116,9 @@ public sealed class DeploymentTargetAuditTests(
     {
         SetPlatformAdmin();
         var target = await CreateAsync();
+        // The connected cluster cannot be deleted. Without the setting, this target is not the default one.
+        await Fixture.DbContext.DeploymentTargetSettings.DeleteOneAsync(
+            settings => settings.DefaultDeploymentTargetId == target.Id);
         var reference = DeploymentTargetReferenceFactory.Create(
             target.Id,
             "pole/test-owner",
@@ -146,8 +149,6 @@ public sealed class DeploymentTargetAuditTests(
     {
         SetPlatformAdmin();
         var target = await CreateAsync();
-        await Fixture.DbContext.DeploymentTargetSettings.InsertOneAsync(
-            DeploymentTargetSettings.Create(target.Id, DateTime.UtcNow));
 
         using var response = await Client.DeleteAsync($"{Targets}/{target.Id}");
 

@@ -8,7 +8,6 @@ using System.Web;
 using k8s;
 using k8s.Autorest;
 using Microsoft.Playwright;
-using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Testing;
 using Pole.Tests.E2E.Infrastructure;
 using Xunit;
@@ -28,6 +27,8 @@ public sealed class MultiClusterWebServiceE2ETests(
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
     private readonly TestTimings _timings = new(typeof(MultiClusterWebServiceE2ETests));
 
+    // The journey inventory freezes this name. An installation has one cluster now: the test refuses a second one
+    // and isolates a failure between two services on the only cluster, which Pole reaches from outside.
     [Fact]
     public async Task Two_target_reconciliation_isolates_failure_and_retries_only_failed_target()
     {
@@ -38,50 +39,33 @@ public sealed class MultiClusterWebServiceE2ETests(
                 .Activate();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
         var cancellationToken = timeout.Token;
-        var lab = fixture.LabState;
-        var labA = lab.GetRequiredTarget("workload-a");
-        var labB = lab.GetRequiredTarget("workload-b");
-        Assert.True(labA.HasCapability("multi-cluster") && labB.HasCapability("multi-cluster"));
-        using var clientA = new KubernetesClient(labA.CreateConfiguration());
-        using var clientB = new KubernetesClient(labB.CreateConfiguration());
-        var resources = new TestResourceScope("multi-cluster WebService E2E", timings: _timings);
+        var secondCluster = fixture.LabState.GetRequiredTarget("workload-a");
+        using var client = new KubernetesClient(fixture.LabState.GetRequiredTarget("default").CreateConfiguration());
+        var resources = new TestResourceScope("one-cluster WebService E2E", timings: _timings);
         await resources.RunAsync(async () =>
         {
-            var targetBEnabled = true;
+            var targetEnabled = true;
             var serviceNameA = $"multi-a-{Guid.NewGuid():N}"[..24];
             var serviceNameB = $"multi-b-{Guid.NewGuid():N}"[..24];
 
-            var targetA = await resources.CreateAsync(
-                $"delete deployment target '{labA.Key}'",
-                token => CreateTargetAsync(labA, token),
-                (target, token) => DeleteAdminResourceAsync($"/api/v1/platform/deployment-targets/{target.Id}", token),
-                cancellationToken);
-            var targetB = await resources.CreateAsync(
-                $"delete deployment target '{labB.Key}'",
-                token => CreateTargetAsync(labB, token),
-                (target, token) => DeleteAdminResourceAsync($"/api/v1/platform/deployment-targets/{target.Id}", token),
-                cancellationToken);
-            Assert.NotEqual(targetA.ClusterIdentity, targetB.ClusterIdentity);
+            var target = await ReadOnlyTargetAsync(cancellationToken);
+            var targetId = RequiredString(target, "id");
+            Assert.Equal("Kubeconfig", RequiredString(target.GetProperty("connection"), "kind"));
+            await AssertSecondClusterIsRefusedAsync(secondCluster, cancellationToken);
+            Assert.Equal(targetId, RequiredString(await ReadOnlyTargetAsync(cancellationToken), "id"));
 
-            var computeProfile = await resources.CreateAsync(
-                "delete multi-cluster compute profile",
-                token => CreateComputeProfileAsync(targetA.Id, targetB.Id, token),
-                (profile, token) => DeleteAdminResourceAsync(
-                    $"/api/v1/platform/compute-profiles/{profile.Id}?revision={profile.Revision}",
-                    token),
-                cancellationToken);
-            var namespaceCleanup = resources.CreateConcurrentCleanupGroup("resource-group namespaces");
+            var namespaceCleanup = resources.CreateConcurrentCleanupGroup("resource-group namespace");
             var resourceGroupId = await resources.CreateAsync(
-                "delete multi-cluster resource group",
+                "delete one-cluster resource group",
                 CreateResourceGroupAsync,
                 (id, token) => DeleteTenantResourceAsync($"/api/v1/resource-groups/{id}", token),
                 cancellationToken);
-            async Task<string> CreateServiceAsync(string name, string targetId)
+            async Task<string> CreateServiceAsync(string name)
             {
                 var cleanup = resources.CreateCleanupSequence($"WebService '{name}'");
                 var id = await cleanup.CreateAsync(
                     $"delete WebService '{name}'",
-                    token => CreateWebServiceAsync(name, resourceGroupId, computeProfile.Id, targetId, token),
+                    token => CreateWebServiceAsync(name, resourceGroupId, targetId, token),
                     (created, token) => DeleteTenantResourceAsync($"/api/v1/web-services/{created}", token),
                     cancellationToken);
                 cleanup.Defer(
@@ -90,73 +74,52 @@ public sealed class MultiClusterWebServiceE2ETests(
                 return id;
             }
 
-            var webServiceA = await CreateServiceAsync(serviceNameA, targetA.Id);
-            var webServiceB = await CreateServiceAsync(serviceNameB, targetB.Id);
-            Assert.Equal(
-                targetA.Id,
-                RequiredString(
-                    await WaitForPlacementAsync(webServiceA, IsApplied, cancellationToken),
-                    "deploymentTargetId"));
-            Assert.Equal(
-                targetB.Id,
-                RequiredString(
-                    await WaitForPlacementAsync(webServiceB, IsApplied, cancellationToken),
-                    "deploymentTargetId"));
-            var cells = await WaitForRuntimeCellsAsync(resourceGroupId, targetA.Id, targetB.Id, cancellationToken);
-            var namespaceA = cells[targetA.Id];
-            var namespaceB = cells[targetB.Id];
+            var webServiceA = await CreateServiceAsync(serviceNameA);
+            var webServiceB = await CreateServiceAsync(serviceNameB);
+            foreach (var webServiceId in new[] { webServiceA, webServiceB })
+                Assert.Equal(
+                    targetId,
+                    RequiredString(
+                        await WaitForPlacementAsync(webServiceId, IsApplied, cancellationToken),
+                        "deploymentTargetId"));
+            var namespaceName = await WaitForRuntimeCellAsync(resourceGroupId, targetId, cancellationToken);
             namespaceCleanup.Defer(
-                $"wait for namespace '{namespaceA}' on '{labA.Key}'",
-                token => WaitForNamespaceDeletionAsync(clientA, namespaceA, token));
-            namespaceCleanup.Defer(
-                $"wait for namespace '{namespaceB}' on '{labB.Key}'",
-                token => WaitForNamespaceDeletionAsync(clientB, namespaceB, token));
-            await AssertNamespaceOwnershipAsync(clientA, namespaceA, cancellationToken);
-            await AssertNamespaceOwnershipAsync(clientB, namespaceB, cancellationToken);
-            await WaitForDeploymentAvailableAsync(clientA, serviceNameA, namespaceA, cancellationToken);
-            await WaitForDeploymentAvailableAsync(clientB, serviceNameB, namespaceB, cancellationToken);
+                $"wait for namespace '{namespaceName}'",
+                token => WaitForNamespaceDeletionAsync(client, namespaceName, token));
+            await AssertNamespaceOwnershipAsync(client, namespaceName, cancellationToken);
+            await WaitForDeploymentAvailableAsync(client, serviceNameA, namespaceName, cancellationToken);
+            await WaitForDeploymentAvailableAsync(client, serviceNameB, namespaceName, cancellationToken);
 
-            var initialB = await clientB.AppsV1.ReadNamespacedDeploymentAsync(serviceNameB, namespaceB);
+            var initialB = await client.AppsV1.ReadNamespacedDeploymentAsync(serviceNameB, namespaceName);
             var initialBRelease = RequiredReleaseId(initialB.Metadata.Annotations);
+            var healthyBeforeFailurePlacement = await WaitForPlacementAsync(webServiceA, IsApplied, cancellationToken);
+            var healthyDesiredGeneration = healthyBeforeFailurePlacement.GetProperty("desiredGeneration").GetInt64();
+            var healthyObservedGeneration = healthyBeforeFailurePlacement.GetProperty("observedGeneration").GetInt64();
+            var healthyBeforeFailure = await client.AppsV1.ReadNamespacedDeploymentAsync(serviceNameA, namespaceName);
+            var healthyRelease = RequiredReleaseId(healthyBeforeFailure.Metadata.Annotations);
 
             resources.Defer(
-                "re-enable workload-b deployment target",
+                "re-enable the only deployment target",
                 async token =>
                 {
-                    if (!targetBEnabled)
-                    {
-                        using var get = fixture.CreatePlatformAdminRequest(
-                            HttpMethod.Get,
-                            $"/api/v1/platform/deployment-targets/{targetB.Id}");
-                        var json = await SendJsonAsync(get, token);
-                        var current = targetB with { Revision = json.GetProperty("revision").GetInt64() };
-                        targetB = await UpdateTargetAsync(current, enabled: true, token);
-                    }
+                    if (!targetEnabled)
+                        await SetTargetEnabledAsync(enabled: true, token);
                 });
-            targetBEnabled = false;
-            targetB = await UpdateTargetAsync(targetB, enabled: false, cancellationToken);
-            foreach (var webServiceId in new[] { webServiceA, webServiceB })
-                await SendAsync(
-                    fixture.CreateAuthenticatedRequest(
-                        HttpMethod.Post,
-                        $"/api/v1/web-services/{webServiceId}/redeploy?expectedRevision=1",
-                        fixture.Alpha,
-                        fixture.Alpha.DefaultTenantId),
-                    cancellationToken);
+            targetEnabled = false;
+            await SetTargetEnabledAsync(enabled: false, cancellationToken);
+            await SendAsync(
+                fixture.CreateAuthenticatedRequest(
+                    HttpMethod.Post,
+                    $"/api/v1/web-services/{webServiceB}/redeploy?expectedRevision=1",
+                    fixture.Alpha,
+                    fixture.Alpha.DefaultTenantId),
+                cancellationToken);
 
             var failedB = await WaitForPlacementAsync(
                 webServiceB,
                 item => RequiredString(item, "status") == "Failed" &&
                     RequiredString(item, "failureCode") == "DeploymentTargetDisabled",
                 cancellationToken);
-            var healthyBeforeRetryPlacement = await WaitForPlacementAsync(
-                webServiceA,
-                item => IsApplied(item) && item.GetProperty("resourceRevision").GetInt64() == 2,
-                cancellationToken);
-            var healthyDesiredGeneration = healthyBeforeRetryPlacement.GetProperty("desiredGeneration").GetInt64();
-            var healthyObservedGeneration = healthyBeforeRetryPlacement.GetProperty("observedGeneration").GetInt64();
-            var healthyBeforeRetry = await clientA.AppsV1.ReadNamespacedDeploymentAsync(serviceNameA, namespaceA);
-            var healthyRelease = RequiredReleaseId(healthyBeforeRetry.Metadata.Annotations);
 
             string browserEndpoint;
             using (_timings.Measure("e2e.browser.acquire"))
@@ -188,9 +151,9 @@ public sealed class MultiClusterWebServiceE2ETests(
                 .ClickAsync();
             var confirmation = page.GetByRole(AriaRole.Dialog);
             await Assertions.Expect(confirmation).ToContainTextAsync(RequiredString(failedB, "deploymentId"));
-            await Assertions.Expect(confirmation).ToContainTextAsync(targetB.Id);
-            targetB = await UpdateTargetAsync(targetB, enabled: true, cancellationToken);
-            targetBEnabled = true;
+            await Assertions.Expect(confirmation).ToContainTextAsync(targetId);
+            await SetTargetEnabledAsync(enabled: true, cancellationToken);
+            targetEnabled = true;
             var retryResponse = await page.RunAndWaitForResponseAsync(
                 () => confirmation.GetByRole(
                         AriaRole.Button,
@@ -206,9 +169,9 @@ public sealed class MultiClusterWebServiceE2ETests(
             Assert.Equal("Apply", retryQuery["expectedOperation"]);
 
             await WaitForPlacementAsync(webServiceB, IsApplied, cancellationToken);
-            await WaitForDeploymentAvailableAsync(clientB, serviceNameB, namespaceB, cancellationToken);
-            var healthyAfterRetry = await clientA.AppsV1.ReadNamespacedDeploymentAsync(serviceNameA, namespaceA);
-            var retriedB = await clientB.AppsV1.ReadNamespacedDeploymentAsync(serviceNameB, namespaceB);
+            await WaitForDeploymentAvailableAsync(client, serviceNameB, namespaceName, cancellationToken);
+            var healthyAfterRetry = await client.AppsV1.ReadNamespacedDeploymentAsync(serviceNameA, namespaceName);
+            var retriedB = await client.AppsV1.ReadNamespacedDeploymentAsync(serviceNameB, namespaceName);
 
             var healthyAfterRetryPlacement = await WaitForPlacementAsync(webServiceA, IsApplied, cancellationToken);
             Assert.Equal(
@@ -235,14 +198,22 @@ public sealed class MultiClusterWebServiceE2ETests(
         Assert.Equal(fixture.Identity.RunId, namespaceResource.Metadata.Labels[TestRunIdentity.RunLabel]);
     }
 
-    private async Task<CreatedTarget> CreateTargetAsync(KubernetesLabTarget target, CancellationToken cancellationToken)
+    private async Task<JsonElement> ReadOnlyTargetAsync(CancellationToken cancellationToken)
+    {
+        using var request = fixture.CreatePlatformAdminRequest(HttpMethod.Get, "/api/v1/platform/deployment-targets/");
+        return Assert.Single((await SendJsonAsync(request, cancellationToken)).EnumerateArray());
+    }
+
+    private async Task AssertSecondClusterIsRefusedAsync(
+        KubernetesLabTarget cluster,
+        CancellationToken cancellationToken)
     {
         using var request = fixture.CreatePlatformAdminRequest(HttpMethod.Post, "/api/v1/platform/deployment-targets/");
         request.Content = JsonContent.Create(
             new
             {
-                technicalName = $"e2e-{target.Key}",
-                displayName = $"E2E {target.Key}",
+                technicalName = $"e2e-{cluster.Key}",
+                displayName = $"E2E {cluster.Key}",
                 enabled = true,
                 acceptsWorkloads = true,
                 workloadConfiguration = new
@@ -251,105 +222,40 @@ public sealed class MultiClusterWebServiceE2ETests(
                     {
                         ingressClassName = "traefik",
                         clusterIssuerName = "pole-lab",
-                        publicBaseDomain = target.PublicBaseDomain,
+                        publicBaseDomain = cluster.PublicBaseDomain,
                     },
-                    networkSources = LabNetworkSources(),
+                    networkSources = new { entries = new Dictionary<string, object>() },
                     networkDestinations = new { entries = new Dictionary<string, object>() },
                 },
                 connection = new
                 {
                     kind = "Kubeconfig",
-                    kubeconfig = await File.ReadAllTextAsync(target.KubeconfigPath, cancellationToken),
-                    contextName = target.Context,
+                    kubeconfig = await File.ReadAllTextAsync(cluster.KubeconfigPath, cancellationToken),
+                    contextName = cluster.Context,
                 },
             });
-        var json = await SendJsonAsync(request, cancellationToken);
-        json = await fixture.AllowTargetWithoutEnforcementAsync(
-            RequiredString(json, "id"),
-            json.GetProperty("revision").GetInt64(),
-            cancellationToken);
-        return new CreatedTarget(
-            RequiredString(json, "id"),
-            RequiredString(json, "clusterIdentity"),
-            json.GetProperty("revision").GetInt64(),
-            target);
+        using var response = await fixture.Api.SendAsync(request, cancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+        Assert.Equal("deployment-targets.cluster-already-connected", RequiredString(problem, "code"));
     }
 
-    private async Task<CreatedTarget> UpdateTargetAsync(
-        CreatedTarget target,
-        bool enabled,
-        CancellationToken cancellationToken)
+    private async Task SetTargetEnabledAsync(bool enabled, CancellationToken cancellationToken)
     {
+        var target = await ReadOnlyTargetAsync(cancellationToken);
         using var request = fixture.CreatePlatformAdminRequest(
             HttpMethod.Put,
-            $"/api/v1/platform/deployment-targets/{target.Id}");
+            $"/api/v1/platform/deployment-targets/{RequiredString(target, "id")}");
         request.Content = JsonContent.Create(
             new
             {
-                displayName = $"E2E {target.LabTarget.Key}",
+                displayName = RequiredString(target, "displayName"),
                 enabled,
                 acceptsWorkloads = enabled,
-                workloadConfiguration = new
-                {
-                    ingress = new
-                    {
-                        ingressClassName = "traefik",
-                        clusterIssuerName = "pole-lab",
-                        publicBaseDomain = target.LabTarget.PublicBaseDomain,
-                    },
-                    networkSources = LabNetworkSources(),
-                    networkDestinations = new { entries = new Dictionary<string, object>() },
-                },
-                revision = target.Revision,
+                workloadConfiguration = target.GetProperty("workloadConfiguration"),
+                revision = target.GetProperty("revision").GetInt64(),
             });
-        var json = await SendJsonAsync(request, cancellationToken);
-        return target with { Revision = json.GetProperty("revision").GetInt64() };
-    }
-
-    private static object LabNetworkSources() => new
-    {
-        entries = new Dictionary<string, object>
-        {
-            [DeploymentTargetNetworkSourcesDto.PublicIngressName] = new
-            {
-                kind = "Pod",
-                @namespace = "kube-system",
-                podLabels = new Dictionary<string, string>
-                {
-                    ["app.kubernetes.io/name"] = "traefik",
-                    ["app.kubernetes.io/instance"] = "traefik-kube-system",
-                },
-            },
-        },
-    };
-
-    private async Task<CreatedComputeProfile> CreateComputeProfileAsync(
-        string targetAId,
-        string targetBId,
-        CancellationToken cancellationToken)
-    {
-        using var request = fixture.CreatePlatformAdminRequest(HttpMethod.Post, "/api/v1/platform/compute-profiles/");
-        request.Content = JsonContent.Create(
-            new
-            {
-                technicalName = "e2e-multi-target",
-                displayName = "E2E multi-target",
-                description = "Aspire two-target WebService profile",
-                resources = new
-                {
-                    requests = new { cpuMillis = 50, memoryMi = 64 },
-                    limits = new { cpuMillis = 250, memoryMi = 128 },
-                },
-                architecture = "Any",
-                extendedResources = Array.Empty<object>(),
-                allowedResourceTypes = new[] { "pole/web-service" },
-                tenantAccess = new { kind = "all-tenants", tenantIds = Array.Empty<string>() },
-                targetMappings = new[] { TargetMapping(targetAId), TargetMapping(targetBId) },
-                isEnabled = true,
-                isDefault = false,
-            });
-        var json = await SendJsonAsync(request, cancellationToken);
-        return new CreatedComputeProfile(RequiredString(json, "id"), json.GetProperty("revision").GetInt64());
+        await SendAsync(request, cancellationToken);
     }
 
     private async Task<string> CreateResourceGroupAsync(CancellationToken cancellationToken)
@@ -363,8 +269,8 @@ public sealed class MultiClusterWebServiceE2ETests(
             new
             {
                 name = $"multi-{Guid.NewGuid():N}"[..20],
-                description = "Aspire multi-target E2E",
-                tags = new[] { "e2e", "multi-target" },
+                description = "Aspire one-cluster E2E",
+                tags = new[] { "e2e", "one-cluster" },
             });
         return RequiredString(await SendJsonAsync(request, cancellationToken), "id");
     }
@@ -372,7 +278,6 @@ public sealed class MultiClusterWebServiceE2ETests(
     private async Task<string> CreateWebServiceAsync(
         string name,
         string resourceGroupId,
-        string computeProfileId,
         string deploymentTargetId,
         CancellationToken cancellationToken)
     {
@@ -403,10 +308,9 @@ public sealed class MultiClusterWebServiceE2ETests(
                 {
                     isolationScopeId = (string?)null,
                     deploymentTargetId,
-                    computeProfileId,
                 },
                 replicas = 1,
-                tags = new[] { "e2e", "multi-target" },
+                tags = new[] { "e2e", "one-cluster" },
             });
         return RequiredString(await SendJsonAsync(request, cancellationToken), "webServiceId");
     }
@@ -433,13 +337,12 @@ public sealed class MultiClusterWebServiceE2ETests(
         }
     }
 
-    private async Task<Dictionary<string, string>> WaitForRuntimeCellsAsync(
+    private async Task<string> WaitForRuntimeCellAsync(
         string resourceGroupId,
-        string targetAId,
-        string targetBId,
+        string targetId,
         CancellationToken cancellationToken)
     {
-        using var timing = _timings.Measure("e2e.readiness.WaitForRuntimeCellsAsync");
+        using var timing = _timings.Measure("e2e.readiness.WaitForRuntimeCellAsync");
         while (true)
         {
             using var request = fixture.CreateAuthenticatedRequest(
@@ -447,14 +350,15 @@ public sealed class MultiClusterWebServiceE2ETests(
                 $"/api/v1/resource-groups/{resourceGroupId}/runtime-cells",
                 fixture.Alpha,
                 fixture.Alpha.DefaultTenantId);
-            var json = await SendJsonAsync(request, cancellationToken);
-            var cells = json.EnumerateArray()
-                .Where(item => RequiredString(item, "state") == "ready")
-                .ToDictionary(
-                    item => RequiredString(item, "deploymentTargetId"),
-                    item => RequiredString(item, "kubernetesNamespace"));
-            if (cells.ContainsKey(targetAId) && cells.ContainsKey(targetBId))
-                return cells;
+            var cells = (await SendJsonAsync(request, cancellationToken)).EnumerateArray().ToList();
+            if (cells.Count > 0 && cells.All(item => RequiredString(item, "state") == "ready"))
+            {
+                // Both services share the group's only namespace.
+                var cell = Assert.Single(cells);
+                Assert.Equal(targetId, RequiredString(cell, "deploymentTargetId"));
+                return RequiredString(cell, "kubernetesNamespace");
+            }
+
             await Task.Delay(PollInterval, cancellationToken);
         }
     }
@@ -498,14 +402,6 @@ public sealed class MultiClusterWebServiceE2ETests(
                 path,
                 fixture.Alpha,
                 fixture.Alpha.DefaultTenantId),
-            cancellationToken);
-    }
-
-    private async Task DeleteAdminResourceAsync(string path, CancellationToken cancellationToken)
-    {
-        using var timing = _timings.Measure("e2e.cleanup.DeleteAdminResourceAsync");
-        await DeleteWithConflictRetryAsync(
-            () => fixture.CreatePlatformAdminRequest(HttpMethod.Delete, path),
             cancellationToken);
     }
 
@@ -599,16 +495,6 @@ public sealed class MultiClusterWebServiceE2ETests(
             ? property.GetString()!
             : throw new InvalidOperationException($"Pole response is missing non-empty '{name}'.");
 
-    private static object TargetMapping(string deploymentTargetId) => new
-    {
-        deploymentTargetId,
-        nodeSelector = Array.Empty<object>(),
-        requiredNodeAffinity = Array.Empty<object>(),
-        preferredNodeAffinity = Array.Empty<object>(),
-        tolerations = Array.Empty<object>(),
-        runtimeClassName = (string?)null,
-    };
-
     private static object Probe() => new
     {
         path = "/",
@@ -619,16 +505,4 @@ public sealed class MultiClusterWebServiceE2ETests(
         failureThreshold = 3,
         successThreshold = 1,
     };
-
-    private sealed record CreatedTarget(
-        string Id,
-        string ClusterIdentity,
-        long Revision,
-        KubernetesLabTarget LabTarget
-    );
-
-    private sealed record CreatedComputeProfile(
-        string Id,
-        long Revision
-    );
 }

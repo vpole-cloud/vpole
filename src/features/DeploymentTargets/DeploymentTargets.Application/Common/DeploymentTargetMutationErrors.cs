@@ -27,7 +27,8 @@ public sealed record DeploymentTargetPublicBaseDomainConflict(
     string DeploymentTargetId
 );
 
-public sealed record DeploymentTargetIdentityConflict;
+/// <summary>An installation manages one cluster, and another one cannot replace it.</summary>
+public sealed record ClusterAlreadyConnected;
 
 public sealed record DeploymentTargetConnectionRejected(
     IReadOnlyDictionary<string, string[]> Errors
