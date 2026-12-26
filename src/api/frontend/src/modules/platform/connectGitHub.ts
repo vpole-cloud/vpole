@@ -93,7 +93,7 @@ const choiceErrors: Record<string, ChoiceError> = {
   },
   'git-providers.connections.name-mismatch': {
     at: 'account',
-    text: 'This account was connected to this tenant in the meantime, under another name.',
+    text: 'This account was connected to this tenant in the meantime, under another name. You find it on the page Integrations.',
   },
   'git-providers.connections.name-conflict': {
     at: 'name',
@@ -105,8 +105,12 @@ const choiceErrors: Record<string, ChoiceError> = {
   },
 }
 
+/** Without a known code the answer may have been lost after the account was connected. */
 export const choiceError = (code: string): ChoiceError =>
-  choiceErrors[code] ?? { at: 'form', text: 'The account could not be connected. Try again.' }
+  choiceErrors[code] ?? {
+    at: 'form',
+    text: 'vPole did not confirm that the account is connected. You can try again safely.',
+  }
 
 export const setupExpired = 'git-providers.github.setup-not-found'
 

@@ -220,6 +220,7 @@ function OpeningFailure({ error }: { error: unknown }) {
 }
 
 function Expired() {
+  const { navigation } = useAppServices()
   const { mutation, authorize } = useSetup()
   useEffect(endGitHubSetup, [])
   return (
@@ -227,7 +228,8 @@ function Expired() {
       <strong>This setup can no longer be used</strong>
       <p>
         It is older than ten minutes, was already used, or was started by another user or in another
-        tenant. Nothing was connected and nothing changed on GitHub.
+        tenant. An account that you connected with it is on the page{' '}
+        <a href={navigation.href('integrations')}>Integrations</a>.
       </p>
       <OpeningFailure error={mutation.error} />
       <Button variant="primary" disabled={mutation.busy} onClick={authorize}>
@@ -248,10 +250,11 @@ function AccountForm({ setup, list }: { setup: GitHubSetup; list: GitHubInstalla
   const ready = available.filter((item) => !item.connectedAs)
   const blocked = list.items.filter((item) => item.status !== 'Available')
   const [chosenId, setChosenId] = useState(() => {
-    if (ready.length === 1) return ready[0].installationId
-    return ready.some((item) => item.installationId === setup.installationId)
-      ? setup.installationId
-      : ''
+    // After an installation only that account is meant, also when it cannot be connected yet.
+    const meant = setup.installationId
+      ? ready.filter((item) => item.installationId === setup.installationId)
+      : ready
+    return meant.length === 1 ? meant[0].installationId : ''
   })
   // The name follows the chosen account until the user writes one.
   const [writtenName, setWrittenName] = useState<string | null>(null)

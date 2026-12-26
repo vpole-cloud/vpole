@@ -83,7 +83,12 @@ test('an installed account is chosen and connected once, in the tenant that star
   expect(request.headers['x-pole-tenant-id']).toBe(beta.id)
 
   await page.goBack()
-  await expect(page.getByText('This setup can no longer be used')).toBeVisible()
+  const ended = page.getByRole('alert')
+  await expect(ended).toContainText('This setup can no longer be used')
+  // The setup may be spent because it connected the account.
+  await expect(ended).not.toContainText('Nothing was connected')
+  await ended.getByRole('link', { name: 'Integrations' }).click()
+  await expect(page.getByText('Acme · Organization')).toBeVisible()
 })
 
 test('the offered name follows the account until the user writes one', async ({ page, api }) => {
@@ -116,6 +121,33 @@ test('the account that was just installed is chosen, but only from the list', as
   await page.goto(`${returned}&installation=99`)
   await expect(page.getByRole('radio', { name: 'Acme' })).toBeVisible()
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
+})
+
+test('a lost answer does not say that the account is not connected', async ({ page, api }) => {
+  world(api, [acme])
+  api.on('POST', `${gitHub}/connect`, () => ({ status: 504, body: {} }))
+  await page.goto(returned)
+  await connect(page).click()
+  await expect(page.getByRole('alert')).toContainText('did not confirm')
+
+  refuse(api, 404, 'git-providers.github.setup-not-found')
+  await connect(page).click()
+  await expect(page.getByRole('alert')).toContainText('This setup can no longer be used')
+  await expect(page.getByRole('alert').getByRole('link', { name: 'Integrations' })).toBeVisible()
+})
+
+test('another account is not chosen instead of a new one that cannot be connected', async ({
+  page,
+  api,
+}) => {
+  world(api, [
+    acme,
+    installation('44', 'empty-org', { status: 'IncompleteAccess', repositoryCount: 0 }),
+  ])
+  await page.goto(`${returned}&installation=44`)
+
+  await expect(page.getByText('No repositories yet')).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Acme' })).not.toBeChecked()
 })
 
 test('an account that changed on GitHub offers a new start', async ({ page, api }) => {
