@@ -28,7 +28,7 @@ set; pod observations cover the selected page. Waiting, Accepted, Running, Appli
 remain reconciliation phases, with operation/desired generations, attempts, transition time and
 retry eligibility. This is current durable state, not an audit history. Closing a browser view
 stops observation without cancelling server work. Builds and releases retain their own feature
-state and are displayed separately in the WebService Operations section.
+state and are displayed separately in the WebService Deployments section.
 
 An accepted retry through `POST /resource-deployments/{deploymentId}/retry` appends one
 `pole/resource-deployment.retried` audit record in the same transaction, naming the owning
@@ -81,7 +81,7 @@ Generic retry requires `expectedRevision` and `expectedOperation` query values a
 `pole/resource-deployments.write` (Member), and keeps the atomic state/outbox transaction. Stale
 selections return conflict.
 WebServices use their owner retry endpoint to preserve release bookkeeping. Tenant/group summaries
-link to resources; supported precise retries appear in the owner's Operations section. Browser
+link to resources; supported precise retries appear on the page of the owner. Browser
 reads are fenced on tenant/session/API scope changes, refresh after acknowledged reconnect and
 explicitly mark stale observations. Bearer renewal preserves ordinary drafts, tabs and authorized
 runtime streams while the realtime cookie transport renews. The API is authoritative for Viewer versus writer access:
