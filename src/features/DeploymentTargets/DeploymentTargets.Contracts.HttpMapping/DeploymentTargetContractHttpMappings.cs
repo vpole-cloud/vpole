@@ -86,12 +86,8 @@ public static class DeploymentTargetContractHttpMappings
         error switch
         {
             DeploymentTargetNotFound => ClusterNotFound(),
-            DeploymentTargetDisabled or DeploymentTargetDeletionRequested or DeploymentTargetNewWorkloadsDisabled =>
-                NewWorkloadsUnavailable(),
-            NoDeploymentTargetAcceptsPublicWorkloads => Problem(
-                HttpStatusCode.Conflict,
-                "deployment-targets.public-workloads-unavailable",
-                "The cluster does not take public applications"),
+            NoDeploymentTargetAcceptsWorkloads or DeploymentTargetDisabled or DeploymentTargetDeletionRequested
+                or DeploymentTargetNewWorkloadsDisabled => NewWorkloadsUnavailable(),
             DeploymentTargetPublicIngressUnavailable => PublicAccessUnavailable(),
         };
 

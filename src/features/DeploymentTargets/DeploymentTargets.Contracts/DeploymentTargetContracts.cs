@@ -247,8 +247,6 @@ public delegate Task<AdmitDeploymentTargetForNewWorkloadOutcome> AdmitDeployment
     DeploymentTargetAdmissionRequest request,
     CancellationToken cancellationToken = default);
 
-public sealed record NoDeploymentTargetAcceptsPublicWorkloads;
-
 public sealed record DeploymentTargetPublicIngressUnavailable(
     string DeploymentTargetId
 );
@@ -259,7 +257,7 @@ public union DeploymentTargetPublicIngressAdmissionResult(
     DeploymentTargetDisabled,
     DeploymentTargetDeletionRequested,
     DeploymentTargetNewWorkloadsDisabled,
-    NoDeploymentTargetAcceptsPublicWorkloads,
+    NoDeploymentTargetAcceptsWorkloads,
     DeploymentTargetPublicIngressUnavailable);
 
 public union DeploymentTargetPublicIngressAdmissionError(
@@ -267,7 +265,7 @@ public union DeploymentTargetPublicIngressAdmissionError(
     DeploymentTargetDisabled,
     DeploymentTargetDeletionRequested,
     DeploymentTargetNewWorkloadsDisabled,
-    NoDeploymentTargetAcceptsPublicWorkloads,
+    NoDeploymentTargetAcceptsWorkloads,
     DeploymentTargetPublicIngressUnavailable);
 
 public union DeploymentTargetDomainReservationAdmissionError(

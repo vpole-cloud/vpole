@@ -212,7 +212,7 @@ public sealed class TestDeploymentTargetLookup
     {
         DeploymentTargetPublicIngressAdmissionResult result;
         if ((request.ExplicitDeploymentTargetId ?? Only?.Id) is not { } targetId)
-            result = new NoDeploymentTargetAcceptsPublicWorkloads();
+            result = new NoDeploymentTargetAcceptsWorkloads();
         else if (RejectNewWorkloads)
             result = new DeploymentTargetNewWorkloadsDisabled(targetId);
         else if (!_targets.TryGetValue(targetId, out var target))

@@ -20,7 +20,7 @@ internal sealed class MongoAdmitDeploymentTargetPublicIngressForNewWorkload(
     {
         if ((request.ExplicitDeploymentTargetId ?? (await deploymentTargets.FindOnlyAsync(cancellationToken))?.Id) is
             not { } targetId)
-            return new NoDeploymentTargetAcceptsPublicWorkloads();
+            return new NoDeploymentTargetAcceptsWorkloads();
 
         var resolved = await admitDeploymentTargetForWorkload(targetId, cancellationToken);
         if (resolved is DeploymentTargetWorkloadAdmissionError admissionError)

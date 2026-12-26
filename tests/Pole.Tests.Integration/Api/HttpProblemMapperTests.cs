@@ -181,6 +181,18 @@ public sealed class HttpProblemMapperTests
     }
 
     [Fact]
+    public void Without_a_cluster_every_creation_gets_the_answer_of_a_pause() => Assert.All(
+        [
+            DeploymentTargetContractHttpMappings.MapNewWorkloadAdmissionError(
+                new DeploymentTargetNewWorkloadAdmissionError(new NoDeploymentTargetAcceptsWorkloads())),
+            DeploymentTargetContractHttpMappings.MapPublicIngressAdmissionError(
+                new DeploymentTargetPublicIngressAdmissionError(new NoDeploymentTargetAcceptsWorkloads())),
+            DeploymentTargetContractHttpMappings.MapDomainReservationAdmissionError(
+                new DeploymentTargetDomainReservationAdmissionError(new NoDeploymentTargetAcceptsWorkloads())),
+        ],
+        problem => Assert.Equal("deployment-targets.new-workloads-unavailable", problem.Code));
+
+    [Fact]
     public void DefaultDeploymentTargetAdmissionUsesTheSharedContractMapping()
     {
         var mapper = new HttpProblemMapper(DeploymentTargetContractHttpMappings.All);

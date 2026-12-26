@@ -194,16 +194,14 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
         Assert.IsType<NoDeploymentTargetAcceptsWorkloads>(await RefusalAsync());
     }
 
-    /// <summary>All three admissions refuse for the same cause. Only the wording for public ingress differs.</summary>
+    /// <summary>All three admissions refuse for the same cause.</summary>
     private async Task<object?> RefusalAsync()
     {
         var (workload, ingress, domain) = await AdmitWithoutIdAsync();
         var refused = Assert.IsType<DeploymentTargetNewWorkloadAdmissionError>(workload.Value).Value;
         var cause = refused is DeploymentTargetWorkloadAdmissionError inner ? inner.Value : refused;
         Assert.Equal(cause, Assert.IsType<DeploymentTargetDomainReservationAdmissionError>(domain.Value).Value);
-        Assert.Equal(
-            cause is NoDeploymentTargetAcceptsWorkloads ? new NoDeploymentTargetAcceptsPublicWorkloads() : cause,
-            ingress.Value);
+        Assert.Equal(cause, ingress.Value);
         return cause;
     }
 
