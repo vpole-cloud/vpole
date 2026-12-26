@@ -51,6 +51,11 @@ internal sealed class TelemetryTestSetup(
     internal const string Route = "/api/v1/telemetry/destinations";
     internal const string SecretValue = "telemetry-private-value";
 
+    private readonly TestMetricsSettings metricsSettings = new();
+
+    /// <summary>The metrics setting of each resource of <see cref="TestTelemetryService.PerResource" />.</summary>
+    internal IDictionary<string, TelemetryMetricsEndpoint> MetricsSettings => metricsSettings.Endpoints;
+
     internal IMongoCollection<TelemetryDestination> Destinations =>
         mongo.Database.GetCollection<TelemetryDestination>("TelemetryDestinations");
 
@@ -80,8 +85,9 @@ internal sealed class TelemetryTestSetup(
                         TestTelemetryService.Unbindable,
                         TelemetryPermissions.BindingsRead,
                         TelemetryPermissions.BindingsWrite));
-                services.AddSingleton(
-                    new BindableTelemetryResource(ResourceTypeId.Create(TestTelemetryService.Bindable), "TestService"));
+                services.AddSingleton(TestTelemetryService.Resource);
+                services.AddSingleton(TestTelemetryService.PerResource);
+                services.AddSingleton<ITelemetryMetricsEndpointProvider>(metricsSettings);
                 services.AddSingleton(mongo.Client);
                 services.AddSingleton(mongo.Database);
                 services.AddFeatureMigrations("pole.telemetry", typeof(TelemetrySchemaMigration).Assembly);

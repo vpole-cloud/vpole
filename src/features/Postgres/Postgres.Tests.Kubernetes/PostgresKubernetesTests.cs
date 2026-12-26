@@ -12,6 +12,7 @@ using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Application.Kubernetes;
 using Pole.Features.Postgres.Domain;
 using Pole.Features.Postgres.Tests.Kubernetes.Infrastructure;
+using Pole.Features.Telemetry.Contracts;
 using Xunit;
 using PostgresCluster = Pole.Features.Postgres.Domain.PostgresCluster;
 
@@ -49,10 +50,20 @@ public sealed class PostgresKubernetesTests(
         var result = await ExecuteSimpleSqlAsync(cluster);
 
         Assert.Equal(1, result);
-        // CloudNativePG always serves metrics on this port, so Pole configures nothing for it.
+        // CloudNativePG names the container and always serves metrics, so Pole configures nothing for them.
+        var sources = PostgresTelemetry.Resource.Sources;
+        var endpoint = Assert.Single(Assert.IsType<FixedMetricsEndpoints>(sources.Metrics).Endpoints);
+        var pod = await Kubernetes.CoreV1.ReadNamespacedPodAsync(
+            $"{PostgresClusterKubernetesBuilder.buildResourceName(cluster.Id)}-1",
+            NamespaceName);
+        var container = Assert.Single(pod.Spec.Containers, container => container.Name == endpoint.Container);
+        Assert.Equal(
+            endpoint.Port,
+            Assert.Single(container.Ports, port => port.Name == endpoint.PortName).ContainerPort);
+        Assert.Equal(container.Name, Assert.Single(Assert.IsType<NamedContainerLogs>(sources.Logs).Containers));
         Assert.Contains(
             "\ncnpg_collector_up{",
-            await ReadPodMetricsAsync($"{PostgresClusterKubernetesBuilder.buildResourceName(cluster.Id)}-1", 9187),
+            await ReadPodMetricsAsync(pod.Metadata.Name, endpoint.Port),
             StringComparison.Ordinal);
     }
 

@@ -47,9 +47,8 @@ reported too.
 The result is computed on every read and never stored, so a later change of the default applies at once to every
 resource without its own binding. A delivery selects at least one of logs, metrics and traces.
 
-A resource type can be bound when its feature registers `BindableTelemetryResource` with the type and its manifest
-kind: WebServices, Functions,
-PostgreSQL, Redis and SeaweedFS do. The destination may be in another group of the tenant. That needs
+A resource type can be bound when its feature registers `BindableTelemetryResource` with the type, its manifest
+kind and its [sources](#sources): WebServices, Functions, PostgreSQL, Redis and SeaweedFS do. The destination may be in another group of the tenant. That needs
 `pole/telemetry.destinations.use` in the destination's group, in addition to `pole/telemetry.bindings.write` in
 the resource's group. Opting out and removing a binding name no destination, so they need only the latter. The
 permission is checked when the choice is made; losing it later does not stop delivery.
@@ -58,6 +57,33 @@ A reader of the resource who cannot read the destination gets `"visible": false`
 destination that a binding or a default uses cannot be deleted (409 `telemetry.destination-in-use`); the problem
 does not name the users, because they may be in hidden groups.
 
+## Sources
+
+`TelemetrySources` says what a collector can gather from the pods of a resource type. The feature that owns the type
+declares it once, with the constants of its manifests:
+
+| Kind               | Containers with logs                       | Metrics endpoints, all at `/metrics`                                                     | OTLP |
+| ------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------- | ---- |
+| `WebService`       | Every container; its name is the service's | Port `metrics` with the port and path of the service's setting, or none                  | Yes  |
+| `FunctionApp`      | `function-agent`                           | None                                                                                     | Yes  |
+| `PostgresCluster`  | `postgres`                                 | `metrics` 9187                                                                           | No   |
+| `RedisService`     | `redis`                                    | `metrics` 9121 of the container `metrics`                                                | No   |
+| `SeaweedFSService` | `master`, `volume`, `filer`, `s3`          | `master-metrics` 9324, `volume-metrics` 9325, `filer-metrics` 9326 and `s3-metrics` 9327 | No   |
+
+- The signals that a type can send follow from its sources: every type has logs and metrics, and traces need OTLP. A
+  binding may still select a signal that the type cannot send, because a group default covers different types.
+- CPU and memory are not declared. The kubelet reports them for every container.
+- Labels alone do not select the right containers. The PostgreSQL metadata cluster of a replicated SeaweedFS carries the
+  identity labels of the SeaweedFS service, but it is an internal part: neither its logs nor its metrics port 9187 are
+  declared. The Redis exporter's logs, the backup sidecar and the setup jobs of PostgreSQL, and the repair job of a
+  replicated SeaweedFS are left out too.
+- The declaration opens nothing. NetworkPolicies still close every metrics port that a service does not publish itself.
+
+A type whose endpoints differ per resource declares `MetricsEndpointsPerResource` and registers an
+`ITelemetryMetricsEndpointProvider` as a singleton. WebServices reads the desired setting there, so a new path never
+changes a pod. The server does not start when a type or a manifest kind is registered twice, or when a provider and its
+declaration do not match.
+
 ## Contracts
 
 `Telemetry.Contracts` serves the collectors of #197. Its callers are workers, so it takes a tenant ID and does no
@@ -65,6 +91,7 @@ user authorization:
 
 - `LoadEffectiveTelemetryDestinations`: the effective result for each registered resource of the request whose type
   can be bound.
+- `LoadTelemetryMetricsEndpoints`: the current metrics endpoints of each registered resource of the request.
 - `LoadTelemetryDestination`: endpoint, protocol, TLS mode and header names, without Secret values.
 - `ReadTelemetryDestinationCredentials`: header values and the certificate. `ToString` does not print them. `Denied`
   means the grant is gone and old values must not be used; `Unavailable` means retry.
@@ -127,7 +154,7 @@ removed, but not set.
 ## Tests
 
 - `Telemetry.Tests`: settings rules, transitions, stored shape and the event contract.
-- `Telemetry.Tests.Integration`: the API on Mongo, with grants, rollback, concurrency, tenant isolation, audit and the schema.
+- `Telemetry.Tests.Integration`: sources of a new type, and the API on Mongo, with grants, rollback, concurrency, tenant isolation, audit and the schema.
 - `TelemetryDeclarationTests` in `tests/Pole.Tests.Integration`: apply, resync, blocking, ownership, replacement and
   removal through a repository.
 - `TelemetryDestinationsReadScopeContractTests`, `TelemetryBindingGroupAccessTests` and `TelemetryRoleMatrixTests`

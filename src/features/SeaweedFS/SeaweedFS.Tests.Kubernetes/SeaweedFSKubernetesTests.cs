@@ -14,6 +14,7 @@ using Pole.Features.SeaweedFS.Application.Kubernetes;
 using Pole.Features.SeaweedFS.Application.Services;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.Secrets.Contracts;
+using Pole.Features.Telemetry.Contracts;
 using Pole.Testing;
 using Pole.Workloads;
 using Xunit;
@@ -49,6 +50,7 @@ public sealed class SeaweedFSKubernetesTests(
         await ApplyUntilSucceededAsync(adapter, deployment, ct);
         await WaitForGatewayRolloutAsync(gatewayName, ct);
         await AssertMetricsAsync(deployment, ct);
+        await AssertDeclaredSourcesAsync(deployment, ct);
 
         // Back to the strategy that the operator leaves to Kubernetes: one gateway more than there are nodes.
         await Kubernetes.AppsV1.PatchNamespacedDeploymentAsync(
@@ -108,6 +110,52 @@ public sealed class SeaweedFSKubernetesTests(
                     await ReadPodMetricsAsync(pod.Metadata.Name, endpoint.Port, ct),
                     StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    ///     The operator names the containers and ports. The pods of the metadata cluster carry the same identity labels,
+    ///     and nothing of them is declared.
+    /// </summary>
+    private async Task AssertDeclaredSourcesAsync(
+        ResourceDeploymentReconciliationSnapshot deployment,
+        CancellationToken ct)
+    {
+        var sources = SeaweedFSTelemetry.Resource.Sources;
+        var pods = await InstancePodsAsync();
+        foreach (var endpoint in Assert.IsType<FixedMetricsEndpoints>(sources.Metrics).Endpoints)
+        {
+            var containers = pods.SelectMany(pod => pod.Spec.Containers)
+                .Where(container => container.Name == endpoint.Container)
+                .ToArray();
+            Assert.Equal(3, containers.Length);
+            Assert.All(
+                containers,
+                container => Assert.Equal(
+                    endpoint.Port,
+                    Assert.Single(container.Ports, port => port.Name == endpoint.PortName).ContainerPort));
+        }
+
+        var declared = Assert.IsType<NamedContainerLogs>(sources.Logs).Containers;
+        V1Pod[] metadata = [];
+        // The instance is ready with two of the three metadata pods; the last one can still join.
+        await WaitUntilAsync(
+            async () =>
+            {
+                metadata = (await InstancePodsAsync()).Where(pod => pod.Metadata.Labels.ContainsKey("cnpg.io/cluster"))
+                    .ToArray();
+                return metadata.Count(pod => pod.Spec.Containers.Any(container => container.Name == "postgres")) == 3;
+            },
+            "The metadata cluster did not get its three pods.",
+            TimeSpan.FromMinutes(5),
+            ct);
+        Assert.DoesNotContain(
+            metadata.SelectMany(pod => pod.Spec.Containers),
+            container => declared.Contains(container.Name));
+
+        async Task<IList<V1Pod>> InstancePodsAsync() => (await Kubernetes.CoreV1.ListNamespacedPodAsync(
+            NamespaceName,
+            labelSelector: $"vpole.cloud/resource-deployment-id={deployment.Id}",
+            cancellationToken: ct)).Items;
     }
 
     private async Task ApplyUntilSucceededAsync(

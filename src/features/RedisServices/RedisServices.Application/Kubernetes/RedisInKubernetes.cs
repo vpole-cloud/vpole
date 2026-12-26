@@ -210,7 +210,7 @@ public readonly record struct RedisInKubernetes(
             [
                 new V1Container
                 {
-                    Name = "redis",
+                    Name = RedisResourceDeployment.ContainerName,
                     Image = "redis:8-alpine",
                     Ports =
                     [

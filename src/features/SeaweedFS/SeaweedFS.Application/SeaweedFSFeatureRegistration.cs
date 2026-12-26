@@ -43,10 +43,7 @@ public static class SeaweedFSFeatureRegistration
     public static IServiceCollection AddSeaweedFSFeature(this IServiceCollection services)
     {
         services.AddSeaweedFSAuthorization();
-        services.AddSingleton(
-            new BindableTelemetryResource(
-                SeaweedFSResourceDeployment.ResourceType,
-                SeaweedFSResourceDeployment.GitOpsKind));
+        services.AddSingleton(SeaweedFSTelemetry.Resource);
         services.TryAddSingleton(sp =>
             sp.GetRequiredService<IMongoDatabase>().GetCollection<SeaweedFSService>("SeaweedFS"));
         services.TryAddSingleton(sp =>

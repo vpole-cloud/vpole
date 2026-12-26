@@ -115,6 +115,7 @@ if (!generatingOpenApiDocument)
 {
     await app.Services.InitializePolePlatformAsync();
     app.Services.ValidateBackupProviders();
+    app.Services.ValidateTelemetrySources();
     await app.Services.GetRequiredService<BootstrapDeploymentTargets>()();
     await app.Services.GetRequiredService<BootstrapComputeProfiles>()();
 }

@@ -59,7 +59,7 @@ public static class FunctionAppApplicationRegistration
                 SecretConsumerPlacementRequirement.LiveDeployments,
                 SecretConsumerValueAccess.ProjectionOnly));
         services.AddSingleton(new ResourceConnectionSourceCapability(FunctionResourceDeployment.ResourceType));
-        services.AddSingleton(new BindableTelemetryResource(FunctionResourceDeployment.ResourceType, "FunctionApp"));
+        services.AddSingleton(FunctionTelemetry.Resource);
         services.AddSingleton(FunctionAudit.Actions);
         services.TryAddSingleton<FunctionAppCountQuota>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, FunctionAppCountQuota>());

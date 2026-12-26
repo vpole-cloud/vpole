@@ -10,6 +10,7 @@ namespace Pole.Features.RedisServices.Application.Common;
 public static class RedisResourceDeployment
 {
     public const string KubernetesResourceTypeLabel = "Redis";
+    public const string ContainerName = "redis";
 
     public static ResourceTypeId ResourceType { get; } = ResourceTypeId.Create("pole/redis");
 }

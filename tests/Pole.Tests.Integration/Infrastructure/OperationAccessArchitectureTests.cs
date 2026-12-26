@@ -178,6 +178,49 @@ public sealed class OperationAccessArchitectureTests
                 $"Connections start or end at '{type}', which no locator finds by name."));
     }
 
+    /// <summary>What a collector may gather from each service kind. A change here changes what tenants' destinations get.</summary>
+    [Fact]
+    public void Every_service_kind_declares_its_telemetry_sources()
+    {
+        var registered = ProductionFeatures.ProductionRegistrations
+            .Select(descriptor => descriptor.ImplementationInstance)
+            .OfType<BindableTelemetryResource>()
+            .ToDictionary(resource => resource.DeclarationKind, resource => Describe(resource.Sources));
+
+        Assert.Equal(
+            new Dictionary<string, string>
+            {
+                ["FunctionApp"] = "logs: function-agent; metrics: none; traces: True",
+                ["PostgresCluster"] = "logs: postgres; metrics: postgres/metrics:9187/metrics; traces: False",
+                ["RedisService"] = "logs: redis; metrics: metrics/metrics:9121/metrics; traces: False",
+                ["SeaweedFSService"]
+                    = "logs: master, volume, filer, s3; metrics: master/master-metrics:9324/metrics, " +
+                    "volume/volume-metrics:9325/metrics, filer/filer-metrics:9326/metrics, " +
+                    "s3/s3-metrics:9327/metrics; traces: False",
+                ["WebService"] = "logs: every container; metrics: per resource; traces: True",
+            },
+            registered);
+
+        static string Describe(TelemetrySources sources)
+        {
+            Assert.True(sources.Signals is { Logs: true, Metrics: true });
+            var logs = sources.Logs switch
+            {
+                EveryContainerLogs => "every container",
+                NamedContainerLogs(var containers) => string.Join(", ", containers),
+            };
+            var metrics = sources.Metrics switch
+            {
+                NoMetricsEndpoints => "none",
+                MetricsEndpointsPerResource => "per resource",
+                FixedMetricsEndpoints(var endpoints) => string.Join(
+                    ", ",
+                    endpoints.Select(item => $"{item.Container}/{item.PortName}:{item.Port}{item.Path}")),
+            };
+            return $"logs: {logs}; metrics: {metrics}; traces: {sources.Signals.Traces}";
+        }
+    }
+
     /// <summary>
     ///     A typed additional target, <c>ResourceTarget.Of&lt;TResource&gt;(id, permission)</c>, is checked only when a
     ///     request runs. Every use in production code names a resource with a registered locator and a declared

@@ -9,8 +9,10 @@ using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Application.Kubernetes;
 using Pole.Features.SeaweedFS.Domain;
+using Pole.Features.Telemetry.Contracts;
 using Pole.Workloads;
 using Xunit;
+using SeaweedFSTelemetry = Pole.Features.SeaweedFS.Application.Common.SeaweedFSTelemetry;
 
 namespace Pole.Features.SeaweedFS.Tests;
 
@@ -51,6 +53,21 @@ public sealed class SeaweedFSClusterManifestsTests
         Assert.Equal("10Gi", spec.GetProperty("volume").GetProperty("requests").GetProperty("storage").GetString());
         Assert.Equal("bootstrap", spec.GetProperty("s3").GetProperty("configSecret").GetProperty("name").GetString());
         Assert.Equal("filer", spec.GetProperty("filer").GetProperty("configSecret").GetProperty("name").GetString());
+    }
+
+    /// <summary>The operator names the containers and ports; the cluster test compares the names.</summary>
+    [Fact]
+    public void Each_declared_metrics_port_is_enabled_on_its_component()
+    {
+        var spec = Json(SeaweedFSClusterManifests.Build(Options(SeaweedFSMode.Replicated)).Seaweed).GetProperty("spec");
+        var endpoints = Assert.IsType<FixedMetricsEndpoints>(SeaweedFSTelemetry.Resource.Sources.Metrics).Endpoints;
+
+        Assert.Equal(["master", "volume", "filer", "s3"], endpoints.Select(endpoint => endpoint.Container));
+        Assert.All(
+            endpoints,
+            endpoint => Assert.Equal(
+                endpoint.Port,
+                spec.GetProperty(endpoint.Container!).GetProperty("metricsPort").GetInt32()));
     }
 
     [Fact]

@@ -12,5 +12,6 @@ namespace Pole.Features.Telemetry.Contracts;
 /// </summary>
 public sealed record BindableTelemetryResource(
     ResourceTypeId ResourceType,
-    string DeclarationKind
+    string DeclarationKind,
+    TelemetrySources Sources
 );
