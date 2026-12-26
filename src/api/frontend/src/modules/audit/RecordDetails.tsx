@@ -220,7 +220,7 @@ function ActorFacts({ actor, words }: { actor: AuditActor; words: Words }) {
           )}
           {actor.requestedBy && (
             <Fact label="Started by">
-              {actor.requestedBy.email ?? words.person(actor.requestedBy)}
+              {actor.requestedBy.email || words.person(actor.requestedBy)}
             </Fact>
           )}
         </>
