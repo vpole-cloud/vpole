@@ -218,7 +218,9 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 state.Numbers.TryGetValue(stream, out var numbers) && numbers.Unique == sent &&
                 numbers.Last == sent - 1),
             ct);
-        Record(Fact.RecordsSent, final.Finals.Values.Sum());
+        // c is left out: nothing that it sent can arrive.
+        Record(Fact.RecordsSent, streams.Sum(stream => final.Numbers[stream].Unique));
+        Record(Fact.PodsWithAnEarlyRecord, final.Earliest.Count);
         Record(Fact.RecordsRepeated, streams.Sum(stream => final.Numbers[stream].Total - final.Numbers[stream].Unique));
         Record(Fact.EarliestMillisecondsAfterStart, final.Earliest.Values.Min());
         Record(Fact.LatestFirstMillisecondsAfterStart, final.Earliest.Values.Max());
@@ -635,6 +637,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         EarliestMillisecondsAfterStart = 9,
         LatestFirstMillisecondsAfterStart = 10,
         OpenedLogFiles = 11,
+        PodsWithAnEarlyRecord = 12,
     }
 
     private sealed record Workload(
