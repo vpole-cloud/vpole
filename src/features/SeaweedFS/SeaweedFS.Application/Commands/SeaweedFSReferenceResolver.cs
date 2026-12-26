@@ -93,10 +93,7 @@ internal sealed class SeaweedFSReferenceResolver(
             if (!ResourceTechnicalName.IsValid(targetName))
                 return Unavailable(SeaweedFSReference.DeploymentTarget, targetName);
             var found = await resolveTarget(
-                new NamedDeploymentTargetRequest(
-                    names.TenantId,
-                    SeaweedFSResourceDeployment.ResourceType,
-                    targetName),
+                new NamedDeploymentTargetRequest(names.TenantId, SeaweedFSResourceDeployment.ResourceType, targetName),
                 cancellationToken);
             if (found is DeploymentTargetNewWorkloadAdmissionError paused)
                 return new SeaweedFSCommandError(paused);

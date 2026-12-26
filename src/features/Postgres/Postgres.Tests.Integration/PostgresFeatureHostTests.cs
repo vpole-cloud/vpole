@@ -165,9 +165,7 @@ public sealed class PostgresFeatureHostTests(
             route,
             PostgresTestData.CreatePostgresClusterRequest(group.Id, "rejected-postgres").Body);
         Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
-        Assert.Contains(
-            "deployment-targets.new-workloads-unavailable",
-            await rejected.Content.ReadAsStringAsync());
+        Assert.Contains("deployment-targets.new-workloads-unavailable", await rejected.Content.ReadAsStringAsync());
         Assert.Equal(1, await store.Postgres.CountDocumentsAsync(new BsonDocument()));
         Assert.Equal(
             1,

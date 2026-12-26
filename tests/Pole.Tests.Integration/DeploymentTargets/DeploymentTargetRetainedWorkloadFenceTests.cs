@@ -61,12 +61,13 @@ public sealed class DeploymentTargetRetainedWorkloadFenceTests(
     }
 
     private Task<FenceDeploymentTargetForRetainedWorkloadOutcome> FenceAsync(string targetId) =>
-        new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync<FenceDeploymentTargetForRetainedWorkloadOutcome>(
-            async (transaction, ct) => transaction.Commit(
-                await new MongoFenceDeploymentTargetForRetainedWorkload(DbContext.DeploymentTargets).InvokeAsync(
-                    targetId,
-                    transaction.Session,
-                    ct)));
+        new MongoRunTransaction(Fixture.Client)
+            .InvokeOutcomeAsync<FenceDeploymentTargetForRetainedWorkloadOutcome>(async (transaction, ct) =>
+                transaction.Commit(
+                    await new MongoFenceDeploymentTargetForRetainedWorkload(DbContext.DeploymentTargets).InvokeAsync(
+                        targetId,
+                        transaction.Session,
+                        ct)));
 
     private Task<DeploymentTarget> LoadAsync(string id) =>
         DbContext.DeploymentTargets.Find(target => target.Id == id).SingleAsync();

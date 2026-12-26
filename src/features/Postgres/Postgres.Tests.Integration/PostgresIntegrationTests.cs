@@ -275,13 +275,15 @@ public sealed class PostgresIntegrationTests(
                     FSharpOption<int>.Some(25),
                     FSharpOption<string>.None,
                     null),
-                PostgresTestData.TenantId, user: PostgresTestData.User))).AssertUpdated();
+                PostgresTestData.TenantId,
+                user: PostgresTestData.User))).AssertUpdated();
         var updated = await DbContext.Postgres.Find(item => item.Id == cluster.Id).SingleAsync();
         Assert.Equal(3, updated.Spec.Instances);
 
         var deleted = await Mediator.Send(
             new DeletePostgresClusterRequest(cluster.Id, PostgresTestData.TenantId, user: PostgresTestData.User));
-        Assert.True(Assert.IsAssignableFrom<DeletePostgresClusterOutcome>(deleted.Value).IsPostgresClusterDeletionAccepted);
+        Assert.True(
+            Assert.IsAssignableFrom<DeletePostgresClusterOutcome>(deleted.Value).IsPostgresClusterDeletionAccepted);
     }
 
     [Fact]

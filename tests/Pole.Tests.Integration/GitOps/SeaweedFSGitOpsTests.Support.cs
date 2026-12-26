@@ -98,8 +98,7 @@ public abstract partial class DeclarativePipelineTestBase
         request.ServiceProvider
             .GetRequiredService<ActorContext>()
             .Establish(new UserActor(TestAuditActors.UserId, null, IsPlatformAdministrator: false));
-        var sent = await request.ServiceProvider.GetRequiredService<IMediator>()
-            .Send(command, CancellationToken.None);
+        var sent = await request.ServiceProvider.GetRequiredService<IMediator>().Send(command, CancellationToken.None);
         return Assert.IsType<TOutcome>(sent.Value);
     }
 

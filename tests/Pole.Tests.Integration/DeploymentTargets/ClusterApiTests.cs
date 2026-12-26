@@ -49,7 +49,8 @@ public sealed class ClusterApiTests(
             ["turned off"] = target with { AcceptsWorkloads = false },
             ["evidence missing"] = target with { Capabilities = DeploymentTargetCapabilities.Unknown(1) },
             ["disabled"] = target with { Enabled = false },
-            ["marked for deletion"] = target with { DeletionRequestedAtUtc = DateTime.UtcNow, AcceptsWorkloads = false },
+            ["marked for deletion"]
+                = target with { DeletionRequestedAtUtc = DateTime.UtcNow, AcceptsWorkloads = false },
         };
         foreach (var (cause, value) in paused)
         {

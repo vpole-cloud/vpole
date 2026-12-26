@@ -421,8 +421,7 @@ internal sealed class DeclarativeDomainZoneProvider(
         string tenantId,
         string name,
         IClientSessionHandle session,
-        CancellationToken cancellationToken) => zones
-        .Find(session, DomainFilters.ZoneByTechnicalName(tenantId, name))
+        CancellationToken cancellationToken) => zones.Find(session, DomainFilters.ZoneByTechnicalName(tenantId, name))
         .AnyAsync(cancellationToken);
 
     private static DeclarationProjection Project(string targetId, string label) => new(

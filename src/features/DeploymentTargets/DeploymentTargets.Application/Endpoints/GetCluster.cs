@@ -49,11 +49,7 @@ public sealed class GetClusterHandler(
         CancellationToken cancellationToken = default) =>
         (await loadDeploymentTargets(cancellationToken)).SingleOrDefault() is { } target
             ? ToDto(target)
-            : new ClusterDto(
-                AcceptsWorkloads: false,
-                PublicAccess: false,
-                PublicBaseDomain: null,
-                NetworkPolicy: null);
+            : new ClusterDto(AcceptsWorkloads: false, PublicAccess: false, PublicBaseDomain: null, NetworkPolicy: null);
 
     private static ClusterDto ToDto(DeploymentTarget target)
     {
@@ -70,8 +66,7 @@ public sealed class GetClusterHandler(
 
 public sealed class GetClusterRequestValidator : AbstractValidator<GetClusterRequest>
 {
-    public GetClusterRequestValidator() =>
-        RuleFor(request => request.TenantId).MongoObjectId(TenantHeaders.TenantId);
+    public GetClusterRequestValidator() => RuleFor(request => request.TenantId).MongoObjectId(TenantHeaders.TenantId);
 }
 
 public static class GetClusterEndpoint

@@ -50,8 +50,8 @@ internal sealed class MongoRetainProjectionPlacement(
             return Unavailable(request.ConsumerId);
         var placement = source.ToReconciliationSnapshot().Placement;
         // The source keeps the configuration revision of its creation, so the new placement takes the current one.
-        if (await fenceTarget(placement.DeploymentTargetId, session, ct) is not
-            DeploymentTargetRetainedWorkloadFenced target)
+        if (await fenceTarget(placement.DeploymentTargetId, session, ct) is not DeploymentTargetRetainedWorkloadFenced
+            target)
             return Unavailable(request.ConsumerId);
         var retained = new CreateResourceDeploymentRequest(
             request.DeploymentId,

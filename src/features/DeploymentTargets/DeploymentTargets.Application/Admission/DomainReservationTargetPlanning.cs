@@ -49,8 +49,8 @@ internal sealed class MongoDomainReservationTargetPlanning(
         if (target is null)
             return Unavailable(new DeploymentTargetNotFound(request.DeploymentTargetId));
 
-        if (!request.AlreadyReserved && DeploymentTargetAdmissionSupport.AdmitForWorkload(target) is
-                DeploymentTargetWorkloadAdmissionError error)
+        if (!request.AlreadyReserved &&
+            DeploymentTargetAdmissionSupport.AdmitForWorkload(target) is DeploymentTargetWorkloadAdmissionError error)
             return error switch
             {
                 DeploymentTargetNotFound missing => Unavailable(missing),

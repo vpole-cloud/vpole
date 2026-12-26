@@ -26,8 +26,9 @@ internal sealed class MongoDeploymentTargetPlanningSnapshots(
             return new DeploymentTargetPlanningUnavailable(
                 new DeploymentTargetWorkloadAdmissionError(new DeploymentTargetNotFound(id)));
 
-        if (!request.AlreadyRuns && DeploymentTargetAdmissionSupport.AdmitForWorkload(target) is
-                DeploymentTargetWorkloadAdmissionError unavailable)
+        if (!request.AlreadyRuns &&
+            DeploymentTargetAdmissionSupport.AdmitForWorkload(target) is DeploymentTargetWorkloadAdmissionError
+                unavailable)
             return new DeploymentTargetPlanningUnavailable(unavailable);
 
         var lookup = target.ToLookupDto();

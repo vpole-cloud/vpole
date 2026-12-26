@@ -143,10 +143,10 @@ public sealed class ExistingResourcesDuringPauseTests(
         await EnablePublicWebTargetAsync();
         await AddFunctionGatewayAsync();
         await AssertAppliedAsync(
-            [
-                .. RedisSnapshot(), .. SeaweedFSSnapshot(), .. FunctionSnapshot(),
-                .. WebSnapshot("Public", 0), .. DomainZoneSnapshot(),
-            ]);
+        [
+            .. RedisSnapshot(), .. SeaweedFSSnapshot(), .. FunctionSnapshot(),
+            .. WebSnapshot("Public", 0), .. DomainZoneSnapshot(),
+        ]);
 
         // Without the ownership of the source these are ordinary resources that a user manages.
         await Inventory.DeleteManyAsync(_ => true);
@@ -183,7 +183,8 @@ public sealed class ExistingResourcesDuringPauseTests(
     {
         ImmutableHashSet<string> tags = [$"change-{change}"];
         Assert.IsType<RedisSaved>(
-            (await SendAsUserAsync(new UpdateRedisServiceRequest("cache", new(tags), Data.TenantId).ToCommand())).Value);
+            (await SendAsUserAsync(new UpdateRedisServiceRequest("cache", new(tags), Data.TenantId).ToCommand()))
+            .Value);
         Assert.IsType<SeaweedFSSaved>(
             (await SendAsUserAsync(new UpdateSeaweedFSServiceRequest("media", new(tags), Data.TenantId).ToCommand()))
             .Value);
@@ -207,22 +208,24 @@ public sealed class ExistingResourcesDuringPauseTests(
                     function.Id,
                     new UpdateFunctionAppRequestBody(FunctionRevision(change), tags),
                     Data.TenantId,
-                    Data.User))).AssertHandlerOutcome().Value);
+                    Data.User))).AssertHandlerOutcome()
+            .Value);
     }
 
     private async Task DeleteAsUserAsync()
     {
         Assert.IsType<RedisSaved>((await SendAsUserAsync(new DeleteRedis(Data.TenantId, "cache"))).Value);
         Assert.IsType<SeaweedFSSaved>((await DeleteSeaweedFSAsync("media")).Value);
-        (await Mediator.Send(new DeleteWebServiceRequest((await Service()).Id, Data.TenantId, Data.User))).AssertSuccess();
+        (await Mediator.Send(new DeleteWebServiceRequest((await Service()).Id, Data.TenantId, Data.User)))
+            .AssertSuccess();
         Assert.IsType<DeleteFunctionAppResponse>(
-            (await Mediator.Send(
-                new DeleteFunctionAppRequest((await CurrentFunction()).Id, Data.TenantId, Data.User)))
-            .AssertHandlerOutcome().Value);
+            (await Mediator.Send(new DeleteFunctionAppRequest((await CurrentFunction()).Id, Data.TenantId, Data.User)))
+            .AssertHandlerOutcome()
+            .Value);
         var zone = await DomainZones.Find(item => item.Domain.StartsWith("company.")).SingleAsync();
         Assert.IsType<ManagedDomainZoneDeleted>(
-            (await Mediator.Send(new DeleteDomainZoneRequest(zone.Id, Data.TenantId, Data.User)))
-            .AssertHandlerOutcome().Value);
+            (await Mediator.Send(new DeleteDomainZoneRequest(zone.Id, Data.TenantId, Data.User))).AssertHandlerOutcome()
+            .Value);
     }
 
     private static FunctionRevisionRequest FunctionRevision(int change) => new(
@@ -274,11 +277,10 @@ public sealed class ExistingResourcesDuringPauseTests(
             $"{cause}: {result.Status}, {string.Join(", ", await BlockersAsync(result))}");
     }
 
-    private async Task<IEnumerable<string>> BlockersAsync(RepositoryPipelineResult result) =>
-        (await Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()
-            .Find(item => item.RunId == result.Context!.RunId && item.Blocker != null)
-            .ToListAsync())
-        .Select(item => $"{item.Kind}: {item.Blocker}");
+    private async Task<IEnumerable<string>> BlockersAsync(RepositoryPipelineResult result) => (await Services
+        .GetRequiredService<IMongoCollection<GitOperationReceipt>>()
+        .Find(item => item.RunId == result.Context!.RunId && item.Blocker != null)
+        .ToListAsync()).Select(item => $"{item.Kind}: {item.Blocker}");
 
     private async Task AssertBlockedAsync(ManifestFile[] files, string cause)
     {
@@ -301,11 +303,11 @@ public sealed class ExistingResourcesDuringPauseTests(
         return target;
     }
 
-    private Task ResumeAsync(DeploymentTarget target) =>
-        Targets.ReplaceOneAsync(item => item.Id == target.Id, target);
+    private Task ResumeAsync(DeploymentTarget target) => Targets.ReplaceOneAsync(item => item.Id == target.Id, target);
 
-    private Task<ResourceDeployment> PlacementAsync() =>
-        DbContext.ResourceDeployments.Find(item => item.ResourceType == "pole/web-service").SingleAsync();
+    private Task<ResourceDeployment> PlacementAsync() => DbContext.ResourceDeployments
+        .Find(item => item.ResourceType == "pole/web-service")
+        .SingleAsync();
 
     private static ManifestFile Hostname(int number)
     {
@@ -327,7 +329,8 @@ public sealed class ExistingResourcesDuringPauseTests(
         string replacement)
     {
         Assert.Contains(files, file => file.Content.Contains(text, StringComparison.Ordinal));
-        return files.Select(file => file with { Content = file.Content.Replace(text, replacement, StringComparison.Ordinal) })
+        return files.Select(file =>
+                file with { Content = file.Content.Replace(text, replacement, StringComparison.Ordinal) })
             .ToArray();
     }
 }

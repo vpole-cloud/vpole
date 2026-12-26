@@ -179,8 +179,7 @@ public sealed class CreateWebServiceHandler(
                     isolationScopeId,
                     ExplicitDeploymentTargetId: null,
                     DeploymentTargetRequiredCapabilities.PublicIngress),
-                cancellationToken))
-            .Select(target => new ResolvedResourceDeploymentTarget(
+                cancellationToken)).Select(target => new ResolvedResourceDeploymentTarget(
                 target.DeploymentTargetId,
                 target.WorkloadConfigurationRevision,
                 ResourceDeploymentIngressConfiguration.Create(
@@ -189,9 +188,9 @@ public sealed class CreateWebServiceHandler(
                     target.PublicBaseDomain,
                     [])))
             .ToArray()
-            : workloadTargets
-            .Select(target => new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null))
-            .ToArray();
+            : workloadTargets.Select(target =>
+                    new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null))
+                .ToArray();
 
         if (!string.IsNullOrEmpty(requestedTargetId))
             return eligible.SingleOrDefault(target => target.DeploymentTargetId == requestedTargetId) is { } requested

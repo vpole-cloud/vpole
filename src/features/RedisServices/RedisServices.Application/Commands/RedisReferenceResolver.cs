@@ -78,10 +78,7 @@ internal sealed class RedisReferenceResolver(
             if (!ResourceTechnicalName.IsValid(targetName))
                 return Unavailable(RedisReference.DeploymentTarget, targetName);
             var found = await resolveTarget(
-                new NamedDeploymentTargetRequest(
-                    names.TenantId,
-                    RedisResourceDeployment.ResourceType,
-                    targetName),
+                new NamedDeploymentTargetRequest(names.TenantId, RedisResourceDeployment.ResourceType, targetName),
                 cancellationToken);
             if (found is DeploymentTargetNewWorkloadAdmissionError paused)
                 return new RedisCommandError(paused);
