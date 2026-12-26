@@ -61,10 +61,12 @@ public sealed class PostgresKubernetesTests(
             endpoint.Port,
             Assert.Single(container.Ports, port => port.Name == endpoint.PortName).ContainerPort);
         Assert.Equal(container.Name, Assert.Single(Assert.IsType<NamedContainerLogs>(sources.Logs).Containers));
-        Assert.Contains(
-            "\ncnpg_collector_up{",
-            await ReadPodMetricsAsync(pod.Metadata.Name, endpoint.Port),
-            StringComparison.Ordinal);
+        var page = await ReadPodMetricsAsync(pod.Metadata.Name, endpoint.Port);
+        Assert.Contains("\ncnpg_collector_up{", page, StringComparison.Ordinal);
+        // The collector drops a scrape of more than 10,000 samples, so an empty cluster has to stay far below.
+        var samples = page.Split('\n').Count(line => line.Length > 0 && line[0] != '#');
+        new TestPhaseJournal("postgres-metrics-page").Record(TestPhase.Action, observationVersion: samples);
+        Assert.InRange(samples, 1, 2_000);
     }
 
     private static PostgresCluster BuildOperatorCluster() => PostgresCluster.Create(

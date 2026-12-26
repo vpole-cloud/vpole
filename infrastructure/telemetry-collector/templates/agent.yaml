@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ .Release.Name }}-agent
+  labels: {{- include "vpole-telemetry.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: agent }
+  template:
+    metadata:
+      labels:
+        {{- include "vpole-telemetry.labels" . | nindent 8 }}
+        app.kubernetes.io/component: agent
+      annotations:
+        checksum/config: {{ include "vpole-telemetry.agent.config" . | sha256sum }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}-agent
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      tolerations: {{- toYaml .Values.agent.tolerations | nindent 8 }}
+      containers:
+        - name: collector
+          image: {{ include "vpole-telemetry.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [--config=/etc/vpole-telemetry/config/config.yaml]
+          env:
+            - { name: NODE_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
+            - { name: NODE_IP, valueFrom: { fieldRef: { fieldPath: status.hostIP } } }
+            - { name: POD_IP, valueFrom: { fieldRef: { fieldPath: status.podIP } } }
+          ports:
+            - { name: health, containerPort: 13133 }
+          readinessProbe: { httpGet: { path: /, port: health } }
+          # Log files belong to root. Root without capabilities can read only its own files.
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+            seccompProfile: { type: RuntimeDefault }
+          resources: {{- toYaml .Values.agent.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/vpole-telemetry/config, readOnly: true }
+            - { name: tls, mountPath: /etc/vpole-telemetry/tls, readOnly: true }
+            - { name: logs, mountPath: /var/log/pods, readOnly: true }
+            - { name: state, mountPath: /var/lib/vpole-telemetry }
+      volumes:
+        - { name: config, configMap: { name: {{ .Release.Name }}-agent } }
+        - { name: tls, secret: { secretName: {{ .Values.agent.tlsSecretName }} } }
+        - { name: logs, hostPath: { path: /var/log/pods, type: Directory } }
+        - { name: state, hostPath: { path: {{ .Values.agent.statePath }}, type: DirectoryOrCreate } }

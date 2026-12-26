@@ -1,0 +1,50 @@
+image:
+  repository: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s
+  tag: 0.167.0
+  # Decides which image runs; the tag only names it. Empty it to use the tag alone.
+  digest: sha256:53f16a8cca602d54c74f5f54da68911ee3a18c04a7ad3be7ef8ec5877c50fa51
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The same value as kubernetes:NamespaceNamePrefix of vPole. The agent opens log files of runtime cells with this prefix
+# and of no other namespace.
+namespacePrefix: prod-pole
+
+# The exporter that vPole runs in its own namespace.
+exporter:
+  host: vpole-telemetry-exporter.vpole-telemetry-export.svc
+  port: 4317
+
+metrics:
+  interval: 30s
+  timeout: 10s
+  # A target over any limit loses that scrape. Other targets keep theirs.
+  limits:
+    samples: 10000
+    labels: 30
+    labelNameLength: 128
+    labelValueLength: 1024
+    bodySize: 20MB
+
+kubelet:
+  interval: 30s
+  # Set this only when the kubelets serve certificates that the cluster CA did not sign.
+  insecureSkipVerify: false
+
+agent:
+  # Client certificate for the exporter: tls.crt, tls.key and ca.crt.
+  tlsSecretName: vpole-telemetry-agent-tls
+  # Read positions of log files survive a restart of the agent here, on each node.
+  statePath: /var/lib/vpole-telemetry-agent
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+  tolerations:
+    - operator: Exists
+
+receiver:
+  replicas: 2
+  tlsSecretName: vpole-telemetry-receiver-tls
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }

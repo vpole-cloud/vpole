@@ -1,0 +1,135 @@
+{{- define "vpole-telemetry.agent.config" }}
+extensions:
+  health_check: { endpoint: "${env:POD_IP}:13133" }
+  file_storage: { directory: /var/lib/vpole-telemetry, create_directory: false }
+receivers:
+  file_log:
+    # A runtime cell is named <prefix>-t-<8 characters of the tenant>-is-<24 characters of the scope>.
+    include: ["/var/log/pods/{{ .Values.namespacePrefix }}-t-????????-is-????????????????????????_*_*/*/*.log"]
+    # Pods that start while the agent restarts must not lose their first lines.
+    start_at: beginning
+    include_file_path: true
+    include_file_name: false
+    storage: file_storage
+    retry_on_failure: { enabled: true, max_elapsed_time: 0s }
+    operators:
+      - { type: container }
+  kubelet_stats:
+    auth_type: serviceAccount
+    endpoint: "https://${env:NODE_IP}:10250"
+    collection_interval: {{ .Values.kubelet.interval }}
+    insecure_skip_verify: {{ .Values.kubelet.insecureSkipVerify }}
+    metric_groups: [container]
+    metrics:
+      container.filesystem.available: { enabled: false }
+      container.filesystem.capacity: { enabled: false }
+      container.filesystem.usage: { enabled: false }
+      container.memory.major_page_faults: { enabled: false }
+      container.memory.page_faults: { enabled: false }
+  prometheus:
+    config:
+      global:
+        scrape_interval: {{ .Values.metrics.interval }}
+        scrape_timeout: {{ .Values.metrics.timeout }}
+      scrape_configs:
+        - job_name: vpole-managed
+          {{- include "vpole-telemetry.agent.scrape" . | nindent 10 }}
+          kubernetes_sd_configs:
+            - role: pod
+              selectors:
+                - { role: pod, field: "spec.nodeName=${env:NODE_NAME}", label: vpole.cloud/resource-id }
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_container_name, __meta_kubernetes_pod_container_port_name]
+              regex: {{ include "vpole-telemetry.agent.managed" . | quote }}
+              action: keep
+        - job_name: vpole-web-services
+          {{- include "vpole-telemetry.agent.scrape" . | nindent 10 }}
+          kubernetes_sd_configs:
+            - role: endpointslice
+              selectors:
+                - { role: pod, field: "spec.nodeName=${env:NODE_NAME}", label: vpole.cloud/resource-id }
+                - { role: service, label: vpole.cloud/resource-id }
+                - { role: endpointslice, label: vpole.cloud/resource-id }
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_pod_node_name]
+              regex: "${env:NODE_NAME}"
+              action: keep
+            - source_labels: [__meta_kubernetes_pod_container_port_name]
+              regex: metrics
+              action: keep
+            # The path is a setting of the web service. vPole writes it on the Service, so a new path keeps the pods.
+            - source_labels: [__meta_kubernetes_service_annotation_vpole_cloud_metrics_path]
+              regex: (/.*)
+              target_label: __metrics_path__
+processors:
+  memory_limiter: { check_interval: 1s, limit_percentage: 75, spike_limit_percentage: 20 }
+  {{- include "vpole-telemetry.strip" (dict "resource" "^vpole[.]" "traces" false) | nindent 2 }}
+  k8s_attributes:
+    auth_type: serviceAccount
+    filter:
+      node_from_env_var: NODE_NAME
+      labels: [{ key: vpole.cloud/resource-id, op: exists }]
+    wait_for_metadata: true
+    wait_for_metadata_timeout: 30s
+    {{- include "vpole-telemetry.extract" . | nindent 4 }}
+    pod_association:
+      - sources: [{ from: resource_attribute, name: k8s.pod.uid }]
+  filter/unknown:
+    error_mode: propagate
+    logs: { log_record: [{{ include "vpole-telemetry.unknown" . | squote }}] }
+    metrics: { metric: [{{ include "vpole-telemetry.unknown" . | squote }}] }
+  resource/internal:
+    attributes: [{ key: vpole.namespace.tenant.id, action: delete }]
+exporters:
+  # Logs wait in their files: a position is stored only after the exporter accepted the lines.
+  otlp_grpc/logs:
+    {{- include "vpole-telemetry.exporter" (dict "root" .) | nindent 4 }}
+    sending_queue: { enabled: false }
+    retry_on_failure: { enabled: false }
+  otlp_grpc/metrics:
+    {{- include "vpole-telemetry.exporter" (dict "root" .) | nindent 4 }}
+    sending_queue: { enabled: true, queue_size: 200 }
+    retry_on_failure: { enabled: true, max_elapsed_time: 120s }
+service:
+  extensions: [health_check, file_storage]
+  telemetry:
+    {{- include "vpole-telemetry.telemetry" . | nindent 4 }}
+  pipelines:
+    logs:
+      receivers: [file_log]
+      processors: [memory_limiter, resource/strip, transform/strip, k8s_attributes, filter/unknown, resource/internal]
+      exporters: [otlp_grpc/logs]
+    metrics:
+      receivers: [prometheus, kubelet_stats]
+      processors: [memory_limiter, resource/strip, transform/strip, k8s_attributes, filter/unknown, resource/internal]
+      exporters: [otlp_grpc/metrics]
+{{- end }}
+
+{{- /* Container and port name of every managed service that declares a metrics endpoint in TelemetrySources. */}}
+{{- define "vpole-telemetry.agent.managed" -}}
+postgres;metrics|metrics;metrics|master;master-metrics|volume;volume-metrics|filer;filer-metrics|s3;s3-metrics
+{{- end }}
+
+{{- define "vpole-telemetry.agent.scrape" -}}
+{{- $limits := .Values.metrics.limits -}}
+# A workload could redirect the agent to an address that only the agent reaches.
+follow_redirects: false
+sample_limit: {{ int64 $limits.samples }}
+label_limit: {{ int64 $limits.labels }}
+label_name_length_limit: {{ int64 $limits.labelNameLength }}
+label_value_length_limit: {{ int64 $limits.labelValueLength }}
+body_size_limit: {{ $limits.bodySize }}
+metric_relabel_configs:
+  # The receiver turns the labels of target_info into resource attributes, which could forge the pod.
+  - source_labels: [__name__]
+    regex: target_info
+    action: drop
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-agent
+  labels: {{- include "vpole-telemetry.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    {{- include "vpole-telemetry.agent.config" . | nindent 4 }}
