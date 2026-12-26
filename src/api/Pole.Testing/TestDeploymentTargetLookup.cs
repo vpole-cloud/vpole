@@ -90,6 +90,20 @@ public sealed class TestDeploymentTargetLookup
         };
     }
 
+    /// <summary>Saves new workload settings of the default target, as an administrator does.</summary>
+    public void ChangeWorkloadConfiguration()
+    {
+        var target = _targets[Target.Id];
+        _targets[Target.Id] = target with
+        {
+            Revision = target.Revision + 1,
+            WorkloadConfiguration = target.WorkloadConfiguration with
+            {
+                Revision = target.WorkloadConfiguration.Revision + 1,
+            },
+        };
+    }
+
     public void AddIneligiblePublicIngressTarget(string id, string publicBaseDomain)
     {
         AddEligibleTarget(id, publicBaseDomain);
@@ -309,6 +323,16 @@ public sealed class TestDeploymentTargetLookup
                 request.RemovedDeploymentTargetIds.ToArray()));
         return Task.FromResult<ApplyDeploymentTargetReferenceChangesOutcome>(new DeploymentTargetReferencesChanged());
     }
+
+    public Task<FenceDeploymentTargetForRetainedWorkloadOutcome> FenceForRetainedWorkloadAsync(
+        string deploymentTargetId,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<FenceDeploymentTargetForRetainedWorkloadOutcome>(
+            _targets.TryGetValue(deploymentTargetId, out var target) && target is
+                { Enabled: true, DeletionRequested: false }
+                ? new DeploymentTargetRetainedWorkloadFenced(target.WorkloadConfiguration.Revision)
+                : new DeploymentTargetRetainedWorkloadRejected(deploymentTargetId));
 
     public Task<FenceDeploymentTargetWorkloadConfigurationsOutcome> FenceManyOutcomeAsync(
         IReadOnlyList<DeploymentTargetWorkloadConfigurationFenceRequest> requests,

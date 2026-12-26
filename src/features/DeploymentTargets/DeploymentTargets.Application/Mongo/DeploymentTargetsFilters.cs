@@ -156,6 +156,13 @@ internal static class DeploymentTargetFilters
             Builders<DeploymentTarget>.Filter.Lt(target => target.ReferenceFence, long.MaxValue));
     }
 
+    public static FilterDefinition<DeploymentTarget> FenceableForRetainedWorkload(string deploymentTargetId) =>
+        Builders<DeploymentTarget>.Filter.And(
+            Builders<DeploymentTarget>.Filter.Eq(target => target.Id, deploymentTargetId),
+            Builders<DeploymentTarget>.Filter.Eq(target => target.Enabled, true),
+            NotPendingDeletion(),
+            Builders<DeploymentTarget>.Filter.Lt(target => target.ReferenceFence, long.MaxValue));
+
     public static FilterDefinition<DeploymentTarget> FenceableReferences(
         IReadOnlyCollection<string> deploymentTargetIds,
         bool requireAdmission,

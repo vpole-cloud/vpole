@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Common;
 using Pole.Features.ResourceDeployments.Application.Mongo;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -14,6 +15,7 @@ internal sealed class MongoRetainProjectionPlacement(
     IMongoCollection<ResourceDeployment> deployments,
     IEnumerable<ResourceDeploymentAdapterDescriptor> registered,
     FenceRegisteredResource fenceResource,
+    FenceDeploymentTargetForRetainedWorkload fenceTarget,
     MongoCreateResourceDeploymentSet create
 )
 {
@@ -47,6 +49,10 @@ internal sealed class MongoRetainProjectionPlacement(
             source.ResourceGroupId != consumer.ResourceGroupId)
             return Unavailable(request.ConsumerId);
         var placement = source.ToReconciliationSnapshot().Placement;
+        // The source keeps the configuration revision of its creation, so the new placement takes the current one.
+        if (await fenceTarget(placement.DeploymentTargetId, session, ct) is not
+            DeploymentTargetRetainedWorkloadFenced target)
+            return Unavailable(request.ConsumerId);
         var retained = new CreateResourceDeploymentRequest(
             request.DeploymentId,
             request.TenantId,
@@ -54,11 +60,11 @@ internal sealed class MongoRetainProjectionPlacement(
             request.ConsumerId,
             source.ResourceGroupId,
             source.IsolationScopeId,
-            new(placement.DeploymentTargetId, placement.TargetWorkloadConfigurationRevision, null),
+            new(placement.DeploymentTargetId, target.WorkloadConfigurationRevision, null),
             placement.Compute,
             null,
             descriptor.PlacementCapability);
-        var result = await create.PersistSetAsync(new([retained]), session, ct, retainsCompute: true);
+        var result = await create.PersistSetAsync(new([retained]), session, ct, retainsPlacement: true);
         return result switch
         {
             CreatedResourceDeployments success => success.Placements.Single(),

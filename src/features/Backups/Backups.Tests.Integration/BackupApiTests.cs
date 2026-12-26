@@ -586,6 +586,33 @@ public sealed class BackupApiTests(
     }
 
     [Fact]
+    public async Task First_backup_into_a_destination_works_after_the_cluster_settings_changed()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
+        var input = await BackupTestSetup.StorageAsync(client);
+        using var created = await client.PostAsJsonAsync(Route + "/destinations", input);
+        created.EnsureSuccessStatusCode();
+        var destination = (await created.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var sourceType = ResourceTypeId.Create(host.Services.GetRequiredService<TestBackupProvider>().ResourceType);
+        var sourceId = ObjectId.GenerateNewId().ToString();
+        await using var scope = host.Services.CreateAsyncScope();
+        await setup.SeedSourceAsync(
+            scope.ServiceProvider,
+            input,
+            sourceType,
+            sourceId,
+            ObjectId.GenerateNewId().ToString());
+        host.Services.GetRequiredService<TestDeploymentTargetLookup>().ChangeWorkloadConfiguration();
+
+        using var accepted = await client.PostAsJsonAsync(
+            Route + "/policies",
+            new BackupPolicyInput("daily", sourceType.Value, sourceId, destination.Id, "0 2 * * *", false, 30));
+
+        Assert.True(accepted.StatusCode == HttpStatusCode.Created, await accepted.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Retained_placement_inherits_authorized_source_and_catalog_survives_source_removal()
     {
         await using var host = await setup.StartAsync();

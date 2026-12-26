@@ -34,16 +34,17 @@ internal sealed class MongoCreateResourceDeploymentSet(
         request,
         session,
         cancellationToken,
-        retainsCompute: false);
+        retainsPlacement: false);
 
     /// <summary>
-    ///     A set that retains its compute copies it from another placement, so it selects no compute profile.
+    ///     A set that retains its placement copies target and compute from a workload that already runs. It selects no
+    ///     compute profile, and the caller has fenced the target.
     /// </summary>
     internal async Task<CreateResourceDeploymentSetOutcome> PersistSetAsync(
         CreateResourceDeploymentSetRequest request,
         IClientSessionHandle session,
         CancellationToken cancellationToken,
-        bool retainsCompute)
+        bool retainsPlacement)
     {
         ResourceDeploymentPersistenceGuards.EnsureActiveTransaction(session, "Resource deployment creation");
         ArgumentNullException.ThrowIfNull(request);
@@ -97,23 +98,26 @@ internal sealed class MongoCreateResourceDeploymentSet(
                 cancellationToken))
             return new CreateResourceDeploymentError(new ResourcePlacementUnavailable(first.ResourceGroupId));
 
-        var targetFenceRequests = request.Deployments
-            .Select(item => new DeploymentTargetWorkloadConfigurationFenceRequest(
-                item.Target.DeploymentTargetId,
-                item.Target.WorkloadConfigurationRevision))
-            .Distinct()
-            .ToArray();
-        var targetFence = await fenceDeploymentTargetWorkloadConfigurations(
-            targetFenceRequests,
-            session,
-            cancellationToken);
-        if (targetFence is DeploymentTargetWorkloadConfigurationFenceRejected)
-            return new CreateResourceDeploymentError(
-                new ResourceDeploymentTargetConfigurationChanged(
-                    targetFenceRequests.Select(request => request.DeploymentTargetId).ToArray()));
+        if (!retainsPlacement)
+        {
+            var targetFenceRequests = request.Deployments
+                .Select(item => new DeploymentTargetWorkloadConfigurationFenceRequest(
+                    item.Target.DeploymentTargetId,
+                    item.Target.WorkloadConfigurationRevision))
+                .Distinct()
+                .ToArray();
+            var targetFence = await fenceDeploymentTargetWorkloadConfigurations(
+                targetFenceRequests,
+                session,
+                cancellationToken);
+            if (targetFence is DeploymentTargetWorkloadConfigurationFenceRejected)
+                return new CreateResourceDeploymentError(
+                    new ResourceDeploymentTargetConfigurationChanged(
+                        targetFenceRequests.Select(request => request.DeploymentTargetId).ToArray()));
+        }
 
         var compute = request.Deployments.Select(item => item.Compute.ToDomain()).ToArray();
-        if (!retainsCompute)
+        if (!retainsPlacement)
         {
             var computeFenceRequests = request.Deployments
                 .Select(item => new ComputeProfileResolutionFenceRequest(

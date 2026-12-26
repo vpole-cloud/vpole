@@ -304,6 +304,8 @@ public sealed class TestApiApplication : IAsyncDisposable
             deploymentTargetLookup.ApplyChangesOutcomeAsync);
         builder.Services.AddSingleton<FenceDeploymentTargetWorkloadConfigurations>(
             deploymentTargetLookup.FenceManyOutcomeAsync);
+        builder.Services.AddSingleton<FenceDeploymentTargetForRetainedWorkload>(
+            deploymentTargetLookup.FenceForRetainedWorkloadAsync);
         builder.Services.AddSingleton(new HarborOptions());
         builder.Services.AddContainerRegistriesFeature(builder.Configuration);
         builder.Services.AddSingleton<TestSourceBuildJobDispatcher>();

@@ -280,6 +280,7 @@ public sealed class DeploymentTargetProductionDiTests(
         AssertResolved<AdmitDeploymentTargetPublicIngressForDomainReservation>(scope.ServiceProvider);
         AssertResolved<ApplyDeploymentTargetReferenceChanges>(scope.ServiceProvider);
         AssertResolved<FenceDeploymentTargetWorkloadConfigurations>(scope.ServiceProvider);
+        AssertResolved<FenceDeploymentTargetForRetainedWorkload>(scope.ServiceProvider);
         AssertResolved<RewrapDeploymentTargetCredentials>(scope.ServiceProvider);
     }
 
