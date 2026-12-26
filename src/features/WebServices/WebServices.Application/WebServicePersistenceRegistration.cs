@@ -32,6 +32,7 @@ public static class WebServicePersistenceRegistration
         services.TryAddSingleton(serviceProvider => serviceProvider.GetRequiredService<IMongoDatabase>()
             .GetCollection<WebServiceDeploymentToken>("WebServiceDeploymentTokens"));
         services.AddScoped<IResourceConnectionDestinationCapability, MongoLoadWebServiceConnectionEndpoints>();
+        services.AddScoped<IResourceConnectionDestinationNameCapability, MongoLoadWebServiceConnectionEndpoints>();
         services.AddCapability<MongoLoadWebServiceById, LoadWebServiceById>(x => x.InvokeAsync);
         services.AddCapability<MongoWebServiceExists, SourceBuildWebServiceExists>(x => x.InvokeAsync);
         services.AddCapability<MongoAdmitSourceBuildWebService, AdmitSourceBuildWebService>(x => x.InvokeAsync);

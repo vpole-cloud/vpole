@@ -31,6 +31,11 @@ public sealed class PrivateAccessResourceNameCatalog(
         return id is null ? null : new PrivateAccessNamedResource(destination.ResourceType, id);
     }
 
+    /// <summary>The short kind of a resource type, or null when no provider publishes one.</summary>
+    internal string? FindKind(ResourceTypeId resourceType) => destinations.Values
+        .SingleOrDefault(destination => destination.ResourceType == resourceType)
+        ?.Kind;
+
     private static IReadOnlyDictionary<string, IResourceConnectionDestinationNameCapability> Build(
         IEnumerable<IResourceConnectionDestinationNameCapability> capabilities)
     {

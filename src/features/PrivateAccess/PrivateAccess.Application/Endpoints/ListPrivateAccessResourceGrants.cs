@@ -34,6 +34,7 @@ public sealed record PrivateAccessResourceGrantOption(
     string GrantId,
     string ResourceDeploymentId,
     string EndpointId,
+    string EndpointName,
     DateTime ExpiresAtUtc
 );
 
@@ -84,7 +85,9 @@ public sealed class ListPrivateAccessResourceGrantsHandler(
         var options = new List<PrivateAccessResourceGrantOption>();
         foreach (var grant in candidates)
         {
-            if (!available.ContainsKey((grant.ResourceId, grant.ResourceDeploymentId, grant.EndpointId)))
+            if (!available.TryGetValue(
+                    (grant.ResourceId, grant.ResourceDeploymentId, grant.EndpointId),
+                    out var route))
                 continue;
 
             options.Add(
@@ -92,6 +95,7 @@ public sealed class ListPrivateAccessResourceGrantsHandler(
                     grant.Id,
                     grant.ResourceDeploymentId,
                     grant.EndpointId,
+                    route.Endpoint.DisplayName,
                     grant.ExpiresAtUtc));
         }
 

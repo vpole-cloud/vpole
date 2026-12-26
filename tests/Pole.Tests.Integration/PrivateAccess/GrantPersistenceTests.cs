@@ -11,6 +11,7 @@ using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.ASP.Helpers;
 using Pole.Features.Audit.Application;
 using Pole.Features.Audit.Contracts;
 using Pole.Features.Audit.Domain;
@@ -19,6 +20,7 @@ using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.PrivateAccess.Application;
 using Pole.Features.PrivateAccess.Application.Consumers;
+using Pole.Features.PrivateAccess.Application.Endpoints;
 using Pole.Features.PrivateAccess.Application.Grants;
 using Pole.Features.PrivateAccess.Application.Sessions;
 using Pole.Features.PrivateAccess.Contracts;
@@ -622,6 +624,23 @@ public sealed class GrantPersistenceTests(
     }
 
     [Fact]
+    public async Task Own_grant_list_reads_every_name_once_and_shows_the_id_of_an_unnamed_endpoint()
+    {
+        var first = await CreateGrantAsync();
+        var second = await CreateGrantAsync();
+        endpointCapability.DisplayName = " ";
+
+        using var scope = provider.CreateScope();
+        var outcome = await ActivatorUtilities.CreateInstance<ListPrivateAccessGrantsHandler>(scope.ServiceProvider)
+            .HandleAsync(new ListPrivateAccessGrantsRequest(TenantId, new ClaimValue(SubjectId)));
+
+        var grants = Assert.IsType<PrivateAccessGrantList>(outcome.Value).Items;
+        Assert.Equal(new[] { first.Id, second.Id }.Order(), grants.Select(grant => grant.Id).Order());
+        Assert.All(grants, grant => Assert.Equal(("Redis", "redis"), (grant.ResourceName, grant.EndpointName)));
+        Assert.Equal((1, 1, 1), (resourceBatchReads, placementBatchReads, endpointCapability.BatchReads));
+    }
+
+    [Fact]
     public async Task GatewayDesiredState_TracksOnlyActiveGrantEndpoints()
     {
         var grant = await CreateGrantAsync();
@@ -948,6 +967,8 @@ public sealed class GrantPersistenceTests(
     {
         public int BatchReads { get; private set; }
 
+        public string DisplayName { get; set; } = "Redis";
+
         public ResourceTypeId ResourceType => GrantPersistenceTests.ResourceType;
 
         public Task<LoadResourceConnectionEndpointsOutcome> LoadAsync(
@@ -981,7 +1002,10 @@ public sealed class GrantPersistenceTests(
                                 "redis",
                                 "redis-service",
                                 NetworkPort.Create(6379),
-                                NetworkPort.Create(6379))))));
+                                NetworkPort.Create(6379))
+                            {
+                                DisplayName = DisplayName,
+                            }))));
         }
     }
 }

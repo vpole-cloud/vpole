@@ -83,7 +83,8 @@ public sealed class PrivateAccessGrantApiTests(
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var options = await response.Content.ReadFromJsonAsync<PrivateAccessResourceGrantOptions>();
-        Assert.Equal(own.Id, Assert.Single(Assert.IsType<PrivateAccessResourceGrantOptions>(options).Items).GrantId);
+        var option = Assert.Single(Assert.IsType<PrivateAccessResourceGrantOptions>(options).Items);
+        Assert.Equal((own.Id, "redis", "Redis"), (option.GrantId, option.EndpointId, option.EndpointName));
 
         using var nameWithSlash = await Client.GetAsync(
             "/api/v1/private-access/resources/redis/grants?name=orders%2F2026");
@@ -163,14 +164,141 @@ public sealed class PrivateAccessGrantApiTests(
 
         var response = await Client.GetAsync("/api/v1/private-access/grants");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var grants = await response.Content.ReadFromJsonAsync<PrivateAccessGrantDto[]>();
-        Assert.Equal(own.Id, Assert.Single(Assert.IsType<PrivateAccessGrantDto[]>(grants)).Id);
+        var grants = await response.Content.ReadFromJsonAsync<OwnPrivateAccessGrantDto[]>();
+        var listed = Assert.Single(Assert.IsType<OwnPrivateAccessGrantDto[]>(grants));
+        // The grant's resource was never registered, like one that is gone: the grant stays, without names.
+        Assert.Equal(
+            (own.Id, "redis", null, null, false),
+            (listed.Id, listed.ResourceKind, listed.ResourceName, listed.EndpointName, listed.Available));
 
         var forbidden = await Client.GetAsync("/api/v1/private-access/grants/manage");
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
         var platformAdmin = await Client.GetAsync("/api/v1/private-access/grants/manage");
         Assert.Equal(HttpStatusCode.Forbidden, platformAdmin.StatusCode);
+    }
+
+    [Fact]
+    public async Task Own_grants_name_their_resource_and_endpoint_and_nothing_else()
+    {
+        await SetViewerAsync();
+        var (usable, _) = await SeedRedisAsync("orders");
+        var (deleting, _) = await SeedRedisAsync("retiring");
+        await Fixture.Database.RedisServices().UpdateOneAsync(
+            redis => redis.Id == deleting.ResourceId,
+            Builders<Redis>.Update.Set(redis => redis.Lifecycle, new DeletingRedisLifecycle(DateTime.UtcNow)));
+        var (applied, _) = await SeedRedisAsync("moved");
+        var gone = applied with
+        {
+            Id = ObjectId.GenerateNewId().ToString(),
+            ResourceDeploymentId = ObjectId.GenerateNewId().ToString(),
+        };
+        var removedEndpoint = applied with { Id = ObjectId.GenerateNewId().ToString(), EndpointId = "removed" };
+        var (foreign, _) = await SeedRedisAsync("someone-elses-cache");
+        var (expired, _) = await SeedRedisAsync("expired-cache");
+        var (revoked, _) = await SeedRedisAsync("revoked-cache");
+        await SeedRedisAsync("cache-without-a-grant");
+        await Grants().InsertManyAsync(
+        [
+            usable,
+            deleting,
+            gone,
+            removedEndpoint,
+            foreign with { SubjectUserId = "someone-else" },
+            expired with { ExpiresAtUtc = DateTime.UtcNow.AddMinutes(-1) },
+            revoked.Revoke(Data.UserId, DateTime.UtcNow),
+        ]);
+
+        using var response = await Client.GetAsync("/api/v1/private-access/grants");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        foreach (var hidden in new[]
+                     { "someone-elses-cache", "expired-cache", "revoked-cache", "cache-without-a-grant" })
+            Assert.DoesNotContain(hidden, body);
+        var grants = (await response.Content.ReadFromJsonAsync<OwnPrivateAccessGrantDto[]>())!
+            .ToDictionary(grant => grant.Id, grant => (grant.ResourceName, grant.EndpointName, grant.Available));
+        Assert.Equal(4, grants.Count);
+        Assert.Equal(("orders", "Redis", true), grants[usable.Id]);
+        Assert.Equal(("retiring", null, false), grants[deleting.Id]);
+        Assert.Equal(("moved", null, false), grants[gone.Id]);
+        Assert.Equal(("moved", null, false), grants[removedEndpoint.Id]);
+    }
+
+    [Fact]
+    public async Task A_person_without_a_membership_gets_no_grant_names()
+    {
+        var (grant, _) = await SeedRedisAsync("orders");
+        await Grants().InsertOneAsync(grant);
+        await Fixture.DbContext.Tenants.UpdateOneAsync(
+            Builders<Tenant>.Filter.Eq(item => item.Id, Data.TenantId),
+            Builders<Tenant>.Update.Set(item => item.Members, ImmutableList<TenantMember>.Empty));
+
+        using var response = await Client.GetAsync("/api/v1/private-access/grants");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.DoesNotContain("orders", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task An_available_grant_is_checked_again_when_a_session_opens()
+    {
+        await SetViewerAsync();
+        var (grant, deployment) = await SeedRedisAsync("orders");
+        await Grants().InsertOneAsync(grant);
+        var listed = await Client.GetFromJsonAsync<OwnPrivateAccessGrantDto[]>("/api/v1/private-access/grants");
+        Assert.True(Assert.Single(listed!).Available);
+
+        // The deployment starts a newer generation after the list was read.
+        await Fixture.DbContext.ResourceDeployments.ReplaceOneAsync(
+            item => item.Id == deployment.Id,
+            deployment with
+            {
+                DesiredGeneration = deployment.DesiredGeneration + 1,
+                State = new PendingResourceDeploymentState(
+                    deployment.DesiredGeneration + 1,
+                    ResourceDeploymentOperation.Apply,
+                    AttemptCount: 0,
+                    DateTime.UtcNow),
+            });
+        using var refused = await Client.PostAsync($"/api/v1/private-access/grants/{grant.Id}/sessions", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        var problem = await refused.Content.ReadAsStringAsync();
+        Assert.Contains("private-access.deployment-unavailable", problem);
+        Assert.Contains("Deployment is unavailable for private access", problem);
+    }
+
+    [Fact]
+    public async Task A_web_service_is_found_by_name_only_with_an_own_grant()
+    {
+        await SetViewerAsync();
+        var service = await Fixture.DbContext.InsertWebServiceAsync(
+            TestData.SeedWebService(ObjectId.GenerateNewId().ToString(), Data.TenantId, "shop"));
+        var deployment = AppliedDeployment(
+            service.Id,
+            ObjectId.GenerateNewId().ToString(),
+            ResourceTypeId.Create("pole/web-service"));
+        await Fixture.DbContext.ResourceDeployments.InsertOneAsync(deployment);
+        await RegisterAsync("pole/web-service", service.Id, service.ResourceGroupId, "shop");
+        var grant = GrantForResource(service.Id, deployment.Id, "http") with { ResourceType = "pole/web-service" };
+        await Grants().InsertOneAsync(grant with { SubjectUserId = "someone-else" });
+
+        // Another member's grant changes nothing: the service looks like a name that does not exist.
+        var withoutGrant = await Client.GetStringAsync("/api/v1/private-access/resources/webservice/grants?name=shop");
+        var unknown = await Client.GetStringAsync("/api/v1/private-access/resources/webservice/grants?name=unknown");
+        Assert.Equal(unknown, withoutGrant);
+
+        var own = grant with { Id = ObjectId.GenerateNewId().ToString() };
+        await Grants().InsertOneAsync(own);
+        var found = await Client.GetFromJsonAsync<PrivateAccessResourceGrantOptions>(
+            "/api/v1/private-access/resources/webservice/grants?name=shop");
+        Assert.Equal(own.Id, Assert.Single(found!.Items).GrantId);
+        var listed = Assert.Single(
+            (await Client.GetFromJsonAsync<OwnPrivateAccessGrantDto[]>("/api/v1/private-access/grants"))!);
+        Assert.Equal(
+            ("webservice", "shop", "http", true),
+            (listed.ResourceKind, listed.ResourceName, listed.EndpointName, listed.Available));
     }
 
     [Fact]
@@ -289,8 +417,36 @@ public sealed class PrivateAccessGrantApiTests(
             0,
             await Fixture.Database
                 .GetCollection<PrivateAccessAudit>("PrivateAccessAudit")
-                .CountDocumentsAsync(Builders<PrivateAccessAudit>.Filter.Empty));
+                .CountDocumentsAsync(item => item.TenantId == Data.TenantId));
     }
+
+    private IMongoCollection<PrivateAccessGrant> Grants() =>
+        Fixture.Database.GetCollection<PrivateAccessGrant>("PrivateAccessGrants");
+
+    /// <summary>A registered Redis service with an applied deployment, and a grant for it that is not stored yet.</summary>
+    private async Task<(PrivateAccessGrant Grant, ResourceDeployment Deployment)> SeedRedisAsync(string name)
+    {
+        var redis = await Fixture.Database.InsertRedisAsync(
+            Data.TenantId,
+            ObjectId.GenerateNewId().ToString(),
+            name,
+            TestData.DefaultStorageProfileId);
+        var deployment = AppliedDeployment(redis.Id, ObjectId.GenerateNewId().ToString());
+        await Fixture.DbContext.ResourceDeployments.InsertOneAsync(deployment);
+        await RegisterAsync("pole/redis", redis.Id, redis.ResourceGroupId, name);
+        return (GrantForResource(redis.Id, deployment.Id, "redis"), deployment);
+    }
+
+    private Task RegisterAsync(string resourceType, string resourceId, string resourceGroupId, string name) =>
+        Fixture.DbContext.ResourceRegistrations.InsertOneAsync(
+            ResourceRegistrationFactory.Create(
+                Data.TenantId,
+                resourceGroupId,
+                ResourceTypeId.Create(resourceType),
+                resourceId,
+                name,
+                owningPluginId: null,
+                new ResourceRegistrationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow)));
 
     private Task SetViewerAsync() => SetRoleAsync(TenantRole.Viewer);
 
@@ -327,12 +483,15 @@ public sealed class PrivateAccessGrantApiTests(
         DateTime.UtcNow,
         DateTime.UtcNow.AddHours(1));
 
-    private ResourceDeployment AppliedDeployment(string resourceId, string deploymentId)
+    private ResourceDeployment AppliedDeployment(
+        string resourceId,
+        string deploymentId,
+        ResourceTypeId? resourceType = null)
     {
         var now = DateTime.UtcNow;
         var deployment = ResourceDeploymentFactory.Create(
             Data.TenantId,
-            ResourceTypeId.Create("pole/redis"),
+            resourceType ?? ResourceTypeId.Create("pole/redis"),
             resourceId,
             ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString(),

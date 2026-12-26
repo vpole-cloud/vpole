@@ -125,9 +125,22 @@ public sealed class PrivateAccessReadScopeContractTests(
         await Fixture.DbContext.ResourceDeployments.InsertOneAsync(AppliedDeployment(redis.Id, deploymentId));
         var grant = Grant(hidden.Id, redis.Id) with { ResourceDeploymentId = deploymentId };
         await Grants().InsertOneAsync(grant);
+        await Fixture.DbContext.ResourceRegistrations.InsertOneAsync(
+            ResourceRegistrationFactory.Create(
+                Data.TenantId,
+                hidden.Id,
+                ResourceTypeId.Create("pole/redis"),
+                redis.Id,
+                "orders",
+                owningPluginId: null,
+                new ResourceRegistrationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow)));
 
         groupAccess.Select(Data.TenantId, visible.Id);
         Assert.Equal(grant.Id, Assert.Single((await OptionsAsync()).Items).GrantId);
+        var listed = Assert.Single(
+            (await Client.GetFromJsonAsync<OwnPrivateAccessGrantDto[]>(Route))!,
+            item => item.Id == grant.Id);
+        Assert.Equal(("orders", true), (listed.ResourceName, listed.Available));
     }
 
     [Fact]

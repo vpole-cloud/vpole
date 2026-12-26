@@ -13,7 +13,7 @@ namespace Pole.Features.WebServices.Application.Connections;
 
 internal sealed class MongoLoadWebServiceConnectionEndpoints(
     IMongoCollection<WebService> services
-) : IResourceConnectionDestinationCapability
+) : IResourceConnectionDestinationCapability, IResourceConnectionDestinationNameCapability
 {
     public ResourceTypeId ResourceType => WebServiceResourceDeployment.ResourceType;
 
@@ -44,6 +44,22 @@ internal sealed class MongoLoadWebServiceConnectionEndpoints(
             .ToListAsync(cancellationToken);
         return resources.Where(resource => resource.Lifecycle is not DeletingWebServiceLifecycle)
             .ToDictionary(resource => resource.Id, Endpoints, StringComparer.Ordinal);
+    }
+
+    public string Kind => "webservice";
+
+    public async Task<string?> ResolveResourceIdAsync(
+        string tenantId,
+        string name,
+        CancellationToken cancellationToken = default)
+    {
+        var matches = await services.Find(WebServiceFilters.ByTechnicalName(tenantId, name))
+            .Limit(2)
+            .ToListAsync(cancellationToken);
+        return ResourceConnectionNameResolution.ResolveUniqueResourceId(
+            matches,
+            resource => resource.Lifecycle is not DeletingWebServiceLifecycle,
+            resource => resource.Id);
     }
 
     private static ResourceConnectionEndpointsFound Endpoints(WebService resource)

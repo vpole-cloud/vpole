@@ -80,7 +80,8 @@ Resource deletion and runtime or build log access use their own permissions with
 Private Access grants and deployment tokens remain separate, narrow credentials: they authorize only
 their own operations and are never roles. A grant does not depend on a role in its resource's group: a
 tenant-wide Admin or Owner may issue one to a member who cannot see the resource, and it opens only that
-connection and its own metadata. It ends on expiry, revocation or the end of the membership:
+connection and its own metadata, which includes the current names of the resource and the endpoint, but not
+the group. It ends on expiry, revocation or the end of the membership:
 `TenantMembershipEndedEvent` revokes the member's grants, so joining again does not bring them back.
 
 Every Mediator request declares exactly one access classification from
