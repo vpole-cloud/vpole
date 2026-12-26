@@ -141,7 +141,10 @@ public sealed class HealthBrowserE2ETests(
                     .CountAsync());
             await BrowserWorkspaceReadiness.AssertAsync(page, id, "Operations and health");
             await page.UnrouteAsync(operationsRoute);
-            await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Try again", Exact = true })
+            // The panel of the instances can offer the same for a moment, when a newer observation overtakes its read.
+            await content.GetByRole(AriaRole.Alert)
+                .Filter(new LocatorFilterOptions { HasText = "Previous operation state is stale." })
+                .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Try again", Exact = true })
                 .ClickAsync();
             await Assertions.Expect(
                     content.GetByText(
