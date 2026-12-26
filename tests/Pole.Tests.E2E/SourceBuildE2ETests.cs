@@ -691,20 +691,7 @@ public sealed class SourceBuildE2ETests(
         if (existing.ValueKind != JsonValueKind.Undefined)
             return existing.GetProperty("id").GetString()!;
 
-        using var begin = fixture.CreateAuthenticatedRequest(
-            HttpMethod.Post,
-            "/api/v1/git-provider-connections/github/install",
-            fixture.Alpha,
-            fixture.Alpha.DefaultTenantId);
-        begin.Content = JsonContent.Create(new { TechnicalName = "github-e2e" });
-        using var beginResponse = await fixture.Api.SendAsync(begin, cancellationToken);
-        beginResponse.EnsureSuccessStatusCode();
-        using var beginJson = JsonDocument.Parse(await beginResponse.Content.ReadAsStreamAsync(cancellationToken));
-        using var callback = await fixture.Stub.GetAsync(
-            beginJson.RootElement.GetProperty("installUrl").GetString(),
-            cancellationToken);
-        callback.EnsureSuccessStatusCode();
-        await fixture.ConfirmGitHubConnectionAsync(callback, fixture.Alpha, cancellationToken);
+        await fixture.ConnectGitHubAsync(fixture.Alpha, cancellationToken);
 
         using var verifiedList = fixture.CreateAuthenticatedRequest(
             HttpMethod.Get,

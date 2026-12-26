@@ -23,8 +23,6 @@ export {
 } from './modules/platform/storageApi'
 export {
   fetchGitProviderConnections,
-  beginGitHubInstallation,
-  completeGitHubInstallation,
   disconnectGitProviderConnection,
   fetchProviderRepositories,
   fetchProviderBranches,

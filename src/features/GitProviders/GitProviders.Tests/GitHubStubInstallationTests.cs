@@ -110,7 +110,7 @@ public sealed class GitHubStubInstallationTests : IAsyncLifetime
     public async Task InstallationPageCallsBackOnlyWhenTheAppIsNotInstalled()
     {
         using var missing = await _http.GetAsync("/apps/pole-e2e/installations/new?state=opaque");
-        await InstallAsync(42);
+        var installations = await _client.GetUserInstallationsAsync(InstallationStubEndpoints.UserToken, 1, 100);
         using var installed = await _http.GetAsync("/apps/pole-e2e/installations/new?state=opaque");
 
         Assert.Equal(HttpStatusCode.Redirect, missing.StatusCode);
@@ -118,6 +118,7 @@ public sealed class GitHubStubInstallationTests : IAsyncLifetime
             "http://pole.test/api/v1/integrations/github/setup-complete" +
             "?installation_id=42&setup_action=install&state=opaque",
             missing.Headers.Location?.ToString());
+        Assert.Equal("42", Assert.Single(installations.Items).Id);
         Assert.Equal(HttpStatusCode.OK, installed.StatusCode);
     }
 

@@ -1,39 +1,18 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { Button, Field, FieldAction, Notice, RequiredFieldsNote } from '../ui/components'
+import { Field, FieldAction, Notice } from '../ui/components'
 import { listState, type ListKind } from '../ui/listState'
 import { ResourceList } from '../ui/ResourceList'
 import { gitProviderPermissions } from '../modules/platform/permissions'
 import { useState } from 'react'
-import type { GitHubConnectionNotice } from '../modules/platform/integrationsState'
 import type { GitIntegrationsManager } from '../modules/platform/useGitIntegrationsManager'
 
 interface IntegrationsPageProps {
   manager: GitIntegrationsManager
-  notice: GitHubConnectionNotice | null
-  onDismissNotice: () => void
+  connectHref: string
   canManageProviders: boolean
   canAnalyze: boolean
-}
-
-const callbackErrors: Record<string, string> = {
-  'not-configured': 'GitHub App integration is not configured.',
-  'invalid-installation-callback': 'GitHub returned an invalid installation callback.',
-  'expired-or-invalid-state': 'The GitHub setup session expired or was already used.',
-  'contents-permission-required': 'The installation must grant read access to repository contents.',
-  'github-installation-unavailable': 'GitHub could not verify the installation.',
-  'installation-access-denied': 'Your GitHub user cannot access this installation.',
-  'installation-access-incomplete':
-    'Your GitHub user must have access to every repository of this installation. Ask a user with that access to connect it, or limit the repositories of the installation on GitHub.',
-  'oauth-verification-failed': 'GitHub user verification failed.',
-  'git-providers.github.setup-not-found':
-    'This GitHub setup expired, was already used, or was started by another user or in another tenant. Connect GitHub again.',
-  'git-providers.github.installation-already-linked':
-    'This GitHub installation belongs to another vPole tenant.',
-  'git-providers.connections.name-conflict': 'This connection name is already used in the tenant.',
-  'git-providers.connections.name-mismatch':
-    'This installation is already connected with a different immutable name.',
 }
 
 const accounts = {
@@ -57,8 +36,7 @@ const formatDate = (value: string) =>
 
 export function IntegrationsPage({
   manager,
-  notice,
-  onDismissNotice,
+  connectHref,
   canManageProviders,
   canAnalyze,
 }: IntegrationsPageProps) {
@@ -80,6 +58,8 @@ export function IntegrationsPage({
         source.branch === manager.selection.branch,
     ),
   )
+
+  const accountsState = listState(manager.connectionsRead, manager.connections.length)
 
   const disconnect = async (connectionId: string) => {
     if (
@@ -108,64 +88,14 @@ export function IntegrationsPage({
           <button className="button" onClick={() => void manager.refresh()} type="button">
             Refresh
           </button>
-          {canManageProviders && (
-            <>
-              <Field
-                label="Connection technical name"
-                required
-                hint="Immutable, tenant-unique lowercase name."
-              >
-                <input
-                  className="field__control"
-                  value={manager.technicalName}
-                  onChange={(event) => manager.setTechnicalName(event.target.value)}
-                  disabled={!canManageProviders || manager.actionStatus === 'loading'}
-                  maxLength={63}
-                  pattern="[a-z]([a-z0-9-]*[a-z0-9])?"
-                  placeholder="production-git"
-                />
-              </Field>
-              <FieldAction>
-                <button
-                  className="button button--primary"
-                  disabled={
-                    !canManageProviders ||
-                    !manager.connectionNameValid ||
-                    manager.actionStatus === 'loading'
-                  }
-                  onClick={() => void manager.connectGitHub()}
-                  type="button"
-                >
-                  {accounts.create.label}
-                </button>
-              </FieldAction>
-            </>
+          {/* An empty list offers this action itself. */}
+          {canManageProviders && accountsState !== 'nothing' && (
+            <a className="button button--primary" href={connectHref}>
+              {accounts.create.label}
+            </a>
           )}
         </div>
       </header>
-      {canManageProviders && <RequiredFieldsNote />}
-
-      {notice && (
-        <div className="ui-notification">
-          <Notice
-            tone={
-              notice.status === 'error'
-                ? 'error'
-                : notice.status === 'confirming'
-                  ? 'info'
-                  : 'success'
-            }
-          >
-            {notice.status === 'error'
-              ? (callbackErrors[notice.reason] ?? 'GitHub connection failed.')
-              : notice.status === 'confirming'
-                ? 'Finishing the GitHub connection…'
-                : 'GitHub installation connected.'}
-          </Notice>
-          <Button onClick={onDismissNotice}>Dismiss</Button>
-        </div>
-      )}
-
       <div className="row-actions" aria-label="GitHub repository pages">
         <button
           className="button"
@@ -233,9 +163,9 @@ export function IntegrationsPage({
 
           <ResourceList
             kind={accounts}
-            state={listState(manager.connectionsRead, manager.connections.length)}
+            state={accountsState}
             read={manager.connectionsRead}
-            hint="Enter a connection name at the top of this page and choose “Connect GitHub account”."
+            create={{ href: connectHref }}
           >
             <div className="integration-account-list">
               {manager.connections.map((connection) => (

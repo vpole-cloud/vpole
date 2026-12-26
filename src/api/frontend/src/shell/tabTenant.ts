@@ -30,8 +30,8 @@ export const storeTabTenant = (userId: string, tenantId: string) =>
 export const readDefaultTenant = () => read(local, defaultKey)
 export const storeDefaultTenant = (tenantId: string) => write(local, defaultKey, tenantId)
 
-/** The page to which the server returns the browser after a GitHub App installation. */
-export const gitHubReturnPath = '/integrations'
+/** The page to which the server returns the browser from GitHub. */
+export const gitHubReturnPath = '/integrations/connect'
 
 /**
  * The GitHub return may finish in another browser tab, so it names the tenant that started it. This

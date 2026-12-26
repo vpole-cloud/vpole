@@ -95,39 +95,25 @@ public sealed record GitHubSetupAttempt(
 [BsonDiscriminator(RootClass = true)]
 [BsonKnownTypes(
     typeof(AwaitingGitHubInstallation),
-    typeof(AwaitingGitHubOAuth),
-    typeof(AwaitingGitHubConfirmation),
     typeof(AwaitingGitHubAuthorization),
     typeof(AwaitingGitHubInstallationChoice),
     typeof(ConsumedGitHubSetup))]
 public abstract record GitHubSetupState;
 
+/// <summary>The user installs the app on GitHub and then authorizes it like in any other setup.</summary>
 public sealed record AwaitingGitHubInstallation(
-    string InstallStateHash,
-    string TechnicalName
-) : GitHubSetupState;
-
-public sealed record AwaitingGitHubOAuth(
-    string OAuthStateHash,
-    string ProtectedCodeVerifier,
-    string TechnicalName,
-    GitHubInstallationMetadata Installation
-) : GitHubSetupState;
-
-/// <summary>
-///     GitHub verified the installation. The user who started the setup must still confirm it with their own
-///     session, because anyone can follow the GitHub links.
-/// </summary>
-public sealed record AwaitingGitHubConfirmation(
-    string ConfirmationTokenHash,
-    string TechnicalName,
-    GitHubInstallationMetadata Installation
+    string InstallStateHash
 ) : GitHubSetupState;
 
 /// <summary>The user authorizes the app first and then chooses among the installations they can see.</summary>
+/// <param name="InstalledId">
+///     The installation that GitHub named after an installation. Its address can be changed by anyone, so the ID only
+///     selects an item of the checked list in the console.
+/// </param>
 public sealed record AwaitingGitHubAuthorization(
     string OAuthStateHash,
-    string ProtectedCodeVerifier
+    string ProtectedCodeVerifier,
+    string? InstalledId
 ) : GitHubSetupState;
 
 /// <summary>
@@ -183,25 +169,12 @@ public static class GitHubSetupAttemptFactory
     public static GitHubSetupAttempt Create(
         string tenantId,
         string initiatedByUserId,
-        string technicalName,
-        string installStateHash,
+        GitHubSetupState state,
         CreateOptions options) => new(
         options.Id,
         tenantId,
         initiatedByUserId,
-        new AwaitingGitHubInstallation(installStateHash, ResourceTechnicalName.Require(technicalName)),
-        options.CreatedAtUtc,
-        options.ExpiresAtUtc);
-
-    public static GitHubSetupAttempt CreateAuthorization(
-        string tenantId,
-        string initiatedByUserId,
-        AwaitingGitHubAuthorization authorization,
-        CreateOptions options) => new(
-        options.Id,
-        tenantId,
-        initiatedByUserId,
-        authorization,
+        state,
         options.CreatedAtUtc,
         options.ExpiresAtUtc);
 

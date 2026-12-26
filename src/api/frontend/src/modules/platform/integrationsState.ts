@@ -3,19 +3,6 @@
 
 import type { RepositoryAnalysis } from './gitTypes'
 
-export type GitHubConnectionNotice =
-  | { status: 'confirming' }
-  | { status: 'connected'; connectionId: string }
-  | { status: 'error'; reason: string }
-
-/** The failure that a GitHub setup reports when it returns to the console. */
-export function readGitHubNotice(search: string): GitHubConnectionNotice | null {
-  const query = new URLSearchParams(search)
-  return query.get('github') === 'error'
-    ? { status: 'error', reason: query.get('reason') ?? 'unknown-error' }
-    : null
-}
-
 export interface IntegrationSelectionState {
   connectionId: string | null
   repositoryId: string | null

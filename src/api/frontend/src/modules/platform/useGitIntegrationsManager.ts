@@ -4,7 +4,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import {
   analyzeProviderRepository,
-  beginGitHubInstallation,
   disconnectGitProviderConnection,
   fetchGitProviderConnections,
   fetchProviderBranches,
@@ -35,7 +34,6 @@ interface UseGitIntegrationsManagerOptions {
   canManageProviders: boolean
   /** `pole/git-providers.read`: browse repositories and analyze or reanalyze a build plan. */
   canAnalyze: boolean
-  preferredConnectionId?: string
 }
 export function useGitIntegrationsManager({
   apiBaseUrl,
@@ -44,7 +42,6 @@ export function useGitIntegrationsManager({
   enabled,
   canManageProviders,
   canAnalyze,
-  preferredConnectionId,
 }: UseGitIntegrationsManagerOptions) {
   const origin = useApiScope({ baseUrl: apiBaseUrl, token, tenantId })
   const identity = `${origin.identity}:${enabled}:${canManageProviders}:${canAnalyze}`
@@ -142,12 +139,8 @@ export function useGitIntegrationsManager({
   useEffect(() => {
     if (!enabled || connections.status !== 'success') return
     const connectionIds: string[] = JSON.parse(loadedIds)
-    if (preferredConnectionId && connectionIds.includes(preferredConnectionId)) {
-      connectionIds.splice(connectionIds.indexOf(preferredConnectionId), 1)
-      connectionIds.unshift(preferredConnectionId)
-    }
     dispatchOwned({ identity, action: { type: 'connectionsLoaded', connectionIds } })
-  }, [enabled, connections.status, loadedIds, preferredConnectionId, identity])
+  }, [enabled, connections.status, loadedIds, identity])
   const [accepted, setAccepted] = useState<string | null>(null)
   const [busySource, setBusySource] = useState<{ identity: string; id: string } | null>(null)
   const mutation = useScopedMutation(identity)
@@ -201,24 +194,6 @@ export function useGitIntegrationsManager({
       /* Scoped errors are rendered by the manager; no unhandled UI promises. */
     } finally {
       if (current()) setBusySource(null)
-    }
-  }
-  const [connectionName, setConnectionName] = useState({ identity, value: '' })
-  const technicalName = connectionName.identity === identity ? connectionName.value : ''
-  const connectionNameValid =
-    /^[a-z](?:[a-z0-9-]*[a-z0-9])?$/.test(technicalName) && technicalName.length <= 63
-  const connectGitHub = async () => {
-    if (!enabled || !canManageProviders || !current() || !connectionNameValid) return
-    try {
-      await mutation.run(
-        (signal) =>
-          beginGitHubInstallation(apiBaseUrl, technicalName, origin.credential(), tenantId, signal),
-        (installation) => {
-          if (current()) window.location.assign(installation.installUrl)
-        },
-      )
-    } catch {
-      /* Scoped error is displayed. */
     }
   }
   const analyze = async () => {
@@ -340,10 +315,6 @@ export function useGitIntegrationsManager({
     selectRepositoryPage,
     selectBranchPage,
     refresh,
-    technicalName,
-    connectionNameValid,
-    setTechnicalName: (value: string) => setConnectionName({ identity, value }),
-    connectGitHub,
     selectConnection,
     selectRepository,
     selectBranch: (branch: string) => dispatch({ type: 'selectBranch', branch }),

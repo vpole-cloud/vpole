@@ -39,7 +39,6 @@ export type {
   SourceBuildPlanKind,
   SourceBuildPlanConfidence,
   GitProviderConnection,
-  BeginGitHubInstallationResponse,
   ProviderRepository,
   ProviderBranch,
   GitProviderPage,

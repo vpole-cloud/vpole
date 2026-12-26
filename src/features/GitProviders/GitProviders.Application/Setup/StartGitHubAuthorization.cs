@@ -31,10 +31,13 @@ internal sealed class GitHubAuthorizationStart(
     {
         var authorization = authorizationRequests.Create();
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var attempt = GitHubSetupAttemptFactory.CreateAuthorization(
+        var attempt = GitHubSetupAttemptFactory.Create(
             tenantId,
             userId,
-            new AwaitingGitHubAuthorization(authorization.StateHash, authorization.ProtectedCodeVerifier),
+            new AwaitingGitHubAuthorization(
+                authorization.StateHash,
+                authorization.ProtectedCodeVerifier,
+                InstalledId: null),
             new GitHubSetupAttemptFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now, now.AddMinutes(10)));
         await createAttempt(attempt, cancellationToken);
         return new GitHubAuthorizationStarted(authorization.Url, attempt.ExpiresAtUtc);

@@ -151,10 +151,11 @@ teardown saving is not counted twice. Nested phase durations are not additive wa
 
 ## GitHub App installations
 
-By default the stub acts as if the app were not installed, so its installation page calls back every time. A scenario
-that needs an installed app first sends `PUT /__e2e/installations` with the IDs, for example `{ "ids": [42, 43] }`.
-Those installations are then in the user's list, and the installation page no longer calls back when `42` is one of
-them. The user can read every repository of `42` and `45` and only some of `43`; `44` is suspended. `/__e2e/reset` removes them.
+By default the app is not installed on the stub. Its installation page then installs it as `42` and calls back. A
+scenario that needs other installations, or none, first sends `PUT /__e2e/installations` with the IDs, for example
+`{ "ids": [42, 43] }`. These installations are then in the user's list. While `42` is one of them, the installation page
+does not call back. The user can read every repository of `42` and `45` and only some of `43`; `44` is suspended.
+`/__e2e/reset` removes them.
 
 ## GitOps repository scenarios
 

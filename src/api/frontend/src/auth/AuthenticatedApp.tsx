@@ -7,8 +7,8 @@ import keycloak from './keycloak'
 import { CredentialVersionContext } from './credentialVersion'
 import App from '../App'
 import { safeIdentityRedirect } from '../modules/tenants/invitationHandoff'
-// Takes the GitHub confirmation out of the address before Keycloak reads it.
-import '../modules/platform/gitHubConfirmation'
+// Takes the GitHub setup out of the address before Keycloak reads it.
+import '../modules/platform/gitHubSetup'
 import { SignedOutPage, SignInFailedPage } from './SignInPages'
 import { signedOutPath } from './signInNavigation'
 

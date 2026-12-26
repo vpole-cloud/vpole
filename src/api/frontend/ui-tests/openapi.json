@@ -3110,16 +3110,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BeginGitHubInstallationBody"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "description": "OK",
@@ -3127,64 +3117,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BeginGitHubInstallationResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/git-provider-connections/github/complete": {
-      "post": {
-        "tags": ["GitProviderConnections"],
-        "operationId": "CompleteGitHubInstallation",
-        "parameters": [
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CompleteGitHubInstallationBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CompleteGitHubInstallationResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -3318,7 +3250,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CompleteGitHubInstallationResponse"
+                  "$ref": "#/components/schemas/ConnectGitHubInstallationResponse"
                 }
               }
             }
@@ -11561,15 +11493,6 @@
           }
         }
       },
-      "BeginGitHubInstallationBody": {
-        "required": ["technicalName"],
-        "type": "object",
-        "properties": {
-          "technicalName": {
-            "type": "string"
-          }
-        }
-      },
       "BeginGitHubInstallationResponse": {
         "required": ["installUrl", "expiresAtUtc"],
         "type": "object",
@@ -11659,24 +11582,6 @@
                 "$ref": "#/components/schemas/NetworkPolicyReadiness"
               }
             ]
-          }
-        }
-      },
-      "CompleteGitHubInstallationBody": {
-        "required": ["confirmationToken"],
-        "type": "object",
-        "properties": {
-          "confirmationToken": {
-            "type": "string"
-          }
-        }
-      },
-      "CompleteGitHubInstallationResponse": {
-        "required": ["connectionId"],
-        "type": "object",
-        "properties": {
-          "connectionId": {
-            "type": "string"
           }
         }
       },
@@ -12243,6 +12148,15 @@
             "type": "string"
           },
           "technicalName": {
+            "type": "string"
+          }
+        }
+      },
+      "ConnectGitHubInstallationResponse": {
+        "required": ["connectionId"],
+        "type": "object",
+        "properties": {
+          "connectionId": {
             "type": "string"
           }
         }

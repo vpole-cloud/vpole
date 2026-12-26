@@ -68,6 +68,7 @@ public static class InstallationStubEndpoints
                 if (state.InstalledIds.Contains(DefaultInstallation))
                     return Results.Content("<h1>Configure the installed app</h1>", "text/html");
 
+                state.InstalledIds = [.. state.InstalledIds, DefaultInstallation];
                 var callbackBaseUrl = configuration["GitHubStub:CallbackBaseUrl"] ??
                     throw new InvalidOperationException("GitHubStub:CallbackBaseUrl is required.");
                 var callbackUrl = QueryHelpers.AddQueryString(

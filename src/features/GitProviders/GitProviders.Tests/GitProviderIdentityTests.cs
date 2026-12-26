@@ -30,8 +30,7 @@ public sealed class GitProviderIdentityTests
         var attempt = GitHubSetupAttemptFactory.Create(
             "tenant",
             "author",
-            "production-git",
-            "hash",
+            new AwaitingGitHubInstallation("hash"),
             GitHubSetupAttemptFactory.DefaultOptions with
             {
                 CreatedAtUtc = DateTime.UnixEpoch, ExpiresAtUtc = DateTime.UnixEpoch.AddMinutes(10),
@@ -60,11 +59,5 @@ public sealed class GitProviderIdentityTests
             GitProviderRepositorySelection.All,
             "author",
             GitProviderConnectionFactory.DefaultOptions));
-        Assert.Throws<ArgumentException>(() => GitHubSetupAttemptFactory.Create(
-            "tenant",
-            "author",
-            name,
-            "hash",
-            GitHubSetupAttemptFactory.DefaultOptions));
     }
 }

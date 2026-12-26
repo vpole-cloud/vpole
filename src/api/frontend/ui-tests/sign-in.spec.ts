@@ -40,24 +40,23 @@ test('a GitHub setup waits for sign-in, and the identity provider never sees its
   baseURL,
   identityProvider,
 }) => {
-  const connections = '/api/v1/git-provider-connections'
-  const confirmationToken = 'a'.repeat(43)
-  const returned = new URL(`/integrations?github=confirm&tenant=${beta.id}`, baseURL).href
+  const installations = '/api/v1/git-provider-connections/github/installations'
+  const setupToken = 'a'.repeat(43)
+  const chosen = '/integrations/connect?github=choose'
+  const returned = new URL(`${chosen}&tenant=${beta.id}`, baseURL).href
   memberOf(api, alpha, { ...beta, role: 'Admin' })
   noResourceGroups(api)
-  api.json('GET', connections, [])
-  api.json('GET', '/api/v1/source-repositories', [])
-  api.json('POST', `${connections}/github/complete`, { connectionId: 'connection-1' })
+  api.json('POST', installations, { items: [], hasMore: false })
 
-  await page.goto(`${returned}#github-confirmation=${confirmationToken}`)
+  await page.goto(`${returned}#github-setup=${setupToken}`)
   await identityProvider.signIn(ada)
 
-  await expect(page.getByText('GitHub installation connected.')).toBeVisible()
-  await expect(page).toHaveURL('/integrations')
+  await expect(page.getByText('No GitHub accounts yet')).toBeVisible()
+  await expect(page).toHaveURL(chosen)
   expect(identityProvider.visits).toEqual([{ page: 'login', redirectUri: returned }])
-  const requests = api.requestsTo('POST', `${connections}/github/complete`)
-  expect(requests.map((request) => request.body)).toEqual([{ confirmationToken }])
-  expect(requests[0].headers['x-pole-tenant-id']).toBe(beta.id)
+  const [request] = api.requestsTo('POST', installations)
+  expect(request.body).toEqual({ setupToken })
+  expect(request.headers['x-pole-tenant-id']).toBe(beta.id)
 })
 
 test('a visitor who is still on the console can open sign-in again', async ({

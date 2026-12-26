@@ -1,10 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using MongoDB.Bson;
@@ -15,31 +13,15 @@ using Pole.Features.GitProviders.Application.GitHub;
 using Pole.Features.GitProviders.Application.Setup;
 using Pole.Features.GitProviders.Domain;
 using Pole.Mediator;
-using Pole.Workloads;
 using static Pole.Features.GitProviders.Application.Common.GitProviderHttpMappings;
 
 namespace Pole.Features.GitProviders.Application.Endpoints.Connections;
 
 [RequiresTenantPermission(GitProvidersPermissions.Manage)]
 public sealed record BeginGitHubInstallationRequest(
-    [FromBody] BeginGitHubInstallationBody Body,
     [FromTenantHeader] string TenantId,
     [FromClaim(Claims.UserId)] ClaimValue CurrentUserId
 ) : IMediatorRequest<BeginGitHubInstallationOutcome>, ITenantOperation;
-
-public sealed record BeginGitHubInstallationBody(
-    string TechnicalName
-);
-
-public sealed class BeginGitHubInstallationValidator : AbstractValidator<BeginGitHubInstallationRequest>
-{
-    public BeginGitHubInstallationValidator()
-    {
-        RuleFor(request => request.Body.TechnicalName)
-            .Must(ResourceTechnicalName.IsValid)
-            .WithMessage("Technical name must be a lowercase DNS label beginning with a letter, up to 63 characters.");
-    }
-}
 
 public union BeginGitHubInstallationOutcome(BeginGitHubInstallationResponse, GitHubIntegrationNotConfigured);
 
@@ -62,8 +44,7 @@ public sealed class BeginGitHubInstallationHandler(
         var attempt = GitHubSetupAttemptFactory.Create(
             request.TenantId,
             request.CurrentUserId.Value,
-            request.Body.TechnicalName,
-            tokenService.Hash(state),
+            new AwaitingGitHubInstallation(tokenService.Hash(state)),
             new GitHubSetupAttemptFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now, now.AddMinutes(10)));
         await createGitHubSetupAttempt(attempt, cancellationToken);
 

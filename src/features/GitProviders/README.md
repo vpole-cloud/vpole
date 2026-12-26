@@ -31,7 +31,6 @@ Tenant routes require the `X-Pole-Tenant-ID` header:
 ```http
 GET    /api/v1/git-provider-connections
 POST   /api/v1/git-provider-connections/github/install
-POST   /api/v1/git-provider-connections/github/complete
 POST   /api/v1/git-provider-connections/github/authorize
 POST   /api/v1/git-provider-connections/github/installations
 POST   /api/v1/git-provider-connections/github/connect
@@ -55,36 +54,29 @@ Three GitHub integration routes work without a Pole session: `GET /api/v1/integr
 
 ## Main flows
 
-**Connect.** The install route returns a GitHub installation link. After the installation, Pole checks that the App can
-read contents, then uses GitHub OAuth to check that the user can read every repository of the installation, because the
-connection gives the tenant all of them. It then returns to the console with a one-time token in the URL fragment. The
-console sends the token to the complete route, and only then does Pole save the connection. Repeating the setup in the
-same tenant with the same name refreshes the account data.
+**Connect.** Every setup goes through GitHub's authorization and a list of installations. GitHub does not call back when
+the App is already installed, so the installation page alone cannot finish a setup.
 
-The repository check runs only during setup. Repositories added to the installation later become available to the tenant
-without a new check.
-
-The complete route accepts the token once, within ten minutes of the start, and only from the user and tenant that
-started the setup. That user must still have the manage permission.
-
-**Connect an existing installation.** GitHub does not call back when the App is already installed, so this order starts
-with the authorization:
-
-1. The authorize route returns a GitHub address where the user authorizes the App.
-2. In the callback, Pole lists the installations that the user can see and checks each of them: it is not suspended,
-   the App can read contents, and the user can read every repository. Pole then drops the user's token and returns to
-   the console with a one-time setup token in the URL fragment.
-3. The installations route returns the checked list. `CheckFailed` means that GitHub gave no usable answer, not that the
-   user has no access. The list has up to 100 installations. It shows the number of
-   repositories only when the user can read all of them, or when there are none.
+1. The authorize route returns a GitHub address where the user authorizes the App. For an account without the App, the
+   install route returns the installation page of GitHub instead. Its callback leads into the same authorization.
+2. In the authorization callback, Pole lists the installations that the user can see and checks each of them: it is not
+   suspended, the App can read contents, and the user can read every repository, because the connection gives the tenant
+   all of them. Pole then drops the user's token and returns to the console with a one-time setup token in the URL
+   fragment. After an installation the fragment also names it, if it is in the list, so that the console can select it.
+3. The installations route returns the checked list of up to 100 installations. `CheckFailed` means that GitHub gave no
+   usable answer, not that the user has no access. The list shows the number of repositories only when the user can read
+   all of them, or when there are none.
 4. The connect route takes the chosen installation and the connection name. Pole accepts only an available installation
    of that list and reads it again as the App. If it changed, the user must start again. This check compares the number
    of repositories, so it does not notice when one repository was exchanged for another within the ten minutes.
 
-The rules for the time, the user, the tenant and the permission are the same as for the complete route. A refusal, for
-example of a used name, does not spend the setup token. An installation of another tenant looks like any other in the
-list and is refused without the name of that tenant. A setup of one order cannot finish through the routes of the other.
-The console does not use this order yet.
+The setup token works once, within ten minutes of the start, and only for the user and tenant that started the setup.
+That user must still have the manage permission. A refusal, for example of a used name, does not spend the token. An
+installation of another tenant looks like any other in the list and is refused without the name of that tenant.
+Connecting an installation again in the same tenant with the same name refreshes the account data.
+
+The repository check runs only during setup. Repositories added to the installation later become available to the tenant
+without a new check.
 
 **Link.** Pole checks that the repository and branch are accessible before it saves the link. The same repository and
 branch can be linked only once per connection.

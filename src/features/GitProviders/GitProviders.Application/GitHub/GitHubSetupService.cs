@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.WebUtilities;
 using Pole.Features.GitProviders.Application.Common;
@@ -9,6 +10,10 @@ using Pole.Features.GitProviders.Domain;
 
 namespace Pole.Features.GitProviders.Application.GitHub;
 
+/// <summary>
+///     Handles the browser's returns from GitHub. They come without a Pole session, so they only prepare the list of
+///     installations. The user who started the setup connects one of them with their own session.
+/// </summary>
 internal sealed class GitHubSetupService(
     GitHubSetupPersistence setupPersistence,
     IGitHubAppClient gitHubClient,
@@ -19,6 +24,7 @@ internal sealed class GitHubSetupService(
     TimeProvider timeProvider
 )
 {
+    /// <summary>Leads from a new installation into the authorization that every setup goes through.</summary>
     public async Task<string> HandleInstallationCallbackAsync(
         string? installationId,
         string? state,
@@ -26,39 +32,28 @@ internal sealed class GitHubSetupService(
         CancellationToken cancellationToken = default)
     {
         if (!options.IsConfigured)
-            return FrontendRedirect("error", "not-configured");
-        if (string.IsNullOrWhiteSpace(installationId) || string.IsNullOrWhiteSpace(state))
-            return FrontendRedirect("error", "invalid-installation-callback");
+            return ErrorRedirect("not-configured");
+        if (!long.TryParse(installationId, NumberStyles.None, CultureInfo.InvariantCulture, out _) ||
+            string.IsNullOrWhiteSpace(state))
+            return ErrorRedirect("invalid-installation-callback");
         if (!string.IsNullOrWhiteSpace(setupAction) && setupAction is not ("install" or "update"))
-            return FrontendRedirect("error", "unsupported-setup-action");
+            return ErrorRedirect("unsupported-setup-action");
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var attempt = await setupPersistence.FindAwaitingInstallationAsync(
             tokenService.Hash(state),
             now,
             cancellationToken);
-        if (attempt?.State is not AwaitingGitHubInstallation awaiting)
-            return FrontendRedirect("error", "expired-or-invalid-state");
+        if (attempt is null)
+            return ErrorRedirect("expired-or-invalid-state");
 
-        try
-        {
-            var installation = await gitHubClient.GetInstallationAsync(installationId, cancellationToken);
-            if (!installation.CanReadContents())
-                return FrontendRedirect("error", "contents-permission-required");
-
-            var authorization = authorizationRequests.Create();
-            var oauthSetup = new AwaitingGitHubOAuth(
-                authorization.StateHash,
-                authorization.ProtectedCodeVerifier,
-                awaiting.TechnicalName,
-                installation.ToMetadata());
-            var updated = await setupPersistence.PromoteToOAuthAsync(attempt.Id, oauthSetup, cancellationToken);
-            return updated is null ? FrontendRedirect("error", "setup-already-used") : authorization.Url;
-        }
-        catch (GitHubApiException)
-        {
-            return FrontendRedirect("error", "github-installation-unavailable");
-        }
+        var request = authorizationRequests.Create();
+        var authorization = new AwaitingGitHubAuthorization(
+            request.StateHash,
+            request.ProtectedCodeVerifier,
+            installationId);
+        var updated = await setupPersistence.PromoteToAuthorizationAsync(attempt.Id, authorization, cancellationToken);
+        return updated is null ? ErrorRedirect("expired-or-invalid-state") : request.Url;
     }
 
     public async Task<string> HandleOAuthCallbackAsync(
@@ -67,56 +62,18 @@ internal sealed class GitHubSetupService(
         CancellationToken cancellationToken = default)
     {
         if (!options.IsConfigured)
-            return FrontendRedirect("error", "not-configured");
+            return ErrorRedirect("not-configured");
         if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(state))
-            return FrontendRedirect("error", "invalid-oauth-callback");
+            return ErrorRedirect("invalid-oauth-callback");
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var attempt = await setupPersistence.ConsumeOAuthAsync(tokenService.Hash(state), now, cancellationToken);
-        return attempt?.State switch
-        {
-            AwaitingGitHubOAuth setup => await VerifyInstallationAsync(attempt.Id, setup, code, cancellationToken),
-            AwaitingGitHubAuthorization setup => await OfferInstallationsAsync(attempt, setup, code, cancellationToken),
-            _ => FrontendRedirect("error", "expired-or-invalid-state"),
-        };
-    }
-
-    private async Task<string> VerifyInstallationAsync(
-        string attemptId,
-        AwaitingGitHubOAuth oauthSetup,
-        string code,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var verifier = authorizationRequests.ReadCodeVerifier(oauthSetup.ProtectedCodeVerifier);
-            var userAccessToken = await gitHubClient.ExchangeOAuthCodeAsync(code, verifier, cancellationToken);
-            var access = await gitHubClient.GetUserInstallationAccessAsync(
-                userAccessToken,
-                oauthSetup.Installation.ExternalInstallationId,
-                cancellationToken);
-            if (access is GitHubInstallationAccess.None)
-                return FrontendRedirect("error", "installation-access-denied");
-            // The connection reads every repository of the installation, so its creator must be able to as well.
-            if (access is GitHubInstallationAccess.SomeRepositories)
-                return FrontendRedirect("error", "installation-access-incomplete");
-
-            // Whoever followed the GitHub links is not necessarily the user who started the setup, so the
-            // console confirms it with that user's session before anything is linked.
-            var confirmationToken = tokenService.CreateState();
-            var confirmation = new AwaitingGitHubConfirmation(
-                tokenService.Hash(confirmationToken),
-                oauthSetup.TechnicalName,
-                oauthSetup.Installation);
-            var awaiting = await setupPersistence.AwaitUserAsync(attemptId, confirmation, cancellationToken);
-            return awaiting is null
-                ? FrontendRedirect("error", "expired-or-invalid-state")
-                : ConfirmationRedirect(awaiting.TenantId, confirmationToken);
-        }
-        catch (Exception exception) when (exception is GitHubApiException or CryptographicException)
-        {
-            return FrontendRedirect("error", "oauth-verification-failed");
-        }
+        var attempt = await setupPersistence.ConsumeAuthorizationAsync(
+            tokenService.Hash(state),
+            now,
+            cancellationToken);
+        return attempt?.State is AwaitingGitHubAuthorization authorization
+            ? await OfferInstallationsAsync(attempt, authorization, code, cancellationToken)
+            : ErrorRedirect("expired-or-invalid-state");
     }
 
     /// <summary>
@@ -126,13 +83,13 @@ internal sealed class GitHubSetupService(
     /// </summary>
     private async Task<string> OfferInstallationsAsync(
         GitHubSetupAttempt attempt,
-        AwaitingGitHubAuthorization setup,
+        AwaitingGitHubAuthorization authorization,
         string code,
         CancellationToken cancellationToken)
     {
         try
         {
-            var verifier = authorizationRequests.ReadCodeVerifier(setup.ProtectedCodeVerifier);
+            var verifier = authorizationRequests.ReadCodeVerifier(authorization.ProtectedCodeVerifier);
             var userAccessToken = await gitHubClient.ExchangeOAuthCodeAsync(code, verifier, cancellationToken);
             var installations = await installationChecks.CheckAllAsync(userAccessToken, cancellationToken);
             var setupToken = tokenService.CreateState();
@@ -140,39 +97,34 @@ internal sealed class GitHubSetupService(
                 tokenService.Hash(setupToken),
                 installations.Items,
                 installations.HasMore);
-            return await setupPersistence.AwaitUserAsync(attempt.Id, choice, cancellationToken) is null
-                ? ChoiceRedirect("error", "reason", "expired-or-invalid-state")
-                : ChoiceRedirect("choose", "tenant", attempt.TenantId) + "#github-setup=" + setupToken;
+            if (await setupPersistence.AwaitChoiceAsync(attempt.Id, choice, cancellationToken) is null)
+                return ErrorRedirect("expired-or-invalid-state");
+
+            var isListed = installations.Items.Exists(item =>
+                item.Installation.ExternalInstallationId == authorization.InstalledId);
+            return ChoiceRedirect(attempt.TenantId, setupToken, isListed ? authorization.InstalledId : null);
         }
         catch (Exception exception) when (exception is CryptographicException ||
                                           exception.IsGitHubFailure(cancellationToken))
         {
-            return ChoiceRedirect("error", "reason", "oauth-verification-failed");
+            return ErrorRedirect("oauth-verification-failed");
         }
     }
 
     // Browsers do not send the fragment to a server, so the token stays out of access logs and referrers.
-    private string ConfirmationRedirect(string tenantId, string confirmationToken) =>
-        FrontendRedirect("confirm", "tenant", tenantId) + "#github-confirmation=" + confirmationToken;
-
-    private string FrontendRedirect(string status, string reason) => FrontendRedirect(status, "reason", reason);
-
-    private string FrontendRedirect(
-        string status,
-        string key,
-        string value) => ConsoleUrl("/integrations", status, key, value);
-
     private string ChoiceRedirect(
-        string status,
-        string key,
-        string value) => ConsoleUrl("/integrations/connect", status, key, value);
+        string tenantId,
+        string setupToken,
+        string? installedId) => ConsoleUrl("choose", "tenant", tenantId) + "#github-setup=" + setupToken +
+        (installedId is null ? "" : "&installation=" + installedId);
+
+    private string ErrorRedirect(string reason) => ConsoleUrl("error", "reason", reason);
 
     private string ConsoleUrl(
-        string path,
         string status,
         string key,
         string value) => QueryHelpers.AddQueryString(
-        options.FrontendBaseUrl.TrimEnd('/') + path,
+        options.FrontendBaseUrl.TrimEnd('/') + "/integrations/connect",
         new Dictionary<string, string?>
         {
             ["github"] = status,

@@ -12,6 +12,7 @@ import {
 import { member } from '../ui-tests/support/members'
 import type { ResourceIdentity } from '../src/modules/gitops/types'
 import { blockedBy } from './gitOps'
+import { answerGitHubSetup, gitHubReturn } from './gitHubSetup'
 import type { SandboxResources } from './resources'
 
 /** The answer to one write of the console: its method, path below `/api/v1`, status and body. */
@@ -273,12 +274,22 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       () => ({ id: 'connection-orders', generation: 2, status: 'Deleting' }),
     ],
 
-    // The console follows the installation URL, so it leads back here instead of to GitHub.
+    // The console follows these addresses, so they lead back here instead of to GitHub. The setup token
+    // names the example to show.
     [
       'POST',
       '/git-provider-connections/github/install',
       200,
-      () => ({ installUrl: '/integrations', expiresAtUtc: '2099-01-01T00:00:00Z' }),
+      () => ({ installUrl: gitHubReturn('accounts', '43'), expiresAtUtc: '2099-01-01T00:00:00Z' }),
+    ],
+    [
+      'POST',
+      '/git-provider-connections/github/authorize',
+      200,
+      () => ({
+        authorizeUrl: gitHubReturn('accounts'),
+        expiresAtUtc: '2099-01-01T00:00:00Z',
+      }),
     ],
     ['DELETE', '/git-provider-connections/*', 204],
     ['POST', '/git-provider-connections/*/repositories/*/analysis', 200, analysis],
@@ -448,6 +459,7 @@ export const answerWrites = (api: FakePoleApi, known: SandboxResources) => {
     api.on(method, new RegExp(`^/api/v1${path.replaceAll('*', '[^/]+')}$`), (request) =>
       body ? { status, body: body(request) } : { status },
     )
+  answerGitHubSetup(api)
   // A connection that somebody made by hand still uses the cache, so vPole refuses to plan its removal.
   api.onlyFor(
     'POST',

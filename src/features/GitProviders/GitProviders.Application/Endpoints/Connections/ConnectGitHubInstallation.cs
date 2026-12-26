@@ -46,7 +46,7 @@ public sealed class ConnectGitHubInstallationValidator : AbstractValidator<Conne
 }
 
 public union ConnectGitHubInstallationOutcome(
-    CompleteGitHubInstallationResponse,
+    ConnectGitHubInstallationResponse,
     GitHubSetupNotFound,
     GitHubInstallationNotAvailable,
     GitHubInstallationChanged,
@@ -73,7 +73,7 @@ public sealed class ConnectGitHubInstallationHandler(
             cancellationToken);
         return connected switch
         {
-            LinkedGitProviderConnection connection => new CompleteGitHubInstallationResponse(connection.Id),
+            LinkedGitProviderConnection connection => new ConnectGitHubInstallationResponse(connection.Id),
             GitHubSetupNotFound missing => missing,
             GitHubInstallationNotAvailable refused => refused,
             GitHubInstallationChanged changed => changed,
@@ -98,7 +98,7 @@ public static class ConnectGitHubInstallationEndpoint
                     var result = await mediator.Send(request, cancellationToken);
                     return result.ToHttpResult(outcome => outcome switch
                     {
-                        CompleteGitHubInstallationResponse response => Results.Ok(response),
+                        ConnectGitHubInstallationResponse response => Results.Ok(response),
                         GitHubSetupNotFound missing => MapGitHubSetupNotFound(missing),
                         GitHubInstallationNotAvailable refused => MapGitHubInstallationNotAvailable(refused),
                         GitHubInstallationChanged changed => MapGitHubInstallationChanged(changed),
@@ -110,7 +110,7 @@ public static class ConnectGitHubInstallationEndpoint
                 })
             .WithName("ConnectGitHubInstallation")
             .WithAuditActions(GitProviderAudit.ConnectionConnected)
-            .Produces<CompleteGitHubInstallationResponse>()
+            .Produces<ConnectGitHubInstallationResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status502BadGateway);

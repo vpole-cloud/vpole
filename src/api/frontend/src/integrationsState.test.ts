@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import {
   initialIntegrationSelection,
   integrationSelectionReducer,
-  readGitHubNotice,
 } from './modules/platform/integrationsState'
 import type { RepositoryAnalysis, SourceBuildPlan } from './types'
 
@@ -31,19 +30,6 @@ const analysis = (...candidates: SourceBuildPlan[]): RepositoryAnalysis => ({
   analyzedAtUtc: '2026-07-10T12:00:00Z',
   detectedFiles: [],
   candidates,
-})
-
-describe('GitHub setup return', () => {
-  it('captures a failed setup', () => {
-    expect(readGitHubNotice('?github=error&reason=not-configured')).toEqual({
-      status: 'error',
-      reason: 'not-configured',
-    })
-  })
-
-  it('never reports a connection from the address alone', () => {
-    expect(readGitHubNotice('?github=connected&connectionId=connection-1')).toBeNull()
-  })
 })
 
 describe('integration selection reducer', () => {
