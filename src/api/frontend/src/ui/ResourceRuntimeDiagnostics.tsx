@@ -442,7 +442,7 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
             </Notice>
           )}
           {logs.text && (
-            <pre className="build-log-output" aria-label="Runtime log output">
+            <pre className="runtime-log-output" aria-label="Runtime log output">
               {logs.text}
             </pre>
           )}

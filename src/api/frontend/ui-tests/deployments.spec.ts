@@ -1,9 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { readFile } from 'node:fs/promises'
 import { expect, test } from './support/fixtures'
 import { deploymentScenes, deploymentsOf, type DeploymentScene } from './support/deployments'
+import type { FakePoleApi } from './support/fakePoleApi'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import { buildLog } from './support/sourceBuilds'
 import { ada, alpha, memberOf } from './support/world'
 
 test.beforeEach(async ({ api, signIn }) => {
@@ -53,13 +56,118 @@ test('a deployment opens and closes by keyboard, and Reload and Back keep the pl
   await heading.focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(new RegExp(`${address}/${changes[0].id}$`))
-  await expect(page.getByLabel('Captured build output')).toContainText('failed to pull')
+  await expect(page.getByRole('log', { name: 'Build log output' })).toContainText('failed to pull')
   await expectReadableText(page.getByRole('main'))
   await page.reload()
-  await expect(page.getByLabel('Captured build output')).toContainText('failed to pull')
+  await expect(page.getByRole('log', { name: 'Build log output' })).toContainText('failed to pull')
   await page.goBack()
   await expect(page).toHaveURL(new RegExp(`${address}$`))
   await expect(heading).toBeVisible()
+})
+
+/** The log of the newest build, as the server hands it out: 32 parts at a time. */
+function storedLog(api: FakePoleApi, buildId: string, lines: string[], ended = true) {
+  const log = { lines, ended }
+  api.on('GET', `/api/v1/source-build-jobs/${buildId}/logs`, ({ query }) => {
+    const after = Number(query.get('afterSequence'))
+    const part = log.lines.slice(after, after + 32)
+    const next = after + part.length
+    return {
+      body: {
+        ...buildLog({ id: buildId, webServiceId: query.get('webServiceId')! }, []),
+        captureState: log.ended ? 'Completed' : 'Open',
+        entries: part.map((text, index) => ({
+          sequence: after + index + 1,
+          stream: 'stdout',
+          text: `${text}\n`,
+          recordedAtUtc: new Date().toISOString(),
+        })),
+        nextSequence: next,
+        lastSequence: log.lines.length,
+        hasMore: next < log.lines.length,
+      },
+    }
+  })
+  return log
+}
+const steps = (from: number, count: number) =>
+  Array.from({ length: count }, (_, index) => `Step ${from + index}`)
+
+test('a build log starts at its end, stays where the reader scrolled, and does not move the page', async ({
+  page,
+  api,
+}) => {
+  const { address, changes } = deploymentsOf(api, 'building')
+  const log = storedLog(api, changes[0].id, steps(1, 70), false)
+  await page.goto(`${address}/${changes[0].id}`)
+  const output = page.getByRole('log', { name: 'Build log output' })
+  const text = output.locator('.log__text')
+  await expect(text).toContainText('Step 70')
+  const fromEnd = () =>
+    output.evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight)
+  await expect.poll(fromEnd).toBeLessThan(2)
+  const place = await output.boundingBox()
+
+  log.lines.push(...steps(71, 10))
+  await expect(text).toContainText('Step 80')
+  await expect.poll(fromEnd).toBeLessThan(2)
+
+  await output.focus()
+  await page.keyboard.press('Home')
+  await expect.poll(() => output.evaluate((box) => box.scrollTop)).toBe(0)
+  log.lines.push(...steps(81, 10))
+  await expect(text).toContainText('Step 90')
+  expect(await output.evaluate((box) => box.scrollTop)).toBe(0)
+
+  await page.getByRole('button', { name: 'Go to the newest lines' }).press('Enter')
+  await expect.poll(fromEnd).toBeLessThan(2)
+  log.ended = true
+  await expect(page.getByText('This is the whole log.')).toBeVisible()
+  expect((await output.boundingBox())!.height).toBe(place!.height)
+})
+
+test('the whole build log can be saved, also the lines that the page does not keep', async ({
+  page,
+  api,
+}, info) => {
+  const { address, changes } = deploymentsOf(api, 'failedBuild')
+  const lines = steps(1, 100).map((line) => `${line} ${'x'.repeat(4000)}`)
+  storedLog(api, changes[0].id, lines)
+  await page.goto(`${address}/${changes[0].id}`)
+  const output = page.getByRole('log', { name: 'Build log output' })
+  await expect(output).toContainText('Step 100')
+  await expect(output).not.toContainText('Step 2 ')
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download the whole log' }).click(),
+  ])
+  expect(file.suggestedFilename()).toMatch(/^build-main-9be21d0-[\dT-]+\.log$/)
+  const copy = info.outputPath('build.log')
+  await file.saveAs(copy)
+  const saved = await readFile(copy, 'utf8')
+  expect(saved).toBe(lines.map((line) => `${line}\n`).join(''))
+
+  await output.focus()
+  await page.keyboard.press('Home')
+  await page.getByRole('button', { name: 'Show from the beginning' }).press('Enter')
+  await expect(output).toContainText('Step 2 ')
+  await expect(output).not.toContainText('Step 40')
+  expect(await output.evaluate((box) => box.scrollTop)).toBe(0)
+})
+
+test('the current release names the pods of its instances, ready to copy', async ({
+  page,
+  api,
+}) => {
+  const { address, changes } = deploymentsOf(api, 'succeeded')
+  await page.goto(`${address}/${changes[0].id}`)
+  await page.getByText('Deployment details').press('Enter')
+  await expect(page.getByText('Pod of instance 2')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy pod of instance 1' })).toBeVisible()
+  // An earlier release has no instances of its own any more.
+  await page.goto(`${address}/${changes[1].id}`)
+  await page.getByText('Deployment details').press('Enter')
+  await expect(page.getByText('Pod of instance 1')).toHaveCount(0)
 })
 
 test('no build starts while another one runs, and the page leads to that one', async ({

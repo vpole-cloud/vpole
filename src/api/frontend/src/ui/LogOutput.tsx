@@ -7,11 +7,19 @@ import './log.css'
 
 /**
  * Output that grows at its end. New lines move the view only while the reader is at the end; who scrolled
- * up to read stays there.
+ * up to read stays there. A log that is read from its beginning starts at the top instead.
  */
-export function LogOutput({ label, children }: { label: string; children: ReactNode }) {
+export function LogOutput({
+  label,
+  startAtEnd = true,
+  children,
+}: {
+  label: string
+  startAtEnd?: boolean
+  children: ReactNode
+}) {
   const box = useRef<HTMLDivElement>(null)
-  const following = useRef(true)
+  const following = useRef(startAtEnd)
   const [away, setAway] = useState(false)
   const toEnd = () => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight

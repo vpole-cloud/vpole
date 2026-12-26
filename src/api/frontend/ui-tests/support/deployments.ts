@@ -363,15 +363,14 @@ export const deploymentsOf = (api: FakePoleApi, name: DeploymentScene) => {
       }
       jobs.push(job)
       api.json('GET', `/api/v1/source-build-jobs/${job.id}`, job)
-      api.json(
-        'GET',
-        `/api/v1/source-build-jobs/${job.id}/logs`,
-        buildLog(job, [
+      api.json('GET', `/api/v1/source-build-jobs/${job.id}/logs`, {
+        ...buildLog(job, [
           'Step 1/4 : FROM node:24-alpine\n',
           'Step 2/4 : COPY . .\n',
           failed ? 'ERROR: failed to pull node:24-alpine\n' : 'Step 3/4 : RUN npm ci\n',
         ]),
-      )
+        captureState: item.build.progress === 'Running' ? 'Open' : 'Completed',
+      })
     }
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: page(request, jobs) }))
   return {

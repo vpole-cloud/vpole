@@ -276,12 +276,7 @@ public sealed class ResourceDeploymentDiagnostics(
 
             if (!await IsCurrentAsync(deployment, ct))
                 return new RuntimeLogsUnavailable("Superseded");
-            var session = new PreparedRuntimeLogSession(
-                deployment,
-                source!,
-                lifetime,
-                selection.Follow,
-                place);
+            var session = new PreparedRuntimeLogSession(deployment, source!, lifetime, selection.Follow, place);
             transferred = true;
             return new PreparedRuntimeLogs(session);
         }

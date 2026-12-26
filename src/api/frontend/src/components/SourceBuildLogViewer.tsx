@@ -3,289 +3,359 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchSourceBuildJob, fetchSourceBuildLogs } from '../api'
-import { useScopedQuery } from '../data/useScopedQuery'
 import { useApiScope } from '../data/useApiScope'
+import { useScopedQuery } from '../data/useScopedQuery'
 import { useVisibleRefresh } from '../hooks/useVisibleRefresh'
+import { buildTone } from '../modules/web-services/statusTones'
 import { useAppServices } from '../shell/AppContext'
 import type { SourceBuildJob, SourceBuildLogEntry, SourceBuildLogs } from '../types'
-import { buildTone } from '../modules/web-services/statusTones'
 import { Button, EmptyState, Notice, StatusBadge } from '../ui/components'
+import { downloadText, logFileName } from '../ui/downloadText'
+import { LogOutput } from '../ui/LogOutput'
 
-export function SourceBuildLogViewer({
-  jobId,
-  webServiceId,
-  onClose,
-}: {
+interface ViewerProps {
   jobId: string
   webServiceId: string
+  /** The viewer was opened by a button, on a page about more than this build. */
   onClose?: () => void
-}) {
-  const { api } = useAppServices()
-  const { identity } = useApiScope(api)
-  const scope = `${identity}:${webServiceId}:${jobId}`
-  return (
-    <BuildLogIdentity key={scope} jobId={jobId} webServiceId={webServiceId} onClose={onClose} />
-  )
 }
 
-function BuildLogIdentity({
-  jobId,
-  webServiceId,
-  onClose,
-}: {
-  jobId: string
-  webServiceId: string
-  onClose?: () => void
-}) {
+export function SourceBuildLogViewer(props: ViewerProps) {
+  const { api } = useAppServices()
+  const { identity } = useApiScope(api)
+  return <BuildLogIdentity key={`${identity}:${props.webServiceId}:${props.jobId}`} {...props} />
+}
+
+function BuildLogIdentity({ jobId, webServiceId, onClose }: ViewerProps) {
   const { api } = useAppServices()
   const { credential } = useApiScope(api)
+  const realtime = [
+    { topic: 'source-builds' as const, tenantId: api.tenantId, resourceId: webServiceId },
+  ]
   const job = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key: ['source-builds', 'job', webServiceId, jobId],
     load: async (signal) => {
       const job = await fetchSourceBuildJob(api.baseUrl, jobId, credential(), api.tenantId, signal)
-      if (job.webServiceId !== webServiceId)
-        throw new Error('This build is unavailable for the selected service and tenant.')
+      if (job.webServiceId !== webServiceId) throw new Error('This build is of another service.')
       return job
     },
-    realtime: [{ topic: 'source-builds', tenantId: api.tenantId, resourceId: webServiceId }],
+    realtime,
   })
-  useVisibleRefresh(
-    !job.resource || !['failed', 'succeeded'].includes(job.resource.state.status),
-    job.refresh,
-    5000,
-    [{ topic: 'source-builds', tenantId: api.tenantId, resourceId: webServiceId }],
-  )
+  useVisibleRefresh(!job.resource || !isOver(job.resource), job.refresh, 5000, realtime)
   if (job.resource?.webServiceId === webServiceId)
-    return <BuildLogCapture job={job.resource} onClose={onClose} />
+    return <BuildLog job={job.resource} onClose={onClose} />
   return (
     <section className="panel">
       <div className="panel__header">
-        <h2 className="panel__title">Build logs</h2>
-        {onClose && <Button onClick={onClose}>Close logs</Button>}
+        <h2 className="panel__title">Build log</h2>
+        {onClose && <Button onClick={onClose}>Close log</Button>}
       </div>
       {job.error || job.resource ? (
         <Notice tone="error">
-          This build is unavailable for the selected service and tenant.
-          <Button onClick={() => void job.refresh()}>Retry build read</Button>
+          This build could not be read.{' '}
+          <Button onClick={() => void job.refresh()}>Try again</Button>
         </Notice>
       ) : (
-        <EmptyState title="Loading build identity…" />
+        <EmptyState title="Loading the build…" />
       )}
     </section>
   )
 }
 
-type ViewState = {
-  entries: SourceBuildLogEntry[]
-  metadata: SourceBuildLogs | null
-  status: 'loading' | 'success' | 'error'
-  error: string
-  discardedThrough: number
-}
-const initial = (): ViewState => ({
-  entries: [],
-  metadata: null,
-  status: 'loading',
-  error: '',
-  discardedThrough: 0,
-})
-const byteLength = (entries: SourceBuildLogEntry[]) =>
-  entries.reduce((total, entry) => total + new TextEncoder().encode(entry.text).length, 0)
+const isOver = (job: SourceBuildJob) => ['failed', 'succeeded'].includes(job.state.status)
 
-function BuildLogCapture({ job, onClose }: { job: SourceBuildJob; onClose?: () => void }) {
+/** The stored log is not the one that this page began to read, so reading on would show wrong lines. */
+class LogChanged extends Error {}
+
+/** One range of the stored log. It has to continue exactly where the last one ended. */
+function checkRange(
+  page: SourceBuildLogs,
+  after: number,
+  { id, webServiceId }: Pick<SourceBuildJob, 'id' | 'webServiceId'>,
+) {
+  let next = after
+  const continues = page.entries.every(({ sequence }) => sequence === ++next)
+  if (
+    page.buildJobId !== id ||
+    page.webServiceId !== webServiceId ||
+    !continues ||
+    page.nextSequence !== next ||
+    (page.hasMore && next === after)
+  )
+    throw new LogChanged('The stored log changed while it was read.')
+}
+
+interface ViewState {
+  entries: SourceBuildLogEntry[]
+  /** The last answer; null before the first one. */
+  log: SourceBuildLogs | null
+  reading: boolean
+  failure: { text: string; restart: boolean } | null
+  /** The page dropped lines from the beginning, so that a long log does not slow it down. */
+  trimmed: boolean
+}
+const nothing: ViewState = {
+  entries: [],
+  log: null,
+  reading: true,
+  failure: null,
+  trimmed: false,
+}
+const byteLength = (text: string) => new TextEncoder().encode(text).length
+const textOf = (entries: readonly SourceBuildLogEntry[]) => entries.map(({ text }) => text).join('')
+
+function withRange(state: ViewState, log: SourceBuildLogs): ViewState {
+  const entries = log.captureState === 'Expired' ? [] : [...state.entries, ...log.entries]
+  let size = byteLength(textOf(entries))
+  let trimmed = state.trimmed
+  while (entries.length > 512 || size > 256 * 1024) {
+    size -= byteLength(entries.shift()!.text)
+    trimmed = true
+  }
+  return { entries, log, reading: false, failure: null, trimmed }
+}
+
+function useBuildLog(job: SourceBuildJob) {
   const { api } = useAppServices()
   const { baseUrl, tenantId } = api
   const { credential, isCurrent } = useApiScope(api)
-  const { id: jobId, webServiceId } = job
-  const [state, setState] = useState<ViewState>(initial)
-  const [follow, setFollow] = useState(true)
+  const { id, webServiceId } = job
+  const [state, setState] = useState(nothing)
+  const [following, setFollowing] = useState(true)
   const lifetime = useRef<AbortController | null>(null)
   const currentRead = useRef<AbortController | null>(null)
   const cursor = useRef(0)
-  const heading = useRef<HTMLHeadingElement>(null)
-  const opened = useRef(Boolean(onClose))
+
+  const readRange = useCallback(
+    async (after: number, signal: AbortSignal) => {
+      const range = await fetchSourceBuildLogs(
+        baseUrl,
+        id,
+        webServiceId,
+        after,
+        credential(),
+        tenantId,
+        signal,
+      )
+      if (signal.aborted || !isCurrent()) return null
+      checkRange(range, after, { id, webServiceId })
+      return range
+    },
+    [baseUrl, tenantId, id, webServiceId, credential, isCurrent],
+  )
   const read = useCallback(async () => {
     const owner = lifetime.current
     if (!owner || owner.signal.aborted || currentRead.current) return
     const request = new AbortController()
     currentRead.current = request
     const signal = AbortSignal.any([owner.signal, request.signal])
-    setState((value) => ({ ...value, status: 'loading', error: '' }))
+    setState((value) => ({ ...value, reading: true, failure: null }))
     try {
-      const page = await fetchSourceBuildLogs(
-        baseUrl,
-        jobId,
-        webServiceId,
-        cursor.current,
-        credential(),
-        tenantId,
-        signal,
-      )
-      if (signal.aborted || !isCurrent()) return
-      if (page.buildJobId !== jobId || page.webServiceId !== webServiceId)
-        throw new Error('The returned build identity changed. Restart this log view.')
-      let next = cursor.current
-      for (const entry of page.entries) {
-        if (entry.sequence !== next + 1)
-          throw new Error('The retained log range changed. Restart this log view.')
-        next = entry.sequence
-      }
-      if (next !== page.nextSequence || (page.hasMore && next === cursor.current))
-        throw new Error('The returned log cursor changed. Restart this log view.')
-      cursor.current = next
-      setState((value) => {
-        const entries = page.captureState === 'Expired' ? [] : [...value.entries, ...page.entries]
-        let size = byteLength(entries)
-        let discardedThrough = value.discardedThrough
-        while (entries.length > 512 || size > 256 * 1024) {
-          const removed = entries.shift()!
-          size -= new TextEncoder().encode(removed.text).length
-          discardedThrough = removed.sequence
-        }
-        return { entries, metadata: page, status: 'success', error: '', discardedThrough }
-      })
+      const range = await readRange(cursor.current, signal)
+      if (!range) return
+      cursor.current = range.nextSequence
+      setState((value) => withRange(value, range))
     } catch (failure) {
       if (!signal.aborted && isCurrent())
         setState((value) => ({
           ...value,
-          status: 'error',
-          error: failure instanceof Error ? failure.message : 'Build log read failed.',
+          reading: false,
+          failure: {
+            text: failure instanceof Error ? failure.message : 'The log could not be read.',
+            restart: failure instanceof LogChanged,
+          },
         }))
     } finally {
       if (currentRead.current === request) currentRead.current = null
     }
-  }, [baseUrl, jobId, webServiceId, credential, isCurrent, tenantId])
+  }, [readRange, isCurrent])
   useEffect(() => {
     const owner = new AbortController()
     lifetime.current = owner
-    queueMicrotask(() => {
-      if (!owner.signal.aborted) {
-        // Only a viewer that a button opened takes the focus; on a page of its own nobody asked for it.
-        if (opened.current) heading.current?.focus()
-        void read()
-      }
-    })
+    queueMicrotask(() => void read())
     return () => {
       owner.abort()
       currentRead.current?.abort()
+      currentRead.current = null
     }
   }, [read])
-  const metadata = state.metadata
-  const terminalJob = job.state.status === 'failed' || job.state.status === 'succeeded'
-  const awaitingCapture =
-    !metadata ||
-    metadata.captureState === 'Open' ||
-    metadata.hasMore ||
-    (metadata.captureState === 'Unavailable' && !terminalJob)
-  useVisibleRefresh(follow && awaitingCapture && state.status !== 'error', read, 2000)
+
+  const { log } = state
+  const growing =
+    !log || log.captureState === 'Open' || (log.captureState === 'Unavailable' && !isOver(job))
+  useVisibleRefresh(following && growing && !state.failure, read, 2000)
   useEffect(() => {
-    if (follow && state.status === 'success' && metadata?.hasMore) queueMicrotask(() => void read())
-  }, [follow, state.status, metadata?.hasMore, metadata?.nextSequence, read])
-  const restart = () => {
-    currentRead.current?.abort()
-    currentRead.current = null
-    cursor.current = 0
-    setState(initial())
-    void read()
+    if (following && !state.reading && !state.failure && log?.hasMore)
+      queueMicrotask(() => void read())
+  }, [following, state.reading, state.failure, log, read])
+
+  return {
+    ...state,
+    growing,
+    following,
+    setFollowing,
+    read,
+    /** Reads from the first line again. Without following, only the first range. */
+    restart: (follow: boolean) => {
+      currentRead.current?.abort()
+      currentRead.current = null
+      cursor.current = 0
+      setFollowing(follow)
+      setState(nothing)
+      void read()
+    },
+    /** Every stored line, also those that the page does not hold. Null when the reader left. */
+    readAll: async () => {
+      const signal = lifetime.current!.signal
+      const entries: SourceBuildLogEntry[] = []
+      let range: SourceBuildLogs | null
+      do {
+        range = await readRange(entries.at(-1)?.sequence ?? 0, signal)
+        if (!range) return null
+        entries.push(...range.entries)
+      } while (range.hasMore)
+      return textOf(entries)
+    },
+  }
+}
+
+function BuildLog({ job, onClose }: { job: SourceBuildJob; onClose?: () => void }) {
+  const { notifications } = useAppServices()
+  const build = useBuildLog(job)
+  const { entries, log, growing, following, failure } = build
+  const [saving, setSaving] = useState(false)
+  // Another number makes a new output, which starts at its end or at its beginning.
+  const [view, setView] = useState({ number: 0, atEnd: true })
+  const heading = useRef<HTMLHeadingElement>(null)
+  const opened = useRef(Boolean(onClose))
+  useEffect(() => {
+    // Only a viewer that a button opened takes the focus; on a page of its own nobody asked for it.
+    if (opened.current) heading.current?.focus()
+  }, [])
+  const show = (atEnd: boolean) => setView(({ number }) => ({ number: number + 1, atEnd }))
+  const save = async () => {
+    setSaving(true)
+    try {
+      const text = await build.readAll()
+      if (text !== null)
+        downloadText(logFileName('build', job.branch, job.commitSha.slice(0, 7)), text)
+    } catch {
+      notifications.publish('Unable to download the build log.', 'error')
+    } finally {
+      setSaving(false)
+    }
   }
   return (
     <section
-      data-testid={`build-log-viewer-${jobId}`}
+      data-testid={`build-log-viewer-${job.id}`}
       className="panel build-log-viewer"
-      aria-label={`Build logs for ${jobId}`}
+      aria-labelledby={`build-log-${job.id}`}
     >
       <div className="panel__header">
-        <div>
-          <h2 className="panel__title" ref={heading} tabIndex={-1}>
-            Build logs
-          </h2>
-          <p className="field__hint">
-            Build <code>{jobId}</code> · {job.branch} · commit{' '}
-            <code>{job.commitSha.slice(0, 10)}</code>
-          </p>
-        </div>
+        <h2 className="panel__title" id={`build-log-${job.id}`} ref={heading} tabIndex={-1}>
+          Build log
+        </h2>
         <div className="row-actions">
-          <StatusBadge tone={buildTone(job.state.status)}>{job.state.status}</StatusBadge>
-          {onClose && <Button onClick={onClose}>Close logs</Button>}
+          {following && log && growing && (
+            <Button onClick={() => build.setFollowing(false)}>Pause</Button>
+          )}
+          {!following && (growing || log?.hasMore) && (
+            <Button
+              onClick={() => {
+                if (!view.atEnd) show(true)
+                build.setFollowing(true)
+                void build.read()
+              }}
+            >
+              Continue
+            </Button>
+          )}
+          <Button disabled={saving || !entries.length} onClick={() => void save()}>
+            {saving ? 'Reading the whole log…' : 'Download the whole log'}
+          </Button>
+          {onClose && <Button onClick={onClose}>Close log</Button>}
         </div>
       </div>
-      <p className="field__hint">
-        Capture is independent of build and deployment status. Closing or pausing this viewer leaves
-        the build running.
-      </p>
-      <div className="row-actions">
-        <Button onClick={() => setFollow((value) => !value)}>
-          {follow ? 'Pause follow' : 'Follow logs'}
-        </Button>
-        <Button disabled={state.status === 'loading'} onClick={() => void read()}>
-          {state.status === 'error'
-            ? 'Reconnect logs'
-            : metadata?.hasMore
-              ? 'Load next log range'
-              : 'Refresh logs'}
-        </Button>
-        <Button onClick={restart}>Restart log view</Button>
-      </div>
-      {state.error && (
-        <Notice tone="error">
-          {state.error} Previously displayed output is retained; reconnect resumes after sequence{' '}
-          {cursor.current}.
-        </Notice>
-      )}
-      {metadata && (
+      {onClose && (
+        // The page of a deployment says this above the log.
         <p className="field__hint">
-          Capture {metadata.captureState} · displayed through sequence {cursor.current} of{' '}
-          {metadata.lastSequence} · {metadata.capturedBytes.toLocaleString()} captured bytes
-          {metadata.maximumBytes != null && ` / ${metadata.maximumBytes.toLocaleString()} maximum`}
-          {metadata.expiresAtUtc &&
-            ` · retained until ${new Date(metadata.expiresAtUtc).toLocaleString()}`}
-          .
+          Build <code>{job.id}</code>, {job.branch}, commit <code>{job.commitSha.slice(0, 7)}</code>{' '}
+          <StatusBadge tone={buildTone(job.state.status)}>{job.state.status}</StatusBadge>
         </p>
       )}
-      {metadata?.truncated && (
+      <LogOutput key={view.number} label="Build log output" startAtEnd={view.atEnd}>
+        {build.trimmed && (
+          <p className="log__note">
+            Older lines are not kept on this page.{' '}
+            <Button
+              onClick={() => {
+                show(false)
+                build.restart(false)
+              }}
+            >
+              Show from the beginning
+            </Button>
+          </p>
+        )}
+        {entries.length ? (
+          <pre className="log__text">{textOf(entries)}</pre>
+        ) : (
+          <p className="log__note">No lines yet.</p>
+        )}
+        {!following && log?.hasMore && (
+          <Button disabled={build.reading} onClick={() => void build.read()}>
+            Show more lines
+          </Button>
+        )}
+      </LogOutput>
+      <div className="log-status">
+        <p role="status">{failure ? failure.text : statusOf(log, isOver(job), following)}</p>
+        {failure && (
+          <Button onClick={() => (failure.restart ? build.restart(true) : void build.read())}>
+            {failure.restart ? 'Read it from the beginning' : 'Try again'}
+          </Button>
+        )}
+      </div>
+      {log?.truncated && (
         <Notice>
-          The server capture limit was reached. This is a retained prefix; later output was
-          discarded while the process continued.
+          The build wrote more than vPole stores. Its last lines are missing here and in the
+          download.
         </Notice>
-      )}
-      {metadata?.captureState === 'Interrupted' && (
-        <Notice>
-          The capture worker stopped renewing its lease. Saved output remains available; this does
-          not resume the build.
-        </Notice>
-      )}
-      {metadata?.captureState === 'Expired' && (
-        <Notice>The log retention period expired. Output is no longer available.</Notice>
-      )}
-      {metadata?.captureState === 'Unavailable' && (
-        <Notice>
-          Capture is unavailable or has not started. Any saved prefix is shown; inspect the job's
-          separate status.
-        </Notice>
-      )}
-      {state.discardedThrough > 0 && (
-        <Notice>
-          This viewer keeps a bounded tail. Entries through sequence {state.discardedThrough} left
-          this view; server retention is separate. Restart the view to read from the retained
-          beginning.
-        </Notice>
-      )}
-      {state.status === 'loading' && <p role="status">Fetching the next log range…</p>}
-      {state.entries.length > 0 ? (
-        <pre className="build-log-output" aria-label="Captured build output">
-          {state.entries.map((entry) => entry.text).join('')}
-        </pre>
-      ) : (
-        state.status !== 'loading' &&
-        metadata?.captureState !== 'Expired' && (
-          <EmptyState title="No captured output in this range." />
-        )
       )}
       <p className="field__hint">
-        Platform registry credentials are masked before storage. Application output may contain
-        other sensitive information; this viewer renders it as plain text.
+        vPole hides the password of its own registry. Other secrets that a build prints stay
+        readable.
       </p>
     </section>
   )
+}
+
+const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long' })
+
+function statusOf(log: SourceBuildLogs | null, over: boolean, following: boolean) {
+  if (!log) return 'Reading the log…'
+  if (log.captureState === 'Expired') return 'This log is no longer stored.'
+  if (!following && log.hasMore) return 'There are more lines.'
+  if (!following && log.captureState === 'Open') return 'Paused. New lines appear after Continue.'
+  if (log.hasMore) return 'Reading the log…'
+  const kept = log.expiresAtUtc
+    ? ` It is stored until ${day.format(new Date(log.expiresAtUtc))}.`
+    : ''
+  switch (log.captureState) {
+    case 'Open':
+      return 'Following the build.'
+    case 'Interrupted':
+      return `vPole stopped before the build ended, so the end of this log may be missing.${kept}`
+    case 'Unavailable':
+      return !over
+        ? 'The build has not written anything yet.'
+        : log.lastSequence
+          ? `vPole could not store the rest of this log.${kept}`
+          : 'This build left no log.'
+    case 'Completed':
+      return log.truncated
+        ? `This is what vPole stored of the log.${kept}`
+        : `This is the whole log.${kept}`
+  }
 }
