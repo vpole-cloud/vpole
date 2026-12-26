@@ -59,18 +59,13 @@ public static class DeploymentTargetContractHttpMappings
             DeploymentTargetRequiredCapabilitiesUnavailable unavailable => Problem(
                 HttpStatusCode.UnprocessableEntity,
                 "deployment-targets.required-capabilities-unavailable",
-                "Deployment target does not satisfy the required workload capabilities",
-                ("deploymentTargetId", unavailable.DeploymentTargetId),
+                "The cluster does not support this kind of application",
                 ("requiredCapabilities", unavailable.RequiredCapabilities.ToString())),
         };
 
     public static HttpProblem MapWorkloadAdmissionError(DeploymentTargetWorkloadAdmissionError error) => error switch
     {
-        DeploymentTargetNotFound notFound => ForTarget(
-            HttpStatusCode.NotFound,
-            "Deployment target not found",
-            "deployment-targets.not-found",
-            notFound.DeploymentTargetId),
+        DeploymentTargetNotFound => ClusterNotFound(),
         DeploymentTargetDisabled or DeploymentTargetDeletionRequested or DeploymentTargetNewWorkloadsDisabled =>
             NewWorkloadsUnavailable(),
     };
@@ -90,39 +85,23 @@ public static class DeploymentTargetContractHttpMappings
     public static HttpProblem MapPublicIngressAdmissionError(DeploymentTargetPublicIngressAdmissionError error) =>
         error switch
         {
-            DeploymentTargetNotFound notFound => ForTarget(
-                HttpStatusCode.NotFound,
-                "Deployment target not found",
-                "deployment-targets.not-found",
-                notFound.DeploymentTargetId),
+            DeploymentTargetNotFound => ClusterNotFound(),
             DeploymentTargetDisabled or DeploymentTargetDeletionRequested or DeploymentTargetNewWorkloadsDisabled =>
                 NewWorkloadsUnavailable(),
             NoDeploymentTargetAcceptsPublicWorkloads => Problem(
                 HttpStatusCode.Conflict,
                 "deployment-targets.public-workloads-unavailable",
-                "No deployment target accepts public workloads"),
-            DeploymentTargetPublicIngressUnavailable unavailable => ForTarget(
-                HttpStatusCode.UnprocessableEntity,
-                "Deployment target has no public ingress",
-                "deployment-targets.public-ingress-unavailable",
-                unavailable.DeploymentTargetId),
+                "The cluster does not take public applications"),
+            DeploymentTargetPublicIngressUnavailable => PublicAccessUnavailable(),
         };
 
     public static HttpProblem MapDomainReservationAdmissionError(
         DeploymentTargetDomainReservationAdmissionError error) => error switch
     {
-        DeploymentTargetNotFound notFound => ForTarget(
-            HttpStatusCode.NotFound,
-            "Deployment target not found",
-            "deployment-targets.not-found",
-            notFound.DeploymentTargetId),
-        DeploymentTargetDisabled or DeploymentTargetDeletionRequested or DeploymentTargetNewWorkloadsDisabled =>
-            NewWorkloadsUnavailable(),
-        DeploymentTargetPublicIngressUnavailable unavailable => ForTarget(
-            HttpStatusCode.UnprocessableEntity,
-            "Deployment target has no public ingress",
-            "deployment-targets.public-ingress-unavailable",
-            unavailable.DeploymentTargetId),
+        DeploymentTargetNotFound => ClusterNotFound(),
+        NoDeploymentTargetAcceptsWorkloads or DeploymentTargetDisabled or DeploymentTargetDeletionRequested
+            or DeploymentTargetNewWorkloadsDisabled => NewWorkloadsUnavailable(),
+        DeploymentTargetPublicIngressUnavailable => PublicAccessUnavailable(),
     };
 
     /// <summary>
@@ -136,6 +115,17 @@ public static class DeploymentTargetContractHttpMappings
         "deployment-targets.new-workloads-unavailable",
         "The cluster does not take new applications at the moment. What already runs keeps running. " +
         "A platform administrator can see the cause.");
+
+    /// <summary>These answers go to tenants, so they do not name the target.</summary>
+    private static HttpProblem ClusterNotFound() => Problem(
+        HttpStatusCode.NotFound,
+        "deployment-targets.not-found",
+        "The cluster was not found");
+
+    private static HttpProblem PublicAccessUnavailable() => Problem(
+        HttpStatusCode.UnprocessableEntity,
+        "deployment-targets.public-ingress-unavailable",
+        "The cluster has no public access");
 
     private static HttpProblem ForTarget(
         HttpStatusCode statusCode,

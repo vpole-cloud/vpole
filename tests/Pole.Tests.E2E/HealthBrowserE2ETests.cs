@@ -38,12 +38,6 @@ public sealed class HealthBrowserE2ETests(
                 ct);
             var groupId = Text(group, "id");
             resources.Defer("delete health browser group", cleanup => DeleteGroupAsync(groupId, cleanup));
-            var targets = await SendAsync(
-                HttpMethod.Get,
-                "/api/v1/deployment-targets/available?resourceType=pole%2Fweb-service&requiresPublicIngress=false",
-                null,
-                ct);
-            var targetId = Text(targets.EnumerateArray().First(), "id");
             var app = await SendAsync(
                 HttpMethod.Post,
                 "/api/v1/web-services",
@@ -54,7 +48,7 @@ public sealed class HealthBrowserE2ETests(
                     exposure = "Private",
                     tags = new[] { "e2e" },
                     spec = Spec(false),
-                    placement = new { deploymentTargetId = targetId },
+                    placement = new { },
                     replicas = 1,
                 },
                 ct);
@@ -179,7 +173,7 @@ public sealed class HealthBrowserE2ETests(
                 {
                     name = $"health-peer-{suffix}", resourceGroupId = groupId, exposure = "Private",
                     tags = new[] { "e2e" }, spec = Spec(true),
-                    placement = new { deploymentTargetId = targetId },
+                    placement = new { },
                     replicas = 1,
                 },
                 ct);

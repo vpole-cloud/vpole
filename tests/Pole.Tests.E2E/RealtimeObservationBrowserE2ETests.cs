@@ -194,12 +194,6 @@ public sealed class RealtimeObservationBrowserE2ETests(
             ct);
         var groupId = Text(group, "id");
         resources.Defer("delete observation group and owned namespace", cleanup => DeleteGroupAsync(groupId, cleanup));
-        var targets = await SendAsync(
-            HttpMethod.Get,
-            "/api/v1/deployment-targets/available?resourceType=pole%2Fweb-service&requiresPublicIngress=false",
-            null,
-            ct);
-        var targetId = Text(targets.EnumerateArray().First(), "id");
         var probe = new
         {
             path = "/",
@@ -241,7 +235,7 @@ public sealed class RealtimeObservationBrowserE2ETests(
                         readiness = probe,
                     },
                 },
-                placement = new { deploymentTargetId = targetId },
+                placement = new { },
                 replicas = 1,
             },
             ct);

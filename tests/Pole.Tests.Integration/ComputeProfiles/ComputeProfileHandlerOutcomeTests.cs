@@ -46,10 +46,12 @@ public sealed class ComputeProfileHandlerOutcomeTests
             received = query;
             return Task.FromResult<IReadOnlyList<ComputeProfile>>([]);
         };
-        var handler = new GetAvailableComputeProfilesHandler(loadAvailable);
+        var handler = new GetAvailableComputeProfilesHandler(
+            new TestDeploymentTargetLookup().ResolveOnlyAsync,
+            loadAvailable);
 
         var outcome = await handler.HandleAsync(
-            new GetAvailableComputeProfilesRequest(TargetId, "pole/web-service", "507f1f77bcf86cd799439098"));
+            new GetAvailableComputeProfilesRequest("pole/web-service", "507f1f77bcf86cd799439098"));
 
         var profiles = outcome switch
         {
@@ -59,7 +61,7 @@ public sealed class ComputeProfileHandlerOutcomeTests
         Assert.Empty(profiles);
         Assert.NotNull(received);
         Assert.Equal("507f1f77bcf86cd799439098", received.TenantId);
-        Assert.Equal(TargetId, received.DeploymentTargetId);
+        Assert.Equal(TestData.DefaultDeploymentTargetId, received.DeploymentTargetId);
         Assert.Equal("pole/web-service", received.ResourceType.Value);
     }
 

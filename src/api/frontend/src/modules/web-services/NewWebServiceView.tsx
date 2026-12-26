@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useCallback, useEffect, useState } from 'react'
-import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
+import { hasHealthyCurrentQueryData, usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { fetchIsolationScopes } from '../../api'
 import { eligibilityKeys } from '../../data/queryKeys'
 import { groupInterests } from '../../realtime/resourceInterests'
@@ -14,7 +14,7 @@ import { useWebServiceCreation } from './useWebServiceCreation'
 import { WebServiceForm } from '../../components/WebServiceForm'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
-import { useWebServicesManager } from './useWebServiceManager'
+import { useWebServiceEligibility } from './useWebServiceEligibility'
 import type { LoadStatus, ResourceGroup, SourceRepository } from '../../types'
 import { ClusterPauseNotice } from '../../ui/ClusterPauseNotice'
 import { Button, EmptyState, Notice, Field } from '../../ui/components'
@@ -73,16 +73,8 @@ export function NewWebServiceView({
       void scopesQuery.refresh()
     },
   }
-  const manager = useWebServicesManager({
-    apiBaseUrl: api.baseUrl,
-    token: api.token,
-    tenantId: api.tenantId,
-    enabled: false,
-    refreshAfterMutation: false,
-    active,
-    resourceGroupId: groupId,
-  })
   const cluster = useCluster(active)
+  const computeProfiles = useWebServiceEligibility(api, active, groupId)
   const [dirty, setDirty] = useState(false)
   const [mode, setMode] = useState<'image' | 'git'>('image')
   const [gitVisited, setGitVisited] = useState(false)
@@ -148,7 +140,13 @@ export function NewWebServiceView({
         </p>
       </section>
       {!creation.locked && (
-        <ClusterPauseNotice cluster={cluster} onCheck={() => void manager.refreshTargets()} />
+        <ClusterPauseNotice
+          cluster={cluster}
+          onCheck={() => {
+            void cluster.refresh()
+            computeProfiles.retry()
+          }}
+        />
       )}
       {gitVisited && (
         <div hidden={mode !== 'git'}>
@@ -276,17 +274,11 @@ export function NewWebServiceView({
             initialGroupId={requestedGroup}
             scopeChoices={scopeChoices}
             onGroupChange={setSelectedGroup}
-            availableTargets={manager.availableTargets}
-            targetsStatus={manager.targetsStatus}
-            targetsError={manager.targetsError}
-            computeProfilesByTarget={manager.computeProfilesByTarget}
-            computeProfilesStatusByTarget={manager.computeProfilesStatusByTarget}
-            onLoadTargets={manager.loadAvailableTargets}
-            onLoadComputeProfiles={manager.loadComputeProfiles}
+            cluster={hasHealthyCurrentQueryData(cluster) ? cluster.resource : undefined}
+            computeProfiles={computeProfiles}
             submitStatus={creation.busy ? 'loading' : creation.error ? 'error' : 'idle'}
             submitError={deliveryError}
             submitLabel={mode === 'git' ? 'Create service and build' : undefined}
-            paused={cluster.paused}
             submitDisabled={
               mode === 'git' &&
               (!canBuildFromGit ||

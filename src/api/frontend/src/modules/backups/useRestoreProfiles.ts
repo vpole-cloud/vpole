@@ -27,38 +27,39 @@ export function useRestoreProfiles(
   const origin = useApiScope(api)
   const scope = [api.baseUrl, api.tenantId]
   const resourceType = archive?.resourceType ?? ''
-  const targetId = archive?.deploymentTargetId ?? ''
   const compute = useScopedQuery({
     scope,
-    key: eligibilityKeys.compute(resourceType, targetId),
+    key: eligibilityKeys.compute(resourceType),
     enabled: Boolean(archive),
     realtime: [{ topic: 'compute-eligibility', tenantId: api.tenantId }],
     load: (signal) =>
       fetchAvailableComputeProfiles(
         api.baseUrl,
-        targetId,
+        resourceType,
         origin.credential(),
         api.tenantId,
         signal,
-        resourceType,
       ),
   })
   const storage = useScopedQuery({
     scope,
-    key: eligibilityKeys.storage(resourceType, targetId),
+    key: eligibilityKeys.storage(resourceType),
     enabled: Boolean(archive),
     realtime: [{ topic: 'storage-eligibility', tenantId: api.tenantId }],
     load: (signal) =>
       fetchAvailableStorageProfiles(
         api.baseUrl,
         resourceType,
-        targetId,
         origin.credential(),
         api.tenantId,
         signal,
       ),
   })
   return {
+    refresh: () => {
+      void compute.refresh()
+      void storage.refresh()
+    },
     compute: restoreProfileChoice(
       archive && {
         id: archive.computeProfile.id,

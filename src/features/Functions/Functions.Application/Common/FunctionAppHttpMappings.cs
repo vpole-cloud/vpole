@@ -43,13 +43,6 @@ public static class FunctionAppHttpMappings
             [FunctionAppGroupLocator.NotFound.ResourceIdName] = error.FunctionAppId,
         });
 
-    public static HttpProblem MapDefaultDeploymentTargetUnavailable(FunctionAppDefaultDeploymentTargetUnavailable _) =>
-        new(
-            (int)HttpStatusCode.Conflict,
-            PoleProblemTypeId.FromCode("function-apps.default-deployment-target.unavailable"),
-            "Default deployment target is unavailable",
-            "function-apps.default-deployment-target.unavailable");
-
     public static HttpProblem MapPendingRevision(FunctionAppHasPendingRevision error) => Conflict(
         "function-apps.pending-revision.exists",
         "Function App already has a pending revision",

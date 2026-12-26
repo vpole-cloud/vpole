@@ -52,16 +52,16 @@ DELETE /api/v1/platform/compute-profiles/{id}
 - only added mappings are checked against their clusters, so an unavailable cluster does not block
   other edits.
 
-Tenant callers list profiles currently available for a resource type and deployment target:
+Tenant callers list profiles currently available for a resource type:
 
 ```http
-GET /api/v1/compute-profiles/available?resourceType=...&deploymentTargetId=...
+GET /api/v1/compute-profiles/available?resourceType=...
 X-Pole-Tenant-ID: <tenant-id>
 ```
 
 Availability requires `pole/compute-profiles.read` (Viewer) in the active tenant, an enabled
-profile, an allowed resource type, tenant access, and a mapping for the selected target. Admin authorization does not replace these contextual checks during
-workload resolution.
+profile, an allowed resource type, tenant access, and a mapping for the cluster. A pause of new applications does not empty
+the list. Admin authorization does not replace these contextual checks during workload resolution.
 
 ## Resolution and adoption
 

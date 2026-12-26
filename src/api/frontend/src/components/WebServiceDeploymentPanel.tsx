@@ -2,26 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useEffect, useState } from 'react'
-import type {
-  AvailableComputeProfile,
-  AvailableDeploymentTarget,
-  LoadStatus,
-  WebService,
-  WebServiceDeployment,
-  WebServiceScale,
-} from '../types'
+import type { WebService, WebServiceDeployment, WebServiceScale } from '../types'
+import type { ComputeProfileChoices } from '../modules/web-services/useWebServiceEligibility'
 import { Button, EmptyState, Field, Notice, RequiredFieldsNote } from '../ui/components'
 import { PlacementFailure, PlacementStatus } from '../ui/PlacementSummary'
 
 interface WebServiceDeploymentPanelProps {
   webService: WebService
-  availableTargets: AvailableDeploymentTarget[]
-  computeProfilesByTarget: Record<string, AvailableComputeProfile[]>
-  computeProfilesStatusByTarget: Record<string, LoadStatus>
+  computeProfiles: ComputeProfileChoices
   canWrite: boolean
   /** Another change of this service is on its way. */
   busy: boolean
-  onLoadComputeProfiles: (targetId: string) => Promise<AvailableComputeProfile[]>
   onSave: (scale: WebServiceScale) => Promise<unknown>
   /** Pass only when the reader may retry. */
   onRetry?: (placement: WebServiceDeployment) => Promise<unknown>
@@ -30,7 +21,6 @@ interface WebServiceDeploymentPanelProps {
 
 export function WebServiceDeploymentPanel({
   webService,
-  availableTargets,
   canWrite,
   busy,
   onRetry,
@@ -38,7 +28,6 @@ export function WebServiceDeploymentPanel({
 }: WebServiceDeploymentPanelProps) {
   const { placement } = webService
   if (!placement) return <EmptyState title="This service has no deployment." />
-  const target = availableTargets.find((item) => item.id === placement.deploymentTargetId)
   return (
     <section className="panel" data-testid={`deployment-${placement.deploymentId}`}>
       <div className="panel__header">
@@ -49,10 +38,6 @@ export function WebServiceDeploymentPanel({
         <PlacementStatus placement={placement} />
       </div>
       <dl className="web-service-facts">
-        <div>
-          <dt>Deployment target</dt>
-          <dd>{target?.displayName ?? placement.deploymentTargetId}</dd>
-        </div>
         <div>
           <dt>Generation</dt>
           <dd>
@@ -90,23 +75,14 @@ export function WebServiceDeploymentPanel({
 function ScaleForm({
   webService,
   placement,
-  computeProfilesByTarget,
-  computeProfilesStatusByTarget,
+  computeProfiles,
   busy,
-  onLoadComputeProfiles,
   onSave,
   onDirtyChange,
 }: Pick<
   WebServiceDeploymentPanelProps,
-  | 'webService'
-  | 'computeProfilesByTarget'
-  | 'computeProfilesStatusByTarget'
-  | 'busy'
-  | 'onLoadComputeProfiles'
-  | 'onSave'
-  | 'onDirtyChange'
+  'webService' | 'computeProfiles' | 'busy' | 'onSave' | 'onDirtyChange'
 > & { placement: WebServiceDeployment }) {
-  const targetId = placement.deploymentTargetId
   const unchanged = {
     expectedRevision: webService.activeRevision,
     replicas: String(placement.fixedReplicas),
@@ -119,11 +95,8 @@ function ScaleForm({
   const dirty = value.replicas !== unchanged.replicas || value.computeProfileId !== ''
   const outdated = dirty && value.expectedRevision !== webService.activeRevision
   const current = placement.compute.profile.computeProfileId
-  const profiles = (computeProfilesByTarget[targetId] ?? []).filter((item) => item.id !== current)
+  const profiles = computeProfiles.items.filter((item) => item.id !== current)
 
-  useEffect(() => {
-    void onLoadComputeProfiles(targetId)
-  }, [onLoadComputeProfiles, targetId])
   useEffect(() => {
     onDirtyChange(dirty)
     return () => onDirtyChange(false)
@@ -202,10 +175,10 @@ function ScaleForm({
           </Field>
         </div>
       </fieldset>
-      {computeProfilesStatusByTarget[targetId] === 'error' && (
+      {computeProfiles.status === 'error' && (
         <Notice tone="error">
           Compute profiles are unavailable.{' '}
-          <Button onClick={() => void onLoadComputeProfiles(targetId)}>Retry profiles</Button>
+          <Button onClick={computeProfiles.retry}>Retry profiles</Button>
         </Notice>
       )}
       {error && <Notice tone="error">{error}</Notice>}

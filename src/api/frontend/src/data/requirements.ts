@@ -13,11 +13,8 @@ export type Requirement =
   | { kind: 'failed'; error: string }
   /** The selected item is no longer offered, but others are. */
   | { kind: 'gone' }
-  /**
-   * There is nothing to select. `elsewhere` names the deployment targets that do offer something. It is
-   * empty when no target does, and absent when only the selected target is known.
-   */
-  | { kind: 'missing'; elsewhere?: string[] }
+  /** There is nothing to select. */
+  | { kind: 'missing' }
 
 interface Choices {
   status: LoadStatus

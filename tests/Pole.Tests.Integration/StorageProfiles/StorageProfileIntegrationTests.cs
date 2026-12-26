@@ -4,6 +4,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.DeploymentTargets.Application.Common;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.StorageProfiles.Application;
 using Pole.Features.StorageProfiles.Application.Catalog;
@@ -477,7 +479,7 @@ public sealed class StorageProfileIntegrationTests(
     }
 
     [Fact]
-    public async Task GetAvailable_UsesOnlyTheSelectedTargetMapping()
+    public async Task GetAvailable_UsesOnlyTheMappingOfTheCluster()
     {
         await DbContext.StorageProfiles.DeleteManyAsync(Builders<StorageProfile>.Filter.Empty);
         var bothTargetsId = ObjectId.GenerateNewId().ToString();
@@ -508,12 +510,16 @@ public sealed class StorageProfileIntegrationTests(
         services.AddStorageProfilesFeature();
         using var provider = services.BuildServiceProvider(validateScopes: true);
         using var scope = provider.CreateScope();
+        var cluster = TestData.SeedDeploymentTarget() with { Id = SecondDeploymentTargetId };
+        ResolveOnlyDeploymentTarget resolveTarget = (_, _) =>
+            Task.FromResult<DeploymentTargetLookupDto?>(cluster.ToLookupDto());
         var handler = new GetAvailableStorageProfilesHandler(
+            resolveTarget,
             scope.ServiceProvider.GetRequiredService<DiscoverKubernetesStorageClassNames>(),
             scope.ServiceProvider.GetRequiredService<LoadAvailableStorageProfiles>());
 
         var responseOutcome = await handler.HandleAsync(
-            new GetAvailableStorageProfilesRequest("third-party/widget", SecondDeploymentTargetId, Data.TenantId));
+            new GetAvailableStorageProfilesRequest("third-party/widget", Data.TenantId));
         var response = Assert.IsAssignableFrom<IReadOnlyCollection<AvailableStorageProfileDto>>(responseOutcome.Value);
 
         Assert.Equal([bothTargetsId], response.Select(profile => profile.Id).ToArray());

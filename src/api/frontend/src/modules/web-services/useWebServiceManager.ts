@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useWebServiceEligibility } from './useWebServiceEligibility'
 import { useAppServices } from '../../shell/AppContext'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { invalidateWebServiceState } from './invalidate'
@@ -34,7 +33,6 @@ interface UseWebServicesManagerOptions {
   pageNumber?: number
   pageSize?: number
   search?: string
-  active?: boolean
   resourceGroupId?: string
 }
 
@@ -50,7 +48,6 @@ export function useWebServicesManager({
   pageNumber,
   pageSize,
   search,
-  active = true,
   resourceGroupId,
 }: UseWebServicesManagerOptions) {
   const { tenant } = useAppServices()
@@ -70,11 +67,6 @@ export function useWebServicesManager({
   const [submitStatus, setSubmitStatus] = useState<LoadStatus>('idle')
   const [submitError, setSubmitError] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
-  const eligibility = useWebServiceEligibility(
-    { baseUrl: apiBaseUrl, token, tenantId },
-    active && canWrite,
-    resourceGroupId,
-  )
   const submit = async <T>(action: () => Promise<T>, fallback: string, permitted = canWrite) => {
     if (!permitted) throw new Error('Your access does not allow changing this.')
     try {
@@ -172,7 +164,6 @@ export function useWebServicesManager({
         : submitStatus,
     submitError,
     deletingId,
-    ...eligibility,
     refresh,
     create,
     update,

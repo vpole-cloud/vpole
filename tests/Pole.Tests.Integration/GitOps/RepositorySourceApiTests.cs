@@ -627,9 +627,7 @@ public sealed class RepositorySourceApiCoreTests(
             "demo-api",
             group.Id,
             TestData.ValidWebServiceSpec(),
-            new WebServicePlacementRequest(
-                DeploymentTargetId: TestData.DefaultDeploymentTargetId,
-                ComputeProfileId: TestData.DefaultComputeProfileId),
+            new WebServicePlacementRequest(ComputeProfileId: TestData.DefaultComputeProfileId),
             []);
         using var conflict = await Client.PostAsJsonAsync("/api/v1/web-services/", duplicate);
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);

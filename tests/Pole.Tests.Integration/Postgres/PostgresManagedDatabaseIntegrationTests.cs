@@ -384,7 +384,7 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
     }
 
     [Fact]
-    public async Task Candidates_are_the_tenants_applied_synchronous_HA_clusters_on_the_requested_target()
+    public async Task Candidates_are_the_tenants_applied_synchronous_HA_clusters()
     {
         var eligible = await SeedHost(PostgresReplicationMode.SynchronousHa, "eligible");
         await Apply(eligible.Placement);
@@ -393,7 +393,7 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         var read = Services.GetRequiredService<ReadPostgresManagedDatabaseCandidates>();
 
         var all = TenantReadScope.AllGroups(eligible.Group.TenantId);
-        var candidate = Assert.Single(await read.Invoke(all, TestData.DefaultDeploymentTargetId, default));
+        var candidate = Assert.Single(await read.Invoke(all, default));
 
         Assert.Equal(
             new PostgresManagedDatabaseCandidate(
@@ -405,26 +405,18 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
                 3,
                 nameof(PostgresReplicationMode.SynchronousHa)),
             candidate);
-        Assert.Empty(await read.Invoke(all, Id(), default));
-        Assert.Empty(await read.Invoke(TenantReadScope.AllGroups(Id()), TestData.DefaultDeploymentTargetId, default));
+        Assert.Empty(await read.Invoke(TenantReadScope.AllGroups(Id()), default));
 
         // Candidates follow the read scope: a cluster in a group outside it is not offered.
-        Assert.Empty(
-            await read.Invoke(
-                TenantReadScope.SelectedGroups(eligible.Group.TenantId, [Id()]),
-                TestData.DefaultDeploymentTargetId,
-                default));
+        Assert.Empty(await read.Invoke(TenantReadScope.SelectedGroups(eligible.Group.TenantId, [Id()]), default));
         Assert.Single(
-            await read.Invoke(
-                TenantReadScope.SelectedGroups(eligible.Group.TenantId, [eligible.Group.Id]),
-                TestData.DefaultDeploymentTargetId,
-                default));
+            await read.Invoke(TenantReadScope.SelectedGroups(eligible.Group.TenantId, [eligible.Group.Id]), default));
 
         // A configuration change the placement has not applied yet makes the cluster ineligible.
         await Clusters.UpdateOneAsync(
             item => item.Id == eligible.Cluster.Id,
             Builders<PostgresCluster>.Update.Inc(item => item.Revision, 1L));
-        Assert.Empty(await read.Invoke(all, TestData.DefaultDeploymentTargetId, default));
+        Assert.Empty(await read.Invoke(all, default));
     }
 
     private async Task<Host> SeedHost(PostgresReplicationMode mode, string name = "metadata-host")

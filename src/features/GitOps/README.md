@@ -117,7 +117,7 @@ contains Secret values, credentials, tenant authority or internal Pole IDs.
 
 Git-owned resources reject manual configuration changes and deletion in the existing API/UI.
 Supported operational actions and PostgreSQL credential rotation retain their ordinary workflows.
-Group/scope/target changes, immutable storage changes and disappeared created resources produce
+Group and scope changes, immutable storage changes and disappeared created resources produce
 blockers; they do not cause implicit adoption, relocation or recreation.
 
 ## Connectivity, domains and source delivery

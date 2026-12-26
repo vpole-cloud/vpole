@@ -444,7 +444,7 @@ public sealed class FunctionLifecycleTests(
                     group.Id,
                     Revision(),
                     [],
-                    Placement: new FunctionPlacementRequest(TestData.DefaultDeploymentTargetId, null)),
+                    Placement: new FunctionPlacementRequest(null)),
                 Data.TenantId,
                 Data.User))).RequireSuccess();
         return await Load(result.FunctionAppId);

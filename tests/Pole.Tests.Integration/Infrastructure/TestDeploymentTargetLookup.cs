@@ -59,6 +59,8 @@ internal sealed class TestDeploymentTargetLookup
     private int _rejectNewWorkloads;
     private int _rejectReferenceRemoval;
 
+    private DeploymentTargetLookupDto? Only => _targets.Count == 1 ? _targets.Values.Single() : null;
+
     public IReadOnlyCollection<DeploymentTargetReferenceChange> ReferenceChanges => _referenceChanges.ToArray();
 
     public bool RejectNewWorkloads
@@ -104,11 +106,10 @@ internal sealed class TestDeploymentTargetLookup
         };
     }
 
-    public void AddIneligiblePublicIngressTarget(string id, string publicBaseDomain)
+    public void RemovePublicIngressSource()
     {
-        AddEligibleTarget(id, publicBaseDomain);
-        var target = _targets[id];
-        _targets[id] = target with
+        var target = _targets[Target.Id];
+        _targets[Target.Id] = target with
         {
             WorkloadConfiguration = target.WorkloadConfiguration with
             {
@@ -120,6 +121,11 @@ internal sealed class TestDeploymentTargetLookup
             },
         };
     }
+
+    public Task<DeploymentTargetLookupDto?> ResolveOnlyAsync(
+        OnlyDeploymentTargetRequest request,
+        CancellationToken cancellationToken = default) => Task.FromResult(
+        request.AlreadyRuns || !RejectNewWorkloads ? Only : null);
 
     public Task<LookupDeploymentTargetOutcome> LookupAsync(
         string deploymentTargetId,
@@ -156,10 +162,6 @@ internal sealed class TestDeploymentTargetLookup
         };
     }
 
-    public Task<IReadOnlyList<DeploymentTargetLookupDto>> ListEligibleAsync(
-        CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<DeploymentTargetLookupDto>>(
-        RejectNewWorkloads ? [] : _targets.Values.OrderBy(target => target.Id, StringComparer.Ordinal).ToArray());
-
     public Task<AdmitDeploymentTargetForWorkloadOutcome> AdmitForWorkloadAsync(
         string deploymentTargetId,
         CancellationToken cancellationToken = default)
@@ -184,41 +186,24 @@ internal sealed class TestDeploymentTargetLookup
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (!string.IsNullOrWhiteSpace(request.ExplicitDeploymentTargetId))
-        {
-            var explicitResult = await AdmitForWorkloadAsync(request.ExplicitDeploymentTargetId, cancellationToken);
-            if (explicitResult is DeploymentTargetWorkloadAdmissionError error)
-                return new DeploymentTargetNewWorkloadAdmissionError(error);
-            var target = (DeploymentTargetLookupDto)explicitResult.Value;
+        if ((request.ExplicitDeploymentTargetId ?? Only?.Id) is not { } targetId)
+            return new DeploymentTargetNewWorkloadAdmissionError(new NoDeploymentTargetAcceptsWorkloads());
 
-            var hasRequiredCapabilities
-                = (!request.RequiredCapabilities.HasFlag(DeploymentTargetRequiredCapabilities.PublicIngress) ||
-                    (target.WorkloadConfiguration.Ingress?.PublicBaseDomain is not null &&
-                        target.WorkloadConfiguration.NetworkSources.Get(
-                            DeploymentTargetNetworkSourcesDto.PublicIngressName) is not null)) &&
-                (request.RequiredNetworkSource is null ||
-                    target.WorkloadConfiguration.NetworkSources.Get(request.RequiredNetworkSource) is not null);
-            return hasRequiredCapabilities
-                ? target
-                : new DeploymentTargetNewWorkloadAdmissionError(
-                    new DeploymentTargetRequiredCapabilitiesUnavailable(target.Id, request.RequiredCapabilities));
-        }
+        var admitted = await AdmitForWorkloadAsync(targetId, cancellationToken);
+        if (admitted is DeploymentTargetWorkloadAdmissionError error)
+            return new DeploymentTargetNewWorkloadAdmissionError(error);
+        var target = (DeploymentTargetLookupDto)admitted.Value;
 
-        var eligible = RejectNewWorkloads
-            ? []
-            : _targets.Values
-                .Where(target =>
-                    !request.RequiredCapabilities.HasFlag(DeploymentTargetRequiredCapabilities.PublicIngress) ||
-                    (target.WorkloadConfiguration.Ingress?.PublicBaseDomain is not null &&
-                        target.WorkloadConfiguration.NetworkSources.Get(
-                            DeploymentTargetNetworkSourcesDto.PublicIngressName) is not null))
-                .Where(target => request.RequiredNetworkSource is null ||
-                    target.WorkloadConfiguration.NetworkSources.Get(request.RequiredNetworkSource) is not null)
-                .OrderBy(target => target.Id, StringComparer.Ordinal)
-                .ToArray();
-        return eligible.SingleOrDefault() is { } only
-            ? only
-            : new DeploymentTargetNewWorkloadAdmissionError(new NoDeploymentTargetAcceptsWorkloads());
+        var hasRequiredCapabilities
+            = (!request.RequiredCapabilities.HasFlag(DeploymentTargetRequiredCapabilities.PublicIngress) ||
+                (target.WorkloadConfiguration.Ingress?.PublicBaseDomain is not null &&
+                    target.WorkloadConfiguration.NetworkSources.Get(DeploymentTargetNetworkSourcesDto.PublicIngressName)
+                        is not null)) && (request.RequiredNetworkSource is null ||
+                target.WorkloadConfiguration.NetworkSources.Get(request.RequiredNetworkSource) is not null);
+        return hasRequiredCapabilities
+            ? target
+            : new DeploymentTargetNewWorkloadAdmissionError(
+                new DeploymentTargetRequiredCapabilitiesUnavailable(target.Id, request.RequiredCapabilities));
     }
 
     public Task<DeploymentTargetPublicIngressAdmissionResult> AdmitForNewWorkloadAsync(
@@ -226,10 +211,12 @@ internal sealed class TestDeploymentTargetLookup
         CancellationToken cancellationToken = default)
     {
         DeploymentTargetPublicIngressAdmissionResult result;
-        if (RejectNewWorkloads)
-            result = new DeploymentTargetNewWorkloadsDisabled(request.ExplicitDeploymentTargetId ?? "");
-        else if (!_targets.TryGetValue(request.ExplicitDeploymentTargetId ?? "", out var target))
-            result = new DeploymentTargetNotFound(request.ExplicitDeploymentTargetId ?? "");
+        if ((request.ExplicitDeploymentTargetId ?? Only?.Id) is not { } targetId)
+            result = new NoDeploymentTargetAcceptsPublicWorkloads();
+        else if (RejectNewWorkloads)
+            result = new DeploymentTargetNewWorkloadsDisabled(targetId);
+        else if (!_targets.TryGetValue(targetId, out var target))
+            result = new DeploymentTargetNotFound(targetId);
         else if (target.WorkloadConfiguration.Ingress?.PublicBaseDomain is null ||
                  target.WorkloadConfiguration.NetworkSources.Get(DeploymentTargetNetworkSourcesDto.PublicIngressName) is
                      null)
@@ -246,45 +233,21 @@ internal sealed class TestDeploymentTargetLookup
         return Task.FromResult(result);
     }
 
-    public Task<IReadOnlyList<DeploymentTargetPublicIngressDto>>
-        ListEligiblePublicIngressForNewWorkloadAsync(
-            DeploymentTargetAdmissionRequest request,
-            CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<DeploymentTargetPublicIngressDto>>(
-            RejectNewWorkloads
-                ? []
-                : _targets.Values
-                    .Where(target => target.WorkloadConfiguration.Ingress?.PublicBaseDomain is not null &&
-                        target.WorkloadConfiguration.NetworkSources.Get(
-                            DeploymentTargetNetworkSourcesDto.PublicIngressName) is not null)
-                    .OrderBy(target => target.Id, StringComparer.Ordinal)
-                    .Select(target => new DeploymentTargetPublicIngressDto(
-                        target.Id,
-                        target.WorkloadConfiguration.Revision,
-                        target.WorkloadConfiguration.Ingress!.IngressClassName,
-                        target.WorkloadConfiguration.Ingress.ClusterIssuerName,
-                        target.WorkloadConfiguration.Ingress.PublicBaseDomain!,
-                        target.WorkloadConfiguration.NetworkSources.Get(
-                            DeploymentTargetNetworkSourcesDto.PublicIngressName)!))
-                    .ToArray());
-
     public Task<AdmitDeploymentTargetPublicIngressForDomainReservationOutcome> AdmitForDomainReservationAsync(
         string tenantId,
-        string deploymentTargetId,
         CancellationToken cancellationToken = default)
     {
         AdmitDeploymentTargetPublicIngressForDomainReservationOutcome result;
-        if (RejectNewWorkloads)
+        if (Only is not { } target)
+            result = new DeploymentTargetDomainReservationAdmissionError(new NoDeploymentTargetAcceptsWorkloads());
+        else if (RejectNewWorkloads)
             result = new DeploymentTargetDomainReservationAdmissionError(
-                new DeploymentTargetNewWorkloadsDisabled(deploymentTargetId));
-        else if (!_targets.TryGetValue(deploymentTargetId, out var target))
-            result = new DeploymentTargetDomainReservationAdmissionError(
-                new DeploymentTargetNotFound(deploymentTargetId));
+                new DeploymentTargetNewWorkloadsDisabled(target.Id));
         else if (target.WorkloadConfiguration.Ingress?.PublicBaseDomain is null ||
                  target.WorkloadConfiguration.NetworkSources.Get(DeploymentTargetNetworkSourcesDto.PublicIngressName) is
                      null)
             result = new DeploymentTargetDomainReservationAdmissionError(
-                new DeploymentTargetPublicIngressUnavailable(deploymentTargetId));
+                new DeploymentTargetPublicIngressUnavailable(target.Id));
         else
             result = new DeploymentTargetPublicIngressDto(
                 target.Id,

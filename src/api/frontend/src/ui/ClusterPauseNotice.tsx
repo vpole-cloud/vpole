@@ -10,8 +10,8 @@ export function ClusterPauseNotice({
   onCheck,
 }: {
   cluster: ReturnType<typeof useCluster>
-  /** Reads the choices of the form again, together with the cluster. */
-  onCheck?: () => void
+  /** Reads the cluster and the choices of the form again: some of them fail while it is disabled. */
+  onCheck: () => void
 }) {
   if (!cluster.paused) return null
   return (
@@ -24,14 +24,7 @@ export function ClusterPauseNotice({
             running. A platform administrator can see the cause.
           </p>
         </div>
-        <Button
-          onClick={() => {
-            void cluster.refresh()
-            onCheck?.()
-          }}
-        >
-          Check again
-        </Button>
+        <Button onClick={onCheck}>Check again</Button>
       </div>
     </Notice>
   )

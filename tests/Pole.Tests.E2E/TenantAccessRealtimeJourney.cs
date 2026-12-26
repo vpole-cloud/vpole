@@ -512,13 +512,6 @@ public sealed class TenantAccessRealtimeJourney(
         resources.Defer(
             "delete realtime group and owned namespace",
             cleanup => DeleteGroupAsync(groupId, cleanup, owner));
-        var targets = await SendAsync(
-            HttpMethod.Get,
-            "/api/v1/deployment-targets/available?resourceType=pole%2Fweb-service&requiresPublicIngress=false",
-            null,
-            ct,
-            owner);
-        var targetId = Text(targets.EnumerateArray().First(), "id");
         var created = await SendAsync(
             HttpMethod.Post,
             "/api/v1/web-services",
@@ -529,14 +522,14 @@ public sealed class TenantAccessRealtimeJourney(
                 exposure = "Private",
                 tags = new[] { "e2e" },
                 spec = Spec("initial"),
-                placement = new { deploymentTargetId = targetId },
+                placement = new { },
                 replicas = 1,
             },
             ct,
             owner);
         var id = Text(created, "webServiceId");
         resources.Defer("delete realtime service", cleanup => DeleteServiceAsync(id, cleanup, owner));
-        return new OwnedService(id, groupId, targetId, name);
+        return new OwnedService(id, groupId, name);
     }
 
     private async Task LoginAsync(IPage page, TestUser? owner = null)
@@ -711,7 +704,6 @@ public sealed class TenantAccessRealtimeJourney(
     private sealed record OwnedService(
         string Id,
         string GroupId,
-        string TargetId,
         string Name
     );
 

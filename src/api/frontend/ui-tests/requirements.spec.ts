@@ -5,12 +5,7 @@ import { openCluster, pausedCluster } from '../src/test/cluster'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
-import {
-  availableComputeProfile,
-  availableDeploymentTarget,
-  resourceGroup,
-  serviceWorkspace,
-} from './support/resources'
+import { availableComputeProfile, resourceGroup, serviceWorkspace } from './support/resources'
 import { seaweedFSStorageProfile } from './support/seaweedfs'
 import { ada, alpha, memberOf, page as pageOf } from './support/world'
 
@@ -25,7 +20,6 @@ const world = (api: FakePoleApi) => {
   serviceWorkspace(api, resourceGroup('group-data', { name: 'Customer data' }), [])
   for (const list of ['postgres', 'redis-services', 'seaweedfs'])
     api.on('GET', `/api/v1/${list}`, (request) => ({ body: pageOf(request) }))
-  api.json('GET', '/api/v1/deployment-targets/available', [availableDeploymentTarget])
   api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
   api.json('GET', '/api/v1/postgres/supported-versions', { from: 15, to: 17 })
   api.json('GET', '/api/v1/seaweedfs/capacity', { storageGb: 1, workloadInstances: 4 })
@@ -43,9 +37,6 @@ for (const { path, resource, create } of forms)
     world(api)
     let paused = true
     api.on('GET', '/api/v1/cluster', () => ({ body: paused ? pausedCluster : openCluster }))
-    api.on('GET', '/api/v1/deployment-targets/available', () => ({
-      body: paused ? [] : [availableDeploymentTarget],
-    }))
     api.json('GET', '/api/v1/storage-profiles', [seaweedFSStorageProfile])
     const main = page.getByRole('main')
     const notice = main.getByRole('alert').filter({ hasText: 'New applications are paused' })

@@ -29,9 +29,9 @@ public sealed class WebServiceSinglePlacementTests(
     [Fact]
     public async Task A_second_placement_on_another_target_is_refused_and_leaves_no_quota_behind()
     {
-        var targetId = await AddTargetAsync();
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var targetId = await AddTargetAsync();
         var request = Placement(created.WebServiceId, group.Id, targetId);
 
         var error = await Assert.ThrowsAnyAsync<MongoException>(() => CreateWithQuotaAsync(
@@ -50,9 +50,9 @@ public sealed class WebServiceSinglePlacementTests(
     [Fact]
     public async Task Racing_placements_on_two_targets_leave_one()
     {
-        var targetId = await AddTargetAsync();
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var targetId = await AddTargetAsync();
         // The service itself stays registered, so only the placement is missing when both writers start.
         await DbContext.ResourceDeployments.DeleteOneAsync(item => item.ResourceId == created.WebServiceId);
         var requests = new[]
@@ -90,9 +90,9 @@ public sealed class WebServiceSinglePlacementTests(
     [Fact]
     public async Task A_capability_other_than_the_registered_one_is_refused()
     {
-        var targetId = await AddTargetAsync();
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
+        var targetId = await AddTargetAsync();
         var request = Placement(created.WebServiceId, group.Id, targetId) with
         {
             PlacementCapability = ResourcePlacementCapability.MultiTarget,

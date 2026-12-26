@@ -5867,14 +5867,6 @@
             }
           },
           {
-            "name": "DeploymentTargetId",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "required": true,
@@ -5984,13 +5976,6 @@
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "DeploymentTargetId",
-            "in": "query",
             "schema": {
               "type": "string"
             }
@@ -6583,14 +6568,6 @@
         "tags": ["ComputeProfiles"],
         "operationId": "GetAvailableComputeProfiles",
         "parameters": [
-          {
-            "name": "DeploymentTargetId",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "ResourceType",
             "in": "query",
@@ -10259,13 +10236,6 @@
         "operationId": "GetPostgresManagedDatabaseCandidates",
         "parameters": [
           {
-            "name": "DeploymentTargetId",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "schema": {
@@ -12389,12 +12359,9 @@
         }
       },
       "CreateDomainZoneBody": {
-        "required": ["deploymentTargetId", "label", "technicalName"],
+        "required": ["label", "technicalName"],
         "type": "object",
         "properties": {
-          "deploymentTargetId": {
-            "type": "string"
-          },
           "label": {
             "type": "string"
           },
@@ -14199,13 +14166,10 @@
         "type": ["null", "integer", "string"]
       },
       "FSharpOptionOfPlacementRequest": {
-        "required": ["isolationScopeId", "deploymentTargetId"],
+        "required": ["isolationScopeId"],
         "type": ["null", "object"],
         "properties": {
           "isolationScopeId": {
-            "type": ["null", "string"]
-          },
-          "deploymentTargetId": {
             "type": ["null", "string"]
           }
         }
@@ -14578,12 +14542,9 @@
         }
       },
       "FunctionPlacementRequest": {
-        "required": ["deploymentTargetId", "isolationScopeId"],
+        "required": ["isolationScopeId"],
         "type": "object",
         "properties": {
-          "deploymentTargetId": {
-            "type": "string"
-          },
           "isolationScopeId": {
             "type": ["null", "string"]
           }
@@ -22965,9 +22926,6 @@
         "type": "object",
         "properties": {
           "isolationScopeId": {
-            "type": ["null", "string"]
-          },
-          "deploymentTargetId": {
             "type": ["null", "string"]
           },
           "computeProfileId": {

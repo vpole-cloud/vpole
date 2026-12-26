@@ -16,6 +16,7 @@ import { TabPanel, Tabs } from '../../ui/Tabs'
 import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { useSourceBuildsManager } from './useSourceBuilds'
+import { useWebServiceEligibility } from './useWebServiceEligibility'
 import { useWebServicesManager } from './useWebServiceManager'
 import type { ResourceGroup, WebService } from '../../types'
 import { useWebService } from './useWebService'
@@ -78,7 +79,6 @@ export function WebServiceResourceView({
     tenantId: api.tenantId,
     enabled: false,
     refreshAfterMutation: false,
-    active: active && ['configuration', 'deployments'].includes(section),
     resourceGroupId: details.service?.resourceGroupId,
   })
   const inGroup = { resourceGroupId: details.service?.resourceGroupId }
@@ -86,6 +86,11 @@ export function WebServiceResourceView({
   const editable = !details.service?.gitOps && details.service?.spec.image !== null
   const canConfigure = tenant.can(webServicePermissions.write, inGroup) && editable
   const canRetry = tenant.can(resourceDeploymentPermissions.write, inGroup)
+  const computeProfiles = useWebServiceEligibility(
+    api,
+    active && section === 'deployments' && canConfigure,
+    inGroup.resourceGroupId,
+  )
   const dependencies: DependencyPermissions = {
     configure: canConfigure,
     connect: tenant.can(resourceConnectionPermissions.write, inGroup) && editable,
@@ -154,18 +159,6 @@ export function WebServiceResourceView({
   useEffect(() => {
     if (service) onLoaded(service)
   }, [onLoaded, service])
-  const isolationScopeId = service?.isolationScopeId ?? undefined
-  const publicIngress = service?.exposure.mode === 'Public'
-  const hasService = Boolean(service)
-  const deploymentsVisited = visited.includes('deployments')
-  const loadAvailableTargets = manager.loadAvailableTargets
-  useEffect(() => {
-    if (!hasService || !deploymentsVisited) return
-    const controller = new AbortController()
-    void loadAvailableTargets(isolationScopeId, publicIngress, controller.signal)
-    return () => controller.abort()
-  }, [isolationScopeId, publicIngress, loadAvailableTargets, hasService, deploymentsVisited])
-
   const mutate = async <T,>(action: () => Promise<T>) => {
     const result = await action()
     await details.refreshAfterWrite()
@@ -329,11 +322,6 @@ export function WebServiceResourceView({
                 mode="edit"
                 initialValue={service}
                 resourceGroups={groups}
-                availableTargets={manager.availableTargets}
-                targetsStatus={manager.targetsStatus}
-                computeProfilesByTarget={manager.computeProfilesByTarget}
-                onLoadTargets={manager.loadAvailableTargets}
-                onLoadComputeProfiles={manager.loadComputeProfiles}
                 submitStatus={saving ? 'loading' : manager.submitStatus}
                 submitError={manager.submitError}
                 submitDisabled={configurationSave.kind === 'accepted'}
@@ -376,12 +364,9 @@ export function WebServiceResourceView({
         {visited.includes('deployments') && (
           <WebServiceDeploymentPanel
             webService={service}
-            availableTargets={manager.availableTargets}
-            computeProfilesByTarget={manager.computeProfilesByTarget}
-            computeProfilesStatusByTarget={manager.computeProfilesStatusByTarget}
+            computeProfiles={computeProfiles}
             canWrite={canConfigure}
             busy={manager.submitStatus === 'loading'}
-            onLoadComputeProfiles={manager.loadComputeProfiles}
             onSave={(scale) =>
               mutate(async () => {
                 await manager.updateScale(service, scale)

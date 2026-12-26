@@ -6,7 +6,6 @@ import { createPostgresCluster, fetchPostgresCapabilities, validationMessage } f
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { quotaRefusal } from '../../data/quotaRefusal'
 import { isBlocking, requirement, type Requirement } from '../../data/requirements'
-import { useCluster } from '../../data/useCluster'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useResourceChoices } from '../../data/useResourceChoices'
 import { useScopedQuery } from '../../data/useScopedQuery'
@@ -60,7 +59,6 @@ const passwordChoices: Choice<'generated' | 'own'>[] = [
 const moreFields = [
   'Version',
   'Placement.IsolationScopeId',
-  'Placement.DeploymentTargetId',
   'StorageProfileId',
   'Instances',
   'ReplicationMode',
@@ -74,7 +72,7 @@ export function NewPostgresPage() {
     <CreatePage
       parent={{ label: postgresList, href: navigation.href('postgres') }}
       title="New database"
-      description="A PostgreSQL database that the CloudNativePG operator runs on the deployment target."
+      description="A PostgreSQL database that the CloudNativePG operator runs."
       permission={postgresPermissions.write}
     >
       <NewPostgresForm />
@@ -94,7 +92,6 @@ function NewPostgresForm() {
   const [name, setName] = useState('')
   const [groupId, setGroupId] = useState('')
   const [isolationScopeId, setIsolationScopeId] = useState('')
-  const [targetId, setTargetId] = useState('')
   const [computeId, setComputeId] = useState('')
   const [storageId, setStorageId] = useState('')
   const {
@@ -104,11 +101,10 @@ function NewPostgresForm() {
     refresh,
     groups,
     scopes,
-    targets,
+    cluster,
     compute,
     group,
     isolation,
-    target,
     computeProfile,
     storageProfile,
     profiles: storageProfiles,
@@ -116,11 +112,9 @@ function NewPostgresForm() {
   } = useResourceChoices(api, postgresType, postgresPermissions.write, {
     groupId,
     isolationScopeId,
-    deploymentTargetId: targetId,
     computeProfileId: computeId,
     storageProfileId: storageId,
   })
-  const cluster = useCluster()
   const [version, setVersion] = useState<number | null>(null)
   const versions = capabilities.resource
     ? Array.from(
@@ -136,7 +130,7 @@ function NewPostgresForm() {
   const [submitted, setSubmitted] = useState(false)
   const mutation = useScopedMutation(`${origin.identity}:create-postgres`)
   const reliability = reliabilityOf({ instances, replicationMode })
-  const more = Boolean(isolationScopeId || targetId || storageId || version || ownPassword !== null)
+  const more = Boolean(isolationScopeId || storageId || version || ownPassword !== null)
   const dirty =
     !submitted &&
     Boolean(name || groupId || computeId || more || reliability !== 'One' || chosenSize !== null)
@@ -151,7 +145,6 @@ function NewPostgresForm() {
   const maximumSize = profile?.sizeLimits?.maxSizeGb ?? Infinity
   const size = chosenSize ?? Math.min(Math.max(defaultStorage, minimumSize), maximumSize)
   const validSize = Number.isInteger(size) && size >= minimumSize && size <= maximumSize
-  const targetName = targets.resource?.find((item) => item.id === target)?.displayName
   const canReadCredentials = tenant.can(postgresPermissions.credentialsRead, {
     resourceGroupId: group,
   })
@@ -161,7 +154,6 @@ function NewPostgresForm() {
     ['missing', 'failed', 'gone'].includes(state.kind) || (state.kind === 'ready' && !chosen)
   const needsMore =
     undecided(requirements.isolation, isolation) ||
-    undecided(requirements.target, target) ||
     undecided(requirements.storage, storageProfile) ||
     undecided(versionRequirement, selectedVersion)
   const [moreOpen, setMoreOpen] = useState(needsMore)
@@ -183,14 +175,12 @@ function NewPostgresForm() {
         name={field}
         state={requirements[field]}
         resource="PostgreSQL"
-        target={targetName}
         groupsWithoutPermission={groupsWithoutPermission}
       />
     )
   const required: [label: string, state: Requirement][] = [
     ['Resource group', requirements.group],
     ['Isolation scope', requirements.isolation],
-    ['Deployment target', requirements.target],
     ['Version', versionRequirement],
     ['Storage profile', requirements.storage],
     ['Compute profile', requirements.compute],
@@ -247,7 +237,7 @@ function NewPostgresForm() {
                   computeProfileId: computeProfile,
                   // A generated password exists only in this request; the server keeps it encrypted.
                   password: ownPassword ?? generatePassword(),
-                  placement: { isolationScopeId: isolation, deploymentTargetId: target },
+                  placement: { isolationScopeId: isolation },
                 },
                 origin.credential(),
                 api.tenantId,
@@ -300,9 +290,6 @@ function NewPostgresForm() {
                 onChange={(event) => {
                   setGroupId(event.target.value)
                   setIsolationScopeId('')
-                  setTargetId('')
-                  setComputeId('')
-                  setStorageId('')
                 }}
                 required
               >
@@ -419,12 +406,7 @@ function NewPostgresForm() {
                 className="field__control"
                 required
                 value={isolation}
-                onChange={(event) => {
-                  setIsolationScopeId(event.target.value)
-                  setTargetId('')
-                  setComputeId('')
-                  setStorageId('')
-                }}
+                onChange={(event) => setIsolationScopeId(event.target.value)}
               >
                 {!scopes.items.some((item) => item.id === isolation) && (
                   <RequirementPlaceholder
@@ -441,30 +423,6 @@ function NewPostgresForm() {
                 ))}
               </select>
               {fieldError('Placement.IsolationScopeId')}
-            </Field>
-            <Field label="Deployment target" note={note('target', target)}>
-              <select
-                className="field__control"
-                value={target}
-                onChange={(event) => {
-                  setTargetId(event.target.value)
-                  setComputeId('')
-                  setStorageId('')
-                }}
-                required
-              >
-                <RequirementPlaceholder
-                  state={requirements.target}
-                  choose="Select a target"
-                  waiting="Select a scope first"
-                />
-                {targets.resource?.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.displayName}
-                  </option>
-                ))}
-              </select>
-              {fieldError('Placement.DeploymentTargetId')}
             </Field>
             <Field label="Storage profile" note={note('storage', storageProfile)}>
               <select
@@ -547,7 +505,6 @@ function NewPostgresForm() {
               `PostgreSQL ${selectedVersion}`,
               postgresReplicationLabels[replicationMode].toLowerCase().replace('ha', 'HA'),
               `${scopes.items.find((item) => item.id === isolation)?.name} scope`,
-              targetName,
               profile?.displayName,
               ownPassword === null ? 'a generated password' : 'your own password',
             ].join(', ')}

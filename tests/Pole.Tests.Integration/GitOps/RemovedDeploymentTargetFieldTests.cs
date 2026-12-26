@@ -8,6 +8,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Lifecycle;
+using Pole.Features.GitOps.Application.Mongo;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
@@ -209,6 +210,47 @@ public sealed class RemovedDeploymentTargetFieldTests(
         Assert.Equal(before, await StateAsync());
     }
 
+    /// <summary>Whoever only wants to disconnect the source needs no new commit. Any other plan does.</summary>
+    [Fact]
+    public async Task A_source_with_the_field_can_only_be_detached()
+    {
+        await AssertAppliedAsync(RedisSnapshot());
+        await StoreWithFieldAsync();
+        var identity = new GitSourceIdentity(Data.TenantId, source);
+        var stored = await Fixture.Database
+            .GetCollection<RepositorySource>("GitRepositorySources")
+            .Find(item => item.Id == source)
+            .SingleAsync();
+        repository.Publish(
+            stored.Repository.ExternalRepositoryId,
+            RedisSnapshot().Select(WithField).ToArray(),
+            "with the field");
+        var previews = Services.GetRequiredService<GitLifecyclePreviews>();
+        var before = await StateAsync();
+
+        var changes = await previews.CreateAsync(
+            new CreateLifecyclePreview(
+                identity,
+                stored.Revision,
+                new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Retain)),
+            default);
+        Assert.Equal("SnapshotInvalid", Assert.IsType<GitPreviewReadFailed>(changes.Value).Code);
+
+        var preview = Assert.IsType<GitOperationPreview>(
+            (await previews.CreateAsync(
+                new CreateLifecyclePreview(identity, stored.Revision, new GitPreviewDetachSource()),
+                default)).Value);
+        Assert.IsType<GitLifecycleScheduled>(
+            (await previews.ConfirmAsync(
+                new ConfirmLifecyclePreview(identity, preview.Id, preview.Revision, Data.UserId),
+                TestAuditActors.User,
+                default)).Value);
+        await Services.GetRequiredService<RepositorySourceJob>().ProcessAsync(identity, default);
+
+        Assert.Equal(0, await Inventory.CountDocumentsAsync(item => item.SourceId == source));
+        Assert.Equal(before, await StateAsync());
+    }
+
     private async Task AssertUpgradeChangesNothingAsync(ManifestFile[] files)
     {
         await StoreWithFieldAsync();
@@ -257,10 +299,20 @@ public sealed class RemovedDeploymentTargetFieldTests(
                     .Set(managed => managed.DesiredHash, "old-" + item.DesiredHash)
                     .Set(managed => managed.AppliedHash, "old-" + item.AppliedHash));
 
-        // Those versions pinned the cluster under its technical name, so nothing is pinned under the new address.
-        var pinned = await Services.GetRequiredService<IMongoCollection<GitAcceptedReference>>()
-            .DeleteManyAsync(item => item.Target.Kind == ClusterReference.Address.Kind);
-        Assert.NotEqual(0, pinned.DeletedCount);
+        // Those versions pinned the cluster under its technical name. Such pins stay in the database.
+        var references = Services.GetRequiredService<IMongoCollection<GitAcceptedReference>>();
+        var pinned = await references.Find(item => item.Target.Kind == ClusterReference.Address.Kind).ToListAsync();
+        Assert.NotEmpty(pinned);
+        foreach (var pin in pinned)
+        {
+            await references.DeleteOneAsync(item => item.Id == pin.Id);
+            await references.InsertOneAsync(
+                pin with
+                {
+                    Id = GitAcceptedReferenceFilters.Key(pin.Source, pin.ConsumerResourceId, "DeploymentTarget", "lab"),
+                    Target = new GitResourceIdentity("DeploymentTarget", "lab", pin.Target.ResourceId),
+                });
+        }
     }
 
     /// <summary>

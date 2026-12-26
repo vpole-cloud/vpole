@@ -99,7 +99,6 @@ public sealed class WebServiceDeploymentApiTests(
                     Data.TenantId,
                     QuotaDelta.From(CpuQuota.QuotaKey, 500),
                     DateTime.UtcNow));
-        var secondTargetId = ObjectId.GenerateNewId().ToString();
         var groupResponse = await Client.PostAsJsonAsync(
             "/api/v1/resource-groups/",
             Data.CreateResourceGroupRequest("typed-quota-add").Body);
@@ -113,16 +112,8 @@ public sealed class WebServiceDeploymentApiTests(
             await createResponse.Content.ReadAsStringAsync());
         var created = await createResponse.Content.ReadFromJsonAsync<CreateWebServiceResponse>(JsonOptions);
         Assert.NotNull(created);
-        AddEligibleDeploymentTarget(secondTargetId, "apps.second.test.local");
-        await Fixture.Database
-            .GetCollection<ComputeProfile>("ComputeProfiles")
-            .ReplaceOneAsync(
-                profile => profile.Id == TestData.DefaultComputeProfileId,
-                TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, secondTargetId]));
-
         var rejected = Data.CreateWebServiceRequest(group.Id, "typed-quota-second").Body with
         {
-            Placement = new WebServicePlacementRequest(DeploymentTargetId: secondTargetId),
             Replicas = 1,
         };
         var rejectedResponse = await Client.PostAsJsonAsync("/api/v1/web-services/", rejected);
@@ -146,7 +137,7 @@ public sealed class WebServiceDeploymentApiTests(
         Assert.Empty(
             await Fixture.Database
                 .GetCollection<HostnameBinding>("HostnameBindings")
-                .Find(binding => binding.DeploymentTargetId == secondTargetId)
+                .Find(binding => binding.ResourceId != created.WebServiceId)
                 .ToListAsync());
         Assert.Equal(
             created.WebServiceId,

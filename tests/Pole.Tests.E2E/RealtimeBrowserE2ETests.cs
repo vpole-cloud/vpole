@@ -1107,7 +1107,7 @@ public sealed class RealtimeBrowserE2ETests(
                 exposure = "Private",
                 tags = new[] { "e2e" },
                 spec = Spec("initial"),
-                placement = new { deploymentTargetId = targetId },
+                placement = new { },
                 replicas = 1,
             },
             ct,

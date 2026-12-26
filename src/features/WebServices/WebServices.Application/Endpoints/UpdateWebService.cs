@@ -169,7 +169,7 @@ public sealed class UpdateWebServiceHandler(
                     DeploymentTargetRequiredCapabilities.PublicIngress),
                 cancellationToken);
             if (targetResult is not DeploymentTargetPublicIngressDto admitted)
-                return Error(new UpdateWebServiceError(ToAdmissionError(targetResult)));
+                return Error(new UpdateWebServiceError(WebServiceDeploymentWorkflow.ToAdmissionError(targetResult)));
             publicTarget = admitted;
         }
 
@@ -326,19 +326,6 @@ public sealed class UpdateWebServiceHandler(
                 }),
             cancellationToken: cancellationToken);
     }
-
-    private static DeploymentTargetPublicIngressAdmissionError ToAdmissionError(
-        DeploymentTargetPublicIngressAdmissionResult outcome) => outcome switch
-    {
-        DeploymentTargetPublicIngressDto => throw new InvalidOperationException(
-            "Public ingress admission returned an inconsistent result."),
-        DeploymentTargetNotFound error => error,
-        DeploymentTargetDisabled error => error,
-        DeploymentTargetDeletionRequested error => error,
-        DeploymentTargetNewWorkloadsDisabled error => error,
-        NoDeploymentTargetAcceptsPublicWorkloads error => error,
-        DeploymentTargetPublicIngressUnavailable error => error,
-    };
 
     /// <summary>The current profile keeps its snapshot, also when the catalog changed since.</summary>
     private async Task<ReplacementComputeOutcome> ResolveReplacementComputeAsync(

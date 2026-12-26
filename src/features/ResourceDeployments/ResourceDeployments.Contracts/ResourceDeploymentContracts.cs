@@ -9,8 +9,7 @@ using Pole.Workloads;
 namespace Pole.Features.ResourceDeployments.Contracts;
 
 public sealed record PlacementRequest(
-    string? IsolationScopeId,
-    string? DeploymentTargetId
+    string? IsolationScopeId
 );
 
 public sealed record ResourceDeploymentEndpointDto(

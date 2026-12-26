@@ -36,6 +36,10 @@ const newTenant = (api: FakePoleApi) => {
   for (const list of ['postgres', 'redis-services', 'seaweedfs'])
     api.on('GET', `/api/v1/${list}`, (request) => ({ body: pageOf(request) }))
   for (const list of [
+    // The create forms read the profiles before a group is chosen.
+    'compute-profiles/available',
+    'storage-profiles',
+    // Names of targets in the lists.
     'deployment-targets/available',
     'domain-zones',
     'git-provider-connections',

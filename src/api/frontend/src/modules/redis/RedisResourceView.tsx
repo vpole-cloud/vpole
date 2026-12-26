@@ -136,7 +136,7 @@ export function RedisResourceView({
   })
   const storage = useScopedQuery({
     scope,
-    key: eligibilityKeys.storage(redisType, placement?.deploymentTargetId),
+    key: eligibilityKeys.storage(redisType),
     enabled: Boolean(placement),
     ...interest,
     realtime: [...interest.realtime, { topic: 'storage-eligibility', tenantId: api.tenantId }],
@@ -144,7 +144,6 @@ export function RedisResourceView({
       fetchAvailableStorageProfiles(
         api.baseUrl,
         redisType,
-        placement!.deploymentTargetId,
         origin.credential(),
         api.tenantId,
         signal,
@@ -416,10 +415,9 @@ function RedisConfiguration({
   const { api, notifications } = useAppServices()
   const origin = useProviderInvalidation(api)
   const scopeKey = `${origin.identity}:${redis.id}`
-  const targetId = redis.placement!.deploymentTargetId
   const compute = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
-    key: eligibilityKeys.compute(redisType, targetId),
+    key: eligibilityKeys.compute(redisType),
     active,
     realtime: [
       ...groupInterests(api.tenantId, redis.resourceGroupId),
@@ -429,11 +427,10 @@ function RedisConfiguration({
     load: (signal) =>
       fetchAvailableComputeProfiles(
         api.baseUrl,
-        targetId,
+        redisType,
         origin.credential(),
         api.tenantId,
         signal,
-        redisType,
       ),
   })
   const [configuration, setConfiguration] = useState(() => redisConfiguration(redis))

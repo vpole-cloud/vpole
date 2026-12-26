@@ -42,13 +42,6 @@ internal static class DomainFilters
             item => item.ReferenceFence,
             request.ExpectedReferenceFence);
 
-    public static FilterDefinition<TenantDomainZone> ZonesForTenant(string tenantId, string? deploymentTargetId) =>
-        string.IsNullOrWhiteSpace(deploymentTargetId)
-            ? ZoneForTenant(tenantId)
-            : Builders<TenantDomainZone>.Filter.And(
-                ZoneForTenant(tenantId),
-                Builders<TenantDomainZone>.Filter.Eq(zone => zone.DeploymentTargetId, deploymentTargetId));
-
     public static FilterDefinition<TenantDomainZone> ZonesById(string tenantId, IReadOnlyCollection<string> zoneIds) =>
         Builders<TenantDomainZone>.Filter.And(
             ZoneForTenant(tenantId),

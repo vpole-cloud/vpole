@@ -614,7 +614,7 @@ public sealed class PostgresLifecycleTests(
             10,
             storage.Id,
             compute.Id,
-            new PlacementRequest(placement.IsolationScopeId, placement.ResolvedPlacement.DeploymentTargetId),
+            new PlacementRequest(placement.IsolationScopeId),
             null);
         RecordRestoreTargetCreation receipt = (
             _, session,
@@ -632,7 +632,9 @@ public sealed class PostgresLifecycleTests(
                     configuration,
                     PostgresCreationAuthority.NewRecovery(
                         origin,
-                        new PostgresRestorePlacement(placement.RuntimeCellId),
+                        new PostgresRestorePlacement(
+                            placement.ResolvedPlacement.DeploymentTargetId,
+                            placement.RuntimeCellId),
                         receipt)),
                 default);
 
@@ -674,7 +676,7 @@ public sealed class PostgresLifecycleTests(
             10,
             TestData.DefaultStorageProfileId,
             compute.Id,
-            new PlacementRequest(placement.IsolationScopeId, placement.ResolvedPlacement.DeploymentTargetId),
+            new PlacementRequest(placement.IsolationScopeId),
             null);
         RecordRestoreTargetCreation receipt = (
             _, _,
@@ -688,7 +690,9 @@ public sealed class PostgresLifecycleTests(
                     configuration,
                     PostgresCreationAuthority.NewRecovery(
                         origin,
-                        new PostgresRestorePlacement(placement.RuntimeCellId),
+                        new PostgresRestorePlacement(
+                            placement.ResolvedPlacement.DeploymentTargetId,
+                            placement.RuntimeCellId),
                         receipt)),
                 default);
 
@@ -722,7 +726,7 @@ public sealed class PostgresLifecycleTests(
             10,
             TestData.DefaultStorageProfileId,
             TestData.DefaultComputeProfileId,
-            new PlacementRequest(placement.IsolationScopeId, placement.ResolvedPlacement.DeploymentTargetId),
+            new PlacementRequest(placement.IsolationScopeId),
             null);
         var creationAttempts = 0;
         RecordRestoreTargetCreation receipt = async (
@@ -747,7 +751,9 @@ public sealed class PostgresLifecycleTests(
                     configuration,
                     PostgresCreationAuthority.NewRecovery(
                         origin,
-                        new PostgresRestorePlacement(placement.RuntimeCellId),
+                        new PostgresRestorePlacement(
+                            placement.ResolvedPlacement.DeploymentTargetId,
+                            placement.RuntimeCellId),
                         receipt)),
                 default);
         var error = Assert.IsType<PostgresCreationOutcome.Rejected>(outcome).Item;

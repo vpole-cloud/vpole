@@ -85,9 +85,6 @@ public static class DeploymentTargetPersistenceRegistration
         AddCapability<MongoLookupDefaultDeploymentTarget, LookupDefaultDeploymentTarget>(
             services,
             implementation => implementation.InvokeAsync);
-        AddCapability<MongoListEligibleDeploymentTargetsForNewWorkload, ListEligibleDeploymentTargetsForNewWorkload>(
-            services,
-            implementation => implementation.InvokeAsync);
         AddCapability<MongoAdmitDeploymentTargetForWorkload, AdmitDeploymentTargetForWorkload>(
             services,
             implementation => implementation.InvokeAsync);
@@ -99,10 +96,6 @@ public static class DeploymentTargetPersistenceRegistration
             implementation => implementation.InvokeAsync);
         AddCapability<MongoAdmitDeploymentTargetPublicIngressForNewWorkload,
             AdmitDeploymentTargetPublicIngressForNewWorkload>(services, implementation => implementation.InvokeAsync);
-        AddCapability<MongoListEligiblePublicIngressDeploymentTargetsForNewWorkload,
-            ListEligiblePublicIngressDeploymentTargetsForNewWorkload>(
-            services,
-            implementation => implementation.InvokeAsync);
         AddCapability<MongoAdmitDeploymentTargetPublicIngressForDomainReservation,
             AdmitDeploymentTargetPublicIngressForDomainReservation>(
             services,

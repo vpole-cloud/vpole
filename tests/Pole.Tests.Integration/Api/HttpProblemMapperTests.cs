@@ -146,8 +146,38 @@ public sealed class HttpProblemMapperTests
 
         Assert.Equal((int)HttpStatusCode.UnprocessableEntity, problem.StatusCode);
         Assert.Equal("deployment-targets.required-capabilities-unavailable", problem.Code);
-        Assert.Equal("target-1", problem.Extensions["deploymentTargetId"]);
         Assert.Equal("PublicIngress", problem.Extensions["requiredCapabilities"]);
+    }
+
+    [Fact]
+    public void Refused_admissions_do_not_name_the_target_to_a_tenant()
+    {
+        const string target = "target-1";
+        DeploymentTargetNewWorkloadAdmissionError[] workloads =
+        [
+            new(new DeploymentTargetWorkloadAdmissionError(new DeploymentTargetNotFound(target))),
+            new(new DeploymentTargetWorkloadAdmissionError(new DeploymentTargetNewWorkloadsDisabled(target))),
+            new(new DeploymentTargetRequiredCapabilitiesUnavailable(target, DeploymentTargetRequiredCapabilities.None)),
+        ];
+        DeploymentTargetPublicIngressAdmissionError[] publicWorkloads =
+        [
+            new(new DeploymentTargetNotFound(target)), new(new DeploymentTargetDisabled(target)),
+            new(new DeploymentTargetPublicIngressUnavailable(target)),
+        ];
+        DeploymentTargetDomainReservationAdmissionError[] domains =
+        [
+            new(new DeploymentTargetNotFound(target)), new(new DeploymentTargetDeletionRequested(target)),
+            new(new DeploymentTargetPublicIngressUnavailable(target)),
+        ];
+
+        Assert.All(
+            workloads.Select(DeploymentTargetContractHttpMappings.MapNewWorkloadAdmissionError)
+                .Concat(publicWorkloads.Select(DeploymentTargetContractHttpMappings.MapPublicIngressAdmissionError))
+                .Concat(domains.Select(DeploymentTargetContractHttpMappings.MapDomainReservationAdmissionError)),
+            problem => Assert.DoesNotContain(
+                target,
+                string.Join(" ", problem.Extensions.Values),
+                StringComparison.Ordinal));
     }
 
     [Fact]
@@ -255,7 +285,6 @@ public sealed class HttpProblemMapperTests
         Assert.Equal((int)HttpStatusCode.NotFound, problem.StatusCode);
         Assert.Equal("tag:vpole.cloud,2026:problem:deployment-targets.not-found", problem.Type);
         Assert.Equal("deployment-targets.not-found", problem.Code);
-        Assert.Equal("target-1", problem.Extensions["deploymentTargetId"]);
     }
 
     [Fact]

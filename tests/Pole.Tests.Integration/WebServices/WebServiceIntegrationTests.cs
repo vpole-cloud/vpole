@@ -184,12 +184,11 @@ public sealed class WebServiceIntegrationTests(
     }
 
     [Fact]
-    public async Task ServicesOnTwoTargets_KeepTheirOwnPlacementHostnameAndReleases()
+    public async Task TwoServices_KeepTheirOwnPlacementHostnameAndReleases()
     {
-        var secondTargetId = await AddTargetAsync();
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var first = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "first"))).AssertSuccess();
-        var second = (await Mediator.Send(CreateOn(group.Id, "second", secondTargetId, replicas: 3))).AssertSuccess();
+        var second = (await Mediator.Send(CreateScaled(group.Id, "second", replicas: 3))).AssertSuccess();
         var untouched = await DbContext.ResourceDeployments
             .Find(item => item.ResourceId == first.WebServiceId)
             .SingleAsync();
@@ -206,14 +205,12 @@ public sealed class WebServiceIntegrationTests(
                 Data.User))).AssertSuccess();
 
         var placement = updated.Placement;
-        Assert.Equal(secondTargetId, placement.DeploymentTargetId);
         Assert.Equal(3, placement.FixedReplicas);
         Assert.Equal(2, placement.ResourceRevision);
         var binding = await Fixture.Database
             .GetCollection<HostnameBinding>("HostnameBindings")
-            .Find(item => item.DeploymentTargetId == secondTargetId)
+            .Find(item => item.ResourceId == second.WebServiceId)
             .SingleAsync();
-        Assert.Equal(second.WebServiceId, binding.ResourceId);
         Assert.Equal(placement.DeploymentId, binding.ResourceDeploymentId);
         Assert.Equal(
             untouched.Revision,
@@ -234,9 +231,9 @@ public sealed class WebServiceIntegrationTests(
     [Fact]
     public async Task Create_PrivateDoesNotRequirePublicIngressSource()
     {
-        var secondTargetId = await AddTargetAsync(publicIngress: false);
+        Services.GetRequiredService<TestDeploymentTargetLookup>().RemovePublicIngressSource();
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
-        var request = CreateOn(group.Id, "private-only", secondTargetId, replicas: 2);
+        var request = Data.CreateWebServiceRequest(group.Id, "private-only");
 
         var created = (await Mediator.Send(
             request with
@@ -245,7 +242,7 @@ public sealed class WebServiceIntegrationTests(
             })).AssertSuccess();
 
         var placement = created.Placement;
-        Assert.Equal(secondTargetId, placement.DeploymentTargetId);
+        Assert.Equal(TestData.DefaultDeploymentTargetId, placement.DeploymentTargetId);
         Assert.Null(placement.Ingress);
         Assert.Empty(
             await Fixture.Database
@@ -278,17 +275,16 @@ public sealed class WebServiceIntegrationTests(
     }
 
     [Fact]
-    public async Task Create_OnATargetThatRefusesNewWorkloads_PersistsNothing()
+    public async Task Create_WhenNewWorkloadsAreRefused_PersistsNothing()
     {
-        var secondTargetId = await AddTargetAsync();
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         Services.GetRequiredService<TestDeploymentTargetLookup>().RejectNewWorkloads = true;
 
-        var result = await Mediator.Send(CreateOn(group.Id, "refused", secondTargetId, replicas: 3));
+        var result = await Mediator.Send(CreateScaled(group.Id, "refused", replicas: 3));
 
         var error = Assert.IsType<CreateWebServiceError>(result.AssertHandlerOutcome().Value);
-        var placement = Assert.IsType<CreateWebServicePlacementError>(error.Value);
-        Assert.IsType<NoDeploymentTargetAcceptsWorkloads>(placement.Value);
+        var target = Assert.IsType<DeploymentTargetPublicIngressAdmissionError>(error.Value);
+        Assert.IsType<DeploymentTargetNewWorkloadsDisabled>(target.Value);
         Assert.Empty(await DbContext.ResourceDeployments.Find(item => item.TenantId == Data.TenantId).ToListAsync());
         Assert.Empty(
             await Fixture.Database.WebServiceReleases().Find(item => item.TenantId == Data.TenantId).ToListAsync());
@@ -570,26 +566,9 @@ public sealed class WebServiceIntegrationTests(
             new RetryResourceDeploymentRequest(failed.Id, Data.TenantId, Data.User, failed.Revision, operation)))
         .AssertHandlerOutcome();
 
-    private async Task<string> AddTargetAsync(bool publicIngress = true)
-    {
-        var id = ObjectId.GenerateNewId().ToString();
-        var targets = Services.GetRequiredService<TestDeploymentTargetLookup>();
-        if (publicIngress)
-            targets.AddEligibleTarget(id, "apps.second.test.local");
-        else
-            targets.AddIneligiblePublicIngressTarget(id, "apps.private-only.test.local");
-        await Fixture.Database
-            .GetCollection<ComputeProfile>("ComputeProfiles")
-            .ReplaceOneAsync(
-                profile => profile.Id == TestData.DefaultComputeProfileId,
-                TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, id]));
-        return id;
-    }
-
-    private CreateWebServiceRequest CreateOn(
+    private CreateWebServiceRequest CreateScaled(
         string groupId,
         string name,
-        string targetId,
         int replicas)
     {
         var request = Data.CreateWebServiceRequest(groupId, name);
@@ -597,7 +576,6 @@ public sealed class WebServiceIntegrationTests(
         {
             Body = request.Body with
             {
-                Placement = new WebServicePlacementRequest(DeploymentTargetId: targetId),
                 Replicas = replicas,
             },
         };

@@ -97,7 +97,7 @@ public sealed class DomainZoneApiTests(
     [Fact]
     public async Task GetById_ReturnsTenantZoneThroughTypedOutcome()
     {
-        using var created = await CreateAsync(TestData.DefaultDeploymentTargetId, "company");
+        using var created = await CreateAsync("company");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var createdZone = await created.Content.ReadFromJsonAsync<TenantDomainZoneSnapshot>();
         Assert.NotNull(createdZone);
@@ -142,7 +142,7 @@ public sealed class DomainZoneApiTests(
     [Fact]
     public async Task GetAll_ReturnsTenantZonesThroughOutcomeHandler()
     {
-        using var created = await CreateAsync(TestData.DefaultDeploymentTargetId, "company");
+        using var created = await CreateAsync("company");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
 
         using var response = await Client.GetAsync("/api/v1/domain-zones/");
@@ -279,7 +279,7 @@ public sealed class DomainZoneApiTests(
     [Fact]
     public async Task Create_ReturnsCreatedSnapshotAndCommitsReservation()
     {
-        using var response = await CreateAsync(TestData.DefaultDeploymentTargetId, "company");
+        using var response = await CreateAsync("company");
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var zone = await response.Content.ReadFromJsonAsync<TenantDomainZoneSnapshot>();
@@ -291,19 +291,21 @@ public sealed class DomainZoneApiTests(
     }
 
     [Fact]
-    public async Task Create_ReturnsProviderProblemWithoutWritingForUnknownTarget()
+    public async Task Create_IgnoresATargetInTheRequest()
     {
-        var deploymentTargetId = ObjectId.GenerateNewId().ToString();
+        using var response = await Client.PostAsJsonAsync(
+            "/api/v1/domain-zones/",
+            new
+            {
+                deploymentTargetId = ObjectId.GenerateNewId().ToString(), label = "company", technicalName = "company"
+            });
 
-        using var response = await CreateAsync(deploymentTargetId, "company");
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        await AssertProblemAsync(
-            response,
-            "tag:vpole.cloud,2026:problem:deployment-targets.not-found",
-            "deployment-targets.not-found",
-            deploymentTargetId);
-        Assert.Equal(0L, await ZoneCountAsync());
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var zone = await Fixture.Database
+            .GetCollection<TenantDomainZone>("TenantDomainZones")
+            .Find(item => item.TenantId == Data.TenantId)
+            .SingleAsync();
+        Assert.Equal(TestData.DefaultDeploymentTargetId, zone.DeploymentTargetId);
     }
 
     [Fact]
@@ -311,7 +313,7 @@ public sealed class DomainZoneApiTests(
     {
         RejectNewDeploymentTargetWorkloads();
 
-        using var response = await CreateAsync(TestData.DefaultDeploymentTargetId, "company");
+        using var response = await CreateAsync("company");
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         await AssertProblemAsync(
@@ -325,10 +327,10 @@ public sealed class DomainZoneApiTests(
     [Fact]
     public async Task Create_ReturnsDomainProblemAndKeepsFirstReservationOnDuplicate()
     {
-        using var first = await CreateAsync(TestData.DefaultDeploymentTargetId, "company");
+        using var first = await CreateAsync("company");
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
 
-        using var duplicate = await CreateAsync(TestData.DefaultDeploymentTargetId, "company");
+        using var duplicate = await CreateAsync("company");
 
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         using var problem = JsonDocument.Parse(await duplicate.Content.ReadAsStringAsync());
@@ -344,7 +346,7 @@ public sealed class DomainZoneApiTests(
     public async Task Zone_creation_and_deletion_are_recorded_and_rejected_requests_record_nothing()
     {
         var zone = await CreateZoneAsync("audited");
-        using var duplicate = await CreateAsync(TestData.DefaultDeploymentTargetId, "audited");
+        using var duplicate = await CreateAsync("audited");
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         using var deleted = await DeleteAsync(zone.Id);
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
@@ -375,7 +377,7 @@ public sealed class DomainZoneApiTests(
     [Fact]
     public async Task ValidationPipeline_ShortCircuitsOutcomeHandlerWithoutWriting()
     {
-        using var response = await CreateAsync("not-an-object-id", "not valid");
+        using var response = await CreateAsync("not valid");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
@@ -386,7 +388,6 @@ public sealed class DomainZoneApiTests(
         Assert.Equal("request.validation.failed", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal((int)HttpStatusCode.BadRequest, problem.RootElement.GetProperty("status").GetInt32());
         var errors = problem.RootElement.GetProperty("errors");
-        Assert.True(errors.TryGetProperty("Body.DeploymentTargetId", out _));
         Assert.True(errors.TryGetProperty("Body.Label", out _));
         Assert.Equal(0L, await ZoneCountAsync());
     }
@@ -396,7 +397,7 @@ public sealed class DomainZoneApiTests(
     {
         await SetCurrentUserRoleAsync(TenantRole.Viewer);
 
-        using var response = await CreateAsync(TestData.DefaultDeploymentTargetId, "company");
+        using var response = await CreateAsync("company");
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
@@ -410,13 +411,13 @@ public sealed class DomainZoneApiTests(
         Assert.Equal(0L, await ZoneCountAsync());
     }
 
-    private Task<HttpResponseMessage> CreateAsync(string deploymentTargetId, string label) => Client.PostAsJsonAsync(
+    private Task<HttpResponseMessage> CreateAsync(string label) => Client.PostAsJsonAsync(
         "/api/v1/domain-zones/",
-        new { deploymentTargetId, label, technicalName = "zone-" + ObjectId.GenerateNewId() });
+        new { label, technicalName = "zone-" + ObjectId.GenerateNewId() });
 
     private async Task<TenantDomainZoneSnapshot> CreateZoneAsync(string label)
     {
-        using var response = await CreateAsync(TestData.DefaultDeploymentTargetId, label);
+        using var response = await CreateAsync(label);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var zone = await response.Content.ReadFromJsonAsync<TenantDomainZoneSnapshot>();
         Assert.NotNull(zone);

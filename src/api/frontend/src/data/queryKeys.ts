@@ -18,8 +18,6 @@ export const eligibilityKeys = {
     ] as const,
   /** Under the targets, because the same events change both. */
   cluster: ['eligibility', 'deployment-targets', 'cluster'] as const,
-  compute: (resourceType: string, targetId: string | undefined) =>
-    ['eligibility', 'compute-profiles', resourceType, targetId ?? null] as const,
-  storage: (resourceType: string, targetId: string | undefined) =>
-    ['eligibility', 'storage-profiles', resourceType, targetId ?? null] as const,
+  compute: (resourceType: string) => ['eligibility', 'compute-profiles', resourceType] as const,
+  storage: (resourceType: string) => ['eligibility', 'storage-profiles', resourceType] as const,
 }

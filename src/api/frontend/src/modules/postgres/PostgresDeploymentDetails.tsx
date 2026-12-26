@@ -60,13 +60,12 @@ export function PostgresDeploymentDetails({
   })
   const storage = useScopedQuery({
     ...shared,
-    key: eligibilityKeys.storage(postgresType, placement.deploymentTargetId),
+    key: eligibilityKeys.storage(postgresType),
     realtime: [...realtime, { topic: 'storage-eligibility', tenantId: api.tenantId }],
     load: (signal) =>
       fetchAvailableStorageProfiles(
         api.baseUrl,
         postgresType,
-        placement.deploymentTargetId,
         origin.credential(),
         api.tenantId,
         signal,

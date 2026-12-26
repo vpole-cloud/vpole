@@ -66,7 +66,7 @@ public sealed class MultiClusterWebServiceE2ETests(
                 var cleanup = resources.CreateCleanupSequence($"WebService '{name}'");
                 var id = await cleanup.CreateAsync(
                     $"delete WebService '{name}'",
-                    token => CreateWebServiceAsync(name, resourceGroupId, targetId, token),
+                    token => CreateWebServiceAsync(name, resourceGroupId, token),
                     (created, token) => DeleteTenantResourceAsync($"/api/v1/web-services/{created}", token),
                     cancellationToken);
                 cleanup.Defer(
@@ -281,7 +281,6 @@ public sealed class MultiClusterWebServiceE2ETests(
     private async Task<string> CreateWebServiceAsync(
         string name,
         string resourceGroupId,
-        string deploymentTargetId,
         CancellationToken cancellationToken)
     {
         using var request = fixture.CreateAuthenticatedRequest(
@@ -310,7 +309,6 @@ public sealed class MultiClusterWebServiceE2ETests(
                 placement = new
                 {
                     isolationScopeId = (string?)null,
-                    deploymentTargetId,
                 },
                 replicas = 1,
                 tags = new[] { "e2e", "one-cluster" },

@@ -164,9 +164,7 @@ export interface WebServiceInput {
   }>
   autoscaling?: WebServiceSpec['autoscaling']
   metrics?: WebServiceSpec['metrics']
-  /** Used only at creation; without a target the API takes the only eligible one. */
-  deploymentTargetId?: string
-  /** At creation an omitted profile means the target's default, in an update it keeps the current one. */
+  /** At creation an omitted profile means the default one, in an update it keeps the current one. */
   computeProfileId?: string
   replicas: number
 }

@@ -58,13 +58,6 @@ public sealed class TenantWorkspaceBrowserE2ETests(
             resources.Defer(
                 "delete Beta owner group",
                 token => DeleteGroupAsync(betaGroup, fixture.Beta, betaTenant, token));
-            var targets = await SendAsync(
-                HttpMethod.Get,
-                "/api/v1/deployment-targets/available?resourceType=pole%2Fweb-service&requiresPublicIngress=false",
-                fixture.Alpha,
-                alphaTenant,
-                null,
-                ct);
             var probe = new
             {
                 path = "/",
@@ -101,7 +94,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                         autoscaling = (object?)null,
                         probes = new { startup = probe, liveness = probe, readiness = probe },
                     },
-                    placement = new { deploymentTargetId = Text(targets.EnumerateArray().First(), "id") },
+                    placement = new { },
                     replicas = 1,
                 },
                 ct);

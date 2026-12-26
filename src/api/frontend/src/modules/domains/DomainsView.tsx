@@ -202,28 +202,20 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
   const { api, tenant } = useAppServices()
   const origin = useDomainScope()
   const scope = origin.writeIdentity
-  const targets = useDomainQuery(
-    eligibilityKeys.targets('pole/web-service', undefined, true),
-    (token, signal) =>
-      fetchAvailableDeploymentTargets(api.baseUrl, undefined, token, api.tenantId, signal),
-    { active },
-  )
   const cluster = useCluster(active)
-  const [targetId, setTargetId] = useState('')
   const [label, setLabel] = useState('')
   const [technicalName, setTechnicalName] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const mutation = useScopedMutation(scope)
-  const dirty = !submitted && Boolean(targetId || label || technicalName)
+  const dirty = !submitted && Boolean(label || technicalName)
   useUnsavedChanges(dirty, 'Reserve domain zone')
   const onDirty = actions.dirty
   useEffect(() => {
     onDirty('create', dirty)
     return () => onDirty('create', false)
   }, [dirty, onDirty])
-  const target = targets.resource?.find(
-    (item) => item.id === targetId && item.hasPublicIngress && item.publicBaseDomain,
-  )
+  const settings = hasHealthyCurrentQueryData(cluster) ? cluster.resource : null
+  const noPublicAccess = !cluster.paused && settings?.publicAccess === false
   const validTechnicalName = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(technicalName)
   const validLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label.trim().toLowerCase())
   return (
@@ -233,18 +225,19 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
           <p className="ui-page-eyebrow">Domains</p>
           <h1>Reserve a domain zone</h1>
           <p>
-            Choose a target with configured public ingress. A reservation belongs to this tenant.
+            Reserves a name under the public domain of the cluster. A reservation belongs to this
+            tenant.
           </p>
         </div>
       </header>
-      <ClusterPauseNotice cluster={cluster} onCheck={() => void targets.refresh()} />
+      <ClusterPauseNotice cluster={cluster} onCheck={() => void cluster.refresh()} />
       <form
         className="database-form"
         onSubmit={(event) => {
           event.preventDefault()
           if (
             cluster.paused ||
-            !target ||
+            noPublicAccess ||
             !validLabel ||
             !validTechnicalName ||
             !tenant.can(domainPermissions.write)
@@ -256,7 +249,6 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
                 createDomainZone(
                   api.baseUrl,
                   {
-                    deploymentTargetId: targetId,
                     label: label.trim().toLowerCase(),
                     technicalName,
                   },
@@ -283,23 +275,6 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
         <RequiredFieldsNote />
         <fieldset disabled={mutation.busy || cluster.paused}>
           <div className="form-grid">
-            <Field label="Deployment target">
-              <select
-                className="field__control"
-                required
-                value={targetId}
-                onChange={(event) => setTargetId(event.target.value)}
-              >
-                <option value="">Select a target</option>
-                {targets.resource
-                  ?.filter((target) => target.hasPublicIngress && target.publicBaseDomain)
-                  .map((target) => (
-                    <option key={target.id} value={target.id}>
-                      {target.displayName} · {target.publicBaseDomain}
-                    </option>
-                  ))}
-              </select>
-            </Field>
             <Field
               label="Technical name"
               hint="Immutable tenant-wide name, separate from the DNS label."
@@ -325,37 +300,40 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
             </Field>
           </div>
         </fieldset>
-        {target && (
+        {!noPublicAccess && settings?.publicBaseDomain && (
           <p className="form-message">
             Reservation:{' '}
             <strong>
-              {label.trim().toLowerCase() || 'label'}.{target.publicBaseDomain}
+              {label.trim().toLowerCase() || 'label'}.{settings.publicBaseDomain}
             </strong>
           </p>
         )}
-        {!cluster.paused &&
-          targets.status === 'success' &&
-          !targets.resource?.some(
-            (target) => target.hasPublicIngress && target.publicBaseDomain,
-          ) && (
-            <Notice>
-              No target has public ingress available. Ask the platform administrator to configure a
-              public base domain, ingress class and issuer.
-            </Notice>
-          )}
-        {targets.error && <Notice tone="error">{targets.error}</Notice>}
+        {noPublicAccess && (
+          <Notice>
+            The cluster has no public access. Ask a platform administrator to configure a public
+            base domain, an ingress class and an issuer.
+          </Notice>
+        )}
+        {cluster.error && (
+          <Notice tone="error">
+            {cluster.error} <Button onClick={() => void cluster.refresh()}>Check again</Button>
+          </Notice>
+        )}
         {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
         <div className="row-actions">
           <Button
             type="submit"
             variant="primary"
             disabled={
-              mutation.busy || cluster.paused || !target || !validLabel || !validTechnicalName
+              mutation.busy ||
+              cluster.paused ||
+              noPublicAccess ||
+              !validLabel ||
+              !validTechnicalName
             }
           >
             Reserve zone
           </Button>
-          <Button onClick={() => void targets.refresh()}>Refresh targets</Button>
         </div>
       </form>
     </section>

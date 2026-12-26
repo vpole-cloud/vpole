@@ -36,8 +36,7 @@ public static class GetDomainZones
 
 [RequiresTenantPermission(DomainsPermissions.Read)]
 public sealed record GetDomainZonesRequest(
-    [FromTenantHeader] string TenantId,
-    [FromQuery] string? DeploymentTargetId
+    [FromTenantHeader] string TenantId
 ) : IMediatorRequest<GetDomainZonesOutcome>, ITenantOperation;
 
 public union GetDomainZonesOutcome(IReadOnlyList<DomainZoneDto>);
@@ -47,9 +46,6 @@ public sealed class GetDomainZonesRequestValidator : AbstractValidator<GetDomain
     public GetDomainZonesRequestValidator()
     {
         RuleFor(request => request.TenantId).MongoObjectId(TenantHeaders.TenantId);
-        When(
-            request => request.DeploymentTargetId is not null,
-            () => RuleFor(request => request.DeploymentTargetId!).MongoObjectId("Deployment target ID"));
     }
 }
 
@@ -62,7 +58,7 @@ public sealed class GetDomainZonesHandler(
         GetDomainZonesRequest request,
         CancellationToken cancellationToken = default)
     {
-        var zones = await loadTenantDomainZones(request.TenantId, request.DeploymentTargetId, cancellationToken);
+        var zones = await loadTenantDomainZones(request.TenantId, cancellationToken);
         if (zones.Count == 0)
             return Array.Empty<DomainZoneDto>();
 

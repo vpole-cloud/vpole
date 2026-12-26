@@ -271,12 +271,11 @@ public sealed class DeploymentTargetProductionDiTests(
         AssertResolved<DeleteDeploymentTarget>(scope.ServiceProvider);
         AssertResolved<LookupDeploymentTarget>(scope.ServiceProvider);
         AssertResolved<LookupDefaultDeploymentTarget>(scope.ServiceProvider);
-        AssertResolved<ListEligibleDeploymentTargetsForNewWorkload>(scope.ServiceProvider);
+        AssertResolved<ResolveOnlyDeploymentTarget>(scope.ServiceProvider);
         AssertResolved<AdmitDeploymentTargetForWorkload>(scope.ServiceProvider);
         AssertResolved<AdmitDefaultDeploymentTargetForNewWorkload>(scope.ServiceProvider);
         AssertResolved<AdmitDeploymentTargetForNewWorkload>(scope.ServiceProvider);
         AssertResolved<AdmitDeploymentTargetPublicIngressForNewWorkload>(scope.ServiceProvider);
-        AssertResolved<ListEligiblePublicIngressDeploymentTargetsForNewWorkload>(scope.ServiceProvider);
         AssertResolved<AdmitDeploymentTargetPublicIngressForDomainReservation>(scope.ServiceProvider);
         AssertResolved<ApplyDeploymentTargetReferenceChanges>(scope.ServiceProvider);
         AssertResolved<FenceDeploymentTargetWorkloadConfigurations>(scope.ServiceProvider);

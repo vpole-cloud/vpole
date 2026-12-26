@@ -53,7 +53,8 @@ A runtime cell is unique by `(IsolationScopeId, DeploymentTargetId)`. It stores:
 Resource features resolve placement through `IResourcePlacementService`. The caller supplies
 its Mongo session so resource mutation, runtime-cell creation, target-reference registration,
 and the first outbox event can share one transaction. A missing scope ID selects the default
-scope; a missing target ID selects the default eligible target.
+scope; the server supplies the ID of the
+[only target](deployment-targets.md), because no tenant request names one.
 
 New placement requires an active resource group and scope and a target that accepts new
 workloads. An existing cell remains usable when its target

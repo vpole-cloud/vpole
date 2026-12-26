@@ -231,16 +231,15 @@ public sealed class ApiSliceTests(
     }
 
     [Theory]
-    [InlineData("/api/v1/platform/storage/storage-classes?")]
-    [InlineData("/api/v1/platform/storage/persistent-volumes?")]
-    [InlineData("/api/v1/platform/storage/persistent-volume-claims?")]
-    [InlineData("/api/v1/storage-profiles/?resourceType=third-party/widget&")]
+    [InlineData("/api/v1/platform/storage/storage-classes")]
+    [InlineData("/api/v1/platform/storage/persistent-volumes")]
+    [InlineData("/api/v1/platform/storage/persistent-volume-claims")]
     public async Task StorageDiscovery_ReturnsUnavailableProblemForUnknownTarget(string route)
     {
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
         const string targetId = "507f1f77bcf86cd799439097";
 
-        var response = await Client.GetAsync($"{route}deploymentTargetId={targetId}");
+        var response = await Client.GetAsync($"{route}?deploymentTargetId={targetId}");
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -384,8 +383,7 @@ public sealed class ApiSliceTests(
     {
         Client.DefaultRequestHeaders.Remove(TenantHeaders.TenantId);
 
-        var response = await Client.GetAsync(
-            $"/api/v1/compute-profiles/available?deploymentTargetId={TestData.DefaultDeploymentTargetId}&resourceType=third-party/widget");
+        var response = await Client.GetAsync("/api/v1/compute-profiles/available?resourceType=third-party/widget");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -393,8 +391,7 @@ public sealed class ApiSliceTests(
     [Fact]
     public async Task GetAvailableComputeProfiles_ReturnsEligibleDefault()
     {
-        var response = await Client.GetAsync(
-            $"/api/v1/compute-profiles/available?deploymentTargetId={TestData.DefaultDeploymentTargetId}&resourceType=third-party/widget");
+        var response = await Client.GetAsync("/api/v1/compute-profiles/available?resourceType=third-party/widget");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var profiles = await response.Content.ReadFromJsonAsync<IReadOnlyCollection<AvailableComputeProfileDto>>();

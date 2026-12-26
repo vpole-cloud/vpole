@@ -157,11 +157,6 @@ type CreatePostgresClusterValidator(settings: PostgresSettings) as this =
                 this
                     .RuleFor(fun request -> request.Body.Placement.Value.IsolationScopeId)
                     .OptionalMongoObjectId("Isolation scope ID")
-                |> ignore
-
-                this
-                    .RuleFor(fun request -> request.Body.Placement.Value.DeploymentTargetId)
-                    .OptionalMongoObjectId("Deployment target ID")
                 |> ignore)
         )
         |> ignore

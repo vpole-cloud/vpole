@@ -11,13 +11,10 @@ import { createRealtimeConnection } from '../../realtime/connection'
 import { RealtimeProvider } from '../../realtime/RealtimeProvider'
 import { createRealtimeSession } from '../../realtime/sessionApi'
 import { FakeConnection } from '../../test/fakeRealtimeConnection'
+import { openCluster, pausedCluster } from '../../test/cluster'
 import { deferred } from '../../test/http'
 import { createTestApp } from '../../test/TestApp'
-import type {
-  AvailableComputeProfile,
-  AvailableDeploymentTarget,
-  AvailableStorageProfile,
-} from '../../types'
+import type { AvailableComputeProfile, AvailableStorageProfile } from '../../types'
 import { useResourceChoices } from '../../data/useResourceChoices'
 import { AppContext } from '../../shell/AppContext'
 import { gitOpsTestServices } from '../gitops/testServices'
@@ -25,7 +22,7 @@ import { postgresPermissions } from '../postgres/permissions'
 
 vi.mock('../../api', () => ({
   fetchAvailableComputeProfiles: vi.fn(),
-  fetchAvailableDeploymentTargets: vi.fn(),
+  fetchCluster: vi.fn(),
   fetchAvailableStorageProfiles: vi.fn(),
   fetchIsolationScopes: vi.fn(),
   fetchResourceGroups: vi.fn(),
@@ -35,13 +32,6 @@ vi.mock('../../realtime/sessionApi', () => ({
   createRealtimeSession: vi.fn(),
   revokeRealtimeSession: vi.fn(async () => {}),
 }))
-const target: AvailableDeploymentTarget = {
-  id: 'target',
-  technicalName: 'target',
-  displayName: 'Before',
-  workloadConfigurationRevision: 1,
-  hasPublicIngress: true,
-}
 const profile: AvailableComputeProfile = {
   id: 'small',
   technicalName: 'small',
@@ -85,7 +75,7 @@ beforeEach(() => {
   vi.mocked(createRealtimeSession).mockResolvedValue({
     expiresAtUtc: new Date(Date.now() + 300000).toISOString(),
   })
-  vi.mocked(api.fetchAvailableDeploymentTargets).mockResolvedValue([target])
+  vi.mocked(api.fetchCluster).mockResolvedValue(openCluster)
   vi.mocked(api.fetchAvailableComputeProfiles).mockResolvedValue([profile])
   vi.mocked(api.fetchAvailableStorageProfiles).mockResolvedValue([disk])
   vi.mocked(api.fetchResourceGroups).mockResolvedValue({
@@ -131,7 +121,6 @@ function ChoicesProbe({ active = true }: { active?: boolean }) {
     {
       groupId: 'group',
       isolationScopeId: 'scope',
-      deploymentTargetId: 'target',
       computeProfileId: 'small',
       storageProfileId: 'disk',
     },
@@ -148,180 +137,11 @@ const renderWs = (active = true) =>
       <WsProbe active={active} />
     </RealtimeProvider>,
   )
-
-it('updates persistent web-service dropdown queries on hints and releases them while hidden', async () => {
-  await act(async () => renderWs())
-  await act(async () => {
-    await ws.loadAvailableTargets('scope', true)
-    await ws.loadComputeProfiles('target')
-    await ws.loadComputeProfiles('second')
+const renderChoices = () => {
+  const services = gitOpsTestServices({
+    api: { baseUrl: 'api', tenantId: 'tenant', token: 'current' },
   })
-  await act(async () => vi.advanceTimersByTimeAsync(500))
-  expect(ws.availableTargets).toEqual([target])
-  expect(ws.computeProfilesStatusByTarget).toEqual({ target: 'success', second: 'success' })
-  vi.mocked(api.fetchAvailableDeploymentTargets).mockResolvedValue([
-    { ...target, displayName: 'After' },
-  ])
-  vi.mocked(api.fetchAvailableComputeProfiles).mockResolvedValue([
-    { ...profile, displayName: 'After profile', revision: 2 },
-  ])
-  await act(async () =>
-    connection.changed({
-      version: 1,
-      topic: 'workspace-inventory',
-      tenantId: 'tenant',
-      resourceId: 'database',
-      resourceGroupId: 'group',
-    }),
-  )
-  await act(async () => vi.advanceTimersByTimeAsync(250))
-  expect(ws.availableTargets[0].displayName).toBe('After')
-  expect(ws.computeProfilesByTarget.target[0].revision).toBe(2)
-  expect(ws.computeProfilesByTarget.second[0].revision).toBe(2)
-  await act(async () => renderWs(false))
-  vi.mocked(api.fetchAvailableDeploymentTargets).mockClear()
-  vi.mocked(api.fetchAvailableComputeProfiles).mockClear()
-  await act(async () =>
-    connection.changed({
-      version: 1,
-      topic: 'workspace-inventory',
-      tenantId: 'tenant',
-      resourceGroupId: 'group',
-    }),
-  )
-  await act(async () => vi.advanceTimersByTimeAsync(60000))
-  expect(api.fetchAvailableDeploymentTargets).not.toHaveBeenCalled()
-  expect(api.fetchAvailableComputeProfiles).not.toHaveBeenCalled()
-  await act(async () => renderWs())
-  await act(async () => vi.advanceTimersByTimeAsync(500))
-  expect(api.fetchAvailableDeploymentTargets).toHaveBeenCalled()
-  expect(api.fetchAvailableComputeProfiles).toHaveBeenCalled()
-})
-
-it('keeps a slow profile GET alive and applies one authoritative trailing profile read after a burst', async () => {
-  await act(async () => renderWs())
-  const old = deferred<AvailableComputeProfile[]>()
-  let signal!: AbortSignal
-  vi.mocked(api.fetchAvailableComputeProfiles).mockImplementationOnce(
-    (_base, _target, _token, _tenant, value) => {
-      signal = value!
-      return old.promise
-    },
-  )
-  vi.mocked(api.fetchAvailableComputeProfiles).mockResolvedValue([{ ...profile, revision: 2 }])
-  let reading!: Promise<AvailableComputeProfile[]>
-  await act(async () => {
-    reading = ws.loadComputeProfiles('target')
-  })
-  await act(async () => {
-    for (let index = 0; index < 10; index++)
-      connection.changed({
-        version: 1,
-        topic: 'workspace-inventory',
-        tenantId: 'tenant',
-        resourceGroupId: 'group',
-      })
-    await vi.advanceTimersByTimeAsync(250)
-  })
-  expect(signal.aborted).toBe(false)
-  expect(api.fetchAvailableComputeProfiles).toHaveBeenCalledTimes(1)
-  await act(async () => {
-    old.resolve([profile])
-    await reading
-  })
-  await act(async () => vi.advanceTimersByTimeAsync(1000))
-  expect(api.fetchAvailableComputeProfiles).toHaveBeenCalledTimes(2)
-  expect(ws.computeProfilesByTarget.target[0].revision).toBe(2)
-})
-
-it('refreshes canonical provisioning choices, preserves native resource filters and rejects a removed selected target without resetting selections', async () => {
-  const services = gitOpsTestServices()
-  const render = (active = true) =>
-    root.render(
-      <RealtimeProvider baseUrl="api" token="current" enabled>
-        <AppContext.Provider value={services}>
-          <ChoicesProbe active={active} />
-        </AppContext.Provider>
-      </RealtimeProvider>,
-    )
-  await act(async () => render())
-  await act(async () => vi.advanceTimersByTimeAsync(500))
-  expect(choices.allowed).toBe(true)
-  expect(api.fetchAvailableDeploymentTargets).toHaveBeenLastCalledWith(
-    'api',
-    'scope',
-    'current',
-    'tenant',
-    expect.any(AbortSignal),
-    false,
-    'pole/postgresql',
-  )
-  expect(api.fetchAvailableStorageProfiles).toHaveBeenLastCalledWith(
-    'api',
-    'pole/postgresql',
-    'target',
-    'current',
-    'tenant',
-    expect.any(AbortSignal),
-  )
-  vi.mocked(api.fetchAvailableDeploymentTargets).mockResolvedValue([])
-  await act(async () =>
-    connection.changed({
-      version: 1,
-      topic: 'resource-groups',
-      tenantId: 'tenant',
-      resourceId: 'group',
-      resourceGroupId: 'group',
-    }),
-  )
-  await act(async () => vi.advanceTimersByTimeAsync(250))
-  expect(choices.allowed).toBe(false)
-  expect(choices.target).toBe('target')
-  await act(async () => {
-    hidden = true
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
-  vi.mocked(api.fetchAvailableDeploymentTargets).mockClear()
-  await act(async () => vi.advanceTimersByTimeAsync(120000))
-  expect(api.fetchAvailableDeploymentTargets).not.toHaveBeenCalled()
-})
-
-it('keeps web-service choices usable during their refresh and rejects them after it fails', async () => {
-  await act(async () => renderWs())
-  await act(async () => {
-    await ws.loadAvailableTargets('scope', true)
-    await ws.loadComputeProfiles('target')
-  })
-  await act(async () => vi.advanceTimersByTimeAsync(500))
-  const targets = deferred<AvailableDeploymentTarget[]>()
-  const profiles = deferred<AvailableComputeProfile[]>()
-  vi.mocked(api.fetchAvailableDeploymentTargets).mockReturnValue(targets.promise)
-  vi.mocked(api.fetchAvailableComputeProfiles).mockReturnValue(profiles.promise)
-  vi.mocked(api.fetchAvailableDeploymentTargets).mockClear()
-  await act(async () =>
-    connection.changed({
-      version: 1,
-      topic: 'workspace-inventory',
-      tenantId: 'tenant',
-      resourceGroupId: 'group',
-    }),
-  )
-  await act(async () => vi.advanceTimersByTimeAsync(250))
-  expect(api.fetchAvailableDeploymentTargets).toHaveBeenCalled()
-  expect(ws.targetsStatus).toBe('success')
-  expect(ws.computeProfilesStatusByTarget).toEqual({ target: 'success' })
-  await act(async () => {
-    targets.reject(new Error('Unavailable'))
-    profiles.reject(new Error('Unavailable'))
-    await vi.advanceTimersByTimeAsync(0)
-  })
-  expect(ws.targetsStatus).toBe('error')
-  expect(ws.computeProfilesStatusByTarget).toEqual({ target: 'error' })
-})
-
-it('keeps provisioning allowed during a refresh of its choices and stops it after the refresh fails', async () => {
-  const services = gitOpsTestServices()
-  await act(async () =>
+  return act(async () =>
     root.render(
       <RealtimeProvider baseUrl="api" token="current" enabled>
         <AppContext.Provider value={services}>
@@ -330,25 +150,132 @@ it('keeps provisioning allowed during a refresh of its choices and stops it afte
       </RealtimeProvider>,
     ),
   )
+}
+const hint = (topic: 'workspace-inventory' | 'resource-groups' | 'deployment-target-eligibility') =>
+  connection.changed({
+    version: 1,
+    topic,
+    tenantId: 'tenant',
+    ...(topic === 'deployment-target-eligibility' ? {} : { resourceGroupId: 'group' }),
+    ...(topic === 'resource-groups' ? { resourceId: 'group' } : {}),
+  })
+
+it('updates web-service profiles on hints and releases them while hidden', async () => {
+  await act(async () => renderWs())
+  await act(async () => vi.advanceTimersByTimeAsync(500))
+  expect(ws).toMatchObject({ items: [profile], status: 'success' })
+  expect(api.fetchAvailableComputeProfiles).toHaveBeenLastCalledWith(
+    'api',
+    'pole/web-service',
+    'current',
+    'tenant',
+    expect.any(AbortSignal),
+  )
+  vi.mocked(api.fetchAvailableComputeProfiles).mockResolvedValue([{ ...profile, revision: 2 }])
+  await act(async () => hint('workspace-inventory'))
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  expect(ws.items[0].revision).toBe(2)
+  await act(async () => renderWs(false))
+  vi.mocked(api.fetchAvailableComputeProfiles).mockClear()
+  await act(async () => hint('workspace-inventory'))
+  await act(async () => vi.advanceTimersByTimeAsync(60000))
+  expect(api.fetchAvailableComputeProfiles).not.toHaveBeenCalled()
+  await act(async () => renderWs())
+  await act(async () => vi.advanceTimersByTimeAsync(500))
+  expect(api.fetchAvailableComputeProfiles).toHaveBeenCalled()
+})
+
+it('keeps a slow profile GET alive and applies one authoritative trailing profile read after a burst', async () => {
+  const old = deferred<AvailableComputeProfile[]>()
+  let signal!: AbortSignal
+  vi.mocked(api.fetchAvailableComputeProfiles).mockImplementationOnce(
+    (_base, _type, _token, _tenant, value) => {
+      signal = value!
+      return old.promise
+    },
+  )
+  vi.mocked(api.fetchAvailableComputeProfiles).mockResolvedValue([{ ...profile, revision: 2 }])
+  await act(async () => renderWs())
+  await act(async () => {
+    for (let index = 0; index < 10; index++) hint('workspace-inventory')
+    await vi.advanceTimersByTimeAsync(250)
+  })
+  expect(signal.aborted).toBe(false)
+  expect(api.fetchAvailableComputeProfiles).toHaveBeenCalledTimes(1)
+  await act(async () => old.resolve([profile]))
+  await act(async () => vi.advanceTimersByTimeAsync(1000))
+  expect(api.fetchAvailableComputeProfiles).toHaveBeenCalledTimes(2)
+  expect(ws.items[0].revision).toBe(2)
+})
+
+it('keeps web-service profiles usable during their refresh and rejects them after it fails', async () => {
+  await act(async () => renderWs())
+  await act(async () => vi.advanceTimersByTimeAsync(500))
+  const profiles = deferred<AvailableComputeProfile[]>()
+  vi.mocked(api.fetchAvailableComputeProfiles).mockClear()
+  vi.mocked(api.fetchAvailableComputeProfiles).mockReturnValue(profiles.promise)
+  await act(async () => hint('workspace-inventory'))
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  expect(api.fetchAvailableComputeProfiles).toHaveBeenCalled()
+  expect(ws.status).toBe('success')
+  await act(async () => {
+    profiles.reject(new Error('Unavailable'))
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  expect(ws.status).toBe('error')
+})
+
+it('refreshes provisioning choices and rejects a removed profile without replacing the selection', async () => {
+  await renderChoices()
   await act(async () => vi.advanceTimersByTimeAsync(500))
   expect(choices.allowed).toBe(true)
-  const targets = deferred<AvailableDeploymentTarget[]>()
-  vi.mocked(api.fetchAvailableDeploymentTargets).mockClear()
-  vi.mocked(api.fetchAvailableDeploymentTargets).mockReturnValue(targets.promise)
-  await act(async () =>
-    connection.changed({
-      version: 1,
-      topic: 'resource-groups',
-      tenantId: 'tenant',
-      resourceId: 'group',
-      resourceGroupId: 'group',
-    }),
-  )
+  for (const read of [api.fetchAvailableStorageProfiles, api.fetchAvailableComputeProfiles])
+    expect(read).toHaveBeenLastCalledWith(
+      'api',
+      'pole/postgresql',
+      'current',
+      'tenant',
+      expect.any(AbortSignal),
+    )
+  vi.mocked(api.fetchAvailableStorageProfiles).mockResolvedValue([{ ...disk, id: 'other' }])
+  await act(async () => hint('resource-groups'))
   await act(async () => vi.advanceTimersByTimeAsync(250))
-  expect(api.fetchAvailableDeploymentTargets).toHaveBeenCalled()
+  expect(choices.allowed).toBe(false)
+  expect(choices.storageProfile).toBe('disk')
+  expect(choices.requirements.storage).toEqual({ kind: 'gone' })
+  await act(async () => {
+    hidden = true
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  vi.mocked(api.fetchAvailableStorageProfiles).mockClear()
+  await act(async () => vi.advanceTimersByTimeAsync(120000))
+  expect(api.fetchAvailableStorageProfiles).not.toHaveBeenCalled()
+})
+
+it('stops provisioning on a pause and still offers the profiles', async () => {
+  await renderChoices()
+  await act(async () => vi.advanceTimersByTimeAsync(500))
+  vi.mocked(api.fetchCluster).mockResolvedValue(pausedCluster)
+  await act(async () => hint('deployment-target-eligibility'))
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  expect(choices.cluster.paused).toBe(true)
+  expect(choices.allowed).toBe(false)
+  expect(choices.blocked).toBe(false)
+})
+
+it('keeps provisioning allowed during a refresh of its choices and stops it after the refresh fails', async () => {
+  await renderChoices()
+  await act(async () => vi.advanceTimersByTimeAsync(500))
+  expect(choices.allowed).toBe(true)
+  const disks = deferred<AvailableStorageProfile[]>()
+  vi.mocked(api.fetchAvailableStorageProfiles).mockClear()
+  vi.mocked(api.fetchAvailableStorageProfiles).mockReturnValue(disks.promise)
+  await act(async () => hint('resource-groups'))
+  await act(async () => vi.advanceTimersByTimeAsync(250))
+  expect(api.fetchAvailableStorageProfiles).toHaveBeenCalled()
   expect(choices.allowed).toBe(true)
   await act(async () => {
-    targets.reject(new Error('Unavailable'))
+    disks.reject(new Error('Unavailable'))
     await vi.advanceTimersByTimeAsync(0)
   })
   expect(choices.allowed).toBe(false)

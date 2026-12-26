@@ -68,7 +68,6 @@ public sealed class PublicServiceBindingsJourney(
                         placement = new
                         {
                             isolationScopeId = (string?)null,
-                            deploymentTargetId = (string?)null,
                             computeProfileId = (string?)null,
                         },
                         replicas = 1,
@@ -447,15 +446,6 @@ public sealed class PublicServiceBindingsJourney(
         var content = page.Locator("#app-content");
         await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Reserve zone", Exact = true })
             .ClickAsync();
-        var target = content.GetByLabel("Deployment target", new LocatorGetByLabelOptions { Exact = true });
-        var eligibleTargets = await SendAsync(
-            HttpMethod.Get,
-            "/api/v1/deployment-targets/available?resourceType=pole%2Fweb-service&requiresPublicIngress=true",
-            null,
-            ct);
-        Assert.Contains(eligibleTargets.EnumerateArray(), item => Text(item, "id") == targetId);
-        await Assertions.Expect(target.Locator($"option[value='{targetId}']")).ToHaveCountAsync(1);
-        await target.SelectOptionAsync(targetId);
         await content.GetByLabel("Technical name", new LocatorGetByLabelOptions { Exact = true })
             .FillAsync(zoneTechnicalName);
         await content.GetByLabel("Zone label", new LocatorGetByLabelOptions { Exact = true }).FillAsync($"ui-{suffix}");

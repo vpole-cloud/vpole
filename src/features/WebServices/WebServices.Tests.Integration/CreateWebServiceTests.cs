@@ -105,28 +105,18 @@ public sealed class CreateWebServiceTests(
     }
 
     [Fact]
-    public async Task Create_PublicOnTargetWithoutIngressSourceIsRejected()
+    public async Task Create_PublicWithoutIngressSourceIsRejected()
     {
-        var unavailable = ObjectId.GenerateNewId().ToString();
-        _platform.Targets.AddIneligiblePublicIngressTarget(unavailable, "apps.missing-source.test.local");
+        _platform.Targets.RemovePublicIngressSource();
+        var request = Request();
 
-        var error = await SendRejected(OnTarget(unavailable, WebServiceExposureMode.Public));
+        var outcome = await Send(
+            request with { Body = request.Body with { Exposure = WebServiceExposureMode.Public } });
 
-        Assert.Equal(unavailable, Assert.IsType<CreateWebServiceTargetUnavailable>(error.Value).DeploymentTargetId);
+        var error = Assert.IsType<DeploymentTargetPublicIngressAdmissionError>(
+            Assert.IsType<CreateWebServiceError>(outcome.Value).Value);
+        Assert.IsType<DeploymentTargetPublicIngressUnavailable>(error.Value);
         await AssertNoCreationAsync();
-    }
-
-    [Fact]
-    public async Task Create_WithoutATarget_UsesTheOnlyEligibleOne()
-    {
-        _platform.Targets.AddIneligiblePublicIngressTarget(
-            ObjectId.GenerateNewId().ToString(),
-            "apps.missing-source.test.local");
-
-        var outcome = await Send(OnTarget(null, WebServiceExposureMode.Public));
-
-        var created = Assert.IsType<CreateWebServiceResponse>(outcome.Value);
-        Assert.Equal(TestPlatformDefaults.DeploymentTargetId, created.Placement.DeploymentTargetId);
     }
 
     [Fact]
@@ -139,23 +129,6 @@ public sealed class CreateWebServiceTests(
         Assert.Equal(missingId, Assert.IsType<ResourceGroupOwnershipNotFound>(ownership.Value).ResourceGroupId);
         await AssertNoCreationAsync();
     }
-
-    private CreateWebServiceRequest OnTarget(string? targetId, WebServiceExposureMode exposure)
-    {
-        var request = Request();
-        return request with
-        {
-            Body = request.Body with
-            {
-                Exposure = exposure,
-                Placement = new WebServicePlacementRequest(DeploymentTargetId: targetId),
-            },
-        };
-    }
-
-    private async Task<CreateWebServicePlacementError> SendRejected(CreateWebServiceRequest request) =>
-        Assert.IsType<CreateWebServicePlacementError>(
-            Assert.IsType<CreateWebServiceError>((await Send(request)).Value).Value);
 
     private async Task AssertNoCreationAsync()
     {

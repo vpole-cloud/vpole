@@ -276,19 +276,17 @@ public sealed class TestApiApplication : IAsyncDisposable
         builder.Services.AddSingleton<ProbeDeploymentTargetConnection>(deploymentTargetProbe.InvokeAsync);
         builder.Services.RemoveAll<LookupDeploymentTarget>();
         builder.Services.RemoveAll<LookupDefaultDeploymentTarget>();
-        builder.Services.RemoveAll<ListEligibleDeploymentTargetsForNewWorkload>();
+        builder.Services.RemoveAll<ResolveOnlyDeploymentTarget>();
         builder.Services.RemoveAll<AdmitDefaultDeploymentTargetForNewWorkload>();
         builder.Services.RemoveAll<AdmitDeploymentTargetForWorkload>();
         builder.Services.RemoveAll<AdmitDeploymentTargetForNewWorkload>();
         builder.Services.RemoveAll<AdmitDeploymentTargetPublicIngressForNewWorkload>();
-        builder.Services.RemoveAll<ListEligiblePublicIngressDeploymentTargetsForNewWorkload>();
         builder.Services.RemoveAll<AdmitDeploymentTargetPublicIngressForDomainReservation>();
         builder.Services.RemoveAll<ApplyDeploymentTargetReferenceChanges>();
         var deploymentTargetLookup = new TestDeploymentTargetLookup();
         builder.Services.AddSingleton<LookupDeploymentTarget>(deploymentTargetLookup.LookupAsync);
         builder.Services.AddSingleton<LookupDefaultDeploymentTarget>(deploymentTargetLookup.LookupDefaultAsync);
-        builder.Services.AddSingleton<ListEligibleDeploymentTargetsForNewWorkload>(
-            deploymentTargetLookup.ListEligibleAsync);
+        builder.Services.AddSingleton<ResolveOnlyDeploymentTarget>(deploymentTargetLookup.ResolveOnlyAsync);
         builder.Services.AddSingleton<AdmitDefaultDeploymentTargetForNewWorkload>(
             deploymentTargetLookup.AdmitDefaultForNewWorkloadAsync);
         builder.Services.AddSingleton<AdmitDeploymentTargetForWorkload>(deploymentTargetLookup.AdmitForWorkloadAsync);
@@ -296,8 +294,6 @@ public sealed class TestApiApplication : IAsyncDisposable
             deploymentTargetLookup.AdmitForWorkloadPlacementAsync);
         builder.Services.AddSingleton<AdmitDeploymentTargetPublicIngressForNewWorkload>(
             deploymentTargetLookup.AdmitForNewWorkloadAsync);
-        builder.Services.AddSingleton<ListEligiblePublicIngressDeploymentTargetsForNewWorkload>(
-            deploymentTargetLookup.ListEligiblePublicIngressForNewWorkloadAsync);
         builder.Services.AddSingleton<AdmitDeploymentTargetPublicIngressForDomainReservation>(
             deploymentTargetLookup.AdmitForDomainReservationAsync);
         builder.Services.AddSingleton<ApplyDeploymentTargetReferenceChanges>(

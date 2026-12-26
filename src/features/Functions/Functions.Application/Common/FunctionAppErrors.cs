@@ -7,8 +7,6 @@ public sealed record FunctionAppNotFound(
     string FunctionAppId
 );
 
-public sealed record FunctionAppDefaultDeploymentTargetUnavailable;
-
 public sealed record FunctionAppHasPendingRevision(
     string FunctionAppId
 );
