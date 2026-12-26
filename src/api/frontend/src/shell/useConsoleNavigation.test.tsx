@@ -28,7 +28,7 @@ function List() {
     </>
   )
 }
-function Item({ id, section }: { id: string; section: string }) {
+function Item({ id, section, item }: { id: string; section: string; item?: string }) {
   const { navigation, tenant: current } = useAppServices()
   const [draft, setDraft] = useState('')
   const [setFirstSearch] = useState(() => navigation.setSearch)
@@ -36,10 +36,12 @@ function Item({ id, section }: { id: string; section: string }) {
   return (
     <>
       <p>
-        Item {id} / {section} / {current.active?.id} / draft:{draft}
+        Item {id} / {section}
+        {item && ` (${item})`} / {current.active?.id} / draft:{draft}
       </p>
       <button onClick={() => setDraft('typed')}>Edit</button>
       <a href={navigation.href('items', id, 'settings')}>Settings</a>
+      <a href={navigation.href('items', id, 'runs', 'run-1')}>Run 1</a>
       <a href={navigation.href('items', 'b')}>Next item</a>
       <a href="#details">Details</a>
       <button onClick={() => setFirstSearch(new URLSearchParams('page=2'))}>Filter</button>
@@ -74,6 +76,7 @@ const registry = createAppRegistry([
             sections: [
               { id: 'overview', label: 'Overview' },
               { id: 'settings', label: 'Settings' },
+              { id: 'runs', label: 'Runs', items: true },
             ],
           },
         },
@@ -173,6 +176,17 @@ it('keeps a draft between sections and asks before another resource', async () =
   await click('Discard and continue')
   expect(main()).toContain('Item b / overview / alpha / draft:')
   expect(main()).not.toContain('typed')
+})
+
+it('gives an entry of a section its own page of the same resource', async () => {
+  await open('/items/a')
+  await click('Edit')
+  await click('Run 1')
+  expect(window.location.pathname).toBe('/items/a/runs/run-1')
+  expect(main()).toContain('Item a / runs (run-1) / alpha / draft:typed')
+  await travel(-1)
+  expect(main()).toContain('Item a / overview / alpha / draft:typed')
+  expect(container.querySelector('dialog')).toBeNull()
 })
 
 it('asks before Back leaves a resource with a draft, and restores its address', async () => {

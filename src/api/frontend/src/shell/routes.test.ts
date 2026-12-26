@@ -32,6 +32,7 @@ const pages = {
     sections: [
       { id: 'overview', label: 'Overview' },
       { id: 'configuration', label: 'Configuration' },
+      { id: 'runs', label: 'Runs', items: true },
     ],
   },
 }
@@ -57,6 +58,16 @@ describe('matchRoute and routePath', () => {
       { kind: 'resource', viewId: 'databases', resourceId: 'db-1', section: 'configuration' },
     ],
     [
+      '/databases/db-1/runs/run%201',
+      {
+        kind: 'resource',
+        viewId: 'databases',
+        resourceId: 'db-1',
+        section: 'runs',
+        item: 'run 1',
+      },
+    ],
+    [
       '/caches/c-1/anything',
       { kind: 'resource', viewId: 'caches', resourceId: 'c-1', section: 'anything' },
     ],
@@ -73,6 +84,10 @@ describe('matchRoute and routePath', () => {
     '/databases/new/overview',
     '/databases/db-1/no-such-section',
     '/databases/db-1/overview/more',
+    '/databases/db-1/configuration/more',
+    '/databases/db-1/runs/run-1/more',
+    '/databases/db-1/runs/%E0%A4%A',
+    '/caches/c-1/anything/more',
     '/databases/%E0%A4%A',
   ])('does not know %s', (path) => {
     expect(matchRoute(views, path)).toEqual({ kind: 'not-found' })

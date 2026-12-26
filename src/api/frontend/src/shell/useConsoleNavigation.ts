@@ -139,8 +139,8 @@ export function useConsoleNavigation(
     [view, views, page, scopeKey, write],
   )
 
-  const href = (viewId: string, resourceId?: string, section?: string) =>
-    routePath(views, viewRoute(viewId, resourceId, section))
+  const href = (viewId: string, resourceId?: string, section?: string, item?: string) =>
+    routePath(views, viewRoute(viewId, resourceId, section, item))
   const resourceHref = (resource: ResourceIdentity) =>
     `${routePath(views, resourceRoute(resourceTypes, resource))}${resource.fragment ? `#${resource.fragment}` : ''}`
 

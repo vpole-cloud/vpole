@@ -133,12 +133,13 @@ and remounts it. The default tenant of new tabs is stored only after the tenant 
 
 Every page has a path, and all of them have one shape:
 
-| Address                           | Page                               |
-| --------------------------------- | ---------------------------------- |
-| `/redis`                          | The list of a view                 |
-| `/redis/new`                      | Creation                           |
-| `/redis/<resource ID>`            | The resource, at its first section |
-| `/redis/<resource ID>/operations` | Another section of the resource    |
+| Address                             | Page                               |
+| ----------------------------------- | ---------------------------------- |
+| `/redis`                            | The list of a view                 |
+| `/redis/new`                        | Creation                           |
+| `/redis/<resource ID>`              | The resource, at its first section |
+| `/redis/<resource ID>/operations`   | Another section of the resource    |
+| `/gitops/<source ID>/runs/<run ID>` | One entry of a section             |
 
 The query holds only the state of the page, such as `page`, `search` and other filters. `shell/routes.ts`
 matches and builds the addresses and `shell/useConsoleNavigation.ts` owns the browser history; there is no
@@ -158,7 +159,7 @@ at the same place.
   pages: {
     new: NewExamplePage,
     resource: {
-      component: ExamplePage, // receives `id` and `section`
+      component: ExamplePage, // receives `id`, `section` and `item`
       sections: [{ id: 'overview', label: 'Overview' }, { id: 'operations', label: 'Operations' }],
     },
   },
@@ -166,6 +167,9 @@ at the same place.
 ```
 
 - A `path` may have several segments, and the longest registered one wins, so `/admin` can hold several views.
+- `items: true` in a section gives each of its entries a page. The component receives the entry as `item`, and all
+  entries belong to the same page of the resource, so a draft in another section stays. The shell does not know which
+  entries exist: the section itself says that an entry was not found.
 - A view without `pages` and `workspace`, such as Members, has only its own path.
 - `workspace: { defaultSection }` marks a view that still keeps its resources in workspace tabs. The shell
   gives it the resource and section of the path as `resource` and `section` in `navigation.search`, and

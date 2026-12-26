@@ -11,6 +11,8 @@ export interface ResourceIdentity {
   resourceTypeId: string
   resourceId: string
   section?: string
+  /** One entry of the section, such as a run. */
+  item?: string
   fragment?: string
 }
 
@@ -51,7 +53,7 @@ export interface AppServices {
     setSearch: (params: URLSearchParams, options?: { replace?: boolean }) => void
     goTo: (viewId: string) => void
     /** The address of a view, or of its resource. A plain `<a href>` with it stays in the console. */
-    href: (viewId: string, resourceId?: string, section?: string) => string
+    href: (viewId: string, resourceId?: string, section?: string, item?: string) => string
     /**
      * Opens a resource. `replace` follows an accepted save: the current page's draft is not asked
      * about, and Back does not return to the page.
@@ -80,9 +82,12 @@ export interface ResourcePages {
   new: ComponentType
   /** One page for all sections, so drafts survive switching between them. */
   resource: {
-    component: ComponentType<{ id: string; section: string }>
-    /** The first section opens without a section in the address. */
-    sections: readonly { id: string; label: string }[]
+    component: ComponentType<{ id: string; section: string; item?: string }>
+    /**
+     * The first section opens without a section in the address. A section with `items` also has a page for
+     * each of its entries, at `<id>/<section>/<item>`.
+     */
+    sections: readonly { id: string; label: string; items?: boolean }[]
   }
 }
 

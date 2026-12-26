@@ -355,5 +355,7 @@ function RoutedPage({ view, route }: { view: AppView; route: PageRoute }) {
   const Page = route.kind === 'new' && view.pages ? view.pages.new : view.component
   if (route.kind !== 'resource' || !view.pages) return <Page />
   const { component: Resource, sections } = view.pages.resource
-  return <Resource id={route.resourceId} section={route.section ?? sections[0].id} />
+  return (
+    <Resource id={route.resourceId} section={route.section ?? sections[0].id} item={route.item} />
+  )
 }

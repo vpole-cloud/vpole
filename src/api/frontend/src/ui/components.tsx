@@ -258,6 +258,7 @@ export function ConfirmationDialog({
   title,
   children,
   confirmLabel,
+  confirmVariant = 'danger',
   busy = false,
   confirmDisabled = false,
   onCancel,
@@ -266,6 +267,8 @@ export function ConfirmationDialog({
   title: string
   children: ReactNode
   confirmLabel: string
+  /** `primary` for an action that destroys nothing. */
+  confirmVariant?: 'primary' | 'danger'
   busy?: boolean
   confirmDisabled?: boolean
   onCancel: () => void
@@ -300,7 +303,7 @@ export function ConfirmationDialog({
         <button className="button" ref={cancel} disabled={busy} onClick={onCancel} type="button">
           Cancel
         </button>
-        <Button variant="danger" disabled={busy || confirmDisabled} onClick={onConfirm}>
+        <Button variant={confirmVariant} disabled={busy || confirmDisabled} onClick={onConfirm}>
           {busy ? 'Working…' : confirmLabel}
         </Button>
       </div>
