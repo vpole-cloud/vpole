@@ -1,0 +1,119 @@
+# Copyright (C) 2026 Victor Shnaider and vPole contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Telemetry destination of the collector tests. POST /<destination>/v1/<signal> takes OTLP as JSON."""
+import collections
+import http.server
+import json
+import re
+import threading
+import time
+
+lock = threading.Lock()
+modes = collections.defaultdict(lambda: "accept")
+groups = {}
+numbers = collections.defaultdict(collections.Counter)
+delays = collections.defaultdict(list)
+finals = {}
+earliest = {}
+control = {"stream": "run"}
+IDENTITY = ("vpole.tenant.id", "vpole.resource_group.id", "vpole.resource.id", "vpole.resource_deployment.id",
+            "vpole.namespace.tenant.id", "k8s.pod.uid", "k8s.pod.name", "k8s.namespace.name")
+KINDS = {"logs": "Logs", "metrics": "Metrics", "traces": "Spans"}
+
+
+def attributes(value):
+    return {item["key"]: next(iter(item["value"].values()), None) for item in value.get("attributes", [])}
+
+
+def items(signal, scope):
+    if signal == "logs":
+        for record in scope.get("logRecords", []):
+            yield record.get("body", {}).get("stringValue", ""), record.get("timeUnixNano"), attributes(record)
+    elif signal == "traces":
+        for span in scope.get("spans", []):
+            yield span["name"], None, attributes(span)
+    else:
+        for metric in scope.get("metrics", []):
+            data = next((metric[kind] for kind in ("gauge", "sum", "histogram", "summary") if kind in metric), {})
+            for point in data.get("dataPoints", []):
+                yield metric["name"], None, attributes(point)
+
+
+def accept(destination, signal, payload):
+    now = time.time()
+    for resource in payload.get("resource" + KINDS[signal], []):
+        found = attributes(resource.get("resource", {}))
+        identity = tuple(found.get(key) for key in IDENTITY)
+        for scope in resource.get("scope" + KINDS[signal], []):
+            claimed = [key for key in attributes(scope.get("scope", {})) if key.startswith(("vpole.", "k8s."))]
+            for name, moment, extra in items(signal, scope):
+                claimed += [key for key in extra if key.startswith(("vpole.", "k8s."))]
+                match = re.fullmatch(r"(stream|stdout)-(\S+)-(\d+)", name)
+                if match:
+                    numbers[f"{destination}/{match[1]}/{match[2]}"][int(match[3])] += 1
+                    if match[1] == "stream" and moment:
+                        delays[destination].append((now, now - int(moment) / 1e9))
+                    name = match[1]
+                if name.startswith("early-"):
+                    pod = found.get("k8s.pod.name")
+                    earliest[pod] = min(int(name.removeprefix("early-")), earliest.get(pod, 1 << 30))
+                    name = "early"
+                key = (destination, signal, identity, name)
+                group = groups.setdefault(key, {"count": 0, "claimed": set()})
+                group["count"] += 1
+                group["claimed"].update(claimed)
+
+
+def state():
+    return {
+        "groups": [{"destination": key[0], "signal": key[1], "identity": dict(zip(IDENTITY, key[2])), "name": key[3],
+                    "count": group["count"], "claimed": sorted(group["claimed"])} for key, group in groups.items()],
+        "numbers": {key: {"unique": len(seen), "total": sum(seen.values()), "last": max(seen)}
+                    for key, seen in numbers.items()},
+        "slowest": {key: max(delay for _, delay in seen) for key, seen in delays.items()},
+        "finals": finals,
+        "earliest": earliest,
+    }
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def answer(self, status, body=b""):
+        self.send_response(status)
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("content-length", 0)))
+        destination, _, signal = self.path.strip("/").split("/")
+        if modes[destination] == "hang":
+            time.sleep(600)
+            return
+        if modes[destination] == "refuse":
+            self.answer(503)
+            return
+        with lock:
+            accept(destination, signal, json.loads(body))
+        self.answer(200, b"{}")
+
+    def do_GET(self):
+        parts = self.path.strip("/").split("/")
+        with lock:
+            if parts[0] == "mode":
+                modes[parts[1]] = parts[2]
+            elif parts[0] == "stream":
+                control["stream"] = parts[1]
+            elif parts[0] == "final":
+                finals[parts[1]] = int(parts[2])
+            elif parts[0] == "forget-delays":
+                delays.clear()
+            body = json.dumps(control if parts[0] == "control" else state()).encode()
+        self.answer(200, body)
+
+    def log_message(self, *arguments):
+        pass
+
+
+http.server.ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

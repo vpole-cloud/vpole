@@ -198,6 +198,7 @@ public sealed class KubernetesLabStateTests
         Assert.Equal("harbor.pole.localhost:5002", state.Services!.Harbor.RegistryHost);
         Assert.Equal("buildkit", state.Services.BuildKit.Service);
         Assert.Equal(Path.Combine(environment.Root, "bin", "buildctl"), state.BuildctlPath);
+        Assert.Equal(Path.Combine(environment.Root, "bin", "helm"), state.HelmPath);
     }
 
     [Fact]
@@ -409,6 +410,8 @@ public sealed class KubernetesLabStateTests
             var credentialsPath = Path.Combine(Root, "generated", "harbor", "default-credentials.json");
             Directory.CreateDirectory(Path.GetDirectoryName(credentialsPath)!);
             File.WriteAllText(buildctlPath, "");
+            var helmPath = Path.Combine(Root, "bin", "helm");
+            File.WriteAllText(helmPath, "");
             File.WriteAllText(credentialsPath, "{\"username\":\"admin\",\"password\":\"test-only\"}");
 
             object Target(
@@ -453,7 +456,7 @@ public sealed class KubernetesLabStateTests
                 phase = "ready",
                 runtime = DockerRuntime(),
                 overlays = new[] { "cert-manager", "cnpg", "seaweedfs", "harbor", "buildkit" },
-                tools = new { kubectlPath, buildctlPath },
+                tools = new { kubectlPath, buildctlPath, helmPath },
                 registry = new
                 {
                     containerId = new string('b', 64),

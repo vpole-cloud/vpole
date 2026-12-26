@@ -1,0 +1,58 @@
+{{- define "vpole-telemetry.receiver.config" }}
+extensions:
+  health_check: { endpoint: "${env:POD_IP}:13133" }
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: "${env:POD_IP}:4317" }
+      http: { endpoint: "${env:POD_IP}:4318" }
+processors:
+  memory_limiter: { check_interval: 1s, limit_percentage: 75, spike_limit_percentage: 20 }
+  {{- include "vpole-telemetry.strip" (dict "resource" "^(vpole|k8s)[.]" "traces" true) | nindent 2 }}
+  k8s_attributes:
+    auth_type: serviceAccount
+    filter:
+      labels: [{ key: vpole.cloud/resource-id, op: exists }]
+      # A finished pod stays in the API with its address, which another pod can already use.
+      fields: [{ key: status.phase, value: Running, op: equals }]
+    pod_delete_grace_period: 0s
+    wait_for_metadata: true
+    wait_for_metadata_timeout: 30s
+    {{- include "vpole-telemetry.extract" . | nindent 4 }}
+    # Only the address of the connection counts. Nothing in the data names the pod.
+    pod_association:
+      - sources: [{ from: connection }]
+  filter/unknown:
+    error_mode: propagate
+    logs: { log_record: [{{ include "vpole-telemetry.unknown" . | squote }}] }
+    metrics: { metric: [{{ include "vpole-telemetry.unknown" . | squote }}] }
+    traces: { span: [{{ include "vpole-telemetry.unknown" . | squote }}] }
+  resource/internal:
+    attributes: [{ key: vpole.namespace.tenant.id, action: delete }]
+exporters:
+  # Without a queue the workload gets an answer only after the exporter stored the data, and its SDK can retry.
+  otlp_grpc:
+    {{- include "vpole-telemetry.exporter" (dict "root" .) | nindent 4 }}
+    timeout: 5s
+    sending_queue: { enabled: false }
+    retry_on_failure: { enabled: true, initial_interval: 200ms, max_interval: 1s, max_elapsed_time: 5s }
+service:
+  extensions: [health_check]
+  telemetry:
+    {{- include "vpole-telemetry.telemetry" . | nindent 4 }}
+  pipelines:
+    {{- range list "logs" "metrics" "traces" }}
+    {{ . }}:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/strip, transform/strip, k8s_attributes, filter/unknown, resource/internal]
+      exporters: [otlp_grpc]
+    {{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-receiver
+  labels: {{- include "vpole-telemetry.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    {{- include "vpole-telemetry.receiver.config" . | nindent 4 }}

@@ -208,6 +208,19 @@ public sealed class WebServiceKubernetesTests(
         throw await CreateTimeoutExceptionAsync($"The rejected image was not reported as '{expectedReason}'.");
     }
 
+    /// <summary>A web service without port mappings, such as a worker, has a Service without ports.</summary>
+    [KubernetesFact]
+    public async Task Kubernetes_refuses_the_service_of_a_web_service_without_port_mappings()
+    {
+        var service = ToKubernetes(BuildTestWebService()).ToService();
+        service.Spec.Ports = [];
+
+        var refusal = await Assert.ThrowsAsync<HttpOperationException>(() =>
+            Kubernetes.CoreV1.CreateNamespacedServiceAsync(service, NamespaceName, dryRun: "All"));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refusal.Response.StatusCode);
+    }
+
     private WebService BuildTestWebService() => BuildTestWebService(
         new ImageInfo("docker.io", "nginxinc/nginx-unprivileged", "1.27.5-alpine", SecretName: null));
 

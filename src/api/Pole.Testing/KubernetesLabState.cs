@@ -86,6 +86,7 @@ public sealed class KubernetesLabState
         KubernetesLabRegistry registry,
         KubernetesLabServices? services,
         string? buildctlPath,
+        string? helmPath,
         IReadOnlyList<KubernetesLabTarget> targets)
     {
         StatePath = statePath;
@@ -95,6 +96,7 @@ public sealed class KubernetesLabState
         Registry = registry;
         Services = services;
         BuildctlPath = buildctlPath;
+        HelmPath = helmPath;
         Targets = targets;
         _targetsByKey = new ReadOnlyDictionary<string, KubernetesLabTarget>(
             targets.ToDictionary(target => target.Key, StringComparer.Ordinal));
@@ -107,6 +109,7 @@ public sealed class KubernetesLabState
     public KubernetesLabRegistry Registry { get; }
     public KubernetesLabServices? Services { get; }
     public string? BuildctlPath { get; }
+    public string? HelmPath { get; }
     public IReadOnlyList<KubernetesLabTarget> Targets { get; }
 
     public KubernetesLabTarget GetRequiredTarget(string key)
@@ -136,6 +139,7 @@ public sealed class KubernetesLabState
             profile,
             runtime,
             registry,
+            null,
             null,
             null,
             targets);
@@ -171,6 +175,9 @@ public sealed class KubernetesLabState
                 ? throw new InvalidOperationException(
                     "The full Kubernetes lab state is missing the pinned buildctl path.")
                 : null;
+        var helmPath = tools.TryGetProperty("helmPath", out _)
+            ? RequireOwnedAbsoluteFile(stateRoot, RequireString(tools, "helmPath"), "helm")
+            : null;
         var registryElement = RequireObject(RequireProperty(root, "registry"), "registry");
         var registry = new KubernetesLabRegistry(
             RequireHexIdentifier(registryElement, "containerId", 64),
@@ -202,6 +209,7 @@ public sealed class KubernetesLabState
             registry,
             services,
             buildctlPath,
+            helmPath,
             targets);
     }
 
