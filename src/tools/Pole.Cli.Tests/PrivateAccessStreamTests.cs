@@ -133,7 +133,7 @@ public sealed class PrivateAccessStreamTests
         var forwarder = new LocalForwarder("tenant-from-cli", "grant-from-cli", factory);
         using var cancellation = new CancellationTokenSource();
         var listening = new TaskCompletionSource<IPEndPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var run = forwarder.RunAsync(0, cancellation.Token, endpoint => listening.TrySetResult(endpoint));
+        var run = forwarder.RunAsync(0, cancellation.Token, endpoint => ReportAsync(listening, endpoint));
         var endpoint = await listening.Task.WaitAsync(TimeSpan.FromSeconds(3));
 
         Assert.Equal(IPAddress.Loopback, endpoint.Address);
@@ -165,7 +165,7 @@ public sealed class PrivateAccessStreamTests
         var forwarder = new LocalForwarder("tenant-1", "grant-1", new SingleConnectionFactory(backend));
         using var cancellation = new CancellationTokenSource();
         var listening = new TaskCompletionSource<IPEndPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var run = forwarder.RunAsync(0, cancellation.Token, endpoint => listening.TrySetResult(endpoint));
+        var run = forwarder.RunAsync(0, cancellation.Token, endpoint => ReportAsync(listening, endpoint));
         var endpoint = await listening.Task.WaitAsync(TimeSpan.FromSeconds(3));
         using var client = new TcpClient();
         await client.ConnectAsync(IPAddress.Loopback, endpoint.Port);
@@ -197,7 +197,7 @@ public sealed class PrivateAccessStreamTests
         var forwarder = new LocalForwarder("tenant-1", "grant-1", factory);
         using var cancellation = new CancellationTokenSource();
         var listening = new TaskCompletionSource<IPEndPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var run = forwarder.RunAsync(0, cancellation.Token, endpoint => listening.TrySetResult(endpoint));
+        var run = forwarder.RunAsync(0, cancellation.Token, endpoint => ReportAsync(listening, endpoint));
         var endpoint = await listening.Task.WaitAsync(TimeSpan.FromSeconds(3));
         using var client = new TcpClient();
         await client.ConnectAsync(IPAddress.Loopback, endpoint.Port);
@@ -207,6 +207,12 @@ public sealed class PrivateAccessStreamTests
         Assert.Equal(0, await read);
         cancellation.Cancel();
         await run;
+    }
+
+    private static Task ReportAsync(TaskCompletionSource<IPEndPoint> listening, IPEndPoint endpoint)
+    {
+        listening.TrySetResult(endpoint);
+        return Task.CompletedTask;
     }
 
     private static int ReservePort()

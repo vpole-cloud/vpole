@@ -8,6 +8,10 @@ using Pole.Cli.Authentication;
 
 namespace Pole.Cli.Api;
 
+/// <summary>
+///     The caller's grant. The names and <see cref="Available" /> are null when the server is older than they are; a
+///     current server sends null names only for a grant that cannot be used now.
+/// </summary>
 public sealed record PrivateAccessGrantDto(
     string Id,
     string TenantId,
@@ -18,7 +22,11 @@ public sealed record PrivateAccessGrantDto(
     string EndpointId,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset ExpiresAtUtc,
-    bool Revoked
+    bool Revoked,
+    string? ResourceKind = null,
+    string? ResourceName = null,
+    string? EndpointName = null,
+    bool? Available = null
 );
 
 public sealed record PrivateAccessSessionDto(
@@ -42,8 +50,16 @@ public sealed record PrivateAccessResourceGrantDto(
     string GrantId,
     string ResourceDeploymentId,
     string EndpointId,
-    DateTimeOffset ExpiresAtUtc
+    DateTimeOffset ExpiresAtUtc,
+    string? EndpointName = null
 );
+
+public sealed class PrivateAccessListUnavailableException()
+    : InvalidOperationException("Pole did not return Private Access grants.");
+
+/// <summary>The server answered, and does not open a session for this grant now.</summary>
+public sealed class PrivateAccessRefusedException()
+    : InvalidOperationException("Pole refused a new Private Access session.");
 
 public interface IPrivateAccessSessionSource
 {
@@ -74,6 +90,8 @@ public sealed class PrivateAccessApiClient(
         request.Content = new ByteArrayContent([]);
         using var response = await httpClient.SendAsync(request, cancellationToken);
         EnsureAuthenticated(response);
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Conflict)
+            throw new PrivateAccessRefusedException();
         if (response.StatusCode != HttpStatusCode.Created)
             throw new InvalidOperationException("Pole could not authorize a new Private Access session.");
 
@@ -100,7 +118,7 @@ public sealed class PrivateAccessApiClient(
         using var response = await httpClient.SendAsync(request, cancellationToken);
         EnsureAuthenticated(response);
         if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException("Pole did not return Private Access grants.");
+            throw new PrivateAccessListUnavailableException();
 
         return await response.Content.ReadFromJsonAsync<PrivateAccessGrantDto[]>(JsonOptions, cancellationToken) ??
             throw new InvalidOperationException("Pole returned an invalid Private Access grant list.");

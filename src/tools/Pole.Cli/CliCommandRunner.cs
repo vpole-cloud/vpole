@@ -15,7 +15,8 @@ namespace Pole.Cli;
 public sealed class CliCommandRunner(
     HttpClient httpClient,
     CliTokenStore tokenStore,
-    OidcAuthenticator authenticator
+    OidcAuthenticator authenticator,
+    CliConsole console
 )
 {
     public async Task<int> RunAsync(string[] arguments, CancellationToken cancellationToken = default)
@@ -37,17 +38,22 @@ public sealed class CliCommandRunner(
         }
         catch (CliLoginRequiredException)
         {
-            Console.Error.WriteLine("Sign-in is required. Run 'pole login' and retry.");
+            console.Error.WriteLine("Sign-in is required. Run 'pole login' and retry.");
+            return 1;
+        }
+        catch (CliProfileMissingException)
+        {
+            console.Error.WriteLine("No Pole server is saved. Run 'pole login --server <url>' first.");
             return 1;
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("The operation timed out or was cancelled before it completed.");
+            console.Error.WriteLine("The operation timed out or was cancelled before it completed.");
             return 1;
         }
         catch (SocketException)
         {
-            Console.Error.WriteLine(
+            console.Error.WriteLine(
                 "Could not bind or use the selected loopback port. Choose an available port and retry.");
             return 1;
         }
@@ -56,7 +62,7 @@ public sealed class CliCommandRunner(
                                           or UnauthorizedAccessException or SecurityException or Win32Exception
                                           or JsonException or WebSocketException)
         {
-            Console.Error.WriteLine("Pole CLI command failed. Check the server and your access, then retry.");
+            console.Error.WriteLine("Pole CLI command failed. Check the server and your access, then retry.");
             return 1;
         }
     }
@@ -79,7 +85,7 @@ public sealed class CliCommandRunner(
             var saved = await tokenStore.LoadProfileAsync(cancellationToken);
             if (saved is null)
             {
-                Console.Error.WriteLine("No Pole server is saved. Run 'pole login --server <url>' first.");
+                console.Error.WriteLine("No Pole server is saved. Run 'pole login --server <url>' first.");
                 return 2;
             }
 
@@ -91,40 +97,34 @@ public sealed class CliCommandRunner(
         var accountKey = CliAccountIdentity.GetAccountKey(accessToken, identity.Issuer, server);
         var api = CreateApi(server, provider, allowInteractiveLogin: false);
         var tenants = await api.GetTenantsAsync(cancellationToken);
-        var activeTenant = await tokenStore.GetActiveTenantAsync(accountKey, cancellationToken);
-        if (activeTenant is not null && tenants.Any(tenant => tenant.Id == activeTenant))
+        var labels = TenantSelection.Labels(tenants);
+        var signedIn = $"Signed in to {CliConsoleText.SafeValue(server.GetLeftPart(UriPartial.Authority))}.";
+        var activeTenantId = await tokenStore.GetActiveTenantAsync(accountKey, cancellationToken);
+        if (tenants.FirstOrDefault(tenant => tenant.Id == activeTenantId) is { } activeTenant)
         {
-            Console.WriteLine(
-                $"Signed in to {CliConsoleText.SafeValue(server.GetLeftPart(UriPartial.Authority))}. Active tenant: {CliConsoleText.SafeValue(activeTenant)}.");
-            return 0;
-        }
-
-        if (tenants.Count == 1)
-        {
-            await tokenStore.SaveActiveTenantAsync(accountKey, tenants[0].Id, cancellationToken);
-            Console.WriteLine(
-                $"Signed in to {CliConsoleText.SafeValue(server.GetLeftPart(UriPartial.Authority))}. Selected tenant: {CliConsoleText.SafeValue(tenants[0].Id)}.");
+            console.Output.WriteLine($"{signedIn} Active tenant: {labels.Of(activeTenant)}.");
             return 0;
         }
 
         if (tenants.Count == 0)
         {
-            Console.WriteLine(
-                $"Signed in to {CliConsoleText.SafeValue(server.GetLeftPart(UriPartial.Authority))}. No tenant memberships are available.");
+            console.Output.WriteLine($"{signedIn} No tenant memberships are available.");
             return 0;
         }
 
-        Console.WriteLine("Select a tenant for this account:");
-        var selected = PromptForTenant(tenants);
+        // The sign-in succeeded, so an open choice of the tenant is not a failure of this command.
+        var selected = tenants.Count == 1
+            ? tenants[0]
+            : ChooseTenant(tenants, $"{signedIn} No tenant is selected. Your tenants:");
         if (selected is null)
         {
-            Console.WriteLine("Sign-in complete. Run 'pole tenant select <tenant-id>' to choose a tenant.");
+            if (console.CanPrompt)
+                console.Output.WriteLine($"{signedIn} No tenant is selected. Run 'pole tenant select'.");
             return 0;
         }
 
         await tokenStore.SaveActiveTenantAsync(accountKey, selected.Id, cancellationToken);
-        Console.WriteLine(
-            $"Signed in to {CliConsoleText.SafeValue(server.GetLeftPart(UriPartial.Authority))}. Selected tenant: {CliConsoleText.SafeValue(selected.Id)}.");
+        console.Output.WriteLine($"{signedIn} Selected tenant: {labels.Of(selected)}.");
         return 0;
     }
 
@@ -133,7 +133,7 @@ public sealed class CliCommandRunner(
         var profile = await LoadProfileAsync(cancellationToken);
         if (profile is null)
         {
-            Console.WriteLine("No Pole server is saved. Run 'pole login --server <url>' to get started.");
+            console.Output.WriteLine("No Pole server is saved. Run 'pole login --server <url>' to get started.");
             return 0;
         }
 
@@ -145,17 +145,18 @@ public sealed class CliCommandRunner(
             var accountKey = CliAccountIdentity.GetAccountKey(accessToken, identity.Issuer, server);
             var tenants = await CreateApi(server, provider, allowInteractiveLogin: false)
                 .GetTenantsAsync(cancellationToken);
-            var activeTenant = await tokenStore.GetActiveTenantAsync(accountKey, cancellationToken);
-            Console.WriteLine($"Server: {CliConsoleText.SafeValue(server.GetLeftPart(UriPartial.Authority))}");
-            Console.WriteLine("Authentication: signed in");
-            Console.WriteLine(
-                $"Active tenant: {(activeTenant is not null && tenants.Any(tenant => tenant.Id == activeTenant) ? CliConsoleText.SafeValue(activeTenant) : "not selected")}");
+            var activeTenantId = await tokenStore.GetActiveTenantAsync(accountKey, cancellationToken);
+            var activeTenant = tenants.FirstOrDefault(tenant => tenant.Id == activeTenantId);
+            console.Output.WriteLine($"Server: {CliConsoleText.SafeValue(server.GetLeftPart(UriPartial.Authority))}");
+            console.Output.WriteLine("Authentication: signed in");
+            console.Output.WriteLine(
+                $"Active tenant: {(activeTenant is null ? "not selected" : TenantSelection.Labels(tenants).Of(activeTenant))}");
             return 0;
         }
         catch (CliLoginRequiredException)
         {
-            Console.WriteLine($"Server: {CliConsoleText.SafeValue(server.GetLeftPart(UriPartial.Authority))}");
-            Console.WriteLine("Authentication: signed out; run 'pole login'");
+            console.Output.WriteLine($"Server: {CliConsoleText.SafeValue(server.GetLeftPart(UriPartial.Authority))}");
+            console.Output.WriteLine("Authentication: signed out; run 'pole login'");
             return 0;
         }
     }
@@ -166,82 +167,128 @@ public sealed class CliCommandRunner(
         {
             var (_, _, _, accountKey, tenants) = await GetAuthenticatedTenantsAsync(cancellationToken);
             var selected = await tokenStore.GetActiveTenantAsync(accountKey, cancellationToken);
+            var labels = TenantSelection.Labels(tenants);
             foreach (var tenant in tenants)
-                Console.WriteLine(
-                    $"{(tenant.Id == selected ? "*" : " ")} {CliConsoleText.SafeValue(tenant.Id)}\t{CliConsoleText.SafeValue(tenant.Name)}\t{CliConsoleText.SafeValue(tenant.Role)}");
+                console.Output.WriteLine(
+                    $"{(tenant.Id == selected ? "*" : " ")} {labels.Of(tenant)}\t{CliConsoleText.SafeValue(tenant.Role)}");
             if (tenants.Count == 0)
-                Console.WriteLine("No tenant memberships are available.");
+                console.Output.WriteLine("No tenant memberships are available.");
             return 0;
         }
 
-        if (arguments.Length == 2 && arguments[0] == "select" && !string.IsNullOrWhiteSpace(arguments[1]))
+        return arguments switch
         {
-            var (_, _, _, accountKey, tenants) = await GetAuthenticatedTenantsAsync(cancellationToken);
-            switch (TenantSelection.Resolve(arguments[1], tenants))
-            {
-                case TenantSelectionFound found:
-                    await tokenStore.SaveActiveTenantAsync(accountKey, found.Tenant.Id, cancellationToken);
-                    Console.WriteLine($"Active tenant: {CliConsoleText.SafeValue(found.Tenant.Id)}.");
-                    return 0;
-                case TenantSelectionAmbiguous ambiguous:
-                    Console.Error.WriteLine(
-                        $"More than one tenant is named '{CliConsoleText.SafeValue(arguments[1])}'. Choose its exact tenant ID:");
-                    foreach (var match in ambiguous.Matches)
-                        Console.Error.WriteLine($"- {CliConsoleText.SafeValue(match.Id)}");
-                    return 1;
-                default:
-                    Console.Error.WriteLine(
-                        $"Tenant '{CliConsoleText.SafeValue(arguments[1])}' is not available to this account by exact ID or name.");
-                    return 1;
-            }
+            ["select"] => await SelectTenantAsync(null, false, cancellationToken),
+            ["select", "--id", var id] when !string.IsNullOrWhiteSpace(id) =>
+                await SelectTenantAsync(id, true, cancellationToken),
+            ["select", var name] when !string.IsNullOrWhiteSpace(name) && name != "--id" =>
+                await SelectTenantAsync(name, false, cancellationToken),
+            _ => Usage(),
+        };
+    }
+
+    private async Task<int> SelectTenantAsync(string? input, bool isId, CancellationToken cancellationToken)
+    {
+        var (_, _, _, accountKey, tenants) = await GetAuthenticatedTenantsAsync(cancellationToken);
+        if (tenants.Count == 0)
+        {
+            console.Error.WriteLine("No tenant memberships are available.");
+            return 1;
         }
 
-        return Usage();
+        var result = input switch
+        {
+            null when tenants.Count == 1 => new TenantSelectionFound(tenants[0]),
+            null => new TenantSelectionAmbiguous(tenants),
+            _ when isId => TenantSelection.ResolveId(input, tenants),
+            _ => TenantSelection.Resolve(input, tenants),
+        };
+        if (result is TenantSelectionNotFound)
+        {
+            console.Error.WriteLine(
+                $"Tenant '{CliConsoleText.SafeValue(input)}' is not available to this account by exact ID or name.");
+            console.Error.WriteLine("Run 'pole tenant list' to see your tenants.");
+            return 1;
+        }
+
+        var selected = result switch
+        {
+            TenantSelectionFound found => found.Tenant,
+            TenantSelectionAmbiguous when input is null => ChooseTenant(tenants, "Several tenants are available:"),
+            TenantSelectionAmbiguous ambiguous => ChooseMatchingTenant(input!, ambiguous.Matches),
+            _ => null,
+        };
+        if (selected is null)
+            return 1;
+
+        await tokenStore.SaveActiveTenantAsync(accountKey, selected.Id, cancellationToken);
+        console.Output.WriteLine($"Active tenant: {TenantSelection.Labels(tenants).Of(selected)}.");
+        return 0;
+    }
+
+    private TenantDto? ChooseTenant(IReadOnlyList<TenantDto> tenants, string headerWithoutTerminal)
+    {
+        var labels = TenantSelection.Labels(tenants);
+        return CliChoice.Choose(
+            console,
+            tenants,
+            labels.Of,
+            new ChoiceTexts(
+                "Select a tenant:",
+                "Tenant number: ",
+                headerWithoutTerminal,
+                TenantSelection.Hint(tenants, labels)));
+    }
+
+    /// <summary>What the user typed fits several tenants, by name or by ID, so every row shows its ID.</summary>
+    private TenantDto? ChooseMatchingTenant(string input, IReadOnlyList<TenantDto> matches)
+    {
+        var header = $"More than one tenant matches '{CliConsoleText.SafeValue(input)}':";
+        return CliChoice.Choose(
+            console,
+            matches,
+            TenantSelection.Labels(matches).WithId,
+            new ChoiceTexts(header, "Tenant number: ", header, "Run 'pole tenant select --id <id>'."));
     }
 
     private async Task<int> ForwardAsync(string[] arguments, CancellationToken cancellationToken)
     {
-        var separator = arguments.Length == 0 ? -1 : arguments[0].IndexOf('/');
-        if (separator <= 0 || separator == arguments[0].Length - 1 || !TryReadForwardOptions(
-                arguments[1..],
-                out var deploymentId,
-                out var endpointId,
-                out var localPort))
-            return Usage();
-        var kind = arguments[0][..separator];
-        var name = arguments[0][(separator + 1)..];
-        if (string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(name))
+        string? kind = null;
+        string? name = null;
+        var options = arguments;
+        if (arguments.Length > 0 && !arguments[0].StartsWith("--", StringComparison.Ordinal))
+        {
+            var separator = arguments[0].IndexOf('/');
+            if (separator <= 0)
+                return Usage();
+            kind = arguments[0][..separator];
+            name = arguments[0][(separator + 1)..];
+            if (string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(name))
+                return Usage();
+            options = arguments[1..];
+        }
+
+        if (!TryReadForwardOptions(options, out var deploymentId, out var endpoint, out var localPort) ||
+            (name is null && (deploymentId is not null || endpoint is not null)))
             return Usage();
 
         var (server, _, provider, accountKey, tenants) = await GetAuthenticatedTenantsAsync(cancellationToken);
-        var tenantId = await tokenStore.GetActiveTenantAsync(accountKey, cancellationToken);
-        if (tenantId is null || tenants.All(tenant => tenant.Id != tenantId))
-        {
-            Console.Error.WriteLine("No tenant is selected. Run 'pole tenant select <tenant-id>' and retry.");
+        var savedTenantId = await tokenStore.GetActiveTenantAsync(accountKey, cancellationToken);
+        var tenant = FindForwardTenant(tenants, savedTenantId);
+        if (tenant is null)
             return 1;
-        }
 
         _ = WebSocketPrivateAccessStreamTransport.GetEndpoint(server);
         var api = CreateApi(server, provider, allowInteractiveLogin: false);
-        var options = await api.GetResourceGrantsAsync(
-            tenantId,
-            kind,
-            name,
-            deploymentId,
-            endpointId,
-            cancellationToken);
-        options = options.Where(option =>
-                !string.IsNullOrWhiteSpace(option.GrantId) && !string.IsNullOrWhiteSpace(option.ResourceDeploymentId) &&
-                !string.IsNullOrWhiteSpace(option.EndpointId) && option.ExpiresAtUtc > DateTimeOffset.UtcNow)
-            .ToArray();
-        if (options.Count == 0)
-        {
-            Console.Error.WriteLine(
-                $"No eligible Private Access grant was found for {CliConsoleText.SafeValue(kind)}/{CliConsoleText.SafeValue(name)} in tenant {CliConsoleText.SafeValue(tenantId)}.");
-            return 1;
-        }
-
-        var selected = SelectResourceGrant(options, kind, name, tenantId);
+        var tenantLabel = TenantSelection.Labels(tenants).Of(tenant);
+        var selected = kind is null || name is null
+            ? await FindOwnRouteAsync(api, tenant.Id, tenantLabel, cancellationToken)
+            : await FindNamedRouteAsync(
+                api,
+                tenant.Id,
+                tenantLabel,
+                new NamedResource(kind, name, deploymentId, endpoint),
+                cancellationToken);
         if (selected is null)
             return 1;
 
@@ -249,21 +296,29 @@ public sealed class CliCommandRunner(
             server,
             api,
             new WebSocketPrivateAccessStreamTransport());
-        var forwarder = new LocalForwarder(tenantId, selected.GrantId, connectionFactory);
+        var forwarder = new LocalForwarder(
+            tenant.Id,
+            selected.GrantId,
+            connectionFactory,
+            new ConnectionFailureReport(console, TimeProvider.System).Write);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Console.CancelKeyPress += CancelForward;
         try
         {
+            console.Output.WriteLine($"Tenant: {tenantLabel}");
+            console.Output.WriteLine(
+                $"Resource: {CliConsoleText.SafeValue(selected.Kind)}/{CliConsoleText.SafeValue(selected.Name)}");
+            console.Output.WriteLine($"Endpoint: {CliConsoleText.SafeValue(selected.EndpointName)}");
             await forwarder.RunAsync(
                 localPort,
                 cancellation.Token,
-                endpoint =>
+                async listening =>
                 {
-                    Console.WriteLine($"Tenant: {CliConsoleText.SafeValue(tenantId)}");
-                    Console.WriteLine($"Resource: {CliConsoleText.SafeValue(kind)}/{CliConsoleText.SafeValue(name)}");
-                    Console.WriteLine($"Endpoint: {CliConsoleText.SafeValue(selected.EndpointId)}");
-                    Console.WriteLine($"Listening: {endpoint.Address}:{endpoint.Port}");
-                    Console.WriteLine("Press Ctrl+C to stop.");
+                    // Saved only now, so a command that fails or is cancelled earlier leaves the selection as it was.
+                    if (tenant.Id != savedTenantId)
+                        await tokenStore.SaveActiveTenantAsync(accountKey, tenant.Id, cancellation.Token);
+                    console.Output.WriteLine($"Listening: {listening.Address}:{listening.Port}");
+                    console.Output.WriteLine("Press Ctrl+C to stop.");
                 });
         }
         finally
@@ -280,10 +335,134 @@ public sealed class CliCommandRunner(
         }
     }
 
+    private TenantDto? FindForwardTenant(IReadOnlyList<TenantDto> tenants, string? savedTenantId)
+    {
+        if (tenants.FirstOrDefault(tenant => tenant.Id == savedTenantId) is { } saved)
+            return saved;
+        if (tenants.Count == 0)
+        {
+            console.Error.WriteLine("No tenant memberships are available.");
+            return null;
+        }
+
+        if (savedTenantId is null)
+            return tenants.Count == 1
+                ? tenants[0]
+                : ChooseTenant(tenants, "No tenant is selected. Several tenants are available:");
+
+        // The same resource name can exist in another tenant, so the last tenant that is left is not taken silently.
+        console.Error.WriteLine("The selected tenant is no longer available to this account.");
+        return ChooseTenant(tenants, "Available tenants:");
+    }
+
+    private async Task<ForwardRoute?> FindOwnRouteAsync(
+        PrivateAccessApiClient api,
+        string tenantId,
+        string tenantLabel,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<PrivateAccessGrantDto> grants;
+        try
+        {
+            grants = await api.GetGrantsAsync(tenantId, cancellationToken);
+        }
+        catch (PrivateAccessListUnavailableException)
+        {
+            console.Error.WriteLine(
+                "The server could not list what you can reach. Retry, or run 'pole forward <kind>/<name>'.");
+            return null;
+        }
+
+        var routes = ForwardRoutes.FromOwnGrants(grants);
+        if (routes is null)
+        {
+            console.Error.WriteLine(
+                "This server does not list resources by name. Run 'pole forward <kind>/<name>'.");
+            return null;
+        }
+
+        if (routes.Count == 0)
+            console.Error.WriteLine($"You have no Private Access that can be used now in tenant {tenantLabel}.");
+        if (routes.Count <= 1)
+            return routes.FirstOrDefault();
+
+        // Several endpoints of one resource need the option as well, so the hint names it when it can be needed.
+        var severalEndpoints = routes.DistinctBy(route => (route.Kind, route.Name)).Count() < routes.Count;
+        return ChooseRoute(
+            routes,
+            route => $"{route.Kind}/{route.Name}, endpoint {route.EndpointName}",
+            new ChoiceTexts(
+                $"Select a resource in tenant {tenantLabel}:",
+                "Resource number: ",
+                $"Several resources are available in tenant {tenantLabel}:",
+                severalEndpoints
+                    ? "Run 'pole forward <kind>/<name>', with '--endpoint <endpoint>' when a resource has several."
+                    : "Run 'pole forward <kind>/<name>'."));
+    }
+
+    private async Task<ForwardRoute?> FindNamedRouteAsync(
+        PrivateAccessApiClient api,
+        string tenantId,
+        string tenantLabel,
+        NamedResource resource,
+        CancellationToken cancellationToken)
+    {
+        // The endpoint is matched here by its ID or name; the server knows only the ID.
+        var grants = await api.GetResourceGrantsAsync(
+            tenantId,
+            resource.Kind,
+            resource.Name,
+            resource.DeploymentId,
+            endpointId: null,
+            cancellationToken);
+        var routes = ForwardRoutes.FromResourceGrants(resource.Kind, resource.Name, resource.Endpoint, grants);
+        var label = $"{CliConsoleText.SafeValue(resource.Kind)}/{CliConsoleText.SafeValue(resource.Name)}";
+        if (routes.Count == 0)
+        {
+            console.Error.WriteLine(
+                $"No eligible Private Access grant was found for {label} in tenant {tenantLabel}.");
+            console.Error.WriteLine("Run 'pole forward' to see what you can reach.");
+        }
+
+        if (routes.Count <= 1)
+            return routes.FirstOrDefault();
+        var header = $"Several endpoints are available for {label} in tenant {tenantLabel}:";
+        return ChooseRoute(
+            routes,
+            route => $"endpoint {route.EndpointName}",
+            new ChoiceTexts(
+                header,
+                "Endpoint number: ",
+                header,
+                "Run 'pole forward <kind>/<name> --endpoint <endpoint>'."));
+    }
+
+    /// <summary>
+    ///     Routes that still look the same differ in their deployment or endpoint ID. Both are shown then, and the options
+    ///     accept them.
+    /// </summary>
+    private ForwardRoute? ChooseRoute(
+        IReadOnlyList<ForwardRoute> routes,
+        Func<ForwardRoute, string> getName,
+        ChoiceTexts texts)
+    {
+        var labels = new NameLabels<ForwardRoute>(
+            routes,
+            getName,
+            route => $"{route.EndpointId}, deployment {route.DeploymentId}");
+        const string withId = "'pole forward <kind>/<name> --endpoint <id> --deployment <id>'";
+        var needId = routes.Count(labels.NeedsId);
+        if (needId == routes.Count)
+            texts = texts with { Hint = $"Run {withId}." };
+        else if (needId > 0)
+            texts = texts with { Hint = $"{texts.Hint.TrimEnd('.')}, or {withId} where an ID is shown." };
+        return CliChoice.Choose(console, routes, labels.Of, texts);
+    }
+
     private int Logout()
     {
         tokenStore.Clear();
-        Console.WriteLine("Signed out of the saved Pole server on this device.");
+        console.Output.WriteLine("Signed out of the saved Pole server on this device.");
         return 0;
     }
 
@@ -292,7 +471,7 @@ public sealed class CliCommandRunner(
             IReadOnlyList<TenantDto> Tenants)> GetAuthenticatedTenantsAsync(CancellationToken cancellationToken)
     {
         var profile = await LoadProfileAsync(cancellationToken) ??
-            throw new InvalidOperationException("No Pole server is saved. Run 'pole login --server <url>' first.");
+            throw new CliProfileMissingException();
         var (server, identity) = profile;
         var provider = CreateTokenProvider(server, identity);
         var accessToken = await provider.GetAccessTokenAsync(cancellationToken, allowInteractiveLogin: false);
@@ -372,49 +551,19 @@ public sealed class CliCommandRunner(
         return true;
     }
 
-    private static TenantDto? PromptForTenant(IReadOnlyList<TenantDto> tenants)
+    private int Usage()
     {
-        if (Console.IsInputRedirected)
-            return null;
-        for (var index = 0; index < tenants.Count; index++)
-            Console.WriteLine(
-                $"{index + 1}. {CliConsoleText.SafeValue(tenants[index].Name)} ({CliConsoleText.SafeValue(tenants[index].Id)})");
-        Console.Write("Tenant number: ");
-        return int.TryParse(Console.ReadLine(), out var choice) && choice >= 1 && choice <= tenants.Count
-            ? tenants[choice - 1]
-            : null;
-    }
-
-    private static PrivateAccessResourceGrantDto? SelectResourceGrant(
-        IReadOnlyList<PrivateAccessResourceGrantDto> options,
-        string kind,
-        string name,
-        string tenantId)
-    {
-        if (options.Count == 1)
-            return options[0];
-        Console.Error.WriteLine(
-            $"Several eligible routes exist for {CliConsoleText.SafeValue(kind)}/{CliConsoleText.SafeValue(name)} in tenant {CliConsoleText.SafeValue(tenantId)}:");
-        for (var index = 0; index < options.Count; index++)
-            Console.Error.WriteLine(
-                $"{index + 1}. deployment {CliConsoleText.SafeValue(options[index].ResourceDeploymentId)}, endpoint {CliConsoleText.SafeValue(options[index].EndpointId)}, grant {CliConsoleText.SafeValue(options[index].GrantId)}");
-        if (Console.IsInputRedirected)
-        {
-            Console.Error.WriteLine(
-                "Use --deployment and --endpoint to narrow the route, then retry interactively if several grants remain.");
-            return null;
-        }
-
-        Console.Write("Route number: ");
-        return int.TryParse(Console.ReadLine(), out var choice) && choice >= 1 && choice <= options.Count
-            ? options[choice - 1]
-            : null;
-    }
-
-    private static int Usage()
-    {
-        Console.Error.WriteLine(
-            "Usage: pole login [--server <url>] | pole status | pole tenant list | pole tenant select <tenant-id> | pole forward <kind>/<name> [--deployment <id>] [--endpoint <id>] [--local-port <port>] | pole logout");
+        console.Error.WriteLine(
+            "Usage: pole login [--server <url>] | pole status | pole tenant list | pole tenant select [<name> | --id <tenant-id>] | pole forward [<kind>/<name> [--endpoint <name>] [--deployment <id>]] [--local-port <port>] | pole logout");
         return 2;
     }
+
+    private sealed class CliProfileMissingException() : InvalidOperationException("No Pole server is saved.");
+
+    private sealed record NamedResource(
+        string Kind,
+        string Name,
+        string? DeploymentId,
+        string? Endpoint
+    );
 }
