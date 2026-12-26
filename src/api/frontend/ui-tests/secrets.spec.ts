@@ -14,6 +14,7 @@ import {
   useTheme,
 } from './support/layout'
 import {
+  auditPage,
   domainZone,
   hostnameUsage,
   resourceGroup,
@@ -69,8 +70,8 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
     },
     'secret activity': {
       url: workspace('secrets', secret.id, 'activity'),
-      heading: 'Activity',
-      ready: 'version: 2 → 3',
+      heading: secret.name,
+      ready: 'replaced the values of the secret',
     },
     'domain catalog': { url: '/domains', heading: 'Domain zones' },
     'domain reservation': {
@@ -84,8 +85,8 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
     },
     'domain zone activity': {
       url: workspace('domains', domainZone.id, 'activity'),
-      heading: 'Activity',
-      ready: `label set to ${domainZone.label}`,
+      heading: domainZone.domain,
+      ready: 'created the domain zone',
     },
   }
 
@@ -101,7 +102,7 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
           'GET',
           '/api/v1/audit-records/resource',
           (request) => request.query.get('resourceId') === secret.id,
-          () => ({ body: { items: [secretRotationRecord(secret)], nextCursor: null } }),
+          () => ({ body: auditPage([secretRotationRecord(secret)]) }),
         )
         api.json('GET', `/api/v1/secrets/${secret.id}/usage`, [
           secretUsage(service, 'PAYMENTS_DATABASE_PASSWORD_FOR_THE_PRIMARY_REGION'),
@@ -169,7 +170,7 @@ const world = (api: FakePoleApi, changes: Record<string, unknown> = {}) => {
         ]
       : [],
   }))
-  api.json('GET', '/api/v1/audit-records/resource', { items: [], nextCursor: null })
+  api.json('GET', '/api/v1/audit-records/resource', auditPage([]))
   api.on('POST', '/api/v1/secrets', () => ({ status: 201, body: secret }))
   api.on('POST', `${root}/versions`, () => {
     secret = { ...secret, currentVersion: secret.currentVersion + 1, missingValueKeys: [] }

@@ -156,7 +156,7 @@ function Source({
           />
         )
       case 'activity':
-        return <ResourceActivity live resourceType={gitOpsSourceResourceType} resourceId={id} />
+        return <ResourceActivity resourceType={gitOpsSourceResourceType} resourceId={id} />
     }
   }
   return (

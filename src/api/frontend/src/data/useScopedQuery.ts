@@ -18,6 +18,8 @@ interface Options<T> {
   interval?: number | false
   coveredInterval?: number | false
   keepPrevious?: boolean
+  /** How long opening a view may use an earlier answer without reading again, in milliseconds. */
+  freshFor?: number
   active?: boolean
   realtime?: readonly RealtimeSubscription[]
   privileged?: boolean
@@ -32,6 +34,7 @@ export function useScopedQuery<T>({
   interval = false,
   coveredInterval = 60000,
   keepPrevious = false,
+  freshFor = 0,
   active = true,
   realtime,
   privileged = false,
@@ -92,6 +95,7 @@ export function useScopedQuery<T>({
         : undefined,
       refetchInterval: realtime && observing && covered ? coveredInterval : interval,
       refetchIntervalInBackground: false,
+      staleTime: freshFor,
     },
     session.client,
   )

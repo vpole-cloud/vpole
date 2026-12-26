@@ -336,6 +336,21 @@ The list searches names across all pages. The section Resources has its own `pag
 "New resource" opens the creation page of a type with `?group=<id>`. `data/useRequestedGroup.ts` reads it for every
 creation form. A group that is unknown or not permitted is named as unavailable; the form never chooses another one.
 
+Activity shows audit records as sentences: on the page of the tenant, on the page of the installation and in the
+section Activity of each resource. "Recent changes" on an overview uses the same sentences. `modules/audit` holds:
+
+- `sentences.ts`: one sentence for each action, with the rules of its placeholders. An action without a sentence,
+  or a record without a value that its sentence needs, falls back to its label and first resource.
+- `fields.ts`: the names, units and values of recorded fields. An unknown field keeps its recorded name.
+- `people.ts`: when the part of an address before `@` may stand for a person. It must mean one person among all
+  members and records, so without the complete list the whole address is shown.
+- `links.ts`: which resources have a page, and which of those have the section Activity.
+- `filters.ts`: filters and the cursor of every page up to the current one in the address. A period such as "Last
+  7 days" keeps its start while its pages are open, otherwise each read would ask for another list.
+
+A resource that the reader may not see has no name, ID or link. Names of a GitOps source and its run are read only
+when a record is opened; a failed read leaves the recorded IDs.
+
 Workspace references are stored under `pole.web-services.workspace.v1.<user-id>.<tenant-id>`.
 Only resource IDs, selected sections and the active resource/catalog tab are saved (up to 50
 restored resources). Creation drafts, form contents, secrets and tokens stay in memory. Corrupt

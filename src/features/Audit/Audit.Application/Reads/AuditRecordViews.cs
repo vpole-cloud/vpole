@@ -6,10 +6,14 @@ using Pole.Features.Core.Multitenancy;
 
 namespace Pole.Features.Audit.Application.Reads;
 
-/// <summary>A page of audit records, newest first. There are no totals.</summary>
+/// <summary>
+///     A page of audit records, newest first. There are no totals. <see cref="RetentionDays" /> is how long the
+///     installation keeps a record that it writes now; an older record keeps the time that was set when it was written.
+/// </summary>
 public sealed record AuditRecordPage(
     AuditRecordDto[] Items,
-    string? NextCursor
+    string? NextCursor,
+    int RetentionDays
 );
 
 /// <summary>
@@ -27,10 +31,29 @@ public sealed record AuditRecordDto(
     AuditRequestContextDto? RequestContext
 );
 
-/// <summary>A page of platform audit records, newest first. There are no totals.</summary>
+/// <summary>
+///     A page of platform audit records, newest first. There are no totals. <see cref="RetentionDays" /> has the
+///     meaning it has in <see cref="AuditRecordPage" />.
+/// </summary>
 public sealed record PlatformAuditRecordPage(
     PlatformAuditRecordDto[] Items,
-    string? NextCursor
+    string? NextCursor,
+    int RetentionDays
+);
+
+/// <summary>
+///     The people of the platform audit records, the one with the latest record first.
+///     <see cref="IsTruncated" /> says that there are more people than the read returns.
+/// </summary>
+public sealed record PlatformAuditPeople(
+    PlatformAuditPersonDto[] Items,
+    bool IsTruncated
+);
+
+/// <summary>A user and the latest email recorded for them, or none when no record has one.</summary>
+public sealed record PlatformAuditPersonDto(
+    string UserId,
+    string? Email
 );
 
 /// <summary>A platform operation vPole accepted. It does not say whether the change has been applied.</summary>
@@ -143,13 +166,16 @@ internal static class AuditRecordViews
     public static AuditRecordPage Page(
         AuditRecordPageResult result,
         bool includeRequestContext,
-        ResourceGroupSelection visibleGroups) => new(
+        ResourceGroupSelection visibleGroups,
+        int retentionDays) => new(
         result.Items.Select(record => From(record, includeRequestContext, visibleGroups)).ToArray(),
-        result.NextCursor);
+        result.NextCursor,
+        retentionDays);
 
-    public static PlatformAuditRecordPage Page(PlatformAuditRecordPageResult result) => new(
+    public static PlatformAuditRecordPage Page(PlatformAuditRecordPageResult result, int retentionDays) => new(
         result.Items.Select(From).ToArray(),
-        result.NextCursor);
+        result.NextCursor,
+        retentionDays);
 
     private static AuditRecordDto From(
         TenantAuditRecord record,

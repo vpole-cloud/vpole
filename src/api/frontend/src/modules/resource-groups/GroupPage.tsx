@@ -184,7 +184,7 @@ function LoadedGroup({
         </div>
       )}
       {section === 'activity' && (
-        <ResourceActivity live resourceType={groupType} resourceId={id} resourceGroupId={id} />
+        <ResourceActivity resourceType={groupType} resourceId={id} resourceGroupId={id} />
       )}
       {deleting && canDelete && <DeleteGroup group={group} onCancel={() => setDeleting(false)} />}
     </ResourcePage>

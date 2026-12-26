@@ -350,10 +350,15 @@ test.describe('every web service and resource group screen fits desktop and phon
       url: resource('operations'),
       heading: 'Operations and health',
     },
-    activity: { url: resource('activity'), heading: 'Activity' },
+    activity: {
+      url: resource('activity'),
+      heading: long.name,
+      open: (page) => expect(page.getByTestId(/^audit-record-/)).toBeVisible(),
+    },
     'activity as a viewer': {
       url: resource('activity'),
-      heading: 'Activity',
+      heading: long.name,
+      open: (page) => expect(page.getByTestId(/^audit-record-/)).toBeVisible(),
       member: { ...alpha, role: 'Viewer' },
     },
     'overview as a viewer': {

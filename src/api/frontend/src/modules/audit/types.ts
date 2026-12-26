@@ -90,6 +90,15 @@ export interface AuditRecord extends PlatformAuditRecord {
 export interface AuditRecordPage<TRecord = AuditRecord> {
   items: TRecord[]
   nextCursor: string | null
+  /** How long the installation keeps new records. */
+  retentionDays: number
+}
+
+/** The people of the installation's records, the latest first. */
+export interface PlatformAuditPeople {
+  items: { userId: string; email: string | null }[]
+  /** Whether there are more people than the read returns. */
+  isTruncated: boolean
 }
 
 /** A page, or a refusal: the reader's tenant role, or platform role, does not allow this view. */

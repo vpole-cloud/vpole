@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { PlatformAuditRecord } from '../src/modules/audit/types'
 import type { FakePoleApi, RecordedRequest } from '../ui-tests/support/fakePoleApi'
 import {
-  auditRecord,
   availableComputeProfile,
   availableDeploymentTarget,
   connectionEndpoints,
@@ -24,6 +24,7 @@ import { s3Endpoint, seaweedFSStorageProfile } from '../ui-tests/support/seaweed
 import { secretProjection, secretUsage } from '../ui-tests/support/secrets'
 import { buildLog, gitConnection, offeredRepository } from '../ui-tests/support/sourceBuilds'
 import { alpha, beta, gitOpsPage, page } from '../ui-tests/support/world'
+import { platformActivity, resourceActivity, tenantActivity } from './activity'
 import {
   deployedResources,
   deploymentState,
@@ -69,6 +70,31 @@ const cursorListing = <T>(request: RecordedRequest, items: readonly T[]) => {
   const start = Number(parameter(request, 'after') ?? 0)
   const end = start + Number(parameter(request, 'pageSize') ?? 25)
   return { items: items.slice(start, end), nextCursor: items.length > end ? String(end) : null }
+}
+
+/** A page of a history with the filters of the API. */
+const history = (request: RecordedRequest, records: readonly PlatformAuditRecord[]) => {
+  const [type, actor, actorId, from, to] = [
+    'subjectType',
+    'actorType',
+    'actorId',
+    'from',
+    'to',
+  ].map((name) => parameter(request, name))
+  return {
+    ...cursorListing(
+      request,
+      records.filter(
+        (item) =>
+          (!type || item.subjects.some((subject) => subject.type === type)) &&
+          (!actor || item.actor.kind === actor) &&
+          (!actorId || Object.values(item.actor).includes(actorId)) &&
+          (!from || item.occurredAtUtc >= from) &&
+          (!to || item.occurredAtUtc < to),
+      ),
+    ),
+    retentionDays: 365,
+  }
 }
 
 const idAt = (request: RecordedRequest, index: number) =>
@@ -165,7 +191,7 @@ const betaMembers = [
  */
 export const tenantReads = (
   api: FakePoleApi,
-  state: Pick<SandboxState, 'deployments' | 'requirements'>,
+  state: Pick<SandboxState, 'deployments' | 'requirements' | 'user'>,
   listed: SandboxResources,
   known: SandboxResources,
 ) => {
@@ -734,50 +760,25 @@ export const tenantReads = (
   }))
 
   // Activity and search
-  const record = (type: string, resource: { id: string; name: string; resourceGroupId?: string }) =>
-    auditRecord(
-      { ...resource, resourceGroupId: resource.resourceGroupId ?? '' },
-      type === 'pole/web-service'
-        ? {}
-        : {
-            actionId: `${type}.updated`,
-            subjects: [
-              {
-                type,
-                id: resource.id,
-                name: resource.name,
-                resourceGroupId: resource.resourceGroupId ?? null,
-              },
-            ],
-            changes: [{ field: 'tags', values: null }],
-          },
-    )
-  const audited = [
-    ...inventory.map(({ type, resource }) => record(type, resource)),
-    ...listed.groups.map((group) =>
-      record('pole/resource-group', { ...group, resourceGroupId: group.id }),
-    ),
-    ...listed.secrets.map((secret) => record('pole/secret', secret)),
-    ...listed.zones.map((zone) => record('pole/domain-zone', { id: zone.id, name: zone.domain })),
-  ]
-  api.on('GET', `${v1}/audit-records`, (request) => {
-    const type = parameter(request, 'subjectType')
-    return {
-      body: cursorListing(
-        request,
-        audited.filter((item) => !type || item.subjects.some((subject) => subject.type === type)),
-      ),
+  const audited = tenantActivity(listed)
+  api.on('GET', `${v1}/audit-records`, (request) => ({ body: history(request, audited) }))
+  const nameOf = (id: string) =>
+    [...running.map(({ resource }) => resource), ...known.groups, ...known.secrets].find(
+      (resource) => resource.id === id,
+    )?.name ??
+    known.zones.find((zone) => zone.id === id)?.domain ??
+    known.sources.find((source) => source.id === id)?.repository.displayUrl ??
+    id
+  api.on('GET', `${v1}/audit-records/resource`, (request) => {
+    const id = parameter(request, 'resourceId') ?? ''
+    const item = {
+      type: parameter(request, 'resourceType') ?? '',
+      id,
+      name: nameOf(id),
+      resourceGroupId: known.groups[0]?.id ?? null,
     }
+    return { body: history(request, resourceActivity(item, state.user === 'owner', known)) }
   })
-  api.on('GET', `${v1}/audit-records/resource`, (request) => ({
-    body: cursorListing(request, [
-      record(parameter(request, 'resourceType') ?? '', {
-        id: parameter(request, 'resourceId') ?? '',
-        name: 'this resource',
-        resourceGroupId: known.groups[0].id,
-      }),
-    ]),
-  }))
   api.on('GET', `${v1}/search`, (request) => {
     const query = (parameter(request, 'query') ?? '').toLowerCase()
     const hits = [
@@ -895,19 +896,13 @@ export const platformReads = (api: FakePoleApi, resources: SandboxResources) => 
       })),
     },
   }))
-  api.on('GET', `${platform}/audit-records`, (request) => ({
-    body: cursorListing(request, [
-      {
-        id: 'platform-quota',
-        actionId: 'pole/tenant-quota.updated',
-        occurredAtUtc: '2026-12-09T10:00:00Z',
-        actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
-        subjects: [{ type: 'pole/tenant', id: alpha.id, name: alpha.name, resourceGroupId: null }],
-        changes: [
-          { field: 'limits.webServiceCount', values: { before: 'unlimited', after: '30' } },
-        ],
-        requestContext: null,
-      },
-    ]),
-  }))
+  const records = platformActivity()
+  api.on('GET', `${platform}/audit-records`, (request) => ({ body: history(request, records) }))
+  api.json('GET', `${platform}/audit-records/people`, {
+    items: [
+      { userId: 'user-ada', email: 'ada@example.com' },
+      { userId: 'user-vera', email: 'vera@example.com' },
+    ],
+    isTruncated: false,
+  })
 }

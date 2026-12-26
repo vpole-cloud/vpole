@@ -6,6 +6,7 @@ import type {
   AuditPageResult,
   AuditRecord,
   AuditRecordPage,
+  PlatformAuditPeople,
   PlatformAuditRecord,
   TenantAuditFilter,
 } from './types'
@@ -72,5 +73,11 @@ export function auditApi(baseUrl: string, credential: () => string | undefined, 
         signal,
         null,
       ),
+    /** Who has an unexpired platform record, for the filter; a failure is the caller's to ignore. */
+    people: (signal: AbortSignal): Promise<PlatformAuditPeople> =>
+      fetchJson(`${baseUrl}/api/v1/platform/audit-records/people`, {
+        headers: buildHeaders(credential()),
+        signal,
+      }),
   }
 }

@@ -243,6 +243,8 @@ beforeEach(() => {
     if (url.pathname.endsWith('/deployment-targets/available'))
       return json([{ id: 'target', displayName: 'Local cluster' }])
     if (url.pathname.endsWith('/bindings')) return json(secret)
+    // Whoever acted in the activity is named after the members of the tenant.
+    if (url.pathname.endsWith('/members')) return json([])
     if (url.pathname.endsWith('/audit-records/resource'))
       return json({
         items: [
@@ -267,6 +269,7 @@ beforeEach(() => {
           },
         ],
         nextCursor: null,
+        retentionDays: 365,
       })
     return requests.unhandled(input, init)
   })
@@ -463,8 +466,7 @@ it('shows secret activity with the version change and key names by name only', a
     .at(-1)
   expect(request?.searchParams.get('resourceType')).toBe('pole/secret')
   expect(request?.searchParams.get('resourceId')).toBe('secret')
-  expect(text()).toContain('Rotated')
-  expect(text()).toContain('ada@example.com')
+  expect(text()).toContain('ada replaced the values of the secret')
   expect(window.location.pathname).toBe('/secrets/secret/activity')
 })
 
