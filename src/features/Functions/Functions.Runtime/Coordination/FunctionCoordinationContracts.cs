@@ -229,7 +229,9 @@ public sealed record FunctionTrafficSnapshot(
 [GenerateSerializer]
 public sealed record FunctionActivationBeginRequest(
     [property: Id(0)] string OperationId,
-    [property: Id(1)] int DesiredReplicas
+    [property: Id(1)] int DesiredReplicas,
+    [property: Id(2)] long ObservedGeneration,
+    [property: Id(3)] int ObservedReplicas
 );
 
 [GenerateSerializer]
@@ -256,6 +258,7 @@ public enum FunctionActivationRejection
     None,
     InvalidRequest,
     ScaleTransitionInProgress,
+    GenerationOutOfRange,
 }
 
 [GenerateSerializer]
@@ -331,7 +334,8 @@ public enum FunctionScalerOwnershipReleaseDecision
 [GenerateSerializer]
 public sealed record FunctionQuiescingBeginRequest(
     [property: Id(0)] string OperationId,
-    [property: Id(1)] FunctionScalerOwnershipToken ScalerToken
+    [property: Id(1)] FunctionScalerOwnershipToken ScalerToken,
+    [property: Id(2)] long ObservedGeneration
 );
 
 [GenerateSerializer]
@@ -391,7 +395,8 @@ public sealed record FunctionScaleBeginRequest(
     [property: Id(1)] FunctionScalerOwnershipToken ScalerToken,
     [property: Id(2)] int DesiredReplicas,
     [property: Id(3)] long? QuiescingEpoch,
-    [property: Id(4)] int ObservedReplicas
+    [property: Id(4)] int ObservedReplicas,
+    [property: Id(5)] long ObservedGeneration
 );
 
 [GenerateSerializer]
@@ -530,6 +535,12 @@ public sealed class FunctionRevisionCoordinatorState
 
     [Id(8)] public bool AdmissionFenceRequired { get; set; }
 
+    /// <summary>
+    ///     This state was older than the Deployment, and no start has passed the numbers of the previous owner yet.
+    /// </summary>
+    [Id(9)]
+    public bool StartMustPassPreviousOwner { get; set; }
+
     public FunctionRevisionCoordinatorState Copy() => new()
     {
         SchemaVersion = SchemaVersion,
@@ -541,6 +552,7 @@ public sealed class FunctionRevisionCoordinatorState
         PendingScaleIntent = PendingScaleIntent,
         LastScaleCompletion = LastScaleCompletion,
         AdmissionFenceRequired = AdmissionFenceRequired,
+        StartMustPassPreviousOwner = StartMustPassPreviousOwner,
     };
 }
 

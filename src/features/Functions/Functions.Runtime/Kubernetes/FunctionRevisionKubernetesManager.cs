@@ -348,9 +348,9 @@ public sealed class FunctionRevisionKubernetesManager(
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            return Unavailable("Unable to read Function revision replica state from Kubernetes.");
+            return FunctionRevisionKubernetesFailures.Classify("Unable to read the Function revision", exception);
         }
     }
 

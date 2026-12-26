@@ -21,7 +21,7 @@ using Xunit.Sdk;
 
 namespace Pole.Features.Functions.Tests;
 
-public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
+public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests
 {
     [Theory]
     [InlineData(false)]
@@ -753,6 +753,11 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
         public int GetRequests { get; private set; }
         public int ConflictsRemaining { get; set; }
         public Action? OnConflict { get; set; }
+
+        /// <summary>Accepted writes change the Deployment, and a write with an old resource version is refused.</summary>
+        public bool KeepsWrites { get; init; }
+
+        public HttpStatusCode? GetFailureStatus { get; init; }
         public HttpStatusCode? PutFailureStatus { get; set; }
         public Func<HttpRequestMessage, HttpResponseMessage>? PostFailure { get; set; }
 
@@ -763,6 +768,8 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
             if (request.Method == HttpMethod.Get)
             {
                 GetRequests++;
+                if (GetFailureStatus is { } getFailure)
+                    return new HttpResponseMessage(getFailure) { RequestMessage = request };
                 return JsonResponse(request, Serialize(deployment));
             }
 
@@ -796,10 +803,25 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
                     return new HttpResponseMessage(HttpStatusCode.Conflict) { RequestMessage = request };
                 }
 
-                return JsonResponse(request, body);
+                return KeepsWrites && !TryKeep(body)
+                    ? new HttpResponseMessage(HttpStatusCode.Conflict) { RequestMessage = request }
+                    : JsonResponse(request, body);
             }
 
             return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
+        }
+
+        private bool TryKeep(string body)
+        {
+            var written = KubernetesJson.Deserialize<V1Deployment>(body);
+            if (written.Metadata.ResourceVersion != deployment.Metadata.ResourceVersion)
+                return false;
+            deployment.Spec.Replicas = written.Spec.Replicas;
+            deployment.Metadata.Annotations = written.Metadata.Annotations;
+            deployment.Metadata.ResourceVersion
+                = (int.Parse(deployment.Metadata.ResourceVersion, CultureInfo.InvariantCulture) + 1).ToString(
+                    CultureInfo.InvariantCulture);
+            return true;
         }
 
         private static HttpResponseMessage JsonResponse(HttpRequestMessage request, string body) =>

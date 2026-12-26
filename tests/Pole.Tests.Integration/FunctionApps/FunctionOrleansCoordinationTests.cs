@@ -56,7 +56,7 @@ public sealed class FunctionOrleansCoordinationTests(
                 new FunctionScalerOwnershipRequest("owner-operation", "owner"));
             var ownerToken = Assert.IsType<FunctionScalerOwnershipToken>(ownership.Token);
             var quiescing = await grain.BeginQuiescingAsync(
-                new FunctionQuiescingBeginRequest("quiescing-operation", ownerToken));
+                new FunctionQuiescingBeginRequest("quiescing-operation", ownerToken, 0));
             Assert.Equal(FunctionQuiescingDecisionKind.Granted, quiescing.Kind);
 
             await Task.Delay(TimeSpan.FromMilliseconds(1_200));
@@ -86,7 +86,7 @@ public sealed class FunctionOrleansCoordinationTests(
             var secondToken = Assert.IsType<FunctionAdmissionToken>(second.Token);
             Assert.True(second.RequiresActivationFence);
             var activation = await grain.BeginActivationAsync(
-                new FunctionActivationBeginRequest("recovery-activation", 1));
+                new FunctionActivationBeginRequest("recovery-activation", 1, 0, 0));
             var activationLease = Assert.IsType<FunctionActivationLease>(activation.Lease);
             Assert.Equal(
                 FunctionActivationCompleteDecision.Completed,
@@ -145,7 +145,8 @@ public sealed class FunctionOrleansCoordinationTests(
                     firstToken,
                     DesiredReplicas: 1,
                     QuiescingEpoch: null,
-                    ObservedReplicas: 0));
+                    ObservedReplicas: 0,
+                    ObservedGeneration: 0));
             var scaleLease = Assert.IsType<FunctionScaleLease>(scale.Lease);
 
             await Task.Delay(TimeSpan.FromMilliseconds(1_200));
@@ -244,8 +245,8 @@ public sealed class FunctionOrleansCoordinationTests(
             Assert.True(renewedAdmissionToken.ExpiresAtUtc > admissionToken.ExpiresAtUtc.AddMinutes(2));
 
             var activationResults = await Task.WhenAll(
-                firstRevision.BeginActivationAsync(new FunctionActivationBeginRequest("activate-1", 1)),
-                secondRevision.BeginActivationAsync(new FunctionActivationBeginRequest("activate-2", 1)));
+                firstRevision.BeginActivationAsync(new FunctionActivationBeginRequest("activate-1", 1, 0, 0)),
+                secondRevision.BeginActivationAsync(new FunctionActivationBeginRequest("activate-2", 1, 0, 0)));
             Assert.All(
                 activationResults,
                 result => Assert.Equal(FunctionActivationBeginDecisionKind.Granted, result.Kind));
@@ -292,7 +293,7 @@ public sealed class FunctionOrleansCoordinationTests(
                 new FunctionScalerOwnershipRequest("scale-owner-1", "silo-1"));
             var ownershipToken = Assert.IsType<FunctionScalerOwnershipToken>(ownership.Token);
             var quiescing = await firstRevision.BeginQuiescingAsync(
-                new FunctionQuiescingBeginRequest("quiesce-1", ownershipToken));
+                new FunctionQuiescingBeginRequest("quiesce-1", ownershipToken, 0));
             var quiescingLease = Assert.IsType<FunctionQuiescingLease>(quiescing.Lease);
             var blocked = await secondRevision.AcquireAdmissionAsync(
                 new FunctionAdmissionRequest(
@@ -319,7 +320,8 @@ public sealed class FunctionOrleansCoordinationTests(
                     ownershipToken,
                     DesiredReplicas: 2,
                     QuiescingEpoch: null,
-                    ObservedReplicas: 1));
+                    ObservedReplicas: 1,
+                    ObservedGeneration: 0));
             var pendingScaleLease = Assert.IsType<FunctionScaleLease>(pendingScale.Lease);
 
             var beforeRestart = await firstRevision.GetSnapshotAsync();
@@ -357,7 +359,8 @@ public sealed class FunctionOrleansCoordinationTests(
                     ownershipToken,
                     DesiredReplicas: 2,
                     QuiescingEpoch: null,
-                    ObservedReplicas: 1));
+                    ObservedReplicas: 1,
+                    ObservedGeneration: 0));
             Assert.Equal(FunctionScaleBeginDecisionKind.Stale, staleOwner.Kind);
 
             var recoveredOwnership = await restartedRevision.TryAcquireScalerOwnershipAsync(
@@ -379,7 +382,8 @@ public sealed class FunctionOrleansCoordinationTests(
                     recoveredOwnershipToken,
                     DesiredReplicas: 2,
                     QuiescingEpoch: null,
-                    ObservedReplicas: 1));
+                    ObservedReplicas: 1,
+                    ObservedGeneration: 0));
             Assert.Equal(FunctionScaleBeginDecisionKind.Granted, recoveredScale.Kind);
             Assert.Equal(pendingScaleLease, recoveredScale.Lease);
             Assert.Equal(

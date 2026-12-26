@@ -51,9 +51,9 @@ public sealed class FunctionOrleansDatabaseTests(
             var second = await StartAsync(resources, databaseName: null, "second");
             var key = new FunctionRevisionCoordinationKey("tenant", "app", "revision").ToGrainKey();
 
-            await Coordinator(first, key).BeginActivationAsync(new FunctionActivationBeginRequest("first", 1));
+            await Coordinator(first, key).BeginActivationAsync(new FunctionActivationBeginRequest("first", 1, 0, 0));
             Assert.Equal(0, (await Coordinator(second, key).GetSnapshotAsync()).Generation);
-            await Coordinator(second, key).BeginActivationAsync(new FunctionActivationBeginRequest("second", 1));
+            await Coordinator(second, key).BeginActivationAsync(new FunctionActivationBeginRequest("second", 1, 0, 0));
 
             Assert.Equal("first", Assert.Single(await MembersAsync(first)).Name);
             Assert.Equal("second", Assert.Single(await MembersAsync(second)).Name);

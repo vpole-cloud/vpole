@@ -161,8 +161,9 @@ the Hangfire data in `pole-database` even then.
   installation uses them.
 
 **Upgrading an installation that keeps its data.** Earlier versions kept the Orleans data in `pole-orleans`
-by default. It holds a scale counter for each Function revision; without it, vPole refuses to start
-Functions that were scaled before. An installation that starts with an empty database needs no step.
+by default. It holds a scale counter for each Function revision; without it, vPole
+[continues from the Deployments](../src/features/Functions/docs/runtime-architecture.md#lost-or-older-orleans-state),
+but no longer knows operations that were still open. An installation that starts with an empty database needs no step.
 
 - **Only this installation uses `pole-orleans`:** set `Functions:Orleans:DatabaseName` to `pole-orleans`.
   Nothing else changes.
