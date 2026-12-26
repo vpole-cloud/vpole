@@ -89,6 +89,8 @@ public sealed class RedisFeatureHostTests(
             name = "redis-main",
             resourceGroup,
             storage = new { sizeGb = 5, profile = RedisTestData.DefaultStorageProfileName },
+            // Requests no longer name the cluster. The API ignores the field like every unknown one.
+            placement = new { deploymentTarget = "unknown" },
             tags = Array.Empty<string>(),
         };
 

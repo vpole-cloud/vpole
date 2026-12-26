@@ -38,6 +38,7 @@ let container: HTMLDivElement
 let reveal: Promise<Response>
 let ownedBy: object | null = null
 let instanceOverride: object = {}
+let offersMetadataCluster = true
 let deletion: ResourceDeletionConnections
 /** What the server answers to a change, a deletion or a restore, after it changed the instance behind the page. */
 let command: (init: RequestInit | undefined, url: URL) => Promise<Response>
@@ -67,6 +68,7 @@ beforeEach(() => {
   reveal = json({ accessKey: 'access-test', secretKey: 'only-test-value' })
   ownedBy = null
   instanceOverride = {}
+  offersMetadataCluster = true
   deletion = { confirmation: null, visible: [], hiddenCount: 0 }
   command = () => json({ id: 'instance', placement: null })
   requests.fetch.mockImplementation((input, init) => {
@@ -91,10 +93,7 @@ beforeEach(() => {
       ])
     if (path.endsWith('/cluster')) return json(openCluster)
     if (path.endsWith('/deployment-targets/available'))
-      return json([
-        { id: 'east', displayName: 'East' },
-        { id: 'west', displayName: 'West' },
-      ])
+      return json([{ id: 'cluster', displayName: 'Cluster' }])
     if (path.endsWith('/compute-profiles/available'))
       return json([{ id: 'cpu', displayName: 'Small', isDefault: true }])
     if (path.endsWith('/storage-profiles'))
@@ -107,7 +106,7 @@ beforeEach(() => {
     if (path.endsWith('/managed-database-candidates')) {
       const target = url.searchParams.get('deploymentTargetId')
       return json(
-        target === 'east'
+        offersMetadataCluster
           ? [{ id: 'database', name: 'Shared HA database', deploymentTargetId: target }]
           : [],
       )
@@ -250,7 +249,7 @@ it('shows the instance activity, including its bucket records', async () => {
   expect(container.textContent).not.toContain('only-test-value')
 })
 
-it('defaults to dedicated metadata and clears an existing cluster selection when the target changes', async () => {
+it('defaults to dedicated metadata and clears an existing cluster selection when the mode changes', async () => {
   window.history.replaceState({}, '', '/seaweedfs/new')
   await render('Owner')
   function field(label: string) {
@@ -267,7 +266,6 @@ it('defaults to dedicated metadata and clears an existing cluster selection when
       control.dispatchEvent(new Event('change', { bubbles: true }))
     })
   }
-  await select('Deployment target', 'east')
   await select('Deployment mode', 'Replicated')
   expect(field('Filer metadata storage').value).toBe('dedicated')
   await select('Filer metadata storage', 'existing')
@@ -276,12 +274,10 @@ it('defaults to dedicated metadata and clears an existing cluster selection when
   await select('PostgreSQL cluster', 'database')
   expect(button('Create SeaweedFS')?.disabled).toBe(false)
   expect(container.textContent).toContain('12 workload pods requested')
-  await select('Deployment target', 'west')
+  await select('Deployment mode', 'SingleNode')
+  await select('Deployment mode', 'Replicated')
+  await select('Filer metadata storage', 'existing')
   expect(field('PostgreSQL cluster').value).toBe('')
-  expect(container.textContent).toContain(
-    'This target has no synchronously replicated PostgreSQL cluster that you may change.',
-  )
-  expect(button('Create SeaweedFS')?.disabled).toBe(true)
 })
 
 it.each(['1media', '-media', 'media-', 'Media', 'a'.repeat(31)])(

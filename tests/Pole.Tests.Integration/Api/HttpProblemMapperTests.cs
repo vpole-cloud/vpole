@@ -134,22 +134,6 @@ public sealed class HttpProblemMapperTests
     }
 
     [Fact]
-    public void NewWorkloadAdmissionMappingIncludesSelectionDetails()
-    {
-        var mapper = new HttpProblemMapper(DeploymentTargetContractHttpMappings.All);
-        DeploymentTargetNewWorkloadAdmissionError error = new(
-            new DeploymentTargetWorkloadSelectionRequired(["target-1", "target-2"]));
-
-        var problem = mapper.Map(error);
-
-        Assert.Equal((int)HttpStatusCode.UnprocessableEntity, problem.StatusCode);
-        Assert.Equal("deployment-targets.selection-required", problem.Code);
-        Assert.Equal(
-            ["target-1", "target-2"],
-            Assert.IsAssignableFrom<IReadOnlyList<string>>(problem.Extensions["eligibleDeploymentTargetIds"]));
-    }
-
-    [Fact]
     public void NewWorkloadAdmissionMappingDistinguishesMissingCapabilities()
     {
         var mapper = new HttpProblemMapper(DeploymentTargetContractHttpMappings.All);

@@ -203,7 +203,6 @@ export function useResourceChoices(
   const names = {
     resourceGroup: groups.items.find((item) => item.id === group)?.name ?? '',
     isolationScope: scopes.items.find((item) => item.id === isolation)?.name ?? '',
-    deploymentTarget: targets.resource?.find((item) => item.id === target)?.technicalName ?? '',
     computeProfile:
       compute.resource?.find((item) => item.id === computeProfile)?.technicalName ?? '',
     storageProfile: profiles.find((item) => item.id === storageProfile)?.technicalName ?? '',

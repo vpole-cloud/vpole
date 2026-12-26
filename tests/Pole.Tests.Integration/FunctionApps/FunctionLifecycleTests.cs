@@ -511,7 +511,7 @@ public sealed class FunctionLifecycleTests(
         {
             ResourceGroup = "alpha",
             FunctionRoute = current.FunctionRoute,
-            Placement = new FunctionDeclarationPlacement("lab", "small", null),
+            Placement = new FunctionDeclarationPlacement("small", null),
             Image = new FunctionDeclarationImage("registry.example", "team/functions", "v1"),
             Resources = revision.Resources,
             Scaling = revision.Scaling,

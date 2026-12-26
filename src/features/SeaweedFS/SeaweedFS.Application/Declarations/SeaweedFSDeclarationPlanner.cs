@@ -197,7 +197,7 @@ internal sealed class SeaweedFSDeclarationPlanner(
         }
 
         var placement = placements?.Items[0];
-        var targetId = await Accepted(new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget));
+        var targetId = await Accepted(ClusterReference.Address);
         if (targetId is null || await loadTarget(
                 new DeploymentTargetPlanningRequest(
                     context.TenantId,

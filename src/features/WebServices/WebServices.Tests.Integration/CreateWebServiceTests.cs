@@ -130,22 +130,6 @@ public sealed class CreateWebServiceTests(
     }
 
     [Fact]
-    public async Task Create_WithoutATarget_AsksForOneWhenSeveralAreEligible()
-    {
-        var second = ObjectId.GenerateNewId().ToString();
-        _platform.Targets.AddEligibleTarget(second, "apps.second.test.local");
-
-        var error = await SendRejected(OnTarget(null, WebServiceExposureMode.Private));
-
-        Assert.Equal(
-            new[] { TestPlatformDefaults.DeploymentTargetId, second }.Order(StringComparer.Ordinal),
-            Assert.IsType<DeploymentTargetSelectionRequired>(error.Value)
-                .EligibleDeploymentTargetIds
-                .Order(StringComparer.Ordinal));
-        await AssertNoCreationAsync();
-    }
-
-    [Fact]
     public async Task Create_ReturnsNotFound_WhenResourceGroupDoesNotExist()
     {
         var missingId = ObjectId.GenerateNewId().ToString();

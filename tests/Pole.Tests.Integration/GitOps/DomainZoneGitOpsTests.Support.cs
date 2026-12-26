@@ -22,7 +22,6 @@ public abstract partial class DeclarativePipelineTestBase
               metadata:
                 name: company-zone
               spec:
-                deploymentTarget: {{NamedCatalogTestData.TargetName}}
                 label: {{label}}
               """),
     ];

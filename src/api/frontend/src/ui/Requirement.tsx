@@ -11,7 +11,7 @@ export type RequirementName = 'group' | 'isolation' | 'target' | 'storage' | 'co
 const plurals: Record<RequirementName, string> = {
   group: 'Resource groups',
   isolation: 'Isolation scopes',
-  target: 'Deployment targets',
+  target: 'Cluster settings',
   storage: 'Storage profiles',
   compute: 'Compute profiles',
 }

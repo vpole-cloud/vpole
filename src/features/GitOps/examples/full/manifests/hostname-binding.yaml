@@ -5,5 +5,4 @@ metadata:
 spec:
   zone: mixed-zone
   resource: { kind: WebService, name: mixed-web }
-  deploymentTarget: demo-target
   relativeName: app

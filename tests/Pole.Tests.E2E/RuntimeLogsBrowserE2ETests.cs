@@ -154,7 +154,6 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 "cleanup.group.delete-and-wait");
             var redis = await CreateRedisAsync(
                 $"runtime-a-{suffix}",
-                await ReadTargetNameAsync(ct),
                 Text(storage, "technicalName"),
                 Text(compute, "technicalName"),
                 groupName,
@@ -488,9 +487,6 @@ public sealed class RuntimeLogsBrowserE2ETests(
         (await SendAsync(HttpMethod.Get, "/api/v1/platform/deployment-targets", null, ct, admin: true))
         .EnumerateArray());
 
-    private async Task<string> ReadTargetNameAsync(CancellationToken ct) =>
-        Text(await ReadOnlyTargetAsync(ct), "technicalName");
-
     private async Task<string> RotateConnectionAsync(
         string kubeconfig,
         string context,
@@ -525,7 +521,6 @@ public sealed class RuntimeLogsBrowserE2ETests(
 
     private async Task<JsonElement> CreateRedisAsync(
         string name,
-        string target,
         string storage,
         string compute,
         string group,
@@ -535,7 +530,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
         new
         {
             name, resourceGroup = group, storage = new { sizeGb = 1, profile = storage }, tags = new[] { "e2e" },
-            placement = new { deploymentTarget = target, computeProfile = compute },
+            placement = new { computeProfile = compute },
         },
         ct);
 

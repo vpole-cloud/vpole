@@ -9,7 +9,7 @@ events still carry a list with one item.
 
 `POST /web-services` takes the placement choices in `placement` (`isolationScopeId`,
 `deploymentTargetId`, `computeProfileId`) and `replicas` beside it. Without a `deploymentTargetId`
-the only eligible target is used; several eligible targets need a choice.
+the only target is used.
 
 | Request                                                                                    | What it does                                                                                                                                                                                      |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -241,8 +241,8 @@ architecture](docs/runtime-architecture.md#operations).
 ## Repository GitOps
 
 The `FunctionApp` provider follows the [repository contract](../GitOps/docs/repository-contracts.md).
-A declaration names one target and one ComputeProfile, with an optional named scope.
-The Function route, group, scope and target cannot change after creation. Explicit resource requests
+A declaration names one ComputeProfile, with an optional named scope.
+The Function route, group and scope cannot change after creation. Explicit resource requests
 and limits retain the Function API's precedence over the selected compute profile.
 
 Prepare reserves the resource, route and deferred placement without creating a revision or starting

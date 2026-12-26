@@ -193,7 +193,7 @@ public sealed class RedisCommandParityTests(
         "redis-group",
         new RedisStorageSpec(4, "redis-storage"),
         ["production", "cache"],
-        new RedisPlacementSpec(NamedCatalogTestData.TargetName, NamedCatalogTestData.ProfileName, "private-cache"));
+        new RedisPlacementSpec(NamedCatalogTestData.ProfileName, "private-cache"));
 
     /// <summary>What the endpoint sends for a change of the user's service.</summary>
     private ConfigureRedis Change(UpdateRedisServiceRequestBody body, string? ifMatch = null) =>

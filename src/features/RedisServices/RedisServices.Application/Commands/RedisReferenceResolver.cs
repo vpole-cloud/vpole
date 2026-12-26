@@ -50,7 +50,6 @@ internal union SelectRedisComputeOutcome(ResourceDeploymentComputeConfiguration,
 /// </summary>
 internal sealed class RedisReferenceResolver(
     ResolveNamedIsolationScope resolveScope,
-    ResolveNamedDeploymentTarget resolveTarget,
     AdmitDeploymentTargetForNewWorkload admitTarget,
     ChooseComputeProfile chooseCompute,
     ChangeComputeProfile changeCompute,
@@ -72,27 +71,12 @@ internal sealed class RedisReferenceResolver(
             scopeId = scope.IsolationScopeId;
         }
 
-        string? targetId = null;
-        if (names.Placement.DeploymentTarget is { } targetName)
-        {
-            if (!ResourceTechnicalName.IsValid(targetName))
-                return Unavailable(RedisReference.DeploymentTarget, targetName);
-            var found = await resolveTarget(
-                new NamedDeploymentTargetRequest(names.TenantId, RedisResourceDeployment.ResourceType, targetName),
-                cancellationToken);
-            if (found is DeploymentTargetNewWorkloadAdmissionError paused)
-                return new RedisCommandError(paused);
-            if (found is not DeploymentTargetLookupDto target)
-                return Unavailable(RedisReference.DeploymentTarget, targetName);
-            targetId = target.Id;
-        }
-
         return await SelectAsync(
             new RedisReferenceIds(
                 names.TenantId,
                 names.ResourceGroupId,
                 scopeId,
-                targetId,
+                null,
                 ChooseCompute(null, names.Placement.ComputeProfile),
                 new NamedStorageProfile(names.Storage.Profile),
                 names.Storage.SizeGb),

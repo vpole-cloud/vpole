@@ -15,7 +15,6 @@ namespace Pole.Features.RedisServices.Application.Commands;
 
 /// <summary>Where a new service runs, by name. What is left out gets the platform's or the group's default.</summary>
 public sealed record RedisPlacementSpec(
-    string? DeploymentTarget = null,
     string? ComputeProfile = null,
     string? IsolationScope = null
 );
@@ -34,7 +33,6 @@ public sealed record RedisSaved(
 public enum RedisReference
 {
     IsolationScope,
-    DeploymentTarget,
     ComputeProfile,
     StorageProfile,
 }

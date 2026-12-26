@@ -360,7 +360,6 @@ it('creates the backend Redis shape with one eligible target, profiles and norma
     'Name',
     'Resource group',
     'Isolation scope',
-    'Deployment target',
     'Storage (GiB)',
     'Storage profile',
     'Compute profile',
@@ -378,7 +377,6 @@ it('creates the backend Redis shape with one eligible target, profiles and norma
     resourceGroup: 'Applications',
     placement: {
       isolationScope: 'Production',
-      deploymentTarget: 'local',
       computeProfile: 'small-name',
     },
     storage: { sizeGb: 1, profile: 'disk-name' },

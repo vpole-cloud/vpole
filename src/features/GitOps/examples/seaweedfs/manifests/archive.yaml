@@ -5,7 +5,6 @@ metadata:
 spec:
   resourceGroup: object-storage
   placement:
-    deploymentTarget: demo-target
     computeProfile: demo-compute
   mode: Replicated
   storage:

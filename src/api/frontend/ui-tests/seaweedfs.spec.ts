@@ -386,7 +386,6 @@ test('a replicated instance can keep its filer metadata on an existing PostgreSQ
     'Name',
     'Resource group',
     'Isolation scope',
-    'Deployment target',
     'Data disk per volume server (GiB)',
     'Storage profile',
     'Compute profile',
@@ -413,7 +412,6 @@ test('a replicated instance can keep its filer metadata on an existing PostgreSQ
     tags: [],
     placement: {
       isolationScope: 'default',
-      deploymentTarget: availableDeploymentTarget.technicalName,
       computeProfile: availableComputeProfile.technicalName,
     },
     metadata: { postgresCluster: 'shared-ha' },

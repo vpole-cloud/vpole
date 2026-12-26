@@ -40,11 +40,8 @@ internal sealed class MongoAdmitDeploymentTargetPublicIngressForNewWorkload(
         var eligible = await loadEligibleDeploymentTargets(
             DeploymentTargetRequiredCapabilities.PublicIngress,
             cancellationToken);
-        return eligible.Count switch
-        {
-            0 => new NoDeploymentTargetAcceptsPublicWorkloads(),
-            > 1 => new DeploymentTargetSelectionRequired(eligible.Select(target => target.Id).ToArray()),
-            _ => DeploymentTargetAdmissionSupport.ToPublicIngressDto(eligible[0].ToLookupDto()),
-        };
+        return eligible.SingleOrDefault() is { } only
+            ? DeploymentTargetAdmissionSupport.ToPublicIngressDto(only.ToLookupDto())
+            : new NoDeploymentTargetAcceptsPublicWorkloads();
     }
 }

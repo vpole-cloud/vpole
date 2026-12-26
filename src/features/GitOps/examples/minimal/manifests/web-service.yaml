@@ -5,7 +5,6 @@ metadata:
 spec:
   resourceGroup: gitops-minimal-group
   placement:
-    deploymentTarget: demo-target
     computeProfile: demo-compute
   image:
     { server: docker.io, name: nginxinc/nginx-unprivileged, tag: 1.27.5-alpine }

@@ -40,7 +40,6 @@ public sealed class GitLifecyclePreviewBuilder(
     GitStartedRemovals startedRemovals,
     GitLifecyclePreviewReferences previewReferences,
     DeclarativeProviderRegistry providers,
-    ManifestCompiler compiler,
     TimeProvider clock
 )
 {
@@ -99,6 +98,12 @@ public sealed class GitLifecyclePreviewBuilder(
             = new Dictionary<string, (GitResourceIdentity Resource, GitLifecycleAction Action, GitResourceIdentity?
                 Replacement)>();
         var snapshot = (input as GitPreviewRepositoryInput)?.Snapshot;
+        // Everything below reads the declarations of the snapshot, so an unreadable one refuses the plan here.
+        if (snapshot?.Resources.FirstOrDefault(item => previewReferences.Restore(item) is null) is { } unreadable)
+            return Reject(
+                new StoredSnapshotInvalid(),
+                new GitResourceIdentity(unreadable.Kind, unreadable.Name, unreadable.ResourceId));
+
         var desired = snapshot?.Resources.ToDictionary(item => (item.Kind, item.Name)) ?? [];
         var originalIds = owned.ToDictionary(item => (item.Kind, item.Name), item => item.ResourceId);
 
@@ -658,11 +663,8 @@ public sealed class GitLifecyclePreviewBuilder(
         return null;
     }
 
-    private CompiledDeclaration Restore(AcceptedDeclaration item) => compiler.Restore(
-            SnapshotSchema.ApiVersion,
-            [new AcceptedManifestDeclaration(item.Kind, item.Name, item.SpecJson)])
-        .Declarations
-        .Single();
+    private CompiledDeclaration Restore(AcceptedDeclaration item) => previewReferences.Restore(item) ??
+        throw new InvalidOperationException("The snapshot was not checked before its declarations were read.");
 
     private static ImmutableArray<string> Warnings(GitLifecycleAction action, GitLifecycleProtection? protection)
     {

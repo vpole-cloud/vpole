@@ -221,8 +221,6 @@ public sealed class RedisIntegrationTests(
                  {
                      (RedisReference.IsolationScope,
                          command with { Placement = new RedisPlacementSpec(IsolationScope: name) }),
-                     (RedisReference.DeploymentTarget,
-                         command with { Placement = new RedisPlacementSpec(DeploymentTarget: name) }),
                      (RedisReference.ComputeProfile,
                          command with { Placement = new RedisPlacementSpec(ComputeProfile: name) }),
                      (RedisReference.StorageProfile,

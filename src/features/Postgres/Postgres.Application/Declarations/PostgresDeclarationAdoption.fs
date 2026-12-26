@@ -23,7 +23,7 @@ type PostgresDeclarationAdoption
         planner: PostgresDeclarationPlanner,
         git: IGitOpsMutations,
         outbox: StoreOutboxWrites,
-        resolveTarget: ResolveNamedDeploymentTarget,
+        resolveTarget: ResolveOnlyDeploymentTarget,
         findComputeId: FindComputeProfileId,
         findStorageId: FindStorageProfileId,
         selectCompute: SelectPlacementCompute,
@@ -34,8 +34,7 @@ type PostgresDeclarationAdoption
         task {
             let spec = DeclarationJson.Read<PostgresDeclaration> request.Consumer.Spec
 
-            let targetAddress =
-                ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget)
+            let targetAddress = ClusterReference.Address
 
             let computeAddress =
                 ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile)
@@ -51,17 +50,16 @@ type PostgresDeclarationAdoption
 
             let! target =
                 resolveTarget.Invoke(
-                    NamedDeploymentTargetRequest(
+                    OnlyDeploymentTargetRequest(
                         request.TenantId,
                         PostgresResourceDeployment.ResourceType,
-                        targetAddress.Name,
                         not (isNull current) && current.Runs
                     ),
                     ct
                 )
 
-            match target.Value with
-            | :? DeploymentTargetLookupDto as target when matches targetAddress target.Id ->
+            match target with
+            | target when not (isNull target) && matches targetAddress target.Id ->
                 let selection profileId =
                     PlacementProfileSelection(
                         request.TenantId,

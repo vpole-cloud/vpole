@@ -19,7 +19,7 @@ namespace Pole.Features.Functions.Application.Declarations;
 internal sealed class FunctionDeclarationReferences(
     IGitOpsMutations git,
     MongoRunTransaction transactions,
-    ResolveNamedDeploymentTarget resolveTargetName,
+    ResolveOnlyDeploymentTarget resolveTarget,
     FindComputeProfileId findComputeId,
     LoadIsolationScopePlanningSnapshot loadScope,
     ResolveDeploymentTargetPlanningSnapshot loadTarget,
@@ -33,7 +33,7 @@ internal sealed class FunctionDeclarationReferences(
         CancellationToken ct)
     {
         var spec = FunctionDeclarationJson.Read(operation.Declaration.Spec);
-        var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
+        var targetAddress = ClusterReference.Address;
         var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
         var pinned = await transactions.InvokeOutcomeAsync<FunctionPlanningReferences>(
             async (tx, token) =>
@@ -60,11 +60,10 @@ internal sealed class FunctionDeclarationReferences(
         var targetId = pinned.TargetId;
         if (targetId is null)
         {
-            var found = await resolveTargetName(
-                new NamedDeploymentTargetRequest(
+            var found = await resolveTarget(
+                new OnlyDeploymentTargetRequest(
                     operation.Context.TenantId,
                     FunctionResourceDeployment.ResourceType,
-                    targetAddress.Name,
                     pinned.Placement is { Runs: true }),
                 ct);
             if (found is not DeploymentTargetLookupDto target)
@@ -158,16 +157,12 @@ internal sealed class FunctionDeclarationReferences(
             request.Consumer.Address.Name,
             session,
             cancellationToken);
-        var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
+        var targetAddress = ClusterReference.Address;
         var targetId = PreviewReference(request.References, targetAddress)?.ResourceId;
         if (targetId is null)
         {
-            if (await resolveTargetName(
-                    new NamedDeploymentTargetRequest(
-                        request.TenantId,
-                        ResourceType,
-                        targetAddress.Name,
-                        current is { Runs: true }),
+            if (await resolveTarget(
+                    new OnlyDeploymentTargetRequest(request.TenantId, ResourceType, current is { Runs: true }),
                     cancellationToken) is not DeploymentTargetLookupDto found)
                 return Blocked(FunctionDeclarationError.DeploymentTargetUnavailable);
             targetId = found.Id;

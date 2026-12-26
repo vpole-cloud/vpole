@@ -81,8 +81,7 @@ internal sealed class WebServicePlanningReader(
             placements = placed;
         }
 
-        var targetId
-            = await operation.Reference(new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget));
+        var targetId = await operation.Reference(ClusterReference.Address);
         if (targetId is null || await resolvePlanningTarget(
                 new DeploymentTargetPlanningRequest(
                     tenant,

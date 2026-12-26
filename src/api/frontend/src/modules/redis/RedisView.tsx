@@ -112,7 +112,7 @@ function RedisCatalog({
         <div>
           <p className="ui-page-eyebrow">Data services</p>
           <h1>Redis services</h1>
-          <p>Provision one persistent Redis instance on one deployment target.</p>
+          <p>Provision one persistent Redis instance.</p>
         </div>
         <div className="row-actions">
           <Button

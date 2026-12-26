@@ -28,7 +28,6 @@ public abstract partial class DeclarativePipelineTestBase
               spec:
                 resourceGroup: redis-group
                 placement:
-                  deploymentTarget: lab
                   computeProfile: small
                   {{(scope is null ? "" : $"isolationScope: {scope}")}}
                 storage:

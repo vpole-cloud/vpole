@@ -216,13 +216,9 @@ public sealed class TestDeploymentTargetLookup
                     target.WorkloadConfiguration.NetworkSources.Get(request.RequiredNetworkSource) is not null)
                 .OrderBy(target => target.Id, StringComparer.Ordinal)
                 .ToArray();
-        return eligible.Length switch
-        {
-            0 => new DeploymentTargetNewWorkloadAdmissionError(new NoDeploymentTargetAcceptsWorkloads()),
-            > 1 => new DeploymentTargetNewWorkloadAdmissionError(
-                new DeploymentTargetWorkloadSelectionRequired(eligible.Select(target => target.Id).ToArray())),
-            _ => eligible[0],
-        };
+        return eligible.SingleOrDefault() is { } only
+            ? only
+            : new DeploymentTargetNewWorkloadAdmissionError(new NoDeploymentTargetAcceptsWorkloads());
     }
 
     public Task<DeploymentTargetPublicIngressAdmissionResult> AdmitForNewWorkloadAsync(

@@ -189,7 +189,6 @@ public sealed class SeaweedFSDeletionTests(
           spec:
             resourceGroup: objects
             placement:
-              deploymentTarget: lab
               computeProfile: small
             storage:
               sizeGb: 4

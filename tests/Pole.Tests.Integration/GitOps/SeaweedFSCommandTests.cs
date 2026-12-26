@@ -230,8 +230,6 @@ public sealed class SeaweedFSCommandTests(
                  {
                      (SeaweedFSReference.IsolationScope,
                          command with { Placement = new SeaweedFSPlacementSpec(IsolationScope: name) }),
-                     (SeaweedFSReference.DeploymentTarget,
-                         command with { Placement = new SeaweedFSPlacementSpec(DeploymentTarget: name) }),
                      (SeaweedFSReference.ComputeProfile,
                          command with { Placement = new SeaweedFSPlacementSpec(ComputeProfile: name) }),
                      (SeaweedFSReference.StorageProfile, command with { Storage = new SeaweedFSStorageSpec(10, name) }),

@@ -128,14 +128,14 @@ it.each(sandboxOptions.requirements)(
     const targets = await items(
       '/deployment-targets/available?resourceType=pole/redis&requiresPublicIngress=false',
     )
-    const profiles = async (target: string) =>
-      (await items(`/storage-profiles?resourceType=pole/redis&deploymentTargetId=${target}`)).length
-    expect([targets.length, await profiles('target-1'), await profiles('target-2')]).toEqual(
+    const profiles = await items(
+      '/storage-profiles?resourceType=pole/redis&deploymentTargetId=target-1',
+    )
+    expect([targets.length, profiles.length]).toEqual(
       {
-        complete: [1, 1, 1],
-        'no-profile': [1, 0, 0],
-        'other-target': [2, 0, 1],
-        'no-target': [0, 1, 1],
+        complete: [1, 1],
+        'no-profile': [1, 0],
+        'no-target': [0, 1],
       }[requirements],
     )
   },

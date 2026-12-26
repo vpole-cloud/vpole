@@ -202,14 +202,12 @@ public sealed class DomainLifecycleTests(
         session.StartTransaction();
         var zoneDeclaration = new CompiledDeclaration(
             Read(zone).Resource.Address,
-            DeclarationJson.Write(new { deploymentTarget = target.TechnicalName, label = zone.Label }),
+            DeclarationJson.Write(new { label = zone.Label }),
             "hash",
             [],
             "domains.yaml",
             1);
-        var targetReference = new GitPreviewResolvedReference(
-            new ResourceAddress("DeploymentTarget", target.TechnicalName),
-            target.Id);
+        var targetReference = new GitPreviewResolvedReference(ClusterReference.Address, target.Id);
         var zonePreview = Assert.IsType<GitLifecycleAdoptionPreview>(
             (await ((IDeclarativeAdoptionPreviewProvider)Provider("DomainZone")).PreviewAdoptionAsync(
                 new PreviewLifecycleAdoptionRequest(zone.TenantId, zoneDeclaration, zone.Id, [targetReference]),
@@ -223,7 +221,6 @@ public sealed class DomainLifecycleTests(
                 {
                     zone = Read(zone).Resource.Address.Name,
                     resource = new { kind = "WebService", name = "external-workload" },
-                    deploymentTarget = target.TechnicalName,
                     relativeName = binding.RelativeName,
                 }),
             "hash",

@@ -175,6 +175,9 @@ public sealed record DeclarationReplacementRequired : IDeclarationFailure;
 
 public sealed record DeclarationPostconditionFailed : IDeclarationFailure;
 
+/// <summary>The manifests of the last accepted commit do not fit the current schema. Only a new commit helps.</summary>
+public sealed record StoredSnapshotInvalid : IDeclarationFailure;
+
 public sealed record DeclarationReferencesPrepared;
 
 public union PrepareDeclarationReferencesOutcome(

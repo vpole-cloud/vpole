@@ -5,7 +5,6 @@ metadata:
 spec:
   resourceGroup: gitops-mixed-group
   placement:
-    deploymentTarget: demo-target
     isolationScope: gitops-mixed-scope
     computeProfile: demo-compute
   functionRoute: mixed-function

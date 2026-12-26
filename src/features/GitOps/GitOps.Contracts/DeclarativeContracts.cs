@@ -209,6 +209,20 @@ public static class DeclarationJson
     }
 
     /// <summary>
+    ///     Refuses a field that a manifest could have before. Without this check it would be reported as an unknown
+    ///     field, which does not name it.
+    /// </summary>
+    public static void RefuseRemoved(JsonElement spec, string field)
+    {
+        var value = spec;
+        foreach (var name in field.Split('.').Skip(1))
+            if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(name, out value))
+                return;
+
+        throw new DeclarationSchemaException(field, DeclarationSchemaException.FieldRemoved);
+    }
+
+    /// <summary>
     /// Makes a missing type discriminator invalid JSON, like an unknown one. The serializer creates the abstract base
     /// type only when it found no discriminator, and otherwise fails with a <see cref="NotSupportedException" />,
     /// which looks like an infrastructure failure. Writing does not create objects.
@@ -227,9 +241,16 @@ public static class DeclarationJson
 }
 
 public sealed class DeclarationSchemaException(
-    string field
+    string field,
+    string code = DeclarationSchemaException.InvalidDeclaration
 ) : Exception
 {
+    public const string FieldRemoved = "FieldRemoved";
+
+    public const string InvalidDeclaration = "InvalidDeclaration";
+
+    public string Code { get; } = code;
+
     public string Field { get; } = field;
 }
 

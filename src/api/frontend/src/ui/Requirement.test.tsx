@@ -296,12 +296,12 @@ describe.each(forms)('sending the $resource form', ({ path, resource, create }) 
   })
 
   it('leaves an open choice to the browser and sends nothing', async () => {
-    answers['/deployment-targets/available'] = () =>
-      jsonResponse(['east', 'west'].map((id) => ({ id, displayName: id })))
+    answers['/storage-profiles'] = () =>
+      jsonResponse(['fast', 'slow'].map((id) => ({ id, displayName: id })))
     await open(path)
     await complete()
     expect(button(create).disabled).toBe(false)
-    expect(invalid()).toContain('Deployment target')
+    expect(invalid()).toContain('Storage profile')
     await submit(create)
     expect(sent).toEqual([])
   })
@@ -338,17 +338,17 @@ describe('other requirements', () => {
       jsonResponse(
         query.get('deploymentTargetId') === 'west' ? [{ id: 'w', displayName: 'W' }] : [],
       )
-    await open(path)
-    // Nothing is missing while the target is not chosen yet.
-    expect(notes()).toEqual({})
+    await open('/postgres/new')
+    // Nothing else is missing while the target is not chosen yet.
+    expect(notes()).toEqual({ 'Deployment target': 'There is no default. Select one.' })
     expect(field('Storage profile').querySelector('option')?.textContent).toBe(
       'Select a target first',
     )
-    expect(button('Create Redis').disabled).toBe(false)
+    expect(button('Create database').disabled).toBe(false)
     await select('Deployment target', 'east')
     await vi.waitFor(() =>
       expect(notes()['Storage profile']).toBe(
-        'No storage profile for Redis fits EAST. Select WEST, which has one, or ask a platform administrator to add one for EAST.',
+        'No storage profile for PostgreSQL fits EAST. Select WEST, which has one, or ask a platform administrator to add one for EAST.',
       ),
     )
     expect(Object.keys(notes())).toEqual(['Storage profile'])
@@ -360,12 +360,12 @@ describe('other requirements', () => {
     answers['/deployment-targets/available'] = () =>
       jsonResponse(['east', 'west'].map((id) => ({ id, displayName: id.toUpperCase() })))
     answers['/compute-profiles/available'] = () => jsonResponse([])
-    await open(path)
+    await open('/postgres/new')
     await select('Deployment target', 'east')
     await vi.waitFor(() =>
       expect(notes()).toEqual({
         'Compute profile':
-          'No compute profile is available for Redis. A platform administrator can add one.',
+          'No compute profile is available for PostgreSQL. A platform administrator can add one.',
       }),
     )
   })
@@ -381,11 +381,11 @@ describe('other requirements', () => {
       asked.add(query.get('deploymentTargetId')!)
       return query.get('deploymentTargetId') === 't0' ? jsonResponse([]) : refused()
     }
-    await open(path)
+    await open('/postgres/new')
     await select('Deployment target', 't0')
     await vi.waitFor(() =>
       expect(notes()['Storage profile']).toBe(
-        'No storage profile for Redis is available on T0. A platform administrator can add one.',
+        'No storage profile for PostgreSQL is available on T0. A platform administrator can add one.',
       ),
     )
     await act(async () => {})
@@ -397,7 +397,7 @@ describe('other requirements', () => {
     answers['/deployment-targets/available'] = () => jsonResponse([])
     await open(path)
     expect(notes()).toEqual({
-      'Deployment target': 'The cluster does not take new applications at the moment.',
+      'Storage profile': 'The cluster does not take new applications at the moment.',
     })
   })
 
@@ -475,34 +475,10 @@ describe('other requirements', () => {
   describe('an existing PostgreSQL cluster for SeaweedFS', () => {
     const openWithClusters = async (clusters: unknown[]) => {
       answers['/managed-database-candidates'] = () => jsonResponse(clusters)
-      answers['/deployment-targets/available'] = () =>
-        jsonResponse(['east', 'west'].map((id) => ({ id, displayName: id })))
       await open('/seaweedfs/new')
-      await select('Deployment target', 'east')
       await select('Deployment mode', 'Replicated')
       await select('Filer metadata storage', 'existing')
     }
-
-    it('names only the target when the selected target disappears', async () => {
-      await openWithClusters([])
-      await vi.waitFor(() => expect(Object.keys(notes())).toEqual(['PostgreSQL cluster']))
-      answers['/deployment-targets/available'] = () =>
-        jsonResponse([
-          { id: 'west', displayName: 'west' },
-          { id: 'north', displayName: 'north' },
-        ])
-      await refresh()
-      await vi.waitFor(() =>
-        expect(notes()).toEqual({
-          'Deployment target':
-            'The selected deployment target is no longer available. Select another one.',
-        }),
-      )
-      expect(field('PostgreSQL cluster').querySelector('option')!.textContent).toBe(
-        'Select a target first',
-      )
-      expect(summary()).toBeUndefined()
-    })
 
     it.each([
       ['with', ['pole/seaweedfs.write', 'pole/postgres.write'], '/postgres/new'],

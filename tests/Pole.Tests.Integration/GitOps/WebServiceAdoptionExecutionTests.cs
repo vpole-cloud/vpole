@@ -75,11 +75,7 @@ public sealed class WebServiceAdoptionExecutionTests(
                 new
                 {
                     resourceGroup = group.Name,
-                    placement = new
-                    {
-                        deploymentTarget = NamedCatalogTestData.TargetName,
-                        computeProfile = NamedCatalogTestData.ProfileName,
-                    },
+                    placement = new { computeProfile = NamedCatalogTestData.ProfileName },
                     image = new { server = "docker.io", name = "nginx", tag = "1.27" },
                     exposure = "Private",
                     replicas = 2,

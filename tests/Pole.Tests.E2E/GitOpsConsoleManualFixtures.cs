@@ -107,7 +107,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             secret.GetProperty("currentVersion").GetInt64());
     }
 
-    private static IReadOnlyList<RepositoryExampleFile> ConsoleAdoptionFiles(string target, string profile)
+    private static IReadOnlyList<RepositoryExampleFile> ConsoleAdoptionFiles(string profile)
     {
         var files = RepositoryExampleFiles.Read("src/features/GitOps/examples/minimal/manifests", "console")
             .Concat(
@@ -125,7 +125,6 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                     .Replace("minimal-web", ConsoleAdoptedWeb, StringComparison.Ordinal)
                     .Replace("mixed-web", ConsoleAdoptedWeb, StringComparison.Ordinal)
                     .Replace("  isolationScope: gitops-mixed-scope\n", "", StringComparison.Ordinal)
-                    .Replace("demo-target", target, StringComparison.Ordinal)
                     .Replace("demo-compute", profile, StringComparison.Ordinal),
             })
             .OrderBy(file => file.Path, StringComparer.Ordinal)

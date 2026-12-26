@@ -129,7 +129,6 @@ internal sealed class RedisDeclarationExecution(
     private static RedisDeclarationError Unavailable(RedisReference reference) => reference switch
     {
         RedisReference.IsolationScope => RedisDeclarationError.IsolationScopeUnavailable,
-        RedisReference.DeploymentTarget => RedisDeclarationError.DeploymentTargetUnavailable,
         RedisReference.ComputeProfile => RedisDeclarationError.ComputeProfileUnavailable,
         RedisReference.StorageProfile => RedisDeclarationError.StorageProfileUnavailable,
         _ => throw new ArgumentOutOfRangeException(nameof(reference)),

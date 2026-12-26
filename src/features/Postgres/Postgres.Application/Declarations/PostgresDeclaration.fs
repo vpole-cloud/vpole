@@ -15,8 +15,7 @@ open Pole.Features.ResourceDeployments.Contracts
 open Pole.Features.Secrets.Contracts
 
 type PostgresDeclarationPlacement =
-    { DeploymentTarget: string
-      ComputeProfile: string
+    { ComputeProfile: string
       IsolationScope: string }
 
 type PostgresDeclarationStorage =
@@ -108,11 +107,6 @@ module PostgresDeclarations =
         let value = DeclarationJson.Read<PostgresDeclaration> spec
         DeclarationJson.Require(DeclarationNames.Valid value.ResourceGroup, DeclarationFieldPaths.ResourceGroup)
         DeclarationJson.Require(not (isNull (box value.Placement)), DeclarationFieldPaths.Placement)
-
-        DeclarationJson.Require(
-            DeclarationNames.Valid value.Placement.DeploymentTarget,
-            DeclarationFieldPaths.PlacementDeploymentTarget
-        )
 
         DeclarationJson.Require(
             isNull value.Placement.IsolationScope

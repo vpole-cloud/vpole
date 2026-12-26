@@ -136,7 +136,6 @@ public static class RedisHttpMappings
         ("field", unavailable.Reference switch
         {
             RedisReference.IsolationScope => "placement.isolationScope",
-            RedisReference.DeploymentTarget => "placement.deploymentTarget",
             RedisReference.ComputeProfile => "placement.computeProfile",
             RedisReference.StorageProfile => "storage.profile",
             _ => throw new ArgumentOutOfRangeException(nameof(unavailable)),

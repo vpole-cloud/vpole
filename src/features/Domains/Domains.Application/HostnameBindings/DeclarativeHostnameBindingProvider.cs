@@ -19,7 +19,6 @@ namespace Pole.Features.Domains.Application.HostnameBindings;
 public sealed record HostnameBindingDeclaration(
     string Zone,
     ResourceAddress Resource,
-    string DeploymentTarget,
     string RelativeName
 );
 
@@ -33,7 +32,7 @@ internal sealed class DeclarativeHostnameBindingProvider(
     IGitOpsMutations git,
     MongoRunTransaction transactions,
     // A hostname belongs to an existing zone and workload, so its target is never checked as one for new workloads.
-    ResolveNamedDomainReservationTarget resolveTargetName,
+    ResolveOnlyDomainReservationTarget resolveTarget,
     ResolveDomainReservationTargetPlanningSnapshot readTarget,
     FenceDomainReservationTargetPlanningSnapshot fenceTarget,
     CreateCustomHostnameBinding createBinding,
@@ -81,8 +80,7 @@ internal sealed class DeclarativeHostnameBindingProvider(
             session,
             cancellationToken);
         if (zone is null || references is not GitPreviewReferencesSnapshot resolved || !resolved.References.Any(item =>
-                item.Address == new ResourceAddress("DeploymentTarget", spec.DeploymentTarget) &&
-                item.ResourceId == zone.DeploymentTargetId))
+                item.Address == ClusterReference.Address && item.ResourceId == zone.DeploymentTargetId))
             return new DeclarationReadBlocked(new HostnameDeclarationDependencyUnavailable());
         var hostname = RelativeDnsName.Create(spec.RelativeName).Under(DnsName.Create(zone.Domain)).Value;
         if (await capability.ReadAsync(
@@ -90,8 +88,7 @@ internal sealed class DeclarativeHostnameBindingProvider(
                 session,
                 cancellationToken) is not HostnameAttachmentSnapshot workload)
             return new DeclarationReadBlocked(new HostnameDeclarationDependencyUnavailable());
-        var target = resolved.References.Single(item => item.Address ==
-            new ResourceAddress("DeploymentTarget", spec.DeploymentTarget));
+        var target = resolved.References.Single(item => item.Address == ClusterReference.Address);
         if (target.Version is not { } targetVersion)
             return new DeclarationReadBlocked(new HostnameDeclarationDependencyUnavailable());
 
@@ -125,11 +122,11 @@ internal sealed class DeclarativeHostnameBindingProvider(
         CancellationToken cancellationToken)
     {
         var spec = DeclarationJson.Read<HostnameBindingDeclaration>(request.Consumer.Spec);
-        var address = new ResourceAddress("DeploymentTarget", spec.DeploymentTarget);
+        var address = ClusterReference.Address;
         var targetId = request.References.SingleOrDefault(item => item.Address == address)?.ResourceId;
         if (targetId is null)
-            targetId = await resolveTargetName(
-                new NamedDomainReservationTargetRequest(request.TenantId, spec.DeploymentTarget, AlreadyReserved: true),
+            targetId = await resolveTarget(
+                new OnlyDomainReservationTargetRequest(request.TenantId, AlreadyReserved: true),
                 cancellationToken) is DeploymentTargetLookupDto found
                 ? found.Id
                 : null;
@@ -154,7 +151,7 @@ internal sealed class DeclarativeHostnameBindingProvider(
         CancellationToken cancellationToken)
     {
         var spec = DeclarationJson.Read<HostnameBindingDeclaration>(operation.Declaration.Spec);
-        var address = new ResourceAddress("DeploymentTarget", spec.DeploymentTarget);
+        var address = ClusterReference.Address;
         var accepted = await transactions.InvokeOutcomeAsync<AcceptedTarget>(
             async (transaction, ct) => transaction.Commit(
                 new AcceptedTarget(
@@ -166,8 +163,8 @@ internal sealed class DeclarativeHostnameBindingProvider(
         if (accepted.Id is not null)
             return new DeclarationReferencesPrepared();
 
-        var found = await resolveTargetName(
-            new NamedDomainReservationTargetRequest(operation.Context.TenantId, address.Name, AlreadyReserved: true),
+        var found = await resolveTarget(
+            new OnlyDomainReservationTargetRequest(operation.Context.TenantId, AlreadyReserved: true),
             cancellationToken);
         if (found is not DeploymentTargetLookupDto target)
             return new DeclarationReadBlocked(new HostnameDeclarationDependencyUnavailable());
@@ -304,9 +301,6 @@ internal sealed class DeclarativeHostnameBindingProvider(
     {
         var declaration = DeclarationJson.Read<HostnameBindingDeclaration>(spec);
         DeclarationJson.Require(ResourceTechnicalName.IsValid(declaration.Zone), ZoneField);
-        DeclarationJson.Require(
-            ResourceTechnicalName.IsValid(declaration.DeploymentTarget),
-            DeclarationFieldPaths.DeploymentTarget);
         DeclarationJson.Require(
             declaration.Resource is not null && DeclarationNames.Valid(declaration.Resource.Name) &&
             !string.IsNullOrWhiteSpace(declaration.Resource.Kind) &&
@@ -628,13 +622,13 @@ internal sealed class DeclarativeHostnameBindingProvider(
         if (operation is not null)
             targetId = await ResolveReferenceAsync(
                 tenantId,
-                new ResourceAddress("DeploymentTarget", spec.DeploymentTarget),
+                ClusterReference.Address,
                 operation,
                 session,
                 cancellationToken);
         else
-            targetId = await resolveTargetName(
-                new NamedDomainReservationTargetRequest(tenantId, spec.DeploymentTarget, AlreadyReserved: true),
+            targetId = await resolveTarget(
+                new OnlyDomainReservationTargetRequest(tenantId, AlreadyReserved: true),
                 cancellationToken) is DeploymentTargetLookupDto target
                 ? target.Id
                 : null;

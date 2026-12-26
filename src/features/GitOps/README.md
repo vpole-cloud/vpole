@@ -97,7 +97,7 @@ values: CPU, memory, architecture, extended resources, media type, performance t
 target mappings. Concurrent duplicates return an explicit conflict. No naming backfill or
 compatibility assignment exists.
 
-Every workload selects one target and one ComputeProfile by technical name. Redis, SeaweedFS and
+Every workload selects one ComputeProfile by technical name; no manifest names the cluster. Redis, SeaweedFS and
 PostgreSQL also name a StorageProfile and set `storage.sizeGb`. The catalog controls enablement,
 tenant and type access, target availability and size when a placement selects a profile. A placement
 that already uses the profile keeps its stored values, even after the profile is disabled or closed

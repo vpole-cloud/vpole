@@ -279,7 +279,7 @@ public sealed class BlockedPlanApiTests(
         metadata: {name: cache}
         spec:
           resourceGroup: cache-group
-          placement: {deploymentTarget: lab, computeProfile: small}
+          placement: {computeProfile: small}
           storage: {sizeGb: 4, profile: redis-storage}
         """);
 }

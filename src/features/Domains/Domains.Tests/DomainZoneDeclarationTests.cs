@@ -28,37 +28,30 @@ public sealed class DomainZoneDeclarationTests
         null!);
 
     [Fact]
-    public void Zone_normalizes_dns_label_but_keeps_technical_target_identity()
+    public void Zone_normalizes_dns_label()
     {
         var provider = Provider();
         var normalized = provider.NormalizeAndValidate(
             DeclarationJson.Write(
                 new
                 {
-                    deploymentTarget = "public-target",
                     label = "Company",
                 }));
         var declaration = DeclarationJson.Read<DomainZoneDeclaration>(normalized);
         Assert.Equal("company", declaration.Label);
-        Assert.Equal("public-target", declaration.DeploymentTarget);
         var step = Assert.Single(provider.Steps(new ResourceAddress("DomainZone", "company-zone"), normalized));
         Assert.Equal(DeclarationPhase.Prepare, step.Phase);
         Assert.Empty(step.Dependencies);
     }
 
     [Theory]
-    [InlineData("Upper", "company", "spec.deploymentTarget")]
-    [InlineData("1target", "company", "spec.deploymentTarget")]
-    [InlineData("public", "invalid.label", "spec.label")]
-    [InlineData("public", "pole-generated-system", "spec.label")]
-    public void Zone_rejects_invalid_or_reserved_identity(
-        string target,
-        string label,
-        string field)
+    [InlineData("invalid.label")]
+    [InlineData("pole-generated-system")]
+    public void Zone_rejects_invalid_or_reserved_identity(string label)
     {
         var error = Assert.Throws<DeclarationSchemaException>(() =>
-            Provider().NormalizeAndValidate(DeclarationJson.Write(new { deploymentTarget = target, label })));
-        Assert.Equal(field, error.Field);
+            Provider().NormalizeAndValidate(DeclarationJson.Write(new { label })));
+        Assert.Equal("spec.label", error.Field);
     }
 
     [Fact]
@@ -67,7 +60,6 @@ public sealed class DomainZoneDeclarationTests
             DeclarationJson.Write(
                 new
                 {
-                    deploymentTarget = "public",
                     label = "company",
                     credentials = "not-supported",
                 })));

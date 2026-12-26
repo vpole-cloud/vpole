@@ -11,7 +11,6 @@ public enum WebServiceDeclarationError
 {
     ExplicitAdoptionRequired,
     ResourceDeleting,
-    DeploymentTargetNameAmbiguous,
     DeploymentTargetUnavailable,
     PreparedPlacementIdentityUnavailable,
     ImmutablePlacementChange,

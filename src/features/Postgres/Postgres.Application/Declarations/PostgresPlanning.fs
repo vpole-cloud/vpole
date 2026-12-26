@@ -243,7 +243,7 @@ type PostgresPlanningReader
 
     let readTarget (input: PostgresPlanningInput) (current: PostgresCurrentPlanning) =
         task {
-            let! targetId = accepted input "DeploymentTarget" input.Spec.Placement.DeploymentTarget
+            let! targetId = accepted input ClusterReference.Address.Kind ClusterReference.Address.Name
 
             if isNull targetId then
                 return PostgresPlanning.rejected PostgresDeclarationError.DeploymentTargetUnavailable

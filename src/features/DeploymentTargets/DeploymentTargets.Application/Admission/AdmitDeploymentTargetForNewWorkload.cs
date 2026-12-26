@@ -40,12 +40,8 @@ internal sealed class MongoAdmitDeploymentTargetForNewWorkload(
                 request.RequiredCapabilities,
                 request.RequiredNetworkSource))
             .ToArray();
-        return eligible.Length switch
-        {
-            0 => new DeploymentTargetNewWorkloadAdmissionError(new NoDeploymentTargetAcceptsWorkloads()),
-            > 1 => new DeploymentTargetNewWorkloadAdmissionError(
-                new DeploymentTargetWorkloadSelectionRequired(eligible.Select(target => target.Id).ToArray())),
-            _ => eligible[0],
-        };
+        return eligible.SingleOrDefault() is { } only
+            ? only
+            : new DeploymentTargetNewWorkloadAdmissionError(new NoDeploymentTargetAcceptsWorkloads());
     }
 }

@@ -139,7 +139,6 @@ internal sealed class SeaweedFSDeclarationExecution(
     private static SeaweedFSDeclarationError Unavailable(SeaweedFSReference reference) => reference switch
     {
         SeaweedFSReference.IsolationScope => SeaweedFSDeclarationError.IsolationScopeUnavailable,
-        SeaweedFSReference.DeploymentTarget => SeaweedFSDeclarationError.DeploymentTargetUnavailable,
         SeaweedFSReference.ComputeProfile => SeaweedFSDeclarationError.ComputeProfileUnavailable,
         SeaweedFSReference.StorageProfile => SeaweedFSDeclarationError.StorageProfileUnavailable,
         SeaweedFSReference.MetadataPostgres => SeaweedFSDeclarationError.MetadataPostgresUnavailable,
