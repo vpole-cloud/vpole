@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { GitOpsStatus } from '../../data/gitOps'
-import type { PaginatedResponse, ResourcePlacement } from '../../types'
+import type { ResourcePlacement } from '../../types'
 
 export interface ImageInfo {
   server: string
@@ -85,57 +85,11 @@ export interface SecretEnvironmentReference {
   key: string
 }
 
-export interface WebServiceReleaseDeployment {
-  resourceDeploymentId: string
-  resourceRevision: number
-  deploymentGeneration: number
-  outcome: string
-  completedAtUtc?: string | null
-  failureCode?: string | null
-  failureMessage?: string | null
-}
-
-export interface WebServiceRelease {
-  id: string
-  resourceRevision: number
-  action: string
-  outcome: string
-  requestedAtUtc: string
-  completedAtUtc?: string | null
-  failureMessage?: string | null
-  deployment: WebServiceReleaseDeployment
-  traceId?: string | null
-  correlationId?: string | null
-  actorUserId: string | null
-  actorEmail: string | null
-  spec: WebServiceSpec
-  provenance: {
-    source: string
-    commitSha: string | null
-    buildUrl: string | null
-    imageDigest: string | null
-    previousImageTag: string | null
-    newImageTag: string
-    actorType: string
-    deploymentTokenId: string | null
-    deploymentTokenName: string | null
-    buildJobId: string | null
-    sourceRepositoryId: string | null
-    gitOpsSourceId: string | null
-    gitOpsRunId: string | null
-  } | null
-}
-
 export interface WebServiceRecoveryResponse {
   id: string
   resourceRevision: number
   releaseId: string
   placement: ResourcePlacement
-}
-
-export interface WebServiceReleaseHistory {
-  activeRevision: number
-  releases: PaginatedResponse<WebServiceRelease>
 }
 
 export interface WebServiceInput {

@@ -54,7 +54,7 @@ const actions: Record<
   }
 > = {
   'deleting a web service': {
-    url: '/web-services',
+    url: workspace('web-services', service.id, 'overview'),
     world: (api) => {
       serviceWorkspace(api, group, [service])
       api.json(
@@ -64,7 +64,10 @@ const actions: Record<
         202,
       )
     },
-    prepare: (page) => page.getByRole('button', { name: 'Delete checkout' }).click(),
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'More actions' }).click()
+      await page.getByRole('menuitem', { name: 'Delete service' }).click()
+    },
     button: (page) => page.getByRole('dialog').getByRole('button', { name: 'Delete service' }),
     sends: ['DELETE', `/api/v1/web-services/${service.id}`],
   },
@@ -246,7 +249,7 @@ for (const [name, failing] of [
     await expect(
       page.getByText(failing ? 'Web services could not be loaded' : 'No web services yet'),
     ).toBeVisible()
-    const button = page.getByRole('main').getByRole('button', { name: 'New service' })
+    const button = page.getByRole('main').getByRole('link', { name: 'New service' })
     await expect(button).toBeVisible()
     await expect.poll(() => realtime.subscriptions()).not.toEqual([])
     await page.waitForLoadState('networkidle')

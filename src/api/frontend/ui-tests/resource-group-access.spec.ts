@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, test } from './support/fixtures'
-import { resourceGroup, serviceWorkspace, webService } from './support/resources'
+import { resourceGroup, running, serviceWorkspace, webService } from './support/resources'
 import { ada, alpha, groupMemberOf, page as pageOf } from './support/world'
 
 const apps = resourceGroup('group-apps', { name: 'Applications' })
@@ -23,11 +23,20 @@ test('services are offered for change only in the groups that allow it', async (
   }))
   api.on('GET', '/api/v1/web-services', (request) => ({ body: pageOf(request, [own, other]) }))
 
-  await page.goto('/web-services')
+  api.json('GET', `/api/v1/web-services/${other.id}`, other)
+  api.json('GET', `/api/v1/resource-groups/${billing.id}`, billing)
+  running(api, 'pole/web-service', other, billing.id, [other.placement])
 
-  await expect(page.getByRole('button', { name: 'Delete checkout' })).toBeEnabled()
-  await expect(page.getByRole('button', { name: 'Delete invoices' })).toBeDisabled()
-  await page.getByRole('button', { name: 'New service' }).click()
+  await page.goto('/web-services')
+  await page.getByRole('link', { name: 'checkout' }).click()
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Delete service' })).toBeVisible()
+  await page.goto(`/web-services/${other.id}`)
+  await expect(page.getByRole('heading', { name: 'invoices', level: 1 })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0)
+
+  await page.goto('/web-services')
+  await page.getByRole('link', { name: 'New service' }).click()
   const group = page.getByRole('combobox', { name: 'Resource group' })
   await expect(group.getByRole('option', { name: 'Applications' })).toBeAttached()
   await expect(group.getByRole('option', { name: 'Billing' })).toHaveCount(0)
@@ -59,7 +68,7 @@ test('hostnames refresh without the domain hints that need a tenant-wide role', 
   const reads = () => api.requestsTo('GET', hostnames).length
   await page.clock.install()
 
-  await page.goto(`/web-services/${own.id}/domains`)
+  await page.goto(`/web-services/${own.id}/configuration`)
   await expect(page.getByRole('heading', { name: 'Domains and hostnames' })).toBeVisible()
   await expect.poll(reads).toBeGreaterThan(0)
   await page.clock.runFor(5000)
@@ -108,7 +117,7 @@ test('builds stay available without the repositories of the whole tenant', async
   api.json('GET', '/api/v1/source-build-configurations', [])
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: pageOf(request) }))
 
-  await page.goto(`/web-services/${service.id}/builds`)
+  await page.goto(`/web-services/${service.id}/configuration`)
 
   await expect(page.getByText('Repositories belong to the whole tenant')).toBeVisible()
   await expect(page.getByText('No builds have run for this service.')).toBeVisible()

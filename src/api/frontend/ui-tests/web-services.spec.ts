@@ -18,12 +18,12 @@ import {
   registration,
   resourceGroup,
   running,
-  serviceRelease,
+  serviceChange,
   serviceWorkspace,
   webService,
 } from './support/resources'
 import { secretUsage, tenantSecret } from './support/secrets'
-import { ada, alpha, beta, memberOf, page as pageOf } from './support/world'
+import { ada, alpha, memberOf, page as pageOf } from './support/world'
 
 const services = '/api/v1/web-services'
 const groups = '/api/v1/resource-groups'
@@ -42,7 +42,10 @@ test.beforeEach(async ({ api, signIn }) => {
   api.on('GET', groups, (request) => ({ body: pageOf(request, [applications]) }))
 })
 
-test('the inventory lists each service with its group and image', async ({ page, api }) => {
+test('the inventory lists each service with its state, group and address', async ({
+  page,
+  api,
+}) => {
   memberOf(api, alpha)
   inventory(api, [checkout])
 
@@ -51,9 +54,9 @@ test('the inventory lists each service with its group and image', async ({ page,
   const row = page.getByTestId(`resource-row-${checkout.id}`)
   await expect(row.getByRole('link', { name: 'checkout' })).toBeVisible()
   await expect(row).toContainText('Applications')
-  await expect(row).toContainText('library/nginx')
-  await expect(page.getByText('1 service', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New service' })).toBeEnabled()
+  await expect(row).toContainText('Private')
+  await expect(row.getByTestId('deployment-status')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'New service' })).toBeVisible()
 })
 
 test('a connection is created and deleted by name, and a changed one is confirmed again', async ({
@@ -119,7 +122,7 @@ test('a connection is created and deleted by name, and a changed one is confirme
     return { status: 412, body: { title: 'Connection changed after you read it', status: 412 } }
   })
 
-  await page.goto(`${catalog}/${checkout.id}/dependencies`)
+  await page.goto(`${catalog}/${checkout.id}/connections`)
   await page.getByLabel('Destination resource', { exact: true }).selectOption(cache.name)
   await page.getByLabel('Connection endpoint').selectOption('redis')
   await page.getByLabel('Connection name').fill('checkout-cache')
@@ -148,14 +151,16 @@ test('a connection is created and deleted by name, and a changed one is confirme
 })
 
 test('a viewer cannot create or delete services', async ({ page, api }) => {
-  memberOf(api, { ...beta, isDefault: true })
-  inventory(api, [checkout])
+  memberOf(api, { ...alpha, role: 'Viewer' })
+  serviceWorkspace(api, applications, [checkout])
 
   await page.goto(catalog)
-
   await expect(page.getByTestId(`resource-row-${checkout.id}`)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New service' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Delete checkout' })).toBeDisabled()
+  await expect(page.getByRole('link', { name: 'New service' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'checkout' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Running now' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0)
 })
 
 test('an empty tenant is invited to create its first service', async ({ page, api }) => {
@@ -170,7 +175,7 @@ test('an empty tenant is invited to create its first service', async ({ page, ap
       'A web service runs your code or a container image and can have a public address.',
     ),
   ).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New service' })).toBeEnabled()
+  await expect(page.getByRole('link', { name: 'New service' })).toBeVisible()
 })
 
 test('a search sends the term and reports no matches', async ({ page, api }) => {
@@ -220,7 +225,7 @@ test('paging requests the next page of services', async ({ page, api }) => {
 
 test('deleting a service asks for confirmation and removes it', async ({ page, api }) => {
   memberOf(api, alpha)
-  inventory(api, [checkout])
+  serviceWorkspace(api, applications, [checkout])
   api.json(
     'DELETE',
     `${services}/${checkout.id}`,
@@ -228,32 +233,42 @@ test('deleting a service asks for confirmation and removes it', async ({ page, a
     202,
   )
 
-  await page.goto(catalog)
-  await page.getByRole('button', { name: 'Delete checkout' }).click()
+  await page.goto(`${catalog}/${checkout.id}`)
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Delete service' }).click()
   inventory(api, [])
+  api.json('GET', `${services}/${checkout.id}`, { ...checkout, lifecycle: 'Deleting' })
   await page
     .getByRole('dialog', { name: 'Delete checkout?' })
     .getByRole('button', { name: 'Delete service' })
     .click()
 
+  await expect(page.getByText('This service is being deleted.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0)
+  api.problem('GET', `${services}/${checkout.id}`, 404, { detail: 'Not found.' })
+  await expect(page.getByRole('heading', { name: 'This web service was deleted' })).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: 'Web services' }).first().click()
   await expect(page.getByText('No web services yet')).toBeVisible()
   expect(api.requestsTo('DELETE', `${services}/${checkout.id}`)).toHaveLength(1)
 })
 
 test('a failed deletion keeps the dialog open with the reason', async ({ page, api }) => {
   memberOf(api, alpha)
-  inventory(api, [checkout])
+  serviceWorkspace(api, applications, [checkout])
   api.problem('DELETE', `${services}/${checkout.id}`, 409, {
     detail: 'The service has active deployments.',
   })
 
-  await page.goto(catalog)
-  await page.getByRole('button', { name: 'Delete checkout' }).click()
+  await page.goto(`${catalog}/${checkout.id}`)
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Delete service' }).click()
   const dialog = page.getByRole('dialog', { name: 'Delete checkout?' })
   await dialog.getByRole('button', { name: 'Delete service' }).click()
 
-  await expect(dialog.getByText('Deletion failed.')).toBeVisible()
   await expect(dialog.getByText('The service has active deployments.')).toBeVisible()
+  // Another attempt starts without the old reason.
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByText('The service has active deployments.')).toHaveCount(0)
 })
 
 for (const theme of ['light', 'dark'] as const)
@@ -321,33 +336,27 @@ test.describe('every web service and resource group screen fits desktop and phon
       open: async (page) => {
         await expect(page.getByTestId(`resource-row-${long.id}`)).toBeVisible()
         await expect(page).toHaveURL(catalog)
-        await page.getByRole('button', { name: 'New service' }).click()
+        await page.getByRole('main').getByRole('link', { name: 'New service' }).click()
       },
     },
     overview: {
       url: resource('overview'),
-      heading: 'Service overview',
+      heading: 'Running now',
     },
     deployments: {
       url: resource('deployments'),
-      heading: 'Deployment',
+      heading: 'Create the service',
     },
     configuration: {
       url: resource('configuration'),
       heading: 'Service configuration',
     },
-    builds: { url: resource('builds'), heading: 'Source builds' },
-    dependencies: {
-      url: resource('dependencies'),
+    connections: {
+      url: resource('connections'),
       heading: 'Application dependencies',
     },
-    domains: {
-      url: resource('domains'),
-      heading: 'Domains and hostnames',
-    },
-    releases: { url: resource('releases'), heading: 'Releases' },
-    operations: {
-      url: resource('operations'),
+    logs: {
+      url: resource('logs'),
       heading: 'Operations and health',
     },
     activity: {
@@ -363,11 +372,11 @@ test.describe('every web service and resource group screen fits desktop and phon
     },
     'overview as a viewer': {
       url: resource('overview'),
-      heading: 'Service overview',
+      heading: 'Running now',
       member: { ...alpha, role: 'Viewer' },
     },
-    'operations as a viewer': {
-      url: resource('operations'),
+    'logs as a viewer': {
+      url: resource('logs'),
       heading: 'Operations and health',
       member: { ...alpha, role: 'Viewer' },
     },
@@ -461,58 +470,88 @@ test.describe('web service operation, release and dependency states fit desktop 
       section: string
       ready: string
       arrange?: (api: FakePoleApi) => void
+      /** The state appears only after some time. */
+      clock?: boolean
       act?: (page: Page) => Promise<void>
     }
   > = {
     'workload not ready': {
-      section: 'operations',
+      section: 'logs',
       ready: 'Not ready',
       arrange: (api) => api.json('GET', observationPath, notReady),
       act: (page) => page.getByText('Pods and warnings').first().click(),
     },
     'stale operations': {
-      section: 'operations',
+      section: 'logs',
       ready: 'Previous operation state is stale.',
+      clock: true,
       act: async (page) => {
         await expect(page.getByTestId(/^operation-row-/).filter({ visible: true })).toHaveCount(1)
         await page.route('**/api/v1/resource-deployments/operations?*', (route) =>
           route.abort('failed'),
         )
-        await page.getByRole('button', { name: 'Refresh operations' }).click()
+        // The page updates itself and says when it cannot.
+        await page.clock.runFor(61_000)
       },
     },
-    'release history': {
-      section: 'releases',
-      ready: 'Revision 4 · Rollback',
+    'long deployments': {
+      section: 'deployments',
+      ready: 'Roll back to this',
       arrange: (api) =>
-        api.on('GET', `/api/v1/web-services/${service.id}/releases`, (request) => ({
-          body: {
-            activeRevision: 4,
-            releases: pageOf(request, [
-              serviceRelease(service, {
-                id: 'release-4',
-                resourceRevision: 4,
-                action: 'Rollback',
-                outcome: 'Pending',
-                completedAtUtc: null,
-              }),
-              serviceRelease(service, {
+        api.json('GET', `${services}/${service.id}/changes`, {
+          items: [
+            serviceChange(service, {
+              id: 'b'.repeat(24),
+              action: 'SourceBuild',
+              commit: { sha: 'b'.repeat(40), title: 'Retry-' + 'payment-notifications-'.repeat(8) },
+              stoppedAt: 'Build',
+              failure: {
+                code: 'BuildKitBuildRejected',
+                message: 'BuildKit could not pull a required base image. '.repeat(6),
+              },
+              build: {
+                id: 'b'.repeat(24),
+                sourceRepositoryId: 'source-1',
+                branch: 'release/' + '2026-11-'.repeat(8) + 'hotfix',
+                progress: 'Failed',
+                phase: 'Building',
+                createdAtUtc: '2026-11-01T09:00:00Z',
+                startedAtUtc: '2026-11-01T09:00:00Z',
+                finishedAtUtc: '2026-11-01T09:01:00Z',
+              },
+              release: null,
+            }),
+            serviceChange(service),
+            serviceChange(service, {
+              id: 'release-3',
+              action: 'ImageTagUpdate',
+              actor: {
+                kind: 'Credential',
+                credentialType: 'pole/web-service-deployment-token',
+                credentialId: 'token-1',
+                name: 'github-actions-'.repeat(5) + 'production',
+              },
+              release: {
+                ...serviceChange(service).release,
                 id: 'release-3',
-                resourceRevision: 3,
-                action: 'Redeploy',
-                outcome: 'Failed',
-                failureMessage:
-                  'The deployment target rejected the workload because its image pull secret is missing. '.repeat(
-                    2,
-                  ),
-              }),
-              serviceRelease(service, { id: 'release-1', resourceRevision: 1 }),
-            ]),
-          },
-        })),
+                revision: 3,
+                isCurrent: false,
+                rollback: 'Available',
+                image: {
+                  server: 'registry.example.com',
+                  name: 'platform/'.repeat(6) + 'payments-gateway',
+                  tag: 'release-' + '2026.11.01-'.repeat(8) + 'rc1',
+                  digest: null,
+                },
+              },
+            }),
+          ],
+          nextCursor: null,
+          buildsIncluded: true,
+        }),
     },
     'failed dependency': {
-      section: 'dependencies',
+      section: 'connections',
       ready: 'payments-database-connection-for-the-primary-region',
       arrange: (api) => {
         api.json('GET', '/api/v1/secrets', { items: [secret], nextCursor: null })
@@ -558,6 +597,7 @@ test.describe('web service operation, release and dependency states fit desktop 
         memberOf(api, alpha)
         serviceWorkspace(api, group, [service])
         state.arrange?.(api)
+        if (state.clock) await page.clock.install()
 
         await page.goto(section(state.section))
         await expect(
@@ -583,7 +623,7 @@ test.describe('web service operation, release and dependency states fit desktop 
     // A fresh observation: the shared fixture's fixed checkedAtUtc reads as stale.
     api.json('GET', observationPath, { ...notReady, checkedAtUtc: new Date().toISOString() })
 
-    await page.goto(section('operations'))
+    await page.goto(section('logs'))
     const target = page.getByTestId(`health-target-${placement.deploymentId}`).first()
     await expect(target.getByTestId('readiness-status')).toHaveText('Not ready')
     const warnings = target.locator('details')

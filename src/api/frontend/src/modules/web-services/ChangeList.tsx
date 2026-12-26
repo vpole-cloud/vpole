@@ -9,8 +9,11 @@ import { Button, Notice } from '../../ui/components'
 import { listState, type ListKind } from '../../ui/listState'
 import { ResourceList } from '../../ui/ResourceList'
 import type { ObservedPods } from '../operations/useObservedPods'
+import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
+import { isPending } from './changeModel'
 import { fetchWebServiceChanges } from './changesApi'
 import { ChangeSummary } from './ChangeSummary'
+import { RollbackAction } from './ReleaseActions'
 import { useChangeActors } from './useChangeActors'
 import './webServices.css'
 import type { WebService } from './types'
@@ -25,27 +28,37 @@ const deployments: ListKind = {
  * The changes of a service, newest first, one page at a time. The cursors live in the address, so Reload
  * and Back return to the same page.
  */
-export function ChangeList({ service, pods }: { service: WebService; pods: ObservedPods | null }) {
+export function ChangeList({
+  service,
+  pods,
+  onChanged,
+}: {
+  service: WebService
+  pods: ObservedPods | null
+  onChanged: () => Promise<unknown>
+}) {
   const { api, navigation } = useAppServices()
   const { credential } = useApiScope(api)
   const cursors = new URLSearchParams(navigation.search).getAll('after')
   const cursor = cursors.at(-1)
+  // A build that gets its release moves to the time of the release, so its page is read again.
+  const realtime = (['web-services', 'operations', 'source-builds'] as const).map((topic) => ({
+    topic,
+    tenantId: api.tenantId,
+    resourceId: service.id,
+  }))
   const read = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key: ['web-services', 'changes', service.id, cursor ?? null],
     resourceGroupId: service.resourceGroupId,
-    // A build that gets its release moves to the time of the release, so its page is read again.
-    realtime: (['web-services', 'operations', 'source-builds'] as const).map((topic) => ({
-      topic,
-      tenantId: api.tenantId,
-      resourceId: service.id,
-    })),
+    realtime,
     interval: 20000,
     load: (signal) =>
       fetchWebServiceChanges(api.baseUrl, service.id, cursor, credential(), api.tenantId, signal),
   })
   const page = read.isCurrent ? read.resource : null
   const items = page?.items ?? []
+  useVisibleRefresh(items.some(isPending), read.refresh, 2500, realtime)
   const actorOf = useChangeActors(items)
   const open = (next: readonly string[]) =>
     navigation.setSearch(new URLSearchParams(next.map((value) => ['after', value])))
@@ -53,7 +66,7 @@ export function ChangeList({ service, pods }: { service: WebService; pods: Obser
   const next = page?.nextCursor
   const state = listState(read, items.length, { laterPage: cursors.length > 0 })
   return (
-    <section aria-label="Deployments">
+    <section className="web-service-deployments" aria-label="Deployments">
       {page && !page.buildsIncluded && (
         <Notice>
           Your access does not include builds here. A build that made no release is not in this
@@ -78,6 +91,9 @@ export function ChangeList({ service, pods }: { service: WebService; pods: Obser
                 known={items}
                 actor={actorOf(change.actor)}
                 href={navigation.href('web-services', service.id, 'deployments', change.id)}
+                actions={
+                  <RollbackAction service={service} change={change} onAccepted={onChanged} />
+                }
               />
             </li>
           ))}

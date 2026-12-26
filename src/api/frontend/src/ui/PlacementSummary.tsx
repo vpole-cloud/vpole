@@ -30,10 +30,13 @@ export function PlacementStatus({
 export function PlacementFailure({
   placement,
   onRetry,
+  newAttempt = 'Change the configuration to start a new attempt.',
   busy = false,
 }: {
   placement: ResourcePlacement
   onRetry?: () => void
+  /** What the reader can do after a failure that vPole does not retry. */
+  newAttempt?: string
   busy?: boolean
 }) {
   const { kind, tone } = deploymentStatus(placement)
@@ -44,7 +47,7 @@ export function PlacementFailure({
         Reconciliation failed: {placement.failureCode}. vPole does not retry this failure.{' '}
         {placement.desiredOperation === 'Delete'
           ? 'The deletion has stopped. Ask a platform administrator to check the cluster.'
-          : 'Change the configuration to start a new attempt.'}
+          : newAttempt}
       </Notice>
     )
   const persistent = tone === 'warning'

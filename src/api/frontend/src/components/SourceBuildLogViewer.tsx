@@ -18,7 +18,7 @@ export function SourceBuildLogViewer({
 }: {
   jobId: string
   webServiceId: string
-  onClose: () => void
+  onClose?: () => void
 }) {
   const { api } = useAppServices()
   const { identity } = useApiScope(api)
@@ -35,7 +35,7 @@ function BuildLogIdentity({
 }: {
   jobId: string
   webServiceId: string
-  onClose: () => void
+  onClose?: () => void
 }) {
   const { api } = useAppServices()
   const { credential } = useApiScope(api)
@@ -62,7 +62,7 @@ function BuildLogIdentity({
     <section className="panel">
       <div className="panel__header">
         <h2 className="panel__title">Build logs</h2>
-        <Button onClick={onClose}>Close logs</Button>
+        {onClose && <Button onClick={onClose}>Close logs</Button>}
       </div>
       {job.error || job.resource ? (
         <Notice tone="error">
@@ -93,7 +93,7 @@ const initial = (): ViewState => ({
 const byteLength = (entries: SourceBuildLogEntry[]) =>
   entries.reduce((total, entry) => total + new TextEncoder().encode(entry.text).length, 0)
 
-function BuildLogCapture({ job, onClose }: { job: SourceBuildJob; onClose: () => void }) {
+function BuildLogCapture({ job, onClose }: { job: SourceBuildJob; onClose?: () => void }) {
   const { api } = useAppServices()
   const { baseUrl, tenantId } = api
   const { credential, isCurrent } = useApiScope(api)
@@ -104,6 +104,7 @@ function BuildLogCapture({ job, onClose }: { job: SourceBuildJob; onClose: () =>
   const currentRead = useRef<AbortController | null>(null)
   const cursor = useRef(0)
   const heading = useRef<HTMLHeadingElement>(null)
+  const opened = useRef(Boolean(onClose))
   const read = useCallback(async () => {
     const owner = lifetime.current
     if (!owner || owner.signal.aborted || currentRead.current) return
@@ -160,7 +161,8 @@ function BuildLogCapture({ job, onClose }: { job: SourceBuildJob; onClose: () =>
     lifetime.current = owner
     queueMicrotask(() => {
       if (!owner.signal.aborted) {
-        heading.current?.focus()
+        // Only a viewer that a button opened takes the focus; on a page of its own nobody asked for it.
+        if (opened.current) heading.current?.focus()
         void read()
       }
     })
@@ -205,7 +207,7 @@ function BuildLogCapture({ job, onClose }: { job: SourceBuildJob; onClose: () =>
         </div>
         <div className="row-actions">
           <StatusBadge tone={buildTone(job.state.status)}>{job.state.status}</StatusBadge>
-          <Button onClick={onClose}>Close logs</Button>
+          {onClose && <Button onClick={onClose}>Close logs</Button>}
         </div>
       </div>
       <p className="field__hint">

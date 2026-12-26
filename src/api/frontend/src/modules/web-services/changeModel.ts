@@ -64,11 +64,10 @@ const phases: Record<string, string> = {
   Deploying: 'finishing',
 }
 
-function buildStep({ build, commit }: WebServiceChange, buildsIncluded: boolean): Step {
+function buildStep({ action, build, commit }: WebServiceChange, buildsIncluded: boolean): Step {
   const step = (state: Step['state'], detail: string): Step => ({ name: 'Build', state, detail })
   if (!build) {
-    // Without the permission nobody can tell a release without a build from one with a hidden build.
-    if (!buildsIncluded) return step('unknown', 'not shown to you')
+    if (action === 'SourceBuild' && !buildsIncluded) return step('unknown', 'not shown to you')
     return step('none', commit ? 'built outside vPole' : 'not needed')
   }
   switch (build.progress) {
@@ -141,6 +140,25 @@ export function earlierReleases(observed: Observed | null) {
   return { ids, unknown: earlier.some(({ releaseId }) => !releaseId) }
 }
 
+/**
+ * Whether ready instances run this release now. The generation decides for the current one: for a moment
+ * after an apply that keeps the pods, they still carry the ID of the release before.
+ */
+export const isLive = ({ release }: WebServiceChange, observed: Observed | null) =>
+  Boolean(
+    release &&
+    observed?.pods.some(
+      (pod) =>
+        pod.ready && (pod.currentGeneration ? release.isCurrent : pod.releaseId === release.id),
+    ),
+  )
+
+/** Whether vPole still works on this change, so the page has to read it often. */
+export const isPending = ({ build, release }: WebServiceChange) =>
+  release
+    ? release.outcome === 'Pending'
+    : build?.progress === 'Queued' || build?.progress === 'Running'
+
 /** Why the instances of the current release are not ready, in the words of the other pages. */
 export const instanceProblems = (observed: Observed | null) => [
   ...new Set(
@@ -162,6 +180,27 @@ export function unansweredProbe(observed: Observed | null, probe: { path: string
     : null
 }
 
+/**
+ * The failures of a rollout that vPole does not try again, as the web service adapter names them. While it
+ * tries again the release is pending, and the notice above the sections names that failure.
+ */
+const rolloutFailures: Record<string, string> = {
+  RegistryCredentialMismatch:
+    'The saved registry credential does not belong to the registry of the image.',
+  PublicIngressTargetPortUnavailable: 'The service has no port for its public address.',
+  IngressConfigurationMissing: 'The service is public, but it has no public address.',
+  IngressHostnamesMissing: 'The service is public, but it has no public address.',
+  EgressPolicyReconciliationFailed:
+    'Kubernetes already has a network rule with the name that this service needs, and vPole did not make it.',
+  IngressPolicyReconciliationFailed:
+    'Kubernetes already has a network rule with the name that this service needs, and vPole did not make it.',
+}
+
+/** Why a change failed, in words; null when only a code says it. */
+export const failureReason = ({ failure, stoppedAt }: WebServiceChange) =>
+  // The message of a rollout only repeats its code.
+  (stoppedAt === 'Rollout' ? rolloutFailures[failure?.code ?? ''] : failure?.message) ?? null
+
 /** Why the reader cannot return to a release, where the page says it. */
 export const rollbackRefusals: Partial<Record<RollbackAvailability, string>> = {
   ManagedByGit: 'This service changes in its Git repository. Revert the change there.',
@@ -170,4 +209,10 @@ export const rollbackRefusals: Partial<Record<RollbackAvailability, string>> = {
   ReleaseNotSucceeded: 'This release was never applied, so there is nothing to return to.',
   NoPublicPort: 'This release has no port for the public address that the service has now.',
   ServiceNotActive: 'The service cannot change now.',
+}
+
+/** The address that a CI system reported, when a browser may open it as a web page. */
+export function webAddress(value: string | null) {
+  const url = value && URL.canParse(value) ? new URL(value) : null
+  return url && ['https:', 'http:'].includes(url.protocol) ? url.href : null
 }

@@ -164,7 +164,7 @@ const lists: {
   },
 ]
 
-/** A form that has its own page opens from a link, one in a tab from a button. */
+/** A form that has its own page opens from a link, one in a dialog from a button. */
 const createAction = (main: Locator, name: string) =>
   main.getByRole('button', { name, exact: true }).or(main.getByRole('link', { name, exact: true }))
 

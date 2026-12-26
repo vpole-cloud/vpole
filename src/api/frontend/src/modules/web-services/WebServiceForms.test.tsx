@@ -7,6 +7,7 @@ import { inMenu } from '../../test/inMenu'
 import { chooseTenantInMenu } from '../../test/tenantMenu'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { observed, reread, startReread } from '../../test/observedPage'
 import { createTestApp } from '../../test/TestApp'
 import { jsonResponse as json, strictFetch } from '../../test/http'
 import { resourceGroup, webService } from '../../test/fixtures'
@@ -17,26 +18,39 @@ import { overrideTenantAccess, withTenantAccess } from '../../test/tenantAccessF
 import { accessFor } from '../../test/permissionCatalog'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { webServicesModule } from './WebServicesModule'
-import { WebServicesView } from './WebServicesView'
+import { NewWebServicePage } from './NewWebServicePage'
+import { WebServicePage } from './WebServicePage'
+import { WebServicesListPage } from './WebServicesListPage'
 import type { IsolationScope, WebService, WebServiceDeployment } from '../../types'
 
 const registry = createAppRegistry([
   {
     ...webServicesModule,
-    views: webServicesModule.views.map((view) => ({ ...view, component: WebServicesView })),
+    views: webServicesModule.views.map((view) => ({
+      ...view,
+      component: observed(WebServicesListPage),
+      pages: {
+        new: observed(NewWebServicePage),
+        resource: { ...view.pages!.resource!, component: observed(WebServicePage) },
+      },
+    })),
   },
   {
-    id: 'test-groups',
-    views: [
-      {
-        id: 'resource-groups',
-        label: 'Resource groups',
-        path: '/resource-groups',
-        navigation: inMenu,
-        component: () => <p>Group provider</p>,
-        access: 'tenant',
+    id: 'test-others',
+    // The pages that a service links to.
+    views: ['Resource groups', 'Domains', 'Secrets', 'Integrations', 'GitOps', 'Activity'].map(
+      (label) => {
+        const id = label.toLowerCase().replace(' ', '-')
+        return {
+          id,
+          label,
+          path: `/${id}`,
+          navigation: inMenu,
+          component: () => <p>{id === 'resource-groups' ? 'Group provider' : label}</p>,
+          access: 'tenant' as const,
+        }
       },
-    ],
+    ),
   },
 ])
 const group = resourceGroup()
@@ -64,7 +78,6 @@ const selectTenant = vi.fn()
 const requests = strictFetch()
 const fetchMock = requests.fetch
 const page = (items: unknown[]) => ({ items, totalCount: items.length, pageNumber: 1, pageSize: 8 })
-const storageKey = 'pole.web-services.workspace.v1.user.alpha'
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -145,7 +158,13 @@ beforeEach(() => {
       }
       return json(resource)
     }
+    if (path.endsWith('/changes'))
+      return json({ items: [], nextCursor: null, buildsIncluded: true })
+    if (path.includes('/changes/')) return json({ code: 'web-services.change-not-found' }, 404)
+    if (path.endsWith('/hostnames') || path.endsWith('/domain-zones')) return json([])
+    if (path.endsWith('/audit-records/resource')) return json({ items: [], nextCursor: null })
     if (path.endsWith('/resource-groups')) return json(page([group]))
+    if (path.endsWith(`/resource-groups/${group.id}`)) return json(group)
     if (path.endsWith('/cluster')) return json(paused ? pausedCluster : openCluster)
     if (path.endsWith('/compute-profiles/available'))
       return json([{ id: 'profile', displayName: 'Default', isDefault: true }])
@@ -160,6 +179,7 @@ beforeEach(() => {
       return json([])
     if (path === '/api/v1/resource-deployments/deployment/observation')
       return json({
+        deploymentId: 'deployment',
         deploymentRevision: 1,
         desiredGeneration: 1,
         checkedAtUtc: new Date().toISOString(),
@@ -230,6 +250,7 @@ const button = (label: string) =>
       visible(node) && (node.textContent === label || node.getAttribute('aria-label') === label),
   )!
 const click = async (label: string) => {
+  await settle()
   await act(async () => {
     const action = [
       ...(container.querySelector('dialog') ?? container).querySelectorAll<
@@ -237,22 +258,37 @@ const click = async (label: string) => {
       >('button, a'),
     ].find(
       (node) =>
-        visible(node) && (node.textContent === label || node.getAttribute('aria-label') === label),
-    )!
+        visible(node) &&
+        // A section with a draft says so after its name.
+        (node.textContent?.replace(' ●, unsaved changes', '') === label ||
+          node.getAttribute('aria-label') === label),
+    )
+    if (!action) throw new Error(`Nothing to click with the name “${label}”.`)
     action.click()
   })
+  await settle()
 }
-const workspaceTab = (name: string) =>
-  [
-    ...container.querySelectorAll<HTMLButtonElement>(
-      '#web-services-workspace > [role="tablist"] [role="tab"]',
-    ),
-  ].find((node) => node.title === name)!
-async function selectTab(name: string) {
-  await act(async () => {
-    workspaceTab(name).click()
-  })
+/** Lets the pages load and answer; a test with fake timers advances them itself. */
+const settle = async () => {
+  if (vi.isFakeTimers()) return
+  for (let i = 0; i < 6; i++)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
 }
+const openService = async (section = 'configuration', id = service.id) => {
+  window.history.replaceState({}, '', `/web-services/${id}/${section}`)
+  await act(async () => render())
+  await settle()
+}
+const openList = async () => {
+  await act(async () => render())
+  await settle()
+}
+const configurationIsDirty = () =>
+  container
+    .querySelector('a[href$="/service/configuration"]')!
+    .textContent!.includes('unsaved changes')
 const textInput = (placeholder: string) =>
   [...container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].find(
     (node) => visible(node) && node.placeholder === placeholder,
@@ -306,6 +342,7 @@ async function submit() {
       .find(visible)!
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   })
+  await settle()
 }
 
 it('shows backend field validation beside editable service input and retains the failed draft', async () => {
@@ -479,47 +516,32 @@ async function traverseHistory(delta: number, events = 1) {
   })
 }
 
-it('opens an exact tenant/resource/section URL before storage, deduplicates tabs and reloads without draft values', async () => {
-  localStorage.setItem(
-    'pole.web-services.workspace.v1.user.beta',
-    JSON.stringify({ tabs: [{ id: service.id, section: 'builds' }], activeId: service.id }),
-  )
+it('opens an exact address, keeps a draft through Back and Forward and drops it on Reload', async () => {
   window.history.replaceState({}, '', '/web-services/second/configuration')
-  await act(async () => {
-    render('beta')
-  })
-  expect(textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information').value).toBe('')
-  expect(workspaceTab('worker').getAttribute('aria-selected')).toBe('true')
+  await act(async () => render('beta'))
+  await settle()
+  const variables = () => textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information')
   const [, request] = fetchMock.mock.calls.find(([url]) =>
     String(url).endsWith('/web-services/second'),
   )!
   expect(request!.headers).toMatchObject({ 'X-Pole-Tenant-ID': 'beta' })
-  await fill(
-    textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information'),
-    'URL_DRAFT=private',
-  )
+  await fill(variables(), 'URL_DRAFT=private')
   await click('Deployments')
   expect(window.location.pathname).toBe('/web-services/second/deployments')
   await traverseHistory(-1)
-  expect(textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information').value).toBe(
-    'URL_DRAFT=private',
-  )
+  expect(variables().value).toBe('URL_DRAFT=private')
   await traverseHistory(1)
-  expect(visibleText()).toContain('Compute profile')
-  expect(
-    container.querySelectorAll('#web-services-workspace > [role="tablist"] [role="tab"]'),
-  ).toHaveLength(3)
-  expect(localStorage.getItem('pole.web-services.workspace.v1.user.beta')).not.toContain(
-    'URL_DRAFT',
-  )
+  expect(visibleText()).toContain('No deployments yet')
+  expect(JSON.stringify({ ...localStorage })).not.toContain('URL_DRAFT')
   await act(async () => {
     root.unmount()
     root = createRoot(container)
     render('beta')
   })
-  expect(visibleText()).toContain('Compute profile')
+  await settle()
+  expect(visibleText()).toContain('No deployments yet')
   await click('Configuration')
-  expect(textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information').value).toBe('')
+  expect(variables().value).toBe('')
 })
 
 it('keeps Back/Forward entries when cancelling departure from a dirty view', async () => {
@@ -551,7 +573,7 @@ it('keeps Back/Forward entries when cancelling departure from a dirty view', asy
   await traverseHistory(-3)
   expect(visibleText()).toContain('Group provider')
   await traverseHistory(1)
-  expect(visibleText()).toContain('All web services')
+  expect(visibleText()).toContain('A web service runs your code')
   confirm.mockRestore()
 })
 
@@ -567,7 +589,7 @@ it('does not issue resource reads after the user lost the tenant of the browser 
     container.querySelector('[data-testid="tenant-menu"] button')?.getAttribute('aria-label'),
   ).toBe('Tenant: Select a tenant')
   await chooseTenant('beta')
-  expect(visibleText()).toContain('All web services')
+  expect(visibleText()).toContain('A web service runs your code')
   expect(window.location.pathname).toBe('/web-services')
 })
 
@@ -658,7 +680,7 @@ it('ignores a late prior-page response and keeps loaded results when refresh fai
   })
   expect(visibleText()).not.toContain('worker')
   fail = true
-  await click('Refresh web services')
+  await reread()
   expect(visibleText()).toContain('Inventory temporarily unavailable.')
   expect(visibleText()).toContain('sample')
   fail = false
@@ -709,65 +731,52 @@ it('does not expose a creation form through a direct URL for a Viewer', async ()
   await act(async () => {
     render('alpha', 'Viewer')
   })
-  expect(visibleText()).toContain('Your access does not allow changing this.')
+  await settle()
+  expect(visibleText()).toContain('Your tenant access cannot create this resource.')
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
 })
 
-it('keeps tabs and drafts opened while a creation request is completing', async () => {
+it('stays where the user went while a creation request is completing', async () => {
   created = true
   let finish!: (response: Response) => void
   pendingCreate = new Promise<Response>((resolve) => {
     finish = resolve
   })
-  await act(async () => {
-    render()
-  })
+  await openList()
   await fillCreateForm()
   await submit()
-  await selectTab('All services')
+  await click('Web services')
+  await click('Discard and continue')
   await click('worker')
   await click('Configuration')
   await fill(textInput('latest'), 'opened-during-create')
   await act(async () => {
     finish(new Response(JSON.stringify({ webServiceId: service.id, placement: service.placement })))
   })
-  expect(visibleText()).toContain('Service overview')
-  await selectTab('worker')
+  await settle()
+  expect(window.location.pathname).toBe('/web-services/second/configuration')
   expect(textInput('latest').value).toBe('opened-during-create')
 })
 
-it('returns to the previous page when its last service is deleted', async () => {
+it('deletes a service only after confirmation and says that it is being deleted', async () => {
   const base = fetchMock.getMockImplementation()!
+  const deletions = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')
   fetchMock.mockImplementation((url, init) => {
-    const request = new URL(String(url))
-    if (
-      request.pathname.endsWith(`/web-services/${secondService.id}`) &&
-      init?.method === 'DELETE'
-    ) {
-      records.delete(secondService.id)
-      return Promise.resolve(new Response(null, { status: 204 }))
-    }
-    if (request.pathname.endsWith('/web-services') && !init?.method) {
-      const pageNumber = Number(request.searchParams.get('pageNumber'))
-      return json({
-        items: [...records.values()].slice(pageNumber - 1, pageNumber),
-        totalCount: records.size,
-        pageNumber,
-        pageSize: 1,
-      })
-    }
-    return base(url, init)
+    if (init?.method !== 'DELETE') return base(url, init)
+    records.set(service.id, { ...service, lifecycle: 'Deleting' })
+    return Promise.resolve(new Response(null, { status: 202 }))
   })
-  window.history.replaceState({}, '', '/web-services?page=2&pageSize=1')
-  await act(async () => {
-    render()
-  })
-  await click('Delete worker')
+  await openService('overview')
+  await click('More actions')
   await click('Delete service')
-  expect(visibleText()).toContain('Page 1 of 1')
-  expect(visibleText()).toContain('sample')
-  expect(visibleText()).not.toContain('worker')
-  expect(new URLSearchParams(window.location.search).get('page')).toBe('1')
+  expect(container.querySelector('dialog')?.textContent).toContain('Delete sample?')
+  expect(deletions()).toHaveLength(0)
+  await click('Delete service')
+  expect(deletions().map(([url]) => new URL(String(url)).pathname)).toEqual([
+    '/api/v1/web-services/service',
+  ])
+  expect(visibleText()).toContain('This service is being deleted.')
+  expect(button('More actions')).toBeUndefined()
 })
 
 it('keeps the catalog separate, then creates an image with auth/tenant headers and opens Overview', async () => {
@@ -789,11 +798,10 @@ it('keeps the catalog separate, then creates an image with auth/tenant headers a
     placement: { isolationScopeId: null, computeProfileId: null },
     replicas: 1,
   })
-  expect(visibleText()).toContain('Service overview')
-  expect(visibleText()).not.toContain('Compute profile')
+  expect(window.location.pathname).toBe('/web-services/service')
+  expect(visibleText()).toContain('Running now')
   expect(container.textContent).toContain('Service configuration accepted.')
-  expect(workspaceTab('New service')).toBeUndefined()
-  await click('Deployments')
+  await click('Configuration')
   expect(visibleText()).toContain('Compute profile')
   expect(visibleText()).toContain('Creating')
 })
@@ -831,46 +839,28 @@ it('preserves a rejected creation draft and its concrete API failure', async () 
   expect(container.textContent).not.toContain('Service configuration accepted.')
 })
 
-it('retains separate service drafts while switching resource tabs and sections', async () => {
-  created = true
-  await act(async () => {
-    render()
-  })
-  await click('sample')
-  await click('Configuration')
-  await fill(textInput('latest'), 'draft-first')
+it('keeps a draft while the user looks at another section', async () => {
+  await openService()
+  await fill(textInput('latest'), 'draft')
   await click('Overview')
-  expect(visibleText()).not.toContain('Service configuration')
-  await selectTab('All services')
-  await click('worker')
+  expect(visibleText()).toContain('Running now')
+  expect(configurationIsDirty()).toBe(true)
   await click('Configuration')
-  await fill(textInput('latest'), 'draft-second')
-  await selectTab('sample')
-  await click('Configuration')
-  expect(textInput('latest').value).toBe('draft-first')
-  await selectTab('worker')
-  expect(textInput('latest').value).toBe('draft-second')
-  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0)
+  expect(textInput('latest').value).toBe('draft')
+  expect(puts()).toHaveLength(0)
 })
 
-it('cancels dirty-tab closure and discards only after confirmation', async () => {
-  await act(async () => {
-    render()
-  })
+it('leaves a creation draft only after confirmation', async () => {
+  await openList()
   await fillCreateForm()
-  await selectTab('All services')
-  await selectTab('New service')
-  expect(textInput('pole-api').value).toBe('sample')
-  await click('Close New service')
-  expect(container.querySelector('dialog')?.textContent).toContain(
-    'Your unsaved changes will be lost.',
-  )
+  await click('Web services')
+  expect(container.querySelector('dialog')?.textContent).toContain('Discard unsaved changes?')
   await click('Cancel')
   expect(textInput('pole-api').value).toBe('sample')
-  await click('Close New service')
-  await click('Discard and close')
+  await click('Web services')
+  await click('Discard and continue')
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
-  expect(workspaceTab('All services').getAttribute('aria-selected')).toBe('true')
+  expect(window.location.pathname).toBe('/web-services')
 })
 
 it('guards module navigation, tenant selection and browser unload without persisting form values', async () => {
@@ -887,8 +877,7 @@ it('guards module navigation, tenant selection and browser unload without persis
   const unload = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(unload)
   expect(unload.defaultPrevented).toBe(true)
-  expect(localStorage.getItem(storageKey)).not.toContain('test-token')
-  expect(localStorage.getItem(storageKey)).not.toContain('sample')
+  expect(JSON.stringify({ ...localStorage })).not.toMatch(/test-token|sample/)
   await click('Resource groups')
   await click('Discard and continue')
   expect(container.textContent).toContain('Group provider')
@@ -896,11 +885,7 @@ it('guards module navigation, tenant selection and browser unload without persis
 
 it('saves configuration, clears the dirty guard and restores only server data after remount', async () => {
   created = true
-  await act(async () => {
-    render()
-  })
-  await click('sample')
-  await click('Configuration')
+  await openService()
   await fill(textInput('latest'), 'saved-tag')
   await submit()
   const [, request] = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
@@ -908,14 +893,10 @@ it('saves configuration, clears the dirty guard and restores only server data af
     Authorization: 'Bearer test-token',
     'X-Pole-Tenant-ID': 'alpha',
   })
-  expect(workspaceTab('sample').getAttribute('aria-label')).toBe('sample')
+  expect(configurationIsDirty()).toBe(false)
   const unload = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(unload)
   expect(unload.defaultPrevented).toBe(false)
-  expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({
-    tabs: [{ id: 'service', section: 'configuration' }],
-    activeId: 'service',
-  })
   await act(async () => {
     root.unmount()
   })
@@ -924,7 +905,6 @@ it('saves configuration, clears the dirty guard and restores only server data af
     render()
   })
   expect(textInput('latest').value).toBe('saved-tag')
-  expect(workspaceTab('sample').getAttribute('aria-selected')).toBe('true')
 })
 
 it('drops a pending navigation confirmation when an external session change removes its draft', async () => {
@@ -941,7 +921,6 @@ it('drops a pending navigation confirmation when an external session change remo
     render()
   })
   expect(container.querySelector('dialog')).toBeNull()
-  await click('New service')
   await fill(textInput('pole-api'), 'fresh-draft')
   expect(container.querySelector('dialog')).toBeNull()
 })
@@ -949,71 +928,58 @@ it('drops a pending navigation confirmation when an external session change remo
 it('keeps an update draft dirty when the server rejects it', async () => {
   created = true
   failUpdate = true
-  await act(async () => {
-    render()
-  })
-  await click('sample')
-  await click('Configuration')
+  await openService()
   await fill(textInput('latest'), 'rejected-tag')
   await submit()
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('Configuration changed.')
   expect(textInput('latest').value).toBe('rejected-tag')
-  expect(workspaceTab('sample').getAttribute('aria-label')).toContain('unsaved changes')
+  expect(configurationIsDirty()).toBe(true)
 })
 
 it('refreshes a clean configuration while preserving a dirty draft across newer server revisions', async () => {
   created = true
-  await act(async () => {
-    render()
-  })
-  await click('sample')
-  await click('Configuration')
+  await openService()
   records.set(service.id, {
     ...service,
     activeRevision: 2,
     spec: { ...service.spec, image: { ...service.spec.image!, tag: 'server-two' } },
   })
-  await click('Refresh service details')
+  await reread()
   expect(textInput('latest').value).toBe('server-two')
-  expect(workspaceTab('sample').getAttribute('aria-label')).toBe('sample')
+  expect(configurationIsDirty()).toBe(false)
   await fill(textInput('latest'), 'keep-my-draft')
   records.set(service.id, {
     ...service,
     activeRevision: 3,
     spec: { ...service.spec, image: { ...service.spec.image!, tag: 'server-three' } },
   })
-  await click('Refresh service details')
+  await reread()
   expect(textInput('latest').value).toBe('keep-my-draft')
-  expect(workspaceTab('sample').getAttribute('aria-label')).toContain('unsaved changes')
+  expect(configurationIsDirty()).toBe(true)
   await click('Discard changes')
   await click('Discard changes')
   expect(textInput('latest').value).toBe('server-three')
-  expect(workspaceTab('sample').getAttribute('aria-label')).toBe('sample')
-  expect(document.activeElement?.getAttribute('id')).toBe('web-service-service-tab-configuration')
+  expect(configurationIsDirty()).toBe(false)
 })
 
 it('protects a newer build from a stale configuration save and adopts its revision only after discarding', async () => {
   created = true
   records.set(service.id, { ...service, activeRevision: 2 })
-  await act(async () => {
-    render()
-  })
-  await click('sample')
-  await click('Configuration')
+  await openService()
   await fill(textInput('latest'), 'old-draft')
   records.set(service.id, {
     ...service,
     activeRevision: 3,
     spec: { ...service.spec, image: { ...service.spec.image!, tag: 'new-build' } },
   })
-  await click('Refresh service details')
+  await reread()
   expect(visibleText()).toContain('The service changed while this draft was open.')
   await submit()
   expect(records.get(service.id)?.spec.image?.tag).toBe('new-build')
   expect(records.get(service.id)?.activeRevision).toBe(3)
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('Configuration changed.')
   expect(textInput('latest').value).toBe('old-draft')
-  expect(workspaceTab('sample').getAttribute('aria-label')).toContain('unsaved changes')
+  expect(configurationIsDirty()).toBe(true)
   const updates = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
   expect(JSON.parse(updates()[0][1]!.body as string).expectedRevision).toBe(2)
 
@@ -1026,19 +992,12 @@ it('protects a newer build from a stale configuration save and adopts its revisi
   expect(JSON.parse(updates()[1][1]!.body as string).expectedRevision).toBe(3)
   expect(records.get(service.id)?.activeRevision).toBe(4)
   expect(records.get(service.id)?.spec.image?.tag).toBe('reviewed-change')
-  expect(workspaceTab('sample').getAttribute('aria-label')).toBe('sample')
+  expect(configurationIsDirty()).toBe(false)
 })
 
-it('loads restored resource references directly and reports missing resources without opening a form', async () => {
-  localStorage.setItem(
-    storageKey,
-    JSON.stringify({ tabs: [{ id: 'missing', section: 'configuration' }], activeId: 'missing' }),
-  )
-  window.history.replaceState({}, '', '/web-services/missing/configuration')
-  await act(async () => {
-    render()
-  })
-  expect(visibleText()).toContain('Unable to open this service.')
+it('says that a service does not exist without opening a form', async () => {
+  await openService('configuration', 'missing')
+  expect(visibleText()).toContain('This web service was not found')
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
   const [, request] = fetchMock.mock.calls.find(([url]) =>
     String(url).endsWith('/web-services/missing'),
@@ -1046,38 +1005,6 @@ it('loads restored resource references directly and reports missing resources wi
   expect(request!.headers).toMatchObject({
     Authorization: 'Bearer test-token',
     'X-Pole-Tenant-ID': 'alpha',
-  })
-})
-
-it('restores a service outside the catalog page and stores no configuration draft', async () => {
-  localStorage.setItem(
-    storageKey,
-    JSON.stringify({ tabs: [{ id: 'service', section: 'configuration' }], activeId: 'service' }),
-  )
-  await act(async () => {
-    render()
-  })
-  // The address decides what is shown; storage only brings the open tabs back.
-  expect(workspaceTab('All services').getAttribute('aria-selected')).toBe('true')
-  await act(async () =>
-    container
-      .querySelectorAll<HTMLElement>('#web-services-workspace > [role="tablist"] [role="tab"]')[1]
-      .click(),
-  )
-  expect(window.location.pathname).toBe('/web-services/service/configuration')
-  expect(textInput('latest').value).toBe('stable')
-  expect(workspaceTab('sample').getAttribute('aria-selected')).toBe('true')
-  await fill(
-    textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information'),
-    'DRAFT_ONLY=keep-in-memory',
-  )
-  expect(localStorage.getItem(storageKey)).not.toContain('DRAFT_ONLY')
-  expect(localStorage.getItem(storageKey)).not.toContain('keep-in-memory')
-  await chooseTenant('beta')
-  expect(workspaceTab('sample')).toBeUndefined()
-  expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual({
-    tabs: [{ id: 'service', section: 'configuration' }],
-    activeId: 'service',
   })
 })
 
@@ -1124,12 +1051,13 @@ it.each([
     })
     await act(async () => render('alpha', role))
     await click('sample')
-    await click('Deployments')
     expect(visibleText()).toContain('TargetUnavailable')
     expect(visibleText().includes('Retry now')).toBe(offered)
-    await click('Operations')
+    await click('Logs')
     expect(visibleText()).toContain('Retrying  1')
-    expect(container.textContent?.includes('Retry this delete')).toBe(offered)
+    // The notice above the sections offers the retry, so Logs does not repeat it.
+    expect(visibleText().includes('Retry now')).toBe(offered)
+    expect(container.textContent).not.toContain('Retry this delete')
   },
 )
 
@@ -1139,16 +1067,16 @@ it('allows a viewer to inspect each section without showing mutation forms', asy
     render('alpha', 'Viewer')
   })
   expect(button('New service')).toBeUndefined()
-  await click('Inspect')
+  await click('sample')
+  expect(button('More actions')).toBeUndefined()
   await click('Configuration')
   expect(visibleText()).toContain('Your access does not allow changing this.')
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
-  await click('Deployments')
   expect(visibleText()).toContain('Compute profile')
   expect(visibleText()).not.toContain('Retry now')
 })
 
-it('does not restore old-tenant tabs or announce an old-tenant creation completion', async () => {
+it('does not announce a creation that completes after the tenant changed', async () => {
   let resolveCreate!: (response: Response) => void
   pendingCreate = new Promise<Response>((resolve) => {
     resolveCreate = resolve
@@ -1163,56 +1091,8 @@ it('does not restore old-tenant tabs or announce an old-tenant creation completi
     resolveCreate(new Response(JSON.stringify({ webServiceId: service.id })))
   })
   expect(container.textContent).not.toContain('Service configuration accepted.')
-  expect(workspaceTab('sample')).toBeUndefined()
+  expect(window.location.pathname).toBe('/web-services')
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
-})
-
-it('does not reopen a creation tab when a mutation completes after the draft was closed', async () => {
-  let resolveCreate!: (response: Response) => void
-  pendingCreate = new Promise<Response>((resolve) => {
-    resolveCreate = resolve
-  })
-  await act(async () => {
-    render()
-  })
-  await fillCreateForm()
-  await submit()
-  await click('Close New service')
-  await click('Discard and close')
-  await act(async () => {
-    resolveCreate(new Response(JSON.stringify({ webServiceId: service.id })))
-  })
-  expect(workspaceTab('sample')).toBeUndefined()
-  expect(workspaceTab('All services').getAttribute('aria-selected')).toBe('true')
-})
-
-it('moves tab focus with arrow keys and uses Delete to request dirty-tab closure', async () => {
-  created = true
-  await act(async () => {
-    render()
-  })
-  await click('sample')
-  await click('Configuration')
-  await fill(textInput('latest'), 'keyboard-draft')
-  workspaceTab('sample').focus()
-  await act(async () => {
-    workspaceTab('sample').dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Home', bubbles: true }),
-    )
-  })
-  expect(document.activeElement).toBe(workspaceTab('All services'))
-  await act(async () => {
-    workspaceTab('All services').dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'End', bubbles: true }),
-    )
-  })
-  expect(document.activeElement).toBe(workspaceTab('sample'))
-  await act(async () => {
-    workspaceTab('sample').dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }),
-    )
-  })
-  expect(container.querySelector('dialog')?.textContent).toContain('Discard changes to sample?')
 })
 
 const authoringPlan = {
@@ -1300,7 +1180,7 @@ it('recovers accepted source configuration after a lost response without creatin
   expect(container.textContent).toContain('Your service is retained.')
   expect(container.textContent).toContain('Connection lost after configuration acceptance.')
   await click('Retry source setup')
-  expect(window.location.pathname).toBe('/web-services/service/builds')
+  expect(window.location.pathname).toMatch(/^\/web-services\/service\/deployments/)
   expect(
     fetchMock.mock.calls.filter(
       ([url, init]) => String(url).endsWith('/web-services') && init?.method === 'POST',
@@ -1317,9 +1197,6 @@ it('recovers accepted source configuration after a lost response without creatin
       ([url, init]) => String(url).endsWith('/builds') && init?.method === 'POST',
     ),
   ).toHaveLength(1)
-  expect(container.textContent).toContain(
-    'A successful build does not establish application readiness.',
-  )
 })
 it('does not continue a multi-step Git mutation after the originating tenant workspace is unmounted', async () => {
   const base = fetchMock.getMockImplementation()!
@@ -1456,17 +1333,14 @@ it('links a named repository and copies optional analysis into an explicit build
 
 it('preserves a dirty configuration and selected tab across token rotation, then uses the current credential', async () => {
   created = true
-  await act(async () => render())
-  await click('sample')
-  await click('Configuration')
+  await openService()
   await fill(textInput('latest'), 'token-refresh-draft')
   const url = window.location.href
   await act(async () => render('alpha', 'Owner', 'user', 'refreshed-token'))
   expect(textInput('latest').value).toBe('token-refresh-draft')
-  expect(workspaceTab('sample').getAttribute('aria-selected')).toBe('true')
   expect(window.location.href).toBe(url)
   expect(container.querySelector('dialog')).toBeNull()
-  await click('Refresh service details')
+  await reread()
   expect(textInput('latest').value).toBe('token-refresh-draft')
   expect(
     fetchMock.mock.calls
@@ -1481,9 +1355,7 @@ it('preserves a dirty configuration and selected tab across token rotation, then
 
 it('retains the accepted draft and blocks another write until a post-save read recovers', async () => {
   created = true
-  await act(async () => render())
-  await click('sample')
-  await click('Configuration')
+  await openService()
   await fill(textInput('latest'), 'accepted-tag')
   const base = fetchMock.getMockImplementation()!
   let unavailable = true
@@ -1495,12 +1367,12 @@ it('retains the accepted draft and blocks another write until a post-save read r
   await submit()
   expect(textInput('latest').value).toBe('accepted-tag')
   expect(button('Save changes').disabled).toBe(true)
-  expect(container.textContent).toContain('Configuration was accepted. Refresh service details')
+  expect(container.textContent).toContain('Configuration was accepted.')
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
   unavailable = false
-  await click('Refresh service details')
+  await reread()
   expect(textInput('latest').value).toBe('accepted-tag')
-  expect(container.textContent).not.toContain('Configuration was accepted. Refresh service details')
+  expect(container.textContent).not.toContain('Configuration was accepted.')
   await fill(textInput('latest'), 'next-tag')
   await submit()
   const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
@@ -1509,9 +1381,7 @@ it('retains the accepted draft and blocks another write until a post-save read r
 
 it('reads the accepted revision instead of adopting a pre-save response that finishes late', async () => {
   created = true
-  await act(async () => render())
-  await click('sample')
-  await click('Configuration')
+  await openService()
   await fill(textInput('latest'), 'accepted-tag')
   const base = fetchMock.getMockImplementation()!
   let complete!: (value: Response) => void
@@ -1528,7 +1398,8 @@ it('reads the accepted revision instead of adopting a pre-save response that fin
     }
     return base(url, init)
   })
-  await click('Refresh service details')
+  // The answer comes later, so nothing waits for it here.
+  await startReread()
   await submit()
   expect(signal?.aborted).toBe(true)
   await act(async () => complete(await json(service)))
@@ -1541,14 +1412,12 @@ it('reads the accepted revision instead of adopting a pre-save response that fin
 
 it('clears the discarded editor guard and disables mutations when membership becomes Viewer', async () => {
   created = true
-  await act(async () => render())
-  await click('sample')
-  await click('Configuration')
+  await openService()
   await fill(textInput('latest'), 'privileged-draft')
   await act(async () => render('alpha', 'Viewer'))
   expect(container.textContent).toContain('Your access does not allow changing this.')
   expect(button('Save changes')).toBeUndefined()
-  expect(workspaceTab('sample').getAttribute('aria-label')).toBe('sample')
+  expect(configurationIsDirty()).toBe(false)
   await click('Resource groups')
   expect(container.querySelector('dialog')).toBeNull()
   expect(container.textContent).toContain('Group provider')
@@ -1597,7 +1466,7 @@ it('freezes the selected Git source and delivery mode while the initial create r
   const body = JSON.parse(String(create[1]?.body))
   expect(body.creationMode).toBe('SourceBuild')
   expect(body.spec.image).toBeNull()
-  expect(window.location.pathname).toBe('/web-services/service/builds')
+  expect(window.location.pathname).toMatch(/^\/web-services\/service\/deployments/)
 })
 
 it('recovers an accepted build queue response without queueing the job twice', async () => {
@@ -1631,7 +1500,7 @@ it('recovers an accepted build queue response without queueing the job twice', a
   await submit()
   expect(container.textContent).toContain('Your service is retained.')
   await click('Retry source setup')
-  expect(window.location.pathname).toBe('/web-services/service/builds')
+  expect(window.location.pathname).toMatch(/^\/web-services\/service\/deployments/)
   expect(
     fetchMock.mock.calls.filter(
       ([url, init]) => String(url).endsWith('/builds') && init?.method === 'POST',
@@ -1664,8 +1533,8 @@ it('retains the creation draft after a definitive rejection and never repeats an
 })
 
 it.each([
-  ['Dependencies', 'Deployments'],
-  ['Deployments', 'Dependencies'],
+  ['Connections', 'Configuration'],
+  ['Configuration', 'Connections'],
 ])('shares private target choices across %s and %s', async (first, second) => {
   created = true
   const baseline = fetchMock.getMockImplementation()!
@@ -1697,9 +1566,7 @@ const scaleForm = async () => {
         ])
       : baseline(input, init),
   )
-  await act(async () => render())
-  await click('sample')
-  await click('Deployments')
+  await openService()
 }
 const scaleField = (label: string) =>
   [...container.querySelectorAll<HTMLLabelElement>('label')]
@@ -1755,15 +1622,16 @@ it('keeps a scale draft that became outdated and saves nothing until it is disca
     activeRevision: 2,
     placement: { ...service.placement!, fixedReplicas: 7 },
   })
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Refresh service details"]')!
-      .dispatchEvent(new MouseEvent('click', { bubbles: true })),
-  )
+  await reread()
   expect(scaleField('Replicas').value).toBe('4')
   expect(visibleText()).toContain('The service changed while this draft was open.')
   expect(button('Save deployment').disabled).toBe(true)
-  await click('Discard changes')
+  const form = button('Save deployment').closest('form')!
+  await act(async () =>
+    [...form.querySelectorAll('button')]
+      .find((item) => item.textContent === 'Discard changes')!
+      .click(),
+  )
   expect(scaleField('Replicas').value).toBe('7')
   expect(puts()).toHaveLength(0)
 })
@@ -1784,9 +1652,7 @@ it('sends the current replicas with a configuration change', async () => {
     placement: { ...service.placement!, fixedReplicas: 5 },
   })
   created = true
-  await act(async () => render())
-  await click('sample')
-  await click('Configuration')
+  await openService()
   await fill(
     textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information'),
     'FEATURE=enabled',
@@ -1856,16 +1722,10 @@ it('refreshes a mounted service and catalog after an accepted operational retry'
     }
     return baseline(input, init)
   })
-  await act(async () => render())
-  await click('sample')
-  await click('Deployments')
+  await openService()
   expect(container.querySelector('[data-testid="deployment-status"]')?.textContent).toBe('Retrying')
-  await click('Operations')
-  await click('Retry this apply')
-  await click('Retry selected operation')
-  await click('Deployments')
+  await click('Retry now')
   expect(visibleText()).toContain('The next attempt is in progress.')
-  await click('All services')
   expect(
     fetchMock.mock.calls.some(
       ([input, init]) =>
@@ -1916,8 +1776,8 @@ it('renders a configured service awaiting its first artifact without a placehold
   })
   await act(async () => render())
   await click('sample')
-  expect(container.textContent).toContain('Awaiting first artifact')
-  expect(container.textContent).toContain('Workload and routes await the first successful build.')
+  expect(container.textContent).toContain('Waiting for its first build')
+  expect(container.textContent).toContain('The service starts after its first successful build.')
   await click('Configuration')
   expect(textInput('nginxinc/nginx-unprivileged')).toBeUndefined()
 })
@@ -1957,10 +1817,9 @@ it('allows manual Build for a Git-owned service awaiting an artifact while confi
   })
   await act(async () => render())
   await click('sample')
-  await click('Builds')
+  await click('Configuration')
   expect(button('Build and deploy').disabled).toBe(false)
   expect(button('Remove configuration').disabled).toBe(true)
-  await click('Configuration')
   expect(container.textContent).toContain('Edit this configuration in Git.')
 })
 

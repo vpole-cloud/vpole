@@ -13,6 +13,8 @@ import {
   duration,
   earlierReleases,
   instanceProblems,
+  isLive,
+  webAddress,
   type RolloutNow,
 } from './changeModel'
 import type { ChangeBuild, ChangeRelease, WebServiceChange } from './changeTypes'
@@ -145,9 +147,10 @@ describe('the steps of a change', () => {
   })
 
   it('tell a hidden build from no build', () => {
-    const edited = change({ build: null, commit: null })
-    expect(words(edited).at(0)).toBe('none: not needed')
-    expect(words(edited, unknown, false).at(0)).toBe('unknown: not shown to you')
+    const edited = change({ action: 'Update', build: null, commit: null })
+    expect(words(edited, unknown, false).at(0)).toBe('none: not needed')
+    const built = change({ action: 'SourceBuild', build: null, commit: null })
+    expect(words(built, unknown, false).at(0)).toBe('unknown: not shown to you')
     expect(words(change({ build: null })).at(0)).toBe('none: built outside vPole')
   })
 
@@ -215,6 +218,21 @@ describe('the releases that still run', () => {
   })
 })
 
+it('marks as live only the releases of ready instances', () => {
+  const current = change({ release: release({ id: 'release-15', isCurrent: true }) })
+  const before = change()
+  const old = pod({ currentGeneration: false })
+  const starting = pod({ ready: false, releaseId: 'release-15' })
+  const live = (pods: ObservedWorkloadPod[]) =>
+    [current, before].map((item) => isLive(item, observed(pods)))
+  expect(live([old, starting])).toEqual([false, true])
+  expect(live([old, pod({ releaseId: 'release-15' })])).toEqual([true, true])
+  // The pods were kept by the apply and carry the earlier ID for a moment.
+  expect(live([pod()])).toEqual([true, false])
+  expect(live([starting])).toEqual([false, false])
+  expect(isLive(current, null)).toBe(false)
+})
+
 it('names a problem of the current instances once', () => {
   const broken = pod({ ready: false, reasons: ['ImageRunsAsRoot'] })
   const earlier = pod({ ready: false, currentGeneration: false, reasons: ['CrashLoopBackOff'] })
@@ -232,4 +250,11 @@ it.each([
   [null, null],
 ])('measures the time until %s as %s', (end, expected) => {
   expect(duration('2026-12-26T10:00:00Z', end)).toBe(expected)
+})
+
+it('links only web pages of a CI system', () => {
+  expect(webAddress('https://ci.example.com/runs/1')).toBe('https://ci.example.com/runs/1')
+  expect(webAddress('javascript:alert(1)')).toBeNull()
+  expect(webAddress('runs/1')).toBeNull()
+  expect(webAddress(null)).toBeNull()
 })

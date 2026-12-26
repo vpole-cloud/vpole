@@ -361,12 +361,11 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
     api.json('GET', `/api/v1/web-services/${service.id}/hostnames`, [
       { ...hostnameBinding(service, service.placement), gitOps: null },
     ])
-    api.on('GET', `/api/v1/web-services/${service.id}/releases`, (request) => ({
-      body: {
-        activeRevision: service.activeRevision,
-        releases: page(request, [serviceRelease(service)]),
-      },
-    }))
+    api.json('GET', `/api/v1/web-services/${service.id}/changes`, {
+      items: [serviceChange(service)],
+      nextCursor: null,
+      buildsIncluded: true,
+    })
   }
   api.on('GET', '/api/v1/audit-records/resource', (request) => {
     const id = request.query.get('resourceId')
@@ -387,45 +386,29 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: page(request) }))
 }
 
-/** One release of `service` to its placement; `changes` vary the action and outcome. */
-export const serviceRelease = (service: Service, changes: Record<string, unknown> = {}) => {
-  const { placement } = service
-  return {
-    id: `${service.id}-release-1`,
-    resourceRevision: service.activeRevision,
-    action: 'Deploy',
+/** The release that `service` runs, as its list of deployments shows it. */
+export const serviceChange = (service: Service, changes: Record<string, unknown> = {}) => ({
+  id: `${service.id}-release-${service.activeRevision}`,
+  action: 'Create',
+  occurredAtUtc: created,
+  actor: { kind: 'User', userId: 'user-ada', email: 'ada@example.com' },
+  commit: null,
+  stoppedAt: null,
+  failure: null,
+  build: null,
+  release: {
+    id: `${service.id}-release-${service.activeRevision}`,
+    revision: service.activeRevision,
     outcome: 'Succeeded',
-    actorUserId: 'user-ada',
-    actorEmail: 'ada@example.com',
+    isCurrent: true,
     requestedAtUtc: created,
     completedAtUtc: created,
-    failureMessage: null,
-    traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
-    correlationId: null,
-    provenance: {
-      source: 'Manual',
-      commitSha: null,
-      buildUrl: null,
-      imageDigest: 'sha256:' + 'e'.repeat(64),
-      previousImageTag: null,
-      newImageTag: service.spec.image?.tag ?? 'stable',
-      actorType: 'User',
-      deploymentTokenId: null,
-      deploymentTokenName: null,
-    },
-    deployment: {
-      resourceDeploymentId: placement.deploymentId,
-      resourceRevision: service.activeRevision,
-      deploymentGeneration: placement.desiredGeneration,
-      outcome: 'Succeeded',
-      completedAtUtc: created,
-      failureCode: null,
-      failureMessage: null,
-    },
-    spec: service.spec,
-    ...changes,
-  }
-}
+    image: service.spec.image && { ...service.spec.image, digest: null },
+    changes: null,
+    rollback: 'CurrentRelease',
+  },
+  ...changes,
+})
 
 export const postgresCluster = (
   id: string,

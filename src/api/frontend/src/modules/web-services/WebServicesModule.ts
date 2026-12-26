@@ -2,13 +2,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ApplicationIcon } from '../../ui/icons'
-import type { AppModule, AppCommand, AppServices } from '../../shell/contracts'
+import type { AppCommand, AppModule, AppServices } from '../../shell/contracts'
 import { lazy } from 'react'
 import { inAnyGroup } from '../../shell/permissions'
+import { movedSection, webServiceSections, webServiceType } from './pages'
 import { webServicePermissions } from './permissions'
-const WebServicesView = lazy(() =>
-  import('./WebServicesView').then((module) => ({ default: module.WebServicesView })),
+const WebServicesListPage = lazy(() =>
+  import('./WebServicesListPage').then((module) => ({ default: module.WebServicesListPage })),
 )
+const NewWebServicePage = lazy(() =>
+  import('./NewWebServicePage').then((module) => ({ default: module.NewWebServicePage })),
+)
+const WebServicePage = lazy(() =>
+  import('./WebServicePage').then((module) => ({ default: module.WebServicePage })),
+)
+
+type CommandContext = Parameters<NonNullable<AppCommand['available']>>[0]
+
+/** The service whose page is open; a command that needs one is offered only there. */
+const openService = ({ route }: Pick<AppServices['navigation'], 'route'>) =>
+  route.kind === 'resource' && route.viewId === 'web-services' ? route.resourceId : undefined
 
 export const webServicesModule: AppModule = {
   id: 'web-services',
@@ -18,8 +31,15 @@ export const webServicesModule: AppModule = {
       label: 'Web services',
       path: '/web-services',
       navigation: { group: 'Applications', icon: ApplicationIcon },
-      component: WebServicesView,
-      workspace: { defaultSection: 'overview' },
+      component: WebServicesListPage,
+      pages: {
+        new: NewWebServicePage,
+        resource: {
+          component: WebServicePage,
+          sections: webServiceSections,
+          moved: movedSection,
+        },
+      },
       access: 'tenant',
     },
   ],
@@ -34,23 +54,16 @@ export const webServicesModule: AppModule = {
       run: ({ navigation }) =>
         navigation.openResource({ resourceTypeId: 'pole/web-service', resourceId: 'create' }),
     },
-    ...(['configuration', 'deployments', 'builds'] as const).map((section) => ({
+    ...(['deployments', 'logs', 'configuration'] as const).map((section) => ({
       id: `web-services.${section}`,
       label: `Open service ${section}`,
       viewId: 'web-services',
       surface: 'palette' as const,
-      available: ({ location, tenant }: Parameters<NonNullable<AppCommand['available']>>[0]) => {
-        const id = new URLSearchParams(location.search).get('resource')
-        return (
-          location.viewId === 'web-services' &&
-          Boolean(id && !['catalog', 'create'].includes(id)) &&
-          (section !== 'configuration' || tenant.can(webServicePermissions.write, inAnyGroup))
-        )
-      },
+      available: ({ location }: CommandContext) => Boolean(openService(location)),
       run: ({ navigation }: AppServices) =>
         navigation.openResource({
-          resourceTypeId: 'pole/web-service',
-          resourceId: new URLSearchParams(navigation.search).get('resource')!,
+          resourceTypeId: webServiceType,
+          resourceId: openService(navigation)!,
           section,
         }),
     })),
@@ -59,16 +72,11 @@ export const webServicesModule: AppModule = {
       label: 'Copy service link',
       viewId: 'web-services',
       surface: 'palette',
-      available: ({ location }) =>
-        location.viewId === 'web-services' &&
-        Boolean(
-          new URLSearchParams(location.search).get('resource') &&
-          !['catalog', 'create'].includes(new URLSearchParams(location.search).get('resource')!),
-        ),
+      available: ({ location }) => Boolean(openService(location)),
       run: ({ navigation, notifications }) => {
         const href = navigation.resourceHref({
-          resourceTypeId: 'pole/web-service',
-          resourceId: new URLSearchParams(navigation.search).get('resource')!,
+          resourceTypeId: webServiceType,
+          resourceId: openService(navigation)!,
         })
         if (!navigator.clipboard) {
           notifications.publish(

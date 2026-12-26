@@ -249,11 +249,29 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     ),
   ]
 
-  const service = (id: string, changes: Parameters<typeof webService>[2] = {}) => ({
-    ...webService(id, applications, changes),
-    placement: at(id, applications),
+  const service = (id: string, changes: Parameters<typeof webService>[2] = {}) => {
+    const placement = at(id, applications)
+    // A service that nothing observed yet has only its first release.
+    const activeRevision = placement.observedGeneration ? 3 : 1
+    return { ...webService(id, applications, { activeRevision, ...changes }), placement }
+  }
+  const repository = sourceRepository()
+  const checkout = service('svc-checkout', {
+    name: 'checkout',
+    tags: ['production', 'public'],
+    // A release for each successful build after the one that created the service.
+    activeRevision: count(40) + 2,
+    spec: {
+      ...webService('svc-checkout', applications).spec,
+      imageAuthority: {
+        mode: 'DeliveredSourceBuild',
+        configurationId: 'build-config-1',
+        jobId: 'build-ok',
+        generation: 1,
+        digest: `sha256:${'d'.repeat(64)}`,
+      },
+    },
   })
-  const checkout = service('svc-checkout', { name: 'checkout', tags: ['production', 'public'] })
   const { source } = gitOpsExamples(checkout)[0]
   const payments = service('svc-payments', {
     name: 'payments-gateway',
@@ -431,7 +449,6 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     })),
   ]
 
-  const repository = sourceRepository()
   const configuration = buildConfiguration(checkout, repository, {
     recipe: { dockerfile: 'FROM node:24-alpine\nCOPY . .\nCMD ["node", "server.js"]' },
   })
@@ -454,8 +471,8 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       imageReference: null,
       imageDigest: null,
       releaseId: null,
-      failureCode: 'BuildFailed',
-      failureMessage: 'The Dockerfile step COPY failed: file not found.',
+      failureCode: 'BuildKitBuildRejected',
+      failureMessage: 'BuildKit could not read the build context.',
     }),
     ...more(count(40), (number) => buildJob(`build-${number}`, configuration, repository)),
   ]

@@ -11,7 +11,9 @@ import {
   changeSteps,
   changeTitle,
   earlierReleases,
+  failureReason,
   instanceProblems,
+  isLive,
   unansweredProbe,
   type RolloutNow,
 } from './changeModel'
@@ -28,6 +30,7 @@ export function ChangeSummary({
   known,
   actor,
   href,
+  actions,
 }: {
   service: WebService
   change: WebServiceChange
@@ -38,20 +41,26 @@ export function ChangeSummary({
   actor: ReactNode
   /** The page of the change. Without it the heading belongs to the page itself. */
   href?: string
+  actions?: ReactNode
 }) {
   const { release } = change
   const title = changeTitle(change)
   return (
     <>
-      <div className="change__heading">
-        <h2 className="panel__title">{href ? <a href={href}>{title}</a> : title}</h2>
-        {release?.isCurrent && <span className="change__current">Current</span>}
+      <div className="change__header">
+        <div>
+          <div className="change__heading">
+            <h2 className="panel__title">{href ? <a href={href}>{title}</a> : title}</h2>
+            {isLive(change, now.observed) && <span className="change__live">Live</span>}
+          </div>
+          <p className="change__facts">
+            {release && <>Release {release.revision}, </>}
+            {actor && <>{actor}, </>}
+            <RelativeTime at={change.occurredAtUtc} />
+          </p>
+        </div>
+        {actions}
       </div>
-      <p className="change__facts">
-        {release && <>Release {release.revision}, </>}
-        {actor && <>{actor}, </>}
-        <RelativeTime at={change.occurredAtUtc} />
-      </p>
       <ChangeSteps steps={changeSteps(change, buildsIncluded, now)} />
       <Explanation service={service} change={change} now={now} known={known} />
     </>
@@ -79,7 +88,7 @@ function Explanation({
     <>
       {failure && (
         <p className="change__reason">
-          {failure.message ?? (
+          {failureReason(change) ?? (
             <>
               It stopped with the code <code>{failure.code}</code>.
             </>

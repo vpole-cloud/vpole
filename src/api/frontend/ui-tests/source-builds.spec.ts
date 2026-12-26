@@ -13,7 +13,7 @@ import {
   namesSection,
   useTheme,
 } from './support/layout'
-import { resourceGroup, serviceRelease, serviceWorkspace, webService } from './support/resources'
+import { resourceGroup, serviceChange, serviceWorkspace, webService } from './support/resources'
 import {
   buildConfiguration,
   buildJob,
@@ -55,7 +55,7 @@ const failed = job('build-failed', {
   imageReference: null,
   imageDigest: null,
   releaseId: null,
-  failureCode: 'BuildFailed',
+  failureCode: 'BuildKitBuildRejected',
   failureMessage: 'The Dockerfile step RUN dotnet publish failed: project file not found. '.repeat(
     2,
   ),
@@ -104,33 +104,75 @@ const world = (api: FakePoleApi) => {
 
 const section = (name: string) => `/web-services/${service.id}/${name}`
 
-test('a build linked from a release opens its log, also when Builds was already visited', async ({
+for (const [old, current, heading] of [
+  ['builds', 'deployments', 'Create the service'],
+  ['releases', 'deployments', 'Create the service'],
+  ['operations', 'deployments', 'Create the service'],
+  ['dependencies', 'connections', 'Application dependencies'],
+  ['domains', 'configuration', 'Domains and hostnames'],
+] as const)
+  test(`the old address /${old} opens ${current}, also after Reload, and Back leaves it`, async ({
+    page,
+    api,
+  }) => {
+    world(api)
+    await page.goto('/web-services')
+    await expect(page.getByTestId(`resource-row-${service.id}`)).toBeVisible()
+    await page.goto(section(old))
+
+    await expect(page).toHaveURL(section(current))
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible()
+    await page.reload()
+    await expect(page).toHaveURL(section(current))
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL('/web-services')
+  })
+
+test('an old address of a build opens its deployment with the log, and Back leaves it', async ({
   page,
   api,
 }) => {
   world(api)
   const linked = job('0123456789abcdef01234567', {})
-  const release = serviceRelease(service)
-  api.on('GET', `/api/v1/web-services/${service.id}/releases`, (request) => ({
-    body: {
-      activeRevision: service.activeRevision,
-      releases: pageOf(request, [
-        { ...release, provenance: { ...release.provenance, buildJobId: linked.id } },
-      ]),
+  const change = serviceChange(service, { id: linked.id, action: 'SourceBuild' })
+  api.json('GET', `/api/v1/web-services/${service.id}/changes/${linked.id}`, {
+    change: {
+      ...change,
+      commit: { sha: linked.commitSha, title: 'Accept refunds' },
+      build: {
+        id: linked.id,
+        sourceRepositoryId: repository.id,
+        branch: repository.branch,
+        progress: 'Built',
+        phase: null,
+        createdAtUtc: linked.createdAtUtc,
+        startedAtUtc: linked.createdAtUtc,
+        finishedAtUtc: linked.createdAtUtc,
+      },
     },
-  }))
+    buildsIncluded: true,
+    externalSource: null,
+    externalBuildUrl: null,
+    variableCount: 0,
+    portCount: 1,
+    deploymentId: service.placement.deploymentId,
+    deploymentGeneration: 1,
+    traceId: null,
+    correlationId: null,
+  })
   api.json('GET', `/api/v1/source-build-jobs/${linked.id}`, linked)
   api.json('GET', `/api/v1/source-build-jobs/${linked.id}/logs`, buildLog(linked, ['Step 1/7']))
 
-  await page.goto(section('builds'))
-  await expect(page.getByText('BuildFailed').first()).toBeVisible()
-  await page.getByRole('tab', { name: 'Releases' }).click()
-  await page.getByRole('link', { name: `Build ${linked.id}` }).click()
+  await page.goto('/web-services')
+  await expect(page.getByTestId(`resource-row-${service.id}`)).toBeVisible()
+  await page.goto(`${section('builds')}#build-${linked.id}`)
 
-  await expect(page).toHaveURL(`${section('builds')}#build-${linked.id}`)
+  await expect(page).toHaveURL(`${section('deployments')}/${linked.id}`)
+  await expect(page.getByRole('heading', { name: 'Accept refunds' })).toBeVisible()
   await expect(page.getByText('Step 1/7')).toBeVisible()
   await page.goBack()
-  await expect(page.getByRole('tab', { name: 'Releases', selected: true })).toBeVisible()
+  await expect(page).toHaveURL('/web-services')
 })
 
 test.describe('every source build screen fits desktop and phone', () => {
@@ -143,20 +185,14 @@ test.describe('every source build screen fits desktop and phone', () => {
       ready: 'Linked source',
       open: async (page) => {
         await expect(page.getByTestId(`resource-row-${service.id}`)).toBeVisible()
-        await page.getByRole('button', { name: 'New service' }).click()
+        await page.getByRole('main').getByRole('link', { name: 'New service' }).click()
         await page.getByRole('button', { name: 'Git repository' }).click()
         await page.getByLabel('Linked source').selectOption(repository.id)
       },
     },
-    builds: { url: section('builds'), ready: 'BuildFailed' },
+    builds: { url: section('configuration'), ready: 'BuildKitBuildRejected' },
     'build logs': {
-      url: section('builds'),
-      ready: 'MSB1009',
-      open: (page) =>
-        page.getByRole('button', { name: `View logs for build ${failed.id}` }).click(),
-    },
-    'build logs from operations': {
-      url: section('operations'),
+      url: section('configuration'),
       ready: 'MSB1009',
       open: (page) =>
         page.getByRole('button', { name: `View logs for build ${failed.id}` }).click(),

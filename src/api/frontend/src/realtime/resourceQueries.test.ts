@@ -289,6 +289,21 @@ it('refreshes conservative hostname ownership and connection composites without 
   expect(matchesPilotQuery(['source-builds', 'logs', 'app'], recipe)).toBe(false)
 })
 
+it.each(['web-services', 'operations', 'source-builds'] as const)(
+  'reads a service and its deployments again after a %s change of that service only',
+  (topic) => {
+    const event: RealtimeChange = { version: 1, topic, tenantId: 'alpha', resourceId: 'app' }
+    const reads = (id: string) => [
+      ['web-services', 'detail', id],
+      ['web-services', 'changes', id, null],
+      ['web-services', 'changes', id, 'cursor-of-an-older-page'],
+      ['web-services', 'change', id, 'release'],
+    ]
+    for (const key of reads('app')) expect(matchesPilotQuery(key, event)).toBe(true)
+    for (const key of reads('other')) expect(matchesPilotQuery(key, event)).toBe(false)
+  },
+)
+
 it('maps endpoint declarations and topology to exact source/destination metadata and committed placement/registry changes', () => {
   const key = ['endpoints', 'pole/postgresql', 'database', 'pole/web-service', 'app']
   for (const event of [

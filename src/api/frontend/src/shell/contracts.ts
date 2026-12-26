@@ -135,7 +135,7 @@ export interface AppCommand {
   surface?: 'palette' | 'both'
   available?: (
     context: Pick<AppServices, 'auth' | 'tenant' | 'resourceTypes'> & {
-      location: Pick<AppServices['navigation'], 'viewId' | 'search'>
+      location: Pick<AppServices['navigation'], 'viewId' | 'route' | 'search'>
     },
   ) => boolean
   run: (services: AppServices) => void

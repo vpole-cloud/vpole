@@ -80,8 +80,8 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: 'image' | 
             )
             throw new Error(
               candidate
-                ? 'A matching service exists. Inspect All services to confirm its configuration before continuing source setup; this creation request will not be repeated.'
-                : 'The creation result is still unknown. Inspect All services before creating another service; this request will not be repeated.',
+                ? 'A matching service exists. Open it from the list to confirm its configuration before continuing source setup; this creation request will not be repeated.'
+                : 'The creation result is still unknown. Look at the list before creating another service; this request will not be repeated.',
             )
           } else {
             const created = await createWebService(
@@ -115,7 +115,7 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: 'image' | 
               existing.recipe.dockerfile !== command.source.dockerfile)
           )
             throw new Error(
-              'This service already has a different build configuration. Open Builds to review its source, technical name and recipe.',
+              'This service already has a different build configuration. Open its Configuration to review its source, technical name and recipe.',
             )
           accepted.configurationId = existing?.id ?? accepted.configurationId
           if (!accepted.configurationId) {
