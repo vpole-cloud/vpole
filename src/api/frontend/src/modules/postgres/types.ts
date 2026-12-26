@@ -45,7 +45,7 @@ export interface PostgresInput {
   storageProfileId: string
   computeProfileId?: string
   password: string
-  placement: { isolationScopeId?: string; deploymentTargetId: string }
+  placement: { isolationScopeId?: string }
 }
 
 export interface PostgresUpdateInput {

@@ -57,7 +57,6 @@ public static class CreateDomainZone
 }
 
 public sealed record CreateDomainZoneBody(
-    string DeploymentTargetId,
     string Label,
     string TechnicalName
 );
@@ -87,7 +86,6 @@ public sealed class CreateDomainZoneRequestValidator : AbstractValidator<CreateD
             request => request.Body is not null,
             () =>
             {
-                RuleFor(request => request.Body.DeploymentTargetId).MongoObjectId("Deployment target ID");
                 RuleFor(request => request.Body.TechnicalName)
                     .Must(ResourceTechnicalName.IsValid)
                     .WithMessage("Technical name must be a lowercase DNS label beginning with a letter.");
@@ -111,7 +109,7 @@ public sealed class CreateDomainZoneHandler(
         CreateDomainZoneRequest request,
         CancellationToken cancellationToken = default)
     {
-        var admission = await admitPublicIngress(request.TenantId, request.Body.DeploymentTargetId, cancellationToken);
+        var admission = await admitPublicIngress(request.TenantId, cancellationToken);
         if (admission is DeploymentTargetDomainReservationAdmissionError admissionError)
             return admissionError;
         var publicIngress = (DeploymentTargetPublicIngressDto)admission.Value;

@@ -353,7 +353,7 @@ it('includes its registered catalog in the generic overview', async () => {
   ).toBe('/redis')
 })
 
-it('creates the backend Redis shape with one eligible target, profiles and normalized tags', async () => {
+it('creates the backend Redis shape with the default profiles and normalized tags', async () => {
   await render()
   await click('New Redis')
   expect(requiredLabels(container)).toEqual([
@@ -384,11 +384,9 @@ it('creates the backend Redis shape with one eligible target, profiles and norma
   })
   expect(window.location.pathname).toBe('/redis/database')
   for (const call of fetchMock.mock.calls.filter(([url]) =>
-    /compute-profiles|deployment-targets|storage-profiles/.test(String(url)),
+    /compute-profiles|storage-profiles/.test(String(url)),
   )) {
     expect(new URL(String(call[0])).searchParams.get('resourceType')).toBe('pole/redis')
-    if (/compute-profiles|storage-profiles/.test(String(call[0])))
-      expect(new URL(String(call[0])).searchParams.get('deploymentTargetId')).toBe('target')
     expect(call[1]?.headers).toEqual(
       expect.objectContaining({ Authorization: 'Bearer token', 'X-Pole-Tenant-ID': 'alpha' }),
     )

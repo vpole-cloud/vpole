@@ -254,17 +254,10 @@ function Frame({
   const origin = useApiScope({ baseUrl: '/api', tenantId: 'alpha', token })
   const storage = useScopedQuery({
     scope: ['/api', 'alpha'],
-    key: ['eligibility', 'storage-profiles', 'pole/redis', 'target'],
+    key: ['eligibility', 'storage-profiles', 'pole/redis'],
     realtime: [{ topic: 'storage-eligibility', tenantId: 'alpha' }],
     load: (signal) =>
-      fetchAvailableStorageProfiles(
-        '/api',
-        'pole/redis',
-        'target',
-        origin.credential(),
-        'alpha',
-        signal,
-      ),
+      fetchAvailableStorageProfiles('/api', 'pole/redis', origin.credential(), 'alpha', signal),
   })
   useLayoutEffect(() => {
     controller = realtime

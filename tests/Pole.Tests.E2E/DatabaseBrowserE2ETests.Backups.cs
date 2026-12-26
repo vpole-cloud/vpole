@@ -42,7 +42,7 @@ public sealed partial class DatabaseBrowserE2ETests
                 {
                     name = "before-recovery", resourceGroupId = group, version = 17, instances = 1, storage = 1,
                     password,
-                    storageProfileId = profiles.ProfileId, placement = new { deploymentTargetId = profiles.TargetId },
+                    storageProfileId = profiles.ProfileId, placement = new { },
                 },
                 ct);
             var id = source.GetProperty("id").GetString()!;

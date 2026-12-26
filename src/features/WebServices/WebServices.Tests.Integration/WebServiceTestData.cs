@@ -31,13 +31,7 @@ internal static class WebServiceTestData
     }
 
     internal static CreateWebServiceRequest Create(string groupId, string name = "web-api") => new(
-        new CreateWebServiceRequestBody(
-            name,
-            groupId,
-            Spec(),
-            new WebServicePlacementRequest(DeploymentTargetId: TestPlatformDefaults.DeploymentTargetId),
-            [],
-            Replicas: 2),
+        new CreateWebServiceRequestBody(name, groupId, Spec(), new WebServicePlacementRequest(), [], Replicas: 2),
         TestPlatformDefaults.TenantId,
         User);
 

@@ -91,7 +91,7 @@ let acceptedWithoutRefresh: boolean
 let failDetails: boolean
 let missing: number | undefined
 let pendingReveal: Promise<Response> | undefined
-let availableTargets: { id: string; displayName: string }[]
+let storageProfiles: { id: string; displayName: string; isDefault: boolean }[]
 let observation: Record<string, unknown>
 let refusal: object | undefined
 let sizeLimits: { minSizeGb: number | null; maxSizeGb: number | null } | undefined
@@ -141,7 +141,7 @@ beforeEach(() => {
   missing = undefined
   pendingReveal = undefined
   pendingDetails = undefined
-  availableTargets = [{ id: 'target', displayName: 'Local cluster' }]
+  storageProfiles = [{ id: 'disk', displayName: 'Standard disk', isDefault: true }]
   observation = { kind: 'Unavailable', reason: 'Unsupported' }
   refusal = undefined
   sizeLimits = undefined
@@ -252,7 +252,8 @@ beforeEach(() => {
         },
       ])
     if (url.pathname.endsWith('/cluster')) return json(openCluster)
-    if (url.pathname.endsWith('/deployment-targets/available')) return json(availableTargets)
+    if (url.pathname.endsWith('/deployment-targets/available'))
+      return json([{ id: 'target', displayName: 'Local cluster' }])
     if (url.pathname.endsWith('/compute-profiles/available'))
       return json([
         {
@@ -269,7 +270,7 @@ beforeEach(() => {
         },
       ])
     if (url.pathname.endsWith('/storage-profiles'))
-      return json([{ id: 'disk', displayName: 'Standard disk', isDefault: true, sizeLimits }])
+      return json(storageProfiles.map((profile) => ({ ...profile, sizeLimits })))
     if (url.pathname.endsWith('/resource-deployments/operations'))
       return json({
         items: [],
@@ -414,7 +415,7 @@ it('registers typed resource routing, pages the catalog and discovers PostgreSQL
   const first = ['Name', 'Resource group', 'Storage per instance (GiB)', 'Compute profile']
   expect(requiredLabels(container)).toEqual(first)
   expect(text()).toContain(
-    'Defaults: PostgreSQL 17, asynchronous replication, Production scope, Local cluster, Standard disk, a generated password.',
+    'Defaults: PostgreSQL 17, asynchronous replication, Production scope, Standard disk, a generated password.',
   )
   await toggle('More settings')
   await choose('Set my own password')
@@ -422,19 +423,15 @@ it('registers typed resource routing, pages the catalog and discovers PostgreSQL
     ...first,
     'Version',
     'Isolation scope',
-    'Deployment target',
     'Storage profile',
     'Instances',
     'Database password',
   ])
   expect(field('Isolation scope').value).toBe('scope')
-  expect(field('Deployment target').value).toBe('target')
   for (const call of fetchMock.mock.calls.filter(([url]) =>
-    /compute-profiles|deployment-targets|storage-profiles/.test(String(url)),
+    /compute-profiles|storage-profiles/.test(String(url)),
   )) {
     expect(new URL(String(call[0])).searchParams.get('resourceType')).toBe('pole/postgresql')
-    if (/storage-profiles|compute-profiles/.test(String(call[0])))
-      expect(new URL(String(call[0])).searchParams.get('deploymentTargetId')).toBe('target')
     expect(call[1]?.headers).toEqual(
       expect.objectContaining({ Authorization: 'Bearer token', 'X-Pole-Tenant-ID': 'alpha' }),
     )
@@ -471,7 +468,7 @@ it('creates a database from its name alone, with a new password that is kept now
     storage: 10,
     storageProfileId: 'disk',
     computeProfileId: 'small',
-    placement: { isolationScopeId: 'scope', deploymentTargetId: 'target' },
+    placement: { isolationScopeId: 'scope' },
   })
   expect(password).toMatch(/^[A-Za-z0-9]{24}$/)
   expect(stored()).not.toContain(password)
@@ -510,20 +507,23 @@ it('sets both values of a reliability choice and keeps every other combination p
 })
 
 it('opens the settings that need a choice and asks for it at the field', async () => {
-  availableTargets.push({ id: 'other', displayName: 'Other cluster' })
+  storageProfiles = [
+    { id: 'disk', displayName: 'Standard disk', isDefault: false },
+    { id: 'fast', displayName: 'Fast disk', isDefault: false },
+  ]
   await render()
   await click('New database')
   await fill('Name', 'orders')
-  expect(field('Deployment target').value).toBe('')
+  expect(field('Storage profile').value).toBe('')
   expect(text()).toContain('There is no default. Select one.')
   // The user may close them; an attempt to create opens them again.
   await toggle('More settings')
   expect(text()).not.toContain('There is no default. Select one.')
   await submit('Name')
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
-  await fill('Deployment target', 'other')
+  await fill('Storage profile', 'fast')
   await submit('Name')
-  expect(created().placement.deploymentTargetId).toBe('other')
+  expect(created().storageProfileId).toBe('fast')
 })
 
 it.each([
@@ -542,19 +542,20 @@ it.each([
 })
 
 it('rereads the choices after a refusal and keeps the draft', async () => {
-  availableTargets.push({ id: 'other', displayName: 'Other cluster' })
-  refusal = { title: 'The deployment target is not available.' }
+  storageProfiles.push({ id: 'fast', displayName: 'Fast disk', isDefault: false })
+  refusal = { title: 'The storage profile is not available.' }
   await render()
   await click('New database')
   await fill('Name', 'orders')
-  await fill('Deployment target', 'other')
+  await toggle('More settings')
+  await fill('Storage profile', 'fast')
   expect(text()).not.toContain('Refresh choices')
   await submit('Name')
-  expect(text()).toContain('The deployment target is not available.')
-  availableTargets.pop()
+  expect(text()).toContain('The storage profile is not available.')
+  storageProfiles.pop()
   await click('Refresh choices')
   expect(field('Name').value).toBe('orders')
-  expect(text()).toContain('The selected deployment target is no longer available.')
+  expect(text()).toContain('The selected storage profile is no longer available.')
 })
 
 it('says at the field which quota refused the database', async () => {

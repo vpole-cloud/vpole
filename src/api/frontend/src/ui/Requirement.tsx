@@ -6,19 +6,17 @@ import type { Requirement } from '../data/requirements'
 import { resourceGroupPermissions } from '../modules/resource-groups/permissions'
 import { useAppServices } from '../shell/AppContext'
 
-export type RequirementName = 'group' | 'isolation' | 'target' | 'storage' | 'compute'
+export type RequirementName = 'group' | 'isolation' | 'storage' | 'compute'
 
 const plurals: Record<RequirementName, string> = {
   group: 'Resource groups',
   isolation: 'Isolation scopes',
-  target: 'Cluster settings',
   storage: 'Storage profiles',
   compute: 'Compute profiles',
 }
 const singulars: Record<RequirementName, string> = {
   group: 'resource group',
   isolation: 'isolation scope',
-  target: 'deployment target',
   storage: 'storage profile',
   compute: 'compute profile',
 }
@@ -69,13 +67,11 @@ export function RequirementNote({
   state,
   /** What the form creates, such as "PostgreSQL". */
   resource,
-  target = 'the selected deployment target',
   groupsWithoutPermission = false,
 }: {
   name: RequirementName
   state: Requirement
   resource: string
-  target?: string
   groupsWithoutPermission?: boolean
 }) {
   const { auth, navigation, tenant } = useAppServices()
@@ -101,13 +97,11 @@ export function RequirementNote({
         )
       case 'isolation':
         return 'This resource group has no active isolation scope. A tenant administrator can add one.'
-      case 'target':
-        return 'The cluster does not take new applications at the moment.'
       case 'storage':
       case 'compute':
         return (
           <>
-            {missingProfile(singulars[name], state, resource, target)}
+            No {singulars[name]} is available for {resource}. A platform administrator can add one.
             {/* Compute profiles have no page yet. */}
             {name === 'storage' && auth.isPlatformAdmin && (
               <>
@@ -129,20 +123,11 @@ export function RequirementNote({
   )
 }
 
-function missingProfile(profile: string, state: Requirement, resource: string, target: string) {
-  const elsewhere = state.kind === 'missing' ? state.elsewhere : undefined
-  if (elsewhere?.length)
-    return `No ${profile} for ${resource} fits ${target}. Select ${elsewhere.join(' or ')}, which has one, or ask a platform administrator to add one for ${target}.`
-  return elsewhere
-    ? `No ${profile} is available for ${resource}. A platform administrator can add one.`
-    : `No ${profile} for ${resource} is available on ${target}. A platform administrator can add one.`
-}
-
 /** The first option of a select: it says why there is nothing else to choose. */
 export function RequirementPlaceholder({
   state,
   choose,
-  waiting = 'Select a target first',
+  waiting = 'Select a group first',
 }: {
   state: Requirement
   choose: string

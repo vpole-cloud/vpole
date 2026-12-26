@@ -242,7 +242,6 @@ describe('web service placement API', () => {
       portName: 'http',
       environmentVariables: [],
       autoscaling: null,
-      deploymentTargetId: '507f1f77bcf86cd799439016',
       replicas: 2,
     })
 
@@ -250,7 +249,6 @@ describe('web service placement API', () => {
     const body = JSON.parse(String(request.body))
     expect(body.placement).toEqual({
       isolationScopeId: '507f1f77bcf86cd799439015',
-      deploymentTargetId: '507f1f77bcf86cd799439016',
       computeProfileId: null,
     })
     expect(body.replicas).toBe(2)

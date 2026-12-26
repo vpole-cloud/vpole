@@ -120,8 +120,8 @@ reference has an authorized ready projection, for a [limited time](docs/revision
 Previous keys remain pinned until the new revision is
 active and all earlier revision pods, including terminating pods, are gone.
 
-The create API optionally accepts `placement: { deploymentTargetId, isolationScopeId }`; omission keeps
-its existing default-target/default-scope behavior. A prepared Function identity has no active or
+The create API optionally accepts `placement: { isolationScopeId }`; without it the default scope of the
+group is used. A prepared Function identity has no active or
 pending revision and cannot start a deployment, route or timer before configuration is accepted.
 
 ## Control-plane API

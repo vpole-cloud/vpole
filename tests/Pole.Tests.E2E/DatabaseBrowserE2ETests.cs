@@ -78,7 +78,6 @@ public sealed partial class DatabaseBrowserE2ETests(
                 .ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
             await OpenMoreSettingsAsync(content, timeout.Token);
-            await content.GetByLabel("Deployment target").SelectOptionAsync(placement.TargetId);
             await content.GetByLabel("Storage profile").SelectOptionAsync(placement.ProfileId);
             var create = content.GetByRole(
                 AriaRole.Button,
@@ -226,7 +225,7 @@ public sealed partial class DatabaseBrowserE2ETests(
     /// </summary>
     private static async Task OpenMoreSettingsAsync(ILocator content, CancellationToken cancellationToken)
     {
-        while (!await content.GetByLabel("Deployment target").IsVisibleAsync())
+        while (!await content.GetByLabel("Storage profile").IsVisibleAsync())
         {
             await content.GetByText("More settings", new LocatorGetByTextOptions { Exact = true }).ClickAsync();
             await Task.Delay(250, cancellationToken);

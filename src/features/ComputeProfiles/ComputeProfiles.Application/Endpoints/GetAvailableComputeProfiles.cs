@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.ComputeProfiles.Application.Catalog;
 using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -17,7 +18,6 @@ namespace Pole.Features.ComputeProfiles.Application.Endpoints;
 
 [RequiresTenantPermission(ComputeProfilesPermissions.Read)]
 public sealed record GetAvailableComputeProfilesRequest(
-    [FromQuery] string DeploymentTargetId,
     [FromQuery] string ResourceType,
     [FromTenantHeader] string TenantId
 ) : IMediatorRequest<GetAvailableComputeProfilesOutcome>, ITenantOperation;
@@ -25,6 +25,7 @@ public sealed record GetAvailableComputeProfilesRequest(
 public union GetAvailableComputeProfilesOutcome(IReadOnlyCollection<AvailableComputeProfileDto>);
 
 public sealed class GetAvailableComputeProfilesHandler(
+    ResolveOnlyDeploymentTarget resolveTarget,
     LoadAvailableComputeProfiles loadAvailableComputeProfiles
 ) : IMediatorOutcomeHandler<GetAvailableComputeProfilesRequest, GetAvailableComputeProfilesOutcome>
 {
@@ -32,11 +33,15 @@ public sealed class GetAvailableComputeProfilesHandler(
         GetAvailableComputeProfilesRequest request,
         CancellationToken cancellationToken = default)
     {
+        var resourceType = ResourceTypeId.Create(request.ResourceType);
+        // The list stays available during a pause: a resource that already runs can still change its profile.
+        if (await resolveTarget(
+                new OnlyDeploymentTargetRequest(request.TenantId, resourceType, AlreadyRuns: true),
+                cancellationToken) is not { } target)
+            return Array.Empty<AvailableComputeProfileDto>();
+
         var profiles = await loadAvailableComputeProfiles(
-            new ComputeProfileAvailabilityQuery(
-                request.TenantId,
-                request.DeploymentTargetId,
-                ResourceTypeId.Create(request.ResourceType)),
+            new ComputeProfileAvailabilityQuery(request.TenantId, target.Id, resourceType),
             cancellationToken);
         return profiles.Select(profile => profile.ToAvailableDto()).ToArray();
     }
@@ -46,7 +51,6 @@ public sealed class GetAvailableComputeProfilesRequestValidator : AbstractValida
 {
     public GetAvailableComputeProfilesRequestValidator()
     {
-        RuleFor(request => request.DeploymentTargetId).MongoObjectId("Deployment target ID");
         RuleFor(request => request.ResourceType)
             .Must(ComputeProfileRequestParsing.IsResourceType)
             .WithMessage("Resource type is invalid.");

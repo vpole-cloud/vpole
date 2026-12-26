@@ -88,7 +88,6 @@ beforeEach(() => {
         },
       ]),
     '/cluster': () => jsonResponse(openCluster),
-    '/deployment-targets/available': () => jsonResponse([{ id: 'east', displayName: 'East' }]),
     '/compute-profiles/available': profile,
     '/storage-profiles': profile,
     '/supported-versions': () => jsonResponse({ from: 16, to: 17 }),
@@ -235,8 +234,6 @@ describe.each(forms)('$resource form', ({ path, resource, create }) => {
   it('says above the form that new applications are paused, and works again after a check', async () => {
     let paused = true
     answers['/cluster'] = () => jsonResponse(paused ? pausedCluster : openCluster)
-    answers['/deployment-targets/available'] = () =>
-      jsonResponse(paused ? [] : [{ id: 'east', displayName: 'East' }])
     await open(path)
     const notice = () =>
       [...container.querySelectorAll('[role=alert]')].find((item) =>
@@ -331,74 +328,20 @@ describe.each(forms)('sending the $resource form', ({ path, resource, create }) 
 describe('other requirements', () => {
   const path = '/redis/new'
 
-  it('names the targets that have a profile when the selected one has none', async () => {
-    answers['/deployment-targets/available'] = () =>
-      jsonResponse(['east', 'west', 'north'].map((id) => ({ id, displayName: id.toUpperCase() })))
-    answers['/storage-profiles'] = (query) =>
-      jsonResponse(
-        query.get('deploymentTargetId') === 'west' ? [{ id: 'w', displayName: 'W' }] : [],
-      )
+  it('asks for the choice that has no default', async () => {
+    answers['/storage-profiles'] = () =>
+      jsonResponse(['fast', 'slow'].map((id) => ({ id, displayName: id })))
     await open('/postgres/new')
-    // Nothing else is missing while the target is not chosen yet.
-    expect(notes()).toEqual({ 'Deployment target': 'There is no default. Select one.' })
-    expect(field('Storage profile').querySelector('option')?.textContent).toBe(
-      'Select a target first',
-    )
+    expect(notes()).toEqual({ 'Storage profile': 'There is no default. Select one.' })
     expect(button('Create database').disabled).toBe(false)
-    await select('Deployment target', 'east')
-    await vi.waitFor(() =>
-      expect(notes()['Storage profile']).toBe(
-        'No storage profile for PostgreSQL fits EAST. Select WEST, which has one, or ask a platform administrator to add one for EAST.',
-      ),
-    )
-    expect(Object.keys(notes())).toEqual(['Storage profile'])
-    await select('Deployment target', 'west')
-    await vi.waitFor(() => expect(notes()).toEqual({}))
+    await select('Storage profile', 'fast')
+    expect(notes()).toEqual({})
   })
 
-  it('says that nothing exists when no target has a profile', async () => {
-    answers['/deployment-targets/available'] = () =>
-      jsonResponse(['east', 'west'].map((id) => ({ id, displayName: id.toUpperCase() })))
-    answers['/compute-profiles/available'] = () => jsonResponse([])
-    await open('/postgres/new')
-    await select('Deployment target', 'east')
-    await vi.waitFor(() =>
-      expect(notes()).toEqual({
-        'Compute profile':
-          'No compute profile is available for PostgreSQL. A platform administrator can add one.',
-      }),
-    )
-  })
-
-  it.each([
-    ['another target could not be read', 2],
-    ['there are more than five other targets', 7],
-  ])('speaks only about the selected target when %s', async (_, count) => {
-    answers['/deployment-targets/available'] = () =>
-      jsonResponse(Array.from({ length: count }, (_, i) => ({ id: `t${i}`, displayName: `T${i}` })))
-    const asked = new Set<string>()
-    answers['/storage-profiles'] = (query) => {
-      asked.add(query.get('deploymentTargetId')!)
-      return query.get('deploymentTargetId') === 't0' ? jsonResponse([]) : refused()
-    }
-    await open('/postgres/new')
-    await select('Deployment target', 't0')
-    await vi.waitFor(() =>
-      expect(notes()['Storage profile']).toBe(
-        'No storage profile for PostgreSQL is available on T0. A platform administrator can add one.',
-      ),
-    )
-    await act(async () => {})
-    expect([...asked]).toEqual(count > 6 ? ['t0'] : ['t0', 't1'])
-    expect(notes()['Storage profile']).toContain('available on T0')
-  })
-
-  it('names a missing target, and nothing that depends on it', async () => {
-    answers['/deployment-targets/available'] = () => jsonResponse([])
+  it('still offers the profiles while the scope is missing', async () => {
+    answers['/isolation-scopes'] = () => jsonResponse([])
     await open(path)
-    expect(notes()).toEqual({
-      'Storage profile': 'The cluster does not take new applications at the moment.',
-    })
+    expect(field('Storage profile').querySelectorAll('option').length).toBeGreaterThan(1)
   })
 
   it('names a missing isolation scope', async () => {

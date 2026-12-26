@@ -43,7 +43,7 @@ public sealed partial class DatabaseBrowserE2ETests
                 {
                     name = name + "-pg", resourceGroupId = hostGroup, version = 17, instances = 3, storage = 1,
                     replicationMode = "SynchronousHa", password, storageProfileId = postgresProfile.ProfileId,
-                    placement = new { deploymentTargetId = postgresProfile.TargetId },
+                    placement = new { },
                 },
                 ct);
             var postgresId = postgres.GetProperty("id").GetString()!;
@@ -74,7 +74,7 @@ public sealed partial class DatabaseBrowserE2ETests
             var originalUid = originalCluster.GetProperty("metadata").GetProperty("uid").GetString();
             var candidates = await BackupApiAsync(
                 HttpMethod.Get,
-                $"/api/v1/postgres/managed-database-candidates?deploymentTargetId={postgresProfile.TargetId}",
+                "/api/v1/postgres/managed-database-candidates",
                 null,
                 ct);
             var candidate = Assert.Single(

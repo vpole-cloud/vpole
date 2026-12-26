@@ -92,8 +92,6 @@ beforeEach(() => {
         },
       ])
     if (path.endsWith('/cluster')) return json(openCluster)
-    if (path.endsWith('/deployment-targets/available'))
-      return json([{ id: 'cluster', displayName: 'Cluster' }])
     if (path.endsWith('/compute-profiles/available'))
       return json([{ id: 'cpu', displayName: 'Small', isDefault: true }])
     if (path.endsWith('/storage-profiles'))
@@ -103,14 +101,8 @@ beforeEach(() => {
         storageGb: 6,
         workloadInstances: url.searchParams.get('usesExistingPostgres') === 'true' ? 12 : 15,
       })
-    if (path.endsWith('/managed-database-candidates')) {
-      const target = url.searchParams.get('deploymentTargetId')
-      return json(
-        offersMetadataCluster
-          ? [{ id: 'database', name: 'Shared HA database', deploymentTargetId: target }]
-          : [],
-      )
-    }
+    if (path.endsWith('/managed-database-candidates'))
+      return json(offersMetadataCluster ? [{ id: 'database', name: 'Shared HA database' }] : [])
     if (path.endsWith('/seaweedfs/'))
       return json({ items: [instance], pageNumber: 1, pageSize: 20, totalCount: 1 })
     if (path.endsWith('/seaweedfs/media') || path.endsWith('/seaweedfs/media/restore'))

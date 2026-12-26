@@ -116,7 +116,7 @@ and storage costs. Repository declarations use `spec.replicationMode: Synchronou
 minimum instance count.
 
 A replicated SeaweedFS resource may select an existing, healthy `SynchronousHa` PostgreSQL resource
-in its tenant and deployment target. Resources may belong to different groups or isolation scopes.
+in its tenant. Resources may belong to different groups or isolation scopes.
 The candidate list is a preview: admission and runtime verification recheck the owner, current
 placement, three distinct ready hosts, the primary's quorum, and an actual bounded SQL connection.
 A pending quorum, credential projection, or SQL probe keeps SeaweedFS pending.

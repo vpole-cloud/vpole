@@ -149,7 +149,7 @@ type PostgresBackupRecovery
                   Storage = Some(request.Resource.StorageGiB.GetValueOrDefault(request.Archive.Service.StorageGiB))
                   StorageProfileId = request.Resource.StorageProfileId
                   ComputeProfileId = Some request.Resource.ComputeProfileId
-                  Placement = Some(PlacementRequest(placement.IsolationScopeId, placement.DeploymentTargetId))
+                  Placement = Some(PlacementRequest(placement.IsolationScopeId))
                   ReplicationMode = Some PostgresReplicationMode.Asynchronous }
             let command =
                 { TenantId = request.Archive.Source.TenantId
@@ -157,7 +157,7 @@ type PostgresBackupRecovery
                   Configuration = configuration
                   Authority =
                     PostgresCreationAuthority.Recovery(
-                        origin, { RuntimeCellId = placement.RuntimeCellId }, recordTarget) }
+                        origin, { DeploymentTargetId = placement.DeploymentTargetId; RuntimeCellId = placement.RuntimeCellId }, recordTarget) }
             let! created = creator.CreateAsync(command, ct)
             match created with
             | PostgresCreationOutcome.Created _ -> return RestoreBackupOutcome(BackupRestoreInProgress())

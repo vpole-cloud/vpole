@@ -34,9 +34,7 @@ internal sealed class CreateWebServicePlatform(
 
     internal void RegisterContracts(IServiceCollection services, IMongoClient client)
     {
-        services.AddSingleton<ListEligibleDeploymentTargetsForNewWorkload>(Targets.ListEligibleAsync);
-        services.AddSingleton<ListEligiblePublicIngressDeploymentTargetsForNewWorkload>(
-            Targets.ListEligiblePublicIngressForNewWorkloadAsync);
+        services.AddSingleton<AdmitDeploymentTargetForNewWorkload>(Targets.AdmitForWorkloadPlacementAsync);
         services.AddSingleton<ResolveComputeProfile>((request, _) => Task.FromResult<ResolveComputeProfileOutcome>(
             new ResolvedComputeProfile(
                 "507f1f77bcf86cd799439097",

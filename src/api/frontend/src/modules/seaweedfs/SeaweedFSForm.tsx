@@ -17,7 +17,6 @@ import {
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { isBlocking, requirement, type Requirement } from '../../data/requirements'
-import { useCluster } from '../../data/useCluster'
 import { useResourceChoices } from '../../data/useResourceChoices'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
@@ -62,10 +61,10 @@ export function NewSeaweedFSView({
     refresh,
     groups,
     scopes,
+    cluster,
     compute,
     group,
     isolation,
-    target,
     computeProfile,
     storageProfile,
     profiles,
@@ -90,12 +89,11 @@ export function NewSeaweedFSView({
   const usesExistingPostgres = mode === 'Replicated' && metadataChoice === 'existing'
   const candidates = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
-    key: ['postgres', 'metadata-candidates', target],
-    enabled: active && usesExistingPostgres && Boolean(api.tenantId && target),
+    key: ['postgres', 'metadata-candidates'],
+    enabled: active && usesExistingPostgres && Boolean(api.tenantId),
     load: (signal) =>
       fetchPostgresManagedDatabaseCandidates(
         api.baseUrl,
-        target,
         origin.credential(),
         api.tenantId,
         signal,
@@ -105,13 +103,11 @@ export function NewSeaweedFSView({
   const postgresClusters = (candidates.resource ?? []).filter((item) =>
     tenant.can(postgresPermissions.write, { resourceGroupId: item.resourceGroupId }),
   )
-  const postgresRequirement: Requirement = !usesExistingPostgres
-    ? { kind: 'ready' }
-    : requirements.target.kind === 'ready' && target
-      ? requirement(candidates, postgresClusters, postgresId)
-      : { kind: 'waiting' }
+  const postgresRequirement: Requirement = usesExistingPostgres
+    ? requirement(candidates, postgresClusters, postgresId)
+    : { kind: 'ready' }
   const postgresCluster = candidates.isCurrent
-    ? postgresClusters.find((item) => item.id === postgresId && item.deploymentTargetId === target)
+    ? postgresClusters.find((item) => item.id === postgresId)
     : undefined
   const capacity = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
@@ -129,7 +125,6 @@ export function NewSeaweedFSView({
   })
   const [submitted, setSubmitted] = useState(false)
   const [validation, setValidation] = useState('')
-  const cluster = useCluster(active)
   const mutation = useScopedMutation(scopeKey)
   const dirty =
     !submitted &&
@@ -149,14 +144,6 @@ export function NewSeaweedFSView({
     onDirty('create', dirty)
     return () => onDirty('create', false)
   }, [dirty, onDirty])
-  const resetPlacement = () => {
-    setPostgresId('')
-    setComputeId('')
-    setStorageId('')
-  }
-  // The form does not ask for the cluster, so the first choice that needs it says why there is none.
-  const clusterMissing = isBlocking(requirements.target)
-  const storageRequirement = clusterMissing ? requirements.target : requirements.storage
   const note = (name: RequirementName) => (
     <RequirementNote
       name={name}
@@ -174,7 +161,7 @@ export function NewSeaweedFSView({
           <h1>Create SeaweedFS instance</h1>
         </div>
       </header>
-      <ClusterPauseNotice cluster={cluster} onCheck={refresh} />
+      <ClusterPauseNotice cluster={cluster} />
       <form
         className="database-form"
         onSubmit={(event) => {
@@ -262,7 +249,6 @@ export function NewSeaweedFSView({
                 onChange={(event) => {
                   setGroupId(event.target.value)
                   setScopeId('')
-                  resetPlacement()
                 }}
               >
                 <GroupOptions groups={groups.items} selected={group} state={requirements.group} />
@@ -282,7 +268,6 @@ export function NewSeaweedFSView({
                 value={isolation}
                 onChange={(event) => {
                   setScopeId(event.target.value)
-                  resetPlacement()
                 }}
               >
                 {!scopes.items.some((item) => item.id === isolation) && (
@@ -370,11 +355,7 @@ export function NewSeaweedFSView({
                   value={postgresId}
                   onChange={(event) => setPostgresId(event.target.value)}
                 >
-                  <RequirementPlaceholder
-                    state={postgresRequirement}
-                    choose="Select a cluster"
-                    waiting="Select a scope first"
-                  />
+                  <RequirementPlaceholder state={postgresRequirement} choose="Select a cluster" />
                   {postgresClusters.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
@@ -401,18 +382,14 @@ export function NewSeaweedFSView({
                 <span className="field-error">{error('Storage.SizeGb')}</span>
               )}
             </Field>
-            <Field label="Storage profile" note={note(clusterMissing ? 'target' : 'storage')}>
+            <Field label="Storage profile" note={note('storage')}>
               <select
                 className="field__control"
                 required
                 value={storageProfile}
                 onChange={(event) => setStorageId(event.target.value)}
               >
-                <RequirementPlaceholder
-                  state={storageRequirement}
-                  choose="Select a profile"
-                  waiting="Select a scope first"
-                />
+                <RequirementPlaceholder state={requirements.storage} choose="Select a profile" />
                 {profiles.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.displayName}
@@ -431,11 +408,7 @@ export function NewSeaweedFSView({
                 value={computeProfile}
                 onChange={(event) => setComputeId(event.target.value)}
               >
-                <RequirementPlaceholder
-                  state={requirements.compute}
-                  choose="Select a profile"
-                  waiting="Select a scope first"
-                />
+                <RequirementPlaceholder state={requirements.compute} choose="Select a profile" />
                 {compute.resource?.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.displayName}
@@ -470,7 +443,7 @@ export function NewSeaweedFSView({
             ['Resource group', requirements.group],
             ['Isolation scope', requirements.isolation],
             ['PostgreSQL cluster', postgresRequirement],
-            ['Storage profile', storageRequirement],
+            ['Storage profile', requirements.storage],
             ['Compute profile', requirements.compute],
           ]}
         />

@@ -321,7 +321,7 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var outcome = await Mediator.Send(
             new CreateDomainZoneRequest(
-                new CreateDomainZoneBody(deploymentTargetId, $"zone-{suffix}", $"zone-{suffix}"),
+                new CreateDomainZoneBody($"zone-{suffix}", $"zone-{suffix}"),
                 Data.TenantId,
                 Data.User));
         return Assert.IsType<TenantDomainZoneSnapshot>(outcome.AssertHandlerOutcome().Value).Id;

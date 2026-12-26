@@ -15,11 +15,11 @@ open Pole.Features.ResourceDeployments.Contracts
 
 /// Candidates the caller can see: synchronous high-availability clusters within the read scope.
 type ReadPostgresManagedDatabaseCandidates =
-    delegate of scope: TenantReadScope * deploymentTargetId: string * ct: CancellationToken -> Task<PostgresManagedDatabaseCandidate array>
+    delegate of scope: TenantReadScope * ct: CancellationToken -> Task<PostgresManagedDatabaseCandidate array>
 
 type MongoReadPostgresManagedDatabaseCandidates
     (clusters: IMongoCollection<PostgresCluster>, loadPlacements: LoadResourceDeploymentRuntimePlacements, loadSummaries: LoadResourceDeploymentSets) =
-    member _.InvokeAsync(scope: TenantReadScope, deploymentTargetId: string, ct: CancellationToken) =
+    member _.InvokeAsync(scope: TenantReadScope, ct: CancellationToken) =
         task {
             let tenantId = scope.TenantId
             let! found = clusters.Find(PostgresFilters.synchronousHa scope).SortBy(fun item -> item.Name).ToListAsync(ct)
@@ -38,8 +38,8 @@ type MongoReadPostgresManagedDatabaseCandidates
                         summary.ObservedGeneration = summary.DesiredGeneration &&
                         summary.ResourceRevision = cluster.Revision && summary.FixedReplicas >= 3
                     | _ -> false
-                if ready && placed.Length = 1 && placed[0].DeploymentTargetId = deploymentTargetId then
-                    Some(PostgresManagedDatabaseCandidate(cluster.Id, cluster.Name, deploymentTargetId, cluster.ResourceGroupId,
+                if ready && placed.Length = 1 then
+                    Some(PostgresManagedDatabaseCandidate(cluster.Id, cluster.Name, placed[0].DeploymentTargetId, cluster.ResourceGroupId,
                         placed[0].IsolationScopeId, cluster.Spec.Instances, cluster.Spec.ReplicationMode.ToString()))
                 else None) |> Seq.toArray
         }

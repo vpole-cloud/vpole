@@ -11,6 +11,7 @@ using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Application.Endpoints;
 using Pole.Features.ComputeProfiles.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
+using Pole.Features.DeploymentTargets.Application.Admission;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Tests.Integration.ComputeProfiles;
 using Pole.Tests.Integration.DeploymentTargets;
@@ -203,11 +204,13 @@ public sealed class CatalogTechnicalNameApiTests(
             });
         foreach (var alreadyRuns in new[] { false, true })
             Assert.Null(
-                await scope.ServiceProvider.GetRequiredService<ResolveOnlyDeploymentTarget>()(
-                    new OnlyDeploymentTargetRequest(
-                        Data.TenantId,
-                        ResourceTypeId.Create("pole/web-service"),
-                        alreadyRuns),
-                    default));
+                await scope.ServiceProvider
+                    .GetRequiredService<MongoResolveOnlyDeploymentTarget>()
+                    .InvokeAsync(
+                        new OnlyDeploymentTargetRequest(
+                            Data.TenantId,
+                            ResourceTypeId.Create("pole/web-service"),
+                            alreadyRuns),
+                        default));
     }
 }

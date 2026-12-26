@@ -48,7 +48,7 @@ const domainProblems: Record<string, string> = {
   'web-services.private-hostname-unavailable':
     'Enable public exposure in Configuration before attaching a hostname.',
   'deployment-targets.public-ingress-unavailable':
-    'This target needs a configured ingress class, issuer and public base domain. Ask the platform administrator to configure public ingress.',
+    'The cluster has no public access. A platform administrator can configure it.',
   'deployment-targets.new-workloads-unavailable':
     'New applications are paused. The cluster does not take new applications at the moment. What already runs keeps running.',
 }
@@ -151,7 +151,7 @@ export const fetchDomainZoneBindings = (
 
 export async function createDomainZone(
   apiBaseUrl: string,
-  input: { deploymentTargetId: string; label: string; technicalName: string },
+  input: { label: string; technicalName: string },
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,

@@ -13,12 +13,11 @@ import type {
 export async function fetchAvailableStorageProfiles(
   apiBaseUrl: string,
   resourceType: PoleResourceType,
-  deploymentTargetId: string,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) {
-  const query = new URLSearchParams({ resourceType, deploymentTargetId })
+  const query = new URLSearchParams({ resourceType })
 
   return fetchJson<AvailableStorageProfile[]>(
     `${apiBaseUrl}/api/v1/storage-profiles?${query.toString()}`,
@@ -67,16 +66,12 @@ export async function fetchAvailableDeploymentTargets(
 
 export async function fetchAvailableComputeProfiles(
   apiBaseUrl: string,
-  deploymentTargetId: string,
+  resourceType: PoleResourceType,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
-  resourceType = webServiceResourceType,
 ) {
-  const query = new URLSearchParams({
-    deploymentTargetId,
-    resourceType,
-  })
+  const query = new URLSearchParams({ resourceType })
   return fetchJson<AvailableComputeProfile[]>(
     `${apiBaseUrl}/api/v1/compute-profiles/available?${query.toString()}`,
     { headers: buildHeaders(token, tenantId), signal },

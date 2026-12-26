@@ -79,7 +79,7 @@ public abstract partial class DeclarativePipelineTestBase(
         });
         foreach (var descriptor in services.Where(item =>
                          (item.ServiceType == typeof(FenceDeploymentTargetWorkloadConfigurations) || item.ServiceType ==
-                             typeof(ListEligiblePublicIngressDeploymentTargetsForNewWorkload)) &&
+                             typeof(AdmitDeploymentTargetPublicIngressForNewWorkload)) &&
                          item.Lifetime == ServiceLifetime.Singleton)
                      .ToArray())
             services.Remove(descriptor);

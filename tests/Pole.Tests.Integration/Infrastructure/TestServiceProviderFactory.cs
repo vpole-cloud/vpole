@@ -149,11 +149,9 @@ public static class TestServiceProviderFactory
         services.AddSingleton(deploymentTargetLookup);
         services.AddSingleton<LookupDeploymentTarget>(deploymentTargetLookup.LookupAsync);
         services.AddSingleton<LookupDefaultDeploymentTarget>(deploymentTargetLookup.LookupDefaultAsync);
-        services.AddSingleton<ListEligibleDeploymentTargetsForNewWorkload>(deploymentTargetLookup.ListEligibleAsync);
+        services.AddSingleton<ResolveOnlyDeploymentTarget>(deploymentTargetLookup.ResolveOnlyAsync);
         services.AddSingleton<AdmitDefaultDeploymentTargetForNewWorkload>(
             deploymentTargetLookup.AdmitDefaultForNewWorkloadAsync);
-        services.AddSingleton<ListEligiblePublicIngressDeploymentTargetsForNewWorkload>(
-            deploymentTargetLookup.ListEligiblePublicIngressForNewWorkloadAsync);
         services.AddSingleton<AdmitDeploymentTargetPublicIngressForNewWorkload>(
             deploymentTargetLookup.AdmitForNewWorkloadAsync);
         services.AddSingleton<AdmitDeploymentTargetForWorkload>(deploymentTargetLookup.AdmitForWorkloadAsync);

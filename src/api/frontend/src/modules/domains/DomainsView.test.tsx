@@ -465,7 +465,6 @@ it('shows zone activity from the zone timeline', async () => {
 it('retains a dirty reservation across workspace tabs and exposes safe conflict guidance', async () => {
   await render()
   await click('Reserve zone')
-  await fill('Deployment target', 'target')
   await fill('Zone label', 'company')
   await fill('Technical name', 'company-zone')
   await click('All zones')
@@ -589,17 +588,32 @@ it('reserves no zone while new applications are paused', async () => {
   await render()
   await click('Reserve zone')
   expect(text()).toContain('New applications are paused')
-  expect(text()).not.toContain('No target has public ingress available')
+  expect(text()).not.toContain('The cluster has no public access')
   expect(container.querySelector('fieldset')!.disabled).toBe(true)
+})
+
+it('reserves no zone without public access, and says who can configure it', async () => {
+  targetAvailable = false
+  await render()
+  await click('Reserve zone')
+  await fill('Zone label', 'company')
+  await fill('Technical name', 'company-zone')
+  expect(text()).toContain('The cluster has no public access. Ask a platform administrator')
+  await act(async () =>
+    container
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  )
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
 })
 
 it('preserves a reservation draft when credentials refresh and sends the new credential', async () => {
   await render()
   await click('Reserve zone')
-  expect(requiredLabels(container)).toEqual(['Deployment target', 'Technical name', 'Zone label'])
-  await fill('Deployment target', 'target')
+  expect(requiredLabels(container)).toEqual(['Technical name', 'Zone label'])
   await fill('Zone label', 'draft')
   await fill('Technical name', 'draft-zone')
+  expect(text()).toContain('draft.apps.test')
   await render('Owner', 'alpha', '/domains', 'fresh')
   expect(field('Zone label').value).toBe('draft')
   await act(async () =>
@@ -611,6 +625,7 @@ it('preserves a reservation draft when credentials refresh and sends the new cre
     ([url, init]) => String(url).endsWith('/domain-zones') && init?.method === 'POST',
   )!
   expect(new Headers(post[1]?.headers).get('Authorization')).toBe('Bearer fresh')
+  expect(JSON.parse(String(post[1]!.body))).toEqual({ label: 'draft', technicalName: 'draft-zone' })
 })
 
 it('observes conservative binding hints without replacing an alias draft and respects public eligibility denial', async () => {

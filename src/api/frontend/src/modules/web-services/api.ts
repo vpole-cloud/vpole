@@ -194,7 +194,6 @@ export async function createWebService(
       spec: buildWebServiceSpec(input),
       placement: {
         isolationScopeId: input.isolationScopeId || null,
-        deploymentTargetId: input.deploymentTargetId || null,
         computeProfileId: input.computeProfileId || null,
       },
       replicas: input.replicas,

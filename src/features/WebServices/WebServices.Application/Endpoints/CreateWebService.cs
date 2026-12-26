@@ -56,19 +56,11 @@ public static class CreateWebService
     }
 }
 
-public sealed record CreateWebServiceTargetUnavailable(
-    string DeploymentTargetId
-);
-
-public union CreateWebServicePlacementError(
-    NoDeploymentTargetAcceptsWorkloads,
-    NoDeploymentTargetAcceptsPublicWorkloads,
-    CreateWebServiceTargetUnavailable);
-
 public union CreateWebServiceError(
     WebServiceNameAlreadyExists,
     ResourceGroupOwnershipError,
-    CreateWebServicePlacementError,
+    DeploymentTargetNewWorkloadAdmissionError,
+    DeploymentTargetPublicIngressAdmissionError,
     ComputeProfileResolutionError,
     GeneratedDomainZoneError,
     GeneratedHostnameBindingError,
@@ -80,8 +72,8 @@ public union CreateWebServiceOutcome(CreateWebServiceResponse, CreateWebServiceE
 
 public sealed class CreateWebServiceHandler(
     GetResourceGroupOwnership getResourceGroupOwnership,
-    ListEligibleDeploymentTargetsForNewWorkload listEligibleWorkloads,
-    ListEligiblePublicIngressDeploymentTargetsForNewWorkload listEligibleTargets,
+    AdmitDeploymentTargetForNewWorkload admitTarget,
+    AdmitDeploymentTargetPublicIngressForNewWorkload admitPublicIngress,
     ResolveComputeProfile resolveComputeProfile,
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
     GetOrCreateGeneratedDomainZones getOrCreateGeneratedDomainZones,
@@ -111,11 +103,10 @@ public sealed class CreateWebServiceHandler(
         var targetResult = await ResolveTargetAsync(
             request.TenantId,
             isolationScopeId,
-            request.Body.Placement.DeploymentTargetId?.Trim(),
             request.Body.Exposure,
             cancellationToken);
-        if (targetResult is CreateWebServicePlacementError targetError)
-            return Error(new CreateWebServiceError(targetError));
+        if (targetResult is CreateWebServiceError targetError)
+            return Error(targetError);
 
         var target = (ResolvedResourceDeploymentTarget)targetResult.Value;
         var computeResult = await resolveComputeProfile(
@@ -160,45 +151,42 @@ public sealed class CreateWebServiceHandler(
     private async Task<ResolveTargetOutcome> ResolveTargetAsync(
         string tenantId,
         string isolationScopeId,
-        string? requestedTargetId,
         WebServiceExposureMode exposureMode,
         CancellationToken cancellationToken)
     {
-        var workloadTargets = (await listEligibleWorkloads(cancellationToken))
-            .Where(target => target.AcceptsWorkloads && !target.DeletionRequested && target.Enabled)
-            .ToArray();
-        if (workloadTargets.Length == 0)
-            return new CreateWebServicePlacementError(new NoDeploymentTargetAcceptsWorkloads());
+        if (exposureMode is not WebServiceExposureMode.Public)
+        {
+            var admitted = await admitTarget(Admission(DeploymentTargetRequiredCapabilities.None), cancellationToken);
+            return admitted switch
+            {
+                DeploymentTargetLookupDto target => new ResolvedResourceDeploymentTarget(
+                    target.Id,
+                    target.WorkloadConfiguration.Revision,
+                    null),
+                DeploymentTargetNewWorkloadAdmissionError error => new CreateWebServiceError(error),
+            };
+        }
 
-        var eligible = exposureMode is WebServiceExposureMode.Public
-            ? (await listEligibleTargets(
-                new DeploymentTargetAdmissionRequest(
-                    tenantId,
-                    WebServiceResourceDeployment.ResourceType,
-                    isolationScopeId,
-                    ExplicitDeploymentTargetId: null,
-                    DeploymentTargetRequiredCapabilities.PublicIngress),
-                cancellationToken)).Select(target => new ResolvedResourceDeploymentTarget(
-                target.DeploymentTargetId,
-                target.WorkloadConfigurationRevision,
+        var published = await admitPublicIngress(
+            Admission(DeploymentTargetRequiredCapabilities.PublicIngress),
+            cancellationToken);
+        return published is DeploymentTargetPublicIngressDto ingress
+            ? new ResolvedResourceDeploymentTarget(
+                ingress.DeploymentTargetId,
+                ingress.WorkloadConfigurationRevision,
                 ResourceDeploymentIngressConfiguration.Create(
-                    target.IngressClassName,
-                    target.ClusterIssuerName,
-                    target.PublicBaseDomain,
-                    [])))
-            .ToArray()
-            : workloadTargets.Select(target =>
-                    new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null))
-                .ToArray();
+                    ingress.IngressClassName,
+                    ingress.ClusterIssuerName,
+                    ingress.PublicBaseDomain,
+                    []))
+            : new CreateWebServiceError(WebServiceDeploymentWorkflow.ToAdmissionError(published));
 
-        if (!string.IsNullOrEmpty(requestedTargetId))
-            return eligible.SingleOrDefault(target => target.DeploymentTargetId == requestedTargetId) is { } requested
-                ? requested
-                : new CreateWebServicePlacementError(new CreateWebServiceTargetUnavailable(requestedTargetId));
-
-        return eligible.SingleOrDefault() is { } only
-            ? only
-            : new CreateWebServicePlacementError(new NoDeploymentTargetAcceptsPublicWorkloads());
+        DeploymentTargetAdmissionRequest Admission(DeploymentTargetRequiredCapabilities capabilities) => new(
+            tenantId,
+            WebServiceResourceDeployment.ResourceType,
+            isolationScopeId,
+            ExplicitDeploymentTargetId: null,
+            capabilities);
     }
 
     private async Task<CreateDeploymentRequestOutcome> CreateDeploymentRequestAsync(
@@ -367,7 +355,7 @@ public sealed class CreateWebServiceHandler(
         QuotaAdmissionTransactionContext<CreateWebServiceOutcome> transaction,
         CreateWebServiceError error) => transaction.Abort(Error(error));
 
-    private union ResolveTargetOutcome(ResolvedResourceDeploymentTarget, CreateWebServicePlacementError);
+    private union ResolveTargetOutcome(ResolvedResourceDeploymentTarget, CreateWebServiceError);
 
     private union CreateDeploymentRequestOutcome(CreateResourceDeploymentRequest, CreateWebServiceError);
 }
@@ -403,12 +391,9 @@ public sealed class WebServiceExposureModeJsonConverter : JsonStringEnumConverte
     }
 }
 
-/// <summary>
-///     The one place where a web service runs. Without a deployment target, the only eligible target is used.
-/// </summary>
+/// <summary>The one place where a web service runs. The server adds the cluster.</summary>
 public sealed record WebServicePlacementRequest(
     string? IsolationScopeId = null,
-    string? DeploymentTargetId = null,
     string? ComputeProfileId = null
 );
 
@@ -467,7 +452,6 @@ public sealed class WebServicePlacementRequestValidator : AbstractValidator<WebS
     public WebServicePlacementRequestValidator()
     {
         RuleFor(placement => placement.IsolationScopeId).OptionalMongoObjectId("Isolation scope ID");
-        RuleFor(placement => placement.DeploymentTargetId).OptionalMongoObjectId("Deployment target ID");
         RuleFor(placement => placement.ComputeProfileId).OptionalMongoObjectId("Compute profile ID");
     }
 }

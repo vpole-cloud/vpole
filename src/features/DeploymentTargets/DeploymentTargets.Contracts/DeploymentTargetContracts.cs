@@ -156,7 +156,8 @@ public enum DeploymentTargetRequiredCapabilities
 /// <summary>
 ///     Describes a placement-admission decision. Targets are currently platform-shared, but tenant
 ///     and resource context are deliberately carried at this boundary so tenant-owned and allowlisted
-///     targets can be introduced without changing callers again.
+///     targets can be introduced without changing callers again. Only a caller with a stored placement names the
+///     target. Without an ID the only target is checked.
 /// </summary>
 public sealed record DeploymentTargetAdmissionRequest(
     string TenantId,
@@ -270,6 +271,7 @@ public union DeploymentTargetPublicIngressAdmissionError(
     DeploymentTargetPublicIngressUnavailable);
 
 public union DeploymentTargetDomainReservationAdmissionError(
+    NoDeploymentTargetAcceptsWorkloads,
     DeploymentTargetNotFound,
     DeploymentTargetDisabled,
     DeploymentTargetDeletionRequested,
@@ -286,16 +288,6 @@ public delegate Task<DeploymentTargetPublicIngressAdmissionResult> AdmitDeployme
     CancellationToken cancellationToken = default);
 
 /// <summary>
-///     Lists every target that is currently eligible for a public workload placement.
-///     Consumers own any request-specific selection rule; this provider owns eligibility
-///     and the immutable ingress configuration snapshot.
-/// </summary>
-public delegate Task<IReadOnlyList<DeploymentTargetPublicIngressDto>>
-    ListEligiblePublicIngressDeploymentTargetsForNewWorkload(
-        DeploymentTargetAdmissionRequest request,
-        CancellationToken cancellationToken = default);
-
-/// <summary>
 ///     Resolves public ingress for a tenant domain reservation without forcing the domain feature to
 ///     translate provider-owned expected errors into shared application failures.
 /// </summary>
@@ -306,7 +298,6 @@ public union AdmitDeploymentTargetPublicIngressForDomainReservationOutcome(
 public delegate Task<AdmitDeploymentTargetPublicIngressForDomainReservationOutcome>
     AdmitDeploymentTargetPublicIngressForDomainReservation(
         string tenantId,
-        string deploymentTargetId,
         CancellationToken cancellationToken = default);
 
 /// <summary>
@@ -329,13 +320,6 @@ public union DefaultDeploymentTargetLookupError(DefaultDeploymentTargetNotConfig
 public union LookupDefaultDeploymentTargetOutcome(DeploymentTargetLookupDto, DefaultDeploymentTargetLookupError);
 
 public delegate Task<LookupDefaultDeploymentTargetOutcome> LookupDefaultDeploymentTarget(
-    CancellationToken cancellationToken = default);
-
-/// <summary>
-///     Lists targets that currently accept new workloads. Consumers that need an unambiguous choice
-///     must make that choice explicit or call one of the admission capabilities instead.
-/// </summary>
-public delegate Task<IReadOnlyList<DeploymentTargetLookupDto>> ListEligibleDeploymentTargetsForNewWorkload(
     CancellationToken cancellationToken = default);
 
 public union DefaultDeploymentTargetWorkloadAdmissionError(

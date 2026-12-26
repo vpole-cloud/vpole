@@ -374,18 +374,10 @@ it('lists active isolation scopes by name and sends the chosen identity with ten
     Authorization: 'Bearer test-token',
     'X-Pole-Tenant-ID': 'alpha',
   })
-  const targetRequests = () =>
-    fetchMock.mock.calls.filter(([url]) => String(url).includes('/deployment-targets/available'))
-  expect(new URL(String(targetRequests().at(-1)![0])).searchParams.get('isolationScopeId')).toBe(
-    'default-id',
-  )
   await act(async () => {
     selector.value = 'production-id'
     selector.dispatchEvent(new Event('change', { bubbles: true }))
   })
-  expect(new URL(String(targetRequests().at(-1)![0])).searchParams.get('isolationScopeId')).toBe(
-    'production-id',
-  )
   await submit()
   const [, request] = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
   expect(JSON.parse(request!.body as string).placement.isolationScopeId).toBe('production-id')
@@ -801,7 +793,7 @@ it('keeps the catalog separate, then creates an image with auth/tenant headers a
     name: 'sample',
     resourceGroupId: group.id,
     exposure: 'Private',
-    placement: { deploymentTargetId: target.id },
+    placement: { isolationScopeId: null, computeProfileId: null },
     replicas: 1,
   })
   expect(visibleText()).toContain('Service overview')

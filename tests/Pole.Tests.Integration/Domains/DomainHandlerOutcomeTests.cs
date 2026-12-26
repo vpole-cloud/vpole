@@ -15,20 +15,15 @@ public sealed class DomainHandlerOutcomeTests
     public async Task List_wraps_tenant_scoped_snapshots_in_its_request_outcome()
     {
         const string tenantId = "507f1f77bcf86cd799439011";
-        const string deploymentTargetId = "507f1f77bcf86cd799439012";
         string? receivedTenantId = null;
-        string? receivedDeploymentTargetId = null;
-        LoadTenantDomainZones loadZones = (
-            requestedTenantId, requestedDeploymentTargetId,
-            _) =>
+        LoadTenantDomainZones loadZones = (requestedTenantId, _) =>
         {
             receivedTenantId = requestedTenantId;
-            receivedDeploymentTargetId = requestedDeploymentTargetId;
             return Task.FromResult<IReadOnlyList<TenantDomainZoneSnapshot>>([]);
         };
         var handler = new GetDomainZonesHandler(loadZones, null!);
 
-        var outcome = await handler.HandleAsync(new GetDomainZonesRequest(tenantId, deploymentTargetId));
+        var outcome = await handler.HandleAsync(new GetDomainZonesRequest(tenantId));
 
         var zones = outcome switch
         {
@@ -37,6 +32,5 @@ public sealed class DomainHandlerOutcomeTests
         };
         Assert.Empty(zones);
         Assert.Equal(tenantId, receivedTenantId);
-        Assert.Equal(deploymentTargetId, receivedDeploymentTargetId);
     }
 }

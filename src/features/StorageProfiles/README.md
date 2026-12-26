@@ -67,16 +67,16 @@ GET    /api/v1/platform/storage/observation?deploymentTargetId=...
   (`deployment-targets.reference-change-rejected`) and lists the targets.
 - An unavailable target returns `503` (`storage-profiles.discovery-unavailable`).
 
-Tenants list the profiles they can use for one resource type and target:
+Tenants list the profiles they can use for one resource type:
 
 ```http
-GET /api/v1/storage-profiles?resourceType=...&deploymentTargetId=...
+GET /api/v1/storage-profiles?resourceType=...
 X-Pole-Tenant-ID: <tenant-id>
 ```
 
 This needs `pole/storage-profiles.read`, which every tenant member has. The list contains enabled profiles
-that allow the tenant and the resource type and whose storage class exists on the target now. It hides storage
-class names and the other tenants that have access.
+that allow the tenant and the resource type and whose storage class exists on the cluster now. It hides storage
+class names and the other tenants that have access. A pause of new applications does not empty it.
 
 The feature stores no tenant-owned documents. A profile only lists the IDs of its selected tenants. Inventory
 rows can show the owning tenant and resource, read from Pole metadata, and only administrators see them.

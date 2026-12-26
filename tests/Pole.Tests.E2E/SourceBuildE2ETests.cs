@@ -664,7 +664,6 @@ public sealed class SourceBuildE2ETests(
                 placement = new
                 {
                     isolationScopeId = (string?)null,
-                    deploymentTargetId = (string?)null,
                     computeProfileId = (string?)null,
                 },
                 replicas = 1,

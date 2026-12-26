@@ -67,7 +67,7 @@ public static class TestData
             Name: name,
             ResourceGroupId: resourceGroupId,
             Spec: ValidWebServiceSpec(),
-            Placement: new WebServicePlacementRequest(DeploymentTargetId: DefaultDeploymentTargetId),
+            Placement: new WebServicePlacementRequest(),
             Tags: ImmutableHashSet<string>.Empty,
             Exposure: WebServiceExposureMode.Public,
             Replicas: 2),

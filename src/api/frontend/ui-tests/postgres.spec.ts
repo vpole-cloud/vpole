@@ -149,21 +149,27 @@ test('a user who may not read the credentials still sees the address', async ({ 
   await expect(main.getByRole('button', { name: 'More actions' })).toHaveCount(0)
 })
 
-test('two targets need a choice, and every setting of the API can be set', async ({
+test('two storage profiles without a default need a choice, and every setting of the API can be set', async ({
   page,
   api,
 }) => {
   world(api)
-  api.json('GET', '/api/v1/deployment-targets/available', [
-    availableDeploymentTarget,
-    { ...availableDeploymentTarget, id: 'target-2', displayName: 'Secondary cluster' },
-  ])
+  api.json(
+    'GET',
+    '/api/v1/storage-profiles',
+    ['Standard', 'Fast'].map((displayName) => ({
+      ...availableStorageProfile,
+      id: displayName.toLowerCase(),
+      displayName,
+      isDefault: false,
+    })),
+  )
   const main = page.getByRole('main')
   await page.goto('/postgres/new')
   // The settings that need a choice are open, and the field says why.
   await expect(main.getByText('There is no default. Select one.')).toBeVisible()
   await main.getByLabel('Name', { exact: true }).fill('orders')
-  await main.getByLabel('Deployment target').selectOption('target-2')
+  await main.getByLabel('Storage profile').selectOption('fast')
   await main.getByRole('radio', { name: 'High availability' }).check()
   await expect(main.getByLabel('Instances', { exact: true })).toHaveValue('3')
   await main.getByLabel('Instances', { exact: true }).fill('5')
@@ -181,7 +187,7 @@ test('two targets need a choice, and every setting of the API can be set', async
     storage: 20,
     version: 16,
     password: 'my-own-test-password',
-    placement: { deploymentTargetId: 'target-2' },
+    storageProfileId: 'fast',
   })
 })
 

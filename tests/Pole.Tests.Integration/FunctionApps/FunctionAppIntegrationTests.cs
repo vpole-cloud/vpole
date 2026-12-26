@@ -147,7 +147,7 @@ public sealed class FunctionAppIntegrationTests(
                     group.Id,
                     RevisionRequest("*/5 * * * *"),
                     [],
-                    Placement: new FunctionPlacementRequest(TestData.DefaultDeploymentTargetId, scope.Id)),
+                    Placement: new FunctionPlacementRequest(scope.Id)),
                 Data.TenantId,
                 Data.User))).RequireSuccess();
         var placement = await DbContext.ResourceDeployments

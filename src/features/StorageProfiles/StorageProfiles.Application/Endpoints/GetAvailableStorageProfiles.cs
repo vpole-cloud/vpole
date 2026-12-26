@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.StorageProfiles.Application.Catalog;
 using Pole.Features.StorageProfiles.Application.Common;
 using Pole.Features.StorageProfiles.Application.Discovery;
@@ -21,7 +22,6 @@ namespace Pole.Features.StorageProfiles.Application.Endpoints;
 [RequiresTenantPermission(StorageProfilesPermissions.Read)]
 public sealed record GetAvailableStorageProfilesRequest(
     [FromQuery] string ResourceType,
-    [FromQuery] string DeploymentTargetId,
     [FromTenantHeader] string TenantId
 ) : IMediatorRequest<GetAvailableStorageProfilesOutcome>, ITenantOperation;
 
@@ -30,6 +30,7 @@ public union GetAvailableStorageProfilesOutcome(
     KubernetesStorageDiscoveryUnavailable);
 
 public sealed class GetAvailableStorageProfilesHandler(
+    ResolveOnlyDeploymentTarget resolveTarget,
     DiscoverKubernetesStorageClassNames discoverStorageClassNames,
     LoadAvailableStorageProfiles loadAvailableStorageProfiles
 ) : IMediatorOutcomeHandler<GetAvailableStorageProfilesRequest, GetAvailableStorageProfilesOutcome>
@@ -38,19 +39,24 @@ public sealed class GetAvailableStorageProfilesHandler(
         GetAvailableStorageProfilesRequest request,
         CancellationToken cancellationToken = default)
     {
-        var deploymentTargetId = request.DeploymentTargetId.Trim();
         var resourceType = ResourceTypeId.Create(request.ResourceType);
-        var storageClassesResult = await discoverStorageClassNames(deploymentTargetId, cancellationToken);
+        // The list stays available during a pause: a resource that already runs can still grow its storage.
+        if (await resolveTarget(
+                new OnlyDeploymentTargetRequest(request.TenantId, resourceType, AlreadyRuns: true),
+                cancellationToken) is not { } target)
+            return Array.Empty<AvailableStorageProfileDto>();
+
+        var storageClassesResult = await discoverStorageClassNames(target.Id, cancellationToken);
         if (storageClassesResult is KubernetesStorageDiscoveryUnavailable error)
             return error;
 
         var knownStorageClassNames = (IReadOnlySet<string>)storageClassesResult.Value;
         var profiles = await loadAvailableStorageProfiles(
-            new StorageProfileAvailabilityQuery(request.TenantId, deploymentTargetId, resourceType),
+            new StorageProfileAvailabilityQuery(request.TenantId, target.Id, resourceType),
             cancellationToken);
 
         return profiles.Where(profile => profile.TargetMappings.Any(mapping =>
-                string.Equals(mapping.DeploymentTargetId, deploymentTargetId, StringComparison.Ordinal) &&
+                string.Equals(mapping.DeploymentTargetId, target.Id, StringComparison.Ordinal) &&
                 knownStorageClassNames.Contains(mapping.StorageClassName)))
             .Select(profile => profile.ToAvailableDto())
             .ToArray();
@@ -64,7 +70,6 @@ public sealed class GetAvailableStorageProfilesRequestValidator : AbstractValida
         RuleFor(request => request.ResourceType)
             .Must(value => ResourceTypeId.TryCreate(value, out _))
             .WithMessage("Resource type is invalid.");
-        RuleFor(request => request.DeploymentTargetId).MongoObjectId("Deployment target ID");
         RuleFor(request => request.TenantId).MongoObjectId(TenantHeaders.TenantId);
     }
 }

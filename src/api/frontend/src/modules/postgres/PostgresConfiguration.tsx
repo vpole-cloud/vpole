@@ -47,7 +47,7 @@ export function PostgresConfiguration({
   const scopeKey = `${origin.identity}:${cluster.id}`
   const compute = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
-    key: eligibilityKeys.compute(postgresType, cluster.placement.deploymentTargetId),
+    key: eligibilityKeys.compute(postgresType),
     active,
     realtime: [
       ...groupInterests(api.tenantId, cluster.resourceGroupId),
@@ -57,11 +57,10 @@ export function PostgresConfiguration({
     load: (signal) =>
       fetchAvailableComputeProfiles(
         api.baseUrl,
-        cluster.placement.deploymentTargetId,
+        postgresType,
         origin.credential(),
         api.tenantId,
         signal,
-        postgresType,
       ),
   })
   const [configuration, setConfiguration] = useState(() => postgresConfiguration(cluster))

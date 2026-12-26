@@ -50,14 +50,6 @@ public sealed class WebServiceAuditTests(
     [Fact]
     public async Task Replica_changes_are_recorded_with_their_values()
     {
-        var secondTargetId = ObjectId.GenerateNewId().ToString();
-        Services.GetRequiredService<TestDeploymentTargetLookup>()
-            .AddEligibleTarget(secondTargetId, "apps.second.test.local");
-        await Fixture.Database
-            .GetCollection<ComputeProfile>("ComputeProfiles")
-            .ReplaceOneAsync(
-                profile => profile.Id == TestData.DefaultComputeProfileId,
-                TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, secondTargetId]));
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var request = Data.CreateWebServiceRequest(group.Id);
         var created = (await Mediator.Send(
@@ -65,7 +57,6 @@ public sealed class WebServiceAuditTests(
             {
                 Body = request.Body with
                 {
-                    Placement = new WebServicePlacementRequest(DeploymentTargetId: secondTargetId),
                     Replicas = 3,
                 },
             })).AssertSuccess();

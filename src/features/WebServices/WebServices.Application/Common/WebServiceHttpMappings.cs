@@ -80,7 +80,10 @@ public static class WebServiceHttpMappings
             "web-services.name-already-exists",
             "Web service name already exists"),
         ResourceGroupOwnershipError ownership => ResourceGroupContractHttpMappings.MapOwnershipError(ownership),
-        CreateWebServicePlacementError placement => MapCreatePlacementError(placement),
+        DeploymentTargetNewWorkloadAdmissionError target => DeploymentTargetContractHttpMappings
+            .MapNewWorkloadAdmissionError(target),
+        DeploymentTargetPublicIngressAdmissionError target => DeploymentTargetContractHttpMappings
+            .MapPublicIngressAdmissionError(target),
         ComputeProfileResolutionError compute => ComputeProfileContractHttpMappings.MapResolutionError(compute),
         GeneratedDomainZoneError zone => DomainContractHttpMappings.MapGeneratedZoneError(zone),
         GeneratedHostnameBindingError binding => DomainContractHttpMappings.MapGeneratedBindingError(binding),
@@ -290,20 +293,6 @@ public static class WebServiceHttpMappings
             "Web service has no active resource deployments",
             ("webServiceId", empty.WebServiceId)),
         WebServiceImageTagAuthorizationError authorization => MapImageTagAuthorizationError(authorization),
-    };
-
-    private static HttpProblem MapCreatePlacementError(CreateWebServicePlacementError error) => error switch
-    {
-        NoDeploymentTargetAcceptsWorkloads => DeploymentTargetContractHttpMappings.NewWorkloadsUnavailable(),
-        NoDeploymentTargetAcceptsPublicWorkloads => Problem(
-            HttpStatusCode.Conflict,
-            "deployment-targets.no-public-workload-target",
-            "No deployment target accepts public web-service workloads"),
-        CreateWebServiceTargetUnavailable unavailable => Problem(
-            HttpStatusCode.Conflict,
-            "deployment-targets.unavailable-for-web-service",
-            "The selected deployment target is unavailable for this web-service placement",
-            ("deploymentTargetId", unavailable.DeploymentTargetId)),
     };
 
     private static HttpProblem Problem(

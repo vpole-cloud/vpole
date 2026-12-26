@@ -26,19 +26,17 @@ public sealed class DomainZoneLoadCapabilityTests(
         var tenantId = ObjectId.GenerateNewId().ToString();
         var otherTenantId = ObjectId.GenerateNewId().ToString();
         var deploymentTargetId = ObjectId.GenerateNewId().ToString();
-        var otherDeploymentTargetId = ObjectId.GenerateNewId().ToString();
         var zone = CreateZone(tenantId, deploymentTargetId, "api");
-        var otherTargetZone = CreateZone(tenantId, otherDeploymentTargetId, "internal");
         var foreignZone = CreateZone(otherTenantId, deploymentTargetId, "foreign");
         await Fixture.Database
             .GetCollection<TenantDomainZone>(DomainCollectionNames.TenantDomainZones)
-            .InsertManyAsync([zone, otherTargetZone, foreignZone]);
+            .InsertManyAsync([zone, foreignZone]);
         var zones = Fixture.Database.GetCollection<TenantDomainZone>(DomainCollectionNames.TenantDomainZones);
         var loadZone = new MongoLoadTenantDomainZone(zones);
         var loadZones = new MongoLoadTenantDomainZones(zones);
 
         var foreignLookup = await loadZone.InvokeAsync(tenantId, foreignZone.Id);
-        var selected = await loadZones.InvokeAsync(tenantId, deploymentTargetId);
+        var selected = await loadZones.InvokeAsync(tenantId);
 
         var notFound = Assert.IsType<DomainZoneNotFound>(foreignLookup.Value);
         Assert.Equal(foreignZone.Id, notFound.ZoneId);

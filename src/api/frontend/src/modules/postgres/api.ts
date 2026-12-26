@@ -138,14 +138,11 @@ export async function rotatePostgresPassword(
 
 export const fetchPostgresManagedDatabaseCandidates = (
   apiBaseUrl: string,
-  deploymentTargetId: string,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
-) => {
-  const query = new URLSearchParams({ deploymentTargetId })
-  return fetchJson<PostgresManagedDatabaseCandidate[]>(
-    `${apiBaseUrl}/api/v1/postgres/managed-database-candidates?${query}`,
+) =>
+  fetchJson<PostgresManagedDatabaseCandidate[]>(
+    `${apiBaseUrl}/api/v1/postgres/managed-database-candidates`,
     { headers: buildHeaders(token, tenantId), signal },
   )
-}

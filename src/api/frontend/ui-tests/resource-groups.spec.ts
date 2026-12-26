@@ -14,7 +14,6 @@ import {
 } from './support/layout'
 import {
   availableComputeProfile,
-  availableDeploymentTarget,
   defaultIsolationScope,
   observation,
   placement,
@@ -282,7 +281,6 @@ const twoGroups = (api: FakePoleApi) => {
   ])
   for (const list of ['postgres', 'redis-services', 'seaweedfs'])
     api.on('GET', `/api/v1/${list}`, (request) => ({ body: pageOf(request) }))
-  api.json('GET', '/api/v1/deployment-targets/available', [availableDeploymentTarget])
   api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
   api.json('GET', '/api/v1/storage-profiles', [seaweedFSStorageProfile])
   api.json('GET', '/api/v1/postgres/supported-versions', { from: 15, to: 17 })

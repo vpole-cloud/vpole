@@ -400,8 +400,6 @@ test('a replicated instance can keep its filer metadata on an existing PostgreSQ
   await expect(
     page.getByRole('main').getByRole('heading', { name: 'objects', exact: true }),
   ).toBeVisible()
-  const [candidates] = api.requestsTo('GET', '/api/v1/postgres/managed-database-candidates')
-  expect(candidates.query.get('deploymentTargetId')).toBe(availableDeploymentTarget.id)
   const [creation] = api.requestsTo('POST', '/api/v1/seaweedfs')
   expect(tenantOf(creation.headers)).toBe(alpha.id)
   expect(creation.body).toEqual({

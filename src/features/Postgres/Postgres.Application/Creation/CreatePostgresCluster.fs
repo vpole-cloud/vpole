@@ -32,7 +32,7 @@ type PostgresCreationConfiguration =
       Placement: PlacementRequest option
       ReplicationMode: PostgresReplicationMode option }
 
-type PostgresRestorePlacement = { RuntimeCellId: string }
+type PostgresRestorePlacement = { DeploymentTargetId: string; RuntimeCellId: string }
 
 type PostgresCreationAuthority =
     /// A new cluster requested by an actor, who is recorded as its creator.
@@ -84,14 +84,10 @@ type private CreatePostgresClusterPreparation =
 
 [<RequireQualifiedAccess>]
 module private CreatePostgresClusterWorkflow =
-    let private placementIds (request: PostgresCreationCommand) =
-        let value selector =
-            request.Configuration.Placement
-            |> Option.bind (fun placement ->
-                let value = selector placement
-                if String.IsNullOrWhiteSpace value then None else Some value)
-
-        value (fun placement -> placement.IsolationScopeId), value (fun placement -> placement.DeploymentTargetId)
+    let private isolationScopeId (request: PostgresCreationCommand) =
+        request.Configuration.Placement
+        |> Option.map _.IsolationScopeId
+        |> Option.filter (String.IsNullOrWhiteSpace >> not)
 
     let private resolvedTarget (target: DeploymentTargetLookupDto) =
         let ingress =
@@ -116,21 +112,21 @@ module private CreatePostgresClusterWorkflow =
         cancellationToken
         =
         task {
-            let isolationScopeId, explicitDeploymentTargetId = placementIds request
-            let bootstrap, password =
+            let bootstrap, password, restoredTargetId =
                 match request.Authority with
-                | PostgresCreationAuthority.NewCluster(password, _) -> FreshPostgresBootstrap() :> PostgresClusterBootstrap, password
-                | PostgresCreationAuthority.Recovery(origin, _, _) ->
+                | PostgresCreationAuthority.NewCluster(password, _) -> FreshPostgresBootstrap() :> PostgresClusterBootstrap, password, null
+                | PostgresCreationAuthority.Recovery(origin, placement, _) ->
                     RecoveryPostgresBootstrap(origin) :> PostgresClusterBootstrap,
-                    Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))
+                    Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
+                    placement.DeploymentTargetId
 
             let! targetResult =
                 admitDeploymentTarget.Invoke(
                     DeploymentTargetAdmissionRequest(
                         request.TenantId,
                         PostgresResourceDeployment.ResourceType,
-                        isolationScopeId |> Option.toObj,
-                        explicitDeploymentTargetId |> Option.toObj,
+                        isolationScopeId request |> Option.toObj,
+                        restoredTargetId,
                         DeploymentTargetRequiredCapabilities.None
                     ),
                     cancellationToken
@@ -218,7 +214,7 @@ module private CreatePostgresClusterWorkflow =
                                     { Cluster = cluster
                                       Credential = credential
                                       DeploymentId = ObjectId.GenerateNewId().ToString()
-                                      IsolationScopeId = isolationScopeId
+                                      IsolationScopeId = isolationScopeId request
                                       Target = resolvedTarget target
                                       Compute = PostgresResourceDeploymentMappings.compute computeProfile
                                       Storage = PostgresResourceDeploymentMappings.storage storageProfile

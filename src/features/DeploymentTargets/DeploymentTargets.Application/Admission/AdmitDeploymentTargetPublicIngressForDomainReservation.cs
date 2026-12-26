@@ -1,20 +1,26 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using MongoDB.Driver;
+using Pole.Features.DeploymentTargets.Application.Mongo;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.DeploymentTargets.Domain;
 
 namespace Pole.Features.DeploymentTargets.Application.Admission;
 
 internal sealed class MongoAdmitDeploymentTargetPublicIngressForDomainReservation(
-    AdmitDeploymentTargetForWorkload admitDeploymentTargetForWorkload
+    AdmitDeploymentTargetForWorkload admitDeploymentTargetForWorkload,
+    IMongoCollection<DeploymentTarget> deploymentTargets
 )
 {
     public async Task<AdmitDeploymentTargetPublicIngressForDomainReservationOutcome> InvokeAsync(
         string tenantId,
-        string deploymentTargetId,
         CancellationToken cancellationToken = default)
     {
-        var admitted = await admitDeploymentTargetForWorkload(deploymentTargetId, cancellationToken);
+        if (await deploymentTargets.FindOnlyAsync(cancellationToken) is not { } only)
+            return new DeploymentTargetDomainReservationAdmissionError(new NoDeploymentTargetAcceptsWorkloads());
+
+        var admitted = await admitDeploymentTargetForWorkload(only.Id, cancellationToken);
         if (admitted is DeploymentTargetWorkloadAdmissionError admissionError)
             return admissionError switch
             {

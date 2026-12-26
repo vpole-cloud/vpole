@@ -12,7 +12,7 @@ namespace Pole.Tests.Integration.Domains;
 public sealed class DomainRequestValidatorTests
 {
     [Fact]
-    public async Task Create_requires_body_tenant_target_and_unreserved_dns_label()
+    public async Task Create_requires_body_tenant_and_unreserved_dns_label()
     {
         var validator = new CreateDomainZoneRequestValidator();
 
@@ -24,7 +24,6 @@ public sealed class DomainRequestValidatorTests
         var reserved = await validator.ValidateAsync(
             new CreateDomainZoneRequest(
                 new CreateDomainZoneBody(
-                    ObjectId.GenerateNewId().ToString(),
                     $"{TenantDomainZoneLabelPolicy.GeneratedPrefix}acme-12345678",
                     "zone-" + ObjectId.GenerateNewId()),
                 ObjectId.GenerateNewId().ToString(),
@@ -33,10 +32,7 @@ public sealed class DomainRequestValidatorTests
 
         var invalidLabel = await validator.ValidateAsync(
             new CreateDomainZoneRequest(
-                new CreateDomainZoneBody(
-                    ObjectId.GenerateNewId().ToString(),
-                    "invalid.label",
-                    "zone-" + ObjectId.GenerateNewId()),
+                new CreateDomainZoneBody("invalid.label", "zone-" + ObjectId.GenerateNewId()),
                 ObjectId.GenerateNewId().ToString(),
                 new CurrentUser("validation-user", null)));
         Assert.Contains(invalidLabel.Errors, error => error.PropertyName == "Body.Label");
@@ -49,12 +45,11 @@ public sealed class DomainRequestValidatorTests
             new GetDomainZoneRequest("invalid", "invalid"));
         var delete = await new DeleteDomainZoneRequestValidator().ValidateAsync(
             new DeleteDomainZoneRequest("invalid", "invalid", new CurrentUser("validation-user", null)));
-        var list = await new GetDomainZonesRequestValidator().ValidateAsync(
-            new GetDomainZonesRequest("invalid", "invalid"));
+        var list = await new GetDomainZonesRequestValidator().ValidateAsync(new GetDomainZonesRequest("invalid"));
 
         Assert.Equal(2, get.Errors.Count);
         Assert.Equal(2, delete.Errors.Count);
-        Assert.Equal(2, list.Errors.Count);
+        Assert.Single(list.Errors);
         Assert.All(
             new[] { get, delete, list },
             result => Assert.Contains(

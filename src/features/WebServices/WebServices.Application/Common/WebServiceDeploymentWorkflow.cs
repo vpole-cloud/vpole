@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.WebServices.Domain;
 using Pole.Features.WebServices.Events;
@@ -89,4 +90,17 @@ internal static class WebServiceDeploymentWorkflow
             ResourceDeploymentStatus.Failed when !deployment.Retryable => WebServiceReleaseDeploymentOutcome.Failed,
             _ => WebServiceReleaseDeploymentOutcome.Pending,
         };
+
+    internal static DeploymentTargetPublicIngressAdmissionError ToAdmissionError(
+        DeploymentTargetPublicIngressAdmissionResult outcome) => outcome switch
+    {
+        DeploymentTargetPublicIngressDto => throw new InvalidOperationException(
+            "Public ingress admission returned an inconsistent result."),
+        DeploymentTargetNotFound error => error,
+        DeploymentTargetDisabled error => error,
+        DeploymentTargetDeletionRequested error => error,
+        DeploymentTargetNewWorkloadsDisabled error => error,
+        NoDeploymentTargetAcceptsPublicWorkloads error => error,
+        DeploymentTargetPublicIngressUnavailable error => error,
+    };
 }

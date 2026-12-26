@@ -55,7 +55,7 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
             ObjectId.GenerateNewId().ToString(),
             ResourceTypeId.Create("pole/web-service"),
             IsolationScopeId: null,
-            ExplicitDeploymentTargetId: null,
+            ExplicitDeploymentTargetId: publicTarget.Id,
             DeploymentTargetRequiredCapabilities.PublicIngress);
 
         var available = await admission(request);
@@ -171,6 +171,58 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
     }
 
     [Fact]
+    public async Task WithoutAnId_TheOnlyTargetIsAdmitted()
+    {
+        await Fixture.DbContext.DeploymentTargets.DeleteManyAsync(FilterDefinition<DeploymentTarget>.Empty);
+        Assert.IsType<NoDeploymentTargetAcceptsWorkloads>(await RefusalAsync());
+
+        var target = CreateTarget("apps.example.test");
+        await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
+        var (workload, ingress, domain) = await AdmitWithoutIdAsync();
+        Assert.Equal(target.Id, Assert.IsType<DeploymentTargetLookupDto>(workload.Value).Id);
+        Assert.Equal(target.Id, Assert.IsType<DeploymentTargetPublicIngressDto>(ingress.Value).DeploymentTargetId);
+        Assert.Equal(target.Id, Assert.IsType<DeploymentTargetPublicIngressDto>(domain.Value).DeploymentTargetId);
+
+        // A pause is the answer also when the cluster has no public access.
+        await Fixture.DbContext.DeploymentTargets.ReplaceOneAsync(
+            item => item.Id == target.Id,
+            CreateTarget(publicBaseDomain: null) with { Id = target.Id, AcceptsWorkloads = false });
+        Assert.IsType<DeploymentTargetNewWorkloadsDisabled>(await RefusalAsync());
+
+        // The database refuses a second target. Should one exist, nothing guesses between them.
+        await Fixture.DbContext.DeploymentTargets.InsertOneAsync(CreateTarget("other.example.test"));
+        Assert.IsType<NoDeploymentTargetAcceptsWorkloads>(await RefusalAsync());
+    }
+
+    /// <summary>All three admissions refuse for the same cause. Only the wording for public ingress differs.</summary>
+    private async Task<object?> RefusalAsync()
+    {
+        var (workload, ingress, domain) = await AdmitWithoutIdAsync();
+        var refused = Assert.IsType<DeploymentTargetNewWorkloadAdmissionError>(workload.Value).Value;
+        var cause = refused is DeploymentTargetWorkloadAdmissionError inner ? inner.Value : refused;
+        Assert.Equal(cause, Assert.IsType<DeploymentTargetDomainReservationAdmissionError>(domain.Value).Value);
+        Assert.Equal(
+            cause is NoDeploymentTargetAcceptsWorkloads ? new NoDeploymentTargetAcceptsPublicWorkloads() : cause,
+            ingress.Value);
+        return cause;
+    }
+
+    private async
+        Task<(AdmitDeploymentTargetForNewWorkloadOutcome Workload, DeploymentTargetPublicIngressAdmissionResult Ingress,
+            AdmitDeploymentTargetPublicIngressForDomainReservationOutcome Domain)> AdmitWithoutIdAsync()
+    {
+        var tenantId = ObjectId.GenerateNewId().ToString();
+        var request = new DeploymentTargetAdmissionRequest(
+            tenantId,
+            ResourceTypeId.Create("pole/web-service"),
+            IsolationScopeId: null,
+            ExplicitDeploymentTargetId: null,
+            DeploymentTargetRequiredCapabilities.None);
+        return (await CreateWorkloadPlacementAdmission()(request), await CreatePublicIngressAdmission()(request),
+            await CreateDomainReservationAdmission()(tenantId));
+    }
+
+    [Fact]
     public async Task PublicIngressAdmission_ReturnsTypedUnavailableCase()
     {
         var privateTarget = CreateTarget(publicBaseDomain: null);
@@ -200,7 +252,7 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
         var admission = CreateDomainReservationAdmission();
 
-        var result = await admission(ObjectId.GenerateNewId().ToString(), target.Id);
+        var result = await admission(ObjectId.GenerateNewId().ToString());
 
         var ingress = Assert.IsType<DeploymentTargetPublicIngressDto>(result.Value);
         Assert.Equal(target.Id, ingress.DeploymentTargetId);
@@ -214,7 +266,7 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
         var admission = CreateDomainReservationAdmission();
 
-        var result = await admission(ObjectId.GenerateNewId().ToString(), target.Id);
+        var result = await admission(ObjectId.GenerateNewId().ToString());
 
         var error = Assert.IsType<DeploymentTargetDomainReservationAdmissionError>(result.Value).Value;
         var unavailable = error switch
@@ -330,14 +382,18 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
         new MongoLookupDefaultDeploymentTarget(CreateLoadDefaultId(), CreateLoadById()).InvokeAsync;
 
     private AdmitDeploymentTargetForNewWorkload CreateWorkloadPlacementAdmission() =>
-        new MongoAdmitDeploymentTargetForNewWorkload(CreateWorkloadAdmission(), CreateEligibleLoader()).InvokeAsync;
-
-    private AdmitDeploymentTargetPublicIngressForNewWorkload CreatePublicIngressAdmission() =>
-        new MongoAdmitDeploymentTargetPublicIngressForNewWorkload(CreateWorkloadAdmission(), CreateEligibleLoader())
+        new MongoAdmitDeploymentTargetForNewWorkload(CreateWorkloadAdmission(), Fixture.DbContext.DeploymentTargets)
             .InvokeAsync;
 
+    private AdmitDeploymentTargetPublicIngressForNewWorkload CreatePublicIngressAdmission() =>
+        new MongoAdmitDeploymentTargetPublicIngressForNewWorkload(
+            CreateWorkloadAdmission(),
+            Fixture.DbContext.DeploymentTargets).InvokeAsync;
+
     private AdmitDeploymentTargetPublicIngressForDomainReservation CreateDomainReservationAdmission() =>
-        new MongoAdmitDeploymentTargetPublicIngressForDomainReservation(CreateWorkloadAdmission()).InvokeAsync;
+        new MongoAdmitDeploymentTargetPublicIngressForDomainReservation(
+            CreateWorkloadAdmission(),
+            Fixture.DbContext.DeploymentTargets).InvokeAsync;
 
     private AdmitDefaultDeploymentTargetForNewWorkload CreateDefaultAdmission() =>
         new MongoAdmitDefaultDeploymentTargetForNewWorkload(CreateLoadDefaultId(), CreateLoadById()).InvokeAsync;

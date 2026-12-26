@@ -59,7 +59,6 @@ public static class CreateFunctionApp
     private static HttpProblem MapCreateError(CreateFunctionAppError error) => error switch
     {
         FunctionSecretReferenceRejected rejected => MapSecretReferenceRejected(rejected),
-        FunctionAppDefaultDeploymentTargetUnavailable unavailable => MapDefaultDeploymentTargetUnavailable(unavailable),
         DeploymentTargetNewWorkloadAdmissionError admission => DeploymentTargetContractHttpMappings
             .MapNewWorkloadAdmissionError(admission),
         ComputeProfileResolutionError resolution => ComputeProfileContractHttpMappings.MapResolutionError(resolution),
@@ -92,7 +91,6 @@ public sealed record CreateFunctionAppRequestBody(
 );
 
 public sealed record FunctionPlacementRequest(
-    string DeploymentTargetId,
     string? IsolationScopeId
 );
 
@@ -174,7 +172,6 @@ public sealed record CreateFunctionAppResponse(
 );
 
 public union CreateFunctionAppError(
-    FunctionAppDefaultDeploymentTargetUnavailable,
     FunctionSecretReferenceRejected,
     DeploymentTargetNewWorkloadAdmissionError,
     ComputeProfileResolutionError,
@@ -187,7 +184,6 @@ public union CreateFunctionAppOutcome(CreateFunctionAppResponse, CreateFunctionA
 public sealed class CreateFunctionAppHandler(
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
     TimeProvider timeProvider,
-    LookupDefaultDeploymentTarget lookupDefaultDeploymentTarget,
     AdmitDeploymentTargetForNewWorkload admitDeploymentTarget,
     ResolveComputeProfile resolveComputeProfile,
     CreateResourceDeployment createResourceDeployment,
@@ -201,22 +197,12 @@ public sealed class CreateFunctionAppHandler(
         CreateFunctionAppRequest request,
         CancellationToken cancellationToken = default)
     {
-        var targetId = request.Body.Placement?.DeploymentTargetId;
-        if (targetId is null)
-        {
-            var defaultTarget = await lookupDefaultDeploymentTarget(cancellationToken);
-            if (defaultTarget is DefaultDeploymentTargetLookupError)
-                return new CreateFunctionAppError(new FunctionAppDefaultDeploymentTargetUnavailable());
-
-            targetId = ((DeploymentTargetLookupDto)defaultTarget.Value).Id;
-        }
-
         var targetResult = await admitDeploymentTarget(
             new DeploymentTargetAdmissionRequest(
                 request.TenantId,
                 FunctionResourceDeployment.ResourceType,
                 request.Body.Placement?.IsolationScopeId,
-                targetId,
+                ExplicitDeploymentTargetId: null,
                 DeploymentTargetRequiredCapabilities.None,
                 FunctionResourceDeployment.GatewaySourceName),
             cancellationToken);
@@ -366,11 +352,7 @@ public sealed class CreateFunctionAppRequestBodyValidator : AbstractValidator<Cr
         RuleFor(body => body.Tags).NotNull();
         When(
             body => body.Placement is not null,
-            () =>
-            {
-                RuleFor(body => body.Placement!.DeploymentTargetId).MongoObjectId("Deployment target ID");
-                RuleFor(body => body.Placement!.IsolationScopeId).OptionalMongoObjectId("Isolation scope ID");
-            });
+            () => RuleFor(body => body.Placement!.IsolationScopeId).OptionalMongoObjectId("Isolation scope ID"));
         RuleFor(body => body.ComputeProfileId).OptionalMongoObjectId("Compute profile ID");
     }
 }

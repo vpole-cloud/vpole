@@ -9,10 +9,10 @@ import {
 import { useEffect, useId, useState } from 'react'
 import { validationMessage } from '../api'
 import { needsComputeProfile } from '../modules/web-services/needsComputeProfile'
+import type { ComputeProfileChoices } from '../modules/web-services/useWebServiceEligibility'
 import { Button, Notice, Field, RequiredFieldsNote } from '../ui/components'
 import type {
-  AvailableComputeProfile,
-  AvailableDeploymentTarget,
+  Cluster,
   ResourceGroup,
   IsolationScope,
   LoadStatus,
@@ -21,7 +21,6 @@ import type {
 } from '../types'
 
 interface PlacementDraft {
-  deploymentTargetId?: string
   computeProfileId?: string
   replicas: number
 }
@@ -32,19 +31,12 @@ interface WebServiceFormProps {
   /** The group to start with instead of the first one. It may be one that is not offered. */
   initialGroupId?: string
   initialValue?: WebService | null
-  availableTargets: AvailableDeploymentTarget[]
-  targetsStatus: 'idle' | 'loading' | 'success' | 'error'
-  targetsError?: string
-  computeProfilesByTarget: Record<string, AvailableComputeProfile[]>
-  computeProfilesStatusByTarget?: Record<string, 'idle' | 'loading' | 'success' | 'error'>
+  /** What is known about the cluster; nothing until it has loaded. */
+  cluster?: Cluster
+  /** The profiles to create with; an edit does not change the profile. */
+  computeProfiles?: ComputeProfileChoices
   submitStatus: 'idle' | 'loading' | 'success' | 'error'
   submitError?: string
-  onLoadTargets: (
-    isolationScopeId?: string,
-    requiresPublicIngress?: boolean,
-    signal?: AbortSignal,
-  ) => Promise<AvailableDeploymentTarget[]>
-  onLoadComputeProfiles: (deploymentTargetId: string) => Promise<AvailableComputeProfile[]>
   scopeChoices?: { items: IsolationScope[]; status: LoadStatus; error: string; retry: () => void }
   onGroupChange?: (groupId: string) => void
   onSubmit: (input: WebServiceInput) => Promise<void>
@@ -52,8 +44,6 @@ interface WebServiceFormProps {
   onDirtyChange?: (dirty: boolean) => void
   submitLabel?: string
   submitDisabled?: boolean
-  /** The cluster takes nothing new; the page says it above the form. */
-  paused?: boolean
   imageHint?: string
   imageMode?: 'Image' | 'SourceBuild'
 }
@@ -63,15 +53,10 @@ export function WebServiceForm({
   resourceGroups,
   initialGroupId,
   initialValue,
-  availableTargets,
-  targetsStatus,
-  targetsError,
-  computeProfilesByTarget,
-  computeProfilesStatusByTarget,
+  cluster,
+  computeProfiles,
   submitStatus,
   submitError,
-  onLoadTargets,
-  onLoadComputeProfiles,
   scopeChoices,
   onGroupChange,
   onSubmit,
@@ -79,7 +64,6 @@ export function WebServiceForm({
   onDirtyChange,
   submitLabel,
   submitDisabled = false,
-  paused = false,
   imageHint,
   imageMode = 'Image',
 }: WebServiceFormProps) {
@@ -94,7 +78,6 @@ export function WebServiceForm({
   )
   const [isolationScopeId, setIsolationScopeId] = useState(initialValue?.isolationScopeId ?? '')
   const scopes = scopeChoices ?? { items: [], status: 'idle', error: '', retry: () => {} }
-  const resolvedScopeId = isolationScopeId || scopes.items.find((scope) => scope.isDefault)?.id
   const unavailableScope = Boolean(
     isolationScopeId && !scopes.items.some((scope) => scope.id === isolationScopeId),
   )
@@ -127,33 +110,24 @@ export function WebServiceForm({
       .map(([key, value]) => `${key}=${value}`)
       .join('\n'),
   )
-  // Undefined until the user changes the placement or the replicas.
+  // Undefined until the user changes the profile or the replicas.
   const [placement, setPlacement] = useState<PlacementDraft | undefined>()
-  const eligibleTargets = mode === 'create' && targetsStatus === 'success' ? availableTargets : []
-  const chosenTargetId = placement?.deploymentTargetId
-  // A service cannot move later, so another target never replaces the chosen one without a new choice.
-  const onlyTarget =
-    eligibleTargets.length === 1 && (!chosenTargetId || chosenTargetId === eligibleTargets[0].id)
-      ? eligibleTargets[0]
-      : undefined
-  const target = onlyTarget ?? eligibleTargets.find((item) => item.id === chosenTargetId)
-  const targetId = target?.id
-  const profiles = (targetId && computeProfilesByTarget[targetId]) || []
-  // A profile belongs to the target it was chosen for.
-  const chosenProfileId = chosenTargetId === targetId ? placement?.computeProfileId : undefined
+  // The page says above the form that the cluster takes nothing new.
+  const paused = mode === 'create' && cluster?.acceptsWorkloads === false
+  const noPublicAccess =
+    mode === 'create' && exposure === 'Public' && !paused && cluster?.publicAccess === false
+  const profiles = computeProfiles?.items ?? []
+  const profilesStatus = computeProfiles?.status ?? 'idle'
   const computeProfileId =
-    chosenProfileId ??
+    placement?.computeProfileId ??
     (profiles.length === 1 && !profiles[0].isDefault ? profiles[0].id : undefined)
   const replicas = placement?.replicas ?? 1
-  const profilesStatus = targetId && computeProfilesStatusByTarget?.[targetId]
-  const profileBlocked = Boolean(
-    targetId &&
-    computeProfilesStatusByTarget &&
+  const profileBlocked =
+    mode === 'create' &&
     (profilesStatus !== 'success' ||
       (computeProfileId
         ? !profiles.some((profile) => profile.id === computeProfileId)
-        : !profiles.some((profile) => profile.isDefault))),
-  )
+        : !profiles.some((profile) => profile.isDefault)))
   const [validationError, setValidationError] = useState('')
   const [failure, setFailure] = useState<unknown>(null)
   const fieldId = useId()
@@ -206,21 +180,8 @@ export function WebServiceForm({
     return () => onDirtyChange?.(false)
   }, [dirty, onDirtyChange])
 
-  useEffect(() => {
-    if (targetId) void onLoadComputeProfiles(targetId)
-  }, [targetId, onLoadComputeProfiles])
-
-  useEffect(() => {
-    if (mode !== 'create' || scopes.status === 'loading') {
-      return
-    }
-    const controller = new AbortController()
-    void onLoadTargets(resolvedScopeId, exposure === 'Public', controller.signal)
-    return () => controller.abort()
-  }, [exposure, resolvedScopeId, resourceGroupId, scopes.status, mode, onLoadTargets])
-
   const changePlacement = (change: Partial<PlacementDraft>) =>
-    setPlacement({ deploymentTargetId: targetId, computeProfileId, replicas, ...change })
+    setPlacement({ computeProfileId, replicas, ...change })
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -245,23 +206,13 @@ export function WebServiceForm({
       setValidationError('Image registry, name, and tag are required.')
       return
     }
-    if (mode === 'create' && targetsStatus !== 'success') {
-      setValidationError(
-        'Wait for eligible deployment targets to load before creating the service.',
-      )
-      return
-    }
-    if (mode === 'create' && !targetId) {
-      setValidationError(
-        eligibleTargets.length
-          ? 'Select a deployment target.'
-          : 'The cluster cannot take this service now.',
-      )
+    if (noPublicAccess) {
+      setValidationError('The cluster has no public access. Make the service private.')
       return
     }
     if (profileBlocked) {
       setValidationError(
-        'The target needs an available compute profile. Select one or ask a platform administrator to configure profiles.',
+        'The service needs an available compute profile. Select one or ask a platform administrator to configure profiles.',
       )
       return
     }
@@ -297,7 +248,7 @@ export function WebServiceForm({
         metrics: initialValue?.spec.metrics ?? null,
         ...(initialValue && mode === 'edit'
           ? { replicas: currentReplicas(initialValue) }
-          : { deploymentTargetId: targetId, computeProfileId, replicas }),
+          : { computeProfileId, replicas }),
       })
       setSavedSnapshot(snapshot)
     } catch (error) {
@@ -359,7 +310,6 @@ export function WebServiceForm({
                 setResourceGroupId(event.target.value)
                 onGroupChange?.(event.target.value)
                 setIsolationScopeId('')
-                setPlacement(undefined)
               }}
             >
               <option value="">Select a group</option>
@@ -399,10 +349,7 @@ export function WebServiceForm({
                   scopes.status === 'loading' ||
                   !scopeChoices
                 }
-                onChange={(event) => {
-                  setIsolationScopeId(event.target.value)
-                  setPlacement(undefined)
-                }}
+                onChange={(event) => setIsolationScopeId(event.target.value)}
               >
                 <option value="">
                   {scopes.status === 'loading' ? 'Loading isolation scopes…' : 'Group default'}
@@ -493,10 +440,7 @@ export function WebServiceForm({
             <select
               className="field__control"
               value={exposure}
-              onChange={(event) => {
-                setExposure(event.target.value as 'Private' | 'Public')
-                setPlacement(undefined)
-              }}
+              onChange={(event) => setExposure(event.target.value as 'Private' | 'Public')}
             >
               <option value="Private">Private</option>
               <option value="Public">Public</option>
@@ -523,54 +467,19 @@ export function WebServiceForm({
           </div>
 
           {mode === 'create' && (
-            <section className="form-message" aria-label="Deployment placement">
+            <section className="form-message" aria-label="Placement">
               <strong>Placement</strong>
               {fieldError('placement') && <p className="field-error">{fieldError('placement')}</p>}
-              {targetsStatus === 'loading' && <p>Loading eligible deployment targets…</p>}
-              {targetsStatus === 'error' && (
-                <p>{targetsError || 'Unable to load eligible targets.'}</p>
-              )}
-              {targetsStatus === 'success' && availableTargets.length === 0 && (
+              {noPublicAccess && (
                 <p>
-                  {exposure === 'Public' && !paused
-                    ? 'The cluster has no public access. Make the service private or ask a platform administrator to configure it.'
-                    : 'The cluster does not take new applications at the moment.'}
+                  The cluster has no public access. Make the service private or ask a platform
+                  administrator to configure it.
                 </p>
               )}
-              {onlyTarget && (
-                <p>{onlyTarget.displayName} is the only eligible deployment target.</p>
+              {exposure === 'Public' && cluster?.publicBaseDomain && (
+                <p className="field__hint">Generated hostname: ….{cluster.publicBaseDomain}</p>
               )}
-              {eligibleTargets.length > 0 && !onlyTarget && (
-                <Field
-                  label="Deployment target"
-                  required
-                  hint="The service runs on one target. To move it later, create it again on another target."
-                >
-                  <select
-                    className="field__control"
-                    value={targetId ?? ''}
-                    onChange={(event) =>
-                      changePlacement({
-                        deploymentTargetId: event.target.value || undefined,
-                        computeProfileId: undefined,
-                      })
-                    }
-                  >
-                    <option value="">Select a target</option>
-                    {eligibleTargets.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.displayName}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              )}
-              {target && exposure === 'Public' && (
-                <p className="field__hint">
-                  Generated hostname: ….{target.publicBaseDomain ?? 'no base domain'}
-                </p>
-              )}
-              {targetId && profileBlocked && (
+              {profileBlocked && (
                 <p role="status">
                   {profilesStatus === 'error'
                     ? 'Compute profiles are unavailable. Retry loading them.'
@@ -580,50 +489,48 @@ export function WebServiceForm({
                         ? 'Choose an available compute profile.'
                         : 'No eligible compute profile is available. Ask a platform administrator to configure one.'}
                   {profilesStatus === 'error' && (
-                    <Button onClick={() => void onLoadComputeProfiles(targetId)}>
-                      Retry profiles
-                    </Button>
+                    <Button onClick={computeProfiles?.retry}>Retry profiles</Button>
                   )}
                 </p>
               )}
-              {target && (
-                <div className="form-grid">
-                  <Field label="Replicas" required>
-                    <input
-                      className="field__control"
-                      type="number"
-                      min="1"
-                      max="1000"
-                      value={replicas}
-                      onChange={(event) =>
-                        changePlacement({ replicas: Number(event.target.value) })
-                      }
-                    />
-                  </Field>
-                  <Field
-                    label="Compute profile"
-                    // The form selects the only profile itself.
-                    required={profiles.length > 1 && needsComputeProfile(profiles)}
-                    hint="CPU and memory for each replica."
+              <div className="form-grid">
+                <Field label="Replicas" required>
+                  <input
+                    className="field__control"
+                    type="number"
+                    min="1"
+                    max="1000"
+                    value={replicas}
+                    onChange={(event) => changePlacement({ replicas: Number(event.target.value) })}
+                  />
+                </Field>
+                <Field
+                  label="Compute profile"
+                  // The form selects the only profile itself.
+                  required={profiles.length > 1 && needsComputeProfile(profiles)}
+                  hint="CPU and memory for each replica."
+                >
+                  <select
+                    className="field__control"
+                    value={computeProfileId ?? ''}
+                    onChange={(event) =>
+                      changePlacement({ computeProfileId: event.target.value || undefined })
+                    }
                   >
-                    <select
-                      className="field__control"
-                      value={computeProfileId ?? ''}
-                      onChange={(event) =>
-                        changePlacement({ computeProfileId: event.target.value || undefined })
-                      }
-                    >
-                      <option value="">Target default</option>
-                      {profiles.map((profile) => (
-                        <option key={profile.id} value={profile.id}>
-                          {profile.displayName}
-                          {profile.isDefault ? ' (default)' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-              )}
+                    <option value="">
+                      {profiles.some((profile) => profile.isDefault)
+                        ? 'Default profile'
+                        : 'Select a profile'}
+                    </option>
+                    {profiles.map((profile) => (
+                      <option key={profile.id} value={profile.id}>
+                        {profile.displayName}
+                        {profile.isDefault ? ' (default)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
             </section>
           )}
 
@@ -713,10 +620,7 @@ export function WebServiceForm({
                 profileBlocked ||
                 submitStatus === 'loading' ||
                 (mode === 'create' &&
-                  (targetsStatus !== 'success' ||
-                    !targetId ||
-                    scopes.status === 'loading' ||
-                    unavailableScope))
+                  (noPublicAccess || scopes.status === 'loading' || unavailableScope))
               }
               type="submit"
             >

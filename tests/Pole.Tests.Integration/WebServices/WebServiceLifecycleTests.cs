@@ -50,9 +50,6 @@ public sealed class WebServiceLifecycleTests(
     protected override void ConfigureServices(IServiceCollection services)
     {
         NamedCatalogTestData.ConfigureIsolatedApi(services);
-        services.RemoveAll<ListEligiblePublicIngressDeploymentTargetsForNewWorkload>();
-        services.AddScoped<ListEligiblePublicIngressDeploymentTargetsForNewWorkload>(provider =>
-            provider.GetRequiredService<MongoListEligiblePublicIngressDeploymentTargetsForNewWorkload>().InvokeAsync);
         services.RemoveAll<AdmitDeploymentTargetPublicIngressForNewWorkload>();
         services.AddScoped<AdmitDeploymentTargetPublicIngressForNewWorkload>(provider =>
             provider.GetRequiredService<MongoAdmitDeploymentTargetPublicIngressForNewWorkload>().InvokeAsync);
@@ -623,10 +620,6 @@ public sealed class WebServiceLifecycleTests(
         if (outcome is CreateWebServiceError error)
         {
             var category = error.Value.GetType().Name;
-            if (error.Value is CreateWebServicePlacementError placement)
-                category += "/" + placement.Value.GetType().Name;
-            if (error.Value is GeneratedDomainZoneError zone)
-                category += "/" + zone.Value.GetType().Name;
             throw new XunitException("Fixture creation rejected: " + category);
         }
 

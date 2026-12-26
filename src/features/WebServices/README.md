@@ -8,8 +8,7 @@ another target, create another service there. A response carries it as `placemen
 events still carry a list with one item.
 
 `POST /web-services` takes the placement choices in `placement` (`isolationScopeId`,
-`deploymentTargetId`, `computeProfileId`) and `replicas` beside it. Without a `deploymentTargetId`
-the only target is used.
+`computeProfileId`) and `replicas` beside it.
 
 | Request                                                                                    | What it does                                                                                                                                                                                      |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -38,10 +38,6 @@ internal static class NamedCatalogTestData
 
         UseStoredDeploymentTargets(services);
 
-        services.RemoveAll<ListEligibleDeploymentTargetsForNewWorkload>();
-        services.AddScoped<ListEligibleDeploymentTargetsForNewWorkload>(provider =>
-            provider.GetRequiredService<MongoListEligibleDeploymentTargetsForNewWorkload>().InvokeAsync);
-
         services.RemoveAll<ValidateComputeProfileTargetMappings>();
         services.AddSingleton<ValidateComputeProfileTargetMappings>((
             _, _,
@@ -63,9 +59,9 @@ internal static class NamedCatalogTestData
         services.RemoveAll<AdmitDeploymentTargetForNewWorkload>();
         services.AddScoped<AdmitDeploymentTargetForNewWorkload>(provider =>
             provider.GetRequiredService<MongoAdmitDeploymentTargetForNewWorkload>().InvokeAsync);
-        services.RemoveAll<ListEligibleDeploymentTargetsForNewWorkload>();
-        services.AddScoped<ListEligibleDeploymentTargetsForNewWorkload>(provider =>
-            provider.GetRequiredService<MongoListEligibleDeploymentTargetsForNewWorkload>().InvokeAsync);
+        services.RemoveAll<ResolveOnlyDeploymentTarget>();
+        services.AddScoped<ResolveOnlyDeploymentTarget>(provider =>
+            provider.GetRequiredService<MongoResolveOnlyDeploymentTarget>().InvokeAsync);
     }
 
     public static async Task SeedAsync(TestDatabaseScope fixture)

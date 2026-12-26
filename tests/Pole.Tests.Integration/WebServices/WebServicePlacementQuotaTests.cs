@@ -28,7 +28,7 @@ public sealed class WebServicePlacementQuotaTests(
     [Fact]
     public async Task Delete_ReleasesOnlyTheUsageOfThatService_Once()
     {
-        var (_, second) = await CreateOnTwoTargetsAsync();
+        var (_, second) = await CreateTwoAsync();
         await AssertUsageAsync(1250, 1280, 5, 2);
 
         (await Mediator.Send(new DeleteWebServiceRequest(second.WebServiceId, Data.TenantId, Data.User)))
@@ -43,7 +43,7 @@ public sealed class WebServicePlacementQuotaTests(
     [Fact]
     public async Task PlacementChanges_ChargeTheResolvedProfileAndReplicasOfThatServiceOnly()
     {
-        var (first, second) = await CreateOnTwoTargetsAsync();
+        var (first, second) = await CreateTwoAsync();
         var changed = second.Placement;
         var profileId = ObjectId.GenerateNewId().ToString();
         await Fixture.Database
@@ -228,7 +228,7 @@ public sealed class WebServicePlacementQuotaTests(
     [Fact]
     public async Task ConcurrentScalingOfTwoServices_CannotOvercommitOrLeaveActiveReservations()
     {
-        var (firstService, secondService) = await CreateOnTwoTargetsAsync();
+        var (firstService, secondService) = await CreateTwoAsync();
         await Fixture.Database
             .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
             .InsertOneAsync(
@@ -314,17 +314,9 @@ public sealed class WebServicePlacementQuotaTests(
         return (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
     }
 
-    /// <summary>Two replicas on the default target and three on another one.</summary>
-    private async Task<(CreateWebServiceResponse First, CreateWebServiceResponse Second)> CreateOnTwoTargetsAsync()
+    /// <summary>A service with two replicas and one with three.</summary>
+    private async Task<(CreateWebServiceResponse First, CreateWebServiceResponse Second)> CreateTwoAsync()
     {
-        var secondTargetId = ObjectId.GenerateNewId().ToString();
-        Services.GetRequiredService<TestDeploymentTargetLookup>()
-            .AddEligibleTarget(secondTargetId, "apps.second.test.local");
-        await Fixture.Database
-            .GetCollection<ComputeProfile>("ComputeProfiles")
-            .ReplaceOneAsync(
-                profile => profile.Id == TestData.DefaultComputeProfileId,
-                TestData.SeedComputeProfile(deploymentTargetIds: [TestData.DefaultDeploymentTargetId, secondTargetId]));
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var first = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id, "first"))).AssertSuccess();
         var request = Data.CreateWebServiceRequest(group.Id, "second");
@@ -333,7 +325,6 @@ public sealed class WebServicePlacementQuotaTests(
             {
                 Body = request.Body with
                 {
-                    Placement = new WebServicePlacementRequest(DeploymentTargetId: secondTargetId),
                     Replicas = 3,
                 },
             })).AssertSuccess();

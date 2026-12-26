@@ -38,7 +38,7 @@ const lists = [
   '/resource-deployments/operations?pageNumber=1&pageSize=20',
   '/web-services?pageNumber=2&pageSize=20',
   '/postgres?pageNumber=1&pageSize=20',
-  '/postgres/managed-database-candidates?deploymentTargetId=target-1',
+  '/postgres/managed-database-candidates',
   '/redis-services?pageNumber=1&pageSize=20',
   '/seaweedfs?pageNumber=1&pageSize=20',
   '/secrets?pageSize=20',
@@ -128,9 +128,7 @@ it.each(sandboxOptions.requirements)(
     const targets = await items(
       '/deployment-targets/available?resourceType=pole/redis&requiresPublicIngress=false',
     )
-    const profiles = await items(
-      '/storage-profiles?resourceType=pole/redis&deploymentTargetId=target-1',
-    )
+    const profiles = await items('/storage-profiles?resourceType=pole/redis')
     expect([targets.length, profiles.length]).toEqual(
       {
         complete: [1, 1],
