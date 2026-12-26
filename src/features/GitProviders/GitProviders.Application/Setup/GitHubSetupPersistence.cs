@@ -53,17 +53,28 @@ internal sealed class GitHubSetupPersistence(
         },
         cancellationToken);
 
-    internal async Task<GitHubSetupAttempt?> AwaitConfirmationAsync(
+    internal async Task<GitHubSetupAttempt?> AwaitUserAsync(
         string attemptId,
-        AwaitingGitHubConfirmation confirmation,
+        GitHubSetupState awaiting,
         CancellationToken cancellationToken) => await _attempts.FindOneAndUpdateAsync(
         GitProviderFilters.ConsumedGitHubSetupById(attemptId),
-        Builders<GitHubSetupAttempt>.Update.Set(item => item.State, confirmation),
+        Builders<GitHubSetupAttempt>.Update.Set(item => item.State, awaiting),
         new FindOneAndUpdateOptions<GitHubSetupAttempt>
         {
             ReturnDocument = ReturnDocument.After,
         },
         cancellationToken);
+
+    internal async Task<AwaitingGitHubInstallationChoice?> FindChoiceAsync(
+        GitHubSetupReference setup,
+        string tokenHash,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        var attempt = await _attempts.Find(GitProviderFilters.AwaitingGitHubInstallationChoice(setup, tokenHash, now))
+            .FirstOrDefaultAsync(cancellationToken);
+        return attempt?.State as AwaitingGitHubInstallationChoice;
+    }
 
     internal async Task<GitHubSetupAttempt?> ConsumeConfirmationAsync(
         ConfirmGitHubSetupRequest request,
@@ -79,15 +90,13 @@ internal sealed class GitHubSetupPersistence(
         cancellationToken);
 
     internal async Task<UpsertGitProviderConnectionOutcome> UpsertConnectionAsync(
-        GitHubSetupAttempt attempt,
-        GitHubInstallationMetadata installation,
-        AuditActor actor,
-        DateTime now,
+        GitProviderConnectionLink link,
+        GitHubSetupToSpend? setup,
         CancellationToken cancellationToken)
     {
         try
         {
-            return await UpsertAsync(attempt, installation, actor, now, cancellationToken);
+            return await UpsertAsync(link, setup, cancellationToken);
         }
         catch (MongoWriteException exception) when (MongoDuplicateKey.IsForIndex(
                                                         exception,
@@ -96,41 +105,51 @@ internal sealed class GitHubSetupPersistence(
         {
             // The same installation/name can race on either unique index. Re-read its identity before classifying.
             var existing = await _connections.Find(
-                    GitProviderFilters.ConnectionByInstallation(installation.ExternalInstallationId))
+                    GitProviderFilters.ConnectionByInstallation(link.Installation.ExternalInstallationId))
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (existing is not null)
-                return await UpsertAsync(attempt, installation, actor, now, cancellationToken);
+                return await UpsertAsync(link, setup, cancellationToken);
 
-            return new GitProviderConnectionNameConflict(attempt.TechnicalName);
+            return new GitProviderConnectionNameConflict(link.TechnicalName);
         }
         catch (MongoWriteException exception) when (MongoDuplicateKey.IsForIndex(
                                                         exception,
                                                         GitProviderConnectionIndexes.Installation,
                                                         _connections.CollectionNamespace.CollectionName))
         {
-            return await UpsertAsync(attempt, installation, actor, now, cancellationToken);
+            return await UpsertAsync(link, setup, cancellationToken);
         }
     }
 
     private async Task<UpsertGitProviderConnectionOutcome> UpsertAsync(
-        GitHubSetupAttempt attempt,
-        GitHubInstallationMetadata installation,
-        AuditActor actor,
-        DateTime now,
+        GitProviderConnectionLink link,
+        GitHubSetupToSpend? setup,
         CancellationToken cancellationToken)
     {
+        var (installation, actor, now) = (link.Installation, link.Actor, link.Now);
         return await transactions.InvokeOutcomeAsync<UpsertGitProviderConnectionOutcome>(
             async (tx, ct) =>
             {
+                if (setup is not null)
+                {
+                    var spent = await _attempts.UpdateOneAsync(
+                        tx.Session,
+                        GitProviderFilters.AwaitingGitHubInstallationChoice(setup.Setup, setup.TokenHash, now),
+                        Builders<GitHubSetupAttempt>.Update.Set(item => item.State, new ConsumedGitHubSetup(now)),
+                        cancellationToken: ct);
+                    if (spent.ModifiedCount == 0)
+                        return tx.Abort(new GitHubSetupNotFound());
+                }
+
                 var globalFilter = GitProviderFilters.ConnectionByInstallation(installation.ExternalInstallationId);
                 var existing = await _connections.Find(tx.Session, globalFilter).FirstOrDefaultAsync(ct);
                 if (existing is not null)
                 {
-                    if (!string.Equals(existing.TenantId, attempt.TenantId, StringComparison.Ordinal))
+                    if (!string.Equals(existing.TenantId, link.TenantId, StringComparison.Ordinal))
                         return tx.Abort(new GitProviderConnectionOwnershipRejected());
 
-                    if (!string.Equals(existing.TechnicalName, attempt.TechnicalName, StringComparison.Ordinal))
+                    if (!string.Equals(existing.TechnicalName, link.TechnicalName, StringComparison.Ordinal))
                         return tx.Abort(new GitProviderConnectionNameMismatch(existing.TechnicalName));
 
                     var changed = await _connections.UpdateOneAsync(
@@ -163,15 +182,15 @@ internal sealed class GitHubSetupPersistence(
                 }
 
                 var connection = GitProviderConnectionFactory.Create(
-                    attempt.TenantId,
-                    attempt.TechnicalName,
+                    link.TenantId,
+                    link.TechnicalName,
                     GitProviderKind.GitHub,
                     installation.ExternalInstallationId,
                     installation.AccountId,
                     installation.AccountLogin,
                     installation.AccountType,
                     installation.RepositorySelection,
-                    attempt.InitiatedByUserId,
+                    link.UserId,
                     GitProviderConnectionFactory.DefaultOptions with
                     {
                         CreatedAtUtc = now,
@@ -187,6 +206,21 @@ internal sealed class GitHubSetupPersistence(
     }
 }
 
+internal sealed record GitProviderConnectionLink(
+    string TenantId,
+    string UserId,
+    string TechnicalName,
+    GitHubInstallationMetadata Installation,
+    AuditActor Actor,
+    DateTime Now
+);
+
+/// <summary>A setup that is spent in the transaction that saves its connection, and stays usable otherwise.</summary>
+internal sealed record GitHubSetupToSpend(
+    GitHubSetupReference Setup,
+    string TokenHash
+);
+
 public sealed record LinkedGitProviderConnection(
     string Id
 );
@@ -195,6 +229,7 @@ public sealed record GitProviderConnectionOwnershipRejected;
 
 internal union UpsertGitProviderConnectionOutcome(
     LinkedGitProviderConnection,
+    GitHubSetupNotFound,
     GitProviderConnectionOwnershipRejected,
     GitProviderConnectionNameConflict,
     GitProviderConnectionNameMismatch);

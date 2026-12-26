@@ -40,6 +40,26 @@ public sealed class GitProvidersRoleMatrixTests(
                 TenantRole.Admin,
                 new { confirmationToken = new string('a', 43) }),
             new GuardedAction(
+                "authorize GitHub",
+                "POST",
+                $"{Connections}/github/authorize",
+                GitProvidersPermissions.Manage,
+                TenantRole.Admin),
+            new GuardedAction(
+                "list the installations of a GitHub setup",
+                "POST",
+                $"{Connections}/github/installations",
+                GitProvidersPermissions.Manage,
+                TenantRole.Admin,
+                new { setupToken = new string('a', 43) }),
+            new GuardedAction(
+                "connect a chosen GitHub installation",
+                "POST",
+                $"{Connections}/github/connect",
+                GitProvidersPermissions.Manage,
+                TenantRole.Admin,
+                new { setupToken = new string('a', 43), installationId = "42", technicalName = "github-matrix" }),
+            new GuardedAction(
                 "delete provider connection",
                 "DELETE",
                 $"{Connections}/{GuardedAction.NewId()}",

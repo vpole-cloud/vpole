@@ -26,36 +26,17 @@ public sealed class GitProviderIdentityTests(
     public async Task NamesAreTenantScopedImmutableAndResolvedWithoutCredentials()
     {
         await Indexes();
-        var attempt = Attempt("production");
+        var link = Link("production");
         var persistence = Persistence();
         var linked = Assert.IsType<LinkedGitProviderConnection>(
-            (await persistence.UpsertConnectionAsync(
-                attempt,
-                Installation("42"),
-                TestAuditActors.User,
-                DateTime.UnixEpoch,
-                default)).Value);
-        var repeat = await persistence.UpsertConnectionAsync(
-            attempt,
-            Installation("42"),
-            TestAuditActors.User,
-            DateTime.UnixEpoch,
-            default);
+            (await persistence.UpsertConnectionAsync(link, null, default)).Value);
+        var repeat = await persistence.UpsertConnectionAsync(link, null, default);
         Assert.Equal(linked, repeat.Value);
         Assert.IsType<GitProviderConnectionNameMismatch>(
-            (await persistence.UpsertConnectionAsync(
-                attempt with { TechnicalName = "renamed" },
-                Installation("42"),
-                TestAuditActors.User,
-                DateTime.UnixEpoch,
-                default)).Value);
+            (await persistence.UpsertConnectionAsync(link with { TechnicalName = "renamed" }, null, default)).Value);
         Assert.IsType<GitProviderConnectionNameConflict>(
-            (await persistence.UpsertConnectionAsync(
-                attempt,
-                Installation("43"),
-                TestAuditActors.User,
-                DateTime.UnixEpoch,
-                default)).Value);
+            (await persistence.UpsertConnectionAsync(link with { Installation = Installation("43") }, null, default))
+            .Value);
 
         var foreignTenant = ObjectId.GenerateNewId().ToString();
         using var provider = new ServiceCollection().AddSingleton(Fixture.Database)
@@ -64,15 +45,13 @@ public sealed class GitProviderIdentityTests(
         var finder = provider.GetRequiredService<FindNamedGitProviderConnection>();
         Assert.Equal(
             new NamedGitProviderConnectionFound(linked.Id),
-            (await finder(new NamedGitProviderConnectionRequest(attempt.TenantId, attempt.TechnicalName))).Value);
+            (await finder(new NamedGitProviderConnectionRequest(link.TenantId, link.TechnicalName))).Value);
         Assert.IsType<NamedGitProviderConnectionNotFound>(
-            (await finder(new NamedGitProviderConnectionRequest(foreignTenant, attempt.TechnicalName))).Value);
+            (await finder(new NamedGitProviderConnectionRequest(foreignTenant, link.TechnicalName))).Value);
         Assert.IsType<LinkedGitProviderConnection>(
             (await persistence.UpsertConnectionAsync(
-                attempt with { TenantId = foreignTenant },
-                Installation("44"),
-                TestAuditActors.User,
-                DateTime.UnixEpoch,
+                link with { TenantId = foreignTenant, Installation = Installation("44") },
+                null,
                 default)).Value);
         Assert.Equal(
             2,
@@ -88,17 +67,17 @@ public sealed class GitProviderIdentityTests(
     public async Task ConcurrentNamesHaveOneOwnerAndOnlyAcceptedOutbox(bool sameInstallation)
     {
         await Indexes();
-        var attempt = Attempt("production");
+        var link = Link("production");
         var outcomes = await Task.WhenAll(
             Enumerable.Range(0, 4)
-                .Select(index =>
-                    Persistence()
-                        .UpsertConnectionAsync(
-                            attempt,
-                            Installation(sameInstallation ? "42" : (42 + index).ToString()),
-                            TestAuditActors.User,
-                            DateTime.UnixEpoch,
-                            default)));
+                .Select(index => Persistence()
+                    .UpsertConnectionAsync(
+                        link with
+                        {
+                            Installation = Installation(sameInstallation ? "42" : (42 + index).ToString())
+                        },
+                        null,
+                        default)));
 
         Assert.Equal(
             1,
@@ -133,12 +112,13 @@ public sealed class GitProviderIdentityTests(
             new CreateIndexOptions { Unique = true, Name = GitProviderConnectionIndexes.Installation }),
     ]);
 
-    private GitHubSetupAttempt Attempt(string name) => GitHubSetupAttemptFactory.Create(
+    private GitProviderConnectionLink Link(string name) => new(
         Data.TenantId,
         Data.UserId,
         name,
-        "state",
-        GitHubSetupAttemptFactory.DefaultOptions);
+        Installation("42"),
+        TestAuditActors.User,
+        DateTime.UnixEpoch);
 
     private static GitHubInstallationMetadata Installation(string id) => new(
         id,

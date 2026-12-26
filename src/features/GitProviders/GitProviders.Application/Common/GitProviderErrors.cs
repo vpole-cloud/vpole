@@ -11,6 +11,9 @@ public sealed record GitHubIntegrationNotConfigured;
 /// </summary>
 public sealed record GitHubSetupNotFound;
 
+/// <summary>The setup did not offer this installation, or offered it only with a reason why it cannot be used.</summary>
+public sealed record GitHubInstallationNotAvailable;
+
 public sealed record GitProviderConnectionNotFound(
     string ConnectionId
 );

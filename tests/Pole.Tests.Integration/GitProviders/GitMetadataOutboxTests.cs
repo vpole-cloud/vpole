@@ -31,43 +31,33 @@ public sealed class GitMetadataOutboxTests(
     [Fact]
     public async Task ConnectionUpsertRejectsForeignTenantAndLeavesIdenticalMetadataQuiet()
     {
-        var attempt = Attempt();
-        var metadata = Metadata();
         var now = DateTime.UtcNow;
+        var link = ConnectionLink(now);
         var persistence = SetupPersistence(Fixture.StoreOutboxWrites);
-        var id = await persistence.UpsertConnectionAsync(attempt, metadata, TestAuditActors.User, now, default);
+        var id = await persistence.UpsertConnectionAsync(link, null, default);
         Assert.IsType<LinkedGitProviderConnection>(id.Value);
-        Assert.Equal(
-            id,
-            await persistence.UpsertConnectionAsync(attempt, metadata, TestAuditActors.User, now, default));
+        Assert.Equal(id, await persistence.UpsertConnectionAsync(link, null, default));
         Assert.IsType<GitProviderConnectionOwnershipRejected>(
             (await persistence.UpsertConnectionAsync(
-                attempt with
-                {
-                    TenantId = ObjectId.GenerateNewId().ToString(),
-                },
-                metadata,
-                TestAuditActors.User,
-                now,
+                link with { TenantId = ObjectId.GenerateNewId().ToString() },
+                null,
                 default)).Value);
         Assert.Equal(1, await DbContext.CountAllOutboxMessagesAsync(ConnectionEvent));
         await persistence.UpsertConnectionAsync(
-            attempt,
-            metadata with
+            link with
             {
-                AccountLogin = "private-account-name",
+                Installation = link.Installation with { AccountLogin = "private-account-name" },
+                Now = now.AddSeconds(1)
             },
-            TestAuditActors.User,
-            now.AddSeconds(1),
+            null,
             default);
         Assert.Equal(2, await DbContext.CountAllOutboxMessagesAsync(ConnectionEvent));
         Assert.All(
             await DbContext.OutboxMessages.Find(row => row.EventType == ConnectionEvent).ToListAsync(),
             row =>
             {
-                Assert.Equal(attempt.TenantId, row.TenantId);
+                Assert.Equal(link.TenantId, row.TenantId);
                 Assert.DoesNotContain("private-account-name", row.PayloadJson);
-                Assert.DoesNotContain("private-state", row.PayloadJson);
             });
     }
 
@@ -138,14 +128,13 @@ public sealed class GitMetadataOutboxTests(
     [InlineData("repository-delete")]
     public async Task OutboxFailureRollsBackLocalGitMutation(string mutation)
     {
-        var attempt = Attempt();
-        var metadata = Metadata();
         var now = DateTime.UtcNow;
+        var link = ConnectionLink(now);
         string? connectionId = null;
         if (mutation is "connection-update" or "connection-delete")
             connectionId = Assert.IsType<LinkedGitProviderConnection>(
-                    (await SetupPersistence(Fixture.StoreOutboxWrites)
-                        .UpsertConnectionAsync(attempt, metadata, TestAuditActors.User, now, default)).Value)
+                    (await SetupPersistence(Fixture.StoreOutboxWrites).UpsertConnectionAsync(link, null, default))
+                    .Value)
                 .Id;
         var repository = Repository();
         if (mutation is "repository-create" or "repository-delete")
@@ -165,13 +154,12 @@ public sealed class GitMetadataOutboxTests(
         {
             "connection-create" or "connection-update" => SetupPersistence(failing)
                 .UpsertConnectionAsync(
-                    attempt,
-                    metadata with
+                    link with
                     {
-                        AccountLogin = "replacement",
+                        Installation = link.Installation with { AccountLogin = "replacement" },
+                        Now = now.AddSeconds(1)
                     },
-                    TestAuditActors.User,
-                    now.AddSeconds(1),
+                    null,
                     default),
             "connection-delete" => new MongoDeleteGitProviderConnection(
                 Fixture.DbContext.GitProviderConnections,
@@ -179,7 +167,7 @@ public sealed class GitMetadataOutboxTests(
                 Transactions,
                 failing,
                 Services.GetRequiredService<AppendTenantAuditRecord>()).InvokeAsync(
-                attempt.TenantId,
+                link.TenantId,
                 connectionId!,
                 TestAuditActors.User),
             "repository-create" => Link(failing).InvokeAsync(repository, TestAuditActors.User),
@@ -202,12 +190,13 @@ public sealed class GitMetadataOutboxTests(
         return rows.ToArray();
     }
 
-    private GitHubSetupAttempt Attempt() => GitHubSetupAttemptFactory.Create(
+    private GitProviderConnectionLink ConnectionLink(DateTime now) => new(
         Data.TenantId,
         Data.UserId,
         "github-test",
-        "private-state",
-        GitHubSetupAttemptFactory.DefaultOptions);
+        Metadata(),
+        TestAuditActors.User,
+        now);
 
     private static GitHubInstallationMetadata Metadata() => new(
         "installation",

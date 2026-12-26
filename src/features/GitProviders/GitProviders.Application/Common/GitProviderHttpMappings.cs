@@ -3,6 +3,7 @@
 
 using System.Net;
 using Pole.ASP.Helpers;
+using Pole.Features.GitProviders.Application.GitHub;
 using Pole.Features.GitProviders.Application.ProviderOperations;
 using Pole.Features.GitProviders.Application.Setup;
 using Pole.Features.GitProviders.Contracts;
@@ -33,6 +34,16 @@ public static class GitProviderHttpMappings
         HttpStatusCode.NotFound,
         "git-providers.github.setup-not-found",
         "The GitHub setup expired, was already used, or was started by another user or tenant");
+
+    public static HttpProblem MapGitHubInstallationNotAvailable(GitHubInstallationNotAvailable _) => Problem(
+        HttpStatusCode.Conflict,
+        "git-providers.github.installation-not-available",
+        "This GitHub installation cannot be connected with this setup");
+
+    public static HttpProblem MapGitHubInstallationChanged(GitHubInstallationChanged _) => Problem(
+        HttpStatusCode.Conflict,
+        "git-providers.github.installation-changed",
+        "This GitHub installation changed after it was checked; start the setup again");
 
     public static HttpProblem MapConnectionOwnershipRejected(GitProviderConnectionOwnershipRejected _) => Problem(
         HttpStatusCode.Conflict,

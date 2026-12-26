@@ -46,8 +46,10 @@ public sealed class GitHubAppClient(
             ApiUrl($"/user/installations?page={page}&per_page={pageSize}"),
             userAccessToken);
         var response = await SendAsync<InstallationsResponse>(request, cancellationToken);
+        var installations = response.Installations ??
+            throw new GitHubApiException("GitHub returned no list of installations.");
         return new ProviderPage<GitHubInstallation>(
-            response.Installations.Select(MapInstallation).OfType<GitHubInstallation>().ToArray(),
+            installations.Select(MapInstallation).OfType<GitHubInstallation>().ToArray(),
             page,
             pageSize,
             page * pageSize < response.TotalCount);
@@ -508,7 +510,7 @@ public sealed class GitHubAppClient(
     private sealed record InstallationsResponse(
         [property: JsonPropertyName("total_count")]
         int TotalCount,
-        InstallationResponse[] Installations
+        InstallationResponse[]? Installations
     );
 
     private sealed record InstallationResponse(

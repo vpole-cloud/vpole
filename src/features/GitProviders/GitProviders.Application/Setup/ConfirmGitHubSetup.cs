@@ -49,14 +49,19 @@ internal sealed class GitHubSetupConfirmation(
             return new GitHubSetupNotFound();
 
         var linked = await persistence.UpsertConnectionAsync(
-            attempt,
-            confirmation.Installation,
-            GitProviderAudit.User(request.User),
-            now,
+            new GitProviderConnectionLink(
+                attempt.TenantId,
+                attempt.InitiatedByUserId,
+                confirmation.TechnicalName,
+                confirmation.Installation,
+                GitProviderAudit.User(request.User),
+                now),
+            setup: null,
             cancellationToken);
         return linked switch
         {
             LinkedGitProviderConnection connection => connection,
+            GitHubSetupNotFound missing => missing,
             GitProviderConnectionOwnershipRejected rejected => rejected,
             GitProviderConnectionNameConflict conflict => conflict,
             GitProviderConnectionNameMismatch mismatch => mismatch,

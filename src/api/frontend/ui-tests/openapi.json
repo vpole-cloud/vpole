@@ -3174,6 +3174,160 @@
         }
       }
     },
+    "/api/v1/git-provider-connections/github/authorize": {
+      "post": {
+        "tags": ["GitProviderConnections"],
+        "operationId": "AuthorizeGitHub",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeGitHubResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/git-provider-connections/github/installations": {
+      "post": {
+        "tags": ["GitProviderConnections"],
+        "operationId": "GetGitHubSetupInstallations",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GetGitHubSetupInstallationsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubSetupInstallationsDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/git-provider-connections/github/connect": {
+      "post": {
+        "tags": ["GitProviderConnections"],
+        "operationId": "ConnectGitHubInstallation",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectGitHubInstallationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteGitHubInstallationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/git-provider-connections/{ConnectionId}": {
       "delete": {
         "tags": ["GitProviderConnections"],
@@ -10783,6 +10937,19 @@
           }
         }
       },
+      "AuthorizeGitHubResponse": {
+        "required": ["authorizeUrl", "expiresAtUtc"],
+        "type": "object",
+        "properties": {
+          "authorizeUrl": {
+            "type": "string"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "AutoscalingMetricDto": {
         "required": ["type", "targetAverageUtilization"],
         "type": "object",
@@ -11910,6 +12077,21 @@
             "type": ["null", "string"]
           },
           "resourceGroupId": {
+            "type": "string"
+          }
+        }
+      },
+      "ConnectGitHubInstallationBody": {
+        "required": ["setupToken", "installationId", "technicalName"],
+        "type": "object",
+        "properties": {
+          "setupToken": {
+            "type": "string"
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "technicalName": {
             "type": "string"
           }
         }
@@ -14975,6 +15157,15 @@
           }
         }
       },
+      "GetGitHubSetupInstallationsBody": {
+        "required": ["setupToken"],
+        "type": "object",
+        "properties": {
+          "setupToken": {
+            "type": "string"
+          }
+        }
+      },
       "GetPostgresClusterConnectionStringResponse": {
         "required": ["connectionString", "username", "password"],
         "type": "object",
@@ -15022,6 +15213,71 @@
           }
         }
       },
+      "GitHubInstallationStatus": {
+        "enum": [
+          "Available",
+          "IncompleteAccess",
+          "Suspended",
+          "ContentsPermissionRequired",
+          "CheckFailed"
+        ]
+      },
+      "GitHubSetupInstallationDto": {
+        "required": [
+          "installationId",
+          "accountLogin",
+          "accountType",
+          "repositorySelection",
+          "repositoryCount",
+          "status",
+          "connectedAs",
+          "gitHubUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "string"
+          },
+          "accountLogin": {
+            "type": "string"
+          },
+          "accountType": {
+            "$ref": "#/components/schemas/GitProviderAccountType"
+          },
+          "repositorySelection": {
+            "$ref": "#/components/schemas/GitProviderRepositorySelection"
+          },
+          "repositoryCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["null", "integer", "string"],
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GitHubInstallationStatus"
+          },
+          "connectedAs": {
+            "type": ["null", "string"]
+          },
+          "gitHubUrl": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "GitHubSetupInstallationsDto": {
+        "required": ["items", "hasMore"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitHubSetupInstallationDto"
+            }
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
       "GitLifecycleAction": {
         "enum": ["Adopt", "Remove", "Replace", "Detach", "Apply", "Retain"]
       },
@@ -15037,6 +15293,9 @@
       "GitPreviewRemovalDisposition": {
         "enum": ["Remove", "Retain"],
         "default": "Remove"
+      },
+      "GitProviderAccountType": {
+        "enum": ["User", "Organization"]
       },
       "GitProviderConnectionDto": {
         "required": [
@@ -15078,6 +15337,9 @@
             "format": "date-time"
           }
         }
+      },
+      "GitProviderRepositorySelection": {
+        "enum": ["All", "Selected"]
       },
       "GitPrunePolicy": {
         "enum": ["Retain", "Prune"]
