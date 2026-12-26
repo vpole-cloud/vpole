@@ -23,7 +23,7 @@ const actionKeys: Record<
 }
 const incomplete = () =>
   new ApiError(
-    'The complete preview could not be verified. Refresh the plan before confirming.',
+    'The whole plan could not be loaded in one state. Try again.',
     409,
     {},
     'gitops.preview-incomplete',
@@ -160,6 +160,11 @@ export const previewActivityAllowed = (source: GitOpsSource, intent: string) =>
 export const needsDataLossAcknowledgment = (preview: GitOpsPreview) =>
   preview.summary.warnings.includes('DataMayBeLost') ||
   preview.summary.warnings.includes('ProtectedData')
+/** The resources whose data a plan can destroy; the approval names them. */
+export const dataLossActions = (actions: readonly PreviewAction[]) =>
+  actions.filter(({ warnings: codes }) =>
+    codes.some((code) => code === 'DataMayBeLost' || code === 'ProtectedData'),
+  )
 const warnings: Record<string, string> = {
   ProtectedData: 'The plan affects protected data.',
   DataMayBeLost: 'Stored data may be permanently lost.',

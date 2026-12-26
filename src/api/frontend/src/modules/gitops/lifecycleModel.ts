@@ -73,9 +73,11 @@ export function previewRequest(draft: LifecycleDraft, revision: number): Preview
       return { intent: draft.intent, expectedRevision: revision }
   }
 }
+/** The server takes no more resources in one plan. */
+export const maximumSelection = 256
 const validSelection = (resources: ResourceIdentity[]) =>
   resources.length > 0 &&
-  resources.length <= 256 &&
+  resources.length <= maximumSelection &&
   resources.every((item) => item.name.trim() && item.resourceId && item.kind) &&
   new Set(resources.map((item) => `${item.kind}/${item.resourceId}`)).size === resources.length &&
   new Set(resources.map((item) => `${item.kind}/${item.name}`)).size === resources.length

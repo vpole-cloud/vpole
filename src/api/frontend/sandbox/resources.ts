@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { TenantRole } from '../src/types'
-import { previewFixture } from '../src/modules/gitops/previewFixtures'
-import { gitOpsRunFixture, gitOpsSourceFixture } from '../src/modules/gitops/testFixtures'
 import {
   backupArchive,
   backupDestination,
@@ -23,6 +21,7 @@ import {
 import { seaweedFSBucket, seaweedFSInstance } from '../ui-tests/support/seaweedfs'
 import { tenantSecret } from '../ui-tests/support/secrets'
 import { buildConfiguration, buildJob, sourceRepository } from '../ui-tests/support/sourceBuilds'
+import { gitOpsExamples } from './gitOps'
 import type { SandboxState } from './state'
 
 type Deployments = SandboxState['deployments']
@@ -219,21 +218,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     placement: at(id, applications),
   })
   const checkout = service('svc-checkout', { name: 'checkout', tags: ['production', 'public'] })
-  const source = gitOpsSource('source-platform', {
-    status: 'ConfigurationApplied',
-    repository: {
-      ...gitOpsSourceFixture.repository,
-      displayUrl: 'https://github.com/example-organisation/platform',
-      manifestDirectory: 'clusters/production',
-    },
-    synchronization: {
-      ...gitOpsSourceFixture.synchronization,
-      observedCommit: 'c0ffee1'.padEnd(40, '0'),
-      attemptedCommit: 'c0ffee1'.padEnd(40, '0'),
-      fullyAppliedCommit: 'c0ffee1'.padEnd(40, '0'),
-    },
-    inventory: { owned: 1, pendingRemoval: 0, revision: 4 },
-  })
+  const { source } = gitOpsExamples(checkout)[0]
   const payments = service('svc-payments', {
     name: 'payments-gateway',
     gitOps: {
@@ -392,49 +377,11 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     ...more(count(40), (number) => buildJob(`build-${number}`, configuration, repository)),
   ]
 
-  const run = {
-    ...gitOpsRunFixture,
-    id: 'run-7',
-    sourceId: source.id,
-    commit: 'c0ffee1'.padEnd(40, '0'),
-    status: 'ConfigurationApplied' as const,
-  }
-  const connection = { kind: 'ResourceConnection', name: 'api-cache', resourceId: 'connection' }
-  const cache = { kind: 'RedisService', name: 'cache', resourceId: 'redis-cache' }
-  const blocked = {
-    ...run,
-    id: 'run-blocked',
-    sourceId: 'source-previews',
-    status: 'Blocked' as const,
-    diagnostics: [
-      {
-        code: 'GitLifecycleDependencyRetained',
-        file: null,
-        document: null,
-        field: null,
-        resource: cache,
-        missingReference: null,
-        blockers: [
-          {
-            resource: connection,
-            required: cache,
-            managedBy: 'Manual' as const,
-            sourceId: null,
-            presence: 'Active' as const,
-            page: { resourceTypeId: 'pole/web-service', resourceId: services[0].id },
-          },
-        ],
-        omittedBlockerCount: 0,
-        hiddenBlockerCount: 0,
-      },
-    ],
-  }
+  const gitOps = gitOpsExamples(checkout)
   const sources = [
-    { ...source, latestRun: run },
-    gitOpsSource('source-previews', { status: 'Blocked', activity: 'Paused', latestRun: blocked }),
+    ...gitOps.map((item) => item.source),
     ...more(count(60), (number) => gitOpsSource(`source-${number}`)),
   ]
-  const runs = [run, blocked, ...more(count(60), (number) => ({ ...run, id: `run-old-${number}` }))]
 
   // Copies are made at 03:00 UTC, so "Last good copy" is always from the last night.
   const night = (daysAgo: number, minute = 0) => {
@@ -601,8 +548,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     configurations: [configuration],
     jobs,
     sources,
-    runs,
-    previews: [{ ...previewFixture(3), id: 'preview-1' }],
+    gitOps,
     backups: {
       destinations,
       policies,

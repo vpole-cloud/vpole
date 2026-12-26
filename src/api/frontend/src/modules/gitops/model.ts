@@ -8,8 +8,6 @@ import type {
   SourceSettings,
   RepositoryLocation,
 } from './types'
-export const sections = ['overview', 'resources', 'runs', 'previews', 'settings'] as const
-export type GitOpsSection = (typeof sections)[number]
 const executing = new Set([
   'Queued',
   'Resolving',
@@ -28,8 +26,6 @@ export const sourceDeletable = (source: GitOpsSource) =>
   source.inventory.owned === 0 && !sourceExecuting(source) && source.activity !== 'Detaching'
 export const sourceInterval = (source: GitOpsSource | null) =>
   source && sourceExecuting(source) ? 5000 : 20000
-export const sourceLabel = (source: GitOpsSource) =>
-  `${source.repository.displayUrl || source.repository.externalRepositoryId} · ${source.repository.branch}${source.repository.manifestDirectory ? '/' + source.repository.manifestDirectory : '/'} `
 export const settingsOf = (source: GitOpsSource): SourceSettings => ({
   pollIntervalSeconds: source.pollIntervalSeconds,
   prune: source.prune,

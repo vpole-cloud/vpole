@@ -39,19 +39,19 @@ const messages: Record<string, string> = {
   'gitops.source-deleted': 'This creation key belongs to a deleted source.',
   'gitops.detach-required': 'Detach the owned resources before deleting this source.',
   'gitops.source-busy': 'Source execution is busy. Refresh before trying this command again.',
-  'gitops.retry-not-available': 'This run cannot be retried. Use Sync to read the current branch.',
+  'gitops.retry-not-available':
+    'This run cannot be retried. Choose “Sync now” to read the branch again.',
   'gitops.repository-access-denied':
     'Repository access is unavailable. Check the GitHub connection.',
   'gitops.repository-not-found': 'The repository is unavailable through this connection.',
   'gitops.repository-unavailable': 'The repository provider is temporarily unavailable.',
-  'gitops.preview-not-found': 'This preview is unavailable in the current source.',
-  'gitops.preview-stale': 'The reviewed plan changed. Build and review a new preview.',
+  'gitops.preview-not-found': 'This source has no such plan.',
+  'gitops.preview-stale': 'Something changed after this plan was made. Make a new plan.',
   'gitops.preview-input-unavailable':
-    'The repository input cannot be read. Detach remains available without Git.',
-  'gitops.preview-blocked':
-    'The lifecycle plan is blocked by resource identity, ownership or dependencies.',
+    'The repository cannot be read. Only “Detach from Git” works without it.',
+  'gitops.preview-blocked': 'The plan is blocked by another resource or by who manages it.',
   'gitops.retain-policy-required':
-    'Change the source prune policy to Retain before retaining removed declarations.',
+    'Set the source to keep removed resources first, in its settings.',
 }
 export function safeGitOpsError(error: unknown): ApiError {
   if (error instanceof BlockedPlanError) return error
@@ -61,19 +61,16 @@ export function safeGitOpsError(error: unknown): ApiError {
     return new ApiError(
       messages[error.code] ??
         (error.status === 400
-          ? 'Review the highlighted request fields.'
+          ? 'Some values are not valid. Check them.'
           : error.status === 403
-            ? 'Your current tenant role does not allow this action.'
-            : 'GitOps request failed. Refresh the current server state.'),
+            ? 'Your tenant access does not allow this action.'
+            : 'vPole could not answer this request.'),
       error.status,
       Object.fromEntries(Object.keys(error.fieldErrors).map((key) => [key, ['Invalid value.']])),
       error.code,
     )
   }
-  return new ApiError(
-    'The server response was not received. Check current state before repeating a command.',
-    0,
-  )
+  return new ApiError('No answer from vPole arrived.', 0)
 }
 async function safely<T>(action: () => Promise<T>): Promise<T> {
   try {
@@ -155,6 +152,25 @@ export const fetchResources = (
     `${sourcePath(input.sourceId)}/resources?page=${input.page}&pageSize=50`,
     signal,
   )
+/** Every resource of the source, for a form that chooses among them. A source has a few hundred at most. */
+export async function fetchAllResources(
+  api: GitOpsApi,
+  sourceId: string,
+  signal: AbortSignal,
+): Promise<Pick<ResourcePage, 'items' | 'inventoryRevision'>> {
+  const items: ResourcePage['items'] = []
+  for (let page = 1; ; page++) {
+    const next = await readGitOps<ResourcePage>(
+      api,
+      `${sourcePath(sourceId)}/resources?page=${page}&pageSize=100`,
+      signal,
+    )
+    items.push(...next.items)
+    // A change between two pages shows in the revision, which the form compares with the source.
+    if (!next.hasMore || !next.items.length)
+      return { items, inventoryRevision: next.inventoryRevision }
+  }
+}
 export const fetchRuns = (
   api: GitOpsApi,
   input: { sourceId: string; page: number },

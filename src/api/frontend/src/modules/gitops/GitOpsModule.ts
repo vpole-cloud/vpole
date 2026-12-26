@@ -6,9 +6,16 @@ import { BranchIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { gitOpsSourceResourceType } from '../../data/gitOps'
 import { accessDenied } from '../../shell/permissions'
+import { sourceSections } from './pages'
 import { gitOpsPermissions } from './permissions'
-const GitOpsView = lazy(() =>
-  import('./GitOpsView').then((module) => ({ default: module.GitOpsView })),
+const SourceListPage = lazy(() =>
+  import('./SourceListPage').then((module) => ({ default: module.SourceListPage })),
+)
+const NewSourcePage = lazy(() =>
+  import('./NewSourcePage').then((module) => ({ default: module.NewSourcePage })),
+)
+const SourcePage = lazy(() =>
+  import('./SourcePage').then((module) => ({ default: module.SourcePage })),
 )
 export const gitOpsModule: AppModule = {
   id: 'gitops',
@@ -18,8 +25,11 @@ export const gitOpsModule: AppModule = {
       label: 'GitOps',
       path: '/gitops',
       navigation: { group: 'Delivery', icon: BranchIcon },
-      component: GitOpsView,
-      workspace: { defaultSection: 'overview' },
+      component: SourceListPage,
+      pages: {
+        new: NewSourcePage,
+        resource: { component: SourcePage, sections: sourceSections },
+      },
       access: 'tenant',
       available: ({ tenant }) => !accessDenied(tenant, gitOpsPermissions.read),
     },

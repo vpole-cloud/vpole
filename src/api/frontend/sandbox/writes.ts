@@ -9,6 +9,8 @@ import {
   storageProfile,
 } from '../ui-tests/support/resources'
 import { member } from '../ui-tests/support/members'
+import type { ResourceIdentity } from '../src/modules/gitops/types'
+import { blockedBy } from './gitOps'
 import type { SandboxResources } from './resources'
 
 /** The answer to one write of the console: its method, path below `/api/v1`, status and body. */
@@ -104,6 +106,10 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
     sourceId: source.id,
     generation: source.synchronization.requestedGeneration + 1,
   })
+  /** The source with an example plan for every task. */
+  const plans = known.gitOps.find((item) => item.plans.length > 1)!
+  const planOf = (request: RecordedRequest) =>
+    plans.plans.find((plan) => plan.intent === sent(request).intent) ?? plans.plans[0]
   const retained = { lifecycle: 'Deleting', deletionDeadlineUtc: '2099-01-01T00:00:00Z' }
   const restored = { lifecycle: 'Active', deletionDeadlineUtc: null }
 
@@ -371,8 +377,8 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       200,
       (r) => ({ ...updated(at(known.sources, r)), activity: 'Active' }),
     ],
-    ['POST', '/gitops/sources/*/previews', 201, () => known.previews[0]],
-    ['POST', '/gitops/sources/*/previews/*/confirm', 202, () => ({ runId: known.runs[0].id })],
+    ['POST', '/gitops/sources/*/previews', 201, planOf],
+    ['POST', '/gitops/sources/*/previews/*/confirm', 202, () => ({ runId: plans.runs[0].id })],
 
     ['POST', '/backups/destinations', 201, (r) => ({ ...destination, ...echo(r, 'name') })],
     [
@@ -430,4 +436,23 @@ export const answerWrites = (api: FakePoleApi, known: SandboxResources) => {
     api.on(method, new RegExp(`^/api/v1${path.replaceAll('*', '[^/]+')}$`), (request) =>
       body ? { status, body: body(request) } : { status },
     )
+  // A connection that somebody made by hand still uses the cache, so vPole refuses to plan its removal.
+  api.onlyFor(
+    'POST',
+    /^\/api\/v1\/gitops\/sources\/[^/]+\/previews$/,
+    (request) => {
+      const { resources = [] } = sent(request) as { resources?: { name: string }[] }
+      return resources.some(({ name }) => name === 'cache')
+    },
+    (request) => {
+      const [cache] = (sent(request) as { resources: ResourceIdentity[] }).resources
+      const { code: reason, resource, blockers } = blockedBy(cache, known.services[0].id)
+      const title = 'The requested lifecycle plan is blocked'
+      return {
+        status: 409,
+        headers: { 'Content-Type': 'application/problem+json' },
+        body: { status: 409, title, code: 'gitops.preview-blocked', reason, resource, blockers },
+      }
+    },
+  )
 }

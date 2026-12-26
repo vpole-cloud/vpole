@@ -116,11 +116,12 @@ const lists: {
   },
   {
     path: '/gitops',
-    title: 'No Git sources yet',
-    purpose: 'A Git source keeps resources equal to the files in a repository.',
+    title: 'No GitOps sources yet',
+    purpose:
+      'A source connects a branch with vPole: a push to the branch changes the resources that its files describe.',
     create: 'New source',
     opens: '/gitops/new',
-    refused: 'Git sources, but not create them.',
+    refused: 'GitOps sources, but not create them.',
   },
   {
     path: '/backups',

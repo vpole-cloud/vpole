@@ -7,18 +7,6 @@
   overflow-wrap: anywhere;
 }
 
-.gitops-source {
-  overflow-wrap: anywhere;
-}
-
-.gitops-source code {
-  white-space: normal;
-}
-
-.gitops-source .ui-table {
-  overflow-wrap: normal;
-}
-
 .gitops-blockers {
   margin: 0 0 var(--space-2);
   padding-left: var(--space-5);

@@ -7,6 +7,7 @@ import type { Page, Request } from '@playwright/test'
 import type { SandboxCatalog } from '../sandbox/browser'
 import { sandboxResources } from '../sandbox/resources'
 import { problemHeader } from '../sandbox/state'
+import { planTasks } from '../src/modules/gitops/pages'
 import { expect as baseExpect, test as base } from './support/fixtures'
 import { expectReadableText } from './support/layout'
 import { sandboxUrlVariable } from './support/globalSetup'
@@ -173,6 +174,23 @@ test('one resource of every registered type opens with all its sections', async 
       await expectLoaded(page, `${id}, ${name}`)
       await expectReadableInBothThemes(page, `${id}, ${name}`)
     }
+  }
+})
+
+test('a run, a plan and every task of a GitOps source open', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto('/gitops')
+  for (const [address, heading] of [
+    ['source-shop/runs/run-shop-8', 'Run of commit'],
+    ['source-billing/runs/run-billing-12', 'Run of commit'],
+    ['source-shop/plans/plan-changes', 'Apply the branch'],
+    ['source-shop/plans/plan-old', 'About this plan'],
+    ...planTasks.map(({ id, title }) => [`source-shop/plans/new?task=${id}`, title]),
+  ]) {
+    await page.goto(`/gitops/${address}`)
+    await expect(page.getByRole('heading', { name: heading }).first()).toBeVisible()
+    await expectLoaded(page, address)
+    await expectReadableInBothThemes(page, address)
   }
 })
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { Notice } from '../../ui/components'
-import { runContext } from './blockedPlan'
+import { manifestSentence, runContext } from './blockedPlan'
 import { BlockedPlanMessage } from './BlockedPlanMessage'
 import { safeCode } from './model'
 import type { GitOpsRun, SourceActivity } from './types'
@@ -14,7 +14,7 @@ export function RunDiagnostics({ run, activity }: { run: GitOpsRun; activity: So
       <BlockedPlanMessage key={index} reason={item} context={runContext(run, activity)} />
     ) : (
       <Notice key={index} tone="error" announce={false}>
-        {safeCode(item.code)}
+        {manifestSentence(item.code) ?? safeCode(item.code)}
         {item.file ? ` · ${item.file}` : ''}
         {item.document !== null ? ` · document ${item.document}` : ''}
         {item.field ? ` · ${item.field}` : ''}
