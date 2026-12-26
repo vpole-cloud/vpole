@@ -247,13 +247,25 @@ class CleanupCodeTests(unittest.TestCase):
 
         self.assert_rejected(miss_one, r"did not name .*second/Same\.cs", "first/Same.cs", "second/Same.cs")
 
-    def test_warning_of_the_tool_is_not_a_passed_check(self):
-        def unsaved(command, **kwargs):
-            self.clean(command, kwargs["stdout"], lambda text: text)
-            kwargs["stdout"].write(b"Warning: Failed to save document /tmp/file.cs\n")
-            return SimpleNamespace(returncode=0)
+    def test_warning_about_a_file_of_the_run_and_any_error_are_not_a_passed_check(self):
+        for message in ("Warning: Failed to save document {file}", "Error: cannot continue",
+                        "--- EXCEPTION #1/1 [LoggerException]"):
+            def fail(command, message=message, **kwargs):
+                self.clean(command, kwargs["stdout"], lambda text: text)
+                kwargs["stdout"].write((message.format(file=command[6]) + "\n").encode())
+                return SimpleNamespace(returncode=0)
 
-        self.assert_rejected(unsaved, "Failed to save document")
+            with self.subTest(message=message):
+                self.assert_rejected(fail, re.escape(message.split(" {")[0]))
+
+    def test_warning_about_the_shared_cache_of_a_parallel_run_is_not_a_failure(self):
+        def busy(command, **kwargs):
+            kwargs["stdout"].write(b"Warning: Operation not permitted on IsolatedStorageFileStream. The process cannot "
+                                   b"access the file '/home/user/.local/share/IsolatedStorage/LicenseData'\n")
+            return self.runner(command, **kwargs)
+
+        self.assertEqual(0, cleanup.run(self.root, [self.path.name], True, execute=busy))
+        self.assertEqual("class A { }\n", self.path.read_text())
 
     def test_tool_that_stops_working_in_a_later_batch_is_not_a_passed_check(self):
         (self.root / "second.cs").write_text("class A{ }\n")

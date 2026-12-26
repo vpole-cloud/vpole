@@ -28,7 +28,8 @@ MAX_PASSES = 3
 SAMPLE = "public   class PoleFormatSample{ public int  Sum( int a,int b ){return a+b;} }\n"
 CLEANED = re.compile(r"^<CleanupCode>[\\/](?:.*[\\/])?([^\\/]+\.cs)$")
 SKIPPED = re.compile(r"^<CleanupCode>[\\/].* - Skipping\b.*$")
-PROBLEM = re.compile(r"^(?:warning|error|fatal)\b|^--- EXCEPTION", re.IGNORECASE)
+WARNING = re.compile(r"^warning\b", re.IGNORECASE)
+ERROR = re.compile(r"^(?:error|fatal)\b|^--- EXCEPTION", re.IGNORECASE)
 
 
 def validate_settings(root):
@@ -131,12 +132,14 @@ def batches(paths):
         yield batch
 
 
-def batch_problem(names, sample, lines):
+def batch_problem(copied, names, sample, lines):
     """Explain why a batch with exit code 0 is no evidence, or return None."""
     skipped = [line for line in lines if SKIPPED.match(line)]
     if skipped:
         return "CleanupCode skipped files: " + "; ".join(skipped)
-    problems = [line for line in lines if PROBLEM.match(line)]
+    # Runs on one computer share caches of the tool, and it warns when another run uses them.
+    # Only a warning that names a file of this run, for example an unsaved one, concerns the result.
+    problems = [line for line in lines if ERROR.match(line) or WARNING.match(line) and str(copied) in line]
     if problems:
         return "CleanupCode reported a problem: " + "; ".join(problems[:5])
     text = sample.read_text(encoding="utf-8-sig")
@@ -174,7 +177,7 @@ def format_copies(root, copied, paths, version, output, report, execute):
         report["tool_exit_code"] = result.returncode
         lines = log_path.read_bytes()[start:].decode(errors="replace").splitlines()
         names = [Path(path).relative_to(copied).as_posix() for path in batch]
-        problem = None if result.returncode else batch_problem(names, sample, lines)
+        problem = None if result.returncode else batch_problem(copied, names, sample, lines)
         if result.returncode or problem:
             print("\n".join(lines[-20:]), file=sys.stderr)
             print(f"CleanupCode failed; inspect {log_path}.", file=sys.stderr)
