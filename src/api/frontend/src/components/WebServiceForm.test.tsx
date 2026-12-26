@@ -9,7 +9,6 @@ import { WebServiceForm } from './WebServiceForm'
 it('does not ask where the service runs', () => {
   const markup = renderToStaticMarkup(
     <WebServiceForm
-      mode="create"
       resourceGroups={[]}
       cluster={openCluster}
       computeProfiles={{ items: [], status: 'success', retry: vi.fn() }}

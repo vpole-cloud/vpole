@@ -1,24 +1,13 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import {
-  currentReplicas,
-  fieldsFor,
-  parseEnvironmentVariables,
-} from '../modules/web-services/formModel'
+import { parseEnvironmentVariables } from '../modules/web-services/formModel'
 import { useEffect, useId, useState } from 'react'
 import { validationMessage } from '../api'
 import { needsComputeProfile } from '../modules/web-services/needsComputeProfile'
 import type { ComputeProfileChoices } from '../modules/web-services/useWebServiceEligibility'
 import { Button, Notice, Field, RequiredFieldsNote } from '../ui/components'
-import type {
-  Cluster,
-  ResourceGroup,
-  IsolationScope,
-  LoadStatus,
-  WebService,
-  WebServiceInput,
-} from '../types'
+import type { Cluster, ResourceGroup, IsolationScope, LoadStatus, WebServiceInput } from '../types'
 
 interface PlacementDraft {
   computeProfileId?: string
@@ -26,21 +15,17 @@ interface PlacementDraft {
 }
 
 interface WebServiceFormProps {
-  mode: 'create' | 'edit'
   resourceGroups: ResourceGroup[]
   /** The group to start with instead of the first one. It may be one that is not offered. */
   initialGroupId?: string
-  initialValue?: WebService | null
   /** What is known about the cluster; nothing until it has loaded. */
   cluster?: Cluster
-  /** The profiles to create with; an edit does not change the profile. */
   computeProfiles?: ComputeProfileChoices
   submitStatus: 'idle' | 'loading' | 'success' | 'error'
   submitError?: string
   scopeChoices?: { items: IsolationScope[]; status: LoadStatus; error: string; retry: () => void }
   onGroupChange?: (groupId: string) => void
   onSubmit: (input: WebServiceInput) => Promise<void>
-  onCancelEdit?: () => void
   onDirtyChange?: (dirty: boolean) => void
   submitLabel?: string
   submitDisabled?: boolean
@@ -49,10 +34,8 @@ interface WebServiceFormProps {
 }
 
 export function WebServiceForm({
-  mode,
   resourceGroups,
   initialGroupId,
-  initialValue,
   cluster,
   computeProfiles,
   submitStatus,
@@ -60,62 +43,44 @@ export function WebServiceForm({
   scopeChoices,
   onGroupChange,
   onSubmit,
-  onCancelEdit,
   onDirtyChange,
   submitLabel,
   submitDisabled = false,
   imageHint,
   imageMode = 'Image',
 }: WebServiceFormProps) {
-  const [name, setName] = useState(initialValue?.name ?? '')
+  const [name, setName] = useState('')
   const [resourceGroupId, setResourceGroupId] = useState(
-    initialValue?.resourceGroupId ?? (initialGroupId || resourceGroups[0]?.id || ''),
+    initialGroupId || resourceGroups[0]?.id || '',
   )
   const unavailableGroup = Boolean(
-    mode === 'create' &&
-    resourceGroupId &&
-    !resourceGroups.some((group) => group.id === resourceGroupId),
+    resourceGroupId && !resourceGroups.some((group) => group.id === resourceGroupId),
   )
-  const [isolationScopeId, setIsolationScopeId] = useState(initialValue?.isolationScopeId ?? '')
+  const [isolationScopeId, setIsolationScopeId] = useState('')
   const scopes = scopeChoices ?? { items: [], status: 'idle', error: '', retry: () => {} }
   const unavailableScope = Boolean(
     isolationScopeId && !scopes.items.some((scope) => scope.id === isolationScopeId),
   )
-  const [exposure, setExposure] = useState<'Private' | 'Public'>(
-    initialValue?.exposure.mode ?? 'Private',
-  )
-  const [internetAccess, setInternetAccess] = useState(initialValue?.spec.internetAccess ?? false)
-  const [imageServer, setImageServer] = useState(initialValue?.spec.image?.server ?? '')
-  const [imageName, setImageName] = useState(initialValue?.spec.image?.name ?? '')
-  const [imageTag, setImageTag] = useState(initialValue?.spec.image?.tag ?? 'latest')
-  const [probePath, setProbePath] = useState(initialValue?.spec.probes?.readiness.path ?? '/health')
-  const [servicePort, setServicePort] = useState(
-    String(initialValue?.spec.config.portMappings[0]?.servicePort ?? 80),
-  )
-  const [targetPort, setTargetPort] = useState(
-    initialValue?.spec.config.portMappings[0]?.targetPort ?? '8080',
-  )
+  const [exposure, setExposure] = useState<'Private' | 'Public'>('Private')
+  const [internetAccess, setInternetAccess] = useState(false)
+  const [imageServer, setImageServer] = useState('')
+  const [imageName, setImageName] = useState('')
+  const [imageTag, setImageTag] = useState('latest')
+  const [probePath, setProbePath] = useState('/health')
+  const [servicePort, setServicePort] = useState('80')
+  const [targetPort, setTargetPort] = useState('8080')
   // Undefined means that the probe port follows the container port.
-  const [editedProbePort, setEditedProbePort] = useState(
-    initialValue && fieldsFor(initialValue).probePort,
-  )
+  const [editedProbePort, setEditedProbePort] = useState<string>()
   const probePort = editedProbePort ?? targetPort
   const probePortDiffers =
     probePort.trim() !== '' && targetPort.trim() !== '' && probePort.trim() !== targetPort.trim()
-  const [portName, setPortName] = useState(
-    initialValue?.spec.config.portMappings[0]?.name ?? 'http',
-  )
-  const [environmentText, setEnvironmentText] = useState(
-    Object.entries(initialValue?.spec.config.environmentVariables ?? {})
-      .map(([key, value]) => `${key}=${value}`)
-      .join('\n'),
-  )
+  const [portName, setPortName] = useState('http')
+  const [environmentText, setEnvironmentText] = useState('')
   // Undefined until the user changes the profile or the replicas.
   const [placement, setPlacement] = useState<PlacementDraft | undefined>()
   // The page says above the form that the cluster takes nothing new.
-  const paused = mode === 'create' && cluster?.acceptsWorkloads === false
-  const noPublicAccess =
-    mode === 'create' && exposure === 'Public' && !paused && cluster?.publicAccess === false
+  const paused = cluster?.acceptsWorkloads === false
+  const noPublicAccess = exposure === 'Public' && !paused && cluster?.publicAccess === false
   const profiles = computeProfiles?.items ?? []
   const profilesStatus = computeProfiles?.status ?? 'idle'
   const computeProfileId =
@@ -123,11 +88,10 @@ export function WebServiceForm({
     (profiles.length === 1 && !profiles[0].isDefault ? profiles[0].id : undefined)
   const replicas = placement?.replicas ?? 1
   const profileBlocked =
-    mode === 'create' &&
-    (profilesStatus !== 'success' ||
-      (computeProfileId
-        ? !profiles.some((profile) => profile.id === computeProfileId)
-        : !profiles.some((profile) => profile.isDefault)))
+    profilesStatus !== 'success' ||
+    (computeProfileId
+      ? !profiles.some((profile) => profile.id === computeProfileId)
+      : !profiles.some((profile) => profile.isDefault))
   const [validationError, setValidationError] = useState('')
   const [failure, setFailure] = useState<unknown>(null)
   const fieldId = useId()
@@ -151,30 +115,6 @@ export function WebServiceForm({
   })
   const [savedSnapshot, setSavedSnapshot] = useState(snapshot)
   const dirty = snapshot !== savedSnapshot
-  const [loadedRevision, setLoadedRevision] = useState(initialValue?.activeRevision)
-  // Adopt refreshed server values only when this form has no unsaved draft.
-  if (initialValue && initialValue.activeRevision !== loadedRevision && !dirty) {
-    const fields = fieldsFor(initialValue)
-    setLoadedRevision(initialValue.activeRevision)
-    setName(fields.name)
-    setResourceGroupId(fields.resourceGroupId)
-    setIsolationScopeId(fields.isolationScopeId)
-    setExposure(fields.exposure)
-    setInternetAccess(fields.internetAccess)
-    setImageServer(fields.imageServer)
-    setImageName(fields.imageName)
-    setImageTag(fields.imageTag)
-    setProbePath(fields.probePath)
-    setEditedProbePort(fields.probePort)
-    setServicePort(fields.servicePort)
-    setTargetPort(fields.targetPort)
-    setPortName(fields.portName)
-    setEnvironmentText(fields.environmentText)
-    setPlacement(undefined)
-    setValidationError('')
-    setFailure(null)
-    setSavedSnapshot(JSON.stringify(fields))
-  }
   useEffect(() => {
     onDirtyChange?.(dirty)
     return () => onDirtyChange?.(false)
@@ -198,7 +138,7 @@ export function WebServiceForm({
       setValidationError('Select an available resource group.')
       return
     }
-    if (mode === 'create' && (scopes.status === 'loading' || unavailableScope)) {
+    if (scopes.status === 'loading' || unavailableScope) {
       setValidationError('Select an available isolation scope or use the group default.')
       return
     }
@@ -216,7 +156,7 @@ export function WebServiceForm({
       )
       return
     }
-    if (mode === 'create' && (!Number.isInteger(replicas) || replicas < 1 || replicas > 1000)) {
+    if (!Number.isInteger(replicas) || replicas < 1 || replicas > 1000) {
       setValidationError('Replicas must be a whole number from 1 to 1000.')
       return
     }
@@ -225,7 +165,6 @@ export function WebServiceForm({
     setFailure(null)
     try {
       await onSubmit({
-        expectedRevision: mode === 'edit' ? loadedRevision : undefined,
         name: name.trim(),
         exposure,
         internetAccess,
@@ -240,15 +179,13 @@ export function WebServiceForm({
         targetPort: targetPort.trim(),
         portName: portName.trim(),
         environmentVariables: parseEnvironmentVariables(environmentText),
-        connectionEnvironmentReferences:
-          initialValue?.spec.config.connectionEnvironmentReferences ?? {},
-        secretEnvironmentReferences: initialValue?.spec.config.secretEnvironmentReferences ?? {},
-        tags: initialValue?.tags ?? [],
-        autoscaling: initialValue?.spec.autoscaling ?? null,
-        metrics: initialValue?.spec.metrics ?? null,
-        ...(initialValue && mode === 'edit'
-          ? { replicas: currentReplicas(initialValue) }
-          : { computeProfileId, replicas }),
+        connectionEnvironmentReferences: {},
+        secretEnvironmentReferences: {},
+        tags: [],
+        autoscaling: null,
+        metrics: null,
+        computeProfileId,
+        replicas,
       })
       setSavedSnapshot(snapshot)
     } catch (error) {
@@ -261,33 +198,20 @@ export function WebServiceForm({
     <section className="panel web-service-form-panel">
       <div className="panel__header">
         <div>
-          <p className="panel__eyebrow">{mode === 'create' ? 'Create' : 'Edit'}</p>
-          <h2 className="panel__title">
-            {mode === 'create' ? 'New web service' : 'Service configuration'}
-          </h2>
+          <p className="panel__eyebrow">Create</p>
+          <h2 className="panel__title">New web service</h2>
         </div>
       </div>
 
       <form className="resource-group-form" onSubmit={(event) => void handleSubmit(event)}>
         <RequiredFieldsNote />
-        {mode === 'edit' && dirty && initialValue?.activeRevision !== loadedRevision && (
-          <div className="form-message" role="status">
-            The service changed while this draft was open. Your draft is kept. Discard changes to
-            load the latest configuration.
-          </div>
-        )}
         <fieldset
           className="web-service-form__fields"
           disabled={submitStatus === 'loading' || submitDisabled || paused}
         >
-          <Field
-            label="Name"
-            required={mode === 'create'}
-            hint={mode === 'edit' ? 'Web service names are fixed after creation.' : undefined}
-          >
+          <Field label="Name" required>
             <input
               className="field__control"
-              disabled={mode === 'edit'}
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder="pole-api"
@@ -301,10 +225,9 @@ export function WebServiceForm({
             )}
           </Field>
 
-          <Field label="Resource group" required={mode === 'create'}>
+          <Field label="Resource group" required>
             <select
               className="field__control"
-              disabled={mode === 'edit'}
               value={resourceGroupId}
               onChange={(event) => {
                 setResourceGroupId(event.target.value)
@@ -334,7 +257,7 @@ export function WebServiceForm({
             )}
           </Field>
 
-          {mode === 'create' && (
+          {
             <div className="field">
               <label className="field__label" htmlFor="new-web-service-isolation-scope">
                 Isolation scope
@@ -377,54 +300,41 @@ export function WebServiceForm({
                 </Notice>
               )}
             </div>
-          )}
+          }
 
           {imageMode === 'Image' && (
-            <fieldset
-              disabled={Boolean(
-                initialValue?.spec.imageAuthority &&
-                initialValue.spec.imageAuthority.mode !== 'Direct',
-              )}
-            >
-              <div className="form-grid">
-                <Field label="Image registry" required>
-                  <input
-                    className="field__control"
-                    value={imageServer}
-                    onChange={(event) => setImageServer(event.target.value)}
-                    placeholder="docker.io"
-                    aria-invalid={Boolean(fieldError('spec.image.server'))}
-                    aria-describedby={
-                      fieldError('spec.image') ? `${fieldId}-image-error` : undefined
-                    }
-                  />
-                </Field>
-                <Field label="Image name" required>
-                  <input
-                    className="field__control"
-                    value={imageName}
-                    onChange={(event) => setImageName(event.target.value)}
-                    placeholder="nginxinc/nginx-unprivileged"
-                    aria-invalid={Boolean(fieldError('spec.image.name'))}
-                    aria-describedby={
-                      fieldError('spec.image') ? `${fieldId}-image-error` : undefined
-                    }
-                  />
-                </Field>
-                <Field label="Tag" required>
-                  <input
-                    className="field__control"
-                    value={imageTag}
-                    onChange={(event) => setImageTag(event.target.value)}
-                    placeholder="latest"
-                    aria-invalid={Boolean(fieldError('spec.image.tag'))}
-                    aria-describedby={
-                      fieldError('spec.image') ? `${fieldId}-image-error` : undefined
-                    }
-                  />
-                </Field>
-              </div>
-            </fieldset>
+            <div className="form-grid">
+              <Field label="Image registry" required>
+                <input
+                  className="field__control"
+                  value={imageServer}
+                  onChange={(event) => setImageServer(event.target.value)}
+                  placeholder="docker.io"
+                  aria-invalid={Boolean(fieldError('spec.image.server'))}
+                  aria-describedby={fieldError('spec.image') ? `${fieldId}-image-error` : undefined}
+                />
+              </Field>
+              <Field label="Image name" required>
+                <input
+                  className="field__control"
+                  value={imageName}
+                  onChange={(event) => setImageName(event.target.value)}
+                  placeholder="nginxinc/nginx-unprivileged"
+                  aria-invalid={Boolean(fieldError('spec.image.name'))}
+                  aria-describedby={fieldError('spec.image') ? `${fieldId}-image-error` : undefined}
+                />
+              </Field>
+              <Field label="Tag" required>
+                <input
+                  className="field__control"
+                  value={imageTag}
+                  onChange={(event) => setImageTag(event.target.value)}
+                  placeholder="latest"
+                  aria-invalid={Boolean(fieldError('spec.image.tag'))}
+                  aria-describedby={fieldError('spec.image') ? `${fieldId}-image-error` : undefined}
+                />
+              </Field>
+            </div>
           )}
           {imageHint && <p className="field__hint">{imageHint}</p>}
           {fieldError('spec.image') && (
@@ -466,7 +376,7 @@ export function WebServiceForm({
             </span>
           </div>
 
-          {mode === 'create' && (
+          {
             <section className="form-message" aria-label="Placement">
               <strong>Placement</strong>
               {fieldError('placement') && <p className="field-error">{fieldError('placement')}</p>}
@@ -532,7 +442,7 @@ export function WebServiceForm({
                 </Field>
               </div>
             </section>
-          )}
+          }
 
           <div className="form-grid form-grid--three">
             <Field label="Service port" required hint="The port that clients connect to.">
@@ -606,12 +516,6 @@ export function WebServiceForm({
           {(validationError || submitError) && (
             <Notice tone="error">{validationError || submitError}</Notice>
           )}
-          {mode === 'edit' && (
-            <div className="form-message">
-              Change replicas and the compute profile in the Deployments tab.
-            </div>
-          )}
-
           <div className="resource-group-form__actions">
             <Button
               variant="primary"
@@ -619,20 +523,14 @@ export function WebServiceForm({
                 submitDisabled ||
                 profileBlocked ||
                 submitStatus === 'loading' ||
-                (mode === 'create' &&
-                  (noPublicAccess || scopes.status === 'loading' || unavailableScope))
+                noPublicAccess ||
+                scopes.status === 'loading' ||
+                unavailableScope
               }
               type="submit"
             >
-              {submitStatus === 'loading'
-                ? 'Saving…'
-                : (submitLabel ?? (mode === 'create' ? 'Create service' : 'Save changes'))}
+              {submitStatus === 'loading' ? 'Saving…' : (submitLabel ?? 'Create service')}
             </Button>
-            {mode === 'edit' && onCancelEdit && (
-              <button className="button" disabled={!dirty} onClick={onCancelEdit} type="button">
-                Discard changes
-              </button>
-            )}
           </div>
         </fieldset>
       </form>

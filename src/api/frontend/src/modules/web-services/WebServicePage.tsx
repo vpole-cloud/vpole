@@ -43,7 +43,7 @@ import {
 import type { WebService } from './types'
 import { WebServiceDependencies } from './WebServiceDependencies'
 import { WebServiceOverview } from './WebServiceOverview'
-import { WebServiceSettings } from './WebServiceSettings'
+import { WebServiceConfiguration } from './WebServiceConfiguration'
 import { useMayDeploy } from './useMayDeploy'
 import { useSourceBuildJobs } from './useSourceBuilds'
 import { WithPods } from './WithPods'
@@ -415,7 +415,7 @@ function Service({
       )}
       {visited.includes('configuration') && (
         <div hidden={section !== 'configuration'}>
-          <WebServiceSettings
+          <WebServiceConfiguration
             service={service}
             active={section === 'configuration'}
             canConfigure={canConfigure}

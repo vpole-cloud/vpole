@@ -263,7 +263,6 @@ export function NewWebServiceView({
           </EmptyState>
         ) : (
           <WebServiceForm
-            mode="create"
             resourceGroups={groups}
             initialGroupId={requestedGroup}
             scopeChoices={scopeChoices}

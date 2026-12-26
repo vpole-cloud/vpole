@@ -648,6 +648,8 @@ form:not([class]) > * + * {
 /* Sections of a page, as links or as tabs. Tabs also hold open resources. */
 .section-links,
 .ui-tabs {
+  /* Contains the hidden text of a link, which would widen the page on a phone. */
+  position: relative;
   display: flex;
   gap: var(--space-6);
   overflow-x: auto;
@@ -1121,5 +1123,162 @@ form:not([class]) > * + * {
   .ui-table td,
   .ui-table th {
     padding: var(--space-2);
+  }
+}
+
+/* A settings page: subjects in one panel, the name of each at the left and its fields at the right. */
+.settings {
+  padding-block: 0;
+}
+.settings__form > .settings__fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.settings-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+  gap: var(--space-3) var(--space-6);
+  padding-block: var(--space-5);
+}
+.settings > .settings-section + .settings__form,
+.settings__advanced,
+.settings-section + .settings-section {
+  border-top: 1px solid var(--color-line);
+}
+.settings-section h2 {
+  margin: 0;
+}
+.settings-section__description {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-soft);
+}
+.settings-section__fields {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+  justify-items: start;
+}
+.settings-section__fields > * {
+  width: 100%;
+}
+.settings-section__fields > .button {
+  width: auto;
+}
+.settings-section__fields > .ui-notice,
+.settings-section__fields > p,
+.settings-section__wide {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.edited-setting {
+  min-width: 0;
+}
+.edited-setting--wide {
+  grid-column: span 2;
+}
+.edited-setting.is-changed .field__control {
+  border-color: var(--color-link);
+  box-shadow: inset 3px 0 var(--color-link);
+}
+.edited-setting .field__note {
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
+}
+.setting-conflict {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-attention);
+  border-radius: var(--corner);
+  background: var(--color-attention-surface);
+  overflow-wrap: anywhere;
+}
+.setting-conflict > p {
+  margin: 0 0 var(--space-2);
+}
+.read-only-setting {
+  min-width: 0;
+  margin: 0;
+}
+.read-only-setting dt {
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
+}
+.read-only-setting dd {
+  margin: var(--space-1) 0 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 38px;
+}
+.settings__advanced > summary {
+  padding-block: var(--space-5);
+  cursor: pointer;
+}
+.settings__advanced > summary > h2 {
+  display: inline;
+}
+/* It looks the same in both themes, like the sidebar. */
+.save-bar {
+  position: sticky;
+  z-index: 1;
+  bottom: var(--space-3);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-sidebar-line);
+  border-radius: var(--corner);
+  color: var(--color-sidebar-text);
+  background: var(--color-sidebar);
+}
+.save-bar > p {
+  flex: 1 1 260px;
+  max-height: 6em;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.save-bar strong {
+  margin-right: var(--space-2);
+  color: var(--color-sidebar-text-strong);
+}
+.save-bar button {
+  min-height: 38px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-sidebar-text);
+  border-radius: var(--corner);
+  color: var(--color-sidebar-text-strong);
+  background: transparent;
+  font-weight: 600;
+  cursor: pointer;
+}
+.save-bar .save-bar__save {
+  border-color: var(--color-sun);
+  color: var(--color-tile-text);
+  background: var(--color-sun);
+}
+.save-bar button:focus-visible {
+  outline-color: var(--color-sidebar-text-strong);
+}
+.save-bar button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+@media (max-width: 800px) {
+  .settings-section,
+  .settings-section__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .edited-setting--wide {
+    grid-column: auto;
   }
 }

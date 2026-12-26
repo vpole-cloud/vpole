@@ -91,8 +91,6 @@ export {
   fetchWebServices,
   fetchWebService,
   createWebService,
-  updateWebService,
-  updateWebServiceScale,
   redeployWebService,
   rollbackWebService,
   deleteWebService,

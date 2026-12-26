@@ -10,13 +10,12 @@ import {
   sendJson,
 } from '../../api/transport'
 import type { PaginatedResponse } from '../../types'
-import { currentReplicas, editedSpec } from './formModel'
+import { currentReplicas } from './formModel'
 import type {
   WebService,
   WebServiceInput,
   WebServiceSpec,
   WebServiceDeployment,
-  WebServiceScale,
   WebServiceRecoveryResponse,
 } from './types'
 
@@ -42,6 +41,30 @@ function sendUpdate(
   )
 }
 
+/** Everything that the Configuration page saves. Without a profile the service keeps the current one. */
+export function saveWebServiceConfiguration(
+  base: string,
+  service: WebService,
+  configuration: {
+    spec: WebServiceSpec
+    exposure: WebService['exposure']['mode']
+    replicas: number
+    computeProfileId?: string
+  },
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  return sendUpdate(
+    base,
+    service.id,
+    { ...configuration, tags: service.tags ?? [], expectedRevision: service.activeRevision },
+    token,
+    tenantId,
+    signal,
+  )
+}
+
 export function updateWebServiceDependencies(
   base: string,
   service: WebService,
@@ -63,27 +86,6 @@ export function updateWebServiceDependencies(
     token,
     tenantId,
     signal,
-  )
-}
-
-export function updateWebServiceScale(
-  base: string,
-  service: WebService,
-  scale: WebServiceScale,
-  token?: string,
-  tenantId?: string,
-) {
-  return sendUpdate(
-    base,
-    service.id,
-    {
-      spec: service.spec,
-      exposure: service.exposure.mode,
-      tags: service.tags ?? [],
-      ...scale,
-    },
-    token,
-    tenantId,
   )
 }
 
@@ -199,29 +201,6 @@ export async function createWebService(
       tags: input.tags ?? [],
     }),
   })
-}
-
-export function updateWebService(
-  apiBaseUrl: string,
-  service: WebService,
-  input: WebServiceInput,
-  token?: string,
-  tenantId?: string,
-) {
-  return sendUpdate(
-    apiBaseUrl,
-    service.id,
-    {
-      expectedRevision: input.expectedRevision,
-      spec: editedSpec(service.spec, input),
-      exposure: input.exposure,
-      replicas: input.replicas,
-      computeProfileId: input.computeProfileId,
-      tags: input.tags ?? [],
-    },
-    token,
-    tenantId,
-  )
 }
 
 async function releaseRequest<T>(

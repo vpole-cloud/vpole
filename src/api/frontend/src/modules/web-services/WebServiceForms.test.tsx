@@ -185,7 +185,14 @@ beforeEach(() => {
     if (path.endsWith(`/resource-groups/${group.id}`)) return json(group)
     if (path.endsWith('/cluster')) return json(paused ? pausedCluster : openCluster)
     if (path.endsWith('/compute-profiles/available'))
-      return json([{ id: 'profile', displayName: 'Default', isDefault: true }])
+      return json([
+        {
+          id: 'profile',
+          displayName: 'Default',
+          isDefault: true,
+          resources: { requests: { cpuMillis: 100, memoryMi: 128 } },
+        },
+      ])
     if (path.endsWith('/releases')) return json({ activeRevision: 1, releases: page([]) })
     if (path.endsWith('/source-build-jobs')) return json(page([]))
     if (
@@ -307,6 +314,11 @@ const configurationIsDirty = () =>
   container
     .querySelector('a[href$="/service/configuration"]')!
     .textContent!.includes('unsaved changes')
+/** A field by the text of its label. */
+const setting = (label: string) =>
+  [...container.querySelectorAll('.field')]
+    .find((field) => visible(field) && field.querySelector('.field__label')?.textContent === label)!
+    .querySelector<HTMLInputElement | HTMLSelectElement>('input, select')!
 const textInput = (placeholder: string) =>
   [...container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].find(
     (node) => visible(node) && node.placeholder === placeholder,
@@ -538,19 +550,18 @@ it('opens an exact address, keeps a draft through Back and Forward and drops it 
   window.history.replaceState({}, '', '/web-services/second/configuration')
   await act(async () => render('beta'))
   await settle()
-  const variables = () => textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information')
   const [, request] = fetchMock.mock.calls.find(([url]) =>
     String(url).endsWith('/web-services/second'),
   )!
   expect(request!.headers).toMatchObject({ 'X-Pole-Tenant-ID': 'beta' })
-  await fill(variables(), 'URL_DRAFT=private')
+  await fill(setting('Tag'), 'private-draft')
   await click('Deployments')
   expect(window.location.pathname).toBe('/web-services/second/deployments')
   await traverseHistory(-1)
-  expect(variables().value).toBe('URL_DRAFT=private')
+  expect(setting('Tag').value).toBe('private-draft')
   await traverseHistory(1)
   expect(visibleText()).toContain('No deployments yet')
-  expect(JSON.stringify({ ...localStorage })).not.toContain('URL_DRAFT')
+  expect(JSON.stringify({ ...localStorage })).not.toContain('private-draft')
   await act(async () => {
     root.unmount()
     root = createRoot(container)
@@ -559,7 +570,7 @@ it('opens an exact address, keeps a draft through Back and Forward and drops it 
   await settle()
   expect(visibleText()).toContain('No deployments yet')
   await click('Configuration')
-  expect(variables().value).toBe('')
+  expect(setting('Tag').value).toBe('stable')
 })
 
 it('keeps Back/Forward entries when cancelling departure from a dirty view', async () => {
@@ -577,16 +588,14 @@ it('keeps Back/Forward entries when cancelling departure from a dirty view', asy
     root = createRoot(container)
     render()
   })
-  await fill(textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information'), 'KEEP=true')
+  await fill(setting('Tag'), 'keep')
   const currentUrl = window.location.href
   const length = window.history.length
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
   await traverseHistory(-3, 2)
   expect(window.location.href).toBe(currentUrl)
   expect(window.history.length).toBe(length)
-  expect(textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information').value).toBe(
-    'KEEP=true',
-  )
+  expect(setting('Tag').value).toBe('keep')
   confirm.mockReturnValue(true)
   await traverseHistory(-3)
   expect(visibleText()).toContain('Group provider')
@@ -767,13 +776,13 @@ it('stays where the user went while a creation request is completing', async () 
   await click('Discard and continue')
   await click('worker')
   await click('Configuration')
-  await fill(textInput('latest'), 'opened-during-create')
+  await fill(setting('Tag'), 'opened-during-create')
   await act(async () => {
     finish(new Response(JSON.stringify({ webServiceId: service.id, placement: service.placement })))
   })
   await settle()
   expect(window.location.pathname).toBe('/web-services/second/configuration')
-  expect(textInput('latest').value).toBe('opened-during-create')
+  expect(setting('Tag').value).toBe('opened-during-create')
 })
 
 it('deletes a service only after confirmation and says that it is being deleted', async () => {
@@ -821,7 +830,6 @@ it('keeps the catalog separate, then creates an image with auth/tenant headers a
   expect(container.textContent).toContain('Service configuration accepted.')
   await click('Configuration')
   expect(visibleText()).toContain('Compute profile')
-  expect(visibleText()).toContain('Creating')
 })
 
 it('creates no service while new applications are paused', async () => {
@@ -859,12 +867,12 @@ it('preserves a rejected creation draft and its concrete API failure', async () 
 
 it('keeps a draft while the user looks at another section', async () => {
   await openService()
-  await fill(textInput('latest'), 'draft')
+  await fill(setting('Tag'), 'draft')
   await click('Overview')
   expect(visibleText()).toContain('Running now')
   expect(configurationIsDirty()).toBe(true)
   await click('Configuration')
-  expect(textInput('latest').value).toBe('draft')
+  expect(setting('Tag').value).toBe('draft')
   expect(puts()).toHaveLength(0)
 })
 
@@ -904,7 +912,7 @@ it('guards module navigation, tenant selection and browser unload without persis
 it('saves configuration, clears the dirty guard and restores only server data after remount', async () => {
   created = true
   await openService()
-  await fill(textInput('latest'), 'saved-tag')
+  await fill(setting('Tag'), 'saved-tag')
   await submit()
   const [, request] = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
   expect(request!.headers).toMatchObject({
@@ -922,7 +930,7 @@ it('saves configuration, clears the dirty guard and restores only server data af
   await act(async () => {
     render()
   })
-  expect(textInput('latest').value).toBe('saved-tag')
+  expect(setting('Tag').value).toBe('saved-tag')
 })
 
 it('drops a pending navigation confirmation when an external session change removes its draft', async () => {
@@ -947,70 +955,77 @@ it('keeps an update draft dirty when the server rejects it', async () => {
   created = true
   failUpdate = true
   await openService()
-  await fill(textInput('latest'), 'rejected-tag')
+  await fill(setting('Tag'), 'rejected-tag')
   await submit()
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('Configuration changed.')
-  expect(textInput('latest').value).toBe('rejected-tag')
+  expect(setting('Tag').value).toBe('rejected-tag')
   expect(configurationIsDirty()).toBe(true)
 })
 
-it('refreshes a clean configuration while preserving a dirty draft across newer server revisions', async () => {
+it('follows the server until the reader changes a setting, and then asks which value to keep', async () => {
   created = true
   await openService()
-  records.set(service.id, {
-    ...service,
-    activeRevision: 2,
-    spec: { ...service.spec, image: { ...service.spec.image!, tag: 'server-two' } },
-  })
-  await reread()
-  expect(textInput('latest').value).toBe('server-two')
+  const serverHas = async (activeRevision: number, tag: string) => {
+    records.set(service.id, {
+      ...service,
+      activeRevision,
+      spec: { ...service.spec, image: { ...service.spec.image!, tag } },
+    })
+    await reread()
+  }
+  await serverHas(2, 'server-two')
+  expect(setting('Tag').value).toBe('server-two')
   expect(configurationIsDirty()).toBe(false)
-  await fill(textInput('latest'), 'keep-my-draft')
-  records.set(service.id, {
-    ...service,
-    activeRevision: 3,
-    spec: { ...service.spec, image: { ...service.spec.image!, tag: 'server-three' } },
-  })
-  await reread()
-  expect(textInput('latest').value).toBe('keep-my-draft')
-  expect(configurationIsDirty()).toBe(true)
-  await click('Discard changes')
-  await click('Discard changes')
-  expect(textInput('latest').value).toBe('server-three')
+
+  await fill(setting('Tag'), 'mine')
+  await serverHas(3, 'server-three')
+  expect(setting('Tag').value).toBe('mine')
+  expect(visibleText()).toContain('Somebody changed this to “server-three” while you edited it.')
+  await submit()
+  expect(puts()).toHaveLength(0)
+
+  await click('Use the new value')
+  expect(setting('Tag').value).toBe('server-three')
+  expect(configurationIsDirty()).toBe(false)
+
+  await fill(setting('Tag'), 'mine')
+  await serverHas(4, 'server-four')
+  await click('Keep mine')
+  await submit()
+  expect(JSON.parse(puts()[0][1]!.body as string).expectedRevision).toBe(4)
+  expect(records.get(service.id)?.spec.image?.tag).toBe('mine')
   expect(configurationIsDirty()).toBe(false)
 })
 
-it('protects a newer build from a stale configuration save and adopts its revision only after discarding', async () => {
+it('keeps a newer build and saves only the setting that the reader changed', async () => {
   created = true
-  records.set(service.id, { ...service, activeRevision: 2 })
   await openService()
-  await fill(textInput('latest'), 'old-draft')
-  records.set(service.id, {
-    ...service,
-    activeRevision: 3,
-    spec: { ...service.spec, image: { ...service.spec.image!, tag: 'new-build' } },
+  await fill(setting('Instances'), '2')
+  // A build delivers another image after the page was read, so the first save is refused.
+  const build = { ...service.spec, image: { ...service.spec.image!, tag: 'new-build' } }
+  records.set(service.id, { ...service, activeRevision: 2, spec: build })
+  const base = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((url, init) => {
+    const outdated =
+      init?.method === 'PUT' && JSON.parse(init.body as string).expectedRevision === 1
+    return outdated
+      ? json(
+          {
+            title: 'Web service changed concurrently',
+            code: 'web-services.update.concurrent-change',
+          },
+          409,
+        )
+      : base(url, init)
   })
-  await reread()
-  expect(visibleText()).toContain('The service changed while this draft was open.')
   await submit()
-  expect(records.get(service.id)?.spec.image?.tag).toBe('new-build')
-  expect(records.get(service.id)?.activeRevision).toBe(3)
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain('Configuration changed.')
-  expect(textInput('latest').value).toBe('old-draft')
-  expect(configurationIsDirty()).toBe(true)
-  const updates = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
-  expect(JSON.parse(updates()[0][1]!.body as string).expectedRevision).toBe(2)
-
-  await click('Discard changes')
-  await click('Discard changes')
-  expect(textInput('latest').value).toBe('new-build')
-  expect(visibleText()).not.toContain('The service changed while this draft was open.')
-  await fill(textInput('latest'), 'reviewed-change')
+  // The page has read the build, and nothing that the reader edited changed there.
+  expect(setting('Tag').value).toBe('new-build')
+  expect(setting('Instances').value).toBe('2')
+  expect(visibleText()).not.toContain('Somebody changed')
   await submit()
-  expect(JSON.parse(updates()[1][1]!.body as string).expectedRevision).toBe(3)
-  expect(records.get(service.id)?.activeRevision).toBe(4)
-  expect(records.get(service.id)?.spec.image?.tag).toBe('reviewed-change')
-  expect(configurationIsDirty()).toBe(false)
+  const body = JSON.parse(puts()[1][1]!.body as string)
+  expect(body).toMatchObject({ expectedRevision: 2, replicas: 2, spec: build })
 })
 
 it('says that a service does not exist without opening a form', async () => {
@@ -1088,7 +1103,7 @@ it('allows a viewer to inspect each section without showing mutation forms', asy
   await click('sample')
   expect(button('More actions')).toBeUndefined()
   await click('Configuration')
-  expect(visibleText()).toContain('Your access does not allow changing this.')
+  expect(visibleText()).toContain('Your access does not allow changing these settings.')
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
   expect(visibleText()).toContain('Compute profile')
   expect(visibleText()).not.toContain('Retry now')
@@ -1352,14 +1367,14 @@ it('links a named repository and copies optional analysis into an explicit build
 it('preserves a dirty configuration and selected tab across token rotation, then uses the current credential', async () => {
   created = true
   await openService()
-  await fill(textInput('latest'), 'token-refresh-draft')
+  await fill(setting('Tag'), 'token-refresh-draft')
   const url = window.location.href
   await act(async () => render('alpha', 'Owner', 'user', 'refreshed-token'))
-  expect(textInput('latest').value).toBe('token-refresh-draft')
+  expect(setting('Tag').value).toBe('token-refresh-draft')
   expect(window.location.href).toBe(url)
   expect(container.querySelector('dialog')).toBeNull()
   await reread()
-  expect(textInput('latest').value).toBe('token-refresh-draft')
+  expect(setting('Tag').value).toBe('token-refresh-draft')
   expect(
     fetchMock.mock.calls
       .filter(([url]) => String(url).endsWith('/web-services/service'))
@@ -1374,7 +1389,7 @@ it('preserves a dirty configuration and selected tab across token rotation, then
 it('retains the accepted draft and blocks another write until a post-save read recovers', async () => {
   created = true
   await openService()
-  await fill(textInput('latest'), 'accepted-tag')
+  await fill(setting('Tag'), 'accepted-tag')
   const base = fetchMock.getMockImplementation()!
   let unavailable = true
   fetchMock.mockImplementation((url, init) =>
@@ -1383,15 +1398,16 @@ it('retains the accepted draft and blocks another write until a post-save read r
       : base(url, init),
   )
   await submit()
-  expect(textInput('latest').value).toBe('accepted-tag')
-  expect(button('Save changes').disabled).toBe(true)
-  expect(container.textContent).toContain('Configuration was accepted.')
+  expect(setting('Tag').value).toBe('accepted-tag')
+  expect(setting('Tag').matches(':disabled')).toBe(true)
+  expect(configurationIsDirty()).toBe(false)
+  expect(container.textContent).toContain('The changes are saved.')
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
   unavailable = false
   await reread()
-  expect(textInput('latest').value).toBe('accepted-tag')
-  expect(container.textContent).not.toContain('Configuration was accepted.')
-  await fill(textInput('latest'), 'next-tag')
+  expect(setting('Tag').value).toBe('accepted-tag')
+  expect(container.textContent).not.toContain('The changes are saved.')
+  await fill(setting('Tag'), 'next-tag')
   await submit()
   const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
   expect(JSON.parse(writes.at(-1)![1]!.body as string).expectedRevision).toBe(2)
@@ -1400,7 +1416,7 @@ it('retains the accepted draft and blocks another write until a post-save read r
 it('reads the accepted revision instead of adopting a pre-save response that finishes late', async () => {
   created = true
   await openService()
-  await fill(textInput('latest'), 'accepted-tag')
+  await fill(setting('Tag'), 'accepted-tag')
   const base = fetchMock.getMockImplementation()!
   let complete!: (value: Response) => void
   const oldRead = new Promise<Response>((resolve) => {
@@ -1421,8 +1437,8 @@ it('reads the accepted revision instead of adopting a pre-save response that fin
   await submit()
   expect(signal?.aborted).toBe(true)
   await act(async () => complete(await json(service)))
-  expect(textInput('latest').value).toBe('accepted-tag')
-  await fill(textInput('latest'), 'next-tag')
+  expect(setting('Tag').value).toBe('accepted-tag')
+  await fill(setting('Tag'), 'next-tag')
   await submit()
   const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
   expect(JSON.parse(writes.at(-1)![1]!.body as string).expectedRevision).toBe(2)
@@ -1431,10 +1447,10 @@ it('reads the accepted revision instead of adopting a pre-save response that fin
 it('clears the discarded editor guard and disables mutations when membership becomes Viewer', async () => {
   created = true
   await openService()
-  await fill(textInput('latest'), 'privileged-draft')
+  await fill(setting('Tag'), 'privileged-draft')
   await act(async () => render('alpha', 'Viewer'))
-  expect(container.textContent).toContain('Your access does not allow changing this.')
-  expect(button('Save changes')).toBeUndefined()
+  expect(container.textContent).toContain('Your access does not allow changing these settings.')
+  expect(button('Save and roll out')).toBeUndefined()
   expect(configurationIsDirty()).toBe(false)
   await click('Resource groups')
   expect(container.querySelector('dialog')).toBeNull()
@@ -1568,7 +1584,7 @@ it.each([
   await click(first)
   await click(second)
   await click(first)
-  expect(container.querySelector('[data-testid="deployment-deployment"]')).not.toBeNull()
+  expect(container.textContent).toContain('Compute profile')
   expect(container.textContent).not.toContain('Unable to render this view')
   expect(container.textContent).toContain('Application dependencies')
 })
@@ -1579,28 +1595,33 @@ const scaleForm = async () => {
   fetchMock.mockImplementation((input, init) =>
     new URL(String(input), 'http://localhost').pathname.endsWith('/compute-profiles/available')
       ? json([
-          { id: 'small', displayName: 'Small', isDefault: true },
-          { id: 'large', displayName: 'Large', isDefault: false },
+          {
+            id: 'small',
+            displayName: 'Small',
+            isDefault: true,
+            resources: { requests: { cpuMillis: 100, memoryMi: 128 } },
+          },
+          {
+            id: 'large',
+            displayName: 'Large',
+            isDefault: false,
+            resources: { requests: { cpuMillis: 500, memoryMi: 512 } },
+          },
         ])
       : baseline(input, init),
   )
   await openService()
 }
-const scaleField = (label: string) =>
-  [...container.querySelectorAll<HTMLLabelElement>('label')]
-    .filter(visible)
-    .find((item) => item.textContent?.startsWith(label))!
-    .querySelector<HTMLInputElement | HTMLSelectElement>('input, select')!
 const puts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
 
 it('saves replicas and the compute profile together, only with the button', async () => {
   await scaleForm()
-  expect(button('Save deployment').disabled).toBe(true)
+  expect(button('Save and roll out')).toBeUndefined()
 
-  await fill(scaleField('Replicas'), '3')
-  await fill(scaleField('Compute profile'), 'large')
+  await fill(setting('Instances'), '3')
+  await fill(setting('Compute profile'), 'large')
   expect(puts()).toHaveLength(0)
-  await click('Save deployment')
+  await click('Save and roll out')
 
   expect(puts()).toHaveLength(1)
   expect(JSON.parse(puts()[0][1]!.body as string)).toEqual({
@@ -1611,14 +1632,13 @@ it('saves replicas and the compute profile together, only with the button', asyn
     replicas: 3,
     computeProfileId: 'large',
   })
-  expect(container.textContent).toContain('Deployment change accepted for sample.')
-  expect(button('Save deployment').disabled).toBe(true)
+  expect(container.textContent).toContain('The changes of sample are saved and roll out now.')
 })
 
 it('keeps the current compute profile when only the replicas change', async () => {
   await scaleForm()
-  await fill(scaleField('Replicas'), '2')
-  await click('Save deployment')
+  await fill(setting('Instances'), '2')
+  await click('Save and roll out')
   const body = JSON.parse(puts()[0][1]!.body as string)
   expect(body.replicas).toBe(2)
   expect(body).not.toHaveProperty('computeProfileId')
@@ -1626,42 +1646,20 @@ it('keeps the current compute profile when only the replicas change', async () =
 
 it.each(['', '0', '1001', '1.5'])('does not send %j replicas', async (replicas) => {
   await scaleForm()
-  await fill(scaleField('Replicas'), replicas)
-  await click('Save deployment')
+  await fill(setting('Instances'), replicas)
+  await click('Save and roll out')
   expect(puts()).toHaveLength(0)
-  expect(visibleText()).toContain('Replicas must be a whole number from 1 to 1000.')
-})
-
-it('keeps a scale draft that became outdated and saves nothing until it is discarded', async () => {
-  await scaleForm()
-  await fill(scaleField('Replicas'), '4')
-  records.set(service.id, {
-    ...service,
-    activeRevision: 2,
-    placement: { ...service.placement!, fixedReplicas: 7 },
-  })
-  await reread()
-  expect(scaleField('Replicas').value).toBe('4')
-  expect(visibleText()).toContain('The service changed while this draft was open.')
-  expect(button('Save deployment').disabled).toBe(true)
-  const form = button('Save deployment').closest('form')!
-  await act(async () =>
-    [...form.querySelectorAll('button')]
-      .find((item) => item.textContent === 'Discard changes')!
-      .click(),
-  )
-  expect(scaleField('Replicas').value).toBe('7')
-  expect(puts()).toHaveLength(0)
+  expect(visibleText()).toContain('Use a whole number from 1 to 1000.')
 })
 
 it('keeps the scale draft when the server rejects it', async () => {
   failUpdate = true
   await scaleForm()
-  await fill(scaleField('Replicas'), '4')
-  await click('Save deployment')
+  await fill(setting('Instances'), '4')
+  await click('Save and roll out')
   expect(visibleText()).toContain('Configuration changed. Refresh and retry.')
-  expect(scaleField('Replicas').value).toBe('4')
-  expect(button('Save deployment').disabled).toBe(false)
+  expect(setting('Instances').value).toBe('4')
+  expect(button('Save and roll out').disabled).toBe(false)
 })
 
 it('sends the current replicas with a configuration change', async () => {
@@ -1671,13 +1669,13 @@ it('sends the current replicas with a configuration change', async () => {
   })
   created = true
   await openService()
-  await fill(
-    textInput('ASPNETCORE_ENVIRONMENT=Production\nLOG_LEVEL=Information'),
-    'FEATURE=enabled',
-  )
-  await click('Save changes')
+  await click('Add variable')
+  await fill(container.querySelector('[aria-label="Name of the new variable"]')!, 'FEATURE')
+  await fill(container.querySelector('[aria-label="Value of FEATURE"]')!, 'enabled')
+  await click('Save and roll out')
   const body = JSON.parse(puts()[0][1]!.body as string)
   expect(body.replicas).toBe(5)
+  expect(body.spec.config.environmentVariables).toEqual({ FEATURE: 'enabled' })
   expect(body).not.toHaveProperty('computeProfileId')
 })
 
@@ -1710,10 +1708,8 @@ describe('a service that was made through the API', () => {
     await submit()
     return JSON.parse(puts()[0][1]!.body as string).spec as WebService['spec']
   }
-  const field = (label: string) =>
-    [...container.querySelectorAll('label')]
-      .find((item) => visible(item) && item.textContent!.startsWith(label))!
-      .querySelector<HTMLInputElement>('input')!
+  const openAdvanced = () =>
+    act(async () => container.querySelector<HTMLElement>('.settings__advanced summary')!.click())
   beforeEach(async () => {
     created = true
     records.set(service.id, { ...service, spec })
@@ -1721,17 +1717,18 @@ describe('a service that was made through the API', () => {
   })
 
   it('keeps what the form does not show when another field changes', async () => {
-    await fill(textInput('latest'), 'new-tag')
+    await fill(setting('Tag'), 'new-tag')
     const after = await saved()
     expect(after.image!.tag).toBe('new-tag')
     expect({ ...after, image: null }).toEqual({ ...spec, image: null })
   })
 
-  it('changes the checks that share the edited path, and keeps their times and the other one', async () => {
-    await fill(field('Probe path'), '/up')
+  it('changes only the edited check and keeps its times', async () => {
+    await openAdvanced()
+    await fill(setting('Readiness path'), '/up')
     const { probes } = await saved()
     expect(probes).toEqual({
-      startup: probe('/up', '8080', 60),
+      startup: probe('/ready', '8080', 60),
       liveness: probe('/alive', '8081', 30),
       readiness: probe('/up', '8080', 5),
     })
@@ -1741,12 +1738,12 @@ describe('a service that was made through the API', () => {
     const config = { ...spec.config, portMappings: [] }
     records.set(service.id, { ...service, activeRevision: 2, spec: { ...spec, config } })
     await reread()
-    await fill(textInput('latest'), 'new-tag')
+    await fill(setting('Tag'), 'new-tag')
     expect((await saved()).config.portMappings).toEqual([])
   })
 
   it('changes only the port of the web traffic', async () => {
-    await fill(field('Container port'), '3000')
+    await fill(setting('Application port'), '3000')
     const { config } = await saved()
     expect(config.portMappings).toEqual([
       { servicePort: 80, targetPort: '3000', protocol: 'TCP', name: 'web' },
@@ -1815,7 +1812,6 @@ it('refreshes a mounted service and catalog after an accepted operational retry'
     return baseline(input, init)
   })
   await openService()
-  expect(container.querySelector('[data-testid="deployment-status"]')?.textContent).toBe('Retrying')
   await click('Retry now')
   expect(visibleText()).toContain('The next attempt is in progress.')
   expect(
@@ -1842,7 +1838,7 @@ it('keeps Git-owned configuration read-only with source and blocker information'
   await act(async () => render())
   expect(visibleText()).toContain('Git manages this configuration')
   expect(visibleText()).toContain('SecretValuesMissing')
-  expect(visibleText()).toContain('Edit this configuration in Git')
+  expect(button('Save and roll out')).toBeUndefined()
   expect([...container.querySelectorAll('form')].filter(visible)).toHaveLength(0)
   expect(visibleText()).toMatch(/Source\s+source/)
   expect(container.querySelector('a[href="https://github.com/lsbV/example"]')).toBeNull()
@@ -1910,9 +1906,9 @@ it('allows manual Build for a Git-owned service awaiting an artifact while confi
   await act(async () => render())
   await click('sample')
   await click('Configuration')
-  expect(button('Build and deploy').disabled).toBe(false)
-  expect(button('Remove configuration').disabled).toBe(true)
-  expect(container.textContent).toContain('Edit this configuration in Git.')
+  expect(button('Deploy latest commit').disabled).toBe(false)
+  expect(button('Remove build configuration')).toBeUndefined()
+  expect(container.querySelector('form.settings__form')).toBeNull()
 })
 
 it('shows by itself that an automatic retry succeeded', async () => {
