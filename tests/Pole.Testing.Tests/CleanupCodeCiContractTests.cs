@@ -32,7 +32,8 @@ public sealed class CleanupCodeCiContractTests
 
         using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, ".config", "dotnet-tools.json")));
         var tool = manifest.RootElement.GetProperty("tools").GetProperty("jetbrains.resharper.globaltools");
-        Assert.Equal("2026.3.0-eap08", tool.GetProperty("version").GetString());
+        // Early-access builds expire: they then change nothing and exit with code 0.
+        Assert.Matches(@"^[0-9]+(\.[0-9]+){2,3}$", tool.GetProperty("version").GetString());
         Assert.Contains(tool.GetProperty("commands").EnumerateArray(), command => command.GetString() == "jb");
     }
 
