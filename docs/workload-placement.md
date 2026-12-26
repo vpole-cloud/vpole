@@ -303,7 +303,8 @@ Closed policies can stay behind in three cases. They allow nothing, and they go 
 
 - The runtime cell has failed or is being deleted, or its namespace or a baseline policy belongs to someone else. The
   deletion then finishes without the removal and logs the reason.
-- vPole stops, or Kubernetes refuses the removal, right after a late create of a deployment that is already deleted.
+- A late create of a deployment that is already deleted is not followed by its removal: vPole stops, the answer to the
+  create is lost, the check after it fails, or Kubernetes refuses the removal.
 - The deployment was deleted by a version that did not remove policies yet.
 
 The agreed IaC-facing address is `(tenant, resource type, normalized name)`, represented as
