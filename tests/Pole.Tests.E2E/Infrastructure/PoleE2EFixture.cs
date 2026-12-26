@@ -457,7 +457,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         using (_timings.Measure("fixture.e2e.keycloak.discovery.ready"))
         {
             await WaitForKeycloakDiscoveryAsync(
-                _application.CreateHttpClient("pole-keycloak", "http"),
+                _application.GetEndpoint(KeycloakStartup.ResourceName, "http"),
                 keycloakStartup,
                 _shutdown.Token);
         }
@@ -2154,10 +2154,13 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
     }
 
     internal static async Task WaitForKeycloakDiscoveryAsync(
-        HttpClient keycloak,
+        Uri keycloak,
         KeycloakStartup startup,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        HttpMessageHandler? handler = null)
     {
+        // Aspire's test clients repeat failed requests and would hide the status or the connection error.
+        using var client = new HttpClient(handler ?? new SocketsHttpHandler()) { BaseAddress = keycloak };
         (TestPhase Phase, HttpStatusCode? Status) last = (TestPhase.RequestFailed, null);
         try
         {
@@ -2171,7 +2174,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
                     request.CancelAfter(TimeSpan.FromSeconds(5));
                     try
                     {
-                        using var response = await keycloak.GetAsync(
+                        using var response = await client.GetAsync(
                             "/realms/pole.control-plane/.well-known/openid-configuration",
                             request.Token);
                         last = (TestPhase.ResponseReceived, response.StatusCode);

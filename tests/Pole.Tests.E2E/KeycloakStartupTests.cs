@@ -114,6 +114,16 @@ public sealed class KeycloakStartupTests : IAsyncDisposable
     }
 
     [Fact]
+    public void An_unknown_state_during_one_start_is_not_a_restart()
+    {
+        _startup.ObserveState("Running", null, FirstStart);
+        _startup.ObserveState("RuntimeUnhealthy", null, FirstStart);
+        _startup.ObserveState("Running", null, FirstStart);
+
+        Assert.Equal(("ContainerStarted", 1, null), Records()[^1]);
+    }
+
+    [Fact]
     public void Unknown_states_and_log_lines_leave_no_text()
     {
         _startup.ObserveState("canary-state", null, null);
@@ -123,22 +133,28 @@ public sealed class KeycloakStartupTests : IAsyncDisposable
         Assert.DoesNotContain("canary", File.ReadAllText(_journal.Path) + _startup);
     }
 
-    [Fact]
-    public async Task The_wait_ends_with_the_state_of_a_container_that_stays_stopped()
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "ResponseReceived", 503)]
+    [InlineData(HttpStatusCode.NotFound, "ResponseReceived", 404)]
+    [InlineData(null, "RequestFailed", null)]
+    public async Task The_wait_ends_with_the_state_of_a_container_that_stays_stopped(
+        HttpStatusCode? answer,
+        string lastResult,
+        int? lastStatus)
     {
         using var activation = _journal.Activate();
         _startup.ObserveState("FailedToStart", null, null);
-        using var client = Client(() =>
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => WaitAsync(() =>
         {
             _time.Advance(TimeSpan.FromSeconds(20));
-            return new HttpResponseMessage(HttpStatusCode.NotFound);
-        });
-
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            PoleE2EFixture.WaitForKeycloakDiscoveryAsync(client, _startup, CancellationToken.None));
+            return answer is { } status ? new HttpResponseMessage(status) : throw new HttpRequestException("canary");
+        }));
 
         Assert.Contains("ContainerStartFailed", failure.Message);
-        Assert.Equal(("ResponseReceived", null, null), Records()[^1]);
+        Assert.Equal((lastResult, null, null), Records()[^1]);
+        using var last = JsonDocument.Parse(File.ReadAllLines(_journal.Path)[^1]);
+        Assert.Equal(lastStatus, Number(last.RootElement.GetProperty("status")));
     }
 
     [Fact]
@@ -147,7 +163,8 @@ public sealed class KeycloakStartupTests : IAsyncDisposable
         using var activation = _journal.Activate();
         _startup.ObserveState("FailedToStart", null, null);
         var requests = 0;
-        using var client = Client(() =>
+
+        await WaitAsync(() =>
         {
             if (++requests > 1)
                 return new HttpResponseMessage(HttpStatusCode.OK);
@@ -156,14 +173,15 @@ public sealed class KeycloakStartupTests : IAsyncDisposable
             throw new HttpRequestException("canary");
         });
 
-        await PoleE2EFixture.WaitForKeycloakDiscoveryAsync(client, _startup, CancellationToken.None);
-
         Assert.Equal(2, requests);
         Assert.Equal(("DiscoveryAnswered", null, null), Records()[^1]);
     }
 
-    private static HttpClient Client(Func<HttpResponseMessage> respond) => new(new StubHandler(respond))
-        { BaseAddress = new Uri("http://localhost") };
+    private Task WaitAsync(Func<HttpResponseMessage> respond) => PoleE2EFixture.WaitForKeycloakDiscoveryAsync(
+        new Uri("http://localhost"),
+        _startup,
+        CancellationToken.None,
+        new StubHandler(respond));
 
     private (string Phase, int? Attempt, int? ExitCode)[] Records() =>
     [

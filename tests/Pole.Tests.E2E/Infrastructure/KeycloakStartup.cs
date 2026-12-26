@@ -82,7 +82,8 @@ internal sealed class KeycloakStartup(
                 return;
             }
 
-            if (phase == TestPhase.ContainerStarted)
+            // After an unknown state the same start can be reported again.
+            if (phase == TestPhase.ContainerStarted && (started is null || started != _started))
             {
                 _attempt++;
                 _started = started;
