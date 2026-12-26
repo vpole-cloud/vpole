@@ -69,6 +69,8 @@ export function resourceRouteParams<S extends string>(
 ) {
   const params = new URLSearchParams(search)
   params.set('resource', workspace.activeId)
+  // Only the creation form starts with a group.
+  if (workspace.activeId !== createId) params.delete('group')
   const tab = workspace.tabs.find((tab) => tab.id === workspace.activeId)
   if (tab) params.set('section', tab.section)
   else params.delete('section')

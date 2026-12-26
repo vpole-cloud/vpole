@@ -11,6 +11,7 @@ import {
 import { useApiScope } from './useApiScope'
 import { hasHealthyCurrentQueryData } from './hasHealthyCurrentQueryData'
 import { isBlocking, requirement, type Requirement } from './requirements'
+import { useRequestedGroup } from './useRequestedGroup'
 import { useScopedQuery } from './useScopedQuery'
 import { useResourceGroupChoices } from '../hooks/useResourceGroupChoices'
 import { groupInterests } from '../realtime/resourceInterests'
@@ -101,7 +102,8 @@ export function useResourceChoices(
     active,
     permits: (resourceGroupId) => tenant.can(permission, { resourceGroupId }),
   })
-  const group = selection.groupId || groups.items[0]?.id || ''
+  const requestedGroup = useRequestedGroup()
+  const group = selection.groupId || requestedGroup || groups.items[0]?.id || ''
   const interest = {
     active,
     realtime: groupInterests(api.tenantId, group || undefined),

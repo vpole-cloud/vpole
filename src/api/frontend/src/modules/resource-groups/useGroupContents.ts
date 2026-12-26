@@ -61,13 +61,14 @@ export function useGroupContents(groupId: string, section: string) {
       fetchGroupConnections(api.baseUrl, groupId, origin.credential(), api.tenantId, signal),
   })
   const registered = resources.resource?.items ?? []
-  const all = connections.resource?.items ?? []
+  const all = (connections.resource?.items ?? []).filter(({ status }) => status !== 'Deleting')
   const connected = (resource: ResourceRegistration) =>
     all.filter(({ source, destination }) =>
       [source.resourceId, destination.resourceId].includes(resource.resourceId),
     ).length
   const states = useResourceStates({
     groupId,
+    view: 'overview',
     resources: registered,
     // The map shows the resources with the most connections first, so they are also observed first.
     rank: connected,
@@ -118,33 +119,31 @@ export function useGroupContents(groupId: string, section: string) {
     outside(source)
     outside(destination)
   })
-  const links: GroupConnection[] = all
-    .filter((connection) => connection.status !== 'Deleting')
-    .map((connection) => ({
-      id: connection.id,
-      name: connection.name,
-      from: keyOf(connection.source.resourceType, connection.source.resourceId),
-      to: keyOf(connection.destination.resourceType, connection.destination.resourceId),
-      state:
-        connection.status === 'Applied'
-          ? 'works'
-          : connection.status === 'Failed'
-            ? 'failed'
-            : 'pending',
-      failureCode: connection.failureCode,
-    }))
+  const links: GroupConnection[] = all.map((connection) => ({
+    id: connection.id,
+    name: connection.name,
+    from: keyOf(connection.source.resourceType, connection.source.resourceId),
+    to: keyOf(connection.destination.resourceType, connection.destination.resourceId),
+    state:
+      connection.status === 'Applied'
+        ? 'works'
+        : connection.status === 'Failed'
+          ? 'failed'
+          : 'pending',
+    failureCode: connection.failureCode,
+  }))
   const onMap = [...items.filter((item) => runs(item.type)), ...elsewhere.values()]
   const nameOf = (key: string) => onMap.find((item) => item.key === key)?.name ?? 'a resource'
   const problems: Problem[] = [
     ...registered.flatMap((resource, index) => {
-      const { name, href, key } = items[index]
+      const { name, key } = items[index]
       const status = states.statusOf(resource)
       if (!status || !['danger', 'warning'].includes(status.tone)) return []
       return [
         {
           key,
           ...explain(name, status, resource, states.observationOf(resource)?.pods ?? []),
-          action: href ? { label: `Open ${name}`, href } : null,
+          action: openAction(items[index]),
         },
       ]
     }),
@@ -153,8 +152,8 @@ export function useGroupContents(groupId: string, section: string) {
       .map((link) => ({
         key: link.id,
         title: `${nameOf(link.from)} cannot reach ${nameOf(link.to)}`,
-        text: 'vPole could not open the network between them. It tries again every minute.',
-        action: null,
+        text: `vPole could not set up the network between them. Reason: ${link.failureCode ?? 'not known'}. It tries again every minute.`,
+        action: openAction(onMap.find((item) => item.key === link.from)),
       })),
   ]
   return {
@@ -174,6 +173,9 @@ export function useGroupContents(groupId: string, section: string) {
   }
 }
 export type GroupContents = ReturnType<typeof useGroupContents>
+
+const openAction = (item?: GroupItem) =>
+  item?.href ? { label: `Open ${item.name}`, href: item.href } : null
 
 const reasons: Record<string, string> = {
   ImagePullBackOff: 'The image could not be pulled from the registry. The cluster keeps trying.',

@@ -6,6 +6,7 @@ import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { fetchIsolationScopes } from '../../api'
 import { eligibilityKeys } from '../../data/queryKeys'
 import { groupInterests } from '../../realtime/resourceInterests'
+import { useRequestedGroup } from '../../data/useRequestedGroup'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useApiScope } from '../../data/useApiScope'
 import { useWebServiceCreation } from './useWebServiceCreation'
@@ -43,7 +44,8 @@ export function NewWebServiceView({
   const { api, notifications, navigation, tenant } = useAppServices()
   const { credential } = useApiScope(api)
   const [selectedGroup, setSelectedGroup] = useState('')
-  const groupId = selectedGroup || groups[0]?.id || ''
+  const requestedGroup = useRequestedGroup()
+  const groupId = selectedGroup || requestedGroup || groups[0]?.id || ''
   // Git creation also writes a build configuration and starts a build in the chosen group.
   // Choosing a repository reads the tenant's Git providers.
   const canBuildFromGit =
@@ -52,7 +54,7 @@ export function NewWebServiceView({
   const scopesQuery = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key: eligibilityKeys.scopes(groupId),
-    enabled: Boolean(groupId),
+    enabled: groups.some((group) => group.id === groupId),
     active,
     realtime: groupInterests(api.tenantId, groupId),
     resourceGroupId: groupId,
@@ -265,6 +267,7 @@ export function NewWebServiceView({
           <WebServiceForm
             mode="create"
             resourceGroups={groups}
+            initialGroupId={requestedGroup}
             scopeChoices={scopeChoices}
             onGroupChange={setSelectedGroup}
             availableTargets={manager.availableTargets}

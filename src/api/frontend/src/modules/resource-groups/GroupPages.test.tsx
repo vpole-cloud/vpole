@@ -157,6 +157,7 @@ let connections: GroupConnectionDto[]
 let connectionTotal: number | undefined
 let scopes: IsolationScope[]
 let cells: RuntimeCell[]
+let history: object[]
 /** The observed generation and pods of a deployment; ready at the deployed generation when absent. */
 let observations: Record<string, { generation?: number; observation: WorkloadObservation }>
 /** The answer to a request in place of the usual one, by method and the end of its path. */
@@ -209,6 +210,7 @@ beforeEach(() => {
   connectionTotal = undefined
   scopes = [scope()]
   cells = [cell('default')]
+  history = []
   observations = {}
   refusals = {}
   requests.reset()
@@ -248,7 +250,8 @@ beforeEach(() => {
           }
         }),
       )
-    if (path === '/audit-records/resource') return jsonResponse({ items: [], nextCursor: null })
+    if (path === '/audit-records/resource')
+      return jsonResponse({ items: history, nextCursor: null })
     const [, id, part, child, action] = path.match(
       /^\/resource-groups\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/,
     ) ?? [undefined, undefined]
@@ -544,6 +547,131 @@ it('observes a changing group at most every ten seconds', async () => {
   expect(observationReads()).toHaveLength(2)
 })
 
+it('keeps the states it knows when a resource is added, and does not read again at once', async () => {
+  observations['orders-deployment'] = {
+    observation: {
+      ...ready,
+      ready: false,
+      readyReplicas: 0,
+      pods: [
+        {
+          name: 'pod',
+          phase: 'Pending',
+          ready: false,
+          restartCount: 0,
+          reasons: ['ImagePullBackOff'],
+        },
+      ],
+    } as unknown as WorkloadObservation,
+  }
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  await open('/resource-groups/group')
+  const attention = () => main().querySelector('[aria-label="Needs attention"]')?.textContent
+  expect(attention()).toContain('orders is not ready')
+  resources = [...resources, service('added')]
+  await refresh('contents')
+  expect(tile('checkout')).toContain('Ready')
+  expect(tile('orders')).toContain('Not ready')
+  expect(attention()).toContain('orders is not ready')
+  expect(tile('added')).toContain('Deployed')
+  expect(observationReads()).toHaveLength(1)
+  await act(async () => vi.advanceTimersByTime(10000))
+  expect(observationReads()).toHaveLength(2)
+  expect(tile('added')).toContain('Ready')
+  resources = resources.filter((item) => item.resourceId !== 'added')
+  await refresh('contents')
+  expect(tile('orders')).toContain('Not ready')
+  expect(observationReads()).toHaveLength(2)
+})
+
+it('observes another page of the resources at once', async () => {
+  resources = Array.from({ length: 21 }, (_, index) => service(`service-${index}`))
+  await open('/resource-groups/group/resources')
+  expect(observationReads()).toHaveLength(1)
+  await click('Next page')
+  expect(observationReads()).toHaveLength(2)
+  expect(main().querySelector('tbody')!.textContent).toContain('service-20Web serviceReady')
+})
+
+it('tells a connection that is still being opened from one that does not work', async () => {
+  connections = [connection({ status: 'Pending' })]
+  await open('/resource-groups/group')
+  expect(tile('checkout')).toContain('Uses orders, a connection that is still being opened')
+  expect(main().textContent).toContain('A dotted line is still being opened.')
+  expect(main().querySelector('[aria-label="Needs attention"]')).toBeNull()
+})
+
+it('gives the reason of a failed connection and opens the resource that uses it', async () => {
+  connections = [connection({ status: 'Failed', failureCode: 'OwnershipConflict' })]
+  await open('/resource-groups/group')
+  const attention = main().querySelector('[aria-label="Needs attention"]')!
+  expect(attention.textContent).toContain('Reason: OwnershipConflict.')
+  expect(action('Open checkout', attention)?.getAttribute('href')).toBe('/web-services/checkout')
+  expect(main().textContent).not.toContain('A dotted line')
+})
+
+it('leaves out a connection that is being deleted, with the resource of another group', async () => {
+  connections = [
+    connection({
+      status: 'Deleting',
+      destination: connected('ledger', 'pole/postgresql', 'second'),
+    }),
+  ]
+  await open('/resource-groups/group')
+  expect(tile('checkout')).not.toContain('Uses')
+  expect(tile('ledger')).toBeUndefined()
+})
+
+it('shows every problem in its place', async () => {
+  resources = [
+    ...[0, 1, 2, 3].map((index) =>
+      service(
+        `failed-${index}`,
+        deployment(`failed-${index}`, { status: 'Failed', failureCode: 'QuotaExceeded' }),
+      ),
+    ),
+    service('checkout'),
+    database('orders'),
+  ]
+  connections = [connection({ status: 'Failed', failureCode: 'OwnershipConflict' })]
+  await open('/resource-groups/group')
+  const attention = main().querySelector('[aria-label="Needs attention"]')!
+  expect(attention.querySelectorAll('li')).toHaveLength(4)
+  await click('Show all 5 problems')
+  expect(attention.querySelectorAll('li')).toHaveLength(5)
+  expect(attention.textContent).toContain('checkout cannot reach orders')
+})
+
+it('opens the creation page of a type with this group', async () => {
+  await open('/resource-groups/group')
+  await click('New resource')
+  await act(async () => container.querySelector<HTMLElement>('[role="menuitem"]')!.click())
+  expect(address()).toBe('/web-services/new?group=group')
+})
+
+it('shows the activity of the group with its isolation scopes', async () => {
+  const ofGroup = { resourceGroupId: 'group' }
+  history = [
+    {
+      id: 'record',
+      actionId: 'pole/resource-group.isolation-scope-created',
+      occurredAtUtc: '2026-01-01T00:00:00Z',
+      actor: { kind: 'User', userId: 'ada', email: 'ada@example.com' },
+      subjects: [
+        { ...ofGroup, type: 'pole/resource-group', id: 'group', name: 'Applications' },
+        { ...ofGroup, type: 'pole/isolation-scope', id: 'staging', name: 'staging' },
+      ],
+      changes: [],
+    },
+  ]
+  await open('/resource-groups/group/activity')
+  const [[url]] = sent('GET', '/audit-records/resource')
+  const query = new URL(String(url)).searchParams
+  expect(query.get('resourceType')).toBe('pole/resource-group')
+  expect(query.get('resourceId')).toBe('group')
+  expect(main().textContent).toContain('Isolation scope created')
+})
+
 it('offers the first resource of an empty group once', async () => {
   resources = []
   connections = []
@@ -702,6 +830,26 @@ it('explains a namespace that is not ready and tries again', async () => {
   expect(sent('POST', '/runtime-cells/default-cell/retry')).toHaveLength(1)
   expect(main().textContent).toContain('Being prepared')
   expect(action('Try again now')).toBeUndefined()
+})
+
+it('does not hide a namespace that is not ready behind a ready one of the same scope', async () => {
+  cells = [
+    cell('default', { id: 'one', kubernetesNamespace: 'pole-one' }),
+    cell('default', {
+      id: 'two',
+      kubernetesNamespace: 'pole-two',
+      state: 'failed',
+      failureCode: 'NamespaceOperationFailed',
+    }),
+  ]
+  await open('/resource-groups/group/isolation')
+  const row = main().querySelector('tbody')!.textContent
+  expect(row).toContain('Not ready')
+  expect(row).toContain('pole-one')
+  expect(row).toContain('pole-two')
+  expect(main().textContent).toContain('The namespace pole-two of “default” is not ready')
+  await click('Try again now')
+  expect(sent('POST', '/runtime-cells/two/retry')).toHaveLength(1)
 })
 
 it('does not say that a namespace is unused when its state could not be read', async () => {

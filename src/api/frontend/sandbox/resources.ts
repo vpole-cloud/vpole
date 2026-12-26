@@ -332,7 +332,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     source: { id: string; name: string; resourceGroupId: string },
     destinationType: string,
     destination: { id: string; name: string; resourceGroupId: string },
-    status = 'Applied',
+    status = state.deployments === 'creating' ? 'Pending' : 'Applied',
   ) => {
     const end = (resourceType: string, { id, name, resourceGroupId }: typeof source) => ({
       resourceType,
@@ -359,7 +359,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       payments,
       'pole/postgresql',
       checkoutDatabase,
-      state.deployments === 'mixed' ? 'Failed' : 'Applied',
+      state.deployments === 'mixed' ? 'Failed' : undefined,
     ),
     connectionOf(storefront, 'pole/web-service', checkout),
     connectionOf(storefront, 'pole/seaweedfs', seaweedFS[0]),

@@ -67,7 +67,7 @@ export function GroupMap({
                 {uses
                   .map(
                     ({ to, state }) =>
-                      `${nameOf(to)}${state === 'failed' ? ', which it cannot reach' : ''}`,
+                      `${nameOf(to)}${state === 'failed' ? ', which it cannot reach' : state === 'pending' ? ', a connection that is still being opened' : ''}`,
                   )
                   .join('; ')}
               </span>

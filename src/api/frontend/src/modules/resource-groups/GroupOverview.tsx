@@ -88,7 +88,7 @@ export function GroupOverview({
         </Notice>
       )}
       <div className="group-columns">
-        {problems.length > 0 && <Attention problems={problems} resourcesHref={resourcesHref} />}
+        {problems.length > 0 && <Attention problems={problems} />}
         {others.length > 0 && (
           <section className="panel" aria-labelledby="also-in-group">
             <h2 className="panel__title" id="also-in-group">
@@ -152,8 +152,13 @@ function MapPanel({
           <p>
             {!links.length && contents.connections.resource
               ? 'No connections yet. A service gets one on its page.'
-              : view === 'map' &&
-                'A line leads from a service to what it uses. A dashed line does not work.'}
+              : view === 'map' && (
+                  <>
+                    A line leads from a service to what it uses. A dashed line does not work.
+                    {links.some(({ state }) => state === 'pending') &&
+                      ' A dotted line is still being opened.'}
+                  </>
+                )}
           </p>
           <ConnectionCoverage contents={contents} />
         </div>
@@ -222,17 +227,12 @@ function ConnectionList({
   )
 }
 
-function Attention({
-  problems,
-  resourcesHref,
-}: {
-  problems: readonly Problem[]
-  resourcesHref: string
-}) {
+function Attention({ problems }: { problems: readonly Problem[] }) {
+  const [all, setAll] = useState(false)
   return (
     <section className="group-attention" aria-label="Needs attention">
       <ul>
-        {problems.slice(0, shownProblems).map((problem) => (
+        {(all ? problems : problems.slice(0, shownProblems)).map((problem) => (
           <li key={problem.key}>
             <AttentionIcon />
             <div>
@@ -247,8 +247,8 @@ function Attention({
           </li>
         ))}
       </ul>
-      {problems.length > shownProblems && (
-        <a href={resourcesHref}>{problems.length - shownProblems} more in Resources</a>
+      {!all && problems.length > shownProblems && (
+        <Button onClick={() => setAll(true)}>Show all {problems.length} problems</Button>
       )}
     </section>
   )

@@ -6,6 +6,7 @@ import { createSecret, fetchIsolationScopes } from '../../api'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { eligibilityKeys } from '../../data/queryKeys'
 import { isBlocking, requirement, type Requirement } from '../../data/requirements'
+import { useRequestedGroup } from '../../data/useRequestedGroup'
 import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
@@ -54,7 +55,8 @@ function NewSecretForm() {
   const [purpose, setPurpose] = useState('')
   const [groupId, setGroupId] = useState('')
   const [scopeId, setScopeId] = useState('')
-  const group = groupId || groups.items[0]?.id || ''
+  const requestedGroup = useRequestedGroup()
+  const group = groupId || requestedGroup || groups.items[0]?.id || ''
   const scopes = useSecretQuery(
     eligibilityKeys.scopes(group),
     (token, signal) => fetchIsolationScopes(api.baseUrl, group, token, api.tenantId, signal),

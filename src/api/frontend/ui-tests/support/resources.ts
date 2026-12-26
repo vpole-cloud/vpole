@@ -204,7 +204,6 @@ const kinds: Record<string, string> = {
   'pole/seaweedfs': 'SeaweedFSService',
 }
 
-/** A resource as its group lists it. */
 /** The namespace of an isolation scope. */
 export const runtimeCell = (
   scope: { id: string; resourceGroupId: string },
@@ -252,6 +251,7 @@ export const deploymentOf = (from: {
   retryNotBeforeUtc: from.retryNotBeforeUtc ?? null,
 })
 
+/** A resource as its group lists it. */
 export const registration = (
   resourceTypeId: string,
   resource: { id: string; name: string },

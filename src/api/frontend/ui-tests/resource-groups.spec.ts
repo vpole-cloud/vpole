@@ -13,6 +13,8 @@ import {
   useTheme,
 } from './support/layout'
 import {
+  availableComputeProfile,
+  availableDeploymentTarget,
   defaultIsolationScope,
   observation,
   placement,
@@ -23,6 +25,7 @@ import {
   serviceWorkspace,
   webService,
 } from './support/resources'
+import { seaweedFSStorageProfile } from './support/seaweedfs'
 import { ada, alpha, memberOf, page as pageOf } from './support/world'
 
 const group = resourceGroup('group-shop', {
@@ -265,4 +268,71 @@ test('the page says what is not known when its reads fail', async ({ page, api }
     .getByRole('button', { name: 'Try again' })
     .click()
   await expect(tile).toHaveAccessibleName(/Uses orders/)
+})
+
+/** Two groups, of which the shop is the second, and the choices of every creation form. */
+const twoGroups = (api: FakePoleApi) => {
+  shop(api)
+  const applications = resourceGroup('group-applications', { name: 'Applications' })
+  api.on('GET', '/api/v1/resource-groups', (request) => ({
+    body: pageOf(request, [applications, group]),
+  }))
+  api.json('GET', `/api/v1/resource-groups/${applications.id}/isolation-scopes`, [
+    defaultIsolationScope(applications),
+  ])
+  for (const list of ['postgres', 'redis-services', 'seaweedfs'])
+    api.on('GET', `/api/v1/${list}`, (request) => ({ body: pageOf(request) }))
+  api.json('GET', '/api/v1/deployment-targets/available', [availableDeploymentTarget])
+  api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
+  api.json('GET', '/api/v1/storage-profiles', [seaweedFSStorageProfile])
+  api.json('GET', '/api/v1/postgres/supported-versions', { from: 15, to: 17 })
+  api.json('GET', '/api/v1/seaweedfs/capacity', { storageGb: 1, workloadInstances: 4 })
+}
+const chosenGroup = (page: Page) =>
+  page.getByRole('main').getByLabel('Resource group').locator('option:checked')
+
+for (const [type, path] of [
+  ['Web service', '/web-services/new'],
+  ['PostgreSQL database', '/postgres/new'],
+  ['Redis service', '/redis/new'],
+  ['SeaweedFS storage', '/seaweedfs/new'],
+  ['Secret', '/secrets/new'],
+])
+  test(`New resource, ${type}, starts with the group that it was opened from`, async ({
+    page,
+    api,
+  }) => {
+    twoGroups(api)
+    api.problem('GET', '/api/v1/resource-groups/group-unknown/isolation-scopes', 404, {
+      detail: 'Resource group not found.',
+    })
+    const main = page.getByRole('main')
+    await page.goto(address)
+    await main.getByRole('button', { name: 'New resource' }).click()
+    await page.getByRole('menuitem', { name: type }).click()
+    await expect(page).toHaveURL(`${path}?group=${group.id}`)
+    await expect(chosenGroup(page)).toHaveText('Shop')
+    await page.reload()
+    await expect(chosenGroup(page)).toHaveText('Shop')
+
+    // Another group never takes the place of one that the reader does not have.
+    await page.goto(`${path}?group=group-unknown`)
+    await expect(chosenGroup(page)).toHaveText('Selected group is no longer available')
+    await expect(
+      main.getByText('The selected resource group is no longer available. Select another one.'),
+    ).toBeVisible()
+
+    // Without a group in the address the first one is chosen, as before.
+    await page.goto(path)
+    await expect(chosenGroup(page)).toHaveText('Applications')
+  })
+
+test('the creation tab forgets its group when it is closed', async ({ page, api }) => {
+  twoGroups(api)
+  await page.goto(`/web-services/new?group=${group.id}`)
+  await expect(chosenGroup(page)).toHaveText('Shop')
+  await page.getByRole('button', { name: 'Close New service' }).click()
+  await expect(page).toHaveURL('/web-services')
+  await page.getByRole('button', { name: 'New service' }).click()
+  await expect(chosenGroup(page)).toHaveText('Applications')
 })

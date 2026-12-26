@@ -29,6 +29,8 @@ interface PlacementDraft {
 interface WebServiceFormProps {
   mode: 'create' | 'edit'
   resourceGroups: ResourceGroup[]
+  /** The group to start with instead of the first one. It may be one that is not offered. */
+  initialGroupId?: string
   initialValue?: WebService | null
   availableTargets: AvailableDeploymentTarget[]
   targetsStatus: 'idle' | 'loading' | 'success' | 'error'
@@ -57,6 +59,7 @@ interface WebServiceFormProps {
 export function WebServiceForm({
   mode,
   resourceGroups,
+  initialGroupId,
   initialValue,
   availableTargets,
   targetsStatus,
@@ -79,7 +82,12 @@ export function WebServiceForm({
 }: WebServiceFormProps) {
   const [name, setName] = useState(initialValue?.name ?? '')
   const [resourceGroupId, setResourceGroupId] = useState(
-    initialValue?.resourceGroupId ?? resourceGroups[0]?.id ?? '',
+    initialValue?.resourceGroupId ?? (initialGroupId || resourceGroups[0]?.id || ''),
+  )
+  const unavailableGroup = Boolean(
+    mode === 'create' &&
+    resourceGroupId &&
+    !resourceGroups.some((group) => group.id === resourceGroupId),
   )
   const [isolationScopeId, setIsolationScopeId] = useState(initialValue?.isolationScopeId ?? '')
   const scopes = scopeChoices ?? { items: [], status: 'idle', error: '', retry: () => {} }
@@ -222,6 +230,10 @@ export function WebServiceForm({
       setValidationError('Resource group is required.')
       return
     }
+    if (unavailableGroup) {
+      setValidationError('Select an available resource group.')
+      return
+    }
     if (mode === 'create' && (scopes.status === 'loading' || unavailableScope)) {
       setValidationError('Select an available isolation scope or use the group default.')
       return
@@ -346,12 +358,22 @@ export function WebServiceForm({
               }}
             >
               <option value="">Select a group</option>
+              {unavailableGroup && (
+                <option value={resourceGroupId} disabled>
+                  Selected group is no longer available
+                </option>
+              )}
               {resourceGroups.map((group) => (
                 <option key={group.id} value={group.id}>
                   {group.name}
                 </option>
               ))}
             </select>
+            {unavailableGroup && (
+              <span className="field-error">
+                The selected resource group is no longer available. Select another one.
+              </span>
+            )}
             {fieldError('resourceGroupId') && (
               <span className="field-error">{fieldError('resourceGroupId')}</span>
             )}
@@ -366,7 +388,12 @@ export function WebServiceForm({
                 id="new-web-service-isolation-scope"
                 className="field__control"
                 value={isolationScopeId}
-                disabled={!resourceGroupId || scopes.status === 'loading' || !scopeChoices}
+                disabled={
+                  !resourceGroupId ||
+                  unavailableGroup ||
+                  scopes.status === 'loading' ||
+                  !scopeChoices
+                }
                 onChange={(event) => {
                   setIsolationScopeId(event.target.value)
                   setPlacement(undefined)

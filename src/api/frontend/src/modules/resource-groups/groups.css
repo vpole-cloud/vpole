@@ -112,7 +112,10 @@ a.group-map__tile:focus-visible {
 }
 .group-map__line--pending {
   stroke: var(--color-tile-updating);
-  stroke-dasharray: 2 5;
+  /* Round dots, so that it differs from the dashes of a failed one also without its color. */
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 0 8;
 }
 .group-map__line--failed {
   stroke: var(--color-tile-attention);

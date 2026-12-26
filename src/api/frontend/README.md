@@ -333,6 +333,9 @@ Overview, Resources, Isolation, Configuration and Activity. `modules/resource-gr
 
 The list searches names across all pages. The section Resources has its own `page` and `pageSize` in the address.
 
+"New resource" opens the creation page of a type with `?group=<id>`. `data/useRequestedGroup.ts` reads it for every
+creation form. A group that is unknown or not permitted is named as unavailable; the form never chooses another one.
+
 Workspace references are stored under `pole.web-services.workspace.v1.<user-id>.<tenant-id>`.
 Only resource IDs, selected sections and the active resource/catalog tab are saved (up to 50
 restored resources). Creation drafts, form contents, secrets and tokens stay in memory. Corrupt

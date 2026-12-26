@@ -30,12 +30,15 @@ const updating: DeploymentStatus = { kind: 'normal', label: 'Updating', tone: 'i
  */
 export function useResourceStates({
   groupId,
+  view,
   resources,
   rank,
   enabled = true,
   refreshResources,
 }: {
   groupId: string
+  /** Names the list that shows the states. Another page of a list is another view and is read at once. */
+  view: string
   resources: readonly ResourceRegistration[]
   /** The resources with the highest number are observed when there are too many of them. */
   rank?: (resource: ResourceRegistration) => number
@@ -67,14 +70,9 @@ export function useResourceStates({
   const lastRead = useRef<{ changes: string; startedAt: number } | null>(null)
   const read = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
-    key: [
-      'resource-groups',
-      'states',
-      groupId,
-      ...observed.map(({ deployment }) => deployment.deploymentId).sort(),
-    ],
+    // Without the IDs: an added or removed resource must neither hide the known states nor read at once.
+    key: ['resource-groups', 'states', groupId, view],
     enabled: enabled && observed.length > 0,
-    keepPrevious: true,
     interval: 60000,
     // No topic announces a change of these pods, but a hidden tab does not read.
     realtime: [],

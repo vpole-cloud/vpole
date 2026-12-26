@@ -53,6 +53,8 @@ export function GroupResources({
   const items = query.resource?.items ?? []
   const states = useResourceStates({
     groupId,
+    // The page of the rows shown, which can still be the one before.
+    view: `resources:${query.resource?.pageNumber}:${query.resource?.pageSize}`,
     resources: items,
     refreshResources: query.refresh,
   })

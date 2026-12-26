@@ -46,12 +46,14 @@ export function GroupIsolation({ groupId, scopes }: { groupId: string; scopes: I
     !scope.isDefault &&
     scope.lifecycle === 'active' &&
     canEditDesiredConfiguration(canDelete, scope.gitOps)
-  const cellOf = (scope: IsolationScope) =>
-    cells.resource?.find((cell) => cell.isolationScopeId === scope.id && cell.state !== 'deleted')
-  const failed = items.flatMap((scope) => {
-    const cell = cellOf(scope)
-    return cell?.state === 'failed' ? [{ scope, cell }] : []
-  })
+  /** A scope usually has one namespace, but it can have more; one that is not ready must not be hidden. */
+  const cellsOf = (scope: IsolationScope) =>
+    (cells.resource ?? []).filter(
+      (cell) => cell.isolationScopeId === scope.id && cell.state !== 'deleted',
+    )
+  const failed = items.flatMap((scope) =>
+    cellsOf(scope).flatMap((cell) => (cell.state === 'failed' ? [{ scope, cell }] : [])),
+  )
   return (
     <>
       <section className="panel group-isolation">
@@ -71,8 +73,14 @@ export function GroupIsolation({ groupId, scopes }: { groupId: string; scopes: I
         </p>
         {creating && canWrite && <NewScope groupId={groupId} onClose={() => setCreating(false)} />}
         {failed.map(({ scope, cell }) => (
-          <Notice key={scope.id} tone="error">
-            The namespace of “{scope.name}” is not ready, so nothing new can run in it.{' '}
+          <Notice key={cell.id} tone="error">
+            The namespace{' '}
+            {cellsOf(scope).length > 1 && (
+              <>
+                <code>{cell.kubernetesNamespace}</code>{' '}
+              </>
+            )}
+            of “{scope.name}” is not ready, so nothing new can run in it.{' '}
             {cellFailures[cell.failureCode ?? ''] ?? cell.failureCode}
             {cell.retryNotBeforeUtc &&
               ` vPole tries again at ${shortTime(cell.retryNotBeforeUtc)}.`}{' '}
@@ -127,16 +135,20 @@ export function GroupIsolation({ groupId, scopes }: { groupId: string; scopes: I
                   id: 'status',
                   label: 'Status',
                   render: (scope) => (
-                    <ScopeStatus scope={scope} cell={cellOf(scope)} read={cells} />
+                    <ScopeStatus scope={scope} cells={cellsOf(scope)} read={cells} />
                   ),
                 },
                 {
                   id: 'namespace',
                   label: 'Kubernetes namespace',
-                  render: (scope) => {
-                    const cell = cellOf(scope)
-                    return cell ? <code>{cell.kubernetesNamespace}</code> : '—'
-                  },
+                  render: (scope) =>
+                    cellsOf(scope).length
+                      ? cellsOf(scope).map((cell) => (
+                          <div key={cell.id}>
+                            <code>{cell.kubernetesNamespace}</code>
+                          </div>
+                        ))
+                      : '—',
                 },
                 {
                   id: 'actions',
@@ -184,21 +196,24 @@ export function GroupIsolation({ groupId, scopes }: { groupId: string; scopes: I
 
 function ScopeStatus({
   scope,
-  cell,
+  cells,
   read,
 }: {
   scope: IsolationScope
-  cell?: RuntimeCell
+  cells: readonly RuntimeCell[]
   read: { resource: unknown }
 }) {
-  if (scope.lifecycle === 'deleting' || cell?.state === 'deleting')
-    return <StatusBadge tone="info">Deleting</StatusBadge>
+  const deleting = <StatusBadge tone="info">Deleting</StatusBadge>
+  if (scope.lifecycle === 'deleting') return deleting
   if (!read.resource) return <StatusBadge>Not known</StatusBadge>
   // The namespace appears with the first resource of the scope.
-  if (!cell) return <StatusBadge>Not used yet</StatusBadge>
-  if (cell.state === 'ready') return <StatusBadge tone="success">Ready</StatusBadge>
-  if (cell.state === 'failed') return <StatusBadge tone="danger">Not ready</StatusBadge>
-  return <StatusBadge tone="info">Being prepared</StatusBadge>
+  if (!cells.length) return <StatusBadge>Not used yet</StatusBadge>
+  // With several namespaces the one that is furthest from ready decides.
+  const has = (state: RuntimeCell['state']) => cells.some((cell) => cell.state === state)
+  if (has('failed')) return <StatusBadge tone="danger">Not ready</StatusBadge>
+  if (has('provisioning')) return <StatusBadge tone="info">Being prepared</StatusBadge>
+  if (has('deleting')) return deleting
+  return <StatusBadge tone="success">Ready</StatusBadge>
 }
 
 function NewScope({ groupId, onClose }: { groupId: string; onClose: () => void }) {
