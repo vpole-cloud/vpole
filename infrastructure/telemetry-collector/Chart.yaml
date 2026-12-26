@@ -1,0 +1,5 @@
+apiVersion: v2
+name: vpole-telemetry
+version: 0.1.0
+appVersion: "0.167.0"
+description: Collects telemetry of vPole workloads and hands it to the exporter that vPole runs

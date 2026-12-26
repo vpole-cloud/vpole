@@ -1,0 +1,216 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Configurations;
+using Pole.Features.Telemetry.Contracts;
+using Pole.Features.Telemetry.Domain;
+using Pole.Features.Telemetry.Runtime;
+using Pole.Testing;
+using Xunit;
+
+namespace Pole.Features.Telemetry.Tests.Integration;
+
+/// <summary>
+///     Runs the pinned collector image with a generated configuration. The exporter serves all tenants, so a setting that
+///     vPole accepts must never stop it.
+/// </summary>
+public sealed class TelemetryExporterImageTests
+{
+    private const string Key = "${file:/etc/vpole-telemetry/tls/tls.key}";
+
+    // Every address here passes the rules for a destination.
+    private static readonly string[] HttpEndpoints =
+    [
+        "https://otlp.example.com", "https://otlp.example.com/", "https://otlp.example.com:8443/base/path/",
+        "https://otlp.example.com/$HOME/$$/a$", "https://otlp.example.com/%7Bx%7D/%25", "https://192.0.2.1/v1",
+        "https://[2001:db8::1]:4318/x", "HTTPS://OTLP.EXAMPLE.COM/A;b=c/@:!'()*,&=+", "https://under_score.example.com",
+        "https://otlp.example.com.", "https://otlp.example.com:0/x", "https://xn--e1afmkfd.example/",
+    ];
+
+    private static readonly string[] GrpcEndpoints =
+    [
+        "https://otlp.example.com", "https://otlp.example.com:4317", "https://[2001:db8::1]", "https://192.0.2.1:4317/",
+        "https://under_score.example.com", "HTTPS://OTLP.EXAMPLE.COM", "https://otlp.example.com.",
+    ];
+
+    [Fact]
+    public async Task The_collector_starts_with_every_accepted_setting_and_expands_none()
+    {
+        var configuration = TelemetryExporterConfiguration.Create(Destinations(), 10L << 30);
+        Assert.Empty(configuration.Rejected);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var certificate = Certificate(key, HashAlgorithmName.SHA256);
+
+        ContainerRuntimeBootstrap.ConfigureFromLabStateIfAvailable();
+        var directory = "/etc/vpole-telemetry/config";
+        string[] arguments = [.. configuration.Files.Keys.Order().Select(file => $"--config={directory}/{file}")];
+        var builder = new ContainerBuilder(TelemetryExporterSettings.DefaultImage)
+            .WithTestOwnership(TestRunIdentity.Create())
+            .WithEnvironment("POD_IP", "0.0.0.0")
+            .WithTmpfsMount(TelemetryExporterConfiguration.StateDirectory)
+            .WithPortBinding(TelemetryExporterConfiguration.HealthPort, true)
+            .WithCommand(arguments)
+            .WithResourceMapping(
+                Encoding.ASCII.GetBytes(certificate.ExportCertificatePem()),
+                FilePath.Of(TelemetryExporterConfiguration.TlsDirectory + "/tls.crt"))
+            .WithResourceMapping(
+                Encoding.ASCII.GetBytes(certificate.ExportCertificatePem()),
+                FilePath.Of(TelemetryExporterConfiguration.TlsDirectory + "/ca.crt"))
+            .WithResourceMapping(
+                Encoding.ASCII.GetBytes(key.ExportPkcs8PrivateKeyPem()),
+                FilePath.Of(TelemetryExporterConfiguration.TlsDirectory + "/tls.key"))
+            .WithWaitStrategy(
+                Wait.ForUnixContainer()
+                    .UntilHttpRequestIsSucceeded(request => request.ForPort(TelemetryExporterConfiguration.HealthPort)
+                        .ForStatusCode(HttpStatusCode.OK)));
+        foreach (var (file, content) in configuration.Files)
+            builder = builder.WithResourceMapping(Encoding.UTF8.GetBytes(content), FilePath.Of($"{directory}/{file}"));
+        await using var collector = builder.Build();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+
+        await collector.StartAsync(timeout.Token);
+
+        var printed = await collector.ExecAsync(
+            ["/otelcol-k8s", "print-config", "--mode=unredacted", .. arguments],
+            timeout.Token);
+        Assert.Equal(0, printed.ExitCode);
+        Assert.Contains($"value: {Key}", printed.Stdout, StringComparison.Ordinal);
+        Assert.Contains("endpoint: https://otlp.example.com/$HOME/$$/a$\n", printed.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE KEY", printed.Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_new_pod_deletes_only_the_queues_that_are_not_in_use()
+    {
+        var settings = new TelemetryExporterSettings(
+            TelemetryExporterSettings.DefaultImage,
+            TelemetryExporterSettings.DefaultCleanupImage,
+            "telemetry-export",
+            "standard",
+            1);
+        var configuration = TelemetryExporterConfiguration.Create(Destinations().Take(1), 1L << 30);
+        var list = TelemetryExporterManifest.BuildConfiguration(settings, 1, configuration)
+            .Single(secret => secret.Data.ContainsKey("queues.txt"));
+        var cleanup = TelemetryExporterManifest.BuildStatefulSet(settings, 1, configuration)
+            .Spec
+            .Template
+            .Spec
+            .InitContainers
+            .Single();
+        ContainerRuntimeBootstrap.ConfigureFromLabStateIfAvailable();
+        await using var container = new ContainerBuilder(cleanup.Image).WithTestOwnership(TestRunIdentity.Create())
+            .WithTmpfsMount(TelemetryExporterConfiguration.StateDirectory)
+            .WithResourceMapping(
+                list.Data["queues.txt"],
+                FilePath.Of(cleanup.VolumeMounts.Single(mount => mount.Name == "queue-list").MountPath + "/queues.txt"))
+            .WithCommand("sleep", "120")
+            .Build();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        await container.StartAsync(timeout.Token);
+        string[] command = [.. cleanup.Command];
+
+        // The first start of a pod finds an empty volume.
+        Assert.Equal(0, (await container.ExecAsync(command, timeout.Token)).ExitCode);
+
+        string[] kept = [.. configuration.Queues, "other"];
+        string[] unused = [$"exporter_otlp_http_{Id(9_999)}_logs", configuration.Queues[0] + "2"];
+        await container.ExecAsync(
+            [
+                "sh", "-c",
+                $"cd {TelemetryExporterConfiguration.StateDirectory} && touch {string.Join(' ', kept.Concat(unused))}"
+            ],
+            timeout.Token);
+        var cleaned = await container.ExecAsync(command, timeout.Token);
+        Assert.True(cleaned.ExitCode == 0, cleaned.Stderr);
+        var left = await container.ExecAsync(["ls", TelemetryExporterConfiguration.StateDirectory], timeout.Token);
+        Assert.Equal(kept.Order(), left.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Order());
+
+        // Without the list, nothing may be deleted.
+        await container.ExecAsync(["rm", "/etc/vpole-telemetry/queues/queues.txt"], timeout.Token);
+        Assert.NotEqual(0, (await container.ExecAsync(command, timeout.Token)).ExitCode);
+        left = await container.ExecAsync(["ls", TelemetryExporterConfiguration.StateDirectory], timeout.Token);
+        Assert.Equal(kept.Length, left.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+    }
+
+    [Fact]
+    public async Task The_chart_uses_the_same_collector_and_finds_the_exporter()
+    {
+        var values = await File.ReadAllTextAsync(
+            Path.Combine(RepositoryPaths.FindRoot(), "infrastructure", "telemetry-collector", "values.yaml"));
+        var image = TelemetryExporterSettings.DefaultImage.Split('@');
+        var name = image[0].LastIndexOf(':');
+
+        Assert.Contains($"repository: {image[0][..name]}\n", values, StringComparison.Ordinal);
+        Assert.Contains($"tag: {image[0][(name + 1)..]}\n", values, StringComparison.Ordinal);
+        Assert.Contains($"digest: {image[1]}\n", values, StringComparison.Ordinal);
+        Assert.Contains($"host: {TelemetryExporterManifest.Name}.", values, StringComparison.Ordinal);
+        Assert.Contains($"port: {TelemetryExporterConfiguration.OtlpPort}\n", values, StringComparison.Ordinal);
+    }
+
+    private static IEnumerable<TelemetryExporterDestination> Destinations()
+    {
+        using var rsa = RSA.Create(2048);
+        using var rsaAuthority = Certificate(rsa);
+        using var curve = ECDsa.Create(ECCurve.NamedCurves.nistP521);
+        using var curveAuthority = Certificate(curve, HashAlgorithmName.SHA512);
+        var authority = $"{rsaAuthority.ExportCertificatePem()}\n{curveAuthority.ExportCertificatePem()}";
+        var headers = new Dictionary<string, string>
+        {
+            ["authorization"] = Key,
+            ["x-text"] = "\"'\\ {}[]#:%@`|>&*!?- ~",
+            ["x-number"] = "0123",
+            ["x-null"] = "null",
+            ["x-empty"] = "",
+            ["!#$%&'*+-.^_`|~"] = "$$ $HOME ${env:POD_IP}",
+        };
+        var id = 0;
+        foreach (var (protocol, endpoints) in new[]
+                 {
+                     (TelemetryDestinationProtocol.HttpProtobuf, HttpEndpoints),
+                     (TelemetryDestinationProtocol.Grpc, GrpcEndpoints),
+                 })
+        foreach (var endpoint in endpoints)
+        foreach (var tls in Enum.GetValues<TelemetryDestinationTlsMode>())
+        {
+            var address = tls == TelemetryDestinationTlsMode.Insecure
+                ? string.Concat("http", endpoint.AsSpan("https".Length))
+                : endpoint;
+            Assert.True(
+                ExternalTelemetryRules.IsValidEndpoint(
+                    address,
+                    protocol == TelemetryDestinationProtocol.Grpc ? OtlpProtocol.Grpc : OtlpProtocol.HttpProtobuf),
+                address);
+            var values = tls == TelemetryDestinationTlsMode.Insecure ? [] : headers;
+            ImmutableArray<string> resources = [Id(1_000 + id)];
+            yield return new TelemetryExporterDestination(
+                Id(++id),
+                new ExternalTelemetryConnection(address, protocol, tls, [.. values.Keys]),
+                new TelemetryDestinationCredentials(
+                    1,
+                    values.ToImmutableDictionary(),
+                    tls == TelemetryDestinationTlsMode.CustomCa ? authority : null),
+                new TelemetryExporterResources(resources, resources, []));
+        }
+    }
+
+    private static X509Certificate2 Certificate(ECDsa key, HashAlgorithmName hash) =>
+        SelfSign(new CertificateRequest("CN=vpole-test", key, hash));
+
+    private static X509Certificate2 Certificate(RSA key) => SelfSign(
+        new CertificateRequest("CN=vpole-test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+
+    private static X509Certificate2 SelfSign(CertificateRequest request)
+    {
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
+    }
+
+    private static string Id(int value) => value.ToString("x24", CultureInfo.InvariantCulture);
+}

@@ -4,7 +4,7 @@ Telemetry owns the places that tenants send OpenTelemetry data to. A telemetry d
 resource group and isolation scope. Its settings are a closed set of kinds; `External` is an OTLP endpoint
 outside vPole. A resource is bound to a destination, opts out, or follows the default of its group.
 
-vPole does not send anything yet. The collectors that export the data follow in
+vPole does not send anything yet: nothing starts the [exporter](#exporter) so far. The rest follows in
 [#197](https://github.com/vpole-cloud/vpole/issues/197).
 
 ## Settings of an external destination
@@ -101,6 +101,32 @@ whole group. It carries no result, because events may arrive late or twice: a co
 group event also covers resources whose own binding hides the change. `telemetry-destination-changed` covers
 changes of the destination itself, so a consumer that caches settings or credentials needs both events.
 
+## Exporter
+
+The [collector chart](../../../infrastructure/telemetry-collector/README.md) gathers data in the cluster and hands it to one
+exporter for all tenants. `Telemetry.Runtime` builds the exporter: `TelemetryExporterConfiguration` turns destinations,
+credentials and resource IDs into files for the OpenTelemetry Collector, and `TelemetryExporterManifest` into Kubernetes
+objects.
+
+- **One tenant must not stop the others.** The collector does not start with a setting that it cannot read. So a
+  destination with an unusable header value or certificate is left out and reported in `Rejected`. Header values must be
+  printable ASCII without a line break, 16 KiB together with their names; of a certificate bundle, only X.509 v3
+  certificates with an RSA or a NIST curve key are used.
+- **Values of tenants are text.** The collector replaces `${file:...}` and `${env:...}` in its configuration, which could send
+  the exporter's own key to an endpoint. Every value of a tenant passes `Literal`.
+- **Queues** are on disk, one for each destination and signal. A full queue needs up to 2.3 times its size on disk, so
+  together they may hold a third of the volume, unless this gives less than 8 MiB for each. An init container deletes the
+  queues of destinations that are gone.
+- **Requests** to a destination have at most 1 MiB, because many servers refuse more than 4 MiB. Each queue sends one
+  request at a time, so a destination that does not answer keeps only a few of them in memory. The memory limit of the pod
+  grows with the number of queues up to 4 GiB. Beyond that, many silent destinations together can make the exporter refuse
+  data of everyone until it has memory again; the agent and the applications then repeat it.
+- **Size:** each file is one Secret of at most 1 MiB. Destinations are split over several files. The routes of one signal are
+  not, which allows about 19,000 resources.
+- The same input gives the same files. A new revision gets new Secrets, and the pods are replaced one by one.
+
+An upgrade of the collector changes `TelemetryExporterSettings.DefaultImage` and the values of the chart together.
+
 ## GitOps
 
 The kinds `TelemetryDestination` and `TelemetryBinding` are described in the
@@ -153,8 +179,12 @@ removed, but not set.
 
 ## Tests
 
-- `Telemetry.Tests`: settings rules, transitions, stored shape and the event contract.
+- `Telemetry.Tests`: settings rules, transitions, stored shape, the event contract and the generated exporter.
 - `Telemetry.Tests.Integration`: sources of a new type, and the API on Mongo, with grants, rollback, concurrency, tenant isolation, audit and the schema.
+- `TelemetryExporterImageTests` in `Telemetry.Tests.Integration`: the pinned collector starts with every accepted setting
+  and expands none, and only unused queues are deleted.
+- `TelemetryCollectorKubernetesTests` in `tests/Pole.Tests.Kubernetes`: the chart and the exporter on a cluster, with forged
+  identities, failing destinations and replaced exporters.
 - `TelemetryDeclarationTests` in `tests/Pole.Tests.Integration`: apply, resync, blocking, ownership, replacement and
   removal through a repository.
 - `TelemetryDestinationsReadScopeContractTests`, `TelemetryBindingGroupAccessTests` and `TelemetryRoleMatrixTests`

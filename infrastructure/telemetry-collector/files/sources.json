@@ -1,0 +1,15 @@
+{
+  "WebService": { "logs": ["*"], "metrics": [] },
+  "function-app": { "logs": ["function-agent"], "metrics": [] },
+  "Postgres": { "logs": ["postgres"], "metrics": ["postgres;metrics"] },
+  "Redis": { "logs": ["redis"], "metrics": ["metrics;metrics"] },
+  "SeaweedFS": {
+    "logs": ["master", "volume", "filer", "s3"],
+    "metrics": [
+      "master;master-metrics",
+      "volume;volume-metrics",
+      "filer;filer-metrics",
+      "s3;s3-metrics"
+    ]
+  }
+}

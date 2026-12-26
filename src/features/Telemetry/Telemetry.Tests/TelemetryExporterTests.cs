@@ -1,0 +1,344 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json.Nodes;
+using Pole.Features.Telemetry.Contracts;
+using Pole.Features.Telemetry.Runtime;
+using Xunit;
+
+namespace Pole.Features.Telemetry.Tests;
+
+public sealed class TelemetryExporterTests
+{
+    private const long Storage = 10L << 30;
+
+    private static readonly TelemetryExporterSettings Settings = new(
+        TelemetryExporterSettings.DefaultImage,
+        TelemetryExporterSettings.DefaultCleanupImage,
+        "telemetry-export",
+        "standard",
+        10);
+
+    [Fact]
+    public void Each_signal_reaches_only_the_destinations_of_its_resources()
+    {
+        var both = Destination(1, new([Id(11), Id(10)], [Id(10)], []));
+        var logs = Destination(2, new([Id(12)], [], []), protocol: TelemetryDestinationProtocol.Grpc);
+
+        var configuration = Create(both, logs);
+
+        var table = Read(configuration, "logs.json")["connectors"]!["routing/logs"]!["table"]!.AsArray();
+        Assert.Equal(
+            [
+                $"IsMatch(resource.attributes[\"vpole.resource.id\"], \"^({Id(10)}|{Id(11)})$$\")",
+                $"IsMatch(resource.attributes[\"vpole.resource.id\"], \"^({Id(12)})$$\")",
+            ],
+            table.Select(route => (string)route!["condition"]!));
+        var metrics = Read(configuration, "metrics.json");
+        Assert.Single(metrics["connectors"]!["routing/metrics"]!["table"]!.AsArray());
+        Assert.Equal(
+            $"otlp_http/{Id(1)}",
+            (string)metrics["service"]!["pipelines"]![$"metrics/{Id(1)}"]!["exporters"]![0]!);
+        Assert.Equal(
+            [
+                $"exporter_otlp_http_{Id(1)}_logs", $"exporter_otlp_http_{Id(1)}_metrics",
+                $"exporter_otlp_grpc_{Id(2)}_logs",
+            ],
+            configuration.Queues);
+        Assert.Empty(configuration.Rejected);
+    }
+
+    [Fact]
+    public void A_signal_without_destinations_is_accepted_and_dropped()
+    {
+        foreach (var configuration in (TelemetryExporterConfiguration[])
+                 [Create(), Create(Destination(1, new([], [], [])))])
+        {
+            Assert.Equal(["base.json", "logs.json", "metrics.json", "traces.json"], configuration.Files.Keys.Order());
+            Assert.Empty(configuration.Queues);
+            var traces = Read(configuration, "traces.json");
+            Assert.Null(traces["connectors"]);
+            Assert.Equal("nop", (string)traces["service"]!["pipelines"]!["traces"]!["exporters"]![0]!);
+        }
+    }
+
+    [Theory]
+    [InlineData("https://otlp.example.com", "https://otlp.example.com:443")]
+    [InlineData("https://otlp.example.com:4317/", "https://otlp.example.com:4317")]
+    [InlineData("http://otlp.example.com", "http://otlp.example.com:80")]
+    [InlineData("https://[2001:db8::1]", "https://[2001:db8::1]:443")]
+    public void A_grpc_address_always_has_a_port(string endpoint, string expected)
+    {
+        var configuration = Create(Destination(1, endpoint: endpoint, protocol: TelemetryDestinationProtocol.Grpc));
+
+        Assert.Equal(expected, (string)Exporter(configuration, "otlp_grpc", 1)["endpoint"]!);
+    }
+
+    [Fact]
+    public void Values_of_a_tenant_are_never_expressions_of_the_collector()
+    {
+        var configuration = Create(
+            Destination(
+                1,
+                endpoint: "https://otlp.example.com/$HOME",
+                headers: new() { ["x-key"] = "${file:/etc/vpole-telemetry/tls/tls.key}", ["x-dollar"] = "$$" }));
+
+        var exporter = Exporter(configuration, "otlp_http", 1);
+        Assert.Equal("https://otlp.example.com/$$HOME", (string)exporter["endpoint"]!);
+        Assert.Equal("$${file:/etc/vpole-telemetry/tls/tls.key}", (string)exporter["headers"]!["x-key"]!);
+        Assert.Equal("$$$$", (string)exporter["headers"]!["x-dollar"]!);
+    }
+
+    [Theory]
+    [InlineData("token\n")]
+    [InlineData("a\r\nb: c")]
+    [InlineData("naïve")]
+    [InlineData("😀")]
+    [InlineData("\0")]
+    public void An_unusable_header_value_costs_only_its_own_destination(string value)
+    {
+        var configuration = Create(Destination(1, headers: new() { ["x-key"] = value }), Destination(2));
+
+        Assert.Equal(
+            [new RejectedTelemetryDestination(Id(1), TelemetryCredentialProblem.HeaderValue)],
+            configuration.Rejected);
+        Assert.DoesNotContain(configuration.Files.Values, file => file.Contains(Id(1), StringComparison.Ordinal));
+        Assert.DoesNotContain(configuration.Queues, queue => queue.Contains(Id(1), StringComparison.Ordinal));
+        Assert.NotNull(Exporter(configuration, "otlp_http", 2));
+    }
+
+    [Fact]
+    public void Header_values_have_a_common_limit()
+    {
+        var configuration = Create(
+            Destination(1, headers: new() { ["a"] = new string('x', 9_000), ["b"] = new string('x', 9_000) }));
+
+        Assert.Equal(TelemetryCredentialProblem.HeadersTooLarge, Assert.Single(configuration.Rejected).Problem);
+    }
+
+    [Fact]
+    public void A_certificate_authority_keeps_only_certificates_that_the_exporter_reads()
+    {
+        var usable = Certificate(ECCurve.NamedCurves.nistP256);
+        var otherCurve = Certificate(ECCurve.NamedCurves.brainpoolP256r1);
+        var negativeSerial = Certificate(ECCurve.NamedCurves.nistP256, negativeSerial: true);
+
+        var accepted = Create(CustomCa(1, $"# our authority\n{otherCurve}\n{usable}\n{negativeSerial}"));
+        Assert.Equal(usable, (string)Exporter(accepted, "otlp_http", 1)["tls"]!["ca_pem"]!);
+
+        foreach (var unusable in (string?[])[null, "", "garbage", otherCurve, negativeSerial])
+            Assert.Equal(
+                [new RejectedTelemetryDestination(Id(1), TelemetryCredentialProblem.CertificateAuthority)],
+                Create(CustomCa(1, unusable)).Rejected);
+    }
+
+    [Fact]
+    public void The_order_of_the_input_does_not_change_the_files()
+    {
+        TelemetryExporterDestination[] destinations =
+        [
+            Destination(1, new([Id(10), Id(11)], [], []), headers: new() { ["a"] = "1", ["b"] = "2" }),
+            Destination(2, new([], [Id(12)], [Id(12)])),
+        ];
+        var reversed = destinations.Reverse()
+            .Select(item =>
+                item with { Resources = item.Resources with { Logs = [.. item.Resources.Logs.Reverse()] } });
+
+        Assert.Equal(
+            Create(destinations).Files.OrderBy(file => file.Key),
+            TelemetryExporterConfiguration.Create(reversed, Storage).Files.OrderBy(file => file.Key));
+    }
+
+    [Fact]
+    public void A_large_installation_fits_into_kubernetes_objects()
+    {
+        var destinations = Enumerable.Range(1, 500)
+            .Select(index =>
+            {
+                ImmutableArray<string> resources =
+                    [.. Enumerable.Range(0, 10).Select(resource => Id(1_000 * index + resource))];
+                return Destination(
+                    index,
+                    new(resources, resources, resources),
+                    headers: new() { ["authorization"] = new string('x', 8_000) });
+            })
+            .ToArray();
+
+        var configuration = TelemetryExporterConfiguration.Create(destinations, Storage);
+
+        Assert.All(configuration.Files.Values, file => Assert.True(Encoding.UTF8.GetByteCount(file) < 1_000_000));
+        var files = configuration.Files
+            .Where(file => file.Key.StartsWith("destinations-", StringComparison.Ordinal))
+            .SelectMany(file => JsonNode.Parse(file.Value)!["exporters"]!.AsObject().Select(exporter => exporter.Key))
+            .ToArray();
+        Assert.Equal(500, files.Distinct().Count());
+        Assert.Equal(500, files.Length);
+        Assert.Equal(1_500, configuration.Queues.Count);
+    }
+
+    /// <summary>A destination that does not answer keeps in memory what its consumers took from the queue.</summary>
+    [Fact]
+    public void What_a_destination_can_keep_in_memory_is_limited_by_size()
+    {
+        var queue = Exporter(Create(Destination(1)), "otlp_http", 1)["sending_queue"]!;
+
+        Assert.Equal(1, (int)queue["num_consumers"]!);
+        Assert.Equal("bytes", (string)queue["batch"]!["sizer"]!);
+        Assert.InRange((int)queue["batch"]!["max_size"]!, 1, 4 * 1024 * 1024);
+    }
+
+    [Theory]
+    [InlineData(1, 10, TelemetryExporterConfiguration.MaximumQueueBytes)]
+    [InlineData(100, 10, 10L * 1024 * 1024 * 1024 / 3 / 100)]
+    [InlineData(500, 1, TelemetryExporterConfiguration.MinimumQueueBytes)]
+    public void All_queues_together_fill_a_third_of_the_volume(
+        int destinations,
+        int gib,
+        long expected)
+    {
+        var configuration = TelemetryExporterConfiguration.Create(
+            Enumerable.Range(1, destinations).Select(index => Destination(index)),
+            (long)gib << 30);
+
+        Assert.Equal(expected, (long)Exporter(configuration, "otlp_http", 1)["sending_queue"]!["queue_size"]!);
+    }
+
+    [Fact]
+    public void Text_of_a_configuration_shows_no_credentials()
+    {
+        var configuration = Create(Destination(1, headers: new() { ["x-key"] = "secret-value" }));
+
+        Assert.Contains("secret-value", configuration.Files["destinations-0.json"], StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-value", configuration.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Identifiers_that_are_not_canonical_are_refused()
+    {
+        var resources = new TelemetryExporterResources(["a|.*"], [], []);
+
+        Assert.Throws<ArgumentException>(() => Create(Destination(1, resources)));
+    }
+
+    [Fact]
+    public void Pods_read_exactly_the_secrets_of_their_revision()
+    {
+        var configuration = Create(Destination(1));
+        var secrets = TelemetryExporterManifest.BuildConfiguration(Settings, 7, configuration);
+        var pod = TelemetryExporterManifest.BuildStatefulSet(Settings, 7, configuration).Spec.Template.Spec;
+
+        Assert.All(secrets, secret => Assert.True(secret.Immutable));
+        var mounted = pod.Volumes
+            .Single(volume => volume.Name == "config")
+            .Projected
+            .Sources
+            .Select(source => source.Secret.Name)
+            .Append(pod.Volumes.Single(volume => volume.Name == "queue-list").Secret.SecretName);
+        Assert.Equal(secrets.Select(secret => secret.Metadata.Name).Order(), mounted.Order());
+        Assert.All(mounted, name => Assert.Contains("-r7-", name, StringComparison.Ordinal));
+        Assert.Equal(
+            configuration.Files
+                .Keys
+                .Order(StringComparer.Ordinal)
+                .Select(file => $"--config=/etc/vpole-telemetry/config/{file}"),
+            pod.Containers.Single().Args);
+        Assert.Equal(
+            $"exporter_otlp_http_{Id(1)}_logs\n",
+            Encoding.UTF8.GetString(
+                secrets.Single(secret => secret.Data.ContainsKey("queues.txt")).Data["queues.txt"]));
+    }
+
+    [Theory]
+    [InlineData(0, "512Mi")]
+    [InlineData(10, "632Mi")]
+    [InlineData(500, "4Gi")]
+    public void Memory_grows_with_the_queues_that_a_silent_destination_can_fill(int destinations, string expected)
+    {
+        var configuration = Create([.. Enumerable.Range(1, destinations).Select(index => Destination(index))]);
+
+        var pod = TelemetryExporterManifest.BuildStatefulSet(Settings, 1, configuration).Spec.Template.Spec;
+
+        Assert.Equal(expected, pod.Containers.Single().Resources.Limits["memory"].ToString());
+    }
+
+    [Fact]
+    public void The_exporter_has_no_kubernetes_identity_and_runs_restricted()
+    {
+        var pod = TelemetryExporterManifest.BuildStatefulSet(Settings, 1, Create()).Spec.Template.Spec;
+
+        Assert.False(pod.AutomountServiceAccountToken);
+        Assert.Null(pod.ServiceAccountName);
+        Assert.True(pod.SecurityContext.RunAsNonRoot);
+        Assert.All(
+            pod.InitContainers.Concat(pod.Containers),
+            container =>
+            {
+                Assert.False(container.SecurityContext.AllowPrivilegeEscalation);
+                Assert.True(container.SecurityContext.ReadOnlyRootFilesystem);
+                Assert.Equal(["ALL"], container.SecurityContext.Capabilities.Drop);
+                Assert.Contains("@sha256:", container.Image, StringComparison.Ordinal);
+            });
+    }
+
+    private static TelemetryExporterConfiguration Create(params TelemetryExporterDestination[] destinations) =>
+        TelemetryExporterConfiguration.Create(destinations, Storage);
+
+    private static TelemetryExporterDestination CustomCa(int id, string? certificate)
+    {
+        var destination = Destination(id);
+        return destination with
+        {
+            Connection = destination.Connection with { TlsMode = TelemetryDestinationTlsMode.CustomCa },
+            Credentials = destination.Credentials with { CertificateAuthority = certificate },
+        };
+    }
+
+    private static TelemetryExporterDestination Destination(
+        int id,
+        TelemetryExporterResources? resources = null,
+        string endpoint = "https://otlp.example.com",
+        TelemetryDestinationProtocol protocol = TelemetryDestinationProtocol.HttpProtobuf,
+        Dictionary<string, string>? headers = null) => new(
+        Id(id),
+        new ExternalTelemetryConnection(
+            endpoint,
+            protocol,
+            TelemetryDestinationTlsMode.SystemTrust,
+            [.. (headers ?? []).Keys]),
+        new TelemetryDestinationCredentials(1, (headers ?? []).ToImmutableDictionary(), null),
+        resources ?? new TelemetryExporterResources([Id(100_000 + id)], [], []));
+
+    private static JsonNode Read(TelemetryExporterConfiguration configuration, string file) =>
+        JsonNode.Parse(configuration.Files[file])!;
+
+    private static JsonNode Exporter(
+        TelemetryExporterConfiguration configuration,
+        string type,
+        int id) => Read(configuration, "destinations-0.json")["exporters"]![$"{type}/{Id(id)}"]!;
+
+    private static string Certificate(ECCurve curve, bool negativeSerial = false)
+    {
+        byte[] serial = [0x11, 0x22, 0x33, 0x44, 0x55];
+        using var key = ECDsa.Create(curve);
+        var name = new X500DistinguishedName("CN=authority");
+        var request = new CertificateRequest(name, key, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        using var certificate = request.Create(
+            name,
+            X509SignatureGenerator.CreateForECDsa(key),
+            DateTimeOffset.UnixEpoch.AddYears(50),
+            DateTimeOffset.UnixEpoch.AddYears(80),
+            serial);
+        var encoded = certificate.RawData;
+        // .NET writes only positive numbers.
+        if (negativeSerial)
+            encoded[encoded.AsSpan().IndexOf(serial)] |= 0x80;
+        return PemEncoding.WriteString("CERTIFICATE", encoded);
+    }
+
+    private static string Id(int value) => value.ToString("x24", System.Globalization.CultureInfo.InvariantCulture);
+}

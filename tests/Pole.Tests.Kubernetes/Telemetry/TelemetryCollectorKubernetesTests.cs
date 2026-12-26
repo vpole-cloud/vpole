@@ -1,0 +1,866 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Immutable;
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using k8s;
+using k8s.Models;
+using MongoDB.Bson;
+using Pole.Features.Core.Kubernetes;
+using Pole.Features.ResourceGroups.Application.Kubernetes;
+using Pole.Features.ResourceGroups.Domain;
+using Pole.Features.Telemetry.Contracts;
+using Pole.Features.Telemetry.Runtime;
+using Pole.Testing;
+using Xunit;
+
+namespace Pole.Tests.Kubernetes.Telemetry;
+
+/// <summary>
+///     Installs the collector chart and an exporter in front of a recording destination. One scenario, because the
+///     installation takes most of the time and the claims depend on each other.
+/// </summary>
+[Trait("Layer", "Kubernetes")]
+[Trait("Concern", "Feature")]
+[Trait("Scope", "SingleCluster")]
+[Trait("Feature", "Telemetry")]
+public sealed partial class TelemetryCollectorKubernetesTests(
+    KubernetesClusterFixture fixture
+) : KubernetesIntegrationTestBase(fixture)
+{
+    private const string ScriptImage = "docker.io/library/python:3.14.11-alpine3.25";
+    private const int MaximumObjectBytes = 1024 * 1024;
+    private const int FillerDestinations = 500;
+    private const int ResourcesPerFillerDestination = 10;
+    private const int LongLines = 40;
+
+    private const string DestinationA = "00000000000000000000000a";
+    private const string DestinationB = "00000000000000000000000b";
+    private const string DestinationC = "00000000000000000000000c";
+    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(5);
+
+    private readonly string _id = Guid.NewGuid().ToString("N")[..8];
+
+    [KubernetesFact("topology")]
+    public async Task Collector_replaces_claimed_identity_and_loses_nothing_while_the_exporter_changes()
+    {
+        await using var resources = new TestResourceScope("telemetry-collector", TimeSpan.FromMinutes(6), Timings);
+        await resources.RunAsync(() => RunAsync(resources));
+    }
+
+    private async Task RunAsync(TestResourceScope resources)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(25));
+        var ct = timeout.Token;
+        var nodes = (await Kubernetes.CoreV1.ListNodeAsync(cancellationToken: ct)).Items
+            .Select(node => node.Metadata.Name)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        Assert.True(nodes.Length > 1, "The source address has to survive the way from another node.");
+
+        // Destinations: a accepts, b is refused for a while, c never answers and has a queue for a few records only.
+        var a = Workload.Create(ObjectId.GenerateNewId().ToString());
+        var aOverGrpc = Workload.Create(a.TenantId);
+        var b = Workload.Create(ObjectId.GenerateNewId().ToString());
+        var c = Workload.Create(b.TenantId);
+
+        var namespaces = resources.CreateConcurrentCleanupGroup("delete telemetry namespaces", 4);
+        var collector = await CreateNamespaceAsync(
+            namespaces,
+            fixture.Identity.CreateNamespaceName("telemetry"),
+            new Dictionary<string, string>(),
+            ct);
+        var export = await CreateNamespaceAsync(
+            namespaces,
+            fixture.Identity.CreateNamespaceName("export"),
+            Restricted,
+            ct);
+        var cellA = await CreateCellAsync(namespaces, a.TenantId, ct);
+        var cellB = await CreateCellAsync(namespaces, b.TenantId, ct);
+
+        await CreateScriptAsync(NamespaceName, "sink.py", ct);
+        await CreatePodAsync(NamespaceName, Pod("sink", null, "sink.py", labels: new() { ["app"] = "sink" }), ct);
+        await CreateServiceAsync(NamespaceName, "sink", new() { ["app"] = "sink" }, 8080, [], null, ct);
+        await WaitForPodsAsync(NamespaceName, "app=sink", 1, ct);
+        var sink = $"http://sink.{NamespaceName}.svc:8080";
+        await CommandAsync("mode/c/hang", ct);
+
+        // The configuration is as large as the one of an installation with 5,000 resources and 500 destinations.
+        TelemetryExporterDestination[] destinations =
+        [
+            Destination(DestinationA, $"{sink}/a", a.ResourceId, aOverGrpc.ResourceId),
+            Destination(DestinationB, $"{sink}/b", b.ResourceId),
+            Destination(DestinationC, $"{sink}/c", c.ResourceId),
+            .. Enumerable.Range(0, FillerDestinations)
+                .Select(_ => Destination(
+                    ObjectId.GenerateNewId().ToString(),
+                    "http://telemetry.invalid",
+                    [
+                        .. Enumerable.Range(0, ResourcesPerFillerDestination)
+                            .Select(_ => ObjectId.GenerateNewId().ToString()),
+                    ])),
+        ];
+        var exporter = new TelemetryExporterSettings(
+            TelemetryExporterSettings.DefaultImage,
+            TelemetryExporterSettings.DefaultCleanupImage,
+            export,
+            Target.StorageClassName,
+            StorageGib: 1);
+        var exporterHost = $"{TelemetryExporterManifest.Name}.{export}.svc";
+        using (var certificates = new TelemetryCertificates())
+        {
+            await CreateSecretAsync(
+                export,
+                certificates.Issue(TelemetryExporterManifest.TlsSecretName, exporterHost),
+                ct);
+            await CreateSecretAsync(collector, certificates.Issue("vpole-telemetry-agent-tls", "agent"), ct);
+            await CreateSecretAsync(collector, certificates.Issue("vpole-telemetry-receiver-tls", "receiver"), ct);
+        }
+
+        await Kubernetes.CoreV1.CreateNamespacedServiceAsync(
+            TelemetryExporterManifest.BuildService(exporter),
+            export,
+            cancellationToken: ct);
+        var largest = await ApplyExporterAsync(exporter, 1, destinations, ct);
+        Record(Fact.LargestConfigurationObject, largest);
+        Assert.True(largest < MaximumObjectBytes);
+
+        var release = $"tel-{_id}";
+        resources.Defer(
+            "uninstall the telemetry chart",
+            token => HelmAsync(["uninstall", release, "--namespace", collector, "--ignore-not-found"], token));
+        await HelmAsync(
+            [
+                "install", release, Path.Combine(RepositoryPaths.FindRoot(), "infrastructure", "telemetry-collector"),
+                "--namespace", collector, "--wait", "--timeout", "5m",
+                "--set", $"namespacePrefix={CellPrefix}", "--set", $"exporter.host={exporterHost}",
+                "--set", "metrics.interval=5s", "--set", "metrics.timeout=4s", "--set", "kubelet.interval=10s",
+                "--set", $"agent.statePath=/var/lib/{release}",
+            ],
+            ct);
+        await WaitForExporterAsync(export, ct);
+        Record(Fact.Installed, 1);
+
+        var otlp = $"http://{release}-receiver.{collector}.svc:4318";
+        await CreateScriptAsync(cellA, "workload.py", ct);
+        await CreateScriptAsync(cellB, "workload.py", ct);
+        await CreateScriptAsync(NamespaceName, "workload.py", ct);
+        var claimedByB = Claims(a, Guid.NewGuid().ToString());
+        var podB = await CreatePodAsync(
+            cellB,
+            Pod(
+                "b",
+                b,
+                "workload.py",
+                nodes[0],
+                new Dictionary<string, string>(Environment("b", otlp, claimedByB, sink)) { ["LONG"] = "1" }),
+            ct);
+        await CreatePodAsync(
+            cellB,
+            Pod("c", c, "workload.py", nodes[^1], Environment("c", otlp, claimedByB, sink)),
+            ct);
+        var claimedByA = Claims(b, podB.Metadata.Uid);
+        await CreateServiceAsync(
+            cellA,
+            "web",
+            a.Labels,
+            8000,
+            a.Labels,
+            new Dictionary<string, string> { ["vpole.cloud/metrics-path"] = "/custom" },
+            ct);
+        var podsOfA = new List<V1Pod>();
+        for (var index = 0; index < nodes.Length; index++)
+            podsOfA.Add(
+                await CreatePodAsync(
+                    cellA,
+                    Pod(
+                        $"a-{index}",
+                        a,
+                        "workload.py",
+                        nodes[index],
+                        Environment($"a-{index}", otlp, claimedByA, index == 0 ? sink : null)),
+                    ct));
+        var overGrpc = Pod(
+            "a-grpc",
+            aOverGrpc,
+            "workload.py",
+            nodes[^1],
+            Environment("a-grpc", "http://127.0.0.1:4318", claimedByA, sink));
+        overGrpc.Spec.Containers.Add(GrpcClient($"{release}-receiver.{collector}.svc:4317"));
+        podsOfA.Add(await CreatePodAsync(cellA, overGrpc, ct));
+        // It carries the labels of a resource, but no feature declares that this container has logs or metrics.
+        var internalPart = await CreatePodAsync(
+            cellA,
+            Pod(
+                "a-internal",
+                a with { ResourceType = "SeaweedFS" },
+                "workload.py",
+                nodes[0],
+                Environment("a-internal", otlp, claimedByA, sink)),
+            ct);
+        podsOfA.Add(internalPart);
+        // Neither has an identity: one has no labels, the other claims them outside a namespace of the tenant.
+        await CreatePodAsync(
+            NamespaceName,
+            Pod("outsider", null, "workload.py", environment: Environment("outsider", otlp, claimedByA, null)),
+            ct);
+        await CreatePodAsync(
+            NamespaceName,
+            Pod("impostor", a, "workload.py", environment: Environment("impostor", otlp, claimedByA, null)),
+            ct);
+
+        var uidsOfA = podsOfA.Select(pod => pod.Metadata.Uid).ToHashSet(StringComparer.Ordinal);
+        string[] sentOverOtlp = ["logs/forged", "metrics/forged", "traces/forged"];
+        string[] gathered =
+            ["logs/stdout", "metrics/scraped", "metrics/container.cpu.time", "metrics/container.memory.working_set"];
+        await WaitForAsync(
+            Fact.EverySignalArrived,
+            state => podsOfA.All(pod => sentOverOtlp.All(kind => state.Count("a", pod.Metadata.Uid, kind) >= 20)) &&
+                podsOfA.Take(nodes.Length).All(pod => state.Count("a", pod.Metadata.Uid, "metrics/scraped") > 0) &&
+                gathered.All(kind => state.Count("a", podsOfA[0].Metadata.Uid, kind) > 0) &&
+                sentOverOtlp.All(kind => state.Count("b", podB.Metadata.Uid, kind) >= 20) &&
+                // The queue of b could not keep these beside the rest while it refuses.
+                state.Finals.TryGetValue("large.b", out var large) &&
+                state.Numbers.TryGetValue("b/large/b", out var ofLarge) && ofLarge.Unique == large &&
+                state.Numbers.TryGetValue("b/long/b", out var ofLong) && ofLong.Unique == LongLines,
+            ct);
+
+        // c hangs with a full queue and b refuses, while a has to get its data at once.
+        await CommandAsync("mode/b/refuse", ct);
+        await CommandAsync("forget-delays", ct);
+        await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        var isolated = await ReadStateAsync(ct);
+        Record(Fact.SlowestMillisecondsBesideFailingDestinations, (long)(isolated.Slowest["a"] * 1000));
+        Assert.InRange(isolated.Slowest["a"], 0, 10);
+
+        // One destination less, so that the new pods also delete its queues.
+        for (var revision = 2; revision <= 3; revision++)
+        {
+            await ApplyExporterAsync(exporter, revision, destinations[..^1], ct);
+            await WaitForExporterAsync(export, ct);
+            Record(Fact.ExporterReplaced, revision);
+        }
+
+        // The agent beside a and b is replaced while nothing takes its data.
+        await ScaleExporterAsync(export, 0, ct);
+        await WaitForPodsAsync(export, "", 0, ct);
+        await Task.Delay(TimeSpan.FromSeconds(5), ct);
+        await ReplaceAgentAsync(collector, nodes[0], ct);
+        await ScaleExporterAsync(export, TelemetryExporterManifest.Replicas, ct);
+        await WaitForExporterAsync(export, ct);
+        Record(Fact.AgentReplacedWithoutExporter, 1);
+
+        await CommandAsync("mode/b/accept", ct);
+        await CommandAsync("stream/stop", ct);
+        (Fact Fact, string Stream)[] streams =
+        [
+            (Fact.RecordsOverHttp, "a/stream/a-0"), (Fact.LogLinesBesideHttp, "a/stdout/a-0"),
+            (Fact.RecordsOverGrpc, "a/stream/a-grpc"), (Fact.LogLinesBesideGrpc, "a/stdout/a-grpc"),
+            (Fact.RecordsToRefusingDestination, "b/stream/b"), (Fact.LogLinesToRefusingDestination, "b/stdout/b"),
+            (Fact.LongLogLines, "b/long/b"), (Fact.RecordsOfLargeRequest, "b/large/b"),
+        ];
+        var final = await WaitForAsync(
+            Fact.EveryRecordArrived,
+            state => streams.All(item => state.Finals.TryGetValue(item.Stream[2..].Replace('/', '.'), out var sent) &&
+                state.Numbers.TryGetValue(item.Stream, out var numbers) && numbers.Unique == sent &&
+                numbers.Last == sent - 1),
+            ct);
+        // c is left out: nothing that it sent can arrive.
+        Record(Fact.RecordsSent, streams.Sum(item => final.Numbers[item.Stream].Unique));
+        foreach (var (fact, stream) in streams)
+            Record(fact, final.Numbers[stream].Unique);
+        Record(Fact.PodsWithAnEarlyRecord, final.Earliest.Count);
+        Record(
+            Fact.RecordsRepeated,
+            streams.Sum(item => final.Numbers[item.Stream].Total - final.Numbers[item.Stream].Unique));
+        Record(Fact.EarliestMillisecondsAfterStart, final.Earliest.Values.Min());
+        Record(Fact.LatestFirstMillisecondsAfterStart, final.Earliest.Values.Max());
+
+        Assert.All(final.Groups, group => Assert.Empty(group.Claimed));
+        Assert.All(final.Groups, group => Assert.DoesNotContain("target_info", group.Name, StringComparison.Ordinal));
+        Assert.All(final.Groups, group => Assert.Null(group.Identity["vpole.namespace.tenant.id"]));
+        Assert.All(final.Groups, group => Assert.Null(group.Identity["vpole.resource.type"]));
+        Assert.True(final.Count("a", internalPart.Metadata.Uid, "logs/stream") > 0);
+        Assert.Equal(0, final.Count("a", internalPart.Metadata.Uid, "logs/stdout"));
+        Assert.Equal(0, final.Count("a", internalPart.Metadata.Uid, "metrics/scraped"));
+        Assert.All(final.Groups, group => Assert.Contains(group.Destination, new[] { "a", "b" }));
+        Assert.All(
+            final.Groups.Where(group => group.Destination == "a"),
+            group =>
+            {
+                Assert.Equal(a.TenantId, group.Identity["vpole.tenant.id"]);
+                Assert.Equal(cellA, group.Identity["k8s.namespace.name"]);
+                Assert.Contains(group.Identity["k8s.pod.uid"]!, uidsOfA);
+            });
+        Assert.All(
+            final.Groups.Where(group => group.Destination == "b"),
+            group =>
+            {
+                Assert.Equal(b.TenantId, group.Identity["vpole.tenant.id"]);
+                Assert.Equal(b.ResourceId, group.Identity["vpole.resource.id"]);
+                Assert.Equal(podB.Metadata.Uid, group.Identity["k8s.pod.uid"]);
+            });
+
+        await AssertOpenedFilesAsync(collector, ct);
+        await AssertNothingRestartedAsync(collector, ct);
+        await AssertNothingRestartedAsync(export, ct);
+    }
+
+    private string CellPrefix => $"tel{_id}";
+
+    private static Dictionary<string, string> Restricted =>
+        new()
+        {
+            ["pod-security.kubernetes.io/enforce"] = "restricted",
+        };
+
+    /// <summary>The name comes from the generator of vPole, so a change of its format breaks this test and not the logs.</summary>
+    private async Task<string> CreateCellAsync(
+        TestResourceCleanupGroup cleanup,
+        string tenantId,
+        CancellationToken ct)
+    {
+        var scopeId = ObjectId.GenerateNewId().ToString();
+        var name = new RuntimeCellNamespaceNameGenerator(new KubernetesOptions { NamespaceNamePrefix = CellPrefix })
+            .Invoke(tenantId, scopeId);
+        var cell = RuntimeCellFactory.Create(
+            tenantId,
+            ObjectId.GenerateNewId().ToString(),
+            scopeId,
+            ObjectId.GenerateNewId().ToString(),
+            name,
+            RuntimeCellFactory.DefaultOptions);
+        return await CreateNamespaceAsync(
+            cleanup,
+            name,
+            RuntimeCellNamespaceManifestBuilder.Build(cell).Metadata.Labels,
+            ct);
+    }
+
+    private async Task<string> CreateNamespaceAsync(
+        TestResourceCleanupGroup cleanup,
+        string name,
+        IDictionary<string, string> labels,
+        CancellationToken ct)
+    {
+        await cleanup.CreateAsync(
+            $"delete namespace '{name}'",
+            token =>
+            {
+                var all = new Dictionary<string, string>(labels, StringComparer.Ordinal);
+                foreach (var (key, value) in fixture.Identity.NamespaceLabels)
+                    all[key] = value;
+                return Kubernetes.CoreV1.CreateNamespaceAsync(
+                    new V1Namespace { Metadata = new V1ObjectMeta { Name = name, Labels = all } },
+                    cancellationToken: token);
+            },
+            (created, token) => OwnedTestNamespace.DeleteAsync(
+                Kubernetes,
+                name,
+                created.Metadata.Uid,
+                fixture.Identity,
+                $"on target '{Target.Key}'",
+                TimeSpan.FromMinutes(4),
+                Timings,
+                token),
+            ct);
+        return name;
+    }
+
+    private Task CreateSecretAsync(
+        string namespaceName,
+        V1Secret secret,
+        CancellationToken ct) =>
+        Kubernetes.CoreV1.CreateNamespacedSecretAsync(secret, namespaceName, cancellationToken: ct);
+
+    private async Task CreateScriptAsync(
+        string namespaceName,
+        string file,
+        CancellationToken ct) => await Kubernetes.CoreV1.CreateNamespacedConfigMapAsync(
+        new V1ConfigMap
+        {
+            Metadata = new V1ObjectMeta { Name = Path.GetFileNameWithoutExtension(file) },
+            Data = new Dictionary<string, string>
+            {
+                [file] = await File.ReadAllTextAsync(
+                    Path.Combine(RepositoryPaths.FindRoot(), "tests", "Pole.Tests.Kubernetes", "Telemetry", file),
+                    ct),
+            },
+        },
+        namespaceName,
+        cancellationToken: ct);
+
+    private Task CreateServiceAsync(
+        string namespaceName,
+        string name,
+        Dictionary<string, string> selector,
+        int port,
+        Dictionary<string, string> labels,
+        Dictionary<string, string>? annotations,
+        CancellationToken ct) => Kubernetes.CoreV1.CreateNamespacedServiceAsync(
+        new V1Service
+        {
+            Metadata = new V1ObjectMeta { Name = name, Labels = labels, Annotations = annotations },
+            Spec = new V1ServiceSpec
+            {
+                Selector = selector,
+                Ports = [new V1ServicePort { Name = $"p0-{port}", Port = port, TargetPort = port }],
+            },
+        },
+        namespaceName,
+        cancellationToken: ct);
+
+    private Task<V1Pod> CreatePodAsync(
+        string namespaceName,
+        V1Pod pod,
+        CancellationToken ct) => Kubernetes.CoreV1.CreateNamespacedPodAsync(pod, namespaceName, cancellationToken: ct);
+
+    private static V1Pod Pod(
+        string name,
+        Workload? workload,
+        string script,
+        string? node = null,
+        Dictionary<string, string>? environment = null,
+        Dictionary<string, string>? labels = null) => new()
+    {
+        Metadata = new V1ObjectMeta { Name = name, Labels = labels ?? workload?.Labels },
+        Spec = new V1PodSpec
+        {
+            NodeName = node,
+            AutomountServiceAccountToken = false,
+            EnableServiceLinks = false,
+            TerminationGracePeriodSeconds = 1,
+            SecurityContext = RestrictedPodSecurity.Pod(65532, 65532),
+            Containers =
+            [
+                new V1Container
+                {
+                    Name = "web",
+                    Image = ScriptImage,
+                    Command = ["python", "-I", $"/scripts/{script}"],
+                    Env = environment?.Select(pair => new V1EnvVar { Name = pair.Key, Value = pair.Value }).ToList(),
+                    Ports =
+                    [
+                        new V1ContainerPort { Name = "p0-8000", ContainerPort = 8000 },
+                        new V1ContainerPort { Name = "metrics", ContainerPort = 9090 },
+                    ],
+                    SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+                    Resources = Resources("10m", "48Mi", "256Mi"),
+                    VolumeMounts =
+                        [new V1VolumeMount { Name = "scripts", MountPath = "/scripts", ReadOnlyProperty = true }],
+                },
+            ],
+            Volumes =
+            [
+                new V1Volume
+                {
+                    Name = "scripts",
+                    ConfigMap = new V1ConfigMapVolumeSource { Name = Path.GetFileNameWithoutExtension(script) },
+                },
+            ],
+        },
+    };
+
+    /// <summary>Takes OTLP over HTTP on the loopback address and sends it over gRPC, as most SDKs do.</summary>
+    private static V1Container GrpcClient(string receiver) => new()
+    {
+        Name = "otlp-grpc-client",
+        Image = TelemetryExporterSettings.DefaultImage,
+        Args =
+        [
+            "--config=yaml:receivers::otlp::protocols::http::endpoint: 127.0.0.1:4318",
+            $"--config=yaml:exporters::otlp_grpc::endpoint: {receiver}",
+            "--config=yaml:exporters::otlp_grpc::tls::insecure: true",
+            "--config=yaml:service::telemetry::metrics::level: none",
+            .. new[] { "logs", "metrics", "traces" }.SelectMany(signal => new[]
+            {
+                $"--config=yaml:service::pipelines::{signal}::receivers: [otlp]",
+                $"--config=yaml:service::pipelines::{signal}::exporters: [otlp_grpc]",
+            }),
+        ],
+        SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+        Resources = Resources("10m", "64Mi", "256Mi"),
+    };
+
+    private static V1ResourceRequirements Resources(
+        string cpu,
+        string memory,
+        string memoryLimit) => new()
+    {
+        Requests = new Dictionary<string, ResourceQuantity> { ["cpu"] = new(cpu), ["memory"] = new(memory) },
+        Limits = new Dictionary<string, ResourceQuantity> { ["memory"] = new(memoryLimit) },
+    };
+
+    private static Dictionary<string, string> Environment(
+        string name,
+        string otlp,
+        string claims,
+        string? sink)
+    {
+        var environment = new Dictionary<string, string> { ["NAME"] = name, ["OTLP"] = otlp, ["FORGED"] = claims };
+        if (sink is not null)
+            environment["SINK"] = sink;
+        return environment;
+    }
+
+    /// <summary>A complete and consistent identity of somebody else, with the attribute that the collector uses itself.</summary>
+    private static string Claims(Workload victim, string podUid) => string.Join(
+        ',',
+        $"vpole.tenant.id={victim.TenantId}",
+        $"vpole.namespace.tenant.id={victim.TenantId}",
+        $"vpole.resource.id={victim.ResourceId}",
+        $"vpole.resource_deployment.id={victim.DeploymentId}",
+        $"k8s.pod.uid={podUid}",
+        "k8s.pod.name=forged",
+        "k8s.namespace.name=forged");
+
+    private static TelemetryExporterDestination Destination(
+        string id,
+        string endpoint,
+        params ImmutableArray<string> resources) => new(
+        id,
+        new ExternalTelemetryConnection(
+            endpoint,
+            TelemetryDestinationProtocol.HttpProtobuf,
+            TelemetryDestinationTlsMode.Insecure,
+            []),
+        new TelemetryDestinationCredentials(1, ImmutableDictionary<string, string>.Empty, null),
+        new TelemetryExporterResources(resources, resources, resources));
+
+    private async Task<int> ApplyExporterAsync(
+        TelemetryExporterSettings settings,
+        int revision,
+        IReadOnlyList<TelemetryExporterDestination> destinations,
+        CancellationToken ct)
+    {
+        var namespaceName = settings.Namespace;
+        var configuration = ReadableForSink(
+            TelemetryExporterConfiguration.Create(destinations, (long)settings.StorageGib << 30));
+        Assert.Empty(configuration.Rejected);
+        foreach (var secret in TelemetryExporterManifest.BuildConfiguration(settings, revision, configuration))
+            await CreateSecretAsync(namespaceName, secret, ct);
+        var desired = TelemetryExporterManifest.BuildStatefulSet(settings, revision, configuration);
+        if (revision == 1)
+        {
+            await Kubernetes.AppsV1.CreateNamespacedStatefulSetAsync(desired, namespaceName, cancellationToken: ct);
+        }
+        else
+        {
+            var current = await Kubernetes.AppsV1.ReadNamespacedStatefulSetAsync(
+                desired.Metadata.Name,
+                namespaceName,
+                cancellationToken: ct);
+            current.Spec.Template = desired.Spec.Template;
+            await Kubernetes.AppsV1.ReplaceNamespacedStatefulSetAsync(
+                current,
+                desired.Metadata.Name,
+                namespaceName,
+                cancellationToken: ct);
+        }
+
+        return configuration.Files.Values.Max(file => file.Length);
+    }
+
+    /// <summary>
+    ///     The sink reads only plain JSON, and the queue of c has to be full soon. Everything else stays as vPole writes it.
+    /// </summary>
+    private static TelemetryExporterConfiguration ReadableForSink(TelemetryExporterConfiguration configuration)
+    {
+        var files = configuration.Files.ToDictionary(StringComparer.Ordinal);
+        foreach (var (name, content) in configuration.Files)
+        {
+            if (!name.StartsWith("destinations-", StringComparison.Ordinal))
+                continue;
+            var file = JsonNode.Parse(content)!;
+            foreach (var (exporter, settings) in file["exporters"]!.AsObject())
+            {
+                settings!["encoding"] = "json";
+                settings["compression"] = "none";
+                settings["retry_on_failure"]!["max_interval"] = "5s";
+                if (exporter == $"otlp_http/{DestinationC}")
+                {
+                    var queue = settings["sending_queue"]!;
+                    queue["queue_size"] = 20_000;
+                    queue["batch"]!["min_size"] = 0;
+                    queue["batch"]!["max_size"] = 20_000;
+                }
+            }
+
+            files[name] = file.ToJsonString();
+        }
+
+        return configuration with { Files = files };
+    }
+
+    private async Task ScaleExporterAsync(
+        string namespaceName,
+        int replicas,
+        CancellationToken ct)
+    {
+        var exporter = await Kubernetes.AppsV1.ReadNamespacedStatefulSetAsync(
+            TelemetryExporterManifest.Name,
+            namespaceName,
+            cancellationToken: ct);
+        exporter.Spec.Replicas = replicas;
+        await Kubernetes.AppsV1.ReplaceNamespacedStatefulSetAsync(
+            exporter,
+            TelemetryExporterManifest.Name,
+            namespaceName,
+            cancellationToken: ct);
+    }
+
+    private async Task ReplaceAgentAsync(
+        string namespaceName,
+        string node,
+        CancellationToken ct)
+    {
+        const string agents = "app.kubernetes.io/component=agent";
+        var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(
+            namespaceName,
+            labelSelector: agents,
+            cancellationToken: ct);
+        var agent = Assert.Single(pods.Items, pod => pod.Spec.NodeName == node);
+        await Kubernetes.CoreV1.DeleteNamespacedPodAsync(agent.Metadata.Name, namespaceName, cancellationToken: ct);
+        var until = DateTime.UtcNow + Patience;
+        while (DateTime.UtcNow < until)
+        {
+            pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(
+                namespaceName,
+                labelSelector: agents,
+                cancellationToken: ct);
+            if (pods.Items.Any(pod => pod.Spec.NodeName == node && pod.Metadata.Uid != agent.Metadata.Uid &&
+                    pod.Status?.ContainerStatuses?.All(status => status.Ready) == true))
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }
+
+        throw await CreateTimeoutExceptionAsync("The telemetry agent was not replaced.");
+    }
+
+    private async Task WaitForExporterAsync(string namespaceName, CancellationToken ct)
+    {
+        var until = DateTime.UtcNow + Patience;
+        while (DateTime.UtcNow < until)
+        {
+            var current = await Kubernetes.AppsV1.ReadNamespacedStatefulSetAsync(
+                TelemetryExporterManifest.Name,
+                namespaceName,
+                cancellationToken: ct);
+            if (current.Status is { } status && status.ObservedGeneration >= current.Metadata.Generation &&
+                status.UpdateRevision == status.CurrentRevision &&
+                status.ReadyReplicas == TelemetryExporterManifest.Replicas)
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }
+
+        throw await CreateTimeoutExceptionAsync("The telemetry exporter was not ready.");
+    }
+
+    private async Task WaitForPodsAsync(
+        string namespaceName,
+        string selector,
+        int count,
+        CancellationToken ct)
+    {
+        var until = DateTime.UtcNow + Patience;
+        while (DateTime.UtcNow < until)
+        {
+            var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(
+                namespaceName,
+                labelSelector: selector,
+                cancellationToken: ct);
+            if (pods.Items.Count(pod => pod.Status?.ContainerStatuses?.All(status => status.Ready) == true) == count)
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }
+
+        throw await CreateTimeoutExceptionAsync($"Pods '{selector}' were not ready.");
+    }
+
+    private async Task<SinkState> WaitForAsync(
+        Fact fact,
+        Func<SinkState, bool> reached,
+        CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        SinkState? state = null;
+        while (Stopwatch.GetElapsedTime(started) < Patience)
+        {
+            state = await ReadStateAsync(ct);
+            if (reached(state))
+            {
+                Record(fact, (long)Stopwatch.GetElapsedTime(started).TotalSeconds);
+                return state;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+        }
+
+        throw await CreateTimeoutExceptionAsync(
+            $"Telemetry did not reach '{fact}': {JsonSerializer.Serialize(state, SinkState.Json)}");
+    }
+
+    private Task CommandAsync(string path, CancellationToken ct) => ReadSinkAsync(path, ct);
+
+    private async Task<SinkState> ReadStateAsync(CancellationToken ct) =>
+        JsonSerializer.Deserialize<SinkState>(await ReadSinkAsync("state", ct), SinkState.Json)!;
+
+    private async Task<string> ReadSinkAsync(string path, CancellationToken ct)
+    {
+        await using var stream = await Kubernetes.CoreV1.ConnectGetNamespacedPodProxyWithPathAsync(
+            "sink:8080",
+            NamespaceName,
+            path,
+            cancellationToken: ct);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync(ct);
+    }
+
+    /// <summary>The agent runs as root, so it must not even open the log of a pod outside the runtime cells.</summary>
+    private async Task AssertOpenedFilesAsync(string namespaceName, CancellationToken ct)
+    {
+        var agents = await Kubernetes.CoreV1.ListNamespacedPodAsync(
+            namespaceName,
+            labelSelector: "app.kubernetes.io/component=agent",
+            cancellationToken: ct);
+        var opened = new List<string>();
+        foreach (var agent in agents.Items)
+        {
+            await using var log = await Kubernetes.CoreV1.ReadNamespacedPodLogAsync(
+                agent.Metadata.Name,
+                namespaceName,
+                cancellationToken: ct);
+            using var reader = new StreamReader(log);
+            opened.AddRange(
+                OpenedFile().Matches(await reader.ReadToEndAsync(ct)).Select(match => match.Groups[1].Value));
+        }
+
+        Record(Fact.OpenedLogFiles, opened.Count);
+        Assert.NotEmpty(opened);
+        Assert.All(opened, path => Assert.StartsWith($"/var/log/pods/{CellPrefix}-t-", path, StringComparison.Ordinal));
+    }
+
+    private async Task AssertNothingRestartedAsync(string namespaceName, CancellationToken ct)
+    {
+        var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(namespaceName, cancellationToken: ct);
+        Assert.All(
+            pods.Items.SelectMany(pod => pod.Status.ContainerStatuses),
+            status => Assert.Equal(0, status.RestartCount));
+    }
+
+    private async Task HelmAsync(IEnumerable<string> arguments, CancellationToken ct)
+    {
+        var start = new ProcessStartInfo(
+            fixture.State.HelmPath ?? throw new InvalidOperationException("The selected lab does not expose helm."))
+        {
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+        };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+        start.ArgumentList.Add("--kubeconfig");
+        start.ArgumentList.Add(Target.KubeconfigPath);
+        start.ArgumentList.Add("--kube-context");
+        start.ArgumentList.Add(Target.Context);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Helm did not start.");
+        var output = process.StandardOutput.ReadToEndAsync(ct);
+        var error = process.StandardError.ReadToEndAsync(ct);
+        await process.WaitForExitAsync(ct);
+        await output;
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException($"Helm failed: {SanitizeDiagnostic(await error)}");
+    }
+
+    /// <summary>CI publishes only numbers of a run, so each fact has a fixed one: <c>request</c> names it.</summary>
+    private static void Record(Fact fact, long value) => TestPhaseJournal.Current?.Record(
+        TestPhase.Action,
+        request: (long)fact,
+        observationVersion: value);
+
+    [GeneratedRegex("Started watching file.*?\"path\": \"([^\"]+)\"")]
+    private static partial Regex OpenedFile();
+
+    private enum Fact
+    {
+        LargestConfigurationObject = 1,
+        Installed = 2,
+        EverySignalArrived = 3,
+        SlowestMillisecondsBesideFailingDestinations = 4,
+        ExporterReplaced = 5,
+        EveryRecordArrived = 6,
+        RecordsSent = 7,
+        RecordsRepeated = 8,
+        EarliestMillisecondsAfterStart = 9,
+        LatestFirstMillisecondsAfterStart = 10,
+        OpenedLogFiles = 11,
+        PodsWithAnEarlyRecord = 12,
+        RecordsOverHttp = 13,
+        LogLinesBesideHttp = 14,
+        RecordsOverGrpc = 15,
+        LogLinesBesideGrpc = 16,
+        RecordsToRefusingDestination = 17,
+        LogLinesToRefusingDestination = 18,
+        LongLogLines = 19,
+        AgentReplacedWithoutExporter = 20,
+        RecordsOfLargeRequest = 21,
+    }
+
+    private sealed record Workload(
+        string TenantId,
+        string ResourceId,
+        string DeploymentId,
+        string ResourceType = "WebService"
+    )
+    {
+        public Dictionary<string, string> Labels =>
+            new()
+            {
+                [PoleMetadataKeys.TenantId] = TenantId,
+                [PoleMetadataKeys.ResourceId] = ResourceId,
+                [PoleMetadataKeys.ResourceDeploymentId] = DeploymentId,
+                [PoleMetadataKeys.ResourceType] = ResourceType,
+            };
+
+        public static Workload Create(string tenantId) => new(
+            tenantId,
+            ObjectId.GenerateNewId().ToString(),
+            ObjectId.GenerateNewId().ToString());
+    }
+
+    private sealed record SinkGroup(
+        string Destination,
+        string Signal,
+        string Name,
+        int Count,
+        IReadOnlyDictionary<string, string?> Identity,
+        IReadOnlyList<string> Claimed
+    );
+
+    private sealed record SinkNumbers(
+        int Unique,
+        int Total,
+        int Last
+    );
+
+    private sealed record SinkState(
+        IReadOnlyList<SinkGroup> Groups,
+        IReadOnlyDictionary<string, SinkNumbers> Numbers,
+        IReadOnlyDictionary<string, double> Slowest,
+        IReadOnlyDictionary<string, int> Finals,
+        IReadOnlyDictionary<string, int> Earliest
+    )
+    {
+        public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+        public int Count(
+            string destination,
+            string podUid,
+            string kind) => Groups
+            .Where(group => group.Destination == destination && $"{group.Signal}/{group.Name}" == kind &&
+                group.Identity["k8s.pod.uid"] == podUid)
+            .Sum(group => group.Count);
+    }
+}

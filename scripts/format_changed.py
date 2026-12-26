@@ -32,9 +32,16 @@ def ensure_not_partially_staged(root, paths):
         raise ValueError("Refusing to format partially staged files: " + ", ".join(mixed))
 
 
+def is_helm_template(root, path):
+    """Prettier reads YAML, and the Go templates of a chart are not YAML before Helm renders them."""
+    return any(parent.name == "templates" and (root / parent.parent / "Chart.yaml").is_file()
+               for parent in Path(path).parents)
+
+
 def commands(root, paths, write):
     csharp = [path for path in paths if Path(path).suffix == ".cs"]
-    prettier = [path for path in paths if Path(path).suffix in PRETTIER_SUFFIXES]
+    prettier = [path for path in paths if Path(path).suffix in PRETTIER_SUFFIXES
+                and not is_helm_template(root, path)]
     template_docs = [path for path in paths if path.endswith(".md.tpl")]
     result = []
     if csharp:
