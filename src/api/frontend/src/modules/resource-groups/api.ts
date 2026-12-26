@@ -3,7 +3,13 @@
 
 import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
 import type { PaginatedResponse, ResourceRegistration } from '../../types'
-import type { IsolationScope, ResourceGroup, ResourceGroupInput } from './types'
+import type {
+  GroupConnectionDto,
+  IsolationScope,
+  ResourceGroup,
+  ResourceGroupInput,
+  RuntimeCell,
+} from './types'
 
 export async function fetchIsolationScopes(
   apiBaseUrl: string,
@@ -124,4 +130,79 @@ export async function deleteResourceGroup(
     headers: buildHeaders(token, tenantId),
     signal,
   })
+}
+
+/** The connections with at least one end in the group; the reader may read both ends of each. */
+export async function fetchGroupConnections(
+  apiBaseUrl: string,
+  resourceGroupId: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams({ pageNumber: '1', pageSize: '200' })
+  return fetchJson<PaginatedResponse<GroupConnectionDto>>(
+    `${apiBaseUrl}/api/v1/resource-groups/${encodeURIComponent(resourceGroupId)}/connections?${query}`,
+    { headers: buildHeaders(token, tenantId), signal },
+  )
+}
+
+export async function fetchRuntimeCells(
+  apiBaseUrl: string,
+  resourceGroupId: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  return fetchJson<RuntimeCell[]>(
+    `${apiBaseUrl}/api/v1/resource-groups/${encodeURIComponent(resourceGroupId)}/runtime-cells`,
+    { headers: buildHeaders(token, tenantId), signal },
+  )
+}
+
+export async function createIsolationScope(
+  apiBaseUrl: string,
+  resourceGroupId: string,
+  name: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  return sendJson<IsolationScope>(
+    `${apiBaseUrl}/api/v1/resource-groups/${encodeURIComponent(resourceGroupId)}/isolation-scopes`,
+    {
+      method: 'POST',
+      headers: buildHeaders(token, tenantId),
+      signal,
+      body: JSON.stringify({ name }),
+    },
+  )
+}
+
+export async function deleteIsolationScope(
+  apiBaseUrl: string,
+  resourceGroupId: string,
+  scopeId: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  return sendWithoutResponse(
+    `${apiBaseUrl}/api/v1/resource-groups/${encodeURIComponent(resourceGroupId)}/isolation-scopes/${encodeURIComponent(scopeId)}`,
+    { method: 'DELETE', headers: buildHeaders(token, tenantId), signal },
+  )
+}
+
+export async function retryRuntimeCell(
+  apiBaseUrl: string,
+  resourceGroupId: string,
+  cellId: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  return sendJson<RuntimeCell>(
+    `${apiBaseUrl}/api/v1/resource-groups/${encodeURIComponent(resourceGroupId)}/runtime-cells/${encodeURIComponent(cellId)}/retry`,
+    { method: 'POST', headers: buildHeaders(token, tenantId), signal },
+  )
 }

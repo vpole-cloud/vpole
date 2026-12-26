@@ -8,6 +8,15 @@ export const groupInterests = (tenantId?: string, groupId?: string): RealtimeSub
   // Registry resourceId is a logical workload ID, never a group ID.
   { topic: 'workspace-inventory', tenantId },
 ]
+/** What changes the resources of a group, their deployments and their connections. */
+export const groupContentInterests = (
+  tenantId?: string,
+  groupId?: string,
+): RealtimeSubscription[] => [
+  ...groupInterests(tenantId, groupId),
+  { topic: 'operations', tenantId },
+  { topic: 'resource-connections', tenantId },
+]
 export const resourceInterests = (
   topic: 'postgres' | 'redis' | 'seaweedfs',
   tenantId?: string,

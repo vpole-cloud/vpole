@@ -69,12 +69,15 @@ const actions: Record<
     sends: ['DELETE', `/api/v1/web-services/${service.id}`],
   },
   'deleting a resource group': {
-    url: '/resource-groups',
+    url: workspace('resource-groups', group.id, 'overview'),
     world: (api) => {
       serviceWorkspace(api, group, [])
       api.on('DELETE', `/api/v1/resource-groups/${group.id}`, () => ({ status: 204 }))
     },
-    prepare: (page) => page.getByRole('button', { name: 'Delete Applications' }).click(),
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'More actions' }).click()
+      await page.getByRole('menuitem', { name: 'Delete group' }).click()
+    },
     button: (page) => page.getByRole('dialog').getByRole('button', { name: 'Delete group' }),
     sends: ['DELETE', `/api/v1/resource-groups/${group.id}`],
   },

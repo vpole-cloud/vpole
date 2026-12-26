@@ -87,6 +87,7 @@
   --color-tile-updating: #a9cdf5;
   --color-tile-updating-stripe: #d3e5fa;
   --color-tile-attention: #ff8f79;
+  --color-tile-plain: #d9e0e8;
 
   /* The sidebar stays navy in both themes. */
   --color-sidebar: #122641;

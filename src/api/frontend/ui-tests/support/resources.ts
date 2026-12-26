@@ -204,8 +204,59 @@ const kinds: Record<string, string> = {
   'pole/seaweedfs': 'SeaweedFSService',
 }
 
+/** The namespace of an isolation scope. */
+export const runtimeCell = (
+  scope: { id: string; resourceGroupId: string },
+  changes: Record<string, unknown> = {},
+) => ({
+  id: `cell-${scope.id}`,
+  resourceGroupId: scope.resourceGroupId,
+  isolationScopeId: scope.id,
+  deploymentTargetId: 'target-1',
+  kubernetesNamespace: `pole-t-alpha-is-${scope.id}`,
+  desiredGeneration: 1,
+  observedGeneration: 1,
+  state: 'ready',
+  failureCode: null,
+  retryNotBeforeUtc: null,
+  createdAtUtc: created,
+  updatedAtUtc: created,
+  ...changes,
+})
+
+/** The state of a deployment, as the resources of a group carry it. */
+export const deploymentOf = (from: {
+  deploymentId: string
+  deploymentRevision?: number
+  isolationScopeId?: string | null
+  desiredOperation?: string
+  status: string
+  failureCode?: string | null
+  desiredGeneration: number
+  observedGeneration: number
+  failedAttempts?: number
+  retryable?: boolean
+  retryNotBeforeUtc?: string | null
+}) => ({
+  deploymentId: from.deploymentId,
+  deploymentRevision: from.deploymentRevision ?? 1,
+  isolationScopeId: from.isolationScopeId ?? '',
+  desiredOperation: from.desiredOperation ?? 'Apply',
+  status: from.status,
+  failureCode: from.failureCode ?? null,
+  desiredGeneration: from.desiredGeneration,
+  observedGeneration: from.observedGeneration,
+  failedAttempts: from.failedAttempts ?? 0,
+  retryable: from.retryable ?? false,
+  retryNotBeforeUtc: from.retryNotBeforeUtc ?? null,
+})
+
 /** A resource as its group lists it. */
-export const registration = (resourceTypeId: string, resource: { id: string; name: string }) => ({
+export const registration = (
+  resourceTypeId: string,
+  resource: { id: string; name: string },
+  deployed?: Parameters<typeof deploymentOf>[0],
+) => ({
   registrationId: `registration-${resource.id}`,
   resourceId: resource.id,
   resourceTypeId,
@@ -214,7 +265,7 @@ export const registration = (resourceTypeId: string, resource: { id: string; nam
   owningPluginId: null,
   createdAtUtc: created,
   updatedAtUtc: created,
-  deployment: null,
+  deployment: deployed ? deploymentOf(deployed) : null,
 })
 
 /**
@@ -271,8 +322,20 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.on('GET', `/api/v1/resource-groups/${group.id}/resources`, (request) => ({
     body: page(
       request,
-      services.map((service) => registration('pole/web-service', service)),
+      services.map((service) => registration('pole/web-service', service, service.placement)),
     ),
+  }))
+  api.on('GET', `/api/v1/resource-groups/${group.id}/connections`, (request) => ({
+    body: page(request),
+  }))
+  api.json('GET', `/api/v1/resource-groups/${group.id}/runtime-cells`, [
+    runtimeCell(defaultIsolationScope(group)),
+  ])
+  api.on('GET', '/api/v1/resource-deployments/observations', (request) => ({
+    body: request.query.getAll('deploymentId').flatMap((id) => {
+      const found = services.find(({ placement }) => placement.deploymentId === id)
+      return found ? [observation(found.placement)] : []
+    }),
   }))
   api.on('GET', '/api/v1/web-services', (request) => ({ body: page(request, services) }))
   for (const service of services) {

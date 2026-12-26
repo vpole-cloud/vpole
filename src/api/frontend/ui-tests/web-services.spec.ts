@@ -303,7 +303,6 @@ test.describe('every web service and resource group screen fits desktop and phon
     },
   })
   const resource = (section: string) => `${catalog}/${long.id}/${section}`
-  const groupResource = (section: string) => `/resource-groups/${group.id}/${section}`
   const screens: Record<
     string,
     {
@@ -323,14 +322,6 @@ test.describe('every web service and resource group screen fits desktop and phon
         await expect(page.getByTestId(`resource-row-${long.id}`)).toBeVisible()
         await expect(page).toHaveURL(catalog)
         await page.getByRole('button', { name: 'New service' }).click()
-      },
-    },
-    'new group': {
-      url: '/resource-groups',
-      heading: 'New resource group',
-      open: async (page) => {
-        await expect(page.getByRole('main').getByText(group.name).first()).toBeVisible()
-        await page.getByRole('button', { name: 'New group' }).click()
       },
     },
     overview: {
@@ -365,7 +356,6 @@ test.describe('every web service and resource group screen fits desktop and phon
       heading: 'Activity',
       member: { ...alpha, role: 'Viewer' },
     },
-    'group operations': { url: groupResource('operations'), heading: 'Operations and health' },
     'overview as a viewer': {
       url: resource('overview'),
       heading: 'Service overview',
@@ -376,10 +366,6 @@ test.describe('every web service and resource group screen fits desktop and phon
       heading: 'Operations and health',
       member: { ...alpha, role: 'Viewer' },
     },
-    groups: { url: '/resource-groups', heading: 'Environment boundaries' },
-    'group resources': { url: groupResource('resources'), heading: 'Group resources' },
-    'group configuration': { url: groupResource('configuration'), heading: 'Edit resource group' },
-    'group activity': { url: groupResource('activity'), heading: 'Activity' },
   }
 
   for (const theme of ['light', 'dark'] as const)

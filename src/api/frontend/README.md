@@ -317,17 +317,26 @@ remains read-only. A late creation completion refreshes the catalog without reop
 Successful image creation opens the resource's Overview and reports configuration acceptance.
 `Deployed` reports reconciliation, not observed application readiness. Restored resources are read
 directly by ID, independently of the first catalog page; missing/unavailable resources show an
-explicit retry state. All other overview, resource-group, domain, Git integration and storage
+explicit retry state. All other overview, domain, Git integration and storage
 screens remain registered.
 
-Resource groups have an independent paginated catalog, creation tab and multiple open group tabs,
-with Resources and Configuration sections. Metadata drafts use the same close/navigation guards
-as service drafts. Group details are read directly by ID through the tenant-scoped API.
-Group search matches names across all pages. Group resources paginate separately; their
-`resourcePage` and `resourcePageSize` URL parameters preserve history and reload position.
+Resource groups have a list, a creation page and one page per group (`pole/resource-group`) with the sections
+Overview, Resources, Isolation, Configuration and Activity. `modules/resource-groups` holds:
 
-Workspace references are stored under `pole.web-services.workspace.v1.<user-id>.<tenant-id>` and
-`pole.resource-groups.workspace.v1.<user-id>.<tenant-id>`.
+- `mapModel.ts`: which resources are tiles of the map, where they stand and what the map leaves out. The lines
+  are decoration; each tile says in words what it uses, and the list beside the map names every connection.
+- `useGroupContents.ts`: the reads of Overview, at most 200 resources and 200 connections. The page says when a
+  group has more.
+- `useResourceStates.ts`: the observed states of at most 50 deployments in one request, once a minute and soon
+  after a deployment changed, but at most every ten seconds. An observation counts only for the generation that
+  the resource has; without one a resource stays "Deployed", which is not shown as ready.
+
+The list searches names across all pages. The section Resources has its own `page` and `pageSize` in the address.
+
+"New resource" opens the creation page of a type with `?group=<id>`. `data/useRequestedGroup.ts` reads it for every
+creation form. A group that is unknown or not permitted is named as unavailable; the form never chooses another one.
+
+Workspace references are stored under `pole.web-services.workspace.v1.<user-id>.<tenant-id>`.
 Only resource IDs, selected sections and the active resource/catalog tab are saved (up to 50
 restored resources). Creation drafts, form contents, secrets and tokens stay in memory. Corrupt
 or unavailable browser storage falls back to the catalog. Reload after confirming draft loss

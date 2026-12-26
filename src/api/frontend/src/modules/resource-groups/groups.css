@@ -1,0 +1,286 @@
+/* Copyright (C) 2026 Victor Shnaider and vPole contributors */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The map keeps its navy ground and its tiles in both themes. */
+.group-map {
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner);
+  background: var(--color-scene);
+}
+.group-map__connected {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(60px, 0.8fr) minmax(0, 1fr);
+}
+.group-map__label {
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--color-sidebar-text);
+}
+.group-map__loose {
+  display: grid;
+  grid-auto-rows: 94px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.group-map__column {
+  display: grid;
+  grid-auto-rows: 94px;
+  align-content: start;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.group-map__tile {
+  height: calc(100% - 6px);
+  margin-block: 3px;
+  padding: var(--space-2) var(--space-4);
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  color: var(--color-tile-text);
+  text-decoration: none;
+}
+.group-map__tile strong {
+  overflow: hidden;
+  font-size: var(--text-heading);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-map__kind {
+  font-size: var(--text-small);
+}
+.group-map__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-1);
+}
+.group-map__state .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+.group-map__state small {
+  margin-left: auto;
+  font-size: var(--text-small);
+}
+a.group-map__tile:hover strong {
+  text-decoration: underline;
+}
+a.group-map__tile:focus-visible {
+  outline: 3px solid var(--color-sun);
+  outline-offset: 2px;
+}
+.group-map__tile--ready {
+  background: var(--color-tile-ready);
+}
+.group-map__tile--updating {
+  background: var(--color-tile-updating)
+    repeating-linear-gradient(
+      135deg,
+      var(--color-tile-updating) 0 8px,
+      var(--color-tile-updating-stripe) 8px 16px
+    );
+}
+.group-map__tile--attention {
+  background: var(--color-tile-attention);
+}
+.group-map__tile--plain {
+  background: var(--color-tile-plain);
+}
+/* Belongs to another group, so only its name is known here. */
+.group-map__tile--other {
+  border: 1px dashed var(--color-sidebar-text);
+  color: var(--color-sidebar-text-strong);
+}
+.group-map__lines {
+  position: relative;
+}
+.group-map__lines svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.group-map__line {
+  fill: none;
+  stroke: var(--color-sun);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.group-map__line--pending {
+  stroke: var(--color-tile-updating);
+  /* Round dots, so that it differs from the dashes of a failed one also without its color. */
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 0 8;
+}
+.group-map__line--failed {
+  stroke: var(--color-tile-attention);
+  stroke-dasharray: 7 5;
+}
+.group-map__line.is-quiet {
+  opacity: 0.2;
+}
+.group-map__end {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--corner-round);
+  background: var(--color-sun);
+  transform: translate(-50%, -50%);
+}
+.group-map-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.group-map-panel__footer {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.group-map-panel__footer > div:first-child {
+  display: grid;
+  gap: var(--space-1);
+}
+.group-map-panel__footer p {
+  margin: 0;
+  color: var(--color-text-soft);
+}
+.group-map-panel__footer strong {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.group-map-panel__footer .segmented-control {
+  flex: 0 0 auto;
+}
+.group-map-panel > .button {
+  justify-self: start;
+}
+
+.group-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-5);
+}
+.group-columns:empty {
+  display: none;
+}
+.group-attention {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-attention);
+  border-radius: var(--corner);
+  background: var(--color-attention-surface);
+}
+.group-attention ul,
+.group-others {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.group-attention li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.group-attention li > .ui-icon {
+  color: var(--color-attention);
+}
+.group-attention li > div {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.group-attention h2 {
+  margin: 0;
+  font-size: var(--text-heading);
+}
+.group-attention p {
+  margin: 2px 0 0;
+}
+.group-others {
+  margin-block: var(--space-3);
+}
+.group-others li {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.group-others li + li {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-line);
+}
+.group-others small {
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
+}
+.group-isolation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.group-isolation > * {
+  margin: 0;
+}
+.group-new-scope {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 460px;
+}
+
+/* On a phone the same two columns stay, so the lines still say who uses what. */
+@media (max-width: 860px) {
+  .group-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .group-map {
+    padding: var(--space-2);
+  }
+  .group-map__connected {
+    grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
+  }
+  .group-map__column,
+  .group-map__loose {
+    grid-auto-rows: 112px;
+  }
+  .group-map__loose {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .group-map__tile {
+    padding: var(--space-2);
+  }
+  .group-map__tile strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: var(--text-body);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .group-map__state small {
+    margin-left: 0;
+  }
+  .group-map-panel__footer {
+    display: grid;
+    justify-items: start;
+  }
+  .group-attention li {
+    flex-wrap: wrap;
+  }
+  .group-attention li > div {
+    flex-basis: calc(100% - 18px - var(--space-3));
+  }
+  .group-attention .button {
+    margin-left: calc(18px + var(--space-3));
+  }
+}

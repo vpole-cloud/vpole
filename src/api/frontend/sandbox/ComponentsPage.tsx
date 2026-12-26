@@ -444,31 +444,33 @@ export function Components({ theme }: { theme: Theme }) {
         )}
       </Group>
       <Group title="Deployment, health and operations">
-        {sandboxOptions.deployments.map((deployments) => {
-          const item = service(deployments)
-          const placements = [item.placement] as ResourcePlacement[]
-          return (
-            <State key={deployments} name={deployments}>
-              {within(
-                { deployments },
-                <>
-                  <PlacementSummary placement={placements[0]} targetName="Primary cluster" />
-                  <Instances deployments={deployments} />
-                  <ResourceHealth
-                    placements={placements}
-                    active
-                    targetNames={{ 'target-1': 'Primary cluster' }}
-                    resourceType="pole/web-service"
-                  />
-                  <ResourceOperations
-                    filter={{ resourceType: 'pole/web-service', resourceId: item.id }}
-                    onRetry={() => Promise.resolve()}
-                  />
-                </>,
-              )}
-            </State>
-          )
-        })}
+        {sandboxOptions.deployments
+          .filter((value) => value !== 'mixed')
+          .map((deployments) => {
+            const item = service(deployments)
+            const placements = [item.placement] as ResourcePlacement[]
+            return (
+              <State key={deployments} name={deployments}>
+                {within(
+                  { deployments },
+                  <>
+                    <PlacementSummary placement={placements[0]} targetName="Primary cluster" />
+                    <Instances deployments={deployments} />
+                    <ResourceHealth
+                      placements={placements}
+                      active
+                      targetNames={{ 'target-1': 'Primary cluster' }}
+                      resourceType="pole/web-service"
+                    />
+                    <ResourceOperations
+                      filter={{ resourceType: 'pole/web-service', resourceId: item.id }}
+                      onRetry={() => Promise.resolve()}
+                    />
+                  </>,
+                )}
+              </State>
+            )
+          })}
         <State name="API unavailable">
           {within(
             { api: 'failing' },

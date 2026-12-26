@@ -185,10 +185,9 @@ public sealed class ResourceDeploymentObservationsTests(
         var requested = seeded.Select(deployment => deployment.Id).OrderDescending(StringComparer.Ordinal).ToArray();
         groupAccess.Select(Data.TenantId, seeded.Select(deployment => deployment.ResourceGroupId).ToArray());
         using var harness = new Harness(Persistence());
-        var answered = 0;
-        harness.Read = async (_, ct) =>
+        harness.Read = async (deployment, ct) =>
         {
-            if (Interlocked.Increment(ref answered) > 2)
+            if (!requested.Take(2).Contains(deployment.Id))
                 await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             return Ready;
         };

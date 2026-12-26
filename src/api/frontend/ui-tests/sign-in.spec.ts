@@ -22,7 +22,9 @@ test('a link opened without a session returns to the same page after sign-in', a
   await identityProvider.signIn(ada)
 
   await expectTenant(page, alpha.id)
-  await expect(page.getByRole('button', { name: 'Refresh resource groups' })).toBeVisible()
+  await expect(
+    page.getByRole('main').getByRole('heading', { name: 'Resource groups', exact: true }),
+  ).toBeVisible()
   await expect(
     page
       .getByRole('navigation', { name: 'Primary' })

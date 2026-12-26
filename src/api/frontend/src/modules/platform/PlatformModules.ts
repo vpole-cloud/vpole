@@ -6,6 +6,7 @@ import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { accessDenied } from '../../shell/permissions'
 import { domainPermissions } from '../domains/permissions'
+import { groupSections } from '../resource-groups/pages'
 import { resourceGroupPermissions } from '../resource-groups/permissions'
 import { gitProviderPermissions } from './permissions'
 const OverviewView = lazy(() =>
@@ -20,10 +21,14 @@ const StorageView = lazy(() =>
 const DomainsView = lazy(() =>
   import('../domains/DomainsView').then((module) => ({ default: module.DomainsView })),
 )
-const ResourceGroupsView = lazy(() =>
-  import('../resource-groups/ResourceGroupsView').then((module) => ({
-    default: module.ResourceGroupsView,
-  })),
+const GroupListPage = lazy(() =>
+  import('../resource-groups/GroupListPage').then((module) => ({ default: module.GroupListPage })),
+)
+const NewGroupPage = lazy(() =>
+  import('../resource-groups/NewGroupPage').then((module) => ({ default: module.NewGroupPage })),
+)
+const GroupPage = lazy(() =>
+  import('../resource-groups/GroupPage').then((module) => ({ default: module.GroupPage })),
 )
 
 export const overviewModule: AppModule = {
@@ -47,8 +52,8 @@ export const resourceGroupsModule: AppModule = {
       label: 'Resource groups',
       path: '/resource-groups',
       navigation: { group: 'General', icon: FolderIcon },
-      component: ResourceGroupsView,
-      workspace: { defaultSection: 'resources' },
+      component: GroupListPage,
+      pages: { new: NewGroupPage, resource: { component: GroupPage, sections: groupSections } },
       access: 'tenant',
     },
   ],

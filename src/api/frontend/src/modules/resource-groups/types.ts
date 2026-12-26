@@ -28,3 +28,29 @@ export interface ResourceGroupInput {
   description: string
   tags: string[]
 }
+
+/** The network namespace of an isolation scope in the cluster. */
+export interface RuntimeCell {
+  id: string
+  isolationScopeId: string
+  kubernetesNamespace: string
+  state: 'provisioning' | 'ready' | 'failed' | 'deleting' | 'deleted'
+  failureCode: string | null
+  retryNotBeforeUtc: string | null
+}
+
+export interface ConnectedResource {
+  resourceType: string
+  resourceId: string
+  name: string | null
+  resourceGroupId: string
+}
+
+export interface GroupConnectionDto {
+  id: string
+  name: string
+  source: ConnectedResource
+  destination: ConnectedResource
+  status: 'Pending' | 'Applied' | 'Failed' | 'Deleting'
+  failureCode: string | null
+}

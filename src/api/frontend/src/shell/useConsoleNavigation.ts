@@ -142,7 +142,11 @@ export function useConsoleNavigation(
   const href = (viewId: string, resourceId?: string, section?: string, item?: string) =>
     routePath(views, viewRoute(viewId, resourceId, section, item))
   const resourceHref = (resource: ResourceIdentity) =>
-    `${routePath(views, resourceRoute(resourceTypes, resource))}${resource.fragment ? `#${resource.fragment}` : ''}`
+    [
+      routePath(views, resourceRoute(resourceTypes, resource)),
+      resource.group ? `?${new URLSearchParams({ group: resource.group })}` : '',
+      resource.fragment ? `#${resource.fragment}` : '',
+    ].join('')
 
   useEffect(() => {
     const onPopState = () => {

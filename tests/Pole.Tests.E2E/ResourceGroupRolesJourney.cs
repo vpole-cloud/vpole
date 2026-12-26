@@ -87,9 +87,14 @@ public sealed class ResourceGroupRolesJourney(
             await page.MenuEntry("Resource groups").ClickAsync();
             var memberRow = page.GetByTestId($"resource-row-{member}");
             var viewerRow = page.GetByTestId($"resource-row-{viewer}");
-            await Assertions.Expect(Button(memberRow, "Edit")).ToBeVisibleAsync();
-            await Assertions.Expect(Button(viewerRow, "Inspect")).ToBeVisibleAsync();
+            await Assertions.Expect(memberRow).ToBeVisibleAsync();
+            await Assertions.Expect(viewerRow).ToBeVisibleAsync();
             await Assertions.Expect(page.GetByTestId($"resource-row-{hidden}")).ToHaveCountAsync(0);
+            var readOnly = page.GetByText("Your access does not allow changing this.", new() { Exact = true });
+            await page.GotoAsync(fixture.ConsoleUrl("resource-groups", viewer, "configuration"));
+            await Assertions.Expect(readOnly).ToBeVisibleAsync();
+            await page.GotoAsync(fixture.ConsoleUrl("resource-groups", member, "configuration"));
+            await Assertions.Expect(Button(page, "Save changes")).ToBeVisibleAsync();
 
             // The owner lowers the Member role in the console while the member's page stays open.
             await using var ownerContext = await browser.NewContextAsync();
@@ -114,7 +119,7 @@ public sealed class ResourceGroupRolesJourney(
                         StringComparison.Ordinal));
             Assert.Equal(200, saved.Status);
 
-            await Assertions.Expect(Button(memberRow, "Inspect"))
+            await Assertions.Expect(readOnly)
                 .ToBeVisibleAsync(new() { Timeout = (float)RealtimeWait.TotalMilliseconds });
             Assert.Equal(HttpStatusCode.Forbidden, await UpdateAsBetaAsync(member, ct));
         });

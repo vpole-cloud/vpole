@@ -7,6 +7,7 @@ export const sandboxOptions = {
   user: ['owner', 'viewer', 'newcomer', 'administrator'],
   deployments: [
     'healthy',
+    'mixed',
     'creating',
     'starting',
     'not-ready',

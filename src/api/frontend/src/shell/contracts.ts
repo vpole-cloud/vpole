@@ -14,6 +14,8 @@ export interface ResourceIdentity {
   /** One entry of the section, such as a run. */
   item?: string
   fragment?: string
+  /** The resource group that a creation page starts with. */
+  group?: string
 }
 
 export interface AppServices {
