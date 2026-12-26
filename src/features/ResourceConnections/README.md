@@ -107,6 +107,14 @@ connection is not visible.
 | `GET /endpoints?resourceType=...&resourceId=...` | Discover published endpoint identity, display name, application protocol, TCP service port and non-secret configuration                                                                                          |
 | `DELETE /{name}`                                 | Request cleanup; return `202 Accepted` while deletion is pending. `If-Match` is optional; another version is a 412                                                                                               |
 
+### Connections of a group
+
+`GET /api/v1/resource-groups/{resourceGroupId}/connections?pageNumber=1&pageSize=20` lists the connections that start
+or end in one group, at most 200 on a page. It returns the type, ID, name and group of both ends, one status and the
+first failure code. The status is Failed when the connection fails in one of its places, and no place or deployment
+target is named. The read scope is the one of the list: a connection with an end in a hidden group is neither returned
+nor counted. A hidden group and a missing one give the same empty page.
+
 Discovery optionally accepts the paired `sourceResourceType` and `sourceResourceId` query
 fields. Its topology is `NotEvaluated`, `Eligible`, or `Ineligible` with a fixed reason code.
 Both resource identities are authorized in their groups before endpoint or topology reads. `Unsupported`

@@ -97,6 +97,7 @@ type PostgresResourceDeploymentObserver
             cluster: PostgresCluster,
             deployment: ResourceDeploymentReconciliationSnapshot,
             client: IKubernetes,
+            withEvents: bool,
             ct: CancellationToken
         ) =
         task {
@@ -142,7 +143,8 @@ type PostgresResourceDeploymentObserver
                         observed.Ready,
                         observed.Ready,
                         observed.Ready,
-                        ct
+                        ct,
+                        withEvents
                     )
         }
 
@@ -178,22 +180,30 @@ type PostgresResourceDeploymentObserver
                 ct
             )
 
+    member private this.ObserveClusterAsync
+        (deployment: ResourceDeploymentReconciliationSnapshot, withEvents: bool, ct: CancellationToken)
+        =
+        task {
+            if deployment.ResourceType <> PostgresResourceDeployment.ResourceType then
+                return UnavailableWorkloadObservation("ResourceTypeMismatch") :> WorkloadObservation
+            else
+                let! cluster = loadCluster.Invoke(deployment.TenantId, deployment.ResourceId, ct)
+
+                match cluster with
+                | None -> return UnavailableWorkloadObservation("ResourceNotFound") :> WorkloadObservation
+                | Some cluster when cluster.IsPrepared ->
+                    return UnavailableWorkloadObservation("PostgresConfigurationPending") :> WorkloadObservation
+                | Some cluster ->
+                    let! client = clients.GetAsync(deployment.Placement.DeploymentTargetId, ct)
+                    return! this.ObserveNativeAsync(cluster, deployment, client, withEvents, ct)
+        }
+
     interface IResourceDeploymentObserver with
         member this.ObserveAsync(deployment, ct) =
-            task {
-                if deployment.ResourceType <> PostgresResourceDeployment.ResourceType then
-                    return UnavailableWorkloadObservation("ResourceTypeMismatch") :> WorkloadObservation
-                else
-                    let! cluster = loadCluster.Invoke(deployment.TenantId, deployment.ResourceId, ct)
+            this.ObserveClusterAsync(deployment, true, ct)
 
-                    match cluster with
-                    | None -> return UnavailableWorkloadObservation("ResourceNotFound") :> WorkloadObservation
-                    | Some cluster when cluster.IsPrepared ->
-                        return UnavailableWorkloadObservation("PostgresConfigurationPending") :> WorkloadObservation
-                    | Some cluster ->
-                        let! client = clients.GetAsync(deployment.Placement.DeploymentTargetId, ct)
-                        return! this.ObserveNativeAsync(cluster, deployment, client, ct)
-            }
+        member this.ObserveWithoutEventsAsync(deployment, ct) =
+            this.ObserveClusterAsync(deployment, false, ct)
 
     interface IResourceDeploymentBoundObserver with
         member this.ObserveBoundAsync(context, bindingId, ct) =
@@ -253,7 +263,7 @@ type PostgresResourceDeploymentObserver
                         if not before then
                             return changed ()
                         else
-                            let! observed = this.ObserveNativeAsync(cluster, deployment, client, ct)
+                            let! observed = this.ObserveNativeAsync(cluster, deployment, client, true, ct)
                             let! workload = this.WorkloadAsync(cluster, deployment, client, ct)
 
                             if isNull workload || workload.Controller.Uid <> bindingId then

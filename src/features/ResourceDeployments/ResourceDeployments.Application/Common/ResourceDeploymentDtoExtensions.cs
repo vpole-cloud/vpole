@@ -49,6 +49,23 @@ public static class ResourceDeploymentDtoExtensions
             ? retryAtUtc
             : null);
 
+    public static ResourceDeploymentStateDto ToStateDto(this ResourceDeployment deployment)
+    {
+        var failed = deployment.State as FailedResourceDeploymentState;
+        return new ResourceDeploymentStateDto(
+            deployment.Id,
+            deployment.Revision,
+            deployment.IsolationScopeId,
+            deployment.DesiredOperation.ToContractOperation(),
+            Status(deployment),
+            failed?.FailureCode,
+            deployment.DesiredGeneration,
+            deployment.ObservedGeneration,
+            FailedAttempts(deployment.State),
+            failed is { Retryable: true },
+            failed is { Retryable: true } ? failed.RetryNotBeforeUtc : null);
+    }
+
     public static ResourceDeploymentDesiredOperation ToContractOperation(this ResourceDeploymentOperation operation) =>
         operation switch
         {

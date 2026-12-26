@@ -28,6 +28,17 @@ public delegate Task<ResourceConnectionPage> LoadResourceConnectionsPage(
     ResourceTypeId? sourceType = null,
     string? sourceId = null);
 
+/// <summary>
+///     A page of the connections that start or end in one group. A connection with an end outside
+///     <paramref name="scope" /> is left out and not counted.
+/// </summary>
+public delegate Task<ResourceConnectionPage> LoadResourceGroupConnectionsPage(
+    TenantReadScope scope,
+    string resourceGroupId,
+    int pageNumber,
+    int pageSize,
+    CancellationToken cancellationToken = default);
+
 internal sealed class MongoResourceConnectionReads(
     IMongoCollection<ResourceConnection> connections
 )
@@ -39,16 +50,36 @@ internal sealed class MongoResourceConnectionReads(
         .Find(ResourceConnectionFilters.ByTenantAndId(tenantId, connectionId))
         .FirstOrDefaultAsync(cancellationToken);
 
-    public async Task<ResourceConnectionPage> LoadPageAsync(
+    public Task<ResourceConnectionPage> LoadPageAsync(
         TenantReadScope scope,
         int pageNumber,
         int pageSize,
         CancellationToken cancellationToken = default,
         ResourceTypeId? sourceType = null,
-        string? sourceId = null)
+        string? sourceId = null) => LoadPageAsync(
+        ResourceConnectionFilters.ForList(scope, sourceType, sourceId),
+        pageNumber,
+        pageSize,
+        cancellationToken);
+
+    public Task<ResourceConnectionPage> LoadGroupPageAsync(
+        TenantReadScope scope,
+        string resourceGroupId,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default) => LoadPageAsync(
+        ResourceConnectionFilters.VisibleForGroup(scope, resourceGroupId),
+        pageNumber,
+        pageSize,
+        cancellationToken);
+
+    private async Task<ResourceConnectionPage> LoadPageAsync(
+        FilterDefinition<ResourceConnection> filter,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken)
     {
         // Items and totals share one filter, so every page agrees with the total.
-        var filter = ResourceConnectionFilters.ForList(scope, sourceType, sourceId);
         var count = await connections.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
         var items = await connections.Find(filter)
             .SortBy(item => item.Name)

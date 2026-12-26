@@ -48,6 +48,15 @@ public sealed class ResourceDeploymentOperationsPersistence(
         .Find(ResourceDeploymentFilters.ForTenantDeployment(tenantId, deploymentId))
         .FirstOrDefaultAsync(cancellationToken);
 
+    /// <summary>The deployments among these IDs in <paramref name="scope" />; another ID is left out.</summary>
+    public async Task<IReadOnlyList<ResourceDeployment>> LoadVisibleAsync(
+        TenantReadScope scope,
+        IReadOnlyCollection<string> deploymentIds,
+        CancellationToken cancellationToken) => await deployments
+        .Find(ResourceDeploymentFilters.VisibleByIds(scope, deploymentIds))
+        .SortBy(deployment => deployment.Id)
+        .ToListAsync(cancellationToken);
+
     /// <summary>
     ///     A page of the operations in <paramref name="scope" />, the tenant and groups the caller may list. Items,
     ///     the total and the state counts share one base filter.

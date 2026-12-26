@@ -11,11 +11,13 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Request;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Application.Common;
 using Pole.Features.ResourceGroups.Application.ResourceGroups;
 using Pole.Features.ResourceGroups.Application.ResourceRegistrations;
 using Pole.Mediator;
 using Pole.Validation;
+using Pole.Workloads;
 
 namespace Pole.Features.ResourceGroups.Application.Endpoints;
 
@@ -60,7 +62,9 @@ public union GetResourceGroupResourcesOutcome(PaginatedResponse<ResourceRegistra
 public sealed class GetResourceGroupResourcesHandler(
     LoadResourceGroup loadResourceGroup,
     LoadResourceRegistrationPage loadResourceRegistrationPage,
-    ResourceGroupLocators resourceTypes
+    ResourceGroupLocators resourceTypes,
+    LoadResourceDeploymentStates loadDeploymentStates,
+    ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<GetResourceGroupResourcesRequest, GetResourceGroupResourcesOutcome>
 {
     public async Task<GetResourceGroupResourcesOutcome> HandleAsync(
@@ -78,11 +82,41 @@ public sealed class GetResourceGroupResourcesHandler(
                 request.PageNumber,
                 request.PageSize),
             cancellationToken);
+        var deployments = await LoadDeploymentsAsync(group, page.Items, cancellationToken);
         return new PaginatedResponse<ResourceRegistrationDto>(
-            page.Items.Select(item => item.ToDto(resourceTypes.FindNamed(item.ResourceTypeId)?.Named?.Kind)),
+            page.Items
+                .Select(item => item.ToDto(
+                    resourceTypes.FindNamed(item.ResourceTypeId)?.Named?.Kind,
+                    deployments.GetValueOrDefault((item.ResourceTypeId, item.ResourceId))))
+                .ToArray(),
             page.TotalCount,
             request.PageNumber,
             request.PageSize);
+    }
+
+    /// <summary>One query for each resource type on the page, and none without the permission for deployments.</summary>
+    private async Task<IReadOnlyDictionary<(string Type, string Id), ResourceDeploymentStateDto>> LoadDeploymentsAsync(
+        ResourceGroup group,
+        IReadOnlyList<ResourceRegistration> resources,
+        CancellationToken cancellationToken)
+    {
+        var states = new Dictionary<(string Type, string Id), ResourceDeploymentStateDto>();
+        if (!permissions.Has(ResourceDeploymentReadPermission.Id, group.Id))
+            return states;
+
+        foreach (var type in resources.GroupBy(resource => resource.ResourceTypeId, StringComparer.Ordinal))
+        {
+            var loaded = await loadDeploymentStates(
+                new LoadResourceDeploymentsRequest(
+                    group.TenantId,
+                    ResourceTypeId.Create(type.Key),
+                    type.Select(resource => resource.ResourceId).ToArray()),
+                cancellationToken);
+            foreach (var (resourceId, state) in loaded)
+                states[(type.Key, resourceId)] = state;
+        }
+
+        return states;
     }
 }
 

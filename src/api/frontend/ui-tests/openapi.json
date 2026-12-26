@@ -5022,6 +5022,49 @@
         }
       }
     },
+    "/api/v1/resource-deployments/observations": {
+      "get": {
+        "tags": ["ResourceDeployments"],
+        "summary": "Observes several deployments; each one answers for itself.",
+        "operationId": "GetResourceDeploymentObservations",
+        "parameters": [
+          {
+            "name": "DeploymentId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ResourceDeploymentObservationDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/resource-deployments/{DeploymentId}/diagnostics": {
       "get": {
         "tags": ["ResourceDeployments"],
@@ -9811,6 +9854,63 @@
         }
       }
     },
+    "/api/v1/resource-groups/{ResourceGroupId}/connections": {
+      "get": {
+        "tags": ["ResourceConnections"],
+        "summary": "Retrieves the connections that start or end in a resource group.",
+        "operationId": "GetResourceGroupConnections",
+        "parameters": [
+          {
+            "name": "ResourceGroupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageNumber",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponseOfResourceGroupConnectionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/postgres": {
       "post": {
         "tags": ["postgres"],
@@ -11770,6 +11870,24 @@
           },
           "name": {
             "type": ["null", "string"]
+          }
+        }
+      },
+      "ConnectedResourceDto": {
+        "required": ["resourceType", "resourceId", "name", "resourceGroupId"],
+        "type": "object",
+        "properties": {
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": ["null", "string"]
+          },
+          "resourceGroupId": {
+            "type": "string"
           }
         }
       },
@@ -16072,6 +16190,44 @@
           }
         }
       },
+      "PaginatedResponseOfResourceGroupConnectionDto": {
+        "required": ["items", "totalCount", "pageNumber", "pageSize"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceGroupConnectionDto"
+            }
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "pageNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "totalPages": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
+          "hasNext": {
+            "type": "boolean"
+          }
+        }
+      },
       "PaginatedResponseOfResourceGroupDto": {
         "required": ["items", "totalCount", "pageNumber", "pageSize"],
         "type": "object",
@@ -18652,6 +18808,66 @@
           }
         }
       },
+      "ResourceDeploymentStateDto": {
+        "required": [
+          "deploymentId",
+          "deploymentRevision",
+          "isolationScopeId",
+          "desiredOperation",
+          "status",
+          "failureCode",
+          "desiredGeneration",
+          "observedGeneration",
+          "failedAttempts",
+          "retryable",
+          "retryNotBeforeUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "deploymentId": {
+            "type": "string"
+          },
+          "deploymentRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "isolationScopeId": {
+            "type": "string"
+          },
+          "desiredOperation": {
+            "$ref": "#/components/schemas/ResourceDeploymentDesiredOperation"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ResourceDeploymentStatus"
+          },
+          "failureCode": {
+            "type": ["null", "string"]
+          },
+          "desiredGeneration": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "observedGeneration": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "failedAttempts": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "retryNotBeforeUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          }
+        }
+      },
       "ResourceDeploymentStatus": {
         "enum": [
           "Prepared",
@@ -18664,6 +18880,30 @@
           "Failed",
           "Deleted"
         ]
+      },
+      "ResourceGroupConnectionDto": {
+        "required": ["id", "name", "source", "destination", "status", "failureCode"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ConnectedResourceDto"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/ConnectedResourceDto"
+          },
+          "status": {
+            "type": "string"
+          },
+          "failureCode": {
+            "type": ["null", "string"]
+          }
+        }
       },
       "ResourceGroupDto": {
         "required": [
@@ -18752,7 +18992,8 @@
           "displayName",
           "owningPluginId",
           "createdAtUtc",
-          "updatedAtUtc"
+          "updatedAtUtc",
+          "deployment"
         ],
         "type": "object",
         "properties": {
@@ -18781,6 +19022,16 @@
           "updatedAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "deployment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ResourceDeploymentStateDto"
+              }
+            ]
           }
         }
       },

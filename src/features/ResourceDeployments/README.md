@@ -56,6 +56,20 @@ explicit; warning-read failure can coexist with usable pod observations. Respons
 pod phases/readiness/restarts and allowlisted reasons/counts/times, never raw messages, conditions,
 workload specifications, commands, environment, credential material or native exception bodies.
 
+`GET /resource-deployments/observations?deploymentId=...` answers for 1 to 50 deployments, for a page that
+shows many of them. An ID that is missing or outside the caller's read scope is left out. Each item answers for
+itself: one that is slow, refused or missing is unavailable with its reason. `ObserveResourceDeployments` first
+uses fresh shared snapshots, then reads the rest from the cluster:
+
+- All batches of a process together hold at most two of the four places of `IObservationReadBudget`
+  (`ObservationBatchPlaces`), so two places stay free for single observations and other tenants.
+- One live read has 5 seconds and a batch 10 seconds. What is not finished answers Timeout.
+- A batch collects no warnings: `ObserveWithoutEventsAsync` skips their requests, and
+  `eventsUnavailableReason` is `NotRequested`, so an empty list does not look like a healthy one.
+
+`LoadResourceDeploymentStates` gives another feature the state of its resources in one query, without a target.
+That feature checks `ResourceDeploymentReadPermission` itself.
+
 Generic retry requires `expectedRevision` and `expectedOperation` query values and
 `pole/resource-deployments.write` (Member), and keeps the atomic state/outbox transaction. Stale
 selections return conflict.
@@ -73,6 +87,7 @@ A deployment belongs to its resource's group and follows the
   takes `ReadScopeFor(request)`, narrowed by the optional `resourceGroupId`, and derives the page, the total
   and the five state counts from one base filter (`ResourceDeploymentFilters.ForOperations`).
 - `GET /?resourceType=&resourceId=` also declares the read scope; a resource outside it has an empty set.
+- `GET /observations` also declares the read scope and loads its IDs through `ResourceDeploymentFilters.VisibleByIds`.
 - Diagnostics, observation, runtime logs and retry declare `ITenantResourceOperation<ResourceDeployment>`.
   `ResourceDeploymentGroupLocator` answers 404 `resource-deployments.not-found` outside the scope, and a
   missing permission in the deployment's group is 403.

@@ -214,6 +214,7 @@ export const registration = (resourceTypeId: string, resource: { id: string; nam
   owningPluginId: null,
   createdAtUtc: created,
   updatedAtUtc: created,
+  deployment: null,
 })
 
 /**

@@ -19,6 +19,7 @@ public static class ResourceDeploymentEndpoints
             .MapGetResourceDeploymentSetEndpoint()
             .MapGetResourceDeploymentOperationsEndpoint()
             .MapGetResourceDeploymentObservationEndpoint()
+            .MapGetResourceDeploymentObservationsEndpoint()
             .MapGetResourceDeploymentDiagnosticsEndpoint()
             .MapGetResourceDeploymentRuntimeLogsEndpoint()
             .MapRetryResourceDeploymentEndpoint();

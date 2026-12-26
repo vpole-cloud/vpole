@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Features.GitOps.Contracts;
+using Pole.Features.ResourceDeployments.Contracts;
 
 namespace Pole.Features.ResourceGroups.Application.Common;
 
@@ -22,6 +23,10 @@ public sealed record ResourceGroupDto(
 /// <param name="Kind">
 ///     The kind that names this resource in a manifest and in a request, or null for a type that has none.
 /// </param>
+/// <param name="Deployment">
+///     How far the configuration of this resource reached its cluster. Null when it has no deployment, and when the
+///     caller may not read deployments in this group.
+/// </param>
 public sealed record ResourceRegistrationDto(
     string RegistrationId,
     string ResourceId,
@@ -30,5 +35,6 @@ public sealed record ResourceRegistrationDto(
     string DisplayName,
     string? OwningPluginId,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc
+    DateTime UpdatedAtUtc,
+    ResourceDeploymentStateDto? Deployment
 );

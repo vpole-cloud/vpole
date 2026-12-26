@@ -100,6 +100,13 @@ X-Pole-Tenant-ID: <tenant-id>
 The endpoint returns a tenant-scoped page ordered by resource type and resource ID. Registration
 mutation APIs are intentionally not exposed.
 
+`deployment` is the state of the resource's deployment, read through the ResourceDeployments contract with one
+query for each resource type on the page. It never names a deployment target. It is null for a resource without a
+deployment, and for a caller without `pole/resource-deployments.read` in the group.
+
+`GET /api/v1/resource-groups/{resourceGroupId}/connections` belongs to
+[ResourceConnections](../ResourceConnections/README.md#connections-of-a-group).
+
 Isolation scopes and runtime cells belong to their group and share its permissions. Reads require
 `pole/resource-groups.read` (Viewer). Creating or changing groups and isolation scopes and retrying
 runtime cells require `pole/resource-groups.write`, and deleting an isolation scope requires

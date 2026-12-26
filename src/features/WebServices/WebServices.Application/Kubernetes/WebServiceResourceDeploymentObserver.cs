@@ -103,9 +103,18 @@ public sealed class WebServiceResourceDeploymentObserver(
         selection,
         cancellationToken);
 
-    public async Task<WorkloadObservation> ObserveAsync(
+    public Task<WorkloadObservation> ObserveAsync(
         ResourceDeploymentReconciliationSnapshot deployment,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => ObserveAsync(deployment, true, cancellationToken);
+
+    public Task<WorkloadObservation> ObserveWithoutEventsAsync(
+        ResourceDeploymentReconciliationSnapshot deployment,
+        CancellationToken cancellationToken = default) => ObserveAsync(deployment, false, cancellationToken);
+
+    private async Task<WorkloadObservation> ObserveAsync(
+        ResourceDeploymentReconciliationSnapshot deployment,
+        bool withEvents,
+        CancellationToken cancellationToken)
     {
         if (deployment.ResourceType != WebServiceResourceDeployment.ResourceType)
             return new UnavailableWorkloadObservation("ResourceTypeMismatch");
@@ -135,7 +144,8 @@ public sealed class WebServiceResourceDeploymentObserver(
             deployment.Placement.KubernetesNamespace,
             identity,
             deployment.DesiredGeneration,
-            cancellationToken);
+            cancellationToken,
+            withEvents);
     }
 
     private async Task<OwnedKubernetesWorkload?> ResolveDiagnosticsAsync(

@@ -11,6 +11,14 @@ public interface IResourceDeploymentObserver
     Task<WorkloadObservation> ObserveAsync(
         ResourceDeploymentReconciliationSnapshot deployment,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     The same observation for a read of many deployments. A provider that collects events overrides this to skip
+    ///     their requests.
+    /// </summary>
+    Task<WorkloadObservation> ObserveWithoutEventsAsync(
+        ResourceDeploymentReconciliationSnapshot deployment,
+        CancellationToken cancellationToken = default) => ObserveAsync(deployment, cancellationToken);
 }
 
 /// <summary>

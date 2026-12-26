@@ -22,9 +22,23 @@ public sealed class ObserveResourceDeployment(
 {
     public async Task<ResourceDeploymentObservationDto> InvokeAsync(
         ResourceDeployment deployment,
+        CancellationToken cancellationToken) => await CompleteAsync(
+        deployment,
+        await BeginAsync(deployment, cancellationToken),
+        true,
+        cancellationToken);
+
+    /// <summary>Finds a fresh shared snapshot, or pins the version that a live read continues from.</summary>
+    internal Task<ObservationRead> BeginAsync(ResourceDeployment deployment, CancellationToken cancellationToken) =>
+        shared.BeginAsync(deployment, cancellationToken);
+
+    /// <summary>Answers from the snapshot, or reads the cluster within the shared budget.</summary>
+    internal async Task<ResourceDeploymentObservationDto> CompleteAsync(
+        ResourceDeployment deployment,
+        ObservationRead read,
+        bool withEvents,
         CancellationToken cancellationToken)
     {
-        var read = await shared.BeginAsync(deployment, cancellationToken);
         if (read is SharedObservationRead cached)
             return new ResourceDeploymentObservationDto(
                 deployment.Id,
@@ -50,10 +64,13 @@ public sealed class ObserveResourceDeployment(
                     async token =>
                     {
                         var descriptor = catalog.Find(deployment.ResourceType);
-                        return descriptor is null
-                            ? new UnavailableWorkloadObservation("Unsupported")
-                            : await ((IResourceDeploymentObserver)services.GetRequiredService(descriptor.ObserverType))
-                                .ObserveAsync(deployment.ToReconciliationSnapshot(), token);
+                        if (descriptor is null)
+                            return new UnavailableWorkloadObservation("Unsupported");
+                        var observer = (IResourceDeploymentObserver)services.GetRequiredService(descriptor.ObserverType);
+                        var snapshot = deployment.ToReconciliationSnapshot();
+                        return withEvents
+                            ? await observer.ObserveAsync(snapshot, token)
+                            : await observer.ObserveWithoutEventsAsync(snapshot, token);
                     },
                     cancellationToken);
         }

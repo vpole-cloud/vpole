@@ -96,6 +96,9 @@ internal static class ResourceDeploymentPersistenceRegistration
         AddCapability<MongoLoadResourceDeployments, LoadResourceDeployments>(
             services,
             implementation => implementation.InvokeAsync);
+        AddCapability<MongoLoadResourceDeploymentStates, LoadResourceDeploymentStates>(
+            services,
+            implementation => implementation.InvokeAsync);
         AddCapability<MongoLoadResourceDeploymentSet, LoadResourceDeploymentSet>(
             services,
             implementation => implementation.InvokeAsync);

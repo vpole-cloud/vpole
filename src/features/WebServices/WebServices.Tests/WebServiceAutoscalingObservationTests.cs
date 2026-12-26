@@ -56,6 +56,26 @@ public sealed class WebServiceAutoscalingObservationTests
         Assert.Equal(reason, Assert.IsType<UnavailableWorkloadObservation>(result).Reason);
     }
 
+    /// <summary>A read of many deployments skips the events, but still sees a broken autoscaler.</summary>
+    [Fact]
+    public async Task Without_events_the_autoscaler_is_still_checked_and_no_event_is_requested()
+    {
+        using var handler = new ObservationHandler();
+        using var client = NativeWatchTestClient.Create(handler);
+        var observer = new WebServiceResourceDeploymentObserver(
+            (_, _, _) => Task.FromResult<WebService?>(Resource),
+            new ClientProvider(client));
+
+        Assert.True(Assert.IsType<ObservedWorkload>(await observer.ObserveWithoutEventsAsync(Context.Deployment)).Ready);
+        Assert.Equal(["application-hpa", "application", "replicasets", "pods"], handler.Requests);
+        await observer.ObserveAsync(Context.Deployment);
+        Assert.Contains("events", handler.Requests);
+
+        handler.Autoscaler = null;
+        var broken = await observer.ObserveWithoutEventsAsync(Context.Deployment);
+        Assert.Equal("AutoscalerMissing", Assert.IsType<UnavailableWorkloadObservation>(broken).Reason);
+    }
+
     [Fact]
     public async Task Native_autoscaler_changes_invalidate_bound_observation()
     {
@@ -207,9 +227,12 @@ public sealed class WebServiceAutoscalingObservationTests
     {
         public V2HorizontalPodAutoscaler? Autoscaler { get; set; } = Autoscaler();
 
+        public List<string> Requests { get; } = [];
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var path = request.RequestUri!.AbsolutePath;
+            Requests.Add(path.Split('/')[^1]);
             object? body = path.Split('/')[^1] switch
             {
                 "application-hpa" => Autoscaler,

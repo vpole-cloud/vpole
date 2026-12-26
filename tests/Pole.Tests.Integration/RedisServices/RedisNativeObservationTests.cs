@@ -96,6 +96,25 @@ public sealed class RedisNativeObservationTests
     }
 
     [Fact]
+    public async Task Only_the_observation_with_events_requests_them()
+    {
+        using var api = new RedisNativeTestApi();
+        using var client = NativeWatchTestClient.Create(api);
+        var observer = new RedisResourceDeploymentObserver(
+            (_, _, _) => Task.FromResult<Redis?>(Resource),
+            new ClientProvider(() => client));
+
+        var brief = Assert.IsType<ObservedWorkload>(await observer.ObserveWithoutEventsAsync(Context.Deployment));
+        Assert.DoesNotContain(api.Requests, IsEvents);
+        var complete = Assert.IsType<ObservedWorkload>(await observer.ObserveAsync(Context.Deployment));
+
+        Assert.Contains(api.Requests, IsEvents);
+        Assert.Equal(JsonSerializer.Serialize(complete.WithoutEvents()), JsonSerializer.Serialize(brief));
+
+        static bool IsEvents(Uri uri) => uri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Empty_controller_watch_remains_open_and_added_recovers_binding()
     {
         using var api = new RedisNativeTestApi { ControllerPresent = false };

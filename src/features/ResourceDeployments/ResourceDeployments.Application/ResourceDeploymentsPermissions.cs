@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.ResourceDeployments.Contracts;
 
 namespace Pole.Features.ResourceDeployments.Application;
 
@@ -10,7 +11,7 @@ public static class ResourceDeploymentsPermissions
     public const string Namespace = "pole/resource-deployments";
 
     /// <summary>Read deployment sets, operations, observations and diagnostics.</summary>
-    public const string Read = Namespace + ".read";
+    public const string Read = ResourceDeploymentReadPermission.Id;
 
     /// <summary>Retry or otherwise change a deployment on a user's request.</summary>
     public const string Write = Namespace + ".write";

@@ -140,6 +140,13 @@ internal static class ResourceDeploymentFilters
             Builders<ResourceDeployment>.Filter.ForReadScope(scope),
             ByDeploymentId(deploymentId));
 
+    /// <summary>The deployments among these IDs that the caller can see.</summary>
+    public static FilterDefinition<ResourceDeployment> VisibleByIds(
+        TenantReadScope scope,
+        IReadOnlyCollection<string> deploymentIds) => Builders<ResourceDeployment>.Filter.And(
+        Builders<ResourceDeployment>.Filter.ForReadScope(scope),
+        Builders<ResourceDeployment>.Filter.In(deployment => deployment.Id, deploymentIds));
+
     /// <summary>The deployments of one resource that the caller can see.</summary>
     public static FilterDefinition<ResourceDeployment> VisibleForResource(
         TenantReadScope scope,

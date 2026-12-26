@@ -35,6 +35,23 @@ export interface ResourceRegistration {
   owningPluginId?: string | null
   createdAtUtc: string
   updatedAtUtc: string
+  /** Null without a deployment, and for a reader who may not see deployments of the group. */
+  deployment: ResourceDeploymentState | null
+}
+
+/** How far the configuration of a resource reached its cluster. */
+export interface ResourceDeploymentState {
+  deploymentId: string
+  deploymentRevision: number
+  isolationScopeId: string
+  desiredOperation: 'Apply' | 'Delete'
+  status: string
+  failureCode: string | null
+  desiredGeneration: number
+  observedGeneration: number
+  failedAttempts: number
+  retryable: boolean
+  retryNotBeforeUtc: string | null
 }
 
 export interface ComputeProfileSummary {

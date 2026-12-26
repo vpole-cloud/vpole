@@ -8,11 +8,15 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Request;
 using Pole.Features.ResourceConnections.Application;
+using Pole.Features.ResourceConnections.Application.Endpoints;
+using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Pole.Workloads;
 using Xunit;
+using Xunit.Sdk;
 
 namespace Pole.Tests.Integration.Authorization;
 
@@ -92,6 +96,118 @@ public sealed class ResourceConnectionsReadScopeContractTests(
         groupAccess.Reset(Data.TenantId);
         var all = connections.Values.SelectMany(ids => ids).ToArray();
         Assert.Equal(all.Order(), (await ReadAllPagesAsync("", all.Length)).Order());
+    }
+
+    [Fact]
+    public async Task A_group_lists_only_its_connections_whose_other_end_is_readable()
+    {
+        groupAccess.Select(Data.TenantId, visibleA.Id, visibleC.Id);
+        var expected = Between(visibleA, visibleA)
+            .Concat(Between(visibleA, visibleC))
+            .Concat(Between(visibleC, visibleA))
+            .ToArray();
+
+        var (all, body) = await GroupPageAsync(visibleA.Id.ToUpperInvariant(), 1, 200);
+        Assert.Equal(expected.Order(), all.Items.Select(item => item.Id).Order());
+        Assert.Equal(expected.Length, all.TotalCount);
+        var across = all.Items.Single(item => item.Id == Between(visibleA, visibleC).Single());
+        Assert.Equal(
+            new ConnectedResourceDto("pole/web-service", resources[visibleA.Id].WebServiceId, "source-visible-a", visibleA.Id),
+            across.Source);
+        Assert.Equal(
+            new ConnectedResourceDto("pole/redis", resources[visibleC.Id].RedisId, "cache-visible-c", visibleC.Id),
+            across.Destination);
+        Assert.DoesNotContain(hidden.Id, body);
+        Assert.DoesNotContain(hidden.Name, body);
+        Assert.DoesNotContain("target", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("namespace", body, StringComparison.OrdinalIgnoreCase);
+
+        // Every page agrees with the total and repeats nothing.
+        var paged = new List<string>();
+        for (var page = 1; page <= 3; page++)
+        {
+            var (part, _) = await GroupPageAsync(visibleA.Id, page, 2);
+            Assert.Equal(expected.Length, part.TotalCount);
+            paged.AddRange(part.Items.Select(item => item.Id));
+        }
+        Assert.Equal(expected.Order(), paged.Order());
+
+        // A reader of one group does not learn that it is connected to others, not even from the total.
+        groupAccess.Select(Data.TenantId, visibleA.Id);
+        var (own, _) = await GroupPageAsync(visibleA.Id, 1, 200);
+        Assert.Equal(Between(visibleA, visibleA).Order(), own.Items.Select(item => item.Id).Order());
+        Assert.Equal(2, own.TotalCount);
+    }
+
+    [Fact]
+    public async Task A_hidden_group_and_a_missing_one_have_the_same_empty_page()
+    {
+        groupAccess.Select(Data.TenantId, visibleA.Id);
+
+        var (_, hiddenPage) = await GroupPageAsync(hidden.Id, 1, 20);
+        var (missing, missingPage) = await GroupPageAsync(GuardedAction.NewId(), 1, 20);
+
+        Assert.Equal(missingPage, hiddenPage);
+        Assert.Equal(0, missing.TotalCount);
+        Assert.Empty(missing.Items);
+
+        groupAccess.Select(Data.TenantId);
+        await AssertForbiddenAsync(HttpMethod.Get, GroupRoute(visibleA.Id, 1, 20), null, ResourceConnectionsPermissions.Read);
+    }
+
+    [Theory]
+    [InlineData(0, 20)]
+    [InlineData(1, 0)]
+    [InlineData(1, 201)]
+    public async Task A_page_of_group_connections_is_bounded(int pageNumber, int pageSize)
+    {
+        using var response = await Client.GetAsync(GroupRoute(visibleA.Id, pageNumber, pageSize));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_connection_that_fails_in_one_place_is_failed_with_its_reason()
+    {
+        var id = Between(visibleA, visibleC).Single();
+        var stored = Fixture.Database.ResourceConnections();
+        var connection = await stored.Find(item => item.Id == id).SingleAsync();
+        var place = ((ActiveResourceConnection)connection.Lifecycle).Target.Snapshot;
+        Assert.Equal(("Pending", null), await StateAsync());
+
+        // The policy moved to another namespace: it is applied there, but the old one could not be removed.
+        var refreshed = connection.RefreshResolvedTarget(place with { DestinationNamespace = "moved" });
+        var moved = Changed(refreshed.RecordApplied(refreshed.Generation, DateTime.UtcNow).Value);
+        var old = ((ActiveResourceConnection)moved.Lifecycle).RetiringTargets.Single();
+        await SaveAsync(
+            Changed(
+                moved.RecordCleanupFailure(
+                        old.Snapshot.PolicyLocation,
+                        moved.Generation,
+                        "KubernetesForbidden",
+                        DateTime.UtcNow)
+                    .Value));
+        Assert.Equal(("Failed", "KubernetesForbidden"), await StateAsync());
+
+        await SaveAsync(Changed(connection.RecordApplied(connection.Generation, DateTime.UtcNow).Value));
+        Assert.Equal(("Applied", null), await StateAsync());
+
+        await SaveAsync(connection.BeginDeletion(DateTime.UtcNow));
+        Assert.Equal(("Deleting", null), await StateAsync());
+
+        static ResourceConnection Changed(object? outcome) => outcome switch
+        {
+            ConnectionApplyRecorded applied => applied.Connection,
+            ConnectionCleanupRecorded cleaned => cleaned.Connection,
+            _ => throw new XunitException($"The connection did not change: {outcome}."),
+        };
+
+        Task SaveAsync(ResourceConnection value) => stored.ReplaceOneAsync(item => item.Id == id, value);
+
+        async Task<(string Status, string? FailureCode)> StateAsync()
+        {
+            var item = (await GroupPageAsync(visibleA.Id, 1, 200)).Page.Items.Single(item => item.Id == id);
+            return (item.Status, item.FailureCode);
+        }
     }
 
     [Fact]
@@ -288,6 +404,22 @@ public sealed class ResourceConnectionsReadScopeContractTests(
 
         Assert.Equal(seen.Count, seen.Distinct().Count());
         return seen;
+    }
+
+    private static string GroupRoute(string resourceGroupId, int pageNumber, int pageSize) =>
+        $"/api/v1/resource-groups/{resourceGroupId}/connections?pageNumber={pageNumber}&pageSize={pageSize}";
+
+    private async Task<(PaginatedResponse<ResourceGroupConnectionDto> Page, string Body)> GroupPageAsync(
+        string resourceGroupId,
+        int pageNumber,
+        int pageSize)
+    {
+        using var response = await Client.GetAsync(GroupRoute(resourceGroupId, pageNumber, pageSize));
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode} {body}");
+        return (JsonSerializer.Deserialize<PaginatedResponse<ResourceGroupConnectionDto>>(
+            body,
+            JsonSerializerOptions.Web)!, body);
     }
 
     private static string Problem(string body)
