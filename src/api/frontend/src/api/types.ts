@@ -82,6 +82,16 @@ export interface AvailableDeploymentTarget {
   publicBaseDomain?: string | null
 }
 
+/** What a tenant may know about the cluster. */
+export interface Cluster {
+  /** False for every cause of a pause; the cause is for platform administrators. */
+  acceptsWorkloads: boolean
+  publicAccess: boolean
+  publicBaseDomain: string | null
+  /** Null during a pause. Then the state is unknown; it does not mean that isolation is missing. */
+  networkPolicy: 'EnforcementRequired' | 'EnforcementAttested' | 'IsolationNotEnforced' | null
+}
+
 export interface AvailableComputeProfile {
   id: string
   technicalName: string

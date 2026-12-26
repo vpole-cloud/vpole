@@ -108,6 +108,7 @@ export type {
   ResourceRegistration,
   ComputeProfileSummary,
   AvailableDeploymentTarget,
+  Cluster,
   AvailableComputeProfile,
   PaginatedResponse,
   PoleResourceType,

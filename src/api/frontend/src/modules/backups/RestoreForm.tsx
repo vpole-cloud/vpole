@@ -3,11 +3,13 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
+import { useCluster } from '../../data/useCluster'
 import { useNow } from '../../hooks/useNow'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { ChoiceCards } from '../../ui/ChoiceCards'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
+import { ClusterPauseNotice } from '../../ui/ClusterPauseNotice'
 import { Disclosure } from '../../ui/Disclosure'
 import { BackupConfirmation } from './BackupConfirmation'
 import { sameArchive, stillHolds } from './confirmations'
@@ -97,6 +99,7 @@ export function RestoreForm({
   }
   const { catalog, copies } = useCopies(archive)
   const profiles = useRestoreProfiles(archive, selection)
+  const cluster = useCluster(active)
   const writes = useBackupWrites(archive.resourceGroupId)
   // The same key goes with every attempt of one restore, so a retry cannot create a second database.
   const commandKeys = useRef(new Map<string, string>())
@@ -144,7 +147,7 @@ export function RestoreForm({
     !profiles.storage.requestedId
   const alive = database.cluster !== null
   const review = () => {
-    if (!ready || !target || !base) return
+    if (!ready || !target || !base || cluster.paused) return
     const choice = {
       ...(byTime ? { targetTime: target } : { backupId: base.backupId }),
       name: name.trim(),
@@ -198,7 +201,8 @@ export function RestoreForm({
         review()
       }}
     >
-      <fieldset className="create-layout__fields" disabled={writes.busy}>
+      <ClusterPauseNotice cluster={cluster} />
+      <fieldset className="create-layout__fields" disabled={writes.busy || cluster.paused}>
         <section className="panel" aria-label="What to restore">
           <h2 className="panel__title">What to restore</h2>
           {catalog.failure && (
@@ -395,7 +399,7 @@ export function RestoreForm({
           <Button
             variant="primary"
             type="submit"
-            disabled={writes.busy || (!ready && Boolean(name.trim()))}
+            disabled={writes.busy || cluster.paused || (!ready && Boolean(name.trim()))}
           >
             Restore to a new database
           </Button>

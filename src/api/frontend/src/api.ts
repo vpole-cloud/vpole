@@ -113,6 +113,7 @@ export {
 export {
   fetchAvailableStorageProfiles,
   fetchAvailableDeploymentTargets,
+  fetchCluster,
   fetchAvailableComputeProfiles,
 } from './api/eligibility'
 export {

@@ -120,6 +120,11 @@ it.each(sandboxOptions.requirements)(
       expect(problems, path).toEqual([])
       return (JSON.parse(answer.body) as { id: string }[]).map(({ id }) => id)
     }
+    const cluster = await get(state, '/cluster', 'tenant-a')
+    expect(cluster.problems).toEqual([])
+    expect(JSON.parse(cluster.answer.body)).toMatchObject({
+      acceptsWorkloads: requirements !== 'no-target',
+    })
     const targets = await items(
       '/deployment-targets/available?resourceType=pole/redis&requiresPublicIngress=false',
     )

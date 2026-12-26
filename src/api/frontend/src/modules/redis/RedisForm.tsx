@@ -10,12 +10,14 @@ import {
   resourceNameRule,
 } from '../../data/resourceName'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
+import { useCluster } from '../../data/useCluster'
 import { useResourceChoices } from '../../data/useResourceChoices'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { GroupOptions } from '../../ui/GroupOptions'
+import { ClusterPauseNotice } from '../../ui/ClusterPauseNotice'
 import {
   MissingRequirements,
   RequirementNote,
@@ -76,6 +78,7 @@ export function NewRedisView({
   const [size, setSize] = useState(1)
   const [submitted, setSubmitted] = useState(false)
   const [validation, setValidation] = useState('')
+  const cluster = useCluster(active)
   const mutation = useScopedMutation(scopeKey)
   const dirty =
     !submitted &&
@@ -110,11 +113,12 @@ export function NewRedisView({
           <p>One persistent Redis instance on one deployment target.</p>
         </div>
       </header>
+      <ClusterPauseNotice cluster={cluster} onCheck={refresh} />
       <form
         className="database-form"
         onSubmit={(event) => {
           event.preventDefault()
-          if (mutation.busy) return
+          if (mutation.busy || cluster.paused) return
           if (
             !allowed ||
             !isResourceName(name.trim()) ||
@@ -167,7 +171,7 @@ export function NewRedisView({
         }}
       >
         <RequiredFieldsNote />
-        <fieldset disabled={mutation.busy}>
+        <fieldset disabled={mutation.busy || cluster.paused}>
           <div className="form-grid">
             <Field label="Name" hint={resourceNameRule}>
               <input
@@ -329,7 +333,11 @@ export function NewRedisView({
           ]}
         />
         <div className="row-actions">
-          <Button type="submit" variant="primary" disabled={mutation.busy || blocked}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={mutation.busy || blocked || cluster.paused}
+          >
             {mutation.busy ? 'Creating…' : 'Create Redis'}
           </Button>
           <Button onClick={refresh}>Refresh choices</Button>

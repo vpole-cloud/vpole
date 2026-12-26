@@ -52,6 +52,8 @@ interface WebServiceFormProps {
   onDirtyChange?: (dirty: boolean) => void
   submitLabel?: string
   submitDisabled?: boolean
+  /** The cluster takes nothing new; the page says it above the form. */
+  paused?: boolean
   imageHint?: string
   imageMode?: 'Image' | 'SourceBuild'
 }
@@ -77,6 +79,7 @@ export function WebServiceForm({
   onDirtyChange,
   submitLabel,
   submitDisabled = false,
+  paused = false,
   imageHint,
   imageMode = 'Image',
 }: WebServiceFormProps) {
@@ -221,7 +224,7 @@ export function WebServiceForm({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (submitDisabled || submitStatus === 'loading') return
+    if (submitDisabled || paused || submitStatus === 'loading') return
     if (!name.trim()) {
       setValidationError('Name is required.')
       return
@@ -250,7 +253,9 @@ export function WebServiceForm({
     }
     if (mode === 'create' && !targetId) {
       setValidationError(
-        eligibleTargets.length ? 'Select a deployment target.' : 'No eligible target is available.',
+        eligibleTargets.length
+          ? 'Select a deployment target.'
+          : 'The cluster cannot take this service now.',
       )
       return
     }
@@ -322,7 +327,7 @@ export function WebServiceForm({
         )}
         <fieldset
           className="web-service-form__fields"
-          disabled={submitStatus === 'loading' || submitDisabled}
+          disabled={submitStatus === 'loading' || submitDisabled || paused}
         >
           <Field
             label="Name"
@@ -527,8 +532,9 @@ export function WebServiceForm({
               )}
               {targetsStatus === 'success' && availableTargets.length === 0 && (
                 <p>
-                  No eligible target is available. A target needs workload admission
-                  {exposure === 'Public' ? ' and a public ingress base domain' : ''}.
+                  {exposure === 'Public' && !paused
+                    ? 'The cluster has no public access. Make the service private or ask a platform administrator to configure it.'
+                    : 'The cluster does not take new applications at the moment.'}
                 </p>
               )}
               {onlyTarget && (

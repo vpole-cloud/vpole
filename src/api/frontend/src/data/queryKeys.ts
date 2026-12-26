@@ -16,6 +16,8 @@ export const eligibilityKeys = {
       isolationScopeId ?? null,
       publicIngress,
     ] as const,
+  /** Under the targets, because the same events change both. */
+  cluster: ['eligibility', 'deployment-targets', 'cluster'] as const,
   compute: (resourceType: string, targetId: string | undefined) =>
     ['eligibility', 'compute-profiles', resourceType, targetId ?? null] as const,
   storage: (resourceType: string, targetId: string | undefined) =>

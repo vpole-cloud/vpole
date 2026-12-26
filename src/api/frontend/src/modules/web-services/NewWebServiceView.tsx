@@ -6,6 +6,7 @@ import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { fetchIsolationScopes } from '../../api'
 import { eligibilityKeys } from '../../data/queryKeys'
 import { groupInterests } from '../../realtime/resourceInterests'
+import { useCluster } from '../../data/useCluster'
 import { useRequestedGroup } from '../../data/useRequestedGroup'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useApiScope } from '../../data/useApiScope'
@@ -15,6 +16,7 @@ import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { useWebServicesManager } from './useWebServiceManager'
 import type { LoadStatus, ResourceGroup, SourceRepository } from '../../types'
+import { ClusterPauseNotice } from '../../ui/ClusterPauseNotice'
 import { Button, EmptyState, Notice, Field } from '../../ui/components'
 import { GitSourcePicker } from './GitSourcePicker'
 import { createId } from './workspaceState'
@@ -80,6 +82,7 @@ export function NewWebServiceView({
     active,
     resourceGroupId: groupId,
   })
+  const cluster = useCluster(active)
   const [dirty, setDirty] = useState(false)
   const [mode, setMode] = useState<'image' | 'git'>('image')
   const [gitVisited, setGitVisited] = useState(false)
@@ -144,6 +147,7 @@ export function NewWebServiceView({
             : 'Choose a source, configure the service, then build and deploy from Git.'}
         </p>
       </section>
+      {!creation.locked && <ClusterPauseNotice cluster={cluster} />}
       {gitVisited && (
         <div hidden={mode !== 'git'}>
           <GitSourcePicker
@@ -280,6 +284,7 @@ export function NewWebServiceView({
             submitStatus={creation.busy ? 'loading' : creation.error ? 'error' : 'idle'}
             submitError={deliveryError}
             submitLabel={mode === 'git' ? 'Create service and build' : undefined}
+            paused={cluster.paused}
             submitDisabled={
               mode === 'git' &&
               (!canBuildFromGit ||

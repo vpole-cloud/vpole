@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { openCluster, pausedCluster } from '../src/test/cluster'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
@@ -33,6 +34,41 @@ const world = (api: FakePoleApi) => {
 test.beforeEach(async ({ signIn }) => {
   await signIn(ada)
 })
+
+for (const { path, resource, create } of forms)
+  test(`the ${resource} form is turned off while new applications are paused`, async ({
+    page,
+    api,
+  }) => {
+    world(api)
+    let paused = true
+    api.on('GET', '/api/v1/cluster', () => ({ body: paused ? pausedCluster : openCluster }))
+    api.on('GET', '/api/v1/deployment-targets/available', () => ({
+      body: paused ? [] : [availableDeploymentTarget],
+    }))
+    api.json('GET', '/api/v1/storage-profiles', [seaweedFSStorageProfile])
+    const main = page.getByRole('main')
+    const notice = main.getByRole('alert').filter({ hasText: 'New applications are paused' })
+    const submit = main.getByRole('button', { name: create })
+
+    await page.goto(path)
+    await expect(notice).toContainText('What already runs keeps running.')
+    await expect(submit).toBeDisabled()
+    await expect(main.getByLabel('Name', { exact: true })).toBeDisabled()
+    for (const viewport of [desktop, mobile]) {
+      await page.setViewportSize(viewport)
+      await expectFitsViewport(page)
+      for (const theme of ['light', 'dark'] as const) {
+        await useTheme(page, theme)
+        await expectReadableText(notice)
+      }
+    }
+
+    paused = false
+    await notice.getByRole('button', { name: 'Check again' }).click()
+    await expect(notice).toHaveCount(0)
+    await expect(submit).toBeEnabled()
+  })
 
 for (const { path, resource, create } of forms)
   test(`the ${resource} form names a missing storage profile and nothing else`, async ({

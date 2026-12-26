@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { canEditDesiredConfiguration } from '../../data/gitOps'
-import { eligibilityKeys } from '../../data/queryKeys'
+import { useCluster } from '../../data/useCluster'
 import { useEffect, useState } from 'react'
 import {
   addWebServiceHostnameBinding,
   deleteWebServiceHostnameBinding,
-  fetchAvailableDeploymentTargets,
   fetchDomainZones,
   fetchWebServiceHostnameBindings,
 } from '../../api'
@@ -18,7 +17,6 @@ import { invalidateWebServiceState } from './invalidate'
 import { useWebServiceMutation } from './useWebServiceMutation'
 import { useAppServices } from '../../shell/AppContext'
 import type {
-  AvailableDeploymentTarget,
   HostnameBinding,
   TenantDomainZone,
   WebService,
@@ -62,19 +60,8 @@ export function WebServiceDomains({
     (signal) => fetchDomainZones(api.baseUrl, credential(), api.tenantId, signal),
     { active, enabled: !zonesDenied, realtime: domainInterests(api.tenantId) },
   )
-  const targets = useWebServiceQuery(
-    eligibilityKeys.targets('pole/web-service', service.isolationScopeId, false),
-    (signal) =>
-      fetchAvailableDeploymentTargets(
-        api.baseUrl,
-        service.isolationScopeId ?? undefined,
-        credential(),
-        api.tenantId,
-        signal,
-        false,
-      ),
-    { active, realtime: [{ topic: 'deployment-target-eligibility', tenantId: api.tenantId }] },
-  )
+  // The cluster also answers during a pause, when an existing service still gets a new hostname.
+  const cluster = useCluster(active)
   // A healthy background read retains usable metadata in this exact query scope.
   const zonesAvailable =
     zones.isCurrent && zones.resource !== null && zones.status !== 'error' && !zones.error
@@ -86,7 +73,7 @@ export function WebServiceDomains({
           <div>
             <p className="ui-page-eyebrow">Exposure</p>
             <h2>Domains and hostnames</h2>
-            <p>A hostname belongs to the deployment target of this service.</p>
+            <p>A hostname belongs to this service and routes to its deployment.</p>
           </div>
           {!zonesDenied && (
             <a className="button" href={navigation.href('domains')}>
@@ -116,7 +103,7 @@ export function WebServiceDomains({
             already attached to this service are shown below.
           </Notice>
         )}
-        {[zones.error, targets.error].filter(Boolean).map((error, index) => (
+        {[zones.error, cluster.error].filter(Boolean).map((error, index) => (
           <Notice key={index} tone="error">
             {error}
           </Notice>
@@ -125,11 +112,11 @@ export function WebServiceDomains({
           <Button
             onClick={() => {
               void zones.refresh()
-              void targets.refresh()
+              void cluster.refresh()
               void onChanged()
             }}
           >
-            Refresh zones and targets
+            Refresh zones
           </Button>
           {canEditDesiredConfiguration(tenant.can(domainPermissions.write), service.gitOps) && (
             <a className="button" href={navigation.href('domains', 'create')}>
@@ -151,7 +138,7 @@ export function WebServiceDomains({
           canWrite={canEditDesiredConfiguration(canWrite, service.gitOps)}
           zones={zones.resource ?? []}
           zonesAvailable={zonesAvailable}
-          target={targets.resource?.find((target) => target.id === placement.deploymentTargetId)}
+          publicAccess={cluster.resource?.publicAccess}
           onDirtyChange={onDirtyChange}
           onChanged={onChanged}
         />
@@ -169,7 +156,7 @@ function DeploymentDomains({
   canWrite,
   zones,
   zonesAvailable,
-  target,
+  publicAccess,
   onDirtyChange,
   onChanged,
 }: {
@@ -179,7 +166,8 @@ function DeploymentDomains({
   canWrite: boolean
   zones: TenantDomainZone[]
   zonesAvailable: boolean
-  target?: AvailableDeploymentTarget
+  /** Undefined until the cluster answered. */
+  publicAccess?: boolean
   onDirtyChange: (dirty: boolean) => void
   onChanged: () => Promise<void>
 }) {
@@ -239,7 +227,7 @@ function DeploymentDomains({
   const publicReady =
     lifecycleAllowsConfiguration &&
     service.exposure.mode === 'Public' &&
-    target?.hasPublicIngress &&
+    publicAccess &&
     (deployment.desiredOperation === 'Apply' || service.lifecycle === 'AwaitingFirstArtifact')
   const bindingsAvailable =
     bindings.isCurrent &&
@@ -314,9 +302,7 @@ function DeploymentDomains({
         },
         async (_value, guard) => {
           clear()
-          setNotice(
-            'Hostname configuration accepted for this target. Inspect its apply state below.',
-          )
+          setNotice('Hostname configuration accepted. Inspect its apply state below.')
           await bindings.refreshAfterWrite()
           guard()
           await onChanged()
@@ -330,8 +316,7 @@ function DeploymentDomains({
     <section className="panel">
       <div className="panel__header">
         <div>
-          <p className="panel__eyebrow">Deployment target</p>
-          <h3 className="panel__title">{target?.displayName ?? 'Target unavailable'}</h3>
+          <h3 className="panel__title">Hostnames of this service</h3>
         </div>
         <PlacementStatus placement={deployment} />
       </div>
@@ -348,10 +333,10 @@ function DeploymentDomains({
         </Notice>
       )}
       <PlacementFailure placement={deployment} />
-      {!target?.hasPublicIngress && (
+      {publicAccess === false && (
         <Notice>
-          Public ingress is unavailable on this target. The platform administrator must configure
-          its public base domain, ingress class and issuer.
+          The cluster has no public access. A platform administrator must configure its public base
+          domain, ingress class and issuer.
         </Notice>
       )}
       {bindings.error && (
@@ -448,7 +433,7 @@ function DeploymentDomains({
                   value={zoneId}
                   onChange={(event) => setZoneId(event.target.value)}
                 >
-                  <option value="">Select a zone on this target</option>
+                  <option value="">Select a zone</option>
                   {eligible.map((zone) => (
                     <option key={zone.id} value={zone.id}>
                       {zone.domain}
@@ -488,9 +473,7 @@ function DeploymentDomains({
             </p>
           )}
           {!eligible.length && (
-            <Notice>
-              Reserve a tenant zone on this target before attaching a custom hostname.
-            </Notice>
+            <Notice>Reserve a tenant zone before attaching a custom hostname.</Notice>
           )}
           <div className="row-actions">
             <Button

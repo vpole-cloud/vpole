@@ -102,7 +102,7 @@ export function RequirementNote({
       case 'isolation':
         return 'This resource group has no active isolation scope. A tenant administrator can add one.'
       case 'target':
-        return 'No deployment target is available. A platform administrator can add or enable one.'
+        return 'The cluster does not take new applications at the moment.'
       case 'storage':
       case 'compute':
         return (

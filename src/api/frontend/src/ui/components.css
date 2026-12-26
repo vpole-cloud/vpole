@@ -238,6 +238,22 @@ form:not([class]) > * + * {
 .ui-notice__content > p + * {
   margin-top: var(--space-2);
 }
+.cluster-pause {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.cluster-pause > :first-child {
+  flex: 1 1 240px;
+}
+.cluster-pause p {
+  margin: 0;
+}
+.ui-notice:has(.cluster-pause) {
+  margin-block: var(--space-4);
+}
 .ui-notice--error {
   border-color: var(--color-attention);
   background: var(--color-attention-surface);
@@ -830,6 +846,10 @@ form:not([class]) > * + * {
   grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
   align-items: start;
   gap: var(--space-5);
+}
+.create-layout > .ui-notice {
+  grid-column: 1 / -1;
+  margin-block: 0;
 }
 .create-layout__fields {
   display: grid;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { openCluster, pausedCluster } from '../test/cluster'
 import { act, useLayoutEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -86,6 +87,7 @@ beforeEach(() => {
           lifecycle: 'active',
         },
       ]),
+    '/cluster': () => jsonResponse(openCluster),
     '/deployment-targets/available': () => jsonResponse([{ id: 'east', displayName: 'East' }]),
     '/compute-profiles/available': profile,
     '/storage-profiles': profile,
@@ -230,6 +232,37 @@ describe.each(forms)('$resource form', ({ path, resource, create }) => {
     expect(container.querySelector('.field-missing a')).toBeNull()
   })
 
+  it('says above the form that new applications are paused, and works again after a check', async () => {
+    let paused = true
+    answers['/cluster'] = () => jsonResponse(paused ? pausedCluster : openCluster)
+    answers['/deployment-targets/available'] = () =>
+      jsonResponse(paused ? [] : [{ id: 'east', displayName: 'East' }])
+    await open(path)
+    const notice = () =>
+      [...container.querySelectorAll('[role=alert]')].find((item) =>
+        item.textContent?.includes('New applications are paused'),
+      )
+    await vi.waitFor(() =>
+      expect(notice()?.textContent).toContain('What already runs keeps running.'),
+    )
+    // The answer has no cause, so the page must not claim one.
+    expect(notice()!.textContent).not.toMatch(/turned|isolation|NetworkPolicy|disabled/i)
+    expect(button(create).disabled).toBe(true)
+    expect(container.querySelector('fieldset')!.disabled).toBe(true)
+
+    paused = false
+    await act(async () => button('Check again').click())
+    await vi.waitFor(() => expect(notice()).toBeUndefined())
+    await vi.waitFor(() => expect(button(create).disabled).toBe(false))
+  })
+
+  it('stays usable when the state of the cluster cannot be read', async () => {
+    answers['/cluster'] = refused
+    await open(path)
+    expect(container.textContent).not.toContain('New applications are paused')
+    expect(button(create).disabled).toBe(false)
+  })
+
   it('does not call a failed load a missing requirement', async () => {
     answers['/storage-profiles'] = refused
     await open(path)
@@ -364,8 +397,7 @@ describe('other requirements', () => {
     answers['/deployment-targets/available'] = () => jsonResponse([])
     await open(path)
     expect(notes()).toEqual({
-      'Deployment target':
-        'No deployment target is available. A platform administrator can add or enable one.',
+      'Deployment target': 'The cluster does not take new applications at the moment.',
     })
   })
 

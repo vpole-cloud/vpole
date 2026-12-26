@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { PlatformAuditRecord } from '../src/modules/audit/types'
+import { openCluster, pausedCluster } from '../src/test/cluster'
 import type { FakePoleApi, RecordedRequest } from '../ui-tests/support/fakePoleApi'
 import {
   availableComputeProfile,
@@ -741,6 +742,7 @@ export const tenantReads = (
     displayName: 'Secondary cluster',
   }
   const { requirements } = state
+  api.json('GET', `${v1}/cluster`, requirements === 'no-target' ? pausedCluster : openCluster)
   api.json(
     'GET',
     `${v1}/deployment-targets/available`,

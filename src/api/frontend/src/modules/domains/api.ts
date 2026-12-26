@@ -49,8 +49,8 @@ const domainProblems: Record<string, string> = {
     'Enable public exposure in Configuration before attaching a hostname.',
   'deployment-targets.public-ingress-unavailable':
     'This target needs a configured ingress class, issuer and public base domain. Ask the platform administrator to configure public ingress.',
-  'deployment-targets.workloads-unavailable':
-    'This target is unavailable for new workloads. Refresh targets.',
+  'deployment-targets.new-workloads-unavailable':
+    'New applications are paused. The cluster does not take new applications at the moment. What already runs keeps running.',
 }
 
 export class DomainApiError extends ApiError {

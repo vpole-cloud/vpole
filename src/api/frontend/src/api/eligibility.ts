@@ -6,6 +6,7 @@ import type {
   AvailableComputeProfile,
   AvailableDeploymentTarget,
   AvailableStorageProfile,
+  Cluster,
   PoleResourceType,
 } from '../types'
 
@@ -27,6 +28,17 @@ export async function fetchAvailableStorageProfiles(
     },
   )
 }
+
+export const fetchCluster = (
+  apiBaseUrl: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  fetchJson<Cluster>(`${apiBaseUrl}/api/v1/cluster`, {
+    headers: buildHeaders(token, tenantId),
+    signal,
+  })
 
 const webServiceResourceType = 'pole/web-service'
 
