@@ -40,9 +40,9 @@ internal sealed class CliTestHost : IDisposable
 
     public List<string> Requests { get; } = [];
 
-    public StringWriter Output { get; } = new();
+    public ConsoleText Output { get; } = new();
 
-    public StringWriter Error { get; } = new();
+    public ConsoleText Error { get; } = new();
 
     public async Task SignInAsync(string? activeTenantId = null)
     {
@@ -67,8 +67,8 @@ internal sealed class CliTestHost : IDisposable
                 new OidcAuthenticator(http, new NoBrowser()),
                 new CliConsole(
                     typed is null ? new UnreadableInput() : new StringReader(typed),
-                    TextWriter.Synchronized(Output),
-                    TextWriter.Synchronized(Error),
+                    Output,
+                    Error,
                     CanPrompt: typed is not null))
             .RunAsync(arguments, cancellationToken);
 
@@ -106,6 +106,26 @@ internal sealed class CliTestHost : IDisposable
             .Replace('+', '-')
             .Replace('/', '_');
         return $"header.{payload}.signature";
+    }
+
+    /// <summary>What the command printed. A test may read it while the command still writes.</summary>
+    internal sealed class ConsoleText : TextWriter
+    {
+        private readonly StringBuilder text = new();
+
+        public override Encoding Encoding => Encoding.UTF8;
+
+        public override void Write(char value)
+        {
+            lock (text)
+                text.Append(value);
+        }
+
+        public override string ToString()
+        {
+            lock (text)
+                return text.ToString();
+        }
     }
 
     private sealed class NoBrowser : IOidcBrowser

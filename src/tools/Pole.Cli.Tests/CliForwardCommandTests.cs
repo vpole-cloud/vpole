@@ -90,6 +90,40 @@ public sealed class CliForwardCommandTests : IDisposable
             cli.Error.ToString());
     }
 
+    [Theory]
+    [InlineData("postgres", "orders")]
+    [InlineData("redis", "cache")]
+    [InlineData("seaweedfs", "files")]
+    [InlineData("webservice", "shop")]
+    public async Task A_printed_choice_works_when_it_is_typed_as_the_resource(string kind, string name)
+    {
+        cli.OwnGrants =
+        [
+            OwnGrant("grant-1", kind, name, "Main"),
+            OwnGrant("grant-2", "redis", "another", "Redis"),
+        ];
+        cli.ResourceGrants =
+        [
+            new PrivateAccessResourceGrantDto(
+                "grant-1",
+                "deployment-1",
+                kind,
+                DateTimeOffset.UtcNow.AddHours(1),
+                "Main"),
+        ];
+        await cli.SignInAsync("tenant-1");
+        Assert.Equal(1, await cli.RunAsync(null, ["forward"]));
+        var row = Assert.Single(
+            cli.Error.ToString().Split(Environment.NewLine),
+            line => line.EndsWith(", endpoint Main", StringComparison.Ordinal));
+        var typed = row["- ".Length..row.IndexOf(',')];
+
+        await ForwardAsync(null, ["forward", typed]);
+
+        Assert.Contains($"/api/v1/private-access/resources/{kind}/grants?name={name}", cli.Requests);
+        Assert.StartsWith(Lines("Tenant: Acme", $"Resource: {kind}/{name}", "Endpoint: Main"), cli.Output.ToString());
+    }
+
     [Fact]
     public async Task Grants_that_cannot_be_used_are_not_offered()
     {
