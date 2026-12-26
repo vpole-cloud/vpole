@@ -450,13 +450,13 @@ public sealed class CliCommandRunner(
             routes,
             getName,
             route => $"{route.EndpointId}, deployment {route.DeploymentId}");
-        return CliChoice.Choose(
-            console,
-            routes,
-            labels.Of,
-            routes.Any(labels.NeedsId)
-                ? texts with { Hint = "Run 'pole forward <kind>/<name> --endpoint <id> --deployment <id>'." }
-                : texts);
+        const string withId = "'pole forward <kind>/<name> --endpoint <id> --deployment <id>'";
+        var needId = routes.Count(labels.NeedsId);
+        if (needId == routes.Count)
+            texts = texts with { Hint = $"Run {withId}." };
+        else if (needId > 0)
+            texts = texts with { Hint = $"{texts.Hint.TrimEnd('.')}, or {withId} where an ID is shown." };
+        return CliChoice.Choose(console, routes, labels.Of, texts);
     }
 
     private int Logout()

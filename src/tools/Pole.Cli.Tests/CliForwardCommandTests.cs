@@ -237,6 +237,32 @@ public sealed class CliForwardCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task The_hint_covers_rows_with_and_without_an_id()
+    {
+        cli.ResourceGrants =
+        [
+            .. TwoEndpoints(),
+            new PrivateAccessResourceGrantDto(
+                "grant-3",
+                "deployment-2",
+                "metrics",
+                DateTimeOffset.UtcNow.AddHours(1),
+                "Metrics"),
+        ];
+        await cli.SignInAsync("tenant-1");
+
+        Assert.Equal(1, await cli.RunAsync(null, ["forward", "webservice/shop"]));
+
+        Assert.EndsWith(
+            Lines(
+                "- endpoint HTTP",
+                "- endpoint Metrics (ID metrics, deployment deployment-1)",
+                "- endpoint Metrics (ID metrics, deployment deployment-2)",
+                "Run 'pole forward <kind>/<name> --endpoint <endpoint>', or 'pole forward <kind>/<name> --endpoint <id> --deployment <id>' where an ID is shown."),
+            cli.Error.ToString());
+    }
+
+    [Fact]
     public async Task An_older_server_asks_for_the_resource_and_nothing_is_guessed()
     {
         cli.OwnGrants =
