@@ -288,6 +288,11 @@ XML and other formats without a configured formatter retain their repository
 layout and are checked with `git diff --check`; the command does not reserialize
 them. Run the command again with `--check` after formatting.
 
+Commits that only reformat code are listed in `.git-blame-ignore-revs` with their SHA on `master`, which exists only
+after the squash merge. GitHub skips them in its blame view; run
+`git config blame.ignoreRevsFile ':(optional).git-blame-ignore-revs'` once in a clone to skip them locally. The prefix
+needs Git 2.52 or later; without it, `git blame` fails on commits and in worktrees that do not have the file.
+
 A failed prerequisite is a blocked gate, not a skipped passing suite. Repair the
 environment or report the blocker; do not open even a draft PR while it remains.
 The gate stops on failure, so a failed run may leave later suites unexecuted.
