@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Database;
 using Pole.Features.Functions.Application.Mongo;
 using Pole.Features.Functions.Domain;
 
@@ -11,7 +12,7 @@ namespace Pole.Features.Functions.Application.Runtime.Metering;
 public delegate Task AggregateFunctionMeterEvent(string meterEventId, CancellationToken cancellationToken = default);
 
 public sealed class MongoAggregateFunctionMeterEvent(
-    IMongoClient mongoClient,
+    MongoRunTransaction transactions,
     IMongoCollection<FunctionMeterEvent> functionMeterEvents,
     IMongoCollection<FunctionUsageBucket> functionUsageBuckets,
     TimeProvider timeProvider
@@ -19,18 +20,17 @@ public sealed class MongoAggregateFunctionMeterEvent(
 {
     public async Task InvokeAsync(string meterEventId, CancellationToken cancellationToken = default)
     {
-        using var session = await mongoClient.StartSessionAsync(cancellationToken: cancellationToken);
-        await session.WithTransactionAsync(
+        await transactions.InvokeOutcomeAsync<bool>(
             async (transaction, transactionCancellationToken) =>
             {
                 var aggregatedAtUtc = timeProvider.GetUtcNow();
                 var meter = await functionMeterEvents.FindOneAndUpdateAsync(
-                    transaction,
+                    transaction.Session,
                     FunctionMeterAggregationFilters.UnaggregatedById(meterEventId),
                     Builders<FunctionMeterEvent>.Update.Set(candidate => candidate.AggregatedAtUtc, aggregatedAtUtc),
                     cancellationToken: transactionCancellationToken);
                 if (meter is null)
-                    return true;
+                    return transaction.Commit(true);
 
                 var hour = FunctionUsageBucket.ToHour(meter.OccurredAtUtc);
                 var bucket = FunctionUsageBucket.Create(meter.Dimensions, hour);
@@ -64,13 +64,13 @@ public sealed class MongoAggregateFunctionMeterEvent(
                             meter.ExecutionDurationMilliseconds ?? 0);
 
                 await functionUsageBuckets.UpdateOneAsync(
-                    transaction,
+                    transaction.Session,
                     FunctionMeterAggregationFilters.ById(bucket.Id),
                     update,
                     new UpdateOptions { IsUpsert = true },
                     transactionCancellationToken);
-                return true;
+                return transaction.Commit(true);
             },
-            cancellationToken: cancellationToken);
+            cancellationToken);
     }
 }

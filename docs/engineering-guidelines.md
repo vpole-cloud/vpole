@@ -383,6 +383,7 @@ Feature handlers should describe feature intent while shared infrastructure owns
 - Keep feature-owned calculation in typed definitions or profiles.
 - Put repeated reserve/commit/release/compensation or similar sequences behind one shared executor or pipeline behavior.
 - Keep the resource mutation and outbox writes together in the transaction callback supplied by the feature.
+- Open a transaction only through `MongoRunTransaction`, which ends it when the caller is cancelled; an architecture test refuses the driver's own methods. An exception can also mean that the result of the commit is unknown, so undo external work only after checking what was stored.
 - Use `CommandTransactions` for a command that another scope may include in its own transaction. The owner passes `AllowJoin()` to a new scope inside its callback, once per attempt. A joined command never commits, and after it aborts the owner cannot commit either. Do not run quota admission in a joined transaction: it opens its own.
 - Keep a command that a worker also sends (`ITenantResourceCommand`) free of ASP.NET binding attributes and request types. The endpoint maps its HTTP request to the command.
 - Give stable cross-cutting identities small typed helpers instead of constructing strings throughout handlers.

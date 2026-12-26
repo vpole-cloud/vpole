@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Database;
 using Pole.Features.Functions.Application.Mongo;
 using Pole.Features.Functions.Domain;
 using Pole.Scheduling;
@@ -13,7 +14,7 @@ public delegate Task MaterializeFunctionTimerOccurrence(
     CancellationToken cancellationToken = default);
 
 public sealed class MongoMaterializeFunctionTimerOccurrence(
-    IMongoClient mongoClient,
+    MongoRunTransaction transactions,
     IMongoCollection<FunctionTimerState> functionTimerStates,
     IMongoCollection<FunctionInvocation> functionInvocations,
     IMongoCollection<FunctionMeterEvent> functionMeterEvents,
@@ -22,17 +23,16 @@ public sealed class MongoMaterializeFunctionTimerOccurrence(
 {
     public async Task InvokeAsync(FunctionTimerState claimed, CancellationToken cancellationToken = default)
     {
-        using var session = await mongoClient.StartSessionAsync(cancellationToken: cancellationToken);
-        await session.WithTransactionAsync(
+        await transactions.InvokeOutcomeAsync<bool>(
             async (transaction, transactionCancellationToken) =>
             {
                 var now = timeProvider.GetUtcNow();
                 var timer = await functionTimerStates.Find(
-                        transaction,
+                        transaction.Session,
                         FunctionTimerOccurrenceFilters.ClaimedTimer(claimed))
                     .FirstOrDefaultAsync(transactionCancellationToken);
                 if (timer is null || timer.Lease is null || !timer.Lease.IsActiveAt(now))
-                    return true;
+                    return transaction.Commit(true);
 
                 var schedule = UtcCronSchedule.Parse(timer.Cron);
                 var scheduledFor = timer.NextOccurrenceUtc;
@@ -57,14 +57,14 @@ public sealed class MongoMaterializeFunctionTimerOccurrence(
                         missedOccurrenceCount: missedOccurrences);
 
                     var existing = await functionInvocations.Find(
-                            transaction,
+                            transaction.Session,
                             FunctionTimerOccurrenceFilters.InvocationById(invocation.Id))
                         .FirstOrDefaultAsync(transactionCancellationToken);
                     if (existing is null)
                     {
                         FunctionMeterEvent? skippedMeter = null;
                         if (timer.ConcurrencyPolicy == TimerConcurrencyPolicy.Forbid && await functionInvocations.Find(
-                                    transaction,
+                                    transaction.Session,
                                     FunctionTimerOccurrenceFilters.ActiveSiblingInvocation(timer, invocation.Id))
                                 .AnyAsync(transactionCancellationToken))
                         {
@@ -82,21 +82,21 @@ public sealed class MongoMaterializeFunctionTimerOccurrence(
                         }
 
                         await functionInvocations.InsertOneAsync(
-                            transaction,
+                            transaction.Session,
                             invocation,
                             cancellationToken: transactionCancellationToken);
                         var meters = skippedMeter is null
                             ? new[] { FunctionMeterEvent.Admitted(invocation, now) }
                             : new[] { FunctionMeterEvent.Admitted(invocation, now), skippedMeter };
                         await functionMeterEvents.InsertManyAsync(
-                            transaction,
+                            transaction.Session,
                             meters,
                             cancellationToken: transactionCancellationToken);
                     }
                 }
 
                 var advanced = await functionTimerStates.UpdateOneAsync(
-                    transaction,
+                    transaction.Session,
                     FunctionTimerOccurrenceFilters.Advance(timer, scheduledFor),
                     Builders<FunctionTimerState>.Update
                         .Set(candidate => candidate.NextOccurrenceUtc, nextOccurrence)
@@ -106,9 +106,9 @@ public sealed class MongoMaterializeFunctionTimerOccurrence(
                 if (advanced.MatchedCount != 1)
                     throw new InvalidOperationException(
                         "Function Timer state changed while materializing an occurrence.");
-                return true;
+                return transaction.Commit(true);
             },
-            cancellationToken: cancellationToken);
+            cancellationToken);
     }
 
     private static int CountMissedOccurrences(
