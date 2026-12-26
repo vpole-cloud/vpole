@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Pole.ASP.Helpers;
 using Pole.Database;
 using Pole.Features.DeploymentTargets.Application.Admission;
@@ -38,6 +39,12 @@ public sealed class StorageObservationApiTests(
     {
         services.RemoveAll<StorageObservationOptions>();
         services.AddSingleton(new StorageObservationOptions { Enabled = true });
+        // The coordinator would compete with a test that claims the lease itself.
+        foreach (var registration in services.Where(item =>
+                         item.ServiceType == typeof(IHostedService) &&
+                         item.ImplementationType == typeof(StorageObservationCoordinator))
+                     .ToArray())
+            services.Remove(registration);
         services.RemoveAll<LookupDeploymentTarget>();
         services.AddSingleton<LookupDeploymentTarget>((id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(
             new DeploymentTargetLookupDto(
