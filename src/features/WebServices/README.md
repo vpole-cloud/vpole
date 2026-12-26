@@ -23,6 +23,12 @@ the only eligible target is used; several eligible targets need a choice.
 MongoDB remains the source of truth, but application consumers do not receive a feature-wide
 database context.
 
+`WebServiceName` in the Domain is the only name rule: a technical name of at most 30 characters that begins with a letter
+and ends with a letter or digit, like the name of a Redis service. The API, the domain and declarations use it. A service
+that was stored with another name cannot be applied again: its deployment fails with `WebServiceNameInvalid` and is not
+retried. What already runs, also its public address, stays unchanged until the service is deleted. Then create it with a
+valid name.
+
 CPU, memory, extended resources, and Kubernetes scheduling are resolved from a
 [`ComputeProfile`](../ComputeProfiles/README.md) and persisted as an immutable
 `ResourceDeployment` snapshot. Create uses the default profile when no ID is supplied. Update

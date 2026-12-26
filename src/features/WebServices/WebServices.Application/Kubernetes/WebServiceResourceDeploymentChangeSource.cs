@@ -32,7 +32,7 @@ public sealed class WebServiceResourceDeploymentChangeSource(
         var resource = deployment.ResourceType == WebServiceResourceDeployment.ResourceType
             ? await loadResource(deployment.TenantId, deployment.ResourceId, cancellationToken)
             : null;
-        if (resource is null)
+        if (resource is null || !WebServiceInKubernetes.AcceptsName(resource.Name))
         {
             yield return new ResourceDeploymentObservationChange(ResourceDeploymentObservationChangeKind.Unavailable);
             yield break;

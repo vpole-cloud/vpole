@@ -80,13 +80,13 @@ public static partial class KubernetesValueGuard
         return normalized;
     }
 
-    private static bool IsDnsSubdomain(string value) => value.Length is >= 1 and <= MaximumDnsSubdomainLength &&
+    public static bool IsDnsSubdomain(string value) => value.Length is >= 1 and <= MaximumDnsSubdomainLength &&
         value.Split('.').All(label => DnsLabelPattern().IsMatch(label));
 
     private static bool IsLabelName(string value) =>
         value.Length is >= 1 and <= MaximumLabelNameLength && LabelNamePattern().IsMatch(value);
 
-    [GeneratedRegex("^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$")]
+    [GeneratedRegex(@"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?\z")]
     private static partial Regex DnsLabelPattern();
 
     [GeneratedRegex("^[A-Za-z0-9](?:[-_.A-Za-z0-9]*[A-Za-z0-9])?$")]

@@ -64,8 +64,13 @@ internal sealed class MongoLoadWebServiceConnectionEndpoints(
 
     private static ResourceConnectionEndpointsFound Endpoints(WebService resource)
     {
-        var serviceName = WebServiceInKubernetes.BuildServiceName(resource.Name);
+        var serviceName = WebServiceInKubernetes.AcceptsName(resource.Name)
+            ? WebServiceInKubernetes.BuildServiceName(resource.Name)
+            : null;
+        // A service stored before its name was checked can have a name that no Kubernetes Service can have.
         return new ResourceConnectionEndpointsFound(
-            WebServiceConnectionEndpointCatalog.FromConfig(resource.Spec.Config, serviceName));
+            ResourceTechnicalName.IsValid(serviceName)
+                ? WebServiceConnectionEndpointCatalog.FromConfig(resource.Spec.Config, serviceName!)
+                : []);
     }
 }

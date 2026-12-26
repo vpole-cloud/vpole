@@ -399,7 +399,7 @@ public static class WebServiceFactory
         return new WebService(
             RequiredObjectId(options.Id, nameof(options.Id)),
             RequiredObjectId(tenantId, nameof(tenantId)),
-            Required(name, nameof(name), 30),
+            WebServiceName.Require(name),
             RequiredObjectId(resourceGroupId, nameof(resourceGroupId)),
             RequiredObjectId(isolationScopeId, nameof(isolationScopeId)),
             spec,
@@ -430,16 +430,6 @@ public static class WebServiceFactory
     {
         if (!ObjectId.TryParse(value, out _))
             throw new ArgumentException("A MongoDB ObjectId is required.", name);
-        return value.Trim();
-    }
-
-    private static string Required(
-        string? value,
-        string name,
-        int maximumLength)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.Trim().Length > maximumLength)
-            throw new ArgumentException("A required value is invalid.", name);
         return value.Trim();
     }
 

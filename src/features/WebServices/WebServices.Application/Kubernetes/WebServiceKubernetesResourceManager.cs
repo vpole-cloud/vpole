@@ -45,6 +45,7 @@ public sealed record WebServiceKubernetesCleanup(
 public static class WebServiceKubernetesResourceManager
 {
     public const string OwnershipConflictCode = "KubernetesOwnershipConflict";
+    public const string InvalidNameCode = "WebServiceNameInvalid";
 
     // cert-manager writes the TLS Secret, so it carries this name of its certificate and none of our labels.
     private const string CertificateNameAnnotation = "cert-manager.io/certificate-name";
@@ -448,6 +449,10 @@ public static class WebServiceKubernetesResourceManager
         WebServiceKubernetesCleanup request,
         CancellationToken cancellationToken = default)
     {
+        // Kubernetes refused every object of such a service, so there is nothing to delete.
+        if (!WebServiceInKubernetes.AcceptsName(request.Name))
+            return new WebServiceKubernetesDeleted();
+
         var tlsSecretName = WebServiceInKubernetes.BuildTlsSecretName(request.Name);
         (string Kind, Func<Task<bool>> DeleteOwned)[] objects =
         [

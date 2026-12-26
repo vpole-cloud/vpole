@@ -9,6 +9,7 @@ using k8s.Models;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.WebServices.Domain;
+using Pole.KubernetesValidation;
 using Pole.Workloads;
 
 namespace Pole.Features.WebServices.Application.Kubernetes;
@@ -143,8 +144,20 @@ public readonly record struct WebServiceInKubernetes(
 
     private Dictionary<string, string> IdentityLabels() => PlacementIdentity.ToDictionary();
 
+    /// <summary>Whether Kubernetes accepts the names built from this one, at least that of the ConfigMap.</summary>
+    /// <remarks>
+    ///     Wider than <see cref="WebServiceName" />: objects of a service stored before that rule can still be deleted.
+    /// </remarks>
+    public static bool AcceptsName(string webServiceName) => webServiceName.Length > 0 &&
+        KubernetesValueGuard.IsDnsSubdomain($"web-{webServiceName}-config");
+
     // Names are unique per kind, so the prefix keeps other kinds with the same name away from these objects.
-    public static string BuildDeploymentName(string webServiceName) => $"web-{webServiceName}";
+    public static string BuildDeploymentName(string webServiceName) => AcceptsName(webServiceName)
+        ? $"web-{webServiceName}"
+        : throw new ArgumentException(
+            "Kubernetes accepts no object with this web service name.",
+            nameof(webServiceName));
+
     public static string BuildConfigMapName(string webServiceName) => $"{BuildDeploymentName(webServiceName)}-config";
     public static string BuildIngressName(string webServiceName) => $"{BuildDeploymentName(webServiceName)}-ing";
     public static string BuildServiceName(string webServiceName) => $"{BuildDeploymentName(webServiceName)}-svc";

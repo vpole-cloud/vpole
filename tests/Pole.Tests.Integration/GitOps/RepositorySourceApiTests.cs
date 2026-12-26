@@ -624,7 +624,7 @@ public sealed class RepositorySourceApiCoreTests(
         var placementCount = await Fixture.DbContext.ResourceDeployments.CountDocumentsAsync(
             Builders<ResourceDeployment>.Filter.Eq(item => item.TenantId, Data.TenantId));
         var duplicate = new CreateWebServiceRequestBody(
-            "DEMO-API",
+            "demo-api",
             group.Id,
             TestData.ValidWebServiceSpec(),
             new WebServicePlacementRequest(

@@ -28,7 +28,7 @@ public sealed class WebServiceSecretRolloutObserver(
         CancellationToken ct)
     {
         var resource = await loadResource(tenantId, consumerId, ct);
-        if (resource is null)
+        if (resource is null || !WebServiceInKubernetes.AcceptsName(resource.Name))
             return new SecretConsumerRolloutPending();
         var deployments = await loadDeployments(
             new LoadResourceDeploymentSetRequest(
