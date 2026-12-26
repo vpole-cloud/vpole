@@ -11,6 +11,7 @@
         <PackageReference Include="KubernetesClient"/>
         <ProjectReference Include="../Telemetry.Contracts/Telemetry.Contracts.csproj"/>
         <ProjectReference Include="../../DeploymentTargets/DeploymentTargets.Contracts/DeploymentTargets.Contracts.csproj"/>
+        <ProjectReference Include="../../ResourceGroups/ResourceGroups.Contracts/ResourceGroups.Contracts.csproj"/>
         <ProjectReference Include="../../../shared/Kubernetes/Kubernetes.csproj"/>
     </ItemGroup>
     <ItemGroup>

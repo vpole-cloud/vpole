@@ -8,7 +8,6 @@ using System.Text;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -390,9 +389,7 @@ public sealed class TelemetryExporterReconcilerTests
             _ => Task.FromResult<LookupDefaultDeploymentTargetOutcome>(Target()),
             new Clients(client),
             Options.Create(new TelemetryExporterOptions()),
-            new ConfigurationBuilder().AddInMemoryCollection(
-                    [KeyValuePair.Create("kubernetes:NamespaceNamePrefix", (string?)"test-pole")])
-                .Build(),
+            () => "test-pole",
             clock).InspectAsync(default);
     }
 

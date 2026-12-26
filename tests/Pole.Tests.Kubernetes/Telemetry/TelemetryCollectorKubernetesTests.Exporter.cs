@@ -7,12 +7,12 @@ using System.Text;
 using System.Text.Json;
 using k8s;
 using k8s.Models;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.ResourceGroups.Application.Kubernetes;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Runtime;
 using Pole.Testing;
@@ -203,9 +203,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
                 DeploymentTargetNetworkDestinationsDto.None)),
         new Clients(Kubernetes),
         Options.Create(ExporterOptions(export)),
-        new ConfigurationBuilder()
-            .AddInMemoryCollection([KeyValuePair.Create("kubernetes:NamespaceNamePrefix", (string?)CellPrefix)])
-            .Build(),
+        new RuntimeCellNamespaceNameGenerator(new KubernetesOptions { NamespaceNamePrefix = CellPrefix }).Prefix,
         TimeProvider.System).InspectAsync(ct);
 
     /// <summary>Takes OTLP on the loopback address and hands it over with the certificate that vPole wrote for the agent.</summary>

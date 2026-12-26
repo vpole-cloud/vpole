@@ -86,6 +86,7 @@ internal sealed class TelemetryTestSetup(
                         [TelemetryCollectorProblem.ChartNotInstalled],
                         "0.1.0",
                         null,
+                        "test",
                         null,
                         null,
                         null,

@@ -20958,6 +20958,7 @@
           "problems",
           "expectedChartVersion",
           "chartVersion",
+          "expectedNamespacePrefix",
           "agent",
           "receiver",
           "exporter",
@@ -20976,6 +20977,9 @@
           },
           "chartVersion": {
             "type": ["null", "string"]
+          },
+          "expectedNamespacePrefix": {
+            "type": "string"
           },
           "agent": {
             "oneOf": [

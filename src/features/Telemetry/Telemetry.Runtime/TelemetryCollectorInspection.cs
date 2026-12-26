@@ -4,10 +4,10 @@
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Telemetry.Contracts;
 
 namespace Pole.Features.Telemetry.Runtime;
@@ -17,7 +17,7 @@ public sealed class TelemetryCollectorInspection(
     LookupDefaultDeploymentTarget lookupTarget,
     IKubernetesClientProvider clients,
     IOptions<TelemetryExporterOptions> options,
-    IConfiguration configuration,
+    GetRuntimeCellNamespacePrefix namespacePrefix,
     TimeProvider time
 )
 {
@@ -28,7 +28,7 @@ public sealed class TelemetryCollectorInspection(
     internal const string NamespacePrefixKey = PoleMetadataKeys.Prefix + "telemetry-namespace-prefix";
 
     private const string ChartSelector = "app.kubernetes.io/name=vpole-telemetry";
-    private const string NamespacePrefixSetting = "kubernetes:NamespaceNamePrefix";
+    private static readonly TimeSpan LongestCheck = TimeSpan.FromSeconds(20);
 
     /// <summary>The <see cref="InspectTelemetryCollector" /> contract.</summary>
     public async Task<TelemetryCollectorStatus> InspectAsync(CancellationToken ct)
@@ -37,6 +37,7 @@ public sealed class TelemetryCollectorInspection(
             [],
             ChartVersion,
             null,
+            namespacePrefix(),
             null,
             null,
             null,
@@ -52,15 +53,18 @@ public sealed class TelemetryCollectorInspection(
             problems.Add(TelemetryCollectorProblem.NetworkSourceMissing);
         if (target.NetworkPolicy.Readiness != NetworkPolicyReadiness.EnforcementAttested)
             problems.Add(TelemetryCollectorProblem.NetworkPolicyNotEnforced);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(LongestCheck);
         try
         {
-            var client = await clients.GetAsync(target.Id, ct);
+            var client = await clients.GetAsync(target.Id, limit.Token);
             if (collector is not null)
-                status = await InspectChartAsync(client, collector.Namespace, status, problems, ct);
-            status = status with { Exporter = await InspectExporterAsync(client, problems, ct) };
+                status = await InspectChartAsync(client, collector.Namespace, status, problems, limit.Token);
+            status = status with { Exporter = await InspectExporterAsync(client, problems, limit.Token) };
         }
-        catch (Exception exception) when (exception is HttpOperationException or HttpRequestException
-                                              or DeploymentTargetUnavailableException)
+        catch (Exception exception) when (exception is HttpOperationException or KubernetesException
+                                              or HttpRequestException or DeploymentTargetUnavailableException ||
+                                          (exception is OperationCanceledException && !ct.IsCancellationRequested))
         {
             problems.Add(TelemetryCollectorProblem.ClusterUnavailable);
         }
@@ -92,7 +96,7 @@ public sealed class TelemetryCollectorInspection(
         var version = agent.GetAnnotation(ChartVersionKey);
         if (version != ChartVersion)
             problems.Add(TelemetryCollectorProblem.ChartVersionDiffers);
-        if (agent.GetAnnotation(NamespacePrefixKey) != configuration[NamespacePrefixSetting])
+        if (agent.GetAnnotation(NamespacePrefixKey) != namespacePrefix())
             problems.Add(TelemetryCollectorProblem.NamespacePrefixDiffers);
         var cluster = new TelemetryExporterCluster(client, options.Value.ToSettings());
         if (!await cluster.HasCertificateAsync(namespaceName, TelemetryExporterReconciler.AgentTlsSecretName, ct) ||

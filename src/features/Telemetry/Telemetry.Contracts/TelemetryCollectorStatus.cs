@@ -77,6 +77,7 @@ public sealed record TelemetryExporterStatus(
 /// <param name="Problems">Empty when telemetry is delivered.</param>
 /// <param name="ExpectedChartVersion">The version of the collector chart that belongs to this vPole.</param>
 /// <param name="ChartVersion">The installed version, or null.</param>
+/// <param name="ExpectedNamespacePrefix">The value that the chart needs as <c>namespacePrefix</c>.</param>
 /// <param name="Agent">Pods that read logs and metrics, one on each node.</param>
 /// <param name="Receiver">Pods that take OTLP from workloads.</param>
 /// <param name="Exporter">Null when vPole has not started it.</param>
@@ -85,6 +86,7 @@ public sealed record TelemetryCollectorStatus(
     IReadOnlyList<TelemetryCollectorProblem> Problems,
     string ExpectedChartVersion,
     string? ChartVersion,
+    string ExpectedNamespacePrefix,
     TelemetryCollectorPods? Agent,
     TelemetryCollectorPods? Receiver,
     TelemetryExporterStatus? Exporter,

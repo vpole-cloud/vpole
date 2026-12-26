@@ -31,7 +31,7 @@ helm install vpole-telemetry infrastructure/telemetry-collector --namespace vpol
     --set namespacePrefix=prod-pole
 ```
 
-`namespacePrefix` must equal the setting `kubernetes:NamespaceNamePrefix` of vPole. With another value the agent finds no
+`namespacePrefix` is the setting `kubernetes:NamespaceNamePrefix` of vPole, in lower case. With another value the agent finds no
 logs. It never opens log files of namespaces that are not runtime cells of this prefix.
 
 Then add the agent to the cluster settings of vPole as the network source `telemetry/collector`, as
@@ -60,7 +60,7 @@ GET /api/v1/platform/telemetry/collector
 | `ClusterUnavailable`       | Check the connection, and whether vPole may read the namespaces of the collector                                                         |
 | `ChartNotInstalled`        | Install this chart in the namespace that the network source names                                                                        |
 | `ChartVersionDiffers`      | Upgrade the chart to `expectedChartVersion`                                                                                              |
-| `NamespacePrefixDiffers`   | Set `namespacePrefix` to the prefix of vPole                                                                                             |
+| `NamespacePrefixDiffers`   | Set `namespacePrefix` to `expectedNamespacePrefix`                                                                                       |
 | `CertificatesMissing`      | Wait a minute. If it stays, delete a Secret of the same name that vPole did not write                                                    |
 | `AgentNotReady`            | Look at the pods of the DaemonSet                                                                                                        |
 | `ReceiverNotReady`         | Look at the pods of the receiver                                                                                                         |

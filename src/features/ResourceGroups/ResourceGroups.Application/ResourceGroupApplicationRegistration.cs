@@ -83,6 +83,8 @@ public static class ResourceGroupApplicationRegistration
             implementation.InvokeAsync);
         services.AddCapability<RuntimeCellNamespaceNameGenerator, GenerateRuntimeCellNamespaceName>(implementation =>
             implementation.Invoke);
+        services.AddCapability<RuntimeCellNamespaceNameGenerator, GetRuntimeCellNamespacePrefix>(implementation =>
+            implementation.Prefix);
         services.TryAddScoped<KubernetesRuntimeCellNamespaceManager>();
         services.TryAddScoped<KubernetesEnsureRuntimeCellIngressBaseline>();
         services.TryAddSingleton<EnsureRuntimeCellIngressBaseline>(serviceProvider =>

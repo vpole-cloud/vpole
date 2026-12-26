@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
+using Pole.Features.ResourceGroups.Contracts;
 using Pole.KubernetesValidation;
 
 namespace Pole.Features.ResourceGroups.Application.Kubernetes;
@@ -19,6 +20,9 @@ public sealed class RuntimeCellNamespaceNameGenerator
         ArgumentNullException.ThrowIfNull(options);
         _prefix = NormalizePrefix(options.NamespaceNamePrefix);
     }
+
+    /// <summary>The <see cref="GetRuntimeCellNamespacePrefix" /> contract.</summary>
+    public string Prefix() => _prefix;
 
     public string Invoke(string tenantId, string isolationScopeId)
     {
