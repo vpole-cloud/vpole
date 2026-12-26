@@ -124,6 +124,11 @@ metric_relabel_configs:
   - source_labels: [__name__]
     regex: target_info
     action: drop
+  {{- with .Values.metrics.dropManaged }}
+  - source_labels: [job, __name__]
+    regex: {{ printf "vpole-managed;(?:%s)" . | quote }}
+    action: drop
+  {{- end }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap

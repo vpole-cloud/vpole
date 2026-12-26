@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <AssemblyName>Pole.Features.Telemetry.Runtime</AssemblyName>
+        <RootNamespace>Pole.Features.Telemetry.Runtime</RootNamespace>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="KubernetesClient"/>
+        <ProjectReference Include="../Telemetry.Contracts/Telemetry.Contracts.csproj"/>
+        <ProjectReference Include="../../../shared/Kubernetes/Kubernetes.csproj"/>
+    </ItemGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="Pole.Features.Telemetry.Tests"/>
+        <InternalsVisibleTo Include="Pole.Features.Telemetry.Tests.Integration"/>
+    </ItemGroup>
+</Project>

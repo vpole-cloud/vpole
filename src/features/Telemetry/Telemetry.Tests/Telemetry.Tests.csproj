@@ -13,5 +13,6 @@
         <ProjectReference Include="../Telemetry.Contracts/Telemetry.Contracts.csproj"/>
         <ProjectReference Include="../Telemetry.Domain/Telemetry.Domain.csproj"/>
         <ProjectReference Include="../Telemetry.Events/Telemetry.Events.csproj"/>
+        <ProjectReference Include="../Telemetry.Runtime/Telemetry.Runtime.csproj"/>
     </ItemGroup>
 </Project>

@@ -1,0 +1,113 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Pole.Features.Telemetry.Contracts;
+
+namespace Pole.Features.Telemetry.Runtime;
+
+/// <summary>The resources whose signal goes to a destination. A resource may send each signal to it or not.</summary>
+public sealed record TelemetryExporterResources(
+    ImmutableArray<string> Logs,
+    ImmutableArray<string> Metrics,
+    ImmutableArray<string> Traces
+);
+
+/// <summary>One destination of any tenant, with everything that the exporter needs to send data there.</summary>
+public sealed record TelemetryExporterDestination(
+    string DestinationId,
+    ExternalTelemetryConnection Connection,
+    TelemetryDestinationCredentials Credentials,
+    TelemetryExporterResources Resources
+);
+
+public enum TelemetryCredentialProblem
+{
+    /// <summary>A value is not printable ASCII, for example because it ends with a line break.</summary>
+    HeaderValue,
+
+    HeadersTooLarge,
+
+    CertificateAuthority,
+}
+
+public sealed record RejectedTelemetryDestination(
+    string DestinationId,
+    TelemetryCredentialProblem Problem
+);
+
+/// <summary>
+///     Checks values that come from the Secrets of tenants. The exporter serves every tenant and does not start with a
+///     configuration that it cannot read, so one unusable value must cost only its own destination.
+/// </summary>
+internal static class TelemetryCredentialRules
+{
+    public const int MaximumHeaderCharacters = 16 * 1024;
+    public const int MaximumCertificateAuthorityCharacters = 64 * 1024;
+
+    private const int MaximumSerialNumberBytes = 20;
+    private const string RsaOid = "1.2.840.113549.1.1.1";
+    private const string EllipticCurveOid = "1.2.840.10045.2.1";
+
+    // NIST P-256, P-384 and P-521. Their names differ between platforms.
+    private static readonly string[] Curves = ["1.2.840.10045.3.1.7", "1.3.132.0.34", "1.3.132.0.35"];
+
+    public static TelemetryCredentialProblem? CheckHeaders(IReadOnlyDictionary<string, string> headers)
+    {
+        if (headers.Values.Any(value => value.AsSpan().ContainsAnyExceptInRange(' ', '~')))
+            return TelemetryCredentialProblem.HeaderValue;
+        return headers.Sum(header => header.Key.Length + header.Value.Length) > MaximumHeaderCharacters
+            ? TelemetryCredentialProblem.HeadersTooLarge
+            : null;
+    }
+
+    /// <summary>
+    ///     The certificates that the exporter reads for sure, written again as PEM, or null without any. The exporter is
+    ///     stricter than .NET, and refuses to start when it can read none of them.
+    /// </summary>
+    public static string? NormalizeCertificateAuthority(string? pem)
+    {
+        if (pem is null || pem.Length > MaximumCertificateAuthorityCharacters)
+            return null;
+        var certificates = new X509Certificate2Collection();
+        try
+        {
+            certificates.ImportFromPem(pem);
+            var usable = certificates.Where(IsUsable)
+                .Select(certificate => certificate.ExportCertificatePem())
+                .ToArray();
+            return usable.Length == 0 ? null : string.Join('\n', usable);
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+        finally
+        {
+            foreach (var certificate in certificates)
+                certificate.Dispose();
+        }
+    }
+
+    private static bool IsUsable(X509Certificate2 certificate)
+    {
+        var serial = certificate.SerialNumberBytes.Span;
+        if (certificate.Version != 3 || serial.Length is 0 or > MaximumSerialNumberBytes || (serial[0] & 0x80) != 0)
+            return false;
+        switch (certificate.PublicKey.Oid.Value)
+        {
+            case RsaOid:
+                using (var rsa = certificate.GetRSAPublicKey())
+                    return rsa is not null;
+            case EllipticCurveOid:
+                using (var key = certificate.GetECDsaPublicKey())
+                    return key is not null && Curves.Contains(
+                        key.ExportParameters(false).Curve.Oid.Value,
+                        StringComparer.Ordinal);
+            default:
+                return false;
+        }
+    }
+}

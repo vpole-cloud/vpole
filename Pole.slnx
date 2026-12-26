@@ -220,6 +220,7 @@
         <Project Path="src/features/Telemetry/Telemetry.Domain/Telemetry.Domain.csproj"/>
         <Project Path="src/features/Telemetry/Telemetry.Events/Telemetry.Events.csproj"/>
         <Project Path="src/features/Telemetry/Telemetry.Migrations/Telemetry.Migrations.csproj"/>
+        <Project Path="src/features/Telemetry/Telemetry.Runtime/Telemetry.Runtime.csproj"/>
         <Project Path="src/features/Telemetry/Telemetry.Tests/Telemetry.Tests.csproj"/>
         <Project Path="src/features/Telemetry/Telemetry.Tests.Integration/Telemetry.Tests.Integration.csproj"/>
     </Folder>

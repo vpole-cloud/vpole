@@ -1,0 +1,279 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Globalization;
+using System.Text;
+using k8s.Models;
+using Pole.Features.Core.Kubernetes;
+
+namespace Pole.Features.Telemetry.Runtime;
+
+/// <param name="Image">OpenTelemetry Collector, the Kubernetes distribution.</param>
+/// <param name="CleanupImage">An image with a shell. The collector image has none.</param>
+public sealed record TelemetryExporterSettings(
+    string Image,
+    string CleanupImage,
+    string Namespace,
+    string StorageClassName,
+    int StorageGib
+)
+{
+    public const string DefaultImage
+        = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s:0.167.0" +
+        "@sha256:53f16a8cca602d54c74f5f54da68911ee3a18c04a7ad3be7ef8ec5877c50fa51";
+
+    public const string DefaultCleanupImage = "docker.io/library/busybox:1.37.0" +
+        "@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
+}
+
+/// <summary>
+///     The exporter: it routes telemetry of all tenants to their destinations and keeps what a destination does not
+///     accept yet on a volume. It has no Kubernetes identity, because tenants choose the addresses that it calls.
+/// </summary>
+public static class TelemetryExporterManifest
+{
+    /// <summary>The chart of the agent and the receiver connects to this Service.</summary>
+    public const string Name = "vpole-telemetry-exporter";
+
+    public const string TlsSecretName = Name + "-tls";
+    public const int Replicas = 2;
+
+    private const long UserId = 10001;
+    private const string ConfigurationDirectory = "/etc/vpole-telemetry/config";
+    private const string QueueListDirectory = "/etc/vpole-telemetry/queues";
+    private const string QueueList = "queues.txt";
+
+    // The collector never deletes the queue of a removed destination, and its data must not outlive the destination.
+    private const string CleanupScript = $$"""
+                                           set -eu
+                                           test -r {{QueueListDirectory}}/{{QueueList}}
+                                           cd {{TelemetryExporterConfiguration.StateDirectory}}
+                                           for file in exporter_*; do
+                                             if [ -f "$file" ] && ! grep -qxF -- "$file" {{QueueListDirectory}}/{{QueueList}}; then rm -- "$file"; fi
+                                           done
+                                           """;
+
+    private static Dictionary<string, string> Labels => new() { ["app.kubernetes.io/name"] = Name };
+
+    /// <summary>
+    ///     The Secrets of one revision. They never change, so a pod that restarts during a rollout reads the configuration
+    ///     of its own revision.
+    /// </summary>
+    public static IReadOnlyList<V1Secret> BuildConfiguration(
+        TelemetryExporterSettings settings,
+        long revision,
+        TelemetryExporterConfiguration configuration) =>
+    [
+        .. configuration.Files
+            .OrderBy(file => file.Key, StringComparer.Ordinal)
+            .Append(KeyValuePair.Create(QueueList, string.Concat(configuration.Queues.Select(queue => queue + "\n"))))
+            .Select(file => new V1Secret
+            {
+                ApiVersion = "v1",
+                Kind = "Secret",
+                Metadata = new V1ObjectMeta
+                {
+                    Name = SecretName(revision, file.Key),
+                    NamespaceProperty = settings.Namespace,
+                    Labels = Labels,
+                },
+                Type = "Opaque",
+                Immutable = true,
+                Data = new Dictionary<string, byte[]> { [file.Key] = Encoding.UTF8.GetBytes(file.Value) },
+            }),
+    ];
+
+    /// <summary>A headless Service, so that senders know both pods and use the other one while one is replaced.</summary>
+    public static V1Service BuildService(TelemetryExporterSettings settings) => new()
+    {
+        ApiVersion = "v1",
+        Kind = "Service",
+        Metadata = new V1ObjectMeta { Name = Name, NamespaceProperty = settings.Namespace, Labels = Labels },
+        Spec = new V1ServiceSpec
+        {
+            ClusterIP = "None",
+            Selector = Labels,
+            Ports =
+            [
+                new V1ServicePort
+                {
+                    Name = "otlp-grpc",
+                    Port = TelemetryExporterConfiguration.OtlpPort,
+                    TargetPort = TelemetryExporterConfiguration.OtlpPort,
+                },
+            ],
+        },
+    };
+
+    public static V1StatefulSet BuildStatefulSet(
+        TelemetryExporterSettings settings,
+        long revision,
+        TelemetryExporterConfiguration configuration) => new()
+    {
+        ApiVersion = "apps/v1",
+        Kind = "StatefulSet",
+        Metadata = new V1ObjectMeta { Name = Name, NamespaceProperty = settings.Namespace, Labels = Labels },
+        Spec = new V1StatefulSetSpec
+        {
+            Replicas = Replicas,
+            ServiceName = Name,
+            // Updates still replace one pod at a time. With the default policy, a pod that never became ready would also
+            // stop the update that repairs it.
+            PodManagementPolicy = "Parallel",
+            Selector = new V1LabelSelector { MatchLabels = Labels },
+            Template = new V1PodTemplateSpec
+            {
+                Metadata = new V1ObjectMeta { Labels = Labels },
+                Spec = BuildPod(settings, revision, [.. configuration.Files.Keys.Order(StringComparer.Ordinal)]),
+            },
+            VolumeClaimTemplates =
+            [
+                new V1PersistentVolumeClaim
+                {
+                    Metadata = new V1ObjectMeta { Name = "queue" },
+                    Spec = new V1PersistentVolumeClaimSpec
+                    {
+                        AccessModes = ["ReadWriteOnce"],
+                        StorageClassName = settings.StorageClassName,
+                        Resources = new V1VolumeResourceRequirements
+                        {
+                            Requests = new Dictionary<string, ResourceQuantity>
+                            {
+                                ["storage"] = new(
+                                    string.Create(CultureInfo.InvariantCulture, $"{settings.StorageGib}Gi")),
+                            },
+                        },
+                    },
+                },
+            ],
+        },
+    };
+
+    private static V1PodSpec BuildPod(
+        TelemetryExporterSettings settings,
+        long revision,
+        string[] files)
+    {
+        var queue = new V1VolumeMount { Name = "queue", MountPath = TelemetryExporterConfiguration.StateDirectory };
+        return new V1PodSpec
+        {
+            AutomountServiceAccountToken = false,
+            EnableServiceLinks = false,
+            SecurityContext = RestrictedPodSecurity.Pod(UserId, UserId),
+            TopologySpreadConstraints =
+            [
+                new V1TopologySpreadConstraint
+                {
+                    MaxSkew = 1,
+                    TopologyKey = "kubernetes.io/hostname",
+                    WhenUnsatisfiable = "ScheduleAnyway",
+                    LabelSelector = new V1LabelSelector { MatchLabels = Labels },
+                },
+            ],
+            InitContainers =
+            [
+                new V1Container
+                {
+                    Name = "remove-unused-queues",
+                    Image = settings.CleanupImage,
+                    Command = ["sh", "-c", CleanupScript],
+                    SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+                    Resources = Resources("10m", "16Mi", "64Mi"),
+                    VolumeMounts =
+                    [
+                        queue,
+                        new V1VolumeMount
+                            { Name = "queue-list", MountPath = QueueListDirectory, ReadOnlyProperty = true },
+                    ],
+                },
+            ],
+            Containers =
+            [
+                new V1Container
+                {
+                    Name = "collector",
+                    Image = settings.Image,
+                    Args = [.. files.Select(file => $"--config={ConfigurationDirectory}/{file}")],
+                    Env =
+                    [
+                        new V1EnvVar
+                        {
+                            Name = "POD_IP",
+                            ValueFrom = new V1EnvVarSource
+                            {
+                                FieldRef = new V1ObjectFieldSelector { FieldPath = "status.podIP" },
+                            },
+                        },
+                    ],
+                    Ports =
+                    [
+                        new V1ContainerPort
+                        {
+                            Name = "otlp-grpc",
+                            ContainerPort = TelemetryExporterConfiguration.OtlpPort,
+                        },
+                    ],
+                    ReadinessProbe = new V1Probe
+                    {
+                        HttpGet = new V1HTTPGetAction
+                        {
+                            Path = "/",
+                            Port = TelemetryExporterConfiguration.HealthPort,
+                        },
+                        PeriodSeconds = 2,
+                    },
+                    SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+                    Resources = Resources("100m", "256Mi", "896Mi"),
+                    VolumeMounts =
+                    [
+                        queue,
+                        new V1VolumeMount
+                            { Name = "config", MountPath = ConfigurationDirectory, ReadOnlyProperty = true },
+                        new V1VolumeMount
+                        {
+                            Name = "tls",
+                            MountPath = TelemetryExporterConfiguration.TlsDirectory,
+                            ReadOnlyProperty = true,
+                        },
+                    ],
+                },
+            ],
+            Volumes =
+            [
+                new V1Volume
+                {
+                    Name = "config",
+                    Projected = new V1ProjectedVolumeSource
+                    {
+                        Sources =
+                        [
+                            .. files.Select(file => new V1VolumeProjection
+                            {
+                                Secret = new V1SecretProjection { Name = SecretName(revision, file) },
+                            }),
+                        ],
+                    },
+                },
+                new V1Volume
+                {
+                    Name = "queue-list",
+                    Secret = new V1SecretVolumeSource { SecretName = SecretName(revision, QueueList) },
+                },
+                new V1Volume { Name = "tls", Secret = new V1SecretVolumeSource { SecretName = TlsSecretName } },
+            ],
+        };
+    }
+
+    private static V1ResourceRequirements Resources(
+        string cpu,
+        string memory,
+        string memoryLimit) => new()
+    {
+        Requests = new Dictionary<string, ResourceQuantity> { ["cpu"] = new(cpu), ["memory"] = new(memory) },
+        Limits = new Dictionary<string, ResourceQuantity> { ["memory"] = new(memoryLimit) },
+    };
+
+    private static string SecretName(long revision, string file) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{Name}-r{revision}-{Path.GetFileNameWithoutExtension(file)}");
+}

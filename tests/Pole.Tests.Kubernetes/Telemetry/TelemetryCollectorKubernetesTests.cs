@@ -1,8 +1,10 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using k8s;
 using k8s.Models;
@@ -10,6 +12,8 @@ using MongoDB.Bson;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceGroups.Application.Kubernetes;
 using Pole.Features.ResourceGroups.Domain;
+using Pole.Features.Telemetry.Contracts;
+using Pole.Features.Telemetry.Runtime;
 using Pole.Testing;
 using Xunit;
 
@@ -31,6 +35,13 @@ public sealed partial class TelemetryCollectorKubernetesTests(
     private const int MaximumObjectBytes = 1024 * 1024;
     private const int FillerDestinations = 500;
     private const int ResourcesPerFillerDestination = 10;
+
+    // Gives each of the 1,509 queues 8 MiB, more than b collects while it refuses. The volume of the lab has no real limit.
+    private const long QueueStorageBytes = 24L << 30;
+
+    private const string DestinationA = "00000000000000000000000a";
+    private const string DestinationB = "00000000000000000000000b";
+    private const string DestinationC = "00000000000000000000000c";
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(5);
 
     private readonly string _id = Guid.NewGuid().ToString("N")[..8];
@@ -80,36 +91,42 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         await CommandAsync("mode/c/hang", ct);
 
         // The configuration is as large as the one of an installation with 5,000 resources and 500 destinations.
-        IReadOnlyList<TelemetryRoute> routes =
+        TelemetryExporterDestination[] destinations =
         [
-            new("a", $"{sink}/a", [a.ResourceId, aOverGrpc.ResourceId]),
-            new("b", $"{sink}/b", [b.ResourceId]),
-            new("c", $"{sink}/c", [c.ResourceId], QueueBytes: 20_000),
+            Destination(DestinationA, $"{sink}/a", a.ResourceId, aOverGrpc.ResourceId),
+            Destination(DestinationB, $"{sink}/b", b.ResourceId),
+            Destination(DestinationC, $"{sink}/c", c.ResourceId),
             .. Enumerable.Range(0, FillerDestinations)
-                .Select(_ => new TelemetryRoute(
+                .Select(_ => Destination(
                     ObjectId.GenerateNewId().ToString(),
-                    "https://telemetry.invalid",
+                    "http://telemetry.invalid",
                     [
                         .. Enumerable.Range(0, ResourcesPerFillerDestination)
-                            .Select(_ => ObjectId.GenerateNewId().ToString())
+                            .Select(_ => ObjectId.GenerateNewId().ToString()),
                     ])),
         ];
-        var exporterHost = $"{TelemetryExporterManifests.Name}.{export}.svc";
+        var exporter = new TelemetryExporterSettings(
+            TelemetryExporterSettings.DefaultImage,
+            TelemetryExporterSettings.DefaultCleanupImage,
+            export,
+            Target.StorageClassName,
+            StorageGib: 1);
+        var exporterHost = $"{TelemetryExporterManifest.Name}.{export}.svc";
         using (var certificates = new TelemetryCertificates())
         {
             await CreateSecretAsync(
                 export,
-                certificates.Issue(TelemetryExporterManifests.TlsSecretName, exporterHost),
+                certificates.Issue(TelemetryExporterManifest.TlsSecretName, exporterHost),
                 ct);
             await CreateSecretAsync(collector, certificates.Issue("vpole-telemetry-agent-tls", "agent"), ct);
             await CreateSecretAsync(collector, certificates.Issue("vpole-telemetry-receiver-tls", "receiver"), ct);
         }
 
         await Kubernetes.CoreV1.CreateNamespacedServiceAsync(
-            TelemetryExporterManifests.Service(),
+            TelemetryExporterManifest.BuildService(exporter),
             export,
             cancellationToken: ct);
-        var largest = await ApplyExporterAsync(export, 1, routes, ct);
+        var largest = await ApplyExporterAsync(exporter, 1, destinations, ct);
         Record(Fact.LargestConfigurationObject, largest);
         Assert.True(largest < MaximumObjectBytes);
 
@@ -201,27 +218,36 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         Record(Fact.SlowestMillisecondsBesideFailingDestinations, (long)(isolated.Slowest["a"] * 1000));
         Assert.InRange(isolated.Slowest["a"], 0, 10);
 
+        // One destination less, so that the new pods also delete its queues.
         for (var revision = 2; revision <= 3; revision++)
         {
-            await ApplyExporterAsync(export, revision, routes, ct);
+            await ApplyExporterAsync(exporter, revision, destinations[..^1], ct);
             await WaitForExporterAsync(export, ct);
             Record(Fact.ExporterReplaced, revision);
         }
 
         await CommandAsync("mode/b/accept", ct);
         await CommandAsync("stream/stop", ct);
-        string[] streams =
-            ["a/stream/a-0", "a/stdout/a-0", "a/stream/a-grpc", "a/stdout/a-grpc", "b/stream/b", "b/stdout/b"];
+        (Fact Fact, string Stream)[] streams =
+        [
+            (Fact.RecordsOverHttp, "a/stream/a-0"), (Fact.LogLinesBesideHttp, "a/stdout/a-0"),
+            (Fact.RecordsOverGrpc, "a/stream/a-grpc"), (Fact.LogLinesBesideGrpc, "a/stdout/a-grpc"),
+            (Fact.RecordsToRefusingDestination, "b/stream/b"), (Fact.LogLinesToRefusingDestination, "b/stdout/b"),
+        ];
         var final = await WaitForAsync(
             Fact.EveryRecordArrived,
-            state => streams.All(stream => state.Finals.TryGetValue(stream.Split('/')[2], out var sent) &&
-                state.Numbers.TryGetValue(stream, out var numbers) && numbers.Unique == sent &&
+            state => streams.All(item => state.Finals.TryGetValue(item.Stream.Split('/')[2], out var sent) &&
+                state.Numbers.TryGetValue(item.Stream, out var numbers) && numbers.Unique == sent &&
                 numbers.Last == sent - 1),
             ct);
         // c is left out: nothing that it sent can arrive.
-        Record(Fact.RecordsSent, streams.Sum(stream => final.Numbers[stream].Unique));
+        Record(Fact.RecordsSent, streams.Sum(item => final.Numbers[item.Stream].Unique));
+        foreach (var (fact, stream) in streams)
+            Record(fact, final.Numbers[stream].Unique);
         Record(Fact.PodsWithAnEarlyRecord, final.Earliest.Count);
-        Record(Fact.RecordsRepeated, streams.Sum(stream => final.Numbers[stream].Total - final.Numbers[stream].Unique));
+        Record(
+            Fact.RecordsRepeated,
+            streams.Sum(item => final.Numbers[item.Stream].Total - final.Numbers[item.Stream].Unique));
         Record(Fact.EarliestMillisecondsAfterStart, final.Earliest.Values.Min());
         Record(Fact.LatestFirstMillisecondsAfterStart, final.Earliest.Values.Max());
 
@@ -375,7 +401,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             AutomountServiceAccountToken = false,
             EnableServiceLinks = false,
             TerminationGracePeriodSeconds = 1,
-            SecurityContext = TelemetryExporterManifests.RestrictedPod(65532),
+            SecurityContext = RestrictedPodSecurity.Pod(65532, 65532),
             Containers =
             [
                 new V1Container
@@ -389,8 +415,8 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                         new V1ContainerPort { Name = "p0-8000", ContainerPort = 8000 },
                         new V1ContainerPort { Name = "metrics", ContainerPort = 9090 },
                     ],
-                    SecurityContext = TelemetryExporterManifests.RestrictedContainer(),
-                    Resources = TelemetryExporterManifests.Resources("10m", "48Mi", "256Mi"),
+                    SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+                    Resources = Resources("10m", "48Mi", "256Mi"),
                     VolumeMounts =
                         [new V1VolumeMount { Name = "scripts", MountPath = "/scripts", ReadOnlyProperty = true }],
                 },
@@ -410,7 +436,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
     private static V1Container GrpcClient(string receiver) => new()
     {
         Name = "otlp-grpc-client",
-        Image = TelemetryExporterManifests.Image,
+        Image = TelemetryExporterSettings.DefaultImage,
         Args =
         [
             "--config=yaml:receivers::otlp::protocols::http::endpoint: 127.0.0.1:4318",
@@ -423,8 +449,17 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 $"--config=yaml:service::pipelines::{signal}::exporters: [otlp_grpc]",
             }),
         ],
-        SecurityContext = TelemetryExporterManifests.RestrictedContainer(),
-        Resources = TelemetryExporterManifests.Resources("10m", "64Mi", "256Mi"),
+        SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+        Resources = Resources("10m", "64Mi", "256Mi"),
+    };
+
+    private static V1ResourceRequirements Resources(
+        string cpu,
+        string memory,
+        string memoryLimit) => new()
+    {
+        Requests = new Dictionary<string, ResourceQuantity> { ["cpu"] = new(cpu), ["memory"] = new(memory) },
+        Limits = new Dictionary<string, ResourceQuantity> { ["memory"] = new(memoryLimit) },
     };
 
     private static Dictionary<string, string> Environment(
@@ -450,16 +485,31 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         "k8s.pod.name=forged",
         "k8s.namespace.name=forged");
 
+    private static TelemetryExporterDestination Destination(
+        string id,
+        string endpoint,
+        params ImmutableArray<string> resources) => new(
+        id,
+        new ExternalTelemetryConnection(
+            endpoint,
+            TelemetryDestinationProtocol.HttpProtobuf,
+            TelemetryDestinationTlsMode.Insecure,
+            []),
+        new TelemetryDestinationCredentials(1, ImmutableDictionary<string, string>.Empty, null),
+        new TelemetryExporterResources(resources, resources, resources));
+
     private async Task<int> ApplyExporterAsync(
-        string namespaceName,
+        TelemetryExporterSettings settings,
         int revision,
-        IReadOnlyList<TelemetryRoute> routes,
+        IReadOnlyList<TelemetryExporterDestination> destinations,
         CancellationToken ct)
     {
-        var files = TelemetryExporterConfiguration.Build(routes);
-        foreach (var secret in TelemetryExporterManifests.Configuration(revision, files))
+        var namespaceName = settings.Namespace;
+        var configuration = ReadableForSink(TelemetryExporterConfiguration.Create(destinations, QueueStorageBytes));
+        Assert.Empty(configuration.Rejected);
+        foreach (var secret in TelemetryExporterManifest.BuildConfiguration(settings, revision, configuration))
             await CreateSecretAsync(namespaceName, secret, ct);
-        var desired = TelemetryExporterManifests.StatefulSet(revision, files.Keys, Target.StorageClassName);
+        var desired = TelemetryExporterManifest.BuildStatefulSet(settings, revision, configuration);
         if (revision == 1)
         {
             await Kubernetes.AppsV1.CreateNamespacedStatefulSetAsync(desired, namespaceName, cancellationToken: ct);
@@ -478,7 +528,33 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 cancellationToken: ct);
         }
 
-        return files.Values.Max(file => file.Length);
+        return configuration.Files.Values.Max(file => file.Length);
+    }
+
+    /// <summary>
+    ///     The sink reads only plain JSON, and the queue of c has to be full soon. Everything else stays as vPole writes it.
+    /// </summary>
+    private static TelemetryExporterConfiguration ReadableForSink(TelemetryExporterConfiguration configuration)
+    {
+        var files = configuration.Files.ToDictionary(StringComparer.Ordinal);
+        foreach (var (name, content) in configuration.Files)
+        {
+            if (!name.StartsWith("destinations-", StringComparison.Ordinal))
+                continue;
+            var file = JsonNode.Parse(content)!;
+            foreach (var (exporter, settings) in file["exporters"]!.AsObject())
+            {
+                settings!["encoding"] = "json";
+                settings["compression"] = "none";
+                settings["retry_on_failure"]!["max_interval"] = "5s";
+                if (exporter == $"otlp_http/{DestinationC}")
+                    settings["sending_queue"]!["queue_size"] = 20_000;
+            }
+
+            files[name] = file.ToJsonString();
+        }
+
+        return configuration with { Files = files };
     }
 
     private async Task WaitForExporterAsync(string namespaceName, CancellationToken ct)
@@ -487,12 +563,12 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         while (DateTime.UtcNow < until)
         {
             var current = await Kubernetes.AppsV1.ReadNamespacedStatefulSetAsync(
-                TelemetryExporterManifests.Name,
+                TelemetryExporterManifest.Name,
                 namespaceName,
                 cancellationToken: ct);
             if (current.Status is { } status && status.ObservedGeneration >= current.Metadata.Generation &&
                 status.UpdateRevision == status.CurrentRevision &&
-                status.ReadyReplicas == TelemetryExporterManifests.Replicas)
+                status.ReadyReplicas == TelemetryExporterManifest.Replicas)
                 return;
             await Task.Delay(TimeSpan.FromSeconds(1), ct);
         }
@@ -638,6 +714,12 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         LatestFirstMillisecondsAfterStart = 10,
         OpenedLogFiles = 11,
         PodsWithAnEarlyRecord = 12,
+        RecordsOverHttp = 13,
+        LogLinesBesideHttp = 14,
+        RecordsOverGrpc = 15,
+        LogLinesBesideGrpc = 16,
+        RecordsToRefusingDestination = 17,
+        LogLinesToRefusingDestination = 18,
     }
 
     private sealed record Workload(

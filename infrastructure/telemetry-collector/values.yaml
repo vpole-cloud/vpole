@@ -25,6 +25,10 @@ metrics:
     labelNameLength: 128
     labelValueLength: 1024
     bodySize: 20MB
+  # Metrics of managed services that are not collected: a regular expression for the whole name. The limits count only
+  # what remains. "SeaweedFS_s3_.+_bucket" keeps SeaweedFS with more than about 60 buckets below 10000 samples, at the
+  # cost of latency percentiles.
+  dropManaged: ""
 
 kubelet:
   interval: 30s
