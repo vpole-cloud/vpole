@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -94,6 +95,11 @@ public static class TelemetryFeature
         group.MapGetTelemetryGroupDefault();
         group.MapSetTelemetryGroupDefault();
         group.MapRemoveTelemetryGroupDefault();
+        endpoints.MapGroup("/platform/telemetry")
+            .WithoutTenantContext()
+            .WithTags("PlatformTelemetry")
+            .RequireAuthorization(Policy.Admin)
+            .MapGetTelemetryCollector();
         return endpoints;
     }
 }

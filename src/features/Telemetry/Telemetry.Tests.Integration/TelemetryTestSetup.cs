@@ -81,6 +81,15 @@ internal sealed class TelemetryTestSetup(
                         TelemetryPermissions.BindingsRead,
                         TelemetryPermissions.BindingsWrite));
                 services.AddSingleton(TestTelemetryService.Resource);
+                services.AddScoped<InspectTelemetryCollector>(_ => _ => Task.FromResult(
+                    new TelemetryCollectorStatus(
+                        [TelemetryCollectorProblem.ChartNotInstalled],
+                        "0.1.0",
+                        null,
+                        null,
+                        null,
+                        null,
+                        DateTime.UnixEpoch)));
                 services.AddSingleton(mongo.Client);
                 services.AddSingleton(mongo.Database);
                 services.AddFeatureMigrations("pole.telemetry", typeof(TelemetrySchemaMigration).Assembly);

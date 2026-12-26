@@ -131,6 +131,15 @@ internal sealed class TelemetryExporterCluster(
         }
     }
 
+    /// <summary>Whether vPole has written the certificate there.</summary>
+    public async Task<bool> HasCertificateAsync(
+        string namespaceName,
+        string secretName,
+        CancellationToken ct) => await FindAsync(() => client.CoreV1.ReadNamespacedSecretAsync(
+        secretName,
+        namespaceName,
+        cancellationToken: ct)) is { } existing && IsOwned(existing);
+
     public async Task<StoredTelemetryExporterState> ReadStateAsync(CancellationToken ct) =>
         await ReadSecretAsync(Namespace, StateName, ct) is { } secret
             ? new StoredTelemetryExporterState(

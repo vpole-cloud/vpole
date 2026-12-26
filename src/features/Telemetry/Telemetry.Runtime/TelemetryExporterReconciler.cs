@@ -239,6 +239,15 @@ public sealed class TelemetryExporterReconciler(
                         .Where(item => item.Problem == TelemetryDestinationProblem.StopsExporter)
                         .Select(item => item.DestinationId))),
         };
+        if (!configuration.Rejected.Select(item => KeyValuePair.Create(item.DestinationId, item.Problem))
+                .SequenceEqual(state.Rejected))
+            state = state with
+            {
+                Rejected = configuration.Rejected.ToImmutableSortedDictionary(
+                    item => item.DestinationId,
+                    item => item.Problem,
+                    StringComparer.Ordinal),
+            };
         var content = Content(settings, configuration);
         await cluster.EnsureServiceAsync(ct);
         if (state.Content == content)

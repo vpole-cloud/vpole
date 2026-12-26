@@ -247,8 +247,27 @@ public sealed class TelemetryExporterImageTests
         Assert.Contains($"repository: {image[0][..name]}\n", values, StringComparison.Ordinal);
         Assert.Contains($"tag: {image[0][(name + 1)..]}\n", values, StringComparison.Ordinal);
         Assert.Contains($"digest: {image[1]}\n", values, StringComparison.Ordinal);
-        Assert.Contains($"host: {TelemetryExporterManifest.Name}.", values, StringComparison.Ordinal);
         Assert.Contains($"port: {TelemetryExporterConfiguration.OtlpPort}\n", values, StringComparison.Ordinal);
+        Assert.Contains(
+            $"host: {TelemetryExporterManifest.ServerNames(new TelemetryExporterOptions().ToSettings())[0]}\n",
+            values,
+            StringComparison.Ordinal);
+        foreach (var secret in (string[])
+                 [TelemetryExporterReconciler.AgentTlsSecretName, TelemetryExporterReconciler.ReceiverTlsSecretName])
+            Assert.Contains($"tlsSecretName: {secret}\n", values, StringComparison.Ordinal);
+
+        var chart = await File.ReadAllTextAsync(
+            Path.Combine(RepositoryPaths.FindRoot(), "infrastructure", "telemetry-collector", "Chart.yaml"));
+        Assert.Contains($"\nversion: {TelemetryCollectorInspection.ChartVersion}\n", chart, StringComparison.Ordinal);
+        var agent = await File.ReadAllTextAsync(
+            Path.Combine(
+                RepositoryPaths.FindRoot(),
+                "infrastructure",
+                "telemetry-collector",
+                "templates",
+                "agent.yaml"));
+        Assert.Contains($"{TelemetryCollectorInspection.ChartVersionKey}: ", agent, StringComparison.Ordinal);
+        Assert.Contains($"{TelemetryCollectorInspection.NamespacePrefixKey}: ", agent, StringComparison.Ordinal);
     }
 
     private static IEnumerable<TelemetryExporterDestination> Destinations()

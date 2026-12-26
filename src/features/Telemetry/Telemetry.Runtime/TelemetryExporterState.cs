@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Text.RegularExpressions;
+using Pole.Features.Telemetry.Contracts;
 
 namespace Pole.Features.Telemetry.Runtime;
 
@@ -32,6 +33,7 @@ internal sealed record LeftOutTelemetryDestination(
 /// <param name="Applied">The destinations of the revision.</param>
 /// <param name="Proven">Fingerprints of the last revision that became ready.</param>
 /// <param name="LeftOut">Destinations with settings that stopped the exporter.</param>
+/// <param name="Rejected">Every destination that the revision does not contain, with the reason.</param>
 /// <param name="RetestAt">When the next destination that is not confirmed gets another chance.</param>
 internal sealed record TelemetryExporterState(
     long Revision,
@@ -42,6 +44,7 @@ internal sealed record TelemetryExporterState(
     ImmutableSortedDictionary<string, AppliedTelemetryDestination> Applied,
     ImmutableSortedDictionary<string, string> Proven,
     ImmutableSortedDictionary<string, LeftOutTelemetryDestination> LeftOut,
+    ImmutableSortedDictionary<string, TelemetryDestinationProblem> Rejected,
     DateTimeOffset RetestAt
 )
 {
@@ -56,6 +59,7 @@ internal sealed record TelemetryExporterState(
         ImmutableSortedDictionary<string, AppliedTelemetryDestination>.Empty,
         ImmutableSortedDictionary<string, string>.Empty,
         ImmutableSortedDictionary<string, LeftOutTelemetryDestination>.Empty,
+        ImmutableSortedDictionary<string, TelemetryDestinationProblem>.Empty,
         DateTimeOffset.UnixEpoch);
 
     public TelemetryExporterState Start(
@@ -78,6 +82,7 @@ internal sealed record TelemetryExporterState(
         Ready = false,
         RevokedAt = null,
         Applied = Initial.Applied,
+        Rejected = Initial.Rejected,
     };
 
     public TelemetryExporterState BecomeReady() => this with

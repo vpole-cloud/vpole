@@ -63,25 +63,6 @@ public sealed record TelemetryExporterHistory(
         new Dictionary<string, string>());
 }
 
-public enum TelemetryDestinationProblem
-{
-    /// <summary>A value is not printable ASCII, for example because it ends with a line break.</summary>
-    HeaderValue,
-
-    HeadersTooLarge,
-
-    CertificateAuthority,
-
-    /// <summary>The credentials cannot be decrypted, and the exporter has no settings to keep.</summary>
-    CredentialsUnavailable,
-
-    /// <summary>The exporter did not start with these settings.</summary>
-    StopsExporter,
-
-    /// <summary>The volume has no room for the queues of one more destination.</summary>
-    NoCapacity,
-}
-
 public sealed record RejectedTelemetryDestination(
     string DestinationId,
     TelemetryDestinationProblem Problem

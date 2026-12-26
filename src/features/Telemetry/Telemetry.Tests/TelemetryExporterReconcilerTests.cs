@@ -8,6 +8,7 @@ using System.Text;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -325,6 +326,105 @@ public sealed class TelemetryExporterReconcilerTests
 
         Assert.Equal([1], cluster.Get<V1Secret>(Collector, "vpole-telemetry-agent-tls")!.Data["tls.crt"]);
         Assert.NotNull(cluster.Get<V1StatefulSet>(Exporter, Name));
+    }
+
+    [Fact]
+    public async Task The_installation_check_names_every_missing_step()
+    {
+        (readiness, installed) = (NetworkPolicyReadiness.EnforcementRequired, false);
+        Assert.Equal(
+            [
+                TelemetryCollectorProblem.NetworkSourceMissing, TelemetryCollectorProblem.NetworkPolicyNotEnforced,
+                TelemetryCollectorProblem.ExporterNotReady,
+            ],
+            (await InspectAsync()).Problems);
+
+        (readiness, installed) = (NetworkPolicyReadiness.EnforcementAttested, true);
+        Assert.Equal(
+            [TelemetryCollectorProblem.ChartNotInstalled, TelemetryCollectorProblem.ExporterNotReady],
+            (await InspectAsync()).Problems);
+
+        SeedChart("0.0.1", "other-pole", ready: 1);
+        var before = await InspectAsync();
+        Assert.Equal(
+            [
+                TelemetryCollectorProblem.ChartVersionDiffers, TelemetryCollectorProblem.NamespacePrefixDiffers,
+                TelemetryCollectorProblem.CertificatesMissing, TelemetryCollectorProblem.AgentNotReady,
+                TelemetryCollectorProblem.ReceiverNotReady, TelemetryCollectorProblem.ExporterNotReady,
+            ],
+            before.Problems);
+        Assert.Equal(("0.0.1", new TelemetryCollectorPods(3, 1)), (before.ChartVersion, before.Agent));
+        Assert.Null(before.Exporter);
+
+        cluster.Delete<V1DaemonSet>(Collector, "agent");
+        cluster.Delete<V1Deployment>(Collector, "receiver");
+        SeedChart(TelemetryCollectorInspection.ChartVersion, "test-pole", ready: 3);
+        routes = [Route(1, "one"), Route(2, "line\n")];
+        await RollOutAsync();
+        var after = await InspectAsync();
+        Assert.Equal([TelemetryCollectorProblem.DestinationsLeftOut], after.Problems);
+        Assert.Equal(new TelemetryCollectorPods(2, 2), after.Exporter!.Pods);
+        Assert.Equal(1, after.Exporter.Destinations);
+        Assert.Equal(
+            [new TelemetryDestinationsLeftOut(TelemetryDestinationProblem.HeaderValue, 1)],
+            after.Exporter.LeftOut);
+
+        routes = [Route(1, "one")];
+        await RollOutAsync();
+        Assert.Empty((await InspectAsync()).Problems);
+
+        cluster.Disconnect();
+        Assert.Equal([TelemetryCollectorProblem.ClusterUnavailable], (await InspectAsync()).Problems);
+    }
+
+    private async Task<TelemetryCollectorStatus> InspectAsync()
+    {
+        using var client = cluster.CreateClient();
+        return await new TelemetryCollectorInspection(
+            _ => Task.FromResult<LookupDefaultDeploymentTargetOutcome>(Target()),
+            new Clients(client),
+            Options.Create(new TelemetryExporterOptions()),
+            new ConfigurationBuilder().AddInMemoryCollection(
+                    [KeyValuePair.Create("kubernetes:NamespaceNamePrefix", (string?)"test-pole")])
+                .Build(),
+            clock).InspectAsync(default);
+    }
+
+    private void SeedChart(string version, string prefix, int ready)
+    {
+        var labels = new Dictionary<string, string> { ["app.kubernetes.io/name"] = "vpole-telemetry" };
+        cluster.Seed(
+            new V1DaemonSet
+            {
+                Metadata = new V1ObjectMeta
+                {
+                    Name = "agent",
+                    NamespaceProperty = Collector,
+                    Labels = labels,
+                    Annotations = new Dictionary<string, string>
+                    {
+                        [TelemetryCollectorInspection.ChartVersionKey] = version,
+                        [TelemetryCollectorInspection.NamespacePrefixKey] = prefix,
+                    },
+                },
+                Spec = new V1DaemonSetSpec
+                {
+                    Selector = new V1LabelSelector { MatchLabels = labels }, Template = new V1PodTemplateSpec(),
+                },
+                Status = new V1DaemonSetStatus { DesiredNumberScheduled = 3, NumberReady = ready },
+            });
+        cluster.Seed(
+            new V1Deployment
+            {
+                Metadata = new V1ObjectMeta { Name = "receiver", NamespaceProperty = Collector, Labels = labels },
+                Spec = new V1DeploymentSpec
+                {
+                    Replicas = 2,
+                    Selector = new V1LabelSelector { MatchLabels = labels },
+                    Template = new V1PodTemplateSpec(),
+                },
+                Status = new V1DeploymentStatus { ReadyReplicas = Math.Min(ready, 2) },
+            });
     }
 
     private async Task<TelemetryExporterPassResult> RunAsync(bool mayReplace = true)

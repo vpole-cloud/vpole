@@ -4,6 +4,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Pole.Features.Telemetry.Contracts;
 
 namespace Pole.Features.Telemetry.Runtime;
 
@@ -17,6 +18,9 @@ public static class TelemetryRuntime
             .ValidateOnStart();
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<TelemetryExporterReconciler>();
+        services.AddScoped<TelemetryCollectorInspection>();
+        services.AddScoped<InspectTelemetryCollector>(provider =>
+            provider.GetRequiredService<TelemetryCollectorInspection>().InspectAsync);
         services.AddHostedService<TelemetryExporterReconciliationService>();
         return services;
     }
