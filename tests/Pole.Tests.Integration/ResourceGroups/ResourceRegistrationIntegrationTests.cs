@@ -350,6 +350,14 @@ public sealed class ResourceRegistrationIntegrationTests(
             [("FIRST", group.Id), ("SECOND", group.Id)],
             found.Select(item => (item.DisplayName, item.ResourceGroupId)).Order());
         Assert.Empty(await load(new LoadRegisteredResourcesRequest(group.TenantId, [])));
+
+        var ofGroups = Services.GetRequiredService<LoadRegisteredResourcesOfGroups>();
+        Assert.Equal(
+            ["FIRST", "SECOND"],
+            (await ofGroups(new LoadRegisteredResourcesOfGroupsRequest(group.TenantId, [group.Id, foreign.Id])))
+            .Select(item => item.DisplayName)
+            .Order());
+        Assert.Empty(await ofGroups(new LoadRegisteredResourcesOfGroupsRequest(group.TenantId, [])));
     }
 
     [Fact]

@@ -59,6 +59,20 @@ internal sealed class MongoResourceRegistrationReads(
         return found.Select(ToContract).ToArray();
     }
 
+    /// <summary>The <see cref="LoadRegisteredResourcesOfGroups" /> contract.</summary>
+    public async Task<IReadOnlyList<RegisteredResource>> LoadOfGroupsAsync(
+        LoadRegisteredResourcesOfGroupsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.ResourceGroupIds.Count == 0)
+            return [];
+
+        var found = await registrations
+            .Find(ResourceRegistrationFilters.ByResourceGroups(request.TenantId, request.ResourceGroupIds))
+            .ToListAsync(cancellationToken);
+        return found.Select(ToContract).ToArray();
+    }
+
     private static RegisteredResource ToContract(ResourceRegistration registration) => new(
         registration.Id,
         registration.TenantId,

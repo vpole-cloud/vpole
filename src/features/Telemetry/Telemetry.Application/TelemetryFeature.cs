@@ -56,6 +56,9 @@ public static class TelemetryFeature
         services.AddScoped<TelemetryBindingCleanup>();
         services.AddScoped<EffectiveTelemetryReads>();
         services.AddScoped<TelemetryBindingViews>();
+        services.AddScoped<TelemetryRouteReads>();
+        services.AddScoped<LoadTelemetryRoutes>(provider =>
+            provider.GetRequiredService<TelemetryRouteReads>().LoadAsync);
         services.AddScoped<LoadEffectiveTelemetryDestinations>(provider =>
             provider.GetRequiredService<EffectiveTelemetryReads>().LoadEffectiveAsync);
         services.AddScoped<LoadTelemetryDestination>(provider =>

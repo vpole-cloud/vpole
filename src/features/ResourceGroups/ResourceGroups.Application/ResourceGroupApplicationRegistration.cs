@@ -218,6 +218,8 @@ public static class ResourceGroupApplicationRegistration
             provider.GetRequiredService<MongoResourceRegistrationReads>().LoadOneAsync);
         services.TryAddScoped<LoadRegisteredResources>(provider =>
             provider.GetRequiredService<MongoResourceRegistrationReads>().LoadManyAsync);
+        services.TryAddScoped<LoadRegisteredResourcesOfGroups>(provider =>
+            provider.GetRequiredService<MongoResourceRegistrationReads>().LoadOfGroupsAsync);
         services.AddCapability<MongoResourceRegistrationConnectionFence, FenceRegisteredResource>(implementation =>
             implementation.InvokeAsync);
         services.TryAddScoped<IResourceRegistrar>(serviceProvider => new BoundResourceRegistrar(

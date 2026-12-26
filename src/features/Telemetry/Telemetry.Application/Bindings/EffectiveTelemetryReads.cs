@@ -39,7 +39,18 @@ public sealed class EffectiveTelemetryReads(
         if (identities.Count == 0)
             return [];
 
-        var resources = await loadResources(new LoadRegisteredResourcesRequest(tenantId, identities), ct);
+        return await ResolveAsync(
+            tenantId,
+            await loadResources(new LoadRegisteredResourcesRequest(tenantId, identities), ct),
+            ct);
+    }
+
+    /// <summary>One answer per resource. All of them belong to the tenant.</summary>
+    public async Task<IReadOnlyList<ResourceTelemetry>> ResolveAsync(
+        string tenantId,
+        IReadOnlyCollection<RegisteredResource> resources,
+        CancellationToken ct)
+    {
         if (resources.Count == 0)
             return [];
 

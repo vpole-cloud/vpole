@@ -189,7 +189,8 @@ internal sealed class TelemetryTestSetup(
     internal static async Task<string> RegisterServiceAsync(
         FeatureTestHost host,
         string groupId,
-        string type = TestTelemetryService.Bindable)
+        string type = TestTelemetryService.Bindable,
+        string tenantId = TestPlatformDefaults.TenantId)
     {
         var id = ObjectId.GenerateNewId().ToString();
         await using var scope = host.Services.CreateAsyncScope();
@@ -201,7 +202,7 @@ internal sealed class TelemetryTestSetup(
                     .GetRequiredService<IResourceRegistrar>()
                     .RegisterAsync(
                         new(
-                            TestPlatformDefaults.TenantId,
+                            tenantId,
                             groupId,
                             new(ResourceTypeId.Create(type), id, "service-" + id)),
                         transaction.Session,

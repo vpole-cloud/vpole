@@ -79,6 +79,10 @@ internal static class TelemetryBindingFilters
         ForResource(binding.TenantId, binding.ResourceType, binding.ResourceId) &
         Filter.Eq(stored => stored.Revision, binding.Revision);
 
+    /// <summary>For the exporter that all tenants share.</summary>
+    internal static FilterDefinition<TelemetryBinding> DeliveringOfAllTenants() =>
+        Filter.OfType<TelemetryDelivery, DestinationDelivery>(binding => binding.Delivery);
+
     internal static FilterDefinition<TelemetryBinding> ToDestination(string tenantId, string destinationId) =>
         Filter.ForTenant(tenantId) & Filter.Eq(
             binding => ((DestinationDelivery)binding.Delivery).DestinationId,
@@ -102,6 +106,9 @@ internal static class TelemetryGroupDefaultFilters
         ForGroup(groupDefault.TenantId, groupDefault.ResourceGroupId) & Filter.Eq(
             stored => stored.Revision,
             groupDefault.Revision);
+
+    /// <summary>For the exporter that all tenants share.</summary>
+    internal static FilterDefinition<TelemetryGroupDefault> OfAllTenants() => Filter.Empty;
 
     internal static FilterDefinition<TelemetryGroupDefault> ToDestination(string tenantId, string destinationId) =>
         Filter.ForTenant(tenantId) & Filter.Eq(groupDefault => groupDefault.Delivery.DestinationId, destinationId);
