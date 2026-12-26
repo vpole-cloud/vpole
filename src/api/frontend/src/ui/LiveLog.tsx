@@ -208,7 +208,9 @@ function InstanceLog({
       : phase.kind === 'paused'
         ? 'Paused. New lines appear after Continue.'
         : phase.kind === 'complete'
-          ? 'This is all that is kept from before the last restart.'
+          ? phase.cut
+            ? 'This output is longer than vPole reads at once, so its end is missing here.'
+            : 'This is all that is kept from before the last restart.'
           : !connected
             ? 'Connecting…'
             : source.previous

@@ -105,11 +105,15 @@ const nothing: ViewState = {
 const byteLength = (text: string) => new TextEncoder().encode(text).length
 const textOf = (entries: readonly SourceBuildLogEntry[]) => entries.map(({ text }) => text).join('')
 
-function withRange(state: ViewState, log: SourceBuildLogs): ViewState {
+/**
+ * Adds a range. Old lines leave only while the view moves with the new ones: taken away above a reader,
+ * they would move what the reader sees. The server bounds a stored log, so keeping all of it is safe.
+ */
+function withRange(state: ViewState, log: SourceBuildLogs, dropOld: boolean): ViewState {
   const entries = log.captureState === 'Expired' ? [] : [...state.entries, ...log.entries]
   let size = byteLength(textOf(entries))
   let trimmed = state.trimmed
-  while (entries.length > 512 || size > 256 * 1024) {
+  while (dropOld && (entries.length > 512 || size > 256 * 1024)) {
     size -= byteLength(entries.shift()!.text)
     trimmed = true
   }
@@ -126,6 +130,7 @@ function useBuildLog(job: SourceBuildJob) {
   const lifetime = useRef<AbortController | null>(null)
   const currentRead = useRef<AbortController | null>(null)
   const cursor = useRef(0)
+  const viewFollows = useRef(true)
 
   const readRange = useCallback(
     async (after: number, signal: AbortSignal) => {
@@ -155,7 +160,8 @@ function useBuildLog(job: SourceBuildJob) {
       const range = await readRange(cursor.current, signal)
       if (!range) return
       cursor.current = range.nextSequence
-      setState((value) => withRange(value, range))
+      const dropOld = viewFollows.current
+      setState((value) => withRange(value, range, dropOld))
     } catch (failure) {
       if (!signal.aborted && isCurrent())
         setState((value) => ({
@@ -195,6 +201,9 @@ function useBuildLog(job: SourceBuildJob) {
     growing,
     following,
     setFollowing,
+    onViewFollows: useCallback((follows: boolean) => {
+      viewFollows.current = follows
+    }, []),
     read,
     /** Reads from the first line again. Without following, only the first range. */
     restart: (follow: boolean) => {
@@ -210,11 +219,16 @@ function useBuildLog(job: SourceBuildJob) {
       const signal = lifetime.current!.signal
       const entries: SourceBuildLogEntry[] = []
       let range: SourceBuildLogs | null
-      do {
-        range = await readRange(entries.at(-1)?.sequence ?? 0, signal)
-        if (!range) return null
-        entries.push(...range.entries)
-      } while (range.hasMore)
+      try {
+        do {
+          range = await readRange(entries.at(-1)?.sequence ?? 0, signal)
+          if (!range) return null
+          entries.push(...range.entries)
+        } while (range.hasMore)
+      } catch (failure) {
+        if (signal.aborted) return null
+        throw failure
+      }
       return textOf(entries)
     },
   }
@@ -284,7 +298,13 @@ function BuildLog({ job, onClose }: { job: SourceBuildJob; onClose?: () => void 
           <StatusBadge tone={buildTone(job.state.status)}>{job.state.status}</StatusBadge>
         </p>
       )}
-      <LogOutput key={view.number} label="Build log output" startAtEnd={view.atEnd}>
+      <LogOutput
+        key={view.number}
+        label="Build log output"
+        startAtEnd={view.atEnd}
+        growing={following}
+        onFollow={build.onViewFollows}
+      >
         {build.trimmed && (
           <p className="log__note">
             Older lines are not kept on this page.{' '}

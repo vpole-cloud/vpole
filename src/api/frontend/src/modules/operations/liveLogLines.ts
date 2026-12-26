@@ -113,5 +113,11 @@ export function withOutput(log: LiveLogLines, output: string): LiveLogLines {
 export const completed = (log: LiveLogLines): LiveLogLines =>
   log.pending ? { ...added(log, [log.pending]), pending: '' } : log
 
+/** The lines as a file, which says where the page says it that lines may be missing. */
 export const asText = (lines: readonly LogLine[]) =>
-  lines.map(({ time, text }) => `${time ? `${time} ` : ''}${text}\n`).join('')
+  lines
+    .map(
+      ({ time, text, afterGap }) =>
+        `${afterGap ? '--- Lines may be missing here. ---\n' : ''}${time ? `${time} ` : ''}${text}\n`,
+    )
+    .join('')

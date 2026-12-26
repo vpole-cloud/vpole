@@ -16,6 +16,7 @@ const says: Record<DeploymentScene, string> = {
   building: 'A newer build is running: Speed up the cart query',
   failedBuild: 'A newer build failed: Speed up the cart query',
   failedRollout: 'Release 15 did not start.',
+  failedCheck: 'Release14',
   rollingOut: 'Release 15 is starting. The application has not answered',
   managedByGit: 'Release14',
   withoutBuilds: 'Commit4f1c9ab',
@@ -77,4 +78,18 @@ test('a release that failed for good is explained once, in words', async ({ page
   )
   await expect(page.getByText('RegistryCredentialMismatch')).toHaveCount(0)
   await expect(page.getByText('The saved registry credential')).toHaveCount(1)
+})
+
+test('a running release whose last check failed is not said to have failed to start', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { overview } = deploymentsOf(api, 'failedCheck')
+  await page.goto(overview)
+  await expect(page.getByRole('alert')).toContainText(
+    'Release 14 was applied, but the last check of it failed. Kubernetes already has a network rule',
+  )
+  await expect(page.getByText('did not start')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Running now' })).toContainText('Release14')
 })

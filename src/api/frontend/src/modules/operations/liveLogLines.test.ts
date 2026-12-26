@@ -54,6 +54,7 @@ describe('a new connection', () => {
   it('marks the place where lines may be missing', () => {
     const log = withOutput(reconnected(first), line(8, 'eight') + line(9, 'nine'))
     expect(texts(log)).toEqual(['one', 'two', 'two', '… eight', 'nine'])
+    expect(asText(log.lines)).toContain('two\n--- Lines may be missing here. ---\n2026')
   })
 
   it('compares times of different lengths and zones', () => {

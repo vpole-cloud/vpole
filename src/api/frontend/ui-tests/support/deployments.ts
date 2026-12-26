@@ -168,6 +168,17 @@ export const deploymentScenes = {
       failedAttempts: 1,
     },
   }),
+  /** The release runs, but vPole's later check of it failed for good. */
+  failedCheck: (): Scene => ({
+    changes: [delivered(), older()],
+    placement: {
+      status: 'Failed',
+      failureCode: 'EgressPolicyReconciliationFailed',
+      desiredGeneration: 2,
+      observedGeneration: 2,
+      failedAttempts: 1,
+    },
+  }),
   rollingOut: (): Scene => ({
     changes: [
       change('e'.repeat(24), 1, {

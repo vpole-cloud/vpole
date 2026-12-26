@@ -320,6 +320,21 @@ it('says so when the download fails, and saves no part of the log', async () => 
   expect(output()).toBe('only line\n')
 })
 
+it('says nothing about a download that the reader left', async () => {
+  pages = [page(1, 'only line\n', { captureState: 'Completed' })]
+  await render()
+  let abort = () => {}
+  slowRead = new Promise((_, reject) => {
+    abort = () => reject(new DOMException('Aborted', 'AbortError'))
+  })
+  await click('Download the whole log')
+  await click('Close log')
+  await act(async () => abort())
+  expect(text()).toContain('Log view closed.')
+  expect(document.body.textContent).not.toContain('Unable to download the build log.')
+  expect(saved).toHaveLength(0)
+})
+
 it.each([
   ['Interrupted', 'building', {}, 'vPole stopped before the build ended'],
   ['Unavailable', 'failed', {}, 'vPole could not store the rest of this log.'],

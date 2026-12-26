@@ -12,20 +12,27 @@ import './log.css'
 export function LogOutput({
   label,
   startAtEnd = true,
+  growing = true,
+  onFollow,
   children,
 }: {
   label: string
   startAtEnd?: boolean
+  /** False while the reader asks for each next part, which then has to appear below what they see. */
+  growing?: boolean
+  /** Whether the view moves with new lines now, so nobody reads the old ones. */
+  onFollow?: (following: boolean) => void
   children: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const following = useRef(startAtEnd)
+  const atEnd = useRef(startAtEnd)
   const [away, setAway] = useState(false)
   const toEnd = () => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight
   }
   useLayoutEffect(() => {
-    if (following.current) toEnd()
+    if (growing && atEnd.current) toEnd()
+    onFollow?.(growing && atEnd.current)
   })
   return (
     <div className="log">
@@ -38,8 +45,9 @@ export function LogOutput({
         aria-label={label}
         tabIndex={0}
         onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
-          following.current = scrollHeight - scrollTop - clientHeight < 16
-          setAway(!following.current)
+          atEnd.current = scrollHeight - scrollTop - clientHeight < 16
+          setAway(!atEnd.current)
+          onFollow?.(growing && atEnd.current)
         }}
       >
         {children}
@@ -48,7 +56,7 @@ export function LogOutput({
         <div className="log__end">
           <Button
             onClick={() => {
-              following.current = true
+              atEnd.current = true
               toEnd()
               box.current?.focus()
             }}

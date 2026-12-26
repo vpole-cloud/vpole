@@ -32,7 +32,8 @@ type Phase =
   /** Opens again when `state` of the source changes. */
   | { kind: 'waiting'; reason: string; state: string }
   | { kind: 'stopped'; reason: string }
-  | { kind: 'complete' }
+  /** `cut` when the server ended a finished output before its end; another read would end there too. */
+  | { kind: 'complete'; cut: boolean }
 
 /** These end a stream although the same container can write again. */
 const temporary = new Set(['Superseded', 'StreamEnded', 'LogsUnavailable'])
@@ -87,9 +88,9 @@ export function useLiveLog(source: LogSource) {
     }
     const ended = (reason: string) => {
       show()
-      if (previous && reason === 'EndOfWindow') {
+      if (previous && ['EndOfWindow', 'OutputLimit', 'LifetimeLimit'].includes(reason)) {
         setLog(completed)
-        setPhase({ kind: 'complete' })
+        setPhase({ kind: 'complete', cut: reason !== 'EndOfWindow' })
       } else if (
         reason === 'LifetimeLimit' ||
         (reason === 'OutputLimit' && Date.now() - started > shortestRenewal)

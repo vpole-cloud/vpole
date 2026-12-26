@@ -375,6 +375,27 @@ it('reads the output before the last restart once, to its end', async () => {
   expect(streams[2].url.searchParams.get('container')).toBe('prepare')
 })
 
+it.each(['OutputLimit', 'LifetimeLimit'])(
+  'does not read a finished output again after %s, because it would end there again',
+  async (reason) => {
+    instances = [
+      instance('web-a', {
+        containers: [{ name: 'app', kind: 'Application', previousAvailable: true }],
+      }),
+    ]
+    await render()
+    await act(async () =>
+      container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click(),
+    )
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+    await streams[1].send(output(line(1, 'one')), ended(reason))
+    later.mockRestore()
+    expect(streams).toHaveLength(2)
+    expect(text()).toContain('its end is missing here')
+    expect(button('Try again')).toBeUndefined()
+  },
+)
+
 it('finds lines, and saves all of them with their full times', async () => {
   await render()
   expect(button('Download these lines')!.disabled).toBe(true)

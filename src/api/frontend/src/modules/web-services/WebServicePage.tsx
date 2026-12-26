@@ -339,7 +339,7 @@ function Service({
               onRetry={can.retry ? retry : undefined}
               failure={
                 placement.desiredOperation === 'Apply' && service.spec.image
-                  ? failedRelease(service.activeRevision, placement.failureCode)
+                  ? failedRelease(service.activeRevision, placement)
                   : undefined
               }
               newAttempt={

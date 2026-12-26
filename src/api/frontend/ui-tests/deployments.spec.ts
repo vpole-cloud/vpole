@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { readFile } from 'node:fs/promises'
+import type { Locator } from '@playwright/test'
 import { expect, test } from './support/fixtures'
 import { deploymentScenes, deploymentsOf, type DeploymentScene } from './support/deployments'
 import type { FakePoleApi } from './support/fakePoleApi'
@@ -20,6 +21,7 @@ const says: Record<DeploymentScene, string> = {
   building: 'building the image',
   failedBuild: 'BuildKit could not pull a required base image.',
   failedRollout: 'credential does not belong to the registry of the image',
+  failedCheck: '2 of 2 instances ready',
   rollingOut: 'Release 14 still serves requests.',
   managedByGit: 'Git manages this configuration.',
   withoutBuilds: 'Your access does not include builds here.',
@@ -124,6 +126,58 @@ test('a build log starts at its end, stays where the reader scrolled, and does n
   log.ended = true
   await expect(page.getByText('This is the whole log.')).toBeVisible()
   expect((await output.boundingBox())!.height).toBe(place!.height)
+})
+
+/** The line at the top of what the reader sees. */
+const topLine = (output: Locator) =>
+  output.evaluate((box) => {
+    const text = box.querySelector('.log__text')!
+    const lines = text.textContent!.trimEnd().split('\n')
+    const place = text.getBoundingClientRect()
+    const above = box.getBoundingClientRect().top - place.top
+    return lines[Math.max(0, Math.ceil(above / (place.height / lines.length)))]
+  })
+
+test('a long build log does not move under a reader who scrolled up', async ({ page, api }) => {
+  const { address, changes } = deploymentsOf(api, 'building')
+  const log = storedLog(api, changes[0].id, steps(1, 500), false)
+  await page.goto(`${address}/${changes[0].id}`)
+  const output = page.getByRole('log', { name: 'Build log output' })
+  await expect(output).toContainText('Step 500')
+  await output.evaluate((box) => (box.scrollTop = box.scrollHeight / 2))
+  const newest = page.getByRole('button', { name: 'Go to the newest lines' })
+  await expect(newest).toBeVisible()
+  const place = await topLine(output)
+  log.lines.push(...steps(501, 100))
+  await expect(output).toContainText('Step 600')
+  expect(await topLine(output)).toBe(place)
+
+  // At the end nobody reads the old lines, so they leave.
+  await newest.press('Enter')
+  log.lines.push('the last step')
+  await expect(output).toContainText('the last step')
+  await expect(page.getByText('Older lines are not kept on this page.')).toBeAttached()
+})
+
+test('"Show more lines" adds them below what the reader sees', async ({ page, api }) => {
+  const { address, changes } = deploymentsOf(api, 'failedBuild')
+  storedLog(api, changes[0].id, steps(1, 1200))
+  await page.goto(`${address}/${changes[0].id}`)
+  const output = page.getByRole('log', { name: 'Build log output' })
+  await expect(output).toContainText('Step 1200')
+  await output.focus()
+  await page.keyboard.press('Home')
+  await page.getByRole('button', { name: 'Show from the beginning' }).press('Enter')
+  await expect(output).toContainText('Step 32')
+  await expect(output).not.toContainText('Step 33')
+  // More parts than the page keeps of a log that it follows.
+  for (let last = 32; last < 640; last += 32) {
+    await output.evaluate((box) => (box.scrollTop = box.scrollHeight))
+    const place = await topLine(output)
+    await page.getByRole('button', { name: 'Show more lines' }).press('Enter')
+    await expect(output).toContainText(`Step ${last + 32}`)
+    expect(await topLine(output)).toBe(place)
+  }
 })
 
 test('the whole build log can be saved, also the lines that the page does not keep', async ({

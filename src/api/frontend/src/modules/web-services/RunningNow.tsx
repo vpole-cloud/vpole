@@ -197,7 +197,9 @@ function NewestRelease({
     <p className="change__reason" data-testid="newest-release">
       {failure && service.placement?.status === 'Failed' ? (
         // The notice above the sections says why.
-        <>{name} did not start.</>
+        <>
+          {name} {isLive(change, now) ? 'runs, but its last check failed.' : 'did not start.'}
+        </>
       ) : failure ? (
         <>
           {name} {isLive(change, now) ? 'runs, but its deployment failed' : 'did not start'}:{' '}
