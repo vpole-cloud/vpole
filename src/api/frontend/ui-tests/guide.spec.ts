@@ -89,11 +89,22 @@ test('the empty list of groups leads to the article, and the article to the list
   await expect(page).toHaveURL('/resource-groups')
 })
 
+test('an article leads to a section of another one', async ({ page, api }) => {
+  memberOf(api, alpha)
+  emptyOverview(api)
+  await page.goto('/guide/resource-groups')
+  await page.getByRole('main').getByRole('link', { name: 'role', exact: true }).click()
+  await expect(page).toHaveURL('/guide/organization#roles')
+  await expect(page.getByRole('heading', { name: 'Roles' })).toBeFocused()
+})
+
 test('search finds an article by a word that its title does not have', async ({ page, api }) => {
   memberOf(api, alpha)
   emptyOverview(api)
   api.on('GET', '/api/v1/search', (request) => ({ body: pageOf(request) }))
   await page.goto('/guide')
+  // The shortcut works once the tenant is known.
+  await expect(page.getByRole('banner').getByRole('button', { name: /Search/ })).toBeEnabled()
   await page.keyboard.press('Control+k')
   await page.getByRole('combobox').fill('namespace')
   await expect(page.getByRole('option')).toHaveText(['Resource groupsArticle'])
@@ -137,6 +148,11 @@ for (const theme of ['light', 'dark'] as const)
       await page.getByRole('main').getByRole('link', { name: 'Resource groups' }).click()
       await expect(page.getByRole('link', { name: 'Open Resource groups' })).toBeVisible()
       await expect(page.getByRole('navigation', { name: 'On this page' })).toBeHidden()
+      await expectFitsViewport(page)
+      await expectReadableText(page.locator('.app-shell'))
+      // An article with a table.
+      await page.goto('/guide/organization')
+      await expect(page.getByRole('table')).toBeVisible()
       await expectFitsViewport(page)
       await expectReadableText(page.locator('.app-shell'))
     })

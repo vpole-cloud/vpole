@@ -72,7 +72,7 @@
 }
 .article > .ui-table-scroll {
   max-width: 640px;
-  margin-top: var(--space-3);
+  margin-block: var(--space-3);
 }
 .article > pre {
   overflow-x: auto;

@@ -5,6 +5,7 @@ import { lazy } from 'react'
 import { PeopleIcon, RecoveryIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { accessDenied } from '../../shell/permissions'
+import { organizationArticle } from './article'
 import { tenantMemberPermissions } from './permissions'
 const MembersView = lazy(() =>
   import('./MembersView').then((module) => ({ default: module.MembersView })),
@@ -14,6 +15,7 @@ const OwnerRecoveryView = lazy(() =>
 )
 export const tenantsModule: AppModule = {
   id: 'tenant-members',
+  articles: [organizationArticle],
   views: [
     {
       id: 'members',

@@ -12,6 +12,7 @@ import {
   fetchDomainZones,
   fetchResourceGroup,
 } from '../../api'
+import { publicAddressesArticle } from './article'
 import { useDomainQuery, useDomainScope } from './queries'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
@@ -47,6 +48,7 @@ const zones = {
   many: 'domain zones',
   purpose:
     'A zone reserves a name under the domain of the cluster, for the addresses of your services.',
+  article: publicAddressesArticle,
   create: { label: 'Reserve zone', verb: 'reserve', permission: domainPermissions.write },
 } satisfies ListKind
 
