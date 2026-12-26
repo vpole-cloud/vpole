@@ -9,11 +9,11 @@ namespace Pole.Features.ResourceGroups.Application.Kubernetes;
 
 public static class RuntimeCellNamespaceLabels
 {
-    public const string TenantId = "pole.io/tenant-id";
-    public const string ResourceGroupId = "pole.io/resource-group-id";
-    public const string IsolationScopeId = "pole.io/isolation-scope-id";
-    public const string RuntimeCellId = "pole.io/runtime-cell-id";
-    public const string DeploymentTargetId = "pole.io/deployment-target-id";
+    public const string TenantId = "vpole.cloud/tenant-id";
+    public const string ResourceGroupId = "vpole.cloud/resource-group-id";
+    public const string IsolationScopeId = "vpole.cloud/isolation-scope-id";
+    public const string RuntimeCellId = "vpole.cloud/runtime-cell-id";
+    public const string DeploymentTargetId = "vpole.cloud/deployment-target-id";
 }
 
 public static class RuntimeCellNamespaceManifestBuilder

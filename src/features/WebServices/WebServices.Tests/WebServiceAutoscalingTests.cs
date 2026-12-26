@@ -29,7 +29,7 @@ public sealed class WebServiceAutoscalingTests
         Assert.NotNull(hpa);
         Assert.Equal("autoscaling/v2", hpa.ApiVersion);
         Assert.Equal(service.PlacementIdentity.ToDictionary(), hpa.Metadata.Labels);
-        Assert.Equal("1", hpa.Metadata.Annotations["pole.server/deploymentGeneration"]);
+        Assert.Equal("1", hpa.Metadata.Annotations["vpole.cloud/deployment-generation"]);
         var metric = Assert.Single(hpa.Spec.Metrics);
         Assert.Equal("Resource", metric.Type);
         Assert.Equal(resource, metric.Resource.Name);
@@ -99,7 +99,7 @@ public sealed class WebServiceAutoscalingTests
         using var client = Client(handler);
         AssertApplied(await Apply(client, service), handler);
         handler.Resource("horizontalpodautoscalers", service.AutoscalerName)["metadata"]!["labels"]![
-            "pole.io/resource-id"] = "foreign";
+            "vpole.cloud/resource-id"] = "foreign";
         handler.Writes.Clear();
         if (fixedMode)
             service = service with
@@ -143,13 +143,13 @@ public sealed class WebServiceAutoscalingTests
             WebService = service.WebService with { Spec = service.WebService.Spec with { Autoscaling = null } },
         };
         handler.Resource("horizontalpodautoscalers", service.AutoscalerName)["metadata"]!["annotations"]![
-            "pole.server/deploymentGeneration"] = "2";
+            "vpole.cloud/deployment-generation"] = "2";
         handler.Writes.Clear();
         Assert.IsType<WebServiceKubernetesApplyRejected>((await Apply(client, fixedService)).Value);
         Assert.Empty(handler.Writes);
 
         handler.Resource("horizontalpodautoscalers", service.AutoscalerName)["metadata"]!["annotations"]![
-            "pole.server/deploymentGeneration"] = "1";
+            "vpole.cloud/deployment-generation"] = "1";
         handler.ConflictOnAutoscalerDelete = true;
         Assert.IsType<WebServiceKubernetesApplyFailed>((await Apply(client, fixedService)).Value);
         Assert.Equal(2, handler.Resource("deployments", service.DeploymentName)["spec"]!["replicas"]!.GetValue<int>());
@@ -163,7 +163,7 @@ public sealed class WebServiceAutoscalingTests
         using var client = Client(handler);
         AssertApplied(await Apply(client, service), handler);
         handler.Remove("horizontalpodautoscalers", service.AutoscalerName);
-        handler.Resource("deployments", service.DeploymentName)["metadata"]!["labels"]!["pole.io/resource-id"]
+        handler.Resource("deployments", service.DeploymentName)["metadata"]!["labels"]!["vpole.cloud/resource-id"]
             = "foreign";
 
         Assert.IsType<WebServiceKubernetesApplyFailed>((await Apply(client, service)).Value);

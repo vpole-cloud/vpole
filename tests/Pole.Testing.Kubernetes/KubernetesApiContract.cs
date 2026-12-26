@@ -138,7 +138,7 @@ public abstract class KubernetesApiContract
     {
         var plain = await Client.CoreV1.CreateNamespacedSecretAsync(Secret("plain"), Namespace);
         var held = Secret("held");
-        held.Metadata.Finalizers = ["pole.io/contract-test"];
+        held.Metadata.Finalizers = ["vpole.cloud/contract-test"];
         await Client.CoreV1.CreateNamespacedSecretAsync(held, Namespace);
 
         try
@@ -403,7 +403,7 @@ public abstract class KubernetesApiContract
             var secret = Secret(name);
             secret.Metadata.Labels = new Dictionary<string, string> { ["tier"] = tier };
             if (finalized)
-                secret.Metadata.Finalizers = ["pole.io/contract-test"];
+                secret.Metadata.Finalizers = ["vpole.cloud/contract-test"];
             await Client.CoreV1.CreateNamespacedSecretAsync(secret, Namespace);
         }
 
@@ -499,7 +499,7 @@ public abstract class KubernetesApiContract
                 Metadata = new V1ObjectMeta { Labels = new Dictionary<string, string> { ["app"] = name } },
                 Spec = new V1PodSpec
                 {
-                    NodeSelector = new Dictionary<string, string> { ["pole.io/contract-test"] = "unschedulable" },
+                    NodeSelector = new Dictionary<string, string> { ["vpole.cloud/contract-test"] = "unschedulable" },
                     Containers = [new V1Container { Name = "app", Image = "registry.invalid/pole/contract:0" }],
                 },
             },

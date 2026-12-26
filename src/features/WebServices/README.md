@@ -185,7 +185,7 @@ Deployment itself. Pods restart when:
 - the pod changes: image, ports, probes, compute, references, or a value from a resource connection, which stands in
   the template;
 - a value that the pod loads from a Secret or from its literal environment variables changes. The annotation
-  `pole.server/configurationHash` holds a [keyed hash](../Secrets/README.md#configuration-hash) of these names and
+  `vpole.cloud/configuration-hash` holds a [keyed hash](../Secrets/README.md#configuration-hash) of these names and
   values;
 - someone redeploys the service or updates its image tag, also to the same tag. `RestartRevision` records this.
   With the same tag, a node pulls the image again only for the tag `latest`: that is the Kubernetes default.

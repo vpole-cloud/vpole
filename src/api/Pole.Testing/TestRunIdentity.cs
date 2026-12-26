@@ -12,9 +12,9 @@ public sealed partial record TestRunIdentity(
     string RunId
 )
 {
-    public const string OwnerLabel = "pole.dev/owned-by";
-    public const string WorktreeLabel = "pole.dev/worktree-id";
-    public const string RunLabel = "pole.dev/test-run-id";
+    public const string OwnerLabel = "vpole.cloud/owned-by";
+    public const string WorktreeLabel = "test.vpole.cloud/worktree-id";
+    public const string RunLabel = "test.vpole.cloud/test-run-id";
     public const string Owner = "pole-tests";
     public const string WorktreeEnvironmentVariable = "POLE_TEST_WORKTREE_ID";
     public const string RunEnvironmentVariable = "POLE_TEST_RUN_ID";

@@ -48,9 +48,9 @@ internal static class ResourceEgressPolicyManifestBuilder
     {
         var podLabels = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["pole.io/tenant-id"] = identity.TenantId,
-            ["pole.io/runtime-cell-id"] = identity.RuntimeCellId,
-            ["pole.io/resource-deployment-id"] = identity.ResourceDeploymentId,
+            ["vpole.cloud/tenant-id"] = identity.TenantId,
+            ["vpole.cloud/runtime-cell-id"] = identity.RuntimeCellId,
+            ["vpole.cloud/resource-deployment-id"] = identity.ResourceDeploymentId,
         };
         var egress = new List<V1NetworkPolicyEgressRule>();
         if (rules is not null)

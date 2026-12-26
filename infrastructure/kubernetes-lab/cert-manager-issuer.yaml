@@ -3,6 +3,6 @@ kind: ClusterIssuer
 metadata:
   name: pole-lab
   labels:
-    pole.dev/owned-by: kubernetes-lab
+    vpole.cloud/owned-by: kubernetes-lab
 spec:
   selfSigned: {}

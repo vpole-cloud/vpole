@@ -103,8 +103,8 @@ public sealed class NativeDeploymentReadinessTests
                 name = "web-tested", @namespace = "owned", generation = 7,
                 annotations = new Dictionary<string, string>
                 {
-                    ["pole.server/revision"] = revision.ToString(CultureInfo.InvariantCulture),
-                    ["pole.server/deploymentGeneration"] = generation.ToString(CultureInfo.InvariantCulture),
+                    ["vpole.cloud/revision"] = revision.ToString(CultureInfo.InvariantCulture),
+                    ["vpole.cloud/deployment-generation"] = generation.ToString(CultureInfo.InvariantCulture),
                 },
             },
             spec = new

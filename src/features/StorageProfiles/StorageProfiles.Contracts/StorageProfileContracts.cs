@@ -155,11 +155,11 @@ public delegate Task<FenceStorageProfileResolutionOutcome> FenceStorageProfileRe
 
 public static class PoleStorageLabels
 {
-    public const string TenantId = "pole.io/tenant-id";
-    public const string ResourceGroupId = "pole.io/resource-group-id";
-    public const string ResourceType = "pole.io/resource-type";
-    public const string ResourceId = "pole.io/resource-id";
-    public const string ResourceName = "pole.io/resource-name";
+    public const string TenantId = "vpole.cloud/tenant-id";
+    public const string ResourceGroupId = "vpole.cloud/resource-group-id";
+    public const string ResourceType = "vpole.cloud/resource-type";
+    public const string ResourceId = "vpole.cloud/resource-id";
+    public const string ResourceName = "vpole.cloud/resource-name";
 }
 
 public union ResolveStorageProfileOutcome(ResolvedStorageProfile, StorageProfileResolutionError);

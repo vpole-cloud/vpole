@@ -30,8 +30,8 @@ run_container() {
                         *) printf '%s' "${REGISTRY_RUNNING}" ;;
                     esac ;;
                 '{{index .Config.Labels "k3d.cluster"}}') printf '%s' "${2#node-}" ;;
-                '{{index .Config.Labels "pole.dev/owned-by"}}') printf kubernetes-lab ;;
-                '{{index .Config.Labels "pole.dev/lab-instance-id"}}')
+                '{{index .Config.Labels "vpole.cloud/owned-by"}}') printf kubernetes-lab ;;
+                '{{index .Config.Labels "test.vpole.cloud/lab-instance-id"}}')
                     [[ "$2" == node-two ]] && printf '%s' "${TWO_INSTANCE}" || printf '%s' "${LAB_INSTANCE_ID}" ;;
                 '{{.Id}}') printf '%s' "${REGISTRY_ID}" ;;
                 '{{index .Config.Labels "k3d.role"}}') printf registry ;;
@@ -49,7 +49,7 @@ run_k3d() {
     esac
 }
 fake_kubectl() {
-    [[ "$*" == *'get namespaces --selector pole.dev/owned-by=pole-tests --output name' ]] \
+    [[ "$*" == *'get namespaces --selector vpole.cloud/owned-by=pole-tests --output name' ]] \
         || { printf 'Unexpected kubectl call: %s\n' "$*" >&2; return 90; }
     [[ "${KUBECTL_FAILS}" == false ]] || return 1
     [[ "$*" != *'k3d-two'* ]] || printf '%s' "${TWO_NAMESPACES}"

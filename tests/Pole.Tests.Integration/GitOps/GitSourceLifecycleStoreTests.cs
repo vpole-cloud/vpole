@@ -280,7 +280,7 @@ public sealed class GitSourceLifecycleStoreTests(
             (await Runs.ClaimAsync(new GitSourceIdentity(source.TenantId, source.Id), "lifecycle-worker", default))
             .Value);
         var now = DateTime.UtcNow;
-        var snapshot = new GitAcceptedSnapshot(new string('a', 40), "desired", "pole.io/v1alpha1", [], []);
+        var snapshot = new GitAcceptedSnapshot(new string('a', 40), "desired", "gitops.vpole.cloud/v1alpha1", [], []);
         var preview = GitOperationPreviewFactory.Create(
             "preview",
             new GitPreviewSourceStamp(

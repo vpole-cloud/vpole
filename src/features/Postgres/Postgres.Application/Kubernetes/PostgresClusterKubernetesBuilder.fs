@@ -35,11 +35,11 @@ module PostgresClusterKubernetesBuilder =
               PoleStorageLabels.ResourceType, "Postgres"
               PoleStorageLabels.ResourceId, cluster.Id
               PoleStorageLabels.ResourceName, cluster.Name
-              "pole.io/resource-deployment-id", metadata.DeploymentId
-              "pole.io/isolation-scope-id", metadata.IsolationScopeId
-              "pole.io/runtime-cell-id", metadata.RuntimeCellId
-              "pole.io/deployment-target-id", metadata.DeploymentTargetId
-              "pole.io/deployment-generation", string metadata.Generation ]
+              "vpole.cloud/resource-deployment-id", metadata.DeploymentId
+              "vpole.cloud/isolation-scope-id", metadata.IsolationScopeId
+              "vpole.cloud/runtime-cell-id", metadata.RuntimeCellId
+              "vpole.cloud/deployment-target-id", metadata.DeploymentTargetId
+              "vpole.cloud/deployment-generation", string metadata.Generation ]
 
     let buildAnnotations () =
         dict [ PoleStorageLabels.ResourceType, PostgresResourceDeployment.ResourceType.Value ]

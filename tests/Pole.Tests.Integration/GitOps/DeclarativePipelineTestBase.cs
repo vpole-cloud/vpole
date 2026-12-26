@@ -105,7 +105,7 @@ public abstract partial class DeclarativePipelineTestBase(
             string kind,
             string name,
             object spec) => JsonSerializer.Serialize(
-            new { apiVersion = "pole.io/v1alpha1", kind, metadata = new { name }, spec },
+            new { apiVersion = "gitops.vpole.cloud/v1alpha1", kind, metadata = new { name }, spec },
             DeclarationJson.Options);
 
         // Deliberately unordered multi-document input, including the binding/service preparation cycle.

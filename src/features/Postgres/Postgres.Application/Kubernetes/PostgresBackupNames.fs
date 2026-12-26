@@ -15,7 +15,7 @@ module PostgresBackupNames =
     let StorageGroup = "barmancloud.cnpg.io"
 
     [<Literal>]
-    let ArchiveLabel = "pole.io/backup-archive-id"
+    let ArchiveLabel = "vpole.cloud/backup-archive-id"
 
     [<Literal>]
     let ArchivePrefix = "archive-"

@@ -220,7 +220,7 @@ public sealed class StorageObservationApiTests(
         {
             var classes = JsonNode.Parse(
                 """
-                {"apiVersion":"storage.k8s.io/v1","kind":"StorageClassList","metadata":{"resourceVersion":"classes-version"},"items":[{"metadata":{"name":"class-a","uid":"class-uid","labels":{"app.kubernetes.io/raw":"native-canary"},"annotations":{"pole.io/raw":"native-canary"}},"provisioner":"driver.example","parameters":{"raw":"native-canary"}}]}
+                {"apiVersion":"storage.k8s.io/v1","kind":"StorageClassList","metadata":{"resourceVersion":"classes-version"},"items":[{"metadata":{"name":"class-a","uid":"class-uid","labels":{"app.kubernetes.io/raw":"native-canary"},"annotations":{"vpole.cloud/raw":"native-canary"}},"provisioner":"driver.example","parameters":{"raw":"native-canary"}}]}
                 """)!;
             classes["items"]![0]!["provisioner"] = provisioner;
             return classes.ToJsonString();
@@ -242,7 +242,7 @@ public sealed class StorageObservationApiTests(
             [PoleStorageLabels.ResourceId] = "native-canary" + new string('x', 300),
             [PoleStorageLabels.TenantId] = "malformed\nidentity",
             [PoleStorageLabels.ResourceGroupId] = Data.TenantId.ToUpperInvariant(),
-            ["pole.io/arbitrary"] = "native-canary",
+            ["vpole.cloud/arbitrary"] = "native-canary",
         };
         return json.ToJsonString();
     }

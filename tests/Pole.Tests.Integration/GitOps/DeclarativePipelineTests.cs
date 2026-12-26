@@ -425,12 +425,12 @@ public sealed class DeclarativePipelineCoreTests(
             "malformed" => "kind: [",
             "duplicate" => valid.Content,
             "duplicate-binding" =>
-                "apiVersion: pole.io/v1alpha1\nkind: SecretBinding\nmetadata: {name: other-access}\n" +
+                "apiVersion: gitops.vpole.cloud/v1alpha1\nkind: SecretBinding\nmetadata: {name: other-access}\n" +
                 "spec: {secret: demo-api-credentials, consumer: {kind: WebService, name: demo-api}}",
             "whitespace-tag" =>
-                "apiVersion: pole.io/v1alpha1\nkind: ResourceGroup\nmetadata: {name: zzz}\nspec: {tags: [' ']}",
+                "apiVersion: gitops.vpole.cloud/v1alpha1\nkind: ResourceGroup\nmetadata: {name: zzz}\nspec: {tags: [' ']}",
             _ =>
-                "apiVersion: pole.io/v1alpha1\nkind: Secret\nmetadata: {name: forbidden}\nspec: {resourceGroup: demo, keys: [TOKEN], values: {TOKEN: plaintext}}",
+                "apiVersion: gitops.vpole.cloud/v1alpha1\nkind: Secret\nmetadata: {name: forbidden}\nspec: {resourceGroup: demo, keys: [TOKEN], values: {TOKEN: plaintext}}",
         };
         var result = await Apply(files: [valid, new ManifestFile("invalid.yaml", invalid)]);
         Assert.Equal(RepositoryPipelineStatus.InvalidSnapshot, result.Status);
@@ -673,7 +673,7 @@ public sealed class DeclarativePipelineCoreTests(
             [
                 new ManifestFile(
                     "group.yaml",
-                    "apiVersion: pole.io/v1alpha1\nkind: ResourceGroup\nmetadata: {name: demo}\nspec: {}"),
+                    "apiVersion: gitops.vpole.cloud/v1alpha1\nkind: ResourceGroup\nmetadata: {name: demo}\nspec: {}"),
             ]));
         Assert.Equal(
             0,
@@ -1016,7 +1016,7 @@ public sealed class DeclarativePipelineCoreTests(
             item => item.Id == run.Id,
             Builders<GitReconciliationRun>.Update.Set(
                 item => item.Input,
-                new GitInputAccepted(input.Snapshot with { ApiVersion = "pole.io/unsupported" })));
+                new GitInputAccepted(input.Snapshot with { ApiVersion = "gitops.vpole.cloud/unsupported" })));
         var before = (await Service()).Revision;
         Assert.Equal(RepositoryPipelineStatus.Failed, (await Pipeline.ResumeAsync(initial.Context!)).Status);
         var stored = await Pipeline.LatestAsync(source);

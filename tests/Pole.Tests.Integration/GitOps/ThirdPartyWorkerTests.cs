@@ -46,7 +46,7 @@ public sealed class ThirdPartyWorkerTests(
             new ManifestFile(
                 "widget.yaml",
                 """
-                apiVersion: pole.io/v1alpha1
+                apiVersion: gitops.vpole.cloud/v1alpha1
                 kind: ThirdPartyWidget
                 metadata:
                   name: widget

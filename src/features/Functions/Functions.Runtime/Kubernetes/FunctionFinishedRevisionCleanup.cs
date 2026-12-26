@@ -23,7 +23,7 @@ public sealed class FunctionFinishedRevisionCleanup(
     ILogger<FunctionFinishedRevisionCleanup> logger
 )
 {
-    private const string RevisionIdLabel = "pole.io/function-revision-id";
+    private const string RevisionIdLabel = "vpole.cloud/function-revision-id";
 
     public async Task RunAsync(
         FunctionApp app,

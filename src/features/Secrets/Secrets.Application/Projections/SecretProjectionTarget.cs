@@ -230,9 +230,9 @@ internal sealed class KubernetesSecretProjectionTarget(
     }
 
     private static bool IsOwned(V1Secret current, SecretProjection projection) =>
-        MetadataValue(current.Metadata.Labels, "pole.io/tenant-id") == projection.TenantId &&
-        MetadataValue(current.Metadata.Labels, "pole.io/secret-id") == projection.SecretId &&
-        MetadataValue(current.Metadata.Labels, "pole.io/resource-deployment-id") == projection.DeploymentId;
+        MetadataValue(current.Metadata.Labels, "vpole.cloud/tenant-id") == projection.TenantId &&
+        MetadataValue(current.Metadata.Labels, "vpole.cloud/secret-id") == projection.SecretId &&
+        MetadataValue(current.Metadata.Labels, "vpole.cloud/resource-deployment-id") == projection.DeploymentId;
 
     private static async Task<SecretProjectionRead> ReadAsync(
         IKubernetes client,

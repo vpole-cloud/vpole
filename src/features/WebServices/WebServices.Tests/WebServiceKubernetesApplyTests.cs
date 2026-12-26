@@ -35,7 +35,7 @@ public sealed class WebServiceKubernetesApplyTests
         var nativeService = api.Get<V1Service>(Namespace, service.ServiceName)!;
         var ingress = api.Get<V1Ingress>(Namespace, service.IngressName)!;
         Assert.Equal("Development", configMap.Data["ASPNETCORE_ENVIRONMENT"]);
-        Assert.Equal("release-1", deployment.Metadata.Annotations["pole.server/releaseId"]);
+        Assert.Equal("release-1", deployment.Metadata.Annotations["vpole.cloud/release-id"]);
         Assert.Equal(2, deployment.Spec.Replicas);
         Assert.Equal(80, Assert.Single(nativeService.Spec.Ports).Port);
         Assert.Equal("api.example.test", Assert.Single(ingress.Spec.Rules).Host);
@@ -66,7 +66,7 @@ public sealed class WebServiceKubernetesApplyTests
         var second = api.Get<V1Deployment>(Namespace, service.DeploymentName)!;
         var nativeService = api.Get<V1Service>(Namespace, service.ServiceName)!;
         Assert.Equal(first.Metadata.Uid, second.Metadata.Uid);
-        Assert.Equal("release-2", second.Metadata.Annotations["pole.server/releaseId"]);
+        Assert.Equal("release-2", second.Metadata.Annotations["vpole.cloud/release-id"]);
         Assert.Equal("10.43.0.7", nativeService.Spec.ClusterIP);
         Assert.Equal(["10.43.0.7"], nativeService.Spec.ClusterIPs);
         Assert.DoesNotContain(api.Requests.Skip(before), request => request.Verb is "delete" or "deletecollection");
@@ -98,8 +98,8 @@ public sealed class WebServiceKubernetesApplyTests
         Assert.Contains("applying", failure.Message, StringComparison.Ordinal);
         Assert.IsType<WebServiceKubernetesApplied>(retried.Value);
         var retriedDeployment = other.Get<V1Deployment>(Namespace, "api")!;
-        Assert.Equal("release-1", retriedDeployment.Metadata.Annotations["pole.server/releaseId"]);
-        Assert.Equal("target-b", retriedDeployment.Metadata.Labels["pole.io/deployment-target-id"]);
+        Assert.Equal("release-1", retriedDeployment.Metadata.Annotations["vpole.cloud/release-id"]);
+        Assert.Equal("target-b", retriedDeployment.Metadata.Labels["vpole.cloud/deployment-target-id"]);
         var after = healthy.Get<V1Deployment>(Namespace, "api")!;
         Assert.Equal(healthyRequests, healthy.Requests.Count);
         Assert.Equal(before.Metadata.ResourceVersion, after.Metadata.ResourceVersion);

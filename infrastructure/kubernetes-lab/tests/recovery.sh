@@ -27,8 +27,8 @@ run_container() {
             case "$4" in
                 '{{.State.Running}}') [[ "$2" == node-b ]] && printf '%s' "${SECOND_RUNNING}" || printf '%s' "${RUNNING}" ;;
                 '{{index .Config.Labels "k3d.cluster"}}') printf pole-lab-default ;;
-                '{{index .Config.Labels "pole.dev/owned-by"}}') printf '%s' "${OWNER}" ;;
-                '{{index .Config.Labels "pole.dev/lab-instance-id"}}') printf '%s' "${INSTANCE}" ;;
+                '{{index .Config.Labels "vpole.cloud/owned-by"}}') printf '%s' "${OWNER}" ;;
+                '{{index .Config.Labels "test.vpole.cloud/lab-instance-id"}}') printf '%s' "${INSTANCE}" ;;
                 '{{.Id}}') printf '%s' "${REGISTRY_ID}" ;;
                 '{{index .Config.Labels "k3d.role"}}') printf '%s' "${REGISTRY_ROLE}" ;;
                 *) printf 'Unexpected inspect: %s\n' "$*" >&2; return 90 ;;

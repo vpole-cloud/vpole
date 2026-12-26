@@ -144,7 +144,7 @@ public sealed class ResourceConnectionPolicyTargetTests
             fixture.Api.List<V1NetworkPolicy>().Where(policy => policy.Spec.Egress is not null),
             policy => Assert.Equal(
                 "new-destination-cell",
-                policy.Spec.Egress[0].To[0].NamespaceSelector.MatchLabels["pole.io/runtime-cell-id"]));
+                policy.Spec.Egress[0].To[0].NamespaceSelector.MatchLabels["vpole.cloud/runtime-cell-id"]));
     }
 
     [Fact]

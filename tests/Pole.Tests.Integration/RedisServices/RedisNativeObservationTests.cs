@@ -115,14 +115,14 @@ public sealed class RedisNativeObservationTests
     }
 
     [Theory]
-    [InlineData("pole.io/tenant-id")]
-    [InlineData("pole.io/resource-group-id")]
-    [InlineData("pole.io/isolation-scope-id")]
-    [InlineData("pole.io/runtime-cell-id")]
-    [InlineData("pole.io/deployment-target-id")]
-    [InlineData("pole.io/resource-type")]
-    [InlineData("pole.io/resource-id")]
-    [InlineData("pole.io/resource-deployment-id")]
+    [InlineData("vpole.cloud/tenant-id")]
+    [InlineData("vpole.cloud/resource-group-id")]
+    [InlineData("vpole.cloud/isolation-scope-id")]
+    [InlineData("vpole.cloud/runtime-cell-id")]
+    [InlineData("vpole.cloud/deployment-target-id")]
+    [InlineData("vpole.cloud/resource-type")]
+    [InlineData("vpole.cloud/resource-id")]
+    [InlineData("vpole.cloud/resource-deployment-id")]
     [InlineData("namespace")]
     [InlineData("name")]
     [InlineData("uid")]
@@ -152,7 +152,7 @@ public sealed class RedisNativeObservationTests
             .GetAsyncEnumerator();
         await NextAsync(changes, ResourceDeploymentObservationChangeKind.SourceReady);
         var item = api.Controller();
-        item.Metadata.Labels["pole.io/tenant-id"] = "foreign-native-canary";
+        item.Metadata.Labels["vpole.cloud/tenant-id"] = "foreign-native-canary";
         api.Stream("statefulsets").Write(RedisNativeTestApi.Frame("DELETED", item));
         Assert.True(await changes.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)));
         Assert.Equal(ResourceDeploymentObservationChangeKind.BindingChanged, changes.Current.Kind);

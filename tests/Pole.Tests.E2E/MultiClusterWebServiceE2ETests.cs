@@ -589,7 +589,7 @@ public sealed class MultiClusterWebServiceE2ETests(
         placement.GetProperty("observedGeneration").GetInt64() >= placement.GetProperty("desiredGeneration").GetInt64();
 
     private static string RequiredReleaseId(IDictionary<string, string>? annotations) =>
-        annotations is not null && annotations.TryGetValue("pole.server/releaseId", out var releaseId)
+        annotations is not null && annotations.TryGetValue("vpole.cloud/release-id", out var releaseId)
             ? releaseId
             : throw new InvalidOperationException("WebService Deployment has no Pole release annotation.");
 

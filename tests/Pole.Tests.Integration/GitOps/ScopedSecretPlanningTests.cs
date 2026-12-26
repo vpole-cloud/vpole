@@ -21,7 +21,7 @@ public sealed class ScopedSecretPlanningTests(
                 new ManifestFile(
                     "secret.yaml",
                     """
-                    apiVersion: pole.io/v1alpha1
+                    apiVersion: gitops.vpole.cloud/v1alpha1
                     kind: Secret
                     metadata: {name: scoped-credentials}
                     spec:
@@ -56,7 +56,7 @@ public sealed class ScopedSecretPlanningTests(
         static ManifestFile SecretFile(bool named) => new(
             "secret.yaml",
             $$"""
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: Secret
               metadata: {name: scoped-credentials}
               spec:

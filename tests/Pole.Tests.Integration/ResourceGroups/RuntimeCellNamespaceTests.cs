@@ -162,19 +162,19 @@ public sealed class RuntimeCellNamespaceTests
             runtimeCell,
             new Dictionary<string, string>
             {
-                ["pole.dev/owned-by"] = "pole-tests",
-                ["pole.dev/test-run-id"] = "run-123",
+                ["vpole.cloud/owned-by"] = "pole-tests",
+                ["test.vpole.cloud/test-run-id"] = "run-123",
             });
 
         Assert.Equal(8, manifest.Metadata.Labels.Count);
-        Assert.Equal("pole-tests", manifest.Metadata.Labels["pole.dev/owned-by"]);
-        Assert.Equal("run-123", manifest.Metadata.Labels["pole.dev/test-run-id"]);
+        Assert.Equal("pole-tests", manifest.Metadata.Labels["vpole.cloud/owned-by"]);
+        Assert.Equal("run-123", manifest.Metadata.Labels["test.vpole.cloud/test-run-id"]);
         Assert.Equal(runtimeCell.Id, manifest.Metadata.Labels[RuntimeCellNamespaceLabels.RuntimeCellId]);
     }
 
     [Theory]
     [InlineData("not a label", "value")]
-    [InlineData("pole.dev/example", "not a value!")]
+    [InlineData("vpole.cloud/example", "not a value!")]
     [InlineData(RuntimeCellNamespaceLabels.RuntimeCellId, "replacement")]
     [InlineData("pod-security.kubernetes.io/enforce", "privileged")]
     [InlineData("pod-security.kubernetes.io/enforce-version", "v1.0")]
@@ -205,7 +205,7 @@ public sealed class RuntimeCellNamespaceTests
             NamespaceNamePrefix = "pole",
             AdditionalNamespaceLabels = new Dictionary<string, string>
             {
-                ["pole.dev/owned-by"] = "pole-tests",
+                ["vpole.cloud/owned-by"] = "pole-tests",
             },
         };
         var subject = new KubernetesRuntimeCellNamespaceManager(
@@ -215,7 +215,7 @@ public sealed class RuntimeCellNamespaceTests
         var result = await subject.EnsureCreatedAsync(runtimeCell);
 
         Assert.True(result is Unit);
-        Assert.Equal("pole-tests", handler.CreatedNamespace!.Metadata.Labels["pole.dev/owned-by"]);
+        Assert.Equal("pole-tests", handler.CreatedNamespace!.Metadata.Labels["vpole.cloud/owned-by"]);
     }
 
     [Fact]

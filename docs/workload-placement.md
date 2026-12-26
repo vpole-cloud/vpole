@@ -105,11 +105,11 @@ the same scope across deployment targets.
 Every namespace carries:
 
 ```text
-pole.io/tenant-id
-pole.io/resource-group-id
-pole.io/isolation-scope-id
-pole.io/runtime-cell-id
-pole.io/deployment-target-id
+vpole.cloud/tenant-id
+vpole.cloud/resource-group-id
+vpole.cloud/isolation-scope-id
+vpole.cloud/runtime-cell-id
+vpole.cloud/deployment-target-id
 ```
 
 The namespace manager obtains its Kubernetes client from the persisted deployment target.
@@ -233,8 +233,8 @@ An image that breaks the last rule does not start. The workload's pods and event
 
 ### Kubernetes authorization identity
 
-RuntimeCell namespaces carry immutable `pole.io/tenant-id`, `resource-group-id`,
-`isolation-scope-id`, `runtime-cell-id`, and `deployment-target-id` labels (all under `pole.io/`).
+RuntimeCell namespaces carry immutable `vpole.cloud/tenant-id`, `resource-group-id`,
+`isolation-scope-id`, `runtime-cell-id`, and `deployment-target-id` labels (all under `vpole.cloud/`).
 Workload pod templates and Services additionally carry `resource-type`, `resource-id`, and
 `resource-deployment-id`. WebService, Redis, PostgreSQL, and Function reconciliation propagate
 these identities from persisted placement. Generated selectors use concrete resource/deployment

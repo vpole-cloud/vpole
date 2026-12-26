@@ -251,7 +251,7 @@ internal sealed class SeaweedFSKubernetesScenario : IDisposable
     {
         var labels = Options.Identity.ToDictionary();
         if (foreign)
-            labels["pole.io/resource-deployment-id"] = "foreign";
+            labels["vpole.cloud/resource-deployment-id"] = "foreign";
         Api.Seed(
             new V1Deployment
             {

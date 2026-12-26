@@ -32,7 +32,7 @@ internal static class WebServiceIngressPolicyDefinitions
 
     private static ImmutableDictionary<string, string> WorkloadLabels(ResourceIngressPolicyRequest request) =>
         ImmutableDictionary<string, string>.Empty
-            .Add("pole.io/tenant-id", request.TenantId)
-            .Add("pole.io/runtime-cell-id", request.RuntimeCellId)
-            .Add("pole.io/resource-deployment-id", request.ResourceDeploymentId);
+            .Add("vpole.cloud/tenant-id", request.TenantId)
+            .Add("vpole.cloud/runtime-cell-id", request.RuntimeCellId)
+            .Add("vpole.cloud/resource-deployment-id", request.ResourceDeploymentId);
 }

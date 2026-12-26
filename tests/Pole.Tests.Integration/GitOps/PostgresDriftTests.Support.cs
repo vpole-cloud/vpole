@@ -29,7 +29,7 @@ public abstract partial class DeclarativePipelineTestBase
         new(
             "postgres.yaml",
             $$"""
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: PostgresCluster
               metadata:
                 name: database
@@ -46,7 +46,7 @@ public abstract partial class DeclarativePipelineTestBase
                 instances: {{instances}}
                 bootstrapPassword: { secret: database-auth, key: password }
               ---
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: SecretBinding
               metadata:
                 name: database-bootstrap
@@ -55,7 +55,7 @@ public abstract partial class DeclarativePipelineTestBase
                 consumer: {kind: PostgresCluster, name: database}
                 usage: Bootstrap
               ---
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: Secret
               metadata:
                 name: database-auth
@@ -64,14 +64,14 @@ public abstract partial class DeclarativePipelineTestBase
                 {{(scope is null ? "" : $"isolationScope: {scope}")}}
                 keys: [password]
               ---
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: IsolationScope
               metadata:
                 name: private-data
               spec:
                 resourceGroup: postgres-group
               ---
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: ResourceGroup
               metadata:
                 name: postgres-group

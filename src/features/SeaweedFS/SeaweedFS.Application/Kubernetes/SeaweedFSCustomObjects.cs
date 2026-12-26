@@ -34,7 +34,7 @@ internal sealed class SeaweedFSCustomObjects(
     long generation
 )
 {
-    private const string Generation = "pole.io/desired-generation";
+    private const string Generation = "vpole.cloud/desired-generation";
 
     public async Task<JsonObject?> ReadAsync(
         SeaweedFSObjectKind kind,

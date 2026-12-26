@@ -10,12 +10,12 @@ namespace Pole.Features.ResourceConnections.Application.Kubernetes;
 
 public static class ResourceConnectionPolicyManifestBuilder
 {
-    public const string TenantLabel = "pole.io/tenant-id";
-    public const string RuntimeCellLabel = "pole.io/runtime-cell-id";
-    public const string DeploymentLabel = "pole.io/resource-deployment-id";
-    public const string ConnectionLabel = "pole.io/resource-connection-id";
-    public const string DestinationRuntimeCellLabel = "pole.io/destination-runtime-cell-id";
-    public const string GenerationAnnotation = "pole.io/resource-connection-generation";
+    public const string TenantLabel = "vpole.cloud/tenant-id";
+    public const string RuntimeCellLabel = "vpole.cloud/runtime-cell-id";
+    public const string DeploymentLabel = "vpole.cloud/resource-deployment-id";
+    public const string ConnectionLabel = "vpole.cloud/resource-connection-id";
+    public const string DestinationRuntimeCellLabel = "vpole.cloud/destination-runtime-cell-id";
+    public const string GenerationAnnotation = "vpole.cloud/resource-connection-generation";
 
     public static string PolicyName(string connectionId) => $"pole-connection-{connectionId}";
 

@@ -178,7 +178,7 @@ public sealed class SeaweedFSDeletionTests(
     private static ManifestFile DeclaredConsumer() => new(
         "consumer.yaml",
         $$"""
-          apiVersion: pole.io/v1alpha1
+          apiVersion: gitops.vpole.cloud/v1alpha1
           kind: RedisService
           metadata:
             name: {{Consumer}}
@@ -192,7 +192,7 @@ public sealed class SeaweedFSDeletionTests(
               profile: redis-storage
             tags: []
           ---
-          apiVersion: pole.io/v1alpha1
+          apiVersion: gitops.vpole.cloud/v1alpha1
           kind: ResourceConnection
           metadata:
             name: declared

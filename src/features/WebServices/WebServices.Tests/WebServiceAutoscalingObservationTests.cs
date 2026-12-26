@@ -50,7 +50,7 @@ public sealed class WebServiceAutoscalingObservationTests
         else if (change == "policy")
             handler.Autoscaler!.Spec.MaxReplicas++;
         else
-            handler.Autoscaler!.Metadata.Labels["pole.io/resource-id"] = "foreign";
+            handler.Autoscaler!.Metadata.Labels["vpole.cloud/resource-id"] = "foreign";
 
         var result = await observer.ObserveAsync(Context.Deployment);
         Assert.Equal(reason, Assert.IsType<UnavailableWorkloadObservation>(result).Reason);

@@ -242,7 +242,7 @@ public sealed class PrivateAccessGatewayResourcesTests
                         request,
                         HttpStatusCode.OK,
                         """
-                        {"metadata":{"name":"pole-access-0123456789abcdef01234567-89abcdef0123456701234567","labels":{"pole.io/tenant-id":"fedcba9876543210fedcba98","pole.io/deployment-target-id":"89abcdef0123456701234567","pole.io/private-access-gateway":"true","pod-security.kubernetes.io/enforce":"restricted"}}}
+                        {"metadata":{"name":"pole-access-0123456789abcdef01234567-89abcdef0123456701234567","labels":{"vpole.cloud/tenant-id":"fedcba9876543210fedcba98","vpole.cloud/deployment-target-id":"89abcdef0123456701234567","vpole.cloud/private-access-gateway":"true","pod-security.kubernetes.io/enforce":"restricted"}}}
                         """));
             throw new InvalidOperationException($"Unexpected Kubernetes call {request.Method} {path}.");
         }

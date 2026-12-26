@@ -18,7 +18,7 @@ public abstract partial class DeclarativePipelineTestBase
         new(
             "hostname.yaml",
             $$"""
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: HostnameBinding
               metadata:
                 name: api-hostname

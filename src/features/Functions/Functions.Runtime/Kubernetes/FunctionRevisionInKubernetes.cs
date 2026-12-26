@@ -16,7 +16,7 @@ public readonly record struct FunctionRevisionInKubernetes(
 )
 {
     public const int AgentPort = 8080;
-    public const string ScaleGenerationAnnotation = "pole.io/function-scale-generation";
+    public const string ScaleGenerationAnnotation = "vpole.cloud/function-scale-generation";
 
     public string Namespace => Placement.KubernetesNamespace;
     public string ResourceName => BuildResourceName(App.Id, Revision.RevisionNumber);
@@ -241,23 +241,23 @@ public readonly record struct FunctionRevisionInKubernetes(
     {
         ["app.kubernetes.io/name"] = "pole-function",
         ["app.kubernetes.io/instance"] = ResourceName,
-        ["pole.io/tenant-id"] = App.TenantId,
-        ["pole.io/resource-group-id"] = App.ResourceGroupId,
-        ["pole.io/isolation-scope-id"] = Placement.IsolationScopeId,
-        ["pole.io/resource-type"] = "function-app",
-        ["pole.io/resource-id"] = App.Id,
-        ["pole.io/resource-deployment-id"] = Placement.ResourceDeploymentId,
-        ["pole.io/runtime-cell-id"] = Placement.RuntimeCellId,
-        ["pole.io/deployment-target-id"] = Placement.DeploymentTargetId,
-        ["pole.io/function-app-id"] = App.Id,
-        ["pole.io/function-revision"] = Revision.RevisionNumber.ToString(CultureInfo.InvariantCulture),
-        ["pole.io/function-revision-id"] = Revision.Id,
+        ["vpole.cloud/tenant-id"] = App.TenantId,
+        ["vpole.cloud/resource-group-id"] = App.ResourceGroupId,
+        ["vpole.cloud/isolation-scope-id"] = Placement.IsolationScopeId,
+        ["vpole.cloud/resource-type"] = "function-app",
+        ["vpole.cloud/resource-id"] = App.Id,
+        ["vpole.cloud/resource-deployment-id"] = Placement.ResourceDeploymentId,
+        ["vpole.cloud/runtime-cell-id"] = Placement.RuntimeCellId,
+        ["vpole.cloud/deployment-target-id"] = Placement.DeploymentTargetId,
+        ["vpole.cloud/function-app-id"] = App.Id,
+        ["vpole.cloud/function-revision"] = Revision.RevisionNumber.ToString(CultureInfo.InvariantCulture),
+        ["vpole.cloud/function-revision-id"] = Revision.Id,
     };
 
     private Dictionary<string, string> SelectorLabels() => new()
     {
-        ["pole.io/function-app-id"] = App.Id,
-        ["pole.io/function-revision-id"] = Revision.Id,
+        ["vpole.cloud/function-app-id"] = App.Id,
+        ["vpole.cloud/function-revision-id"] = Revision.Id,
     };
 
     private static V1Probe HttpProbe(string path, int failureThreshold) => new()

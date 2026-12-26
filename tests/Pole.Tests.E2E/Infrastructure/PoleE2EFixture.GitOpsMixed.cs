@@ -131,7 +131,7 @@ public sealed partial class PoleE2EFixture
             var ns = await GitOpsNamespaceAsync(placement, ct);
             var pods = await KubernetesClient.CoreV1.ListNamespacedPodAsync(
                 ns,
-                labelSelector: $"pole.io/resource-deployment-id={placement["_id"].AsObjectId}",
+                labelSelector: $"vpole.cloud/resource-deployment-id={placement["_id"].AsObjectId}",
                 cancellationToken: ct);
             Assert.Empty(pods.Items);
         }
@@ -168,7 +168,7 @@ public sealed partial class PoleE2EFixture
                         return false;
                     var pods = await KubernetesClient.CoreV1.ListNamespacedPodAsync(
                         ns,
-                        labelSelector: $"pole.io/resource-deployment-id={placement["_id"].AsObjectId}",
+                        labelSelector: $"vpole.cloud/resource-deployment-id={placement["_id"].AsObjectId}",
                         cancellationToken: phase);
                     var pod = pods.Items.SingleOrDefault(item => item.Metadata.Name == primary.GetString());
                     if (pod?.Status?.Phase != "Running" || string.IsNullOrWhiteSpace(pod.Status.PodIP))

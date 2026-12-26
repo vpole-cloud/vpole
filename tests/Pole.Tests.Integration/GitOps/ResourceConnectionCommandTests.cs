@@ -468,7 +468,7 @@ public sealed class ResourceConnectionCommandTests(
         new ManifestFile(
             "connection.yaml",
             $$"""
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: ResourceConnection
               metadata:
                 name: {{Declared}}

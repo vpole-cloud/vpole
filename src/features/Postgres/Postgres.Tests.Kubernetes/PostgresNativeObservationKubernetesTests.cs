@@ -274,7 +274,7 @@ public sealed class PostgresNativeObservationKubernetesTests(
                         {
                             uid = binding,
                             labels = new Dictionary<string, string>
-                                { ["pole.io/resource-id"] = "observation-test-foreign" },
+                                { ["vpole.cloud/resource-id"] = "observation-test-foreign" },
                         },
                     }),
                 V1Patch.PatchType.MergePatch);

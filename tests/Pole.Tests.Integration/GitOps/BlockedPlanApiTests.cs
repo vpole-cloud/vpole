@@ -247,7 +247,7 @@ public sealed class BlockedPlanApiTests(
     private static ManifestFile ScopeManifest(string name, string group = "old") => new(
         $"scope-{name}.yaml",
         $$"""
-          apiVersion: pole.io/v1alpha1
+          apiVersion: gitops.vpole.cloud/v1alpha1
           kind: IsolationScope
           metadata: {name: {{name}}}
           spec: {resourceGroup: {{group}}}
@@ -256,12 +256,12 @@ public sealed class BlockedPlanApiTests(
     private static ManifestFile RedisManifest() => new(
         "redis.yaml",
         """
-        apiVersion: pole.io/v1alpha1
+        apiVersion: gitops.vpole.cloud/v1alpha1
         kind: ResourceGroup
         metadata: {name: cache-group}
         spec: {}
         ---
-        apiVersion: pole.io/v1alpha1
+        apiVersion: gitops.vpole.cloud/v1alpha1
         kind: RedisService
         metadata: {name: cache}
         spec:

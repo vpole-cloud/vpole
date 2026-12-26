@@ -32,7 +32,7 @@ public sealed class FunctionSecretRolloutTests
     {
         var labels = new Dictionary<string, string>(Identity.ToDictionary())
         {
-            ["pole.io/function-revision-id"] = "current",
+            ["vpole.cloud/function-revision-id"] = "current",
         };
         var deployment = new V1Deployment
         {
@@ -71,7 +71,7 @@ public sealed class FunctionSecretRolloutTests
         switch (scenario)
         {
             case "old-revision":
-                pod.Metadata.Labels["pole.io/function-revision-id"] = "previous";
+                pod.Metadata.Labels["vpole.cloud/function-revision-id"] = "previous";
                 break;
             case "terminating":
                 pod.Metadata.DeletionTimestamp = DateTime.UtcNow;
@@ -86,7 +86,7 @@ public sealed class FunctionSecretRolloutTests
                 pods.Items.Clear();
                 break;
             case "wrong-owner":
-                pod.Metadata.Labels["pole.io/tenant-id"] = "other";
+                pod.Metadata.Labels["vpole.cloud/tenant-id"] = "other";
                 break;
         }
 

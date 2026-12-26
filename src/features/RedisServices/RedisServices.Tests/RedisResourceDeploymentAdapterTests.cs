@@ -122,10 +122,10 @@ public sealed class RedisResourceDeploymentAdapterTests
                 .GetProperty("storageClassName")
                 .GetString());
         var annotations = root.GetProperty("metadata").GetProperty("annotations");
-        Assert.Equal(DeploymentId, annotations.GetProperty("pole.server/resourceDeploymentId").GetString());
-        Assert.Equal(RuntimeCellId, annotations.GetProperty("pole.server/runtimeCellId").GetString());
-        Assert.Equal(TargetId, annotations.GetProperty("pole.server/deploymentTargetId").GetString());
-        Assert.Equal("1", annotations.GetProperty("pole.server/deploymentGeneration").GetString());
+        Assert.Equal(DeploymentId, annotations.GetProperty("vpole.cloud/resource-deployment-id").GetString());
+        Assert.Equal(RuntimeCellId, annotations.GetProperty("vpole.cloud/runtime-cell-id").GetString());
+        Assert.Equal(TargetId, annotations.GetProperty("vpole.cloud/deployment-target-id").GetString());
+        Assert.Equal("1", annotations.GetProperty("vpole.cloud/deployment-generation").GetString());
         var podSpec = root.GetProperty("spec").GetProperty("template").GetProperty("spec");
         var resources = podSpec.GetProperty("containers")[0].GetProperty("resources");
         Assert.Equal("250m", resources.GetProperty("requests").GetProperty("cpu").GetString());

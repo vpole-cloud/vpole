@@ -180,7 +180,7 @@ public sealed partial class PoleE2EFixture
             {
                 var sources = await ReadKubectlJsonAsync(
                     [
-                        "get", "clusters.postgresql.cnpg.io", "-n", ns, "-l", "pole.io/resource-id=" + resourceId, "-o",
+                        "get", "clusters.postgresql.cnpg.io", "-n", ns, "-l", "vpole.cloud/resource-id=" + resourceId, "-o",
                         "json"
                     ],
                     token);
@@ -281,7 +281,7 @@ public sealed partial class PoleE2EFixture
                 var projectedVersion = await ReadKubectlJsonAsync(
                     [
                         "get", "secret", name, "-n", ns, "-o",
-                        @"jsonpath={.metadata.annotations.pole\.io/secret-version}"
+                        @"jsonpath={.metadata.annotations.vpole\.cloud/secret-version}"
                     ],
                     token);
                 return projectedVersion.GetInt64() == version;

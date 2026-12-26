@@ -21,7 +21,7 @@ public static class KubernetesWorkloadObservation
     ///     The placement generation that was applied. The controller carries it on itself, so a release that leaves the pod
     ///     template alone keeps its pods.
     /// </summary>
-    public const string GenerationAnnotation = "pole.server/deploymentGeneration";
+    public const string GenerationAnnotation = "vpole.cloud/deployment-generation";
 
     /// <summary>The image would run as root, which runtime cells do not allow.</summary>
     public const string ImageRunsAsRoot = "ImageRunsAsRoot";

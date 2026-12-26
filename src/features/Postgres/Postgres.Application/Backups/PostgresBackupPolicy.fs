@@ -26,9 +26,9 @@ module internal PostgresBackupPolicy =
     type PolicyDisposition = Active | Retired
 
     // This annotation group belongs to this provider. Ordinary Cluster updates preserve it.
-    let private policyKey = "backups.pole.io/policy-id"
-    let private revisionKey = "backups.pole.io/policy-revision"
-    let private retiredKey = "backups.pole.io/retired"
+    let private policyKey = "backups.vpole.cloud/policy-id"
+    let private revisionKey = "backups.vpole.cloud/policy-revision"
+    let private retiredKey = "backups.vpole.cloud/retired"
 
     let private annotation current key = value current ["metadata"; "annotations"; key]
 

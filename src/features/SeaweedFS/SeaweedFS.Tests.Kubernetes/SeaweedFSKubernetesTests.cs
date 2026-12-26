@@ -28,7 +28,7 @@ public sealed class SeaweedFSKubernetesTests(
     KubernetesClusterFixture fixture
 ) : KubernetesIntegrationTestBase(fixture)
 {
-    private const string ComputePoolLabel = "pole.dev/compute-pool";
+    private const string ComputePoolLabel = "vpole.cloud/compute-pool";
 
     /// <summary>
     ///     The placement leaves exactly one node for each of the three gateways, so a rollout that first starts a fourth
@@ -156,7 +156,7 @@ public sealed class SeaweedFSKubernetesTests(
         string component,
         CancellationToken ct) => (await Kubernetes.CoreV1.ListNamespacedPodAsync(
         NamespaceName,
-        labelSelector: $"pole.io/resource-deployment-id={deployment.Id},app.kubernetes.io/component={component}",
+        labelSelector: $"vpole.cloud/resource-deployment-id={deployment.Id},app.kubernetes.io/component={component}",
         cancellationToken: ct)).Items;
 
     private static bool IsUnschedulable(V1Pod pod) => pod.Status?.Conditions?.Any(condition =>
@@ -228,7 +228,7 @@ public sealed class SeaweedFSKubernetesTests(
                     [],
                     [
                         new ResourceDeploymentToleration(
-                            "pole.dev/dedicated",
+                            "vpole.cloud/dedicated",
                             ComputeTolerationOperator.Equal,
                             "isolated",
                             ComputeTaintEffect.NoSchedule,

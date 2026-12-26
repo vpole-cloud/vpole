@@ -51,7 +51,7 @@ public abstract partial class DeclarativePipelineTestBase
             documents.Add(
                 new JsonObject
                 {
-                    ["apiVersion"] = "pole.io/v1alpha1",
+                    ["apiVersion"] = "gitops.vpole.cloud/v1alpha1",
                     ["kind"] = "IsolationScope",
                     ["metadata"] = new JsonObject { ["name"] = scope },
                     ["spec"] = new JsonObject { ["resourceGroup"] = "demo" },

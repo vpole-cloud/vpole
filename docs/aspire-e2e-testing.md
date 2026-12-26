@@ -346,7 +346,7 @@ are unchanged by this fixture.
 
 Independent worktrees may run tests against the same lab. They resolve the state and lifecycle lock
 beneath the primary worktree, but derive distinct worktree IDs from their own Git metadata. Every
-test namespace is labeled with `pole.dev/owned-by`, that stable worktree ID, and a test-host run ID.
+test namespace is labeled with `vpole.cloud/owned-by`, that stable worktree ID, and a test-host run ID.
 Normal fixture teardown targets only exact owned namespaces, and lab lifecycle commands are
 serialized by the shared lock. Disposable Testcontainers and Aspire containers carry the same
 identity labels; the recovery and audit commands include them as well.

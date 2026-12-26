@@ -64,7 +64,7 @@ public readonly record struct RedisInKubernetes(
         new Dictionary<string, string>
         {
             { "app.kubernetes.io/managed-by", "pole-server" },
-            { "pole.server/redisId", Redis.Id },
+            { "vpole.cloud/redis-id", Redis.Id },
             { PoleStorageLabels.ResourceName, Redis.Name },
             { PoleStorageLabels.ResourceType, RedisResourceDeployment.ResourceType.Value },
         }.ToImmutableDictionary();
@@ -118,7 +118,7 @@ public readonly record struct RedisInKubernetes(
                 {
                     MatchLabels = new Dictionary<string, string>
                     {
-                        { "pole.io/resource-id", Redis.Id },
+                        { "vpole.cloud/resource-id", Redis.Id },
                     },
                 },
                 Template = new V1PodTemplateSpec
@@ -179,7 +179,7 @@ public readonly record struct RedisInKubernetes(
                 ClusterIP = "None", // Headless service for StatefulSet
                 Selector = new Dictionary<string, string>
                 {
-                    { "pole.io/resource-id", Redis.Id },
+                    { "vpole.cloud/resource-id", Redis.Id },
                 },
                 Ports = new List<V1ServicePort>
                 {
@@ -207,12 +207,12 @@ public readonly record struct RedisInKubernetes(
         if (deploymentMetadata is null)
             return annotations;
 
-        annotations["pole.server/resourceDeploymentId"] = deploymentMetadata.ResourceDeploymentId;
-        annotations["pole.server/runtimeCellId"] = deploymentMetadata.RuntimeCellId;
-        annotations["pole.server/deploymentTargetId"] = deploymentMetadata.DeploymentTargetId;
-        annotations["pole.server/deploymentGeneration"]
+        annotations["vpole.cloud/resource-deployment-id"] = deploymentMetadata.ResourceDeploymentId;
+        annotations["vpole.cloud/runtime-cell-id"] = deploymentMetadata.RuntimeCellId;
+        annotations["vpole.cloud/deployment-target-id"] = deploymentMetadata.DeploymentTargetId;
+        annotations["vpole.cloud/deployment-generation"]
             = deploymentMetadata.DesiredGeneration.ToString(CultureInfo.InvariantCulture);
-        annotations["pole.server/deploymentRequestedAtUtc"] = deploymentMetadata.RequestedAtUtc
+        annotations["vpole.cloud/deployment-requested-at"] = deploymentMetadata.RequestedAtUtc
             .ToUniversalTime()
             .ToString("O", CultureInfo.InvariantCulture);
         return annotations;

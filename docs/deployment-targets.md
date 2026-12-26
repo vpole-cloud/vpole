@@ -131,9 +131,9 @@ metadata:
 spec:
     endpointSelector:
         matchExpressions:
-            - key: io.cilium.k8s.namespace.labels.pole.io/tenant-id
+            - key: io.cilium.k8s.namespace.labels.vpole.cloud/tenant-id
               operator: Exists
-            - key: pole.io/resource-type
+            - key: vpole.cloud/resource-type
               operator: In
               values: [Postgres, SeaweedFS]
     enableDefaultDeny:

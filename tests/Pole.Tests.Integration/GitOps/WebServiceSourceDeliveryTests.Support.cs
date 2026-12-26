@@ -43,13 +43,13 @@ public abstract partial class DeclarativePipelineTestBase
         documents.Add(
             JsonNode.Parse(
                 """
-                {"apiVersion":"pole.io/v1alpha1","kind":"SourceRepository","metadata":{"name":"application"},
+                {"apiVersion":"gitops.vpole.cloud/v1alpha1","kind":"SourceRepository","metadata":{"name":"application"},
                  "spec":{"connection":"production","repositoryId":"42","branch":"main"}}
                 """)!);
         documents.Add(
             JsonNode.Parse(
                 """
-                {"apiVersion":"pole.io/v1alpha1","kind":"SourceBuildConfiguration",
+                {"apiVersion":"gitops.vpole.cloud/v1alpha1","kind":"SourceBuildConfiguration",
                  "metadata":{"name":"application-build"},"spec":{"repository":"application",
                  "webService":"demo-api","recipe":{"dockerfile":"FROM scratch"}}}
                 """)!);

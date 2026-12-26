@@ -93,7 +93,7 @@ public readonly record struct WebServiceInKubernetes(
     private readonly ImmutableDictionary<string, string> _defaultAnnotations = new Dictionary<string, string>
     {
         { "app.kubernetes.io/managed-by", "pole-server" },
-        { "pole.server/webServiceId", WebService.Id },
+        { "vpole.cloud/web-service-id", WebService.Id },
     }.ToImmutableDictionary();
 
     public ImmutableList<V1EnvVar> ResolvedEnvironment { get; init; } = [];
@@ -470,10 +470,10 @@ public readonly record struct WebServiceInKubernetes(
     {
         var annotations = _defaultAnnotations;
         if (ConfigurationHash is not null)
-            annotations = annotations.SetItem("pole.server/configurationHash", ConfigurationHash);
+            annotations = annotations.SetItem("vpole.cloud/configuration-hash", ConfigurationHash);
         if (WebService.RestartRevision is { } restartRevision)
             annotations = annotations.SetItem(
-                "pole.server/restartRevision",
+                "vpole.cloud/restart-revision",
                 restartRevision.ToString(CultureInfo.InvariantCulture));
         return annotations;
     }
@@ -485,23 +485,23 @@ public readonly record struct WebServiceInKubernetes(
             return _defaultAnnotations;
 
         var annotations = _defaultAnnotations
-            .SetItem("pole.server/revision", deploymentMetadata.Revision.ToString(CultureInfo.InvariantCulture))
+            .SetItem("vpole.cloud/revision", deploymentMetadata.Revision.ToString(CultureInfo.InvariantCulture))
             .SetItem(
-                "pole.server/deploymentRequestedAt",
+                "vpole.cloud/deployment-requested-at",
                 deploymentMetadata.RequestedAtUtc.ToString("O", CultureInfo.InvariantCulture));
 
         switch (deploymentMetadata)
         {
             case WebServiceReleaseDeploymentMetadata release:
-                annotations = annotations.SetItem("pole.server/releaseId", release.ReleaseId);
+                annotations = annotations.SetItem("vpole.cloud/release-id", release.ReleaseId);
                 break;
             case WebServiceResourceDeploymentMetadata deployment:
-                annotations = annotations.SetItem("pole.server/releaseId", deployment.ReleaseId)
-                    .SetItem("pole.server/resourceDeploymentId", deployment.ResourceDeploymentId)
-                    .SetItem("pole.server/runtimeCellId", deployment.RuntimeCellId)
-                    .SetItem("pole.server/deploymentTargetId", deployment.DeploymentTargetId)
+                annotations = annotations.SetItem("vpole.cloud/release-id", deployment.ReleaseId)
+                    .SetItem("vpole.cloud/resource-deployment-id", deployment.ResourceDeploymentId)
+                    .SetItem("vpole.cloud/runtime-cell-id", deployment.RuntimeCellId)
+                    .SetItem("vpole.cloud/deployment-target-id", deployment.DeploymentTargetId)
                     .SetItem(
-                        "pole.server/deploymentGeneration",
+                        "vpole.cloud/deployment-generation",
                         deployment.DesiredGeneration.ToString(CultureInfo.InvariantCulture));
                 break;
             default:

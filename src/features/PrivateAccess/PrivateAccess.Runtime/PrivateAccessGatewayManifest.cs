@@ -31,16 +31,16 @@ public sealed record PrivateAccessGatewaySettings(
 /// <summary>One gateway owns one tenant's access to one deployment target.</summary>
 public static class PrivateAccessGatewayManifest
 {
-    public const string TenantLabel = "pole.io/tenant-id";
-    public const string TargetLabel = "pole.io/deployment-target-id";
-    public const string RuntimeCellLabel = "pole.io/runtime-cell-id";
-    public const string DeploymentLabel = "pole.io/resource-deployment-id";
-    public const string GatewayLabel = "pole.io/private-access-gateway-id";
-    public const string NamespaceLabel = "pole.io/private-access-gateway";
+    public const string TenantLabel = "vpole.cloud/tenant-id";
+    public const string TargetLabel = "vpole.cloud/deployment-target-id";
+    public const string RuntimeCellLabel = "vpole.cloud/runtime-cell-id";
+    public const string DeploymentLabel = "vpole.cloud/resource-deployment-id";
+    public const string GatewayLabel = "vpole.cloud/private-access-gateway-id";
+    public const string NamespaceLabel = "vpole.cloud/private-access-gateway";
     public const string BaselineName = "pole-private-access-default-deny";
     public const string GatewayName = "pole-access-gateway";
     public const string IdentityFile = "/run/pole-access/identity.pfx";
-    public const string GenerationAnnotation = "pole.io/private-access-gateway-generation";
+    public const string GenerationAnnotation = "vpole.cloud/private-access-gateway-generation";
 
     public static string Namespace(PrivateAccessGatewayIdentity identity) =>
         PrivateAccessGatewayIds.IsCanonicalObjectId(identity.TenantId) &&

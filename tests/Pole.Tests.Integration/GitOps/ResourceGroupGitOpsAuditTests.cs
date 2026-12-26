@@ -83,7 +83,7 @@ public sealed class ResourceGroupGitOpsAuditTests(
         new(
             "scope.yaml",
             """
-            apiVersion: pole.io/v1alpha1
+            apiVersion: gitops.vpole.cloud/v1alpha1
             kind: IsolationScope
             metadata:
               name: audited-scope
@@ -98,7 +98,7 @@ public sealed class ResourceGroupGitOpsAuditTests(
         new(
             "group.yaml",
             $$"""
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: ResourceGroup
               metadata:
                 name: audited-group

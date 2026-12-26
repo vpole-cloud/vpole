@@ -69,7 +69,7 @@ public sealed class SecretAdoptionExecutionTests(
                     JsonSerializer.Serialize(
                         new
                         {
-                            apiVersion = "pole.io/v1alpha1",
+                            apiVersion = "gitops.vpole.cloud/v1alpha1",
                             kind = "Secret",
                             metadata = new { name = secret.Name },
                             spec = new { resourceGroup = group.Name, purpose = secret.Purpose, keys = secret.KeyNames },

@@ -19,10 +19,10 @@ module PostgresBackupManifests =
         [ PoleStorageLabels.TenantId, archive.Source.TenantId
           PoleStorageLabels.ResourceId, archive.Source.ResourceId
           PoleStorageLabels.ResourceGroupId, archive.Placement.ResourceGroupId
-          "pole.io/resource-deployment-id", archive.Placement.DeploymentId
-          "pole.io/deployment-target-id", archive.Placement.DeploymentTargetId
-          "pole.io/runtime-cell-id", archive.Placement.RuntimeCellId
-          "pole.io/isolation-scope-id", archive.Placement.IsolationScopeId ]
+          "vpole.cloud/resource-deployment-id", archive.Placement.DeploymentId
+          "vpole.cloud/deployment-target-id", archive.Placement.DeploymentTargetId
+          "vpole.cloud/runtime-cell-id", archive.Placement.RuntimeCellId
+          "vpole.cloud/isolation-scope-id", archive.Placement.IsolationScopeId ]
 
     let node value = JsonSerializer.SerializeToNode(value)
     let private resource api kind name (archive: BackupArchiveContext) spec =

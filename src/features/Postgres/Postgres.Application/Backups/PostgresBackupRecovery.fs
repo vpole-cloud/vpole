@@ -63,10 +63,10 @@ module private RecoveryObservation =
             if isNull native then return Ok Pending
             else
                 let labels =
-                    [ "pole.io/tenant-id", cluster.TenantId
-                      "pole.io/resource-id", cluster.Id
-                      "pole.io/runtime-cell-id", placement.RuntimeCellId
-                      "pole.io/resource-deployment-id", placement.DeploymentId ]
+                    [ "vpole.cloud/tenant-id", cluster.TenantId
+                      "vpole.cloud/resource-id", cluster.Id
+                      "vpole.cloud/runtime-cell-id", placement.RuntimeCellId
+                      "vpole.cloud/resource-deployment-id", placement.DeploymentId ]
                 if not (labelsMatch native labels) then return Error IdentityConflict
                 elif not (matchesNativeTarget request native) then return Error TargetMismatch
                 else

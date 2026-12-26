@@ -394,7 +394,7 @@ public sealed class SourceBuildE2ETests(
                 nativeImage = RequiredString(template.GetProperty("spec").GetProperty("containers")[0], "image"),
                 nativeRelease = RequiredString(
                     native.GetProperty("metadata").GetProperty("annotations"),
-                    "pole.server/releaseId"),
+                    "vpole.cloud/release-id"),
             });
     }
 
@@ -902,7 +902,7 @@ public sealed class SourceBuildE2ETests(
         Assert.Equal(expectedImageReference, RequiredString(podSpec.GetProperty("containers")[0], "image"));
         Assert.Equal(
             expectedReleaseId,
-            RequiredString(deployment.GetProperty("metadata").GetProperty("annotations"), "pole.server/releaseId"));
+            RequiredString(deployment.GetProperty("metadata").GetProperty("annotations"), "vpole.cloud/release-id"));
 
         var pullSecrets = podSpec.GetProperty("imagePullSecrets");
         Assert.True(

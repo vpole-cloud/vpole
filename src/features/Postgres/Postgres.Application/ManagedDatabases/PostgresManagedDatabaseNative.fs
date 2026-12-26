@@ -193,8 +193,8 @@ type PostgresManagedDatabaseNative() =
                 let affinity = field spec "affinity"
                 let status = value["status"]
                 if cluster.Spec.ReplicationMode <> PostgresReplicationMode.SynchronousHa || cluster.Spec.Instances < 3 ||
-                   not (label "pole.io/tenant-id" claim.TenantId && label "pole.io/runtime-cell-id" claim.Target.RuntimeCellId &&
-                        label "pole.io/resource-deployment-id" claim.Target.DeploymentId && label "pole.io/resource-id" claim.ClusterId) ||
+                   not (label "vpole.cloud/tenant-id" claim.TenantId && label "vpole.cloud/runtime-cell-id" claim.Target.RuntimeCellId &&
+                        label "vpole.cloud/resource-deployment-id" claim.Target.DeploymentId && label "vpole.cloud/resource-id" claim.ClusterId) ||
                    String.IsNullOrWhiteSpace meta.Uid || meta.DeletionTimestamp.HasValue || meta.Generation.GetValueOrDefault() <= 0L ||
                    text spec "instances" <> string cluster.Spec.Instances ||
                    text synchronous "method" <> "any" || text synchronous "number" <> "1" ||
@@ -204,7 +204,7 @@ type PostgresManagedDatabaseNative() =
                    text status "readyInstances" <> string cluster.Spec.Instances || String.IsNullOrWhiteSpace(text status "currentPrimary") then
                     return None
                 else
-                    let selector = $"pole.io/tenant-id={claim.TenantId},pole.io/runtime-cell-id={claim.Target.RuntimeCellId},pole.io/resource-deployment-id={claim.Target.DeploymentId}"
+                    let selector = $"vpole.cloud/tenant-id={claim.TenantId},vpole.cloud/runtime-cell-id={claim.Target.RuntimeCellId},vpole.cloud/resource-deployment-id={claim.Target.DeploymentId}"
                     let! pods = client.CoreV1.ListNamespacedPodAsync(claim.Target.KubernetesNamespace, labelSelector = selector, cancellationToken = ct)
                     let ready = pods.Items |> Seq.filter(fun pod ->
                         KubernetesOwnedWatchItem.ControlledBy(pod.Metadata, meta.Uid, "Cluster", "postgresql.cnpg.io/v1") &&

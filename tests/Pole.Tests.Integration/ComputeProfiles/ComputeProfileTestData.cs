@@ -57,7 +57,7 @@ internal static class ComputeProfileTestData
         var term = ComputeProfileNodeAffinityTerm.Create(
         [
             ComputeProfileNodeAffinityExpression.Create(
-                "pole.io/node-pool",
+                "vpole.cloud/node-pool",
                 ComputeNodeAffinityOperator.In,
                 ["general"]),
         ]);

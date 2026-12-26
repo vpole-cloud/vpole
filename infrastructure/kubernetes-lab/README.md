@@ -55,9 +55,9 @@ Node dependencies, so run `npm ci --prefix src/api/frontend` once after checkout
 Every test namespace has these labels:
 
 ```text
-pole.dev/owned-by=pole-tests
-pole.dev/worktree-id=<stable worktree id>
-pole.dev/test-run-id=<test-host run id>
+vpole.cloud/owned-by=pole-tests
+test.vpole.cloud/worktree-id=<stable worktree id>
+test.vpole.cloud/test-run-id=<test-host run id>
 ```
 
 Names also begin with `pole-<worktree-id>-`. Ordinary teardown deletes only the exact namespace it

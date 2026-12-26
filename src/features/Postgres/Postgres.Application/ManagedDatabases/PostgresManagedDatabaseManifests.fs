@@ -13,25 +13,25 @@ open Pole.Features.ResourceDeployments.Contracts
 [<RequireQualifiedAccess>]
 module PostgresManagedDatabaseManifests =
     [<Literal>]
-    let ClaimLabel = "pole.io/postgres-database-claim-id"
+    let ClaimLabel = "vpole.cloud/postgres-database-claim-id"
     [<Literal>]
-    let RevisionAnnotation = "pole.io/postgres-database-claim-revision"
+    let RevisionAnnotation = "vpole.cloud/postgres-database-claim-revision"
     let resourceName (claim: PostgresManagedDatabase) = $"pole-db-{claim.Id}"
     let policyName (claim: PostgresManagedDatabase) = $"pole-pg-database-{claim.Id}"
     let egressPolicyName (claim: PostgresManagedDatabase) = $"pole-pg-database-egress-{claim.Id}"
     let clusterName (claim: PostgresManagedDatabase) = $"pg-{claim.ClusterId}"
 
     let labels (claim: PostgresManagedDatabase) =
-        dict [ "pole.io/tenant-id", claim.TenantId
-               "pole.io/runtime-cell-id", claim.Target.RuntimeCellId
-               "pole.io/resource-deployment-id", claim.Target.DeploymentId
-               "pole.io/postgres-cluster-id", claim.ClusterId
+        dict [ "vpole.cloud/tenant-id", claim.TenantId
+               "vpole.cloud/runtime-cell-id", claim.Target.RuntimeCellId
+               "vpole.cloud/resource-deployment-id", claim.Target.DeploymentId
+               "vpole.cloud/postgres-cluster-id", claim.ClusterId
                ClaimLabel, claim.Id ]
 
     let podLabels (claim: PostgresManagedDatabase) =
-        dict [ "pole.io/tenant-id", claim.TenantId
-               "pole.io/runtime-cell-id", claim.Target.RuntimeCellId
-               "pole.io/resource-deployment-id", claim.Target.DeploymentId ]
+        dict [ "vpole.cloud/tenant-id", claim.TenantId
+               "vpole.cloud/runtime-cell-id", claim.Target.RuntimeCellId
+               "vpole.cloud/resource-deployment-id", claim.Target.DeploymentId ]
 
     let annotations (claim: PostgresManagedDatabase) =
         dict [ RevisionAnnotation, claim.Revision.ToString(CultureInfo.InvariantCulture) ]
@@ -81,10 +81,10 @@ module PostgresManagedDatabaseManifests =
                schemas = [| {| name = "public"; owner = claim.Username; ensure = "present" |} |] |} |}
 
     let private sourceLabels (claim: PostgresManagedDatabase) (source: ResourceDeploymentRuntimePlacementDto) =
-        dict [ "pole.io/tenant-id", claim.TenantId
-               "pole.io/runtime-cell-id", source.RuntimeCellId
-               "pole.io/resource-deployment-id", source.DeploymentId
-               "pole.io/resource-id", claim.Owner.ResourceId
+        dict [ "vpole.cloud/tenant-id", claim.TenantId
+               "vpole.cloud/runtime-cell-id", source.RuntimeCellId
+               "vpole.cloud/resource-deployment-id", source.DeploymentId
+               "vpole.cloud/resource-id", claim.Owner.ResourceId
                "app.kubernetes.io/component", claim.Source.Component ]
 
     let private postgresPort () = ResizeArray [ V1NetworkPolicyPort(Protocol = "TCP", Port = IntOrString.op_Implicit(5432)) ]
@@ -95,8 +95,8 @@ module PostgresManagedDatabaseManifests =
             peers.Add(V1NetworkPolicyPeer(
                 NamespaceSelector = V1LabelSelector(MatchLabels = dict [
                     "kubernetes.io/metadata.name", source.KubernetesNamespace
-                    "pole.io/tenant-id", claim.TenantId
-                    "pole.io/runtime-cell-id", source.RuntimeCellId ]),
+                    "vpole.cloud/tenant-id", claim.TenantId
+                    "vpole.cloud/runtime-cell-id", source.RuntimeCellId ]),
                 PodSelector = V1LabelSelector(MatchLabels = sourceLabels claim source)))
         let ingress = V1NetworkPolicyIngressRule(
             Ports = postgresPort (),
@@ -115,8 +115,8 @@ module PostgresManagedDatabaseManifests =
         let cluster = V1NetworkPolicyPeer(
             NamespaceSelector = V1LabelSelector(MatchLabels = dict [
                 "kubernetes.io/metadata.name", claim.Target.KubernetesNamespace
-                "pole.io/tenant-id", claim.TenantId
-                "pole.io/runtime-cell-id", claim.Target.RuntimeCellId ]),
+                "vpole.cloud/tenant-id", claim.TenantId
+                "vpole.cloud/runtime-cell-id", claim.Target.RuntimeCellId ]),
             PodSelector = V1LabelSelector(MatchLabels = podLabels claim))
         V1NetworkPolicy(
             ApiVersion = "networking.k8s.io/v1", Kind = "NetworkPolicy",

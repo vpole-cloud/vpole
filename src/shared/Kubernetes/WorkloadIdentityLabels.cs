@@ -17,13 +17,13 @@ public sealed record WorkloadIdentityLabels(
 {
     public Dictionary<string, string> ToDictionary() => new(StringComparer.Ordinal)
     {
-        ["pole.io/tenant-id"] = TenantId,
-        ["pole.io/resource-group-id"] = ResourceGroupId,
-        ["pole.io/isolation-scope-id"] = IsolationScopeId,
-        ["pole.io/runtime-cell-id"] = RuntimeCellId,
-        ["pole.io/deployment-target-id"] = DeploymentTargetId,
-        ["pole.io/resource-type"] = ResourceType,
-        ["pole.io/resource-id"] = ResourceId,
-        ["pole.io/resource-deployment-id"] = ResourceDeploymentId,
+        ["vpole.cloud/tenant-id"] = TenantId,
+        ["vpole.cloud/resource-group-id"] = ResourceGroupId,
+        ["vpole.cloud/isolation-scope-id"] = IsolationScopeId,
+        ["vpole.cloud/runtime-cell-id"] = RuntimeCellId,
+        ["vpole.cloud/deployment-target-id"] = DeploymentTargetId,
+        ["vpole.cloud/resource-type"] = ResourceType,
+        ["vpole.cloud/resource-id"] = ResourceId,
+        ["vpole.cloud/resource-deployment-id"] = ResourceDeploymentId,
     };
 }

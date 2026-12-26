@@ -18,7 +18,7 @@ public sealed partial class PoleE2EFixture
         var recorded = _kubernetesNamespaces.TryGetValue(groupId, out var owned)
             ? owned
             : throw new InvalidOperationException("No owned namespace was recorded for the image service.");
-        var selector = $"pole.io/resource-id={serviceId}";
+        var selector = $"vpole.cloud/resource-id={serviceId}";
         await TestWait.UntilAsync(
             async probe =>
             {

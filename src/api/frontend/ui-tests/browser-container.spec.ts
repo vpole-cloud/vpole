@@ -20,7 +20,7 @@ interface TestRuntime {
 const test = base.extend<{ runtime: TestRuntime }>({
   runtime: async ({}, use, testInfo) => {
     const real = containerCli()
-    const label = `pole.dev/ui-test-case=${randomBytes(6).toString('hex')}`
+    const label = `test.vpole.cloud/ui-test-case=${randomBytes(6).toString('hex')}`
     const containers = () =>
       execFileSync(real, ['ps', '--all', '--quiet', '--filter', `label=${label}`], {
         encoding: 'utf8',

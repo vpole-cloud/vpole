@@ -28,7 +28,7 @@ public sealed class GitRepositorySnapshotTests(
     public async Task RegisteredAdapterReadsYamlOnlyRepositoryAndFeedsCurrentCompiler()
     {
         const string manifest = """
-                                apiVersion: pole.io/v1alpha1
+                                apiVersion: gitops.vpole.cloud/v1alpha1
                                 kind: ResourceGroup
                                 metadata:
                                   name: repository-group

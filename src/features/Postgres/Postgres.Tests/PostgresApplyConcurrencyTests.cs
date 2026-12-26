@@ -37,7 +37,7 @@ public sealed class PostgresApplyConcurrencyTests
         Assert.True(JsonNode.DeepEquals(api.Updates[0]["spec"], api.Updates[1]["spec"]));
         Assert.Equal(
             TestData.TenantId,
-            api.Updates[1]["metadata"]!["labels"]!["pole.io/tenant-id"]!.GetValue<string>());
+            api.Updates[1]["metadata"]!["labels"]!["vpole.cloud/tenant-id"]!.GetValue<string>());
         Assert.Equal("operator-label", api.Updates[1]["metadata"]!["labels"]!["cnpg.io/cluster"]!.GetValue<string>());
         Assert.Equal(
             "operator-annotation",
@@ -80,13 +80,13 @@ public sealed class PostgresApplyConcurrencyTests
                     current["spec"]!["instances"] = 9;
                     break;
                 case "tenant":
-                    current["metadata"]!["labels"]!["pole.io/tenant-id"] = "other-tenant";
+                    current["metadata"]!["labels"]!["vpole.cloud/tenant-id"] = "other-tenant";
                     break;
                 case "deployment":
-                    current["metadata"]!["labels"]!["pole.io/resource-deployment-id"] = "other-deployment";
+                    current["metadata"]!["labels"]!["vpole.cloud/resource-deployment-id"] = "other-deployment";
                     break;
                 case "generation":
-                    current["metadata"]!["labels"]!["pole.io/deployment-generation"] = "99";
+                    current["metadata"]!["labels"]!["vpole.cloud/deployment-generation"] = "99";
                     break;
                 case "native-generation":
                     current["metadata"]!["generation"] = 2;
@@ -98,7 +98,7 @@ public sealed class PostgresApplyConcurrencyTests
                     current["metadata"]!["ownerReferences"] = new JsonArray(new JsonObject { ["uid"] = "other-owner" });
                     break;
                 case "revision":
-                    current["metadata"]!["annotations"]!["pole.server/revision"] = "99";
+                    current["metadata"]!["annotations"]!["vpole.cloud/revision"] = "99";
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(mutation));

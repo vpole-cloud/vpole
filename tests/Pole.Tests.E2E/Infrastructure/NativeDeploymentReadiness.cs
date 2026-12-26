@@ -19,9 +19,9 @@ internal static class NativeDeploymentReadiness
         var spec = deployment.GetProperty("spec");
         var template = spec.GetProperty("template");
         if (!deployment.GetProperty("metadata").TryGetProperty("annotations", out var annotations) ||
-            !Matches(annotations, "pole.server/revision", resourceRevision) || !Matches(
+            !Matches(annotations, "vpole.cloud/revision", resourceRevision) || !Matches(
                 annotations,
-                "pole.server/deploymentGeneration",
+                "vpole.cloud/deployment-generation",
                 desiredGeneration))
             return false;
         var container = template.GetProperty("spec").GetProperty("containers")[0];

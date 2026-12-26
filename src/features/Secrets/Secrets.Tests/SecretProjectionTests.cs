@@ -80,9 +80,9 @@ public sealed class SecretProjectionTests
         Assert.Single(manifest.Data);
         Assert.Equal("private-password", Encoding.UTF8.GetString(manifest.Data["PGPASSWORD"]));
         Assert.Equal("namespace", manifest.Metadata.NamespaceProperty);
-        Assert.Equal("target", manifest.Metadata.Labels["pole.io/deployment-target-id"]);
-        Assert.Equal(projection.BindingId, manifest.Metadata.Labels["pole.io/secret-binding-id"]);
-        Assert.Equal("1", manifest.Metadata.Annotations["pole.io/secret-version"]);
+        Assert.Equal("target", manifest.Metadata.Labels["vpole.cloud/deployment-target-id"]);
+        Assert.Equal(projection.BindingId, manifest.Metadata.Labels["vpole.cloud/secret-binding-id"]);
+        Assert.Equal("1", manifest.Metadata.Annotations["vpole.cloud/secret-version"]);
         Assert.DoesNotContain("private-", JsonSerializer.Serialize(manifest.Metadata));
         Assert.DoesNotContain("private-", JsonSerializer.Serialize(projection));
     }

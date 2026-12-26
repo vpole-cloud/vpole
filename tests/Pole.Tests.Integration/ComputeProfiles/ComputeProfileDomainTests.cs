@@ -329,7 +329,7 @@ public sealed class ComputeProfileDomainTests
         var requiredTerm = ComputeProfileNodeAffinityTerm.Create(
         [
             ComputeProfileNodeAffinityExpression.Create(
-                "pole.io/node-pool",
+                "vpole.cloud/node-pool",
                 ComputeNodeAffinityOperator.In,
                 ["accelerated"]),
         ]);

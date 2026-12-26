@@ -35,7 +35,7 @@ public sealed class WebServiceSecretRotationTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
-    private const string HashAnnotation = "pole.server/configurationHash";
+    private const string HashAnnotation = "vpole.cloud/configuration-hash";
     private const string PlainValue = "plain-value-of-the-service";
     private const string FirstToken = "first-token-of-the-service";
     private const string SecondToken = "second-token-of-the-service";

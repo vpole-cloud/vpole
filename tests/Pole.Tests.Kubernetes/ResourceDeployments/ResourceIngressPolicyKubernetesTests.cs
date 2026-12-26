@@ -108,9 +108,9 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
             "application",
             new Dictionary<string, string>
             {
-                ["pole.io/tenant-id"] = TenantId,
-                ["pole.io/runtime-cell-id"] = CellId,
-                ["pole.io/resource-deployment-id"] = DeploymentId,
+                ["vpole.cloud/tenant-id"] = TenantId,
+                ["vpole.cloud/runtime-cell-id"] = CellId,
+                ["vpole.cloud/resource-deployment-id"] = DeploymentId,
             },
             8080,
             ct);
@@ -285,9 +285,9 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         request => purpose == "web-http01"
             ? ImmutableDictionary<string, string>.Empty.Add("acme.cert-manager.io/http01-solver", "true")
             : ImmutableDictionary<string, string>.Empty
-                .Add("pole.io/tenant-id", request.TenantId)
-                .Add("pole.io/runtime-cell-id", request.RuntimeCellId)
-                .Add("pole.io/resource-deployment-id", request.ResourceDeploymentId),
+                .Add("vpole.cloud/tenant-id", request.TenantId)
+                .Add("vpole.cloud/runtime-cell-id", request.RuntimeCellId)
+                .Add("vpole.cloud/resource-deployment-id", request.ResourceDeploymentId),
         (_, sources) => sources.Get("public-ingress"));
 
     private ResourceIngressPolicyRequest Request(string purpose, ImmutableList<int> ports) => new(

@@ -13,9 +13,9 @@ internal sealed class SeaweedFSIngress(
 {
     private static ImmutableDictionary<string, string> Labels(ResourceIngressPolicyRequest request) =>
         ImmutableDictionary<string, string>.Empty
-            .Add("pole.io/tenant-id", request.TenantId)
-            .Add("pole.io/runtime-cell-id", request.RuntimeCellId)
-            .Add("pole.io/resource-deployment-id", request.ResourceDeploymentId);
+            .Add("vpole.cloud/tenant-id", request.TenantId)
+            .Add("vpole.cloud/runtime-cell-id", request.RuntimeCellId)
+            .Add("vpole.cloud/resource-deployment-id", request.ResourceDeploymentId);
 
     internal static readonly int[] InternalPorts = [5432, 8333, 8444, 8888, 9333, 18444, 18888, 19333];
     private static readonly int[] OperatorPorts = [9333, 8888, 19333, 18888, 18444];

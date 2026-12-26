@@ -12,14 +12,14 @@ public abstract partial class DeclarativePipelineTestBase
         new(
             "scope.yaml",
             $$"""
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: IsolationScope
               metadata:
                 name: tenant-private
               spec:
                 resourceGroup: {{group}}
               ---
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: ResourceGroup
               metadata:
                 name: {{group}}

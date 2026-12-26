@@ -760,7 +760,7 @@ public sealed class StorageObservationStoreTests(
                     Labels = new Dictionary<string, string> { ["app.kubernetes.io/raw"] = "native-canary" },
                     Annotations = new Dictionary<string, string>
                     {
-                        ["pole.io/raw"] = "native-canary",
+                        ["vpole.cloud/raw"] = "native-canary",
                         ["storageclass.kubernetes.io/is-default-class"] = "true",
                     },
                 },

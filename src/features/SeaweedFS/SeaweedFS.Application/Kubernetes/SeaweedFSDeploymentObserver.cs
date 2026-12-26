@@ -42,7 +42,7 @@ internal sealed class SeaweedFSDeploymentObserver(
         var observed = replicas.Sum(key => (int?)status[key]?["replicas"] ?? 0);
         var ready = replicas.Sum(key => (int?)status[key]?["readyReplicas"] ?? 0);
         var current = (long?)cluster["metadata"]?["generation"] == (long?)status["observedGeneration"] &&
-            (string?)cluster["metadata"]?["annotations"]?["pole.io/desired-generation"] ==
+            (string?)cluster["metadata"]?["annotations"]?["vpole.cloud/desired-generation"] ==
             deployment.DesiredGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (service.Spec.Metadata is DedicatedPostgresSeaweedFSMetadata)
         {

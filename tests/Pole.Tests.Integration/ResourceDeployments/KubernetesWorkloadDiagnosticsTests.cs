@@ -97,7 +97,7 @@ public sealed class KubernetesWorkloadDiagnosticsTests
     {
         var own = Pod();
         var foreign = Pod("foreign-uid");
-        foreign.Metadata.Labels["pole.io/tenant-id"] = "foreign";
+        foreign.Metadata.Labels["vpole.cloud/tenant-id"] = "foreign";
         var wrong = Pod("wrong-uid");
         wrong.Metadata.OwnerReferences[0].Uid = "wrong-controller";
         using var handler = new Handler(request =>

@@ -39,19 +39,19 @@ public sealed class FunctionRevisionManifestTests
         Assert.Equal("0", deployment.Metadata.Annotations[FunctionRevisionInKubernetes.ScaleGenerationAnnotation]);
         Assert.Equal(1, deployment.Spec.RevisionHistoryLimit);
         Assert.Equal("Recreate", deployment.Spec.Strategy.Type);
-        Assert.Equal(subject.App.Id, deployment.Metadata.Labels["pole.io/function-app-id"]);
-        Assert.Equal(subject.Revision.Id, deployment.Metadata.Labels["pole.io/function-revision-id"]);
-        Assert.Equal("function-app", deployment.Metadata.Labels["pole.io/resource-type"]);
+        Assert.Equal(subject.App.Id, deployment.Metadata.Labels["vpole.cloud/function-app-id"]);
+        Assert.Equal(subject.Revision.Id, deployment.Metadata.Labels["vpole.cloud/function-revision-id"]);
+        Assert.Equal("function-app", deployment.Metadata.Labels["vpole.cloud/resource-type"]);
         Assert.Equal(
             subject.Placement.IsolationScopeId,
-            deployment.Spec.Template.Metadata.Labels["pole.io/isolation-scope-id"]);
+            deployment.Spec.Template.Metadata.Labels["vpole.cloud/isolation-scope-id"]);
         Assert.Equal(
             subject.Placement.ResourceDeploymentId,
-            deployment.Spec.Template.Metadata.Labels["pole.io/resource-deployment-id"]);
-        Assert.Equal(subject.App.TenantId, deployment.Spec.Template.Metadata.Labels["pole.io/tenant-id"]);
+            deployment.Spec.Template.Metadata.Labels["vpole.cloud/resource-deployment-id"]);
+        Assert.Equal(subject.App.TenantId, deployment.Spec.Template.Metadata.Labels["vpole.cloud/tenant-id"]);
         Assert.Equal(
             subject.Placement.RuntimeCellId,
-            deployment.Spec.Template.Metadata.Labels["pole.io/runtime-cell-id"]);
+            deployment.Spec.Template.Metadata.Labels["vpole.cloud/runtime-cell-id"]);
         Assert.Equal(deployment.Spec.Template.Metadata.Labels, subject.ToService().Metadata.Labels);
         Assert.Equal(
             deployment.Spec.Selector.MatchLabels,
@@ -150,8 +150,8 @@ public sealed class FunctionRevisionManifestTests
         Assert.Equal("fn-507f1f77bcf86cd799439011-r3-agent", service.Metadata.Name);
         Assert.Equal("ClusterIP", service.Spec.Type);
         Assert.False(service.Spec.PublishNotReadyAddresses);
-        Assert.Equal(subject.App.Id, service.Spec.Selector["pole.io/function-app-id"]);
-        Assert.Equal(subject.Revision.Id, service.Spec.Selector["pole.io/function-revision-id"]);
+        Assert.Equal(subject.App.Id, service.Spec.Selector["vpole.cloud/function-app-id"]);
+        Assert.Equal(subject.Revision.Id, service.Spec.Selector["vpole.cloud/function-revision-id"]);
         var port = Assert.Single(service.Spec.Ports);
         Assert.Equal(FunctionRevisionInKubernetes.AgentPort, port.Port);
         Assert.Equal(FunctionRevisionInKubernetes.AgentPort.ToString(), port.TargetPort.Value);

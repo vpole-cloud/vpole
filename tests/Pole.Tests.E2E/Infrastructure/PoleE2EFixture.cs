@@ -1087,7 +1087,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
                 {
                     Name = $"pole-observation-{Guid.NewGuid():N}",
                     Labels = Identity.NamespaceLabels.ToDictionary(pair => pair.Key, pair => pair.Value),
-                    Annotations = new Dictionary<string, string> { ["pole.io/testing-canary"] = canary },
+                    Annotations = new Dictionary<string, string> { ["vpole.cloud/testing-canary"] = canary },
                 },
                 // A Kubernetes qualified provisioner may contain a 253-character DNS
                 // prefix and a 63-character suffix; it need not be a CSI driver in use.

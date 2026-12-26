@@ -259,7 +259,7 @@ public sealed class RedisCommandParityTests(
     private static ManifestFile DeclaredConnection() => new(
         "connection.yaml",
         $$"""
-          apiVersion: pole.io/v1alpha1
+          apiVersion: gitops.vpole.cloud/v1alpha1
           kind: ResourceConnection
           metadata:
             name: declared

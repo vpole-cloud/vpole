@@ -57,7 +57,7 @@ def manifests(stage, image, nodes, data_node=""):
                           "persistence": {"enabled": True, "resources": {"requests": {"storage": "1Gi"}}, "storageClassName": "local-path"}})
         gateway = component("s3")
         gateway.update({"configSecret": {"name": "bootstrap", "key": "s3.json"},
-                        "labels": {"pole.io/resource-deployment-id": "seaweedfs-acceptance"}})
+                        "labels": {"vpole.cloud/resource-deployment-id": "seaweedfs-acceptance"}})
         result = [resource("Seaweed", "store", {"image": image, "volumeServerDiskCount": 1,
                     "master": master, "volume": volume, "filer": filer, "s3": gateway})]
         if nodes == 3:
