@@ -668,18 +668,19 @@ public sealed class FunctionInvocationDispatcher(
         if (observation.Value!.Status is not (StartedFunctionAttemptStatus or CompletedFunctionAttemptStatus))
             return;
 
-        var startedAtUtc = timeProvider.GetUtcNow();
+        // Taken before the start is saved, because this status can already be the final one.
+        var observedAtUtc = timeProvider.GetUtcNow();
         var seenByServer = timeProvider.GetElapsedTime(executeSentTimestamp);
-        var running = invocation.MarkRunning(invocation.Lease!.Token, startedAtUtc);
+        var running = invocation.MarkRunning(invocation.Lease!.Token, observedAtUtc);
         if (!await SaveTransitionAsync(
                 invocation,
                 running,
-                FunctionMeterEvent.Started(running, startedAtUtc),
+                FunctionMeterEvent.Started(running, observedAtUtc),
                 cancellationToken))
             return;
         if (observation.Value.Status is CompletedFunctionAttemptStatus completed)
         {
-            await CompleteObservedAsync(running, revision, completed, seenByServer, cancellationToken);
+            await CompleteObservedAsync(running, revision, completed, observedAtUtc, seenByServer, cancellationToken);
             return;
         }
 
@@ -739,6 +740,7 @@ public sealed class FunctionInvocationDispatcher(
                 running,
                 revision,
                 completed,
+                timeProvider.GetUtcNow(),
                 timeProvider.GetElapsedTime(executeSentTimestamp),
                 cancellationToken);
             return;
@@ -749,13 +751,13 @@ public sealed class FunctionInvocationDispatcher(
         FunctionInvocation running,
         FunctionRevision revision,
         CompletedFunctionAttemptStatus completed,
+        DateTimeOffset completedAtUtc,
         TimeSpan seenByServer,
         CancellationToken cancellationToken)
     {
         var duration = FunctionExecutionTime.InMilliseconds(completed, seenByServer);
         if (completed.Outcome == FunctionAttemptOutcome.Succeeded)
         {
-            var completedAtUtc = timeProvider.GetUtcNow();
             var succeeded = running.Succeed(running.Lease!.Token, completedAtUtc);
             await SaveTransitionAsync(
                 running,
@@ -770,7 +772,7 @@ public sealed class FunctionInvocationDispatcher(
             completed.Failure?.Message ?? "The Function Timer attempt failed.",
             completed.Outcome is FunctionAttemptOutcome.RetryableFailure or FunctionAttemptOutcome.TimedOut
                 or FunctionAttemptOutcome.PlatformFailure);
-        await CompleteFailureAsync(running, revision, failure, cancellationToken, duration);
+        await CompleteFailureAsync(running, revision, failure, cancellationToken, completedAtUtc, duration);
     }
 
     private async Task CompleteFailureAsync(
@@ -778,9 +780,11 @@ public sealed class FunctionInvocationDispatcher(
         FunctionRevision? revision,
         FunctionInvocationError error,
         CancellationToken cancellationToken,
+        DateTimeOffset? completedAtUtc = null,
         long executionDurationMilliseconds = 0)
     {
         var now = timeProvider.GetUtcNow();
+        var endedAtUtc = completedAtUtc ?? now;
         FunctionInvocation completed;
         FunctionMeterOutcome outcome;
         if (error.Retryable && invocation.CanRetry)
@@ -794,12 +798,12 @@ public sealed class FunctionInvocationDispatcher(
         }
         else
         {
-            completed = invocation.Fail(invocation.Lease!.Token, error, now);
+            completed = invocation.Fail(invocation.Lease!.Token, error, endedAtUtc);
             outcome = error.Retryable ? FunctionMeterOutcome.PlatformFailure : FunctionMeterOutcome.PermanentFailure;
         }
 
         var meter = invocation.State == FunctionInvocationState.Running
-            ? FunctionMeterEvent.Completed(completed, outcome, executionDurationMilliseconds, now)
+            ? FunctionMeterEvent.Completed(completed, outcome, executionDurationMilliseconds, endedAtUtc)
             : null;
         await SaveTransitionAsync(invocation, completed, meter, cancellationToken);
     }

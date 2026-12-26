@@ -905,6 +905,76 @@ public sealed class FunctionInvocationDispatcherTests(
         Assert.Equal(expectedMilliseconds, completed.ExecutionDurationMilliseconds);
     }
 
+    /// <remarks>Execute and each status take 1 second, and saving the start takes 5.</remarks>
+    [Theory]
+    [InlineData(true, FunctionAttemptOutcome.Succeeded, 2)]
+    [InlineData(true, FunctionAttemptOutcome.PermanentFailure, 2)]
+    [InlineData(false, FunctionAttemptOutcome.Succeeded, 8)]
+    [InlineData(false, FunctionAttemptOutcome.PermanentFailure, 8)]
+    public async Task Clock_of_the_pod_does_not_change_the_usage_when_the_answer_to_execute_is_lost(
+        bool firstStatusIsFinal,
+        FunctionAttemptOutcome outcome,
+        int endedAfterSeconds)
+    {
+        var clock = new FixedTimeProvider(Now);
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject, retry: new FunctionRetryPolicy(1, []));
+        await InsertAsync(subject, invocation);
+        var podStart = Now.AddDays(-40);
+        var observations = 0;
+        var agent = new RecordingAgentClient
+        {
+            ExecuteHandler = (
+                _, _,
+                _) =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                throw new HttpRequestException("The answer to Execute is lost.");
+            },
+            ObserveHandler = (endpoint, attemptId) =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                FunctionAttemptStatus status = ++observations > 1 || firstStatusIsFinal
+                    ? new CompletedFunctionAttemptStatus(
+                        attemptId,
+                        podStart,
+                        Now.AddMinutes(20),
+                        outcome,
+                        outcome == FunctionAttemptOutcome.Succeeded ? new TimerFunctionInvocationResult() : null,
+                        Failure: null)
+                    : new StartedFunctionAttemptStatus(attemptId, podStart);
+                return Task.FromResult(
+                    new FunctionAgentProtocolResponse<FunctionAttemptStatusResponse>(
+                        HttpStatusCode.OK,
+                        new FunctionAttemptStatusResponse(endpoint.TargetUid!, podStart, status),
+                        Error: null));
+            },
+        };
+
+        await CreateDispatcher(
+                agent,
+                timeProvider: clock,
+                beforePersist: current =>
+                {
+                    if (current.State == FunctionInvocationState.Dispatching)
+                        clock.Advance(TimeSpan.FromSeconds(5));
+                    return Task.CompletedTask;
+                })
+            .RunOnceAsync(CancellationToken.None);
+
+        var startedAtUtc = Now.AddSeconds(2);
+        var endedAtUtc = Now.AddSeconds(endedAfterSeconds);
+        var run = await LoadAsync(invocation);
+        Assert.Equal(startedAtUtc, run.AttemptStartedAtUtc);
+        Assert.Equal(endedAtUtc, run.CompletedAtUtc);
+        var meters = await DbContext.FunctionMeterEvents
+            .Find(FilterDefinition<FunctionMeterEvent>.Empty)
+            .SortBy(meter => meter.Phase)
+            .ToListAsync();
+        Assert.Equal([startedAtUtc, endedAtUtc], meters.Select(meter => meter.OccurredAtUtc));
+        Assert.Equal(endedAfterSeconds * 1_000, meters[1].ExecutionDurationMilliseconds);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(10 * 86_400)]

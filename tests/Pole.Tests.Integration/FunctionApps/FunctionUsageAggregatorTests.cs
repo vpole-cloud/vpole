@@ -191,6 +191,29 @@ public sealed class FunctionUsageAggregatorTests(
         Assert.Equal(meter.AggregationDueAtUtc, (await LoadAsync(meter)).AggregationDueAtUtc);
     }
 
+    [Fact]
+    public async Task Servers_that_fail_on_the_same_record_postpone_and_log_it_once()
+    {
+        var meter = Completed("tenant-1", 1, 5);
+        await DbContext.FunctionMeterEvents.InsertOneAsync(meter);
+        var log = new RecordingLogger();
+        var first = new FixedTimeProvider(Now.AddMinutes(1));
+        var second = new FixedTimeProvider(Now.AddMinutes(2));
+
+        // The second server has the record in its sweep, and the first server postpones it before the second one fails.
+        await SweepAsync(
+            second,
+            log: log,
+            aggregate: async (_, _) =>
+            {
+                await SweepAsync(first, log: log, aggregate: (_, _) => throw new MongoException("First server."));
+                throw new MongoException("Second server.");
+            });
+
+        Assert.Contains("First server.", Assert.Single(log.Lines));
+        Assert.Equal(Now.AddMinutes(11).UtcDateTime, (await LoadAsync(meter)).AggregationDueAtUtc);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
