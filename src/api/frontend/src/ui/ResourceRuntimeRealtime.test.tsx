@@ -326,7 +326,7 @@ const hint = async (version: number, generation = 2, tenantId = 'alpha', id = 'd
   )
 }
 
-it('preserves expanded pod warnings across a fenced observation refresh without showing stale evidence', async () => {
+it('keeps the readiness and the expanded pod warnings while a hint makes the page read again', async () => {
   if (health.observation.kind !== 'Observed') throw new Error('Expected complete native fixture')
   health = {
     ...health,
@@ -348,8 +348,8 @@ it('preserves expanded pod warnings across a fenced observation refresh without 
   health = { ...health, observationVersion: 2 }
   await hint(2)
   await tick(250)
-  expect(readiness()).toBe('Stale observation')
-  expect(target().textContent).not.toContain('Unhealthy')
+  expect(readiness()).toBe('Not ready')
+  expect(target().textContent).toContain('Unhealthy')
   heldHealth = undefined
   await act(async () => held.resolve(new Response(JSON.stringify(health))))
   await tick(500)
@@ -417,7 +417,7 @@ it('coalesces exact deployment snapshot hints, keeps held HTTP alive and fences 
   await tick(250)
   await hint(3)
   await tick(250)
-  expect(readiness()).toBe('Stale observation')
+  expect(readiness()).toBe('Ready')
   expect(instances().querySelector('option[value=owned-uid]')).not.toBeNull()
   expect(healthSignal?.aborted).toBe(false)
   expect(diagnosticSignal?.aborted).toBe(false)
@@ -1263,10 +1263,92 @@ it('keeps the last answer, without an error, when a hint overtakes a read', asyn
     )?.error,
   ).toBeNull()
   expect(container.textContent).not.toContain('Aborted')
-  // The old answer is not taken for the present; the read after it is.
+  expect(readiness()).toBe('Ready')
+  health = { ...health, observation: { ...health.observation, ready: false } as never }
+  await tick(500)
+  expect(readiness()).toBe('Not ready')
+})
+
+it('waits for the next read when a hint overtakes the first one', async () => {
+  const held = deferred<Response>()
+  heldHealth = held.promise
+  await render()
+  await tick(500)
+  await tick(500)
+  const next = deferred<Response>()
+  heldHealth = next.promise
+  await hint(2)
+  await act(async () => held.resolve(new Response(JSON.stringify(health))))
+  await tick(500)
+  expect(readiness()).toBe('Checking…')
+  expect(container.textContent).not.toContain('Aborted')
+  health = { ...health, observationVersion: 2 }
+  await act(async () => next.resolve(new Response(JSON.stringify(health))))
+  expect(readiness()).toBe('Ready')
+})
+
+it('drops the last observation at once when the read after a hint fails or finds nothing', async () => {
+  await open()
+  heldHealth = Promise.resolve(new Response(null, { status: 503 }))
+  await hint(2)
+  expect(readiness()).toBe('Ready')
+  await tick(500)
   expect(readiness()).toBe('Stale observation')
+
+  heldHealth = undefined
+  health = { ...health, observationVersion: 3 }
+  await hint(3)
   await tick(500)
   expect(readiness()).toBe('Ready')
+  health = {
+    ...health,
+    observationVersion: 4,
+    observation: { kind: 'Unavailable', reason: 'ObservationUnavailable' },
+  }
+  await hint(4)
+  await tick(500)
+  expect(readiness()).toBe('Readiness unavailable')
+})
+
+it('ends the last observation after 45 seconds while the read after a hint hangs', async () => {
+  await open()
+  const age = () =>
+    Date.now() -
+    Date.parse(
+      session.client.getQueryData<{ value: { snapshot: { checkedAtUtc: string } } }>(
+        scopedQueryKey(session, ['/api', 'alpha'], ['health', 'deployment', 7, 2]),
+      )!.value.snapshot.checkedAtUtc,
+    )
+  heldHealth = new Promise<Response>(() => {})
+  await hint(2)
+  await tick(44900 - age())
+  expect(readiness()).toBe('Ready')
+  await tick(200)
+  expect(readiness()).toBe('Stale observation')
+})
+
+it('does not keep an old observation alive with a series of hints', async () => {
+  await open()
+  const overtaken = JSON.stringify(health)
+  const opened = Date.now()
+  const before = reads('observation')
+  let version = 1
+  let held = deferred<Response>()
+  heldHealth = held.promise
+  await hint(++version)
+  await tick(500)
+  while (Date.now() - opened < 46000) {
+    const { resolve } = held
+    held = deferred<Response>()
+    heldHealth = held.promise
+    await hint(++version)
+    await act(async () => resolve(new Response(overtaken)))
+    if (Date.now() - opened < 40000) expect(readiness()).toBe('Ready')
+    await tick(500)
+  }
+  expect(reads('observation') - before).toBeGreaterThan(20)
+  expect(readiness()).toBe('Stale observation')
+  expect(container.textContent).not.toContain('Aborted')
 })
 
 it('keeps an enabled Follow opening across a hint and accepts its stream only for the current reader', async () => {

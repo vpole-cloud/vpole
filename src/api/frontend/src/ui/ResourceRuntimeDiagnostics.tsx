@@ -376,7 +376,7 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
           )}
           {instance && (
             <p className="field__hint">
-              {!details.snapshotCurrent
+              {!details.presentable
                 ? 'Stale instance metadata'
                 : instance.ready
                   ? 'Observed ready'
