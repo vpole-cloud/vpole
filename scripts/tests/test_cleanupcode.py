@@ -252,7 +252,7 @@ class CleanupCodeTests(unittest.TestCase):
                         "--- EXCEPTION #1/1 [LoggerException]"):
             def fail(command, message=message, **kwargs):
                 self.clean(command, kwargs["stdout"], lambda text: text)
-                kwargs["stdout"].write((message.format(file=command[6]) + "\n").encode())
+                kwargs["stderr"].write((message.format(file=command[6]) + "\n").encode())
                 return SimpleNamespace(returncode=0)
 
             with self.subTest(message=message):
@@ -260,8 +260,12 @@ class CleanupCodeTests(unittest.TestCase):
 
     def test_warning_about_the_shared_cache_of_a_parallel_run_is_not_a_failure(self):
         def busy(command, **kwargs):
-            kwargs["stdout"].write(b"Warning: Operation not permitted on IsolatedStorageFileStream. The process cannot "
-                                   b"access the file '/home/user/.local/share/IsolatedStorage/LicenseData'\n")
+            # The tool writes warnings to stderr, and their line break can come after the next line of stdout.
+            errors = kwargs["stdout"] if kwargs["stderr"] == subprocess.STDOUT else kwargs["stderr"]
+            errors.write(b"Warning: Operation not permitted on IsolatedStorageFileStream. The process cannot "
+                         b"access the file '/home/user/.local/share/IsolatedStorage/LicenseData'")
+            settings = next(arg.split("=", 1)[1] for arg in command if arg.startswith("--settings="))
+            kwargs["stdout"].write(f"Custom settings layer is mounted. Used file {settings}\n".encode())
             return self.runner(command, **kwargs)
 
         self.assertEqual(0, cleanup.run(self.root, [self.path.name], True, execute=busy))
@@ -278,6 +282,19 @@ class CleanupCodeTests(unittest.TestCase):
         with patch.object(cleanup, "BATCH_CHAR_LIMIT", 1):
             self.assert_rejected(first_only, "did not format", self.path.name, "second.cs")
         self.assertEqual(4, len(calls))
+
+    def test_file_missed_in_a_later_batch_is_not_covered_by_the_same_name_in_an_earlier_one(self):
+        for directory in ("first", "second"):
+            (self.root / directory).mkdir()
+            (self.root / directory / "Same.cs").write_text("class A { }\n")
+
+        def miss_second(command, **kwargs):
+            shortened = [arg for arg in command if not arg.endswith("second/Same.cs")]
+            self.clean(shortened, kwargs["stdout"], lambda text: text)
+            return SimpleNamespace(returncode=0)
+
+        with patch.object(cleanup, "BATCH_CHAR_LIMIT", 1):
+            self.assert_rejected(miss_second, r"did not name .*second/Same\.cs", "first/Same.cs", "second/Same.cs")
 
     def test_formatter_sample_never_reaches_the_repository_or_the_report(self):
         self.assertEqual(0, cleanup.run(self.root, [self.path.name], True, execute=self.runner))

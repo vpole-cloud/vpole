@@ -172,8 +172,11 @@ def format_copies(root, copied, paths, version, output, report, execute):
         sample.write_text(SAMPLE)
         command = ["dotnet", "tool", "run", "jb", "--", "cleanupcode", *batch, str(sample), *options]
         start = log_path.stat().st_size if log_path.exists() else 0
-        with log_path.open("ab") as log:
-            result = execute(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, check=False)
+        # A shared stream could join a harmless warning with a line that names a file of this run.
+        with log_path.open("ab") as log, tempfile.TemporaryFile() as errors:
+            result = execute(command, cwd=root, stdout=log, stderr=errors, check=False)
+            errors.seek(0)
+            log.write(b"\n" + errors.read())
         report["tool_exit_code"] = result.returncode
         lines = log_path.read_bytes()[start:].decode(errors="replace").splitlines()
         names = [Path(path).relative_to(copied).as_posix() for path in batch]
