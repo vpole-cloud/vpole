@@ -95,7 +95,7 @@ name. Each source has a JSON `kind` discriminator: `Pod` with `namespace` and `p
 or `Cidr` with `cidr`. Pod namespace and labels form one conjunctive Kubernetes policy peer;
 they are not alternate identities. CIDR sources identify addresses visible to the CNI, which
 may differ from the original sender after NAT. Configure only the addresses actually required
-by the cluster's routing path. The [answer for tenants](../src/features/DeploymentTargets/README.md#http-api) reports readiness,
+by the cluster's routing path. The [answer for tenants](../src/features/DeploymentTargets/README.md#api-and-tenant-boundary) reports readiness,
 not these platform source identities.
 
 ### Network destinations
