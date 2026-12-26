@@ -14,7 +14,6 @@ public sealed class GitOpsRepositoryExamplesTests
         var canonical = RepositoryExampleFiles.Read("src/features/GitOps/examples/full/manifests");
         var files = GitOpsRepositoryExamples.Full(
             new GitOpsExampleEnvironment(
-                "test-target",
                 "test-profile",
                 "test-connection",
                 "9001",
@@ -28,7 +27,6 @@ public sealed class GitOpsRepositoryExamplesTests
         Assert.Contains("registry.test:5000", File("function-app.yaml").Content);
         Assert.Contains("functions/sample", File("function-app.yaml").Content);
         Assert.Contains("test-tag", File("function-app.yaml").Content);
-        Assert.Contains("test-target", File("domain-zone.yaml").Content);
         Assert.Contains("test-profile", File("postgres-cluster.yaml").Content);
         Assert.Equal(
             canonical.Single(file => file.Path.EndsWith("/source-build-configuration.yaml")).Content,

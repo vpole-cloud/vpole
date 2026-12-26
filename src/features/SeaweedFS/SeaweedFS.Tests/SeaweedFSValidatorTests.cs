@@ -30,7 +30,7 @@ public sealed class SeaweedFSValidatorTests
             SeaweedFSMode.Replicated,
             new SeaweedFSStorageSpec(1, "standard"),
             ["blue"],
-            new SeaweedFSPlacementSpec("lab", "small", "default"),
+            new SeaweedFSPlacementSpec("small", "default"),
             "shared-ha"),
         [
             value => value with { Placement = null, MetadataPostgres = null },

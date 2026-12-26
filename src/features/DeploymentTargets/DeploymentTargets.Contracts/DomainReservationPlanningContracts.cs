@@ -9,14 +9,14 @@ namespace Pole.Features.DeploymentTargets.Contracts;
 ///     <see cref="AlreadyReserved" /> has the meaning of
 ///     <see cref="DomainReservationTargetPlanningRequest.AlreadyReserved" />.
 /// </summary>
-public sealed record NamedDomainReservationTargetRequest(
+public sealed record OnlyDomainReservationTargetRequest(
     string TenantId,
-    string TechnicalName,
     bool AlreadyReserved
 );
 
-public delegate Task<ResolveNamedDeploymentTargetOutcome> ResolveNamedDomainReservationTarget(
-    NamedDomainReservationTargetRequest request,
+/// <summary>The cluster of this installation for a declared domain zone, or null when it cannot take the zone now.</summary>
+public delegate Task<DeploymentTargetLookupDto?> ResolveOnlyDomainReservationTarget(
+    OnlyDomainReservationTargetRequest request,
     CancellationToken cancellationToken = default);
 
 /// <summary>

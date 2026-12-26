@@ -735,31 +735,18 @@ export const tenantReads = (
 
   // Choices in create forms
   api.json('GET', `${v1}/compute-profiles/available`, [availableComputeProfile])
-  const secondTarget = {
-    ...availableDeploymentTarget,
-    id: 'target-2',
-    technicalName: 'secondary',
-    displayName: 'Secondary cluster',
-  }
   const { requirements } = state
   api.json('GET', `${v1}/cluster`, requirements === 'no-target' ? pausedCluster : openCluster)
   api.json(
     'GET',
     `${v1}/deployment-targets/available`,
-    requirements === 'no-target'
-      ? []
-      : requirements === 'other-target'
-        ? [availableDeploymentTarget, secondTarget]
-        : [availableDeploymentTarget],
+    requirements === 'no-target' ? [] : [availableDeploymentTarget],
   )
-  api.on('GET', `${v1}/storage-profiles`, (request) => ({
-    body:
-      requirements === 'no-profile' ||
-      (requirements === 'other-target' &&
-        parameter(request, 'deploymentTargetId') !== secondTarget.id)
-        ? []
-        : [seaweedFSStorageProfile],
-  }))
+  api.json(
+    'GET',
+    `${v1}/storage-profiles`,
+    requirements === 'no-profile' ? [] : [seaweedFSStorageProfile],
+  )
 
   // Activity and search
   const audited = tenantActivity(listed)

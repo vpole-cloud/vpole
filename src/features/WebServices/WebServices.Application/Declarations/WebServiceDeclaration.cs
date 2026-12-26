@@ -16,7 +16,6 @@ using static Pole.Features.WebServices.Application.Declarations.WebServiceDeclar
 namespace Pole.Features.WebServices.Application.Declarations;
 
 public sealed record WebServiceDeclarationPlacement(
-    string DeploymentTarget,
     string ComputeProfile,
     string? IsolationScope = null
 );
@@ -102,7 +101,6 @@ internal static class WebServiceDeclarations
         {
             WebServiceDeclarationError.ExplicitAdoptionRequired => "ExplicitAdoptionRequired",
             WebServiceDeclarationError.ResourceDeleting => "ResourceDeleting",
-            WebServiceDeclarationError.DeploymentTargetNameAmbiguous => "DeploymentTargetNameAmbiguous",
             WebServiceDeclarationError.DeploymentTargetUnavailable => "DeploymentTargetUnavailable",
             WebServiceDeclarationError.PreparedPlacementIdentityUnavailable => "PreparedPlacementIdentityUnavailable",
             WebServiceDeclarationError.ImmutablePlacementChange => "ImmutablePlacementChange",
@@ -174,8 +172,7 @@ internal static class WebServiceDeclarations
             },
             DeclarationFieldPaths.Image);
         DeclarationJson.Require(
-            value.Placement is not null && ResourceTechnicalName.IsValid(value.Placement.DeploymentTarget) &&
-            ResourceTechnicalName.IsValid(value.Placement.ComputeProfile),
+            value.Placement is not null && ResourceTechnicalName.IsValid(value.Placement.ComputeProfile),
             DeclarationFieldPaths.Placement);
         DeclarationJson.Require(
             value.Placement.IsolationScope is null || (ResourceTechnicalName.IsValid(value.Placement.IsolationScope) &&

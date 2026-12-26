@@ -26,7 +26,7 @@ Git repository and Function image inputs.
 Use a tenant where the example technical names are available. An existing resource with the same
 kind/name requires an adoption or replacement decision; creating a source never silently takes it over.
 
-1. Create an admitted DeploymentTarget with technical name `demo-target`. The full snapshot needs
+1. Connect a cluster that accepts new workloads. Its name does not matter. The full snapshot needs
    managed public ingress, a public base domain and Function gateway network-source admission.
 2. Create ComputeProfile `demo-compute`, and allow the selected tenant, target and workload kinds. The
    full snapshot additionally needs StorageProfile `demo-storage` with an available storage class and

@@ -59,7 +59,7 @@ internal sealed class FunctionDeclarationAdoption(
                 : new ResourceAddress("DefaultIsolationScope", declaration.ResourceGroup))!.ResourceId;
         var targetId = PreviewReference(
             references,
-            new ResourceAddress("DeploymentTarget", declaration.Placement.DeploymentTarget))!.ResourceId;
+            ClusterReference.Address)!.ResourceId;
         var computeId = PreviewReference(
             references,
             new ResourceAddress("ComputeProfile", declaration.Placement.ComputeProfile))!.ResourceId;

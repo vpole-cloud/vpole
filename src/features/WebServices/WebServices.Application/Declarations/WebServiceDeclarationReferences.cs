@@ -25,7 +25,7 @@ internal sealed class WebServiceDeclarationReferences(
     WebServicePlanningReader planningReader,
     SelectPlacementCompute selectCompute,
     ResolveDeploymentTargetPlanningSnapshot resolvePlanningTarget,
-    ResolveNamedDeploymentTarget resolveTargetName,
+    ResolveOnlyDeploymentTarget resolveTarget,
     FindComputeProfileId findProfileId
 )
 {
@@ -34,7 +34,7 @@ internal sealed class WebServiceDeclarationReferences(
         CancellationToken cancellationToken)
     {
         var spec = DeclarationJson.Read<WebServiceDeclaration>(operation.Declaration.Spec);
-        var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
+        var targetAddress = ClusterReference.Address;
         var profileAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
         var pinned = await planningTransactions.InvokeOutcomeAsync<PlanningReferenceIds>(
             async (tx, ct) =>
@@ -64,18 +64,14 @@ internal sealed class WebServiceDeclarationReferences(
         var targetId = pinned.TargetId;
         if (targetId is null)
         {
-            var found = await resolveTargetName(
-                new NamedDeploymentTargetRequest(
+            var found = await resolveTarget(
+                new OnlyDeploymentTargetRequest(
                     operation.Context.TenantId,
                     WebServiceResourceDeployment.ResourceType,
-                    targetAddress.Name,
                     AlreadyRuns(spec, pinned.Placement)),
                 cancellationToken);
             if (found is not DeploymentTargetLookupDto target)
-                return PlanningBlocked(
-                    found is NamedDeploymentTargetAmbiguous
-                        ? WebServiceDeclarationError.DeploymentTargetNameAmbiguous
-                        : WebServiceDeclarationError.DeploymentTargetUnavailable);
+                return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
 
             var result = await git.PinReferenceAsync(
                 new PinGitReferenceRequest(
@@ -165,18 +161,15 @@ internal sealed class WebServiceDeclarationReferences(
                 WebServiceFilters.ByTechnicalName(request.TenantId, request.Consumer.Address.Name))
             .FirstOrDefaultAsync(cancellationToken);
         var placement = await planningReader.LoadCurrentPlacementAsync(current, session, cancellationToken);
-        var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
+        var targetAddress = ClusterReference.Address;
         var targetId = PreviewReference(request.References, targetAddress)?.ResourceId ??
-            (current?.DeclaredPlacement?.DeploymentTargetName == targetAddress.Name
-                ? current.DeclaredPlacement.DeploymentTargetId
-                : null);
+            current?.DeclaredPlacement?.DeploymentTargetId;
         if (targetId is null)
         {
-            if (await resolveTargetName(
-                    new NamedDeploymentTargetRequest(
+            if (await resolveTarget(
+                    new OnlyDeploymentTargetRequest(
                         request.TenantId,
                         ResourceType,
-                        targetAddress.Name,
                         AlreadyRuns(spec, placement)),
                     cancellationToken) is not DeploymentTargetLookupDto found)
                 return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);

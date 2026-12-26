@@ -75,7 +75,7 @@ internal sealed class SeaweedFSDeclarationAdoption(
                     request.TenantId,
                     ResourceType,
                     scope.IsolationScopeId,
-                    Reference(new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget))!,
+                    Reference(ClusterReference.Address)!,
                     DeploymentTargetRequiredCapabilities.None,
                     placement is { Runs: true }),
                 session,

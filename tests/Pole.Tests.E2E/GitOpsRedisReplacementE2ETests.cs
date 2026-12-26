@@ -22,11 +22,11 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         const string group = "gitops-replace-group";
         const string name = "gitops-replacement-redis";
         const string profile = "gitops-replacement-profile";
-        var target = await CreateMixedCatalogAsync(ct, profile);
+        await CreateMixedCatalogAsync(ct, profile);
         var connection = await ConnectAsync(ct);
         var builds = await fixture.CountGitOpsRedisScenarioBuildJobsAsync(ct);
         var commit = new string('9', 40);
-        await PublishRedisReplacementAsync(commit, RedisReplacementFiles(group, name, target, profile), ct);
+        await PublishRedisReplacementAsync(commit, RedisReplacementFiles(group, name, profile), ct);
         var created = await JsonAsync(
             HttpMethod.Post,
             Root + "/",
@@ -213,7 +213,6 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
     private static object[] RedisReplacementFiles(
         string group,
         string name,
-        string target,
         string profile)
     {
         object File(
@@ -241,7 +240,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 new
                 {
                     resourceGroup = group,
-                    placement = new { deploymentTarget = target, computeProfile = profile },
+                    placement = new { computeProfile = profile },
                     storage = new { sizeGb = 1, profile = profile },
                     tags = Array.Empty<string>(),
                 }),

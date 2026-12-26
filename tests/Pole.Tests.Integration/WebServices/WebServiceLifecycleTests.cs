@@ -258,7 +258,7 @@ public sealed class WebServiceLifecycleTests(
         await WebServices.ReplaceOneAsync(item => item.Id == current.Id, current);
         var declaration = Declaration(current);
         authority.References[new ResourceAddress("ResourceGroup", "alpha")] = current.ResourceGroupId;
-        authority.References[new ResourceAddress("DeploymentTarget", NamedCatalogTestData.TargetName)]
+        authority.References[ClusterReference.Address]
             = TestData.DefaultDeploymentTargetId;
         authority.References[new ResourceAddress("ComputeProfile", NamedCatalogTestData.ProfileName)]
             = TestData.DefaultComputeProfileId;
@@ -671,9 +671,7 @@ public sealed class WebServiceLifecycleTests(
         {
             ResourceGroup = "alpha",
             Image = new DeclaredContainerImage("docker.io", "nginx", "1.27"),
-            Placement = new WebServiceDeclarationPlacement(
-                NamedCatalogTestData.TargetName,
-                NamedCatalogTestData.ProfileName),
+            Placement = new WebServiceDeclarationPlacement(NamedCatalogTestData.ProfileName),
             Ports = defaults.Config.PortMappings,
             Probes = defaults.Probes,
             Replicas = 2,

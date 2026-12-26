@@ -83,7 +83,6 @@ public sealed class SeaweedFSDeclarationTests
               {
                 "resourceGroup": "objects",
                 "placement": {
-                  "deploymentTarget": "lab",
                   "computeProfile": "small"
                   {{(scope is null ? "" : $", \"isolationScope\": \"{scope}\"")}}
                 },

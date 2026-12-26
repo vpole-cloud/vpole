@@ -229,20 +229,14 @@ public sealed record DeploymentTargetRequiredCapabilitiesUnavailable(
     DeploymentTargetRequiredCapabilities RequiredCapabilities
 );
 
-public sealed record DeploymentTargetWorkloadSelectionRequired(
-    IReadOnlyList<string> EligibleDeploymentTargetIds
-);
-
 /// <summary>
 ///     Contextual admission for a new workload placement. The provider owns target
-///     eligibility and unambiguous selection; consumers own only their resource
-///     specific snapshot mapping.
+///     eligibility; consumers own only their resource specific snapshot mapping.
 /// </summary>
 public union DeploymentTargetNewWorkloadAdmissionError(
     DeploymentTargetWorkloadAdmissionError,
     NoDeploymentTargetAcceptsWorkloads,
-    DeploymentTargetRequiredCapabilitiesUnavailable,
-    DeploymentTargetWorkloadSelectionRequired);
+    DeploymentTargetRequiredCapabilitiesUnavailable);
 
 public union AdmitDeploymentTargetForNewWorkloadOutcome(
     DeploymentTargetLookupDto,
@@ -253,10 +247,6 @@ public delegate Task<AdmitDeploymentTargetForNewWorkloadOutcome> AdmitDeployment
     CancellationToken cancellationToken = default);
 
 public sealed record NoDeploymentTargetAcceptsPublicWorkloads;
-
-public sealed record DeploymentTargetSelectionRequired(
-    IReadOnlyList<string> EligibleDeploymentTargetIds
-);
 
 public sealed record DeploymentTargetPublicIngressUnavailable(
     string DeploymentTargetId
@@ -269,7 +259,6 @@ public union DeploymentTargetPublicIngressAdmissionResult(
     DeploymentTargetDeletionRequested,
     DeploymentTargetNewWorkloadsDisabled,
     NoDeploymentTargetAcceptsPublicWorkloads,
-    DeploymentTargetSelectionRequired,
     DeploymentTargetPublicIngressUnavailable);
 
 public union DeploymentTargetPublicIngressAdmissionError(
@@ -278,7 +267,6 @@ public union DeploymentTargetPublicIngressAdmissionError(
     DeploymentTargetDeletionRequested,
     DeploymentTargetNewWorkloadsDisabled,
     NoDeploymentTargetAcceptsPublicWorkloads,
-    DeploymentTargetSelectionRequired,
     DeploymentTargetPublicIngressUnavailable);
 
 public union DeploymentTargetDomainReservationAdmissionError(

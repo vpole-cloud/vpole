@@ -53,7 +53,6 @@ export function NewSeaweedFSView({
   const [tags, setTags] = useState('')
   const [groupId, setGroupId] = useState('')
   const [scopeId, setScopeId] = useState('')
-  const [targetId, setTargetId] = useState('')
   const [computeId, setComputeId] = useState('')
   const [storageId, setStorageId] = useState('')
   const {
@@ -63,7 +62,6 @@ export function NewSeaweedFSView({
     refresh,
     groups,
     scopes,
-    targets,
     compute,
     group,
     isolation,
@@ -80,7 +78,6 @@ export function NewSeaweedFSView({
     {
       groupId,
       isolationScopeId: scopeId,
-      deploymentTargetId: targetId,
       computeProfileId: computeId,
       storageProfileId: storageId,
     },
@@ -141,7 +138,6 @@ export function NewSeaweedFSView({
       tags ||
       groupId ||
       scopeId ||
-      targetId ||
       computeId ||
       storageId ||
       size !== 1 ||
@@ -153,18 +149,19 @@ export function NewSeaweedFSView({
     onDirty('create', dirty)
     return () => onDirty('create', false)
   }, [dirty, onDirty])
-  const resetTarget = () => {
+  const resetPlacement = () => {
     setPostgresId('')
-    setTargetId('')
     setComputeId('')
     setStorageId('')
   }
+  // The form does not ask for the cluster, so the first choice that needs it says why there is none.
+  const clusterMissing = isBlocking(requirements.target)
+  const storageRequirement = clusterMissing ? requirements.target : requirements.storage
   const note = (name: RequirementName) => (
     <RequirementNote
       name={name}
       state={requirements[name]}
       resource="SeaweedFS"
-      target={targets.resource?.find((item) => item.id === target)?.displayName}
       groupsWithoutPermission={groupsWithoutPermission}
     />
   )
@@ -218,7 +215,6 @@ export function NewSeaweedFSView({
                     storage: { sizeGb: size, profile: names.storageProfile },
                     placement: {
                       isolationScope: names.isolationScope,
-                      deploymentTarget: names.deploymentTarget,
                       computeProfile: names.computeProfile,
                     },
                     ...(postgresCluster
@@ -266,7 +262,7 @@ export function NewSeaweedFSView({
                 onChange={(event) => {
                   setGroupId(event.target.value)
                   setScopeId('')
-                  resetTarget()
+                  resetPlacement()
                 }}
               >
                 <GroupOptions groups={groups.items} selected={group} state={requirements.group} />
@@ -286,7 +282,7 @@ export function NewSeaweedFSView({
                 value={isolation}
                 onChange={(event) => {
                   setScopeId(event.target.value)
-                  resetTarget()
+                  resetPlacement()
                 }}
               >
                 {!scopes.items.some((item) => item.id === isolation) && (
@@ -305,33 +301,6 @@ export function NewSeaweedFSView({
               </select>
               {error('Placement.IsolationScope') && (
                 <span className="field-error">{error('Placement.IsolationScope')}</span>
-              )}
-            </Field>
-            <Field label="Deployment target" note={note('target')}>
-              <select
-                className="field__control"
-                required
-                value={target}
-                onChange={(event) => {
-                  setPostgresId('')
-                  setTargetId(event.target.value)
-                  setComputeId('')
-                  setStorageId('')
-                }}
-              >
-                <RequirementPlaceholder
-                  state={requirements.target}
-                  choose="Select a target"
-                  waiting="Select a scope first"
-                />
-                {targets.resource?.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.displayName}
-                  </option>
-                ))}
-              </select>
-              {error('Placement.DeploymentTarget') && (
-                <span className="field-error">{error('Placement.DeploymentTarget')}</span>
               )}
             </Field>
             <Field label="Deployment mode">
@@ -366,7 +335,7 @@ export function NewSeaweedFSView({
             {usesExistingPostgres && (
               <Field
                 label="PostgreSQL cluster"
-                hint="vPole creates a separate database and role on a synchronously replicated cluster in this target."
+                hint="vPole creates a separate database and role on a synchronously replicated cluster."
                 note={
                   <RequirementMessage
                     state={postgresRequirement}
@@ -374,8 +343,8 @@ export function NewSeaweedFSView({
                     singular="PostgreSQL cluster"
                     missing={
                       <>
-                        This target has no synchronously replicated PostgreSQL cluster that you may
-                        change. Use a dedicated cluster
+                        There is no synchronously replicated PostgreSQL cluster that you may change.
+                        Use a dedicated cluster
                         {tenant.can(postgresPermissions.write, inAnyGroup) && (
                           <>
                             , or{' '}
@@ -401,7 +370,11 @@ export function NewSeaweedFSView({
                   value={postgresId}
                   onChange={(event) => setPostgresId(event.target.value)}
                 >
-                  <RequirementPlaceholder state={postgresRequirement} choose="Select a cluster" />
+                  <RequirementPlaceholder
+                    state={postgresRequirement}
+                    choose="Select a cluster"
+                    waiting="Select a scope first"
+                  />
                   {postgresClusters.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
@@ -428,14 +401,18 @@ export function NewSeaweedFSView({
                 <span className="field-error">{error('Storage.SizeGb')}</span>
               )}
             </Field>
-            <Field label="Storage profile" note={note('storage')}>
+            <Field label="Storage profile" note={note(clusterMissing ? 'target' : 'storage')}>
               <select
                 className="field__control"
                 required
                 value={storageProfile}
                 onChange={(event) => setStorageId(event.target.value)}
               >
-                <RequirementPlaceholder state={requirements.storage} choose="Select a profile" />
+                <RequirementPlaceholder
+                  state={storageRequirement}
+                  choose="Select a profile"
+                  waiting="Select a scope first"
+                />
                 {profiles.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.displayName}
@@ -454,7 +431,11 @@ export function NewSeaweedFSView({
                 value={computeProfile}
                 onChange={(event) => setComputeId(event.target.value)}
               >
-                <RequirementPlaceholder state={requirements.compute} choose="Select a profile" />
+                <RequirementPlaceholder
+                  state={requirements.compute}
+                  choose="Select a profile"
+                  waiting="Select a scope first"
+                />
                 {compute.resource?.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.displayName}
@@ -488,9 +469,8 @@ export function NewSeaweedFSView({
           fields={[
             ['Resource group', requirements.group],
             ['Isolation scope', requirements.isolation],
-            ['Deployment target', requirements.target],
             ['PostgreSQL cluster', postgresRequirement],
-            ['Storage profile', requirements.storage],
+            ['Storage profile', storageRequirement],
             ['Compute profile', requirements.compute],
           ]}
         />

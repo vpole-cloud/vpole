@@ -65,7 +65,7 @@ Names are immutable technical names, unique by `(tenant, kind, name)`; group and
 constraints, not address qualifiers. References are tenant-local, may cross source ownership, and never
 transfer it. Accepted IDs remain pinned; name reuse cannot silently rebind an accepted declaration.
 
-DeploymentTarget, ComputeProfile and StorageProfile are referenced by technical name. A profile name is
+ComputeProfile and StorageProfile are referenced by technical name. A profile name is
 accepted only after the placement may select that profile, so a blocked selection leaves the name free
 for a profile created later. GitHub connections have immutable tenant-unique technical names; account display names and Mongo IDs are not YAML connection identities.
 Generated runtime objects are never declarations.
@@ -261,7 +261,11 @@ require user confirmation.
 
 ### Catalog and placement rules
 
-Every workload names one DeploymentTarget and one ComputeProfile.
+Every workload names one ComputeProfile. No manifest names the cluster, because an installation has only one: vPole fills
+it in and pins its ID. A manifest that still has `spec.placement.deploymentTarget` or `spec.deploymentTarget` is refused
+on that field with the code `FieldRemoved`, and nothing of the snapshot is applied. A snapshot that an earlier version
+stored with the field can no longer be read: its run ends with `StoredSnapshotInvalid`, and the resources stay as they
+are. A new commit without the field continues normally and restarts nothing.
 `placement.isolationScope` is optional; omission selects the group's default scope. Secret uses
 `spec.isolationScope`. Additional scopes have immutable tenant-wide names; the system default
 scope remains one per group and `IsolationScope/default` cannot be declared. Accepted scope,
@@ -405,13 +409,13 @@ See the [telemetry snapshot](../examples/telemetry/manifests).
 The following schemas complete the thirteen-kind contract and participate in reviewed lifecycle execution. All declarations retain tenant-local technical
 identity and accepted reference IDs. Missing previously created resources are blockers, not creates.
 
-| Kind                     | Managed fields                                                           | Phase and dependencies                                           | Mutation policy                                 |
-| ------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------- | ----------------------------------------------- |
-| ResourceConnection       | source `{kind,name}`, destination `{kind,name}`, endpoint                | Bind after source Prepare and destination endpoint configuration | Create/no-op; identity changes blocked          |
-| DomainZone               | deploymentTarget, label                                                  | Prepare after target admission                                   | Create/no-op; target/label immutable            |
-| HostnameBinding          | zone, resource `{kind: WebService,name}`, deploymentTarget, relativeName | Bind after Public WebService Configure and zone Prepare          | Create/no-op; repair desired ingress attachment |
-| SourceRepository         | connection, repositoryId, branch                                         | Prepare after current repository/ref admission                   | Create/no-op; location immutable                |
-| SourceBuildConfiguration | repository, webService, recipe `{dockerfile}`                            | Configure after repository and WebService Prepare                | Editable Dockerfile; associations immutable     |
+| Kind                     | Managed fields                                            | Phase and dependencies                                           | Mutation policy                                 |
+| ------------------------ | --------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------- |
+| ResourceConnection       | source `{kind,name}`, destination `{kind,name}`, endpoint | Bind after source Prepare and destination endpoint configuration | Create/no-op; identity changes blocked          |
+| DomainZone               | label                                                     | Prepare after target admission                                   | Create/no-op; label immutable                   |
+| HostnameBinding          | zone, resource `{kind: WebService,name}`, relativeName    | Bind after Public WebService Configure and zone Prepare          | Create/no-op; repair desired ingress attachment |
+| SourceRepository         | connection, repositoryId, branch                          | Prepare after current repository/ref admission                   | Create/no-op; location immutable                |
+| SourceBuildConfiguration | repository, webService, recipe `{dockerfile}`             | Configure after repository and WebService Prepare                | Editable Dockerfile; associations immutable     |
 
 ResourceConnection uses the existing provider capabilities: WebService, PostgreSQL, Redis and
 FunctionApp sources, with WebService, PostgreSQL, Redis and SeaweedFSService destinations. Networking admission

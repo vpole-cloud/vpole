@@ -17876,9 +17876,6 @@
       "RedisPlacementSpec": {
         "type": "object",
         "properties": {
-          "deploymentTarget": {
-            "type": ["null", "string"]
-          },
           "computeProfile": {
             "type": ["null", "string"]
           },
@@ -19863,9 +19860,6 @@
       "SeaweedFSPlacementSpec": {
         "type": "object",
         "properties": {
-          "deploymentTarget": {
-            "type": ["null", "string"]
-          },
           "computeProfile": {
             "type": ["null", "string"]
           },

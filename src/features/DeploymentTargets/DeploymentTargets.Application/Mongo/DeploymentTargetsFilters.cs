@@ -10,9 +10,6 @@ namespace Pole.Features.DeploymentTargets.Application.Mongo;
 
 internal static class DeploymentTargetFilters
 {
-    public static FilterDefinition<DeploymentTarget> ByTechnicalName(string name) =>
-        Builders<DeploymentTarget>.Filter.Eq(item => item.TechnicalName, name);
-
     public static FilterDefinition<DeploymentTarget> All() => Builders<DeploymentTarget>.Filter.Empty;
 
     public static FilterDefinition<DeploymentTarget> AfterId(string? cursor) => cursor is null
@@ -252,4 +249,19 @@ internal static class DeploymentTargetSettingsFilters
 {
     public static FilterDefinition<DeploymentTargetSettings> Singleton() =>
         Builders<DeploymentTargetSettings>.Filter.Eq(settings => settings.Id, DeploymentTargetSettings.SingletonId);
+}
+
+internal static class DeploymentTargetQueries
+{
+    /// <summary>
+    ///     The cluster of this installation, or null when none is connected. The database refuses a second one, so more
+    ///     than one document means broken data, and no guess is made.
+    /// </summary>
+    public static async Task<DeploymentTarget?> FindOnlyAsync(
+        this IMongoCollection<DeploymentTarget> targets,
+        CancellationToken cancellationToken) =>
+        await targets.Find(FilterDefinition<DeploymentTarget>.Empty).Limit(2).ToListAsync(cancellationToken) is
+            [var only]
+            ? only
+            : null;
 }

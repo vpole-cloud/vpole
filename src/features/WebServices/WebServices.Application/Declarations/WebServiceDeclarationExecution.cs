@@ -59,7 +59,7 @@ internal sealed class WebServiceDeclarationExecution(
         var compute = dependencies.Compute;
         var selectedTarget = dependencies.Target.Target;
         var binding = new WebServiceDeclaredPlacement(
-            spec.Placement.DeploymentTarget,
+            selectedTarget.TechnicalName,
             selectedTarget.Id,
             spec.Placement.ComputeProfile,
             compute.ComputeProfileId);

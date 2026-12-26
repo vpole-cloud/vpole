@@ -133,7 +133,6 @@ public static class SeaweedFSHttpMappings
     private static string FieldOf(SeaweedFSReference reference) => reference switch
     {
         SeaweedFSReference.IsolationScope => "placement.isolationScope",
-        SeaweedFSReference.DeploymentTarget => "placement.deploymentTarget",
         SeaweedFSReference.ComputeProfile => "placement.computeProfile",
         SeaweedFSReference.StorageProfile => "storage.profile",
         SeaweedFSReference.MetadataPostgres => "metadata.postgresCluster",

@@ -127,18 +127,17 @@ public sealed class SeaweedFSNameRuleTests(
         new SeaweedFSQuotaCharge(100, 128, 4, 12));
 
     private static string Manifest(string name) => $$"""
-                                                     apiVersion: {{ManifestCompiler.ApiVersion}}
-                                                     kind: {{DeclarativeSeaweedFSProvider.ResourceKind}}
-                                                     metadata:
-                                                       name: "{{name}}"
-                                                     spec:
-                                                       resourceGroup: shop
-                                                       mode: SingleNode
-                                                       placement:
-                                                         deploymentTarget: primary
-                                                         computeProfile: small
-                                                       storage:
-                                                         sizeGb: 5
-                                                         profile: standard
-                                                     """;
+        apiVersion: {{ManifestCompiler.ApiVersion}}
+        kind: {{DeclarativeSeaweedFSProvider.ResourceKind}}
+        metadata:
+          name: "{{name}}"
+        spec:
+          resourceGroup: shop
+          mode: SingleNode
+          placement:
+            computeProfile: small
+          storage:
+            sizeGb: 5
+            profile: standard
+        """;
 }

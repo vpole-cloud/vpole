@@ -20,7 +20,7 @@ export interface RedisService {
 export interface RedisInput {
   name: string
   resourceGroup: string
-  placement: { isolationScope?: string; deploymentTarget?: string; computeProfile?: string }
+  placement: { isolationScope?: string; computeProfile?: string }
   storage: { sizeGb: number; profile: string }
   tags: string[]
 }

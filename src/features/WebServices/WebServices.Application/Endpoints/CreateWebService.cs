@@ -63,7 +63,6 @@ public sealed record CreateWebServiceTargetUnavailable(
 public union CreateWebServicePlacementError(
     NoDeploymentTargetAcceptsWorkloads,
     NoDeploymentTargetAcceptsPublicWorkloads,
-    DeploymentTargetSelectionRequired,
     CreateWebServiceTargetUnavailable);
 
 public union CreateWebServiceError(
@@ -197,13 +196,9 @@ public sealed class CreateWebServiceHandler(
                 ? requested
                 : new CreateWebServicePlacementError(new CreateWebServiceTargetUnavailable(requestedTargetId));
 
-        return eligible switch
-        {
-            [var only] => only,
-            [] => new CreateWebServicePlacementError(new NoDeploymentTargetAcceptsPublicWorkloads()),
-            _ => new CreateWebServicePlacementError(
-                new DeploymentTargetSelectionRequired(eligible.Select(target => target.DeploymentTargetId).ToArray())),
-        };
+        return eligible.SingleOrDefault() is { } only
+            ? only
+            : new CreateWebServicePlacementError(new NoDeploymentTargetAcceptsPublicWorkloads());
     }
 
     private async Task<CreateDeploymentRequestOutcome> CreateDeploymentRequestAsync(

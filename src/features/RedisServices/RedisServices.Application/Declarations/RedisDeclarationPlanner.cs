@@ -229,7 +229,7 @@ internal sealed class RedisDeclarationPlanner(
             new ResolveAcceptedGitReferenceRequest(
                 context,
                 operation.ResourceId,
-                new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget)),
+                ClusterReference.Address),
             session,
             ct);
         if (targetId is null || await loadTarget(

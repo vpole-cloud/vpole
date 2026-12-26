@@ -43,10 +43,10 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             image = await fixture.CreateGitOpsFunctionImageAsync(ct);
         }
 
-        var target = await CreateMixedCatalogAsync(ct);
+        await CreateMixedCatalogAsync(ct);
         var connection = await ConnectAsync(ct);
         var commit = new string('d', 40);
-        var files = MixedManifests(target, image);
+        var files = MixedManifests(image);
         using (var published = await fixture.Stub.PostAsJsonAsync("/__e2e/gitops-mixed", new { commit, files }, ct))
         {
             Assert.Equal(HttpStatusCode.NoContent, published.StatusCode);
@@ -362,7 +362,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         null,
         ct);
 
-    private async Task<string> CreateMixedCatalogAsync(CancellationToken ct, string profileName = MixedProfile)
+    private async Task CreateMixedCatalogAsync(CancellationToken ct, string profileName = MixedProfile)
     {
         var targets = await AdminJsonAsync(HttpMethod.Get, "/api/v1/platform/deployment-targets", null, ct);
         var target = targets.EnumerateArray().Single(item => item.GetProperty("isDefault").GetBoolean());
@@ -446,7 +446,6 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             },
             ct);
         Assert.True(storage.GetProperty("isEnabled").GetBoolean());
-        return target.GetProperty("technicalName").GetString()!;
     }
 
     private async Task<JsonElement> AdminJsonAsync(
@@ -464,10 +463,9 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         return await response.Content.ReadFromJsonAsync<JsonElement>(ct);
     }
 
-    private static IReadOnlyList<RepositoryExampleFile> MixedManifests(string target, FunctionSdkTestImage image) =>
+    private static IReadOnlyList<RepositoryExampleFile> MixedManifests(FunctionSdkTestImage image) =>
         GitOpsRepositoryExamples.Full(
             new GitOpsExampleEnvironment(
-                target,
                 MixedProfile,
                 "github-e2e",
                 "9001",

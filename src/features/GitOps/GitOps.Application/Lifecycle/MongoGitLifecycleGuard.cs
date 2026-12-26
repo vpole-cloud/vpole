@@ -72,7 +72,8 @@ public sealed class MongoGitLifecycleGuard(
             return new GitLifecycleApprovalStale();
 
         var unfinished = Unfinished(context);
-        var required = RequiredResources(context, unfinished);
+        if (RequiredResources(context, unfinished) is not { } required)
+            return new GitLifecycleApprovalStale();
         var references = AdvanceReferences(context)
             .Where(item => unfinished.Contains(item.ConsumerResourceId))
             .ToArray();
@@ -189,7 +190,8 @@ public sealed class MongoGitLifecycleGuard(
             subject);
     }
 
-    private HashSet<string> RequiredResources(ApprovedLifecycleExecution context, HashSet<string> unfinished)
+    /// <summary>Null when a newer version of vPole no longer accepts the schema of the stored snapshot.</summary>
+    private HashSet<string>? RequiredResources(ApprovedLifecycleExecution context, HashSet<string> unfinished)
     {
         var required = unfinished.ToHashSet(StringComparer.Ordinal);
         if (context.Run.AcceptedSnapshot is not { } snapshot)
@@ -200,6 +202,9 @@ public sealed class MongoGitLifecycleGuard(
                 snapshot.Resources
                     .Select(item => new AcceptedManifestDeclaration(item.Kind, item.Name, item.SpecJson))
                     .ToArray());
+        if (!compiled.Valid)
+            return null;
+
         var providers = services.GetRequiredService<DeclarativeProviderRegistry>();
         foreach (var consumer in snapshot.Resources.Where(item => unfinished.Contains(item.ResourceId)))
         {

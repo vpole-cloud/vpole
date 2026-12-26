@@ -13,7 +13,6 @@ using Pole.Functions.Protocol;
 namespace Pole.Features.Functions.Application.Declarations;
 
 public sealed record FunctionDeclarationPlacement(
-    string DeploymentTarget,
     string ComputeProfile,
     string? IsolationScope
 );
@@ -93,10 +92,7 @@ internal static class FunctionDeclarationJson
             value.FunctionRoute is not ("api" or "functions" or "health" or "internal" or "_pole"),
             "spec.functionRoute");
         DeclarationJson.Require(
-            value.Placement is not null && DeclarationNames.Valid(value.Placement.DeploymentTarget),
-            DeclarationFieldPaths.PlacementDeploymentTarget);
-        DeclarationJson.Require(
-            DeclarationNames.Valid(value.Placement.ComputeProfile),
+            value.Placement is not null && DeclarationNames.Valid(value.Placement.ComputeProfile),
             DeclarationFieldPaths.PlacementComputeProfile);
         DeclarationJson.Require(
             value.Placement.IsolationScope is null || (DeclarationNames.Valid(value.Placement.IsolationScope) &&

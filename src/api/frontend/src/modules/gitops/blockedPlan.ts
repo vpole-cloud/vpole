@@ -43,6 +43,7 @@ export function runContext(run: GitOpsRun, activity: SourceActivity): BlockedPla
 
 // `{resource}` and `{missing}` stand for the names, which the message shows apart from the text.
 const retained = 'GitLifecycleDependencyRetained'
+const unreadableSnapshot = 'StoredSnapshotInvalid'
 const nothingToSolve = new Set(['GitLifecycleNoChanges', 'AwaitingConfirmation'])
 const changedMeanwhile = 'Something changed while the plan was built.'
 const repositoryUnreadable = 'The repository cannot be read. Check the connection.'
@@ -87,7 +88,8 @@ const sentences: Record<string, string> = {
   SizeLimit: 'The repository has more files or larger files than vPole accepts.',
   UnsafeArchive:
     'The repository has content that vPole does not accept, such as a link or an unsafe path.',
-  StoredSnapshotInvalid: 'vPole can no longer use the manifests that it stored for this run.',
+  [unreadableSnapshot]:
+    'vPole stored these manifests in an earlier version and can no longer read them.',
   ExecutionInfrastructureFailure: 'An attempt failed because of an internal error of vPole.',
 }
 
@@ -95,6 +97,7 @@ const sentences: Record<string, string> = {
 const manifestSentences: Record<string, string> = {
   UnsupportedApiVersion:
     'This manifest uses an apiVersion that vPole does not support. Use gitops.vpole.cloud/v1alpha1.',
+  FieldRemoved: 'vPole no longer has this field. Remove it from the manifest.',
 }
 export const manifestSentence = (code: string) =>
   Object.hasOwn(manifestSentences, code) ? manifestSentences[code] : undefined
@@ -164,6 +167,9 @@ export function blockedPlanSentence(reason: BlockedPlanReason): string {
 /** What to do after the cause is gone, with the labels of the buttons. */
 export function blockedPlanNextStep(code: string, context: BlockedPlanContext): string | null {
   if (nothingToSolve.has(code)) return null
+  // The same commit would be read from the stored copy again.
+  if (code === unreadableSnapshot && context !== 'closed-run')
+    return 'Push a new commit to the branch. If a manifest has a field that vPole no longer supports, the next run names it.'
   switch (context) {
     case 'preview':
       return 'Then choose “Show plan” again.'

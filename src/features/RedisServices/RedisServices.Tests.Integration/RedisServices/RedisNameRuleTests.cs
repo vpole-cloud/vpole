@@ -117,17 +117,16 @@ public sealed class RedisNameRuleTests(
         RedisFactory.DefaultCreateOptions);
 
     private static string Manifest(string name) => $$"""
-                                                     apiVersion: {{ManifestCompiler.ApiVersion}}
-                                                     kind: RedisService
-                                                     metadata:
-                                                       name: "{{name}}"
-                                                     spec:
-                                                       resourceGroup: shop
-                                                       placement:
-                                                         deploymentTarget: primary
-                                                         computeProfile: small
-                                                       storage:
-                                                         sizeGb: 5
-                                                         profile: standard
-                                                     """;
+        apiVersion: {{ManifestCompiler.ApiVersion}}
+        kind: RedisService
+        metadata:
+          name: "{{name}}"
+        spec:
+          resourceGroup: shop
+          placement:
+            computeProfile: small
+          storage:
+            sizeGb: 5
+            profile: standard
+        """;
 }

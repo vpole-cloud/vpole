@@ -75,7 +75,6 @@ public sealed class SeaweedFSServiceHandlerTests(
         var body = Case.CreateBody();
         foreach (var (field, changed) in new[]
                  {
-                     ("placement.deploymentTarget", body with { Placement = new(DeploymentTarget: "missing") }),
                      ("placement.computeProfile", body with { Placement = new(ComputeProfile: "missing") }),
                      ("placement.isolationScope", body with { Placement = new(IsolationScope: "missing") }),
                      ("storage.profile", body with { Storage = body.Storage with { Profile = "missing" } }),

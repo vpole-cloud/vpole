@@ -42,7 +42,7 @@ public sealed class GitAcceptedSnapshotExecutor(
             return await runs.CompleteAsync(
                 claim.Handle,
                 GitRunCompletion.Failed,
-                [new GitRunDiagnostic("StoredSnapshotInvalid", null, null, null, null)],
+                [new GitRunDiagnostic(nameof(StoredSnapshotInvalid), null, null, null, null)],
                 ct)
                 ? new RepositoryExecutionReport(RepositoryExecutionDisposition.Handled, null, [])
                 : Lost();

@@ -283,7 +283,6 @@ public sealed partial class DatabaseBrowserE2ETests(
             await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "New Redis", Exact = true })
                 .ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
-            await content.GetByLabel("Deployment target").SelectOptionAsync(placement.TargetId);
             await content.GetByLabel("Storage profile").SelectOptionAsync(placement.ProfileId);
             await content.GetByLabel("Name").FillAsync(name);
             await content.GetByLabel("Tags").FillAsync("e2e, cache");

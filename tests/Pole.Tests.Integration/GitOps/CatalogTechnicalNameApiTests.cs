@@ -201,11 +201,13 @@ public sealed class CatalogTechnicalNameApiTests(
             {
                 TechnicalName = NamedCatalogTestData.TargetName,
             });
-        Assert.IsType<NamedDeploymentTargetAmbiguous>(
-            (await scope.ServiceProvider.GetRequiredService<ResolveNamedDeploymentTarget>()(
-                new NamedDeploymentTargetRequest(
-                    Data.TenantId,
-                    ResourceTypeId.Create("pole/web-service"),
-                    NamedCatalogTestData.TargetName))).Value);
+        foreach (var alreadyRuns in new[] { false, true })
+            Assert.Null(
+                await scope.ServiceProvider.GetRequiredService<ResolveOnlyDeploymentTarget>()(
+                    new OnlyDeploymentTargetRequest(
+                        Data.TenantId,
+                        ResourceTypeId.Create("pole/web-service"),
+                        alreadyRuns),
+                    default));
     }
 }

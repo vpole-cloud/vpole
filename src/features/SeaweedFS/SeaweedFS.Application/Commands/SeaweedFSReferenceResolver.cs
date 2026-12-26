@@ -38,7 +38,6 @@ internal union ResolveSeaweedFSReferencesOutcome(SelectedSeaweedFSReferences, Se
 /// <summary>Turns the names of a user, or the IDs that Git accepted, into what a new instance is built from.</summary>
 internal sealed class SeaweedFSReferenceResolver(
     ResolveNamedIsolationScope resolveScope,
-    ResolveNamedDeploymentTarget resolveTarget,
     AdmitDeploymentTargetForNewWorkload admitTarget,
     ChooseComputeProfile chooseCompute,
     ChooseStorageProfile chooseStorage,
@@ -87,27 +86,12 @@ internal sealed class SeaweedFSReferenceResolver(
             scopeId = scope.IsolationScopeId;
         }
 
-        string? targetId = null;
-        if (names.Placement.DeploymentTarget is { } targetName)
-        {
-            if (!ResourceTechnicalName.IsValid(targetName))
-                return Unavailable(SeaweedFSReference.DeploymentTarget, targetName);
-            var found = await resolveTarget(
-                new NamedDeploymentTargetRequest(names.TenantId, SeaweedFSResourceDeployment.ResourceType, targetName),
-                cancellationToken);
-            if (found is DeploymentTargetNewWorkloadAdmissionError paused)
-                return new SeaweedFSCommandError(paused);
-            if (found is not DeploymentTargetLookupDto target)
-                return Unavailable(SeaweedFSReference.DeploymentTarget, targetName);
-            targetId = target.Id;
-        }
-
         return await SelectAsync(
             new SeaweedFSReferenceIds(
                 names.TenantId,
                 names.ResourceGroupId,
                 scopeId,
-                targetId,
+                null,
                 names.Placement.ComputeProfile is { } computeName
                     ? new NamedComputeProfile(computeName)
                     : new DefaultComputeProfile(),

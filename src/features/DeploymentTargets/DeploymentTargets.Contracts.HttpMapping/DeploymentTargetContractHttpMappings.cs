@@ -62,11 +62,6 @@ public static class DeploymentTargetContractHttpMappings
                 "Deployment target does not satisfy the required workload capabilities",
                 ("deploymentTargetId", unavailable.DeploymentTargetId),
                 ("requiredCapabilities", unavailable.RequiredCapabilities.ToString())),
-            DeploymentTargetWorkloadSelectionRequired selection => Problem(
-                HttpStatusCode.UnprocessableEntity,
-                "deployment-targets.selection-required",
-                "A deployment target must be selected",
-                ("eligibleDeploymentTargetIds", selection.EligibleDeploymentTargetIds)),
         };
 
     public static HttpProblem MapWorkloadAdmissionError(DeploymentTargetWorkloadAdmissionError error) => error switch
@@ -106,15 +101,6 @@ public static class DeploymentTargetContractHttpMappings
                 HttpStatusCode.Conflict,
                 "deployment-targets.public-workloads-unavailable",
                 "No deployment target accepts public workloads"),
-            DeploymentTargetSelectionRequired required => new HttpProblem(
-                (int)HttpStatusCode.UnprocessableEntity,
-                PoleProblemTypeId.FromCode("deployment-targets.selection-required"),
-                "A deployment target must be selected",
-                "deployment-targets.selection-required",
-                extensions: new Dictionary<string, object>
-                {
-                    ["eligibleDeploymentTargetIds"] = required.EligibleDeploymentTargetIds,
-                }),
             DeploymentTargetPublicIngressUnavailable unavailable => ForTarget(
                 HttpStatusCode.UnprocessableEntity,
                 "Deployment target has no public ingress",

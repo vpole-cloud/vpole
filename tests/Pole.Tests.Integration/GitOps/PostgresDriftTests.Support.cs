@@ -36,7 +36,6 @@ public abstract partial class DeclarativePipelineTestBase
               spec:
                 resourceGroup: postgres-group
                 placement:
-                  deploymentTarget: lab
                   computeProfile: small
                   {{(scope is null ? "" : $"isolationScope: {scope}")}}
                 storage:

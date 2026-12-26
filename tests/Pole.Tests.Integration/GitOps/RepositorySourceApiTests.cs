@@ -703,9 +703,7 @@ public sealed class RepositorySourceApiCoreGlobalTests(
         var files = DeclarativePipelineTestBase.Snapshot()
             .Select(file => file with
             {
-                Content = file.Content
-                    .Replace("\"deploymentTarget\":\"lab\"", "\"deploymentTarget\":\"new-lab\"")
-                    .Replace("\"computeProfile\":\"small\"", "\"computeProfile\":\"new-small\""),
+                Content = file.Content.Replace("\"computeProfile\":\"small\"", "\"computeProfile\":\"new-small\""),
             })
             .ToArray();
         using var submitted = await Sync(source.Id, files);

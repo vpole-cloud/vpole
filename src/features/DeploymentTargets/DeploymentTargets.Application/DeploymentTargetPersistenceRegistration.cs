@@ -36,9 +36,9 @@ public static class DeploymentTargetPersistenceRegistration
         AddSingletonCapability<MongoLoadDefaultDeploymentTargetId, LoadDefaultDeploymentTargetId>(
             services,
             implementation => implementation.InvokeAsync);
-        AddCapability<MongoDomainReservationTargetPlanning, ResolveNamedDomainReservationTarget>(
+        AddCapability<MongoDomainReservationTargetPlanning, ResolveOnlyDomainReservationTarget>(
             services,
-            implementation => implementation.ResolveNameAsync);
+            implementation => implementation.ResolveOnlyAsync);
         AddCapability<MongoDomainReservationTargetPlanning, ResolveDomainReservationTargetPlanningSnapshot>(
             services,
             implementation => implementation.ReadAsync);
@@ -54,7 +54,7 @@ public static class DeploymentTargetPersistenceRegistration
         AddCapability<MongoLoadDeploymentTargets, LoadDeploymentTargets>(
             services,
             implementation => implementation.InvokeAsync);
-        AddCapability<MongoResolveNamedDeploymentTarget, ResolveNamedDeploymentTarget>(
+        AddCapability<MongoResolveOnlyDeploymentTarget, ResolveOnlyDeploymentTarget>(
             services,
             implementation => implementation.InvokeAsync);
         AddCapability<MongoLoadEligibleDeploymentTargets, LoadEligibleDeploymentTargets>(

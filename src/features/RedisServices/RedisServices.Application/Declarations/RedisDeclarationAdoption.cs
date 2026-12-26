@@ -68,7 +68,7 @@ internal sealed class RedisDeclarationAdoption(
                 request.TenantId,
                 ResourceType,
                 scopeState.IsolationScopeId,
-                Reference("DeploymentTarget", spec.Placement.DeploymentTarget)!,
+                Reference(ClusterReference.Address.Kind, ClusterReference.Address.Name)!,
                 DeploymentTargetRequiredCapabilities.None,
                 placement is { Runs: true }),
             session,

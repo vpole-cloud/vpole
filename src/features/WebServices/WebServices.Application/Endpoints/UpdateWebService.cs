@@ -334,7 +334,6 @@ public sealed class UpdateWebServiceHandler(
         DeploymentTargetDeletionRequested error => error,
         DeploymentTargetNewWorkloadsDisabled error => error,
         NoDeploymentTargetAcceptsPublicWorkloads error => error,
-        DeploymentTargetSelectionRequired error => error,
         DeploymentTargetPublicIngressUnavailable error => error,
     };
 

@@ -71,7 +71,7 @@ internal sealed class WebServiceDeclarationAdoption(
                 : new ResourceAddress("DefaultIsolationScope", spec.ResourceGroup))!.ResourceId;
         var targetId = PreviewReference(
             references,
-            new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget))!.ResourceId;
+            ClusterReference.Address)!.ResourceId;
         var computeId = PreviewReference(
             references,
             new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile))!.ResourceId;
@@ -218,7 +218,7 @@ internal sealed class WebServiceDeclarationAdoption(
         var spec = DeclarationJson.Read<WebServiceDeclaration>(operation.Declaration.Spec);
         var targetId = await planningReader.AcceptedReferenceAsync(
             operation,
-            new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget),
+            ClusterReference.Address,
             session,
             cancellationToken);
         var computeId = await planningReader.AcceptedReferenceAsync(
@@ -278,9 +278,21 @@ internal sealed class WebServiceDeclarationAdoption(
         // The shared fence advanced the root token; bind metadata against that written version.
         current = await services.Find(session, WebServiceFilters.ById(request.Authority.TenantId, operation.ResourceId))
             .SingleAsync(cancellationToken);
+        if (await resolvePlanningTarget(
+                new DeploymentTargetPlanningRequest(
+                    request.Authority.TenantId,
+                    ResourceType,
+                    scopeId,
+                    targetId,
+                    DeploymentTargetRequiredCapabilities.None,
+                    AlreadyRuns: true),
+                session,
+                cancellationToken) is not DeploymentTargetPlanningSnapshot target)
+            return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
+
         var bound = current.BindDeclaredPlacement(
             new WebServiceDeclaredPlacement(
-                spec.Placement.DeploymentTarget,
+                target.Target.TechnicalName,
                 targetId,
                 spec.Placement.ComputeProfile,
                 computeId));

@@ -288,7 +288,7 @@ internal sealed class FunctionDeclarationPlanning(
         }
 
         var targetId = await input.Reference(
-            new ResourceAddress("DeploymentTarget", declaration.Placement.DeploymentTarget));
+            ClusterReference.Address);
         if (targetId is null || await loadTarget(
                 new DeploymentTargetPlanningRequest(
                     input.TenantId,

@@ -10,7 +10,6 @@ using Pole.Features.SeaweedFS.Domain;
 namespace Pole.Features.SeaweedFS.Application.Declarations;
 
 public sealed record SeaweedFSDeclarationPlacement(
-    string DeploymentTarget,
     string ComputeProfile,
     string? IsolationScope
 );
@@ -84,9 +83,6 @@ internal static class SeaweedFSDeclarations
         var value = DeclarationJson.Read<SeaweedFSDeclaration>(spec);
         DeclarationJson.Require(DeclarationNames.Valid(value.ResourceGroup), DeclarationFieldPaths.ResourceGroup);
         DeclarationJson.Require(value.Placement is not null, DeclarationFieldPaths.Placement);
-        DeclarationJson.Require(
-            DeclarationNames.Valid(value.Placement.DeploymentTarget),
-            DeclarationFieldPaths.PlacementDeploymentTarget);
         DeclarationJson.Require(
             value.Placement.IsolationScope is null || (DeclarationNames.Valid(value.Placement.IsolationScope) &&
                 value.Placement.IsolationScope != "default"),

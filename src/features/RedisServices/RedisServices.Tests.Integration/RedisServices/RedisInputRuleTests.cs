@@ -73,18 +73,17 @@ public sealed class RedisInputRuleTests(
     ];
 
     private static string Manifest(int sizeGb, string[] tags) => $$"""
-                                                                   apiVersion: {{ManifestCompiler.ApiVersion}}
-                                                                   kind: RedisService
-                                                                   metadata:
-                                                                     name: cache
-                                                                   spec:
-                                                                     resourceGroup: shop
-                                                                     placement:
-                                                                       deploymentTarget: primary
-                                                                       computeProfile: small
-                                                                     storage:
-                                                                       sizeGb: {{sizeGb}}
-                                                                       profile: standard
-                                                                     tags: {{JsonSerializer.Serialize(tags)}}
-                                                                   """;
+        apiVersion: {{ManifestCompiler.ApiVersion}}
+        kind: RedisService
+        metadata:
+          name: cache
+        spec:
+          resourceGroup: shop
+          placement:
+            computeProfile: small
+          storage:
+            sizeGb: {{sizeGb}}
+            profile: standard
+          tags: {{JsonSerializer.Serialize(tags)}}
+        """;
 }

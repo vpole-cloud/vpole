@@ -18,7 +18,7 @@ namespace Pole.Features.RedisServices.Application.Declarations;
 internal sealed class RedisDeclarationReferences(
     IGitOpsMutations git,
     MongoRunTransaction transactions,
-    ResolveNamedDeploymentTarget resolveTargetName,
+    ResolveOnlyDeploymentTarget resolveTarget,
     FindComputeProfileId findComputeId,
     FindStorageProfileId findStorageId,
     IMongoCollection<Redis> resources,
@@ -32,7 +32,7 @@ internal sealed class RedisDeclarationReferences(
         CancellationToken ct)
     {
         var spec = DeclarationJson.Read<RedisDeclaration>(operation.Declaration.Spec);
-        var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
+        var targetAddress = ClusterReference.Address;
         var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
         var storageAddress = new ResourceAddress("StorageProfile", spec.Storage.Profile);
         var pinned = await transactions.InvokeOutcomeAsync<RedisPlanningReferences>(
@@ -64,11 +64,10 @@ internal sealed class RedisDeclarationReferences(
         var targetId = pinned.TargetId;
         if (targetId is null)
         {
-            var found = await resolveTargetName(
-                new NamedDeploymentTargetRequest(
+            var found = await resolveTarget(
+                new OnlyDeploymentTargetRequest(
                     operation.Context.TenantId,
                     RedisResourceDeployment.ResourceType,
-                    targetAddress.Name,
                     pinned.Placement is { Runs: true }),
                 ct);
             if (found is not DeploymentTargetLookupDto target)
@@ -141,15 +140,14 @@ internal sealed class RedisDeclarationReferences(
         CancellationToken ct)
     {
         var spec = DeclarationJson.Read<RedisDeclaration>(request.Consumer.Spec);
-        var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
+        var targetAddress = ClusterReference.Address;
         var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
         var storageAddress = new ResourceAddress("StorageProfile", spec.Storage.Profile);
         var current = await LoadCurrentPlacementAsync(request.TenantId, request.Consumer.Address.Name, session, ct);
-        var target = await resolveTargetName(
-            new NamedDeploymentTargetRequest(
+        var target = await resolveTarget(
+            new OnlyDeploymentTargetRequest(
                 request.TenantId,
                 ResourceType,
-                targetAddress.Name,
                 current is { Runs: true }),
             ct);
         if (target is not DeploymentTargetLookupDto foundTarget ||
