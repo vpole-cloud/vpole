@@ -3,8 +3,10 @@
 
 import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
 import type {
+  AuthorizeGitHubResponse,
   BeginGitHubInstallationResponse,
   CompleteGitHubInstallationResponse,
+  GitHubInstallations,
   GitProviderConnection,
   GitProviderPage,
   ProviderBranch,
@@ -197,3 +199,46 @@ export async function unlinkSourceRepository(
     },
   )
 }
+
+const gitHub = (apiBaseUrl: string) => `${apiBaseUrl}/api/v1/git-provider-connections/github`
+
+export const authorizeGitHub = (
+  apiBaseUrl: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  sendJson<AuthorizeGitHubResponse>(`${gitHub(apiBaseUrl)}/authorize`, {
+    method: 'POST',
+    headers: buildHeaders(token, tenantId),
+    signal,
+  })
+
+/** A read; it is a POST because the setup token must stay out of addresses. */
+export const fetchGitHubInstallations = (
+  apiBaseUrl: string,
+  setupToken: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  sendJson<GitHubInstallations>(`${gitHub(apiBaseUrl)}/installations`, {
+    method: 'POST',
+    body: JSON.stringify({ setupToken }),
+    headers: buildHeaders(token, tenantId),
+    signal,
+  })
+
+export const connectGitHubInstallation = (
+  apiBaseUrl: string,
+  choice: { setupToken: string; installationId: string; technicalName: string },
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  sendJson<CompleteGitHubInstallationResponse>(`${gitHub(apiBaseUrl)}/connect`, {
+    method: 'POST',
+    body: JSON.stringify(choice),
+    headers: buildHeaders(token, tenantId),
+    signal,
+  })

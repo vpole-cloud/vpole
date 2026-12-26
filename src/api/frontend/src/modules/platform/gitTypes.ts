@@ -90,3 +90,31 @@ export interface SourceRepository {
   createdAtUtc: string
   updatedAtUtc: string
 }
+
+export interface AuthorizeGitHubResponse {
+  authorizeUrl: string
+  expiresAtUtc: string
+}
+
+export type GitHubInstallationStatus =
+  'Available' | 'IncompleteAccess' | 'Suspended' | 'ContentsPermissionRequired' | 'CheckFailed'
+
+/** An installation of the GitHub App that the GitHub user of a setup can see. */
+export interface GitHubInstallation {
+  installationId: string
+  accountLogin: string
+  accountType: 'User' | 'Organization'
+  repositorySelection: 'All' | 'Selected'
+  /** Null when vPole could not read the number. */
+  repositoryCount: number | null
+  status: GitHubInstallationStatus
+  /** The name of the connection when this tenant already uses the installation. */
+  connectedAs: string | null
+  /** The page of the installation on GitHub. */
+  gitHubUrl: string
+}
+
+export interface GitHubInstallations {
+  items: GitHubInstallation[]
+  hasMore: boolean
+}

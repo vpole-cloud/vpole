@@ -1,0 +1,54 @@
+/* Copyright (C) 2026 Victor Shnaider and vPole contributors */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.github-steps {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-3) 0 0;
+  padding-left: var(--space-5);
+}
+.github-steps li::marker {
+  font-weight: 600;
+}
+.github-steps span {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-text-soft);
+}
+.github-blocked {
+  display: grid;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.github-blocked li {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding-block: var(--space-4);
+}
+.github-blocked li + li {
+  border-top: 1px solid var(--color-line);
+}
+.github-blocked li:first-child {
+  padding-top: var(--space-1);
+}
+.github-blocked li:last-child {
+  padding-bottom: 0;
+}
+.github-blocked p {
+  max-width: 68ch;
+  margin: 0;
+}
+.github-connected {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.github-connected .ui-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.github-install {
+  margin-top: var(--space-2);
+}

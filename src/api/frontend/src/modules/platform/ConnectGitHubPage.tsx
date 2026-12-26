@@ -1,0 +1,508 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { useEffect, useState } from 'react'
+import { ApiError } from '../../api/transport'
+import { useApiScope } from '../../data/useApiScope'
+import { useScopedMutation } from '../../hooks/useScopedMutation'
+import { useAppServices } from '../../shell/AppContext'
+import { Button, EmptyState, Field, Notice, RequiredFieldsNote } from '../../ui/components'
+import { Disclosure } from '../../ui/Disclosure'
+import { AttentionIcon, CheckIcon } from '../../ui/icons'
+import type { ListKind } from '../../ui/listState'
+import { ResourceList } from '../../ui/ResourceList'
+import { PageHeader } from '../../ui/ResourcePage'
+import {
+  accountKind,
+  choiceErrors,
+  obstacles,
+  offeredName,
+  readableRepositories,
+  setupExpired,
+} from './connectGitHub'
+import './connectGitHub.css'
+import {
+  authorizeGitHub,
+  beginGitHubInstallation,
+  connectGitHubInstallation,
+  fetchGitHubInstallations,
+} from './gitApi'
+import type { GitHubInstallation, GitHubInstallations } from './gitTypes'
+import { gitProviderPermissions } from './permissions'
+
+const accounts = {
+  one: 'GitHub account',
+  many: 'GitHub accounts',
+  purpose:
+    'vPole reads repositories through its GitHub App, and the app is not installed anywhere you can see.',
+  create: { label: 'Install the app on GitHub', permission: gitProviderPermissions.manage },
+} satisfies ListKind
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** The setup token that the return from GitHub left in the address. */
+const returnedToken = () =>
+  new URLSearchParams(window.location.hash.slice(1)).get('github-setup') ?? ''
+
+export function ConnectGitHubPage() {
+  const { tenant, navigation } = useAppServices()
+  const [token, setToken] = useState(returnedToken)
+  return (
+    <div className="page">
+      <PageHeader
+        parent={{ label: 'Integrations', href: navigation.href('integrations') }}
+        title="Connect a GitHub account"
+      >
+        {token
+          ? 'Choose the account whose repositories this tenant may read.'
+          : 'Let this tenant read repositories of your account or organization.'}
+      </PageHeader>
+      {!tenant.can(gitProviderPermissions.manage) ? (
+        <EmptyState
+          title={
+            tenant.accessUnknown
+              ? 'Checking your access…'
+              : 'Your tenant access cannot connect GitHub accounts.'
+          }
+        />
+      ) : token ? (
+        <Choice token={token} />
+      ) : (
+        <Start onReturn={() => setToken(returnedToken())} />
+      )}
+    </div>
+  )
+}
+
+function useSetup() {
+  const { api } = useAppServices()
+  const origin = useApiScope(api)
+  const mutation = useScopedMutation(origin.identity)
+  const leaveFor = (open: (signal: AbortSignal) => Promise<string>) =>
+    void mutation
+      .run(open, (address) => window.location.assign(address))
+      .catch(() => {
+        /* The caller shows `mutation.error`. */
+      })
+  return {
+    api,
+    origin,
+    mutation,
+    authorize: () =>
+      leaveFor(
+        async (signal) =>
+          (await authorizeGitHub(api.baseUrl, origin.credential(), api.tenantId, signal))
+            .authorizeUrl,
+      ),
+    install: () =>
+      leaveFor(
+        async (signal) =>
+          (
+            await beginGitHubInstallation(
+              api.baseUrl,
+              'github',
+              origin.credential(),
+              api.tenantId,
+              signal,
+            )
+          ).installUrl,
+      ),
+  }
+}
+
+function Start({ onReturn }: { onReturn: () => void }) {
+  const { navigation } = useAppServices()
+  const { mutation, authorize } = useSetup()
+  useEffect(() => {
+    window.addEventListener('hashchange', onReturn)
+    return () => window.removeEventListener('hashchange', onReturn)
+  })
+  return (
+    <div className="create-layout">
+      <section className="panel" aria-label="What happens next">
+        <h2 className="panel__title">What happens next</h2>
+        <ol className="github-steps">
+          <li>
+            <strong>You sign in on GitHub</strong>
+            <span>
+              GitHub may ask you to authorize the vPole app. Use the GitHub user that can read the
+              repositories.
+            </span>
+          </li>
+          <li>
+            <strong>You choose an account here</strong>
+            <span>
+              vPole lists the accounts where its app is installed and that you can see. Nothing
+              changes on GitHub.
+            </span>
+          </li>
+          <li>
+            <strong>This tenant can read the repositories</strong>
+            <span>
+              Its builds and GitOps sources can then use every repository that the app can read.
+            </span>
+          </li>
+        </ol>
+      </section>
+      <section className="panel create-layout__summary" aria-label="Continue">
+        <h2 className="panel__title">Continue on GitHub</h2>
+        <p className="field__hint">
+          You have ten minutes to come back and finish. After that you start again; nothing is lost.
+        </p>
+        {Boolean(mutation.error) && (
+          <Notice tone="error">GitHub could not be opened. Try again.</Notice>
+        )}
+        <div className="create-layout__actions">
+          <Button variant="primary" disabled={mutation.busy} onClick={authorize}>
+            {mutation.busy ? 'Opening GitHub…' : 'Continue to GitHub'}
+          </Button>
+          <a className="button" href={navigation.href('integrations')}>
+            Cancel
+          </a>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function Choice({ token }: { token: string }) {
+  const { api } = useAppServices()
+  const origin = useApiScope(api)
+  const { baseUrl, tenantId } = api
+  const [read, setRead] = useState<{
+    list?: GitHubInstallations
+    code?: string
+    failure?: string
+  } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchGitHubInstallations(baseUrl, token, origin.credential(), tenantId, controller.signal).then(
+      (list) => !controller.signal.aborted && setRead({ list }),
+      (error: unknown) =>
+        !controller.signal.aborted &&
+        setRead({
+          code: error instanceof ApiError ? error.code : '',
+          failure: 'The server did not return your GitHub accounts.',
+        }),
+    )
+    return () => controller.abort()
+  }, [origin, baseUrl, tenantId, token, attempt])
+  const { install, mutation, authorize } = useSetup()
+  if (read?.code === setupExpired) return <Expired busy={mutation.busy} onStart={authorize} />
+  const listed = read?.list?.items ?? []
+  if (listed.length > 0) return <AccountForm token={token} list={read!.list!} />
+  return (
+    <>
+      <ResourceList
+        kind={accounts}
+        state={!read ? 'loading' : read.list ? 'nothing' : 'failed'}
+        read={{
+          resource: read?.list,
+          isCurrent: Boolean(read?.list),
+          isUnconfirmed: false,
+          status: !read ? 'loading' : read.list ? 'success' : 'error',
+          failure: read?.failure ?? '',
+          refresh: () => {
+            setRead(null)
+            setAttempt((value) => value + 1)
+          },
+        }}
+        create={{ onClick: install }}
+        hint="Install it on your account or organization and choose the repositories it may read. GitHub then brings you back here."
+      >
+        {null}
+      </ResourceList>
+      {read?.list && <MissingAccount open />}
+    </>
+  )
+}
+
+function Expired({ busy, onStart }: { busy: boolean; onStart: () => void }) {
+  return (
+    <div className="list-message" role="alert">
+      <strong>This setup can no longer be used</strong>
+      <p>
+        It is older than ten minutes, was already used, or was started by another user or in another
+        tenant. Nothing was connected and nothing changed on GitHub.
+      </p>
+      <Button variant="primary" disabled={busy} onClick={onStart}>
+        {busy ? 'Opening GitHub…' : 'Start again'}
+      </Button>
+    </div>
+  )
+}
+
+function AccountForm({ token, list }: { token: string; list: GitHubInstallations }) {
+  const { api, navigation } = useAppServices()
+  const { origin, mutation, authorize, install } = useSetup()
+  const ready = list.items.filter((item) => item.status === 'Available')
+  const blocked = list.items.filter((item) => item.status !== 'Available')
+  const [chosenId, setChosenId] = useState(ready.length === 1 ? ready[0].installationId : '')
+  const [names, setNames] = useState<Record<string, string>>({})
+  const chosen = ready.find((item) => item.installationId === chosenId)
+  const name = chosen
+    ? (chosen.connectedAs ?? names[chosenId] ?? offeredName(chosen.accountLogin))
+    : ''
+  const [expired, setExpired] = useState(false)
+  const [error, setError] = useState('')
+  if (expired) return <Expired busy={mutation.busy} onStart={authorize} />
+  const submit = async () => {
+    setError('')
+    try {
+      await mutation.run(
+        (signal) =>
+          connectGitHubInstallation(
+            api.baseUrl,
+            { setupToken: token, installationId: chosenId, technicalName: name },
+            origin.credential(),
+            api.tenantId,
+            signal,
+          ),
+        () => navigation.goTo('integrations'),
+      )
+    } catch (failure) {
+      const code = failure instanceof ApiError ? failure.code : ''
+      if (code === setupExpired) setExpired(true)
+      else setError(choiceErrors[code] ?? 'The account could not be connected. Try again.')
+    }
+  }
+  return (
+    <form
+      className="create-layout"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!mutation.busy) void submit()
+      }}
+    >
+      <div className="create-layout__fields">
+        <section className="panel" aria-label="GitHub accounts">
+          <h2 className="panel__title">Which account?</h2>
+          {ready.length > 0 ? (
+            <div className="choice-cards" role="radiogroup" aria-label="GitHub account">
+              {ready.map((item) => (
+                <AccountCard
+                  key={item.installationId}
+                  item={item}
+                  chosen={item.installationId === chosenId}
+                  onChoose={() => {
+                    setChosenId(item.installationId)
+                    setError('')
+                  }}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="field__hint">
+              None of your accounts can be connected now. Below is what each one needs.
+            </p>
+          )}
+          {list.hasMore && (
+            <p className="field__hint">
+              You can see more accounts than vPole shows here. The first 100 are listed.
+            </p>
+          )}
+        </section>
+        {chosen && !chosen.connectedAs && (
+          <section className="panel" aria-label="Name">
+            <h2 className="panel__title">Name in vPole</h2>
+            <RequiredFieldsNote />
+            <Field
+              label="Connection name"
+              hint="Lowercase letters, digits and hyphens. Manifests use this name, and it cannot be changed later."
+            >
+              <input
+                required
+                maxLength={63}
+                pattern="[a-z]([a-z0-9-]*[a-z0-9])?"
+                value={name}
+                onChange={(event) => setNames({ ...names, [chosenId]: event.target.value })}
+              />
+            </Field>
+          </section>
+        )}
+        {blocked.length > 0 && (
+          <section className="panel" aria-label="Accounts that cannot be connected">
+            <h2 className="panel__title">Cannot be connected now</h2>
+            <ul className="github-blocked">
+              {blocked.map((item) => (
+                <BlockedAccount
+                  key={item.installationId}
+                  item={item}
+                  busy={mutation.busy}
+                  onCheckAgain={authorize}
+                />
+              ))}
+            </ul>
+          </section>
+        )}
+        <MissingAccount onInstall={install} busy={mutation.busy} />
+      </div>
+      <section className="panel create-layout__summary" aria-label="What will happen">
+        <h2 className="panel__title">What will happen</h2>
+        <dl className="create-summary">
+          <div>
+            <dt>GitHub account</dt>
+            <dd>{chosen ? chosen.accountLogin : 'Not chosen yet'}</dd>
+          </div>
+          {chosen && (
+            <>
+              <div>
+                <dt>This tenant can read</dt>
+                <dd>
+                  {capitalized(readableRepositories(chosen))}. Repositories that are added to the
+                  app later are included.
+                </dd>
+              </div>
+              <div>
+                <dt>Connection</dt>
+                <dd>
+                  {chosen.connectedAs
+                    ? `${chosen.connectedAs} exists already. Its account details are read again; nothing else changes.`
+                    : name || 'No name yet'}
+                </dd>
+              </div>
+            </>
+          )}
+          <div>
+            <dt>On GitHub</dt>
+            <dd>Nothing changes.</dd>
+          </div>
+        </dl>
+        <div className="create-layout__actions">
+          {error && <Notice tone="error">{error}</Notice>}
+          <Button variant="primary" type="submit" disabled={!chosen || mutation.busy}>
+            {mutation.busy
+              ? 'Connecting…'
+              : chosen?.connectedAs
+                ? 'Refresh the connection'
+                : 'Connect account'}
+          </Button>
+          <a className="button" href={navigation.href('integrations')}>
+            Cancel
+          </a>
+        </div>
+      </section>
+    </form>
+  )
+}
+
+function AccountCard({
+  item,
+  chosen,
+  onChoose,
+}: {
+  item: GitHubInstallation
+  chosen: boolean
+  onChoose: () => void
+}) {
+  const id = `github-account-${item.installationId}`
+  return (
+    <label className={`choice-card${chosen ? ' is-selected' : ''}`}>
+      <input
+        type="radio"
+        name="github-account"
+        checked={chosen}
+        onChange={onChoose}
+        aria-labelledby={id}
+        aria-describedby={`${id}-description`}
+      />
+      <span className="choice-card__text">
+        <strong id={id}>{item.accountLogin}</strong>
+        <span className="field__hint" id={`${id}-description`}>
+          {accountKind(item)}, {readableRepositories(item)}
+        </span>
+        {item.connectedAs && (
+          <span className="field__hint github-connected">
+            <CheckIcon />
+            Connected as {item.connectedAs}
+          </span>
+        )}
+      </span>
+    </label>
+  )
+}
+
+function BlockedAccount({
+  item,
+  busy,
+  onCheckAgain,
+}: {
+  item: GitHubInstallation
+  busy: boolean
+  onCheckAgain: () => void
+}) {
+  if (item.status === 'Available') return null
+  const { title, text, link } = obstacles[item.status]
+  return (
+    <li>
+      <div className="name-with-status">
+        <strong>{item.accountLogin}</strong>
+        <span className="status status--warning">
+          <AttentionIcon />
+          {title}
+        </span>
+      </div>
+      <p className="field__hint">{text}</p>
+      {link ? (
+        <a href={item.gitHubUrl} target="_blank" rel="noreferrer">
+          {link}
+        </a>
+      ) : (
+        <Button disabled={busy} onClick={onCheckAgain}>
+          Check again
+        </Button>
+      )}
+    </li>
+  )
+}
+
+/** What to do about an account that GitHub did not list. */
+function MissingAccount({
+  onInstall,
+  busy = false,
+  open: initiallyOpen = false,
+}: {
+  onInstall?: () => void
+  busy?: boolean
+  open?: boolean
+}) {
+  const [open, setOpen] = useState(initiallyOpen)
+  return (
+    <Disclosure title="Is an account missing?" open={open} onToggle={setOpen}>
+      <dl className="create-summary">
+        {onInstall && (
+          <div>
+            <dt>The app is not installed there</dt>
+            <dd>
+              Install it and choose the repositories it may read. GitHub then brings you back here.
+              <div className="row-actions github-install">
+                <Button disabled={busy} onClick={onInstall}>
+                  Install on another account
+                </Button>
+              </div>
+            </dd>
+          </div>
+        )}
+        <div>
+          <dt>You may not install apps in the organization</dt>
+          <dd>
+            GitHub asks an owner of the organization. After the owner agrees, connect the account
+            again.
+          </dd>
+        </div>
+        <div>
+          <dt>The organization uses single sign-on (SAML)</dt>
+          <dd>
+            Sign in to the organization on GitHub first. If it is still missing, revoke the vPole
+            app in your GitHub settings and connect again.
+          </dd>
+        </div>
+        <div>
+          <dt>You use several GitHub users</dt>
+          <dd>Sign in on GitHub as the user that belongs to the account, then connect again.</dd>
+        </div>
+      </dl>
+    </Disclosure>
+  )
+}
