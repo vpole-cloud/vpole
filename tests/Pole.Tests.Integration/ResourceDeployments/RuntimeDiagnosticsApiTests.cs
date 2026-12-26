@@ -261,6 +261,41 @@ public sealed class RuntimeDiagnosticsApiTests(
     }
 
     [Fact]
+    public async Task The_place_is_free_when_the_reader_learns_that_the_log_ended()
+    {
+        var deployment = await SeedAsync();
+        var open = new List<HttpResponseMessage>();
+        try
+        {
+            for (var i = 1; i < RuntimeLogCapacity.PerTenant; i++)
+                open.Add(
+                    await Client.SendAsync(
+                        new HttpRequestMessage(HttpMethod.Get, Url(deployment)),
+                        HttpCompletionOption.ResponseHeadersRead));
+            provider.Block = false;
+            provider.CloseDelay = TimeSpan.FromMilliseconds(500);
+            using var last = await Client.SendAsync(
+                new HttpRequestMessage(HttpMethod.Get, Url(deployment)),
+                HttpCompletionOption.ResponseHeadersRead);
+            using var reader = new StreamReader(await last.Content.ReadAsStreamAsync());
+            while ((await FrameAsync(reader)).Kind != "Ended")
+            {
+            }
+
+            // A page renews a log at once, and a tenant at its limit must not be refused for it.
+            using var renewed = await Client.SendAsync(
+                new HttpRequestMessage(HttpMethod.Get, Url(deployment)),
+                HttpCompletionOption.ResponseHeadersRead);
+            Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
+        }
+        finally
+        {
+            foreach (var response in open)
+                response.Dispose();
+        }
+    }
+
+    [Fact]
     public void Every_tenant_together_stays_within_the_limit_of_the_process_and_a_place_returns_once()
     {
         var capacity = new RuntimeLogCapacity();
@@ -407,6 +442,7 @@ public sealed class RuntimeDiagnosticsApiTests(
         public bool Replaced { get; set; }
         public bool Outage { get; set; }
         public bool Block { get; set; } = true;
+        public TimeSpan CloseDelay { get; set; }
         public Action? AtEof { get; set; }
         public bool StalledVerification { get; set; }
         public string Output { get; set; } = "controlled-runtime-marker\n";
@@ -427,7 +463,7 @@ public sealed class RuntimeDiagnosticsApiTests(
                 return Task.FromResult<RuntimeLogOpenResult>(new UnavailableRuntimeLog("InstanceRemoved"));
             if (selection.Container != "app")
                 return Task.FromResult<RuntimeLogOpenResult>(new UnavailableRuntimeLog("ContainerUnavailable"));
-            var stream = new TrackedStream(Output, Block, AtEof);
+            var stream = new TrackedStream(Output, Block, AtEof, CloseDelay);
             Sessions.Enqueue(stream);
             return Task.FromResult<RuntimeLogOpenResult>(
                 new OpenRuntimeLog(
@@ -452,7 +488,8 @@ public sealed class RuntimeDiagnosticsApiTests(
     private sealed class TrackedStream(
         string output,
         bool block,
-        Action? atEof
+        Action? atEof,
+        TimeSpan closeDelay
     ) : MemoryStream(Encoding.UTF8.GetBytes(output))
     {
         public TaskCompletionSource ReadBlocked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -487,6 +524,7 @@ public sealed class RuntimeDiagnosticsApiTests(
 
         protected override void Dispose(bool disposing)
         {
+            Thread.Sleep(closeDelay);
             base.Dispose(disposing);
             Disposed.TrySetResult();
         }

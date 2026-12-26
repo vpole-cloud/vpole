@@ -90,6 +90,8 @@ public sealed class PreparedRuntimeLogSession(
     IDisposable place
 ) : IAsyncDisposable
 {
+    private bool _disposed;
+
     public ResourceDeployment Deployment { get; } = deployment;
 
     public RuntimeLogSource Source { get; } = source;
@@ -100,6 +102,9 @@ public sealed class PreparedRuntimeLogSession(
 
     public async ValueTask DisposeAsync()
     {
+        if (_disposed)
+            return;
+        _disposed = true;
         try
         {
             await Lifetime.CancelAsync();

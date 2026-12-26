@@ -125,6 +125,8 @@ public sealed class RuntimeLogStreamResult(
         unexpected?.Throw();
         if (request.IsCancellationRequested || diagnostics.Shutdown.IsCancellationRequested)
             return;
+        // The reader may open the next log as soon as it reads the end of this one.
+        await session.DisposeAsync();
         using var finish = CancellationTokenSource.CreateLinkedTokenSource(request, diagnostics.Shutdown);
         finish.CancelAfter(TimeSpan.FromSeconds(5));
         await WriteAsync(new RuntimeLogFrame("Ended", null, reason, bytes), finish.Token);
