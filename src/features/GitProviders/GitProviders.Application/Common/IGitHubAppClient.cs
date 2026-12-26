@@ -5,13 +5,19 @@ using System.Net;
 
 namespace Pole.Features.GitProviders.Application.Common;
 
+/// <summary>An installation of the app.</summary>
+/// <param name="WebUrl">
+/// Its page on GitHub, or null when GitHub returned an address outside the configured web address.
+/// </param>
 public sealed record GitHubInstallation(
     string Id,
     string AccountId,
     string AccountLogin,
     string AccountType,
     string RepositorySelection,
-    IReadOnlyDictionary<string, string> Permissions
+    IReadOnlyDictionary<string, string> Permissions,
+    bool IsSuspended,
+    string? WebUrl
 );
 
 /// <summary>How much of an installation a GitHub user can read.</summary>
@@ -33,6 +39,28 @@ public interface IGitHubAppClient
         string code,
         string codeVerifier,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lists the installations of this app that the user can see on GitHub. Installations without a user or
+    /// organization account are left out, because they have no repositories to connect.
+    /// </summary>
+    Task<ProviderPage<GitHubInstallation>> GetUserInstallationsAsync(
+        string userAccessToken,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Counts the repositories of an installation that the user can read. Every refusal is thrown, also 403 and
+    /// 404: for an installation that GitHub has just listed, they do not prove that the user has no access.
+    /// </summary>
+    Task<int> CountUserRepositoriesAsync(
+        string userAccessToken,
+        string installationId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Counts all repositories of an installation, read as the app.</summary>
+    Task<int> CountInstallationRepositoriesAsync(string installationId, CancellationToken cancellationToken = default);
 
     Task<GitHubInstallationAccess> GetUserInstallationAccessAsync(
         string userAccessToken,

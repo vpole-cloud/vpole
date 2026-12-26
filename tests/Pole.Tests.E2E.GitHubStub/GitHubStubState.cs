@@ -52,6 +52,15 @@ public sealed class GitHubStubState
 
     private string _currentRevision = "v1";
 
+    private IReadOnlyList<long> _installedIds = [];
+
+    /// <summary>The installations that exist before a scenario starts.</summary>
+    public IReadOnlyList<long> InstalledIds
+    {
+        get => Volatile.Read(ref _installedIds);
+        set => Volatile.Write(ref _installedIds, value);
+    }
+
     public Revision CurrentRevision => _revisions[Volatile.Read(ref _currentRevision)];
 
     public string CurrentProject =>
@@ -65,6 +74,7 @@ public sealed class GitHubStubState
     public void Reset()
     {
         Interlocked.Exchange(ref _currentRevision, "v1");
+        InstalledIds = [];
         ClearRequests();
     }
 

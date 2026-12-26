@@ -121,6 +121,136 @@ public sealed class GitHubAppClientTests
     }
 
     [Fact]
+    public async Task UserInstallations_ArePagedWithTheUserTokenAndKeepWhatTheChoiceNeeds()
+    {
+        var client = CreateClient(
+            new DelegateHandler(request =>
+            {
+                Assert.Equal("/user/installations", request.RequestUri!.AbsolutePath);
+                Assert.Equal("?page=2&per_page=3", request.RequestUri.Query);
+                Assert.Equal("user-token", request.Headers.Authorization?.Parameter);
+                return Json(
+                    HttpStatusCode.OK,
+                    """
+                    {
+                      "total_count": 7,
+                      "installations": [
+                        { "id": 1, "account": { "id": 11, "login": "org", "type": "Organization" }, "repository_selection": "selected", "permissions": { "contents": "read" }, "suspended_at": null, "html_url": "https://github.test/organizations/org/settings/installations/1" },
+                        { "id": 2, "account": { "id": 12, "login": "person", "type": "User" }, "repository_selection": "all", "suspended_at": "2026-07-10T10:00:00Z" },
+                        { "id": 3, "account": null, "repository_selection": "all", "permissions": {} }
+                      ]
+                    }
+                    """);
+            }));
+
+        var installations = await client.GetUserInstallationsAsync("user-token", 2, 3);
+
+        Assert.True(installations.HasMore);
+        Assert.Collection(
+            installations.Items,
+            organization =>
+            {
+                Assert.Equal(("1", "11", "org", "Organization"), Identity(organization));
+                Assert.Equal("selected", organization.RepositorySelection);
+                Assert.Equal("read", organization.Permissions["contents"]);
+                Assert.False(organization.IsSuspended);
+                Assert.Equal("https://github.test/organizations/org/settings/installations/1", organization.WebUrl);
+            },
+            person =>
+            {
+                Assert.Equal(("2", "12", "person", "User"), Identity(person));
+                Assert.Empty(person.Permissions);
+                Assert.True(person.IsSuspended);
+                Assert.Null(person.WebUrl);
+            });
+
+        static (string, string, string, string) Identity(GitHubInstallation installation) => (installation.Id,
+            installation.AccountId, installation.AccountLogin, installation.AccountType);
+    }
+
+    [Theory]
+    [InlineData(0, 1, false)]
+    [InlineData(2, 1, false)]
+    [InlineData(3, 1, true)]
+    [InlineData(4, 2, false)]
+    public async Task UserInstallations_SayWhetherGitHubHasMore(
+        int total,
+        int page,
+        bool hasMore)
+    {
+        var client = CreateClient(
+            new DelegateHandler(_ => Json(
+                HttpStatusCode.OK,
+                $$"""{ "total_count": {{total}}, "installations": [] }""")));
+
+        Assert.Equal(hasMore, (await client.GetUserInstallationsAsync("user-token", page, 2)).HasMore);
+    }
+
+    [Theory]
+    [InlineData("https://github.test/settings/installations/42", true)]
+    [InlineData("http://github.test/settings/installations/42", false)]
+    [InlineData("https://github.test.example/settings/installations/42", false)]
+    [InlineData("https://github.test@example.test/settings/installations/42", false)]
+    [InlineData("https://user@github.test/settings/installations/42", false)]
+    [InlineData("https://github.test:8443/settings/installations/42", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("/settings/installations/42", false)]
+    public async Task Installation_KeepsOnlyAnAddressOnTheConfiguredGitHub(string address, bool kept)
+    {
+        var client = CreateClient(
+            new DelegateHandler(request =>
+            {
+                Assert.Equal("app-jwt", request.Headers.Authorization?.Parameter);
+                return Json(
+                    HttpStatusCode.OK,
+                    $$"""
+                      { "id": 42, "account": { "id": 1, "login": "org", "type": "Organization" }, "repository_selection": "all", "permissions": {}, "html_url": "{{address}}" }
+                      """);
+            }));
+
+        var installation = await client.GetInstallationAsync("42");
+
+        Assert.Equal(kept ? address : null, installation.WebUrl);
+    }
+
+    [Fact]
+    public async Task Installation_WithoutAnAccountIsAGitHubFailure()
+    {
+        var client = CreateClient(
+            new DelegateHandler(_ => Json(
+                HttpStatusCode.OK,
+                """{ "id": 42, "account": null, "repository_selection": "all", "permissions": {} }""")));
+
+        await Assert.ThrowsAsync<GitHubApiException>(() => client.GetInstallationAsync("42"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "Bad credentials", false)]
+    [InlineData(HttpStatusCode.Forbidden, "Resource protected by organization SAML enforcement.", false)]
+    [InlineData(HttpStatusCode.Forbidden, "You have exceeded a secondary rate limit.", true)]
+    [InlineData(HttpStatusCode.NotFound, "Not Found", false)]
+    [InlineData(HttpStatusCode.TooManyRequests, "Too many requests", true)]
+    public async Task ReadingInstallationsAsTheUser_ThrowsEveryRefusalWithoutTheToken(
+        HttpStatusCode status,
+        string message,
+        bool rateLimited)
+    {
+        var client = CreateClient(
+            new DelegateHandler(_ => Json(status, $$"""{ "message": "{{message}} sensitive-user-token" }""")));
+
+        await AssertRefusalAsync(() => client.GetUserInstallationsAsync("sensitive-user-token", 1, 100));
+        await AssertRefusalAsync(() => client.CountUserRepositoriesAsync("sensitive-user-token", "42"));
+
+        async Task AssertRefusalAsync(Func<Task> read)
+        {
+            var exception = await Assert.ThrowsAsync<GitHubApiException>(read);
+            Assert.Equal(status, exception.StatusCode);
+            Assert.Equal(rateLimited, exception.IsRateLimited);
+            Assert.DoesNotContain("sensitive-user-token", exception.ToString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task UserInstallationAccess_DoesNotReportARateLimitAsMissingAccess()
     {
         var client = CreateClient(
