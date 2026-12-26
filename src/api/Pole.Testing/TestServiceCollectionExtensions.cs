@@ -32,6 +32,8 @@ public static class TestServiceCollectionExtensions
         services.AddSingleton<ApplyDeploymentTargetReferenceChanges>(deploymentTargetLookup.ApplyChangesOutcomeAsync);
         services.AddSingleton<FenceDeploymentTargetWorkloadConfigurations>(
             deploymentTargetLookup.FenceManyOutcomeAsync);
+        services.AddSingleton<FenceDeploymentTargetForRetainedWorkload>(
+            deploymentTargetLookup.FenceForRetainedWorkloadAsync);
         return services;
     }
 

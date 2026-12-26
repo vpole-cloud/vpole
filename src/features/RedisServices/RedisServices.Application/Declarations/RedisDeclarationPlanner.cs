@@ -199,24 +199,6 @@ internal sealed class RedisDeclarationPlanner(
             IsolationScopePlanningSnapshot scope)
             return Blocked(RedisDeclarationError.IsolationScopeUnavailable);
 
-        var targetId = await git.ResolveAcceptedAsync(
-            new ResolveAcceptedGitReferenceRequest(
-                context,
-                operation.ResourceId,
-                new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget)),
-            session,
-            ct);
-        if (targetId is null || await loadTarget(
-                new DeploymentTargetAdmissionRequest(
-                    context.TenantId,
-                    RedisResourceDeployment.ResourceType,
-                    scope.IsolationScopeId,
-                    targetId,
-                    DeploymentTargetRequiredCapabilities.None),
-                session,
-                ct) is not DeploymentTargetPlanningSnapshot target)
-            return Blocked(RedisDeclarationError.DeploymentTargetUnavailable);
-
         var current = await resources.Find(session, RedisFilters.ById(context.TenantId, operation.ResourceId))
             .FirstOrDefaultAsync(ct);
         if (current?.Lifecycle is DeletingRedisLifecycle)
@@ -243,6 +225,25 @@ internal sealed class RedisDeclarationPlanner(
         }
 
         var placement = placements?.Items[0];
+        var targetId = await git.ResolveAcceptedAsync(
+            new ResolveAcceptedGitReferenceRequest(
+                context,
+                operation.ResourceId,
+                new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget)),
+            session,
+            ct);
+        if (targetId is null || await loadTarget(
+                new DeploymentTargetPlanningRequest(
+                    context.TenantId,
+                    RedisResourceDeployment.ResourceType,
+                    scope.IsolationScopeId,
+                    targetId,
+                    DeploymentTargetRequiredCapabilities.None,
+                    placement is { Runs: true }),
+                session,
+                ct) is not DeploymentTargetPlanningSnapshot target)
+            return Blocked(RedisDeclarationError.DeploymentTargetUnavailable);
+
         var computeId = await git.ResolveAcceptedAsync(
             new ResolveAcceptedGitReferenceRequest(
                 context,

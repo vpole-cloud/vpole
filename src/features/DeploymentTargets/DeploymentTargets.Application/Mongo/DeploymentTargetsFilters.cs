@@ -156,6 +156,23 @@ internal static class DeploymentTargetFilters
             Builders<DeploymentTarget>.Filter.Lt(target => target.ReferenceFence, long.MaxValue));
     }
 
+    /// <summary>For a workload that already runs, so it does not ask whether the target takes new ones.</summary>
+    public static FilterDefinition<DeploymentTarget> AtWorkloadConfiguration(
+        string deploymentTargetId,
+        long workloadConfigurationRevision) => Builders<DeploymentTarget>.Filter.And(
+        Builders<DeploymentTarget>.Filter.Eq(target => target.Id, deploymentTargetId),
+        Builders<DeploymentTarget>.Filter.Eq(
+            target => target.WorkloadConfiguration.Revision,
+            workloadConfigurationRevision),
+        Builders<DeploymentTarget>.Filter.Lt(target => target.ReferenceFence, long.MaxValue));
+
+    public static FilterDefinition<DeploymentTarget> FenceableForRetainedWorkload(string deploymentTargetId) =>
+        Builders<DeploymentTarget>.Filter.And(
+            Builders<DeploymentTarget>.Filter.Eq(target => target.Id, deploymentTargetId),
+            Builders<DeploymentTarget>.Filter.Eq(target => target.Enabled, true),
+            NotPendingDeletion(),
+            Builders<DeploymentTarget>.Filter.Lt(target => target.ReferenceFence, long.MaxValue));
+
     public static FilterDefinition<DeploymentTarget> FenceableReferences(
         IReadOnlyCollection<string> deploymentTargetIds,
         bool requireAdmission,

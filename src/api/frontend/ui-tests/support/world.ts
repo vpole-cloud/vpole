@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { PaginatedResponse, Tenant, TenantRole } from '../../src/types'
+import { openCluster } from '../../src/test/cluster'
 import { accessFor, groupAccessFor } from '../../src/test/permissionCatalog'
 import type { FakePoleApi, RecordedRequest } from './fakePoleApi'
 
@@ -42,6 +43,8 @@ export const memberOf = (api: FakePoleApi, ...tenants: Tenant[]) => {
           body: { status: 403, title: 'Tenant membership required.' },
         }
   })
+  // Every tenant member may read it, and every creation form does.
+  api.json('GET', '/api/v1/cluster', openCluster)
   return api.json('GET', '/api/v1/tenants', tenants)
 }
 

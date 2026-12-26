@@ -47,7 +47,7 @@ internal sealed class WebServiceDeclarationReferences(
                     new ResolveAcceptedGitReferenceRequest(operation.Context, operation.ResourceId, profileAddress),
                     tx.Session,
                     ct);
-                if (profile is not null)
+                if (target is not null && profile is not null)
                     return tx.Commit(new PlanningReferenceIds(target, profile, Placement: null));
 
                 var current = await services.Find(
@@ -57,7 +57,7 @@ internal sealed class WebServiceDeclarationReferences(
                             operation.Declaration.Address.Name))
                     .FirstOrDefaultAsync(ct);
                 var placement = await planningReader.LoadCurrentPlacementAsync(current, tx.Session, ct);
-                return tx.Commit(new PlanningReferenceIds(target, ProfileId: null, placement));
+                return tx.Commit(new PlanningReferenceIds(target, profile, placement));
             },
             cancellationToken);
 
@@ -68,7 +68,8 @@ internal sealed class WebServiceDeclarationReferences(
                 new NamedDeploymentTargetRequest(
                     operation.Context.TenantId,
                     WebServiceResourceDeployment.ResourceType,
-                    targetAddress.Name),
+                    targetAddress.Name,
+                    AlreadyRuns(spec, pinned.Placement)),
                 cancellationToken);
             if (found is not DeploymentTargetLookupDto target)
                 return PlanningBlocked(
@@ -163,6 +164,7 @@ internal sealed class WebServiceDeclarationReferences(
                 session,
                 WebServiceFilters.ByTechnicalName(request.TenantId, request.Consumer.Address.Name))
             .FirstOrDefaultAsync(cancellationToken);
+        var placement = await planningReader.LoadCurrentPlacementAsync(current, session, cancellationToken);
         var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
         var targetId = PreviewReference(request.References, targetAddress)?.ResourceId ??
             (current?.DeclaredPlacement?.DeploymentTargetName == targetAddress.Name
@@ -171,19 +173,24 @@ internal sealed class WebServiceDeclarationReferences(
         if (targetId is null)
         {
             if (await resolveTargetName(
-                    new NamedDeploymentTargetRequest(request.TenantId, ResourceType, targetAddress.Name),
+                    new NamedDeploymentTargetRequest(
+                        request.TenantId,
+                        ResourceType,
+                        targetAddress.Name,
+                        AlreadyRuns(spec, placement)),
                     cancellationToken) is not DeploymentTargetLookupDto found)
                 return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
             targetId = found.Id;
         }
 
         if (await resolvePlanningTarget(
-                new DeploymentTargetAdmissionRequest(
+                new DeploymentTargetPlanningRequest(
                     request.TenantId,
                     ResourceType,
                     scope.ResourceId,
                     targetId,
-                    RequiredCapabilities(spec)),
+                    RequiredCapabilities(spec),
+                    AlreadyRuns(spec, placement)),
                 session,
                 cancellationToken) is not DeploymentTargetPlanningSnapshot target)
             return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
@@ -193,7 +200,6 @@ internal sealed class WebServiceDeclarationReferences(
             (current?.DeclaredPlacement?.ComputeProfileName == computeAddress.Name
                 ? current.DeclaredPlacement.ComputeProfileId
                 : await findProfileId(computeAddress.Name, cancellationToken));
-        var placement = await planningReader.LoadCurrentPlacementAsync(current, session, cancellationToken);
         if (computeId is null || await selectCompute(
                 new PlacementProfileSelection(request.TenantId, ResourceType, computeId, targetId, placement),
                 cancellationToken) is PlacementProfileUnavailable)

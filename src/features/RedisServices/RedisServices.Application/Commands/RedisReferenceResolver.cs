@@ -75,9 +75,14 @@ internal sealed class RedisReferenceResolver(
         string? targetId = null;
         if (names.Placement.DeploymentTarget is { } targetName)
         {
-            if (!ResourceTechnicalName.IsValid(targetName) || await resolveTarget(
-                    new NamedDeploymentTargetRequest(names.TenantId, RedisResourceDeployment.ResourceType, targetName),
-                    cancellationToken) is not DeploymentTargetLookupDto target)
+            if (!ResourceTechnicalName.IsValid(targetName))
+                return Unavailable(RedisReference.DeploymentTarget, targetName);
+            var found = await resolveTarget(
+                new NamedDeploymentTargetRequest(names.TenantId, RedisResourceDeployment.ResourceType, targetName),
+                cancellationToken);
+            if (found is DeploymentTargetNewWorkloadAdmissionError paused)
+                return new RedisCommandError(paused);
+            if (found is not DeploymentTargetLookupDto target)
                 return Unavailable(RedisReference.DeploymentTarget, targetName);
             targetId = target.Id;
         }

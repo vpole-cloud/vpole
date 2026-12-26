@@ -46,7 +46,7 @@ internal sealed class FunctionDeclarationReferences(
                     new ResolveAcceptedGitReferenceRequest(operation.Context, operation.ResourceId, computeAddress),
                     tx.Session,
                     token);
-                var placement = compute is null
+                var placement = target is null || compute is null
                     ? await LoadCurrentPlacementAsync(
                         operation.Context.TenantId,
                         operation.Declaration.Address.Name,
@@ -64,7 +64,8 @@ internal sealed class FunctionDeclarationReferences(
                 new NamedDeploymentTargetRequest(
                     operation.Context.TenantId,
                     FunctionResourceDeployment.ResourceType,
-                    targetAddress.Name),
+                    targetAddress.Name,
+                    pinned.Placement is { Runs: true }),
                 ct);
             if (found is not DeploymentTargetLookupDto target)
                 return Blocked(FunctionDeclarationError.DeploymentTargetUnavailable);
@@ -152,24 +153,34 @@ internal sealed class FunctionDeclarationReferences(
             return Blocked(FunctionDeclarationError.ResourceGroupUnavailable);
         }
 
+        var current = await LoadCurrentPlacementAsync(
+            request.TenantId,
+            request.Consumer.Address.Name,
+            session,
+            cancellationToken);
         var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
         var targetId = PreviewReference(request.References, targetAddress)?.ResourceId;
         if (targetId is null)
         {
             if (await resolveTargetName(
-                    new NamedDeploymentTargetRequest(request.TenantId, ResourceType, targetAddress.Name),
+                    new NamedDeploymentTargetRequest(
+                        request.TenantId,
+                        ResourceType,
+                        targetAddress.Name,
+                        current is { Runs: true }),
                     cancellationToken) is not DeploymentTargetLookupDto found)
                 return Blocked(FunctionDeclarationError.DeploymentTargetUnavailable);
             targetId = found.Id;
         }
 
         if (await loadTarget(
-                new DeploymentTargetAdmissionRequest(
+                new DeploymentTargetPlanningRequest(
                     request.TenantId,
                     ResourceType,
                     scope.ResourceId,
                     targetId,
                     DeploymentTargetRequiredCapabilities.None,
+                    current is { Runs: true },
                     FunctionResourceDeployment.GatewaySourceName),
                 session,
                 cancellationToken) is not DeploymentTargetPlanningSnapshot target)
@@ -178,11 +189,6 @@ internal sealed class FunctionDeclarationReferences(
         var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
         var computeId = PreviewReference(request.References, computeAddress)?.ResourceId ??
             await findComputeId(computeAddress.Name, cancellationToken);
-        var current = await LoadCurrentPlacementAsync(
-            request.TenantId,
-            request.Consumer.Address.Name,
-            session,
-            cancellationToken);
         if (computeId is null || await selectCompute(
                 new PlacementProfileSelection(request.TenantId, ResourceType, computeId, targetId, current),
                 cancellationToken) is PlacementProfileUnavailable)

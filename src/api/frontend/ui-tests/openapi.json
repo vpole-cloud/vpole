@@ -2999,6 +2999,34 @@
         }
       }
     },
+    "/api/v1/cluster": {
+      "get": {
+        "tags": ["Cluster"],
+        "operationId": "GetCluster",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/platform/encryption/deployment-target-credentials/rewrap": {
       "post": {
         "tags": ["PlatformEncryption"],
@@ -11508,6 +11536,31 @@
           },
           "resourceId": {
             "type": "string"
+          }
+        }
+      },
+      "ClusterDto": {
+        "required": ["acceptsWorkloads", "publicAccess", "publicBaseDomain", "networkPolicy"],
+        "type": "object",
+        "properties": {
+          "acceptsWorkloads": {
+            "type": "boolean"
+          },
+          "publicAccess": {
+            "type": "boolean"
+          },
+          "publicBaseDomain": {
+            "type": ["null", "string"]
+          },
+          "networkPolicy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NetworkPolicyReadiness"
+              }
+            ]
           }
         }
       },
@@ -22924,6 +22977,9 @@
   "tags": [
     {
       "name": "Audit"
+    },
+    {
+      "name": "Cluster"
     },
     {
       "name": "CompleteGitHubInstallationSetup"

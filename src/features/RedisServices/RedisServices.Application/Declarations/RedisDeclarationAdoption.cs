@@ -58,22 +58,23 @@ internal sealed class RedisDeclarationAdoption(
             return unavailable;
         if (current is not CurrentDeclaration found || found.ResourceId != request.ResourceId)
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
-        var target = await loadTarget(
-            new DeploymentTargetAdmissionRequest(
-                request.TenantId,
-                ResourceType,
-                scopeState.IsolationScopeId,
-                Reference("DeploymentTarget", spec.Placement.DeploymentTarget)!,
-                DeploymentTargetRequiredCapabilities.None),
-            session,
-            ct);
-        if (target is not DeploymentTargetPlanningSnapshot targetState)
-            return Blocked(RedisDeclarationError.DeploymentTargetUnavailable);
         var placement = await referencePreparation.LoadCurrentPlacementAsync(
             request.TenantId,
             request.Declaration.Address.Name,
             session,
             ct);
+        var target = await loadTarget(
+            new DeploymentTargetPlanningRequest(
+                request.TenantId,
+                ResourceType,
+                scopeState.IsolationScopeId,
+                Reference("DeploymentTarget", spec.Placement.DeploymentTarget)!,
+                DeploymentTargetRequiredCapabilities.None,
+                placement is { Runs: true }),
+            session,
+            ct);
+        if (target is not DeploymentTargetPlanningSnapshot targetState)
+            return Blocked(RedisDeclarationError.DeploymentTargetUnavailable);
         if (await selectCompute(
                 new PlacementProfileSelection(
                     request.TenantId,

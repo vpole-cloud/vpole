@@ -586,6 +586,33 @@ public sealed class BackupApiTests(
     }
 
     [Fact]
+    public async Task First_backup_into_a_destination_works_after_the_cluster_settings_changed()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
+        var input = await BackupTestSetup.StorageAsync(client);
+        using var created = await client.PostAsJsonAsync(Route + "/destinations", input);
+        created.EnsureSuccessStatusCode();
+        var destination = (await created.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var sourceType = ResourceTypeId.Create(host.Services.GetRequiredService<TestBackupProvider>().ResourceType);
+        var sourceId = ObjectId.GenerateNewId().ToString();
+        await using var scope = host.Services.CreateAsyncScope();
+        await setup.SeedSourceAsync(
+            scope.ServiceProvider,
+            input,
+            sourceType,
+            sourceId,
+            ObjectId.GenerateNewId().ToString());
+        host.Services.GetRequiredService<TestDeploymentTargetLookup>().ChangeWorkloadConfiguration();
+
+        using var accepted = await client.PostAsJsonAsync(
+            Route + "/policies",
+            new BackupPolicyInput("daily", sourceType.Value, sourceId, destination.Id, "0 2 * * *", false, 30));
+
+        Assert.True(accepted.StatusCode == HttpStatusCode.Created, await accepted.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Retained_placement_inherits_authorized_source_and_catalog_survives_source_removal()
     {
         await using var host = await setup.StartAsync();
@@ -714,11 +741,19 @@ public sealed class BackupApiTests(
             restorePath,
             new { body.idempotencyKey, body.name, body.backupId, body.confirmed, storageGiB = 4 });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, tooSmall.StatusCode);
+        var targets = host.Services.GetRequiredService<TestDeploymentTargetLookup>();
+        targets.RejectNewWorkloads = true;
+        using var paused = await client.PostAsJsonAsync(restorePath, body);
+        Assert.Equal(HttpStatusCode.Conflict, paused.StatusCode);
+        Assert.Contains("deployment-targets.new-workloads-unavailable", await paused.Content.ReadAsStringAsync());
+        targets.RejectNewWorkloads = false;
         using var response = await client.PostAsJsonAsync(restorePath, body);
         Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
         var first = (await response.Content.ReadFromJsonAsync<BackupOperationDto>())!;
+        targets.RejectNewWorkloads = true;
         using var repeated = await client.PostAsJsonAsync(restorePath, body);
         Assert.Equal(first.Id, (await repeated.Content.ReadFromJsonAsync<BackupOperationDto>())!.Id);
+        targets.RejectNewWorkloads = false;
         using var conflict = await client.PostAsJsonAsync(
             restorePath,
             new { body.idempotencyKey, name = "another", body.backupId, body.confirmed });

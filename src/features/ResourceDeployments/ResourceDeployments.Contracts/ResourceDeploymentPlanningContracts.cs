@@ -33,7 +33,11 @@ public sealed record ResourceDeploymentPlanningItem(
     long DeploymentTargetConfigurationRevision,
     long DesiredGeneration,
     long ResourceRevision
-);
+)
+{
+    /// <summary>A prepared placement has started nothing yet, so its first configuration counts as a new workload.</summary>
+    public bool Runs => State == ResourceDeploymentPlanningState.Active;
+}
 
 public sealed record ResourceDeploymentPlanningSnapshot(
     string TenantId,

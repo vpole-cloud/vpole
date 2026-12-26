@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { openCluster } from '../../test/cluster'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -88,6 +89,7 @@ beforeEach(() => {
           isDefault: true,
         },
       ])
+    if (path.endsWith('/cluster')) return json(openCluster)
     if (path.endsWith('/deployment-targets/available'))
       return json([
         { id: 'east', displayName: 'East' },

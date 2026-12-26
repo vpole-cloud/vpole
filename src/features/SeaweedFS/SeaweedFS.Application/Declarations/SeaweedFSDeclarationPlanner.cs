@@ -179,18 +179,6 @@ internal sealed class SeaweedFSDeclarationPlanner(
             IsolationScopePlanningSnapshot scope)
             return Blocked(SeaweedFSDeclarationError.IsolationScopeUnavailable);
 
-        var targetId = await Accepted(new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget));
-        if (targetId is null || await loadTarget(
-                new DeploymentTargetAdmissionRequest(
-                    context.TenantId,
-                    ResourceType,
-                    scope.IsolationScopeId,
-                    targetId,
-                    DeploymentTargetRequiredCapabilities.None),
-                session,
-                ct) is not DeploymentTargetPlanningSnapshot target)
-            return Blocked(SeaweedFSDeclarationError.DeploymentTargetUnavailable);
-
         var current = await resources.Find(session, SeaweedFSFilters.ById(context.TenantId, operation.ResourceId))
             .FirstOrDefaultAsync(ct);
         if (current?.Lifecycle is DeletingSeaweedFSLifecycle or PurgingSeaweedFSLifecycle or DeletedSeaweedFSLifecycle)
@@ -209,6 +197,19 @@ internal sealed class SeaweedFSDeclarationPlanner(
         }
 
         var placement = placements?.Items[0];
+        var targetId = await Accepted(new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget));
+        if (targetId is null || await loadTarget(
+                new DeploymentTargetPlanningRequest(
+                    context.TenantId,
+                    ResourceType,
+                    scope.IsolationScopeId,
+                    targetId,
+                    DeploymentTargetRequiredCapabilities.None,
+                    placement is { Runs: true }),
+                session,
+                ct) is not DeploymentTargetPlanningSnapshot target)
+            return Blocked(SeaweedFSDeclarationError.DeploymentTargetUnavailable);
+
         var computeId = await Accepted(new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile));
         if (computeId is null || await selectCompute(
                 new PlacementProfileSelection(context.TenantId, ResourceType, computeId, targetId, placement),

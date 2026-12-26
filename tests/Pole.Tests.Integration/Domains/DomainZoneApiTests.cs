@@ -316,9 +316,9 @@ public sealed class DomainZoneApiTests(
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         await AssertProblemAsync(
             response,
-            "tag:vpole.cloud,2026:problem:deployment-targets.new-workloads-disabled",
-            "deployment-targets.new-workloads-disabled",
-            TestData.DefaultDeploymentTargetId);
+            "tag:vpole.cloud,2026:problem:deployment-targets.new-workloads-unavailable",
+            "deployment-targets.new-workloads-unavailable",
+            deploymentTargetId: null);
         Assert.Equal(0L, await ZoneCountAsync());
     }
 
@@ -438,13 +438,15 @@ public sealed class DomainZoneApiTests(
         HttpResponseMessage response,
         string type,
         string code,
-        string deploymentTargetId)
+        string? deploymentTargetId)
     {
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(type, problem.RootElement.GetProperty("type").GetString());
         Assert.Equal(code, problem.RootElement.GetProperty("code").GetString());
-        Assert.Equal(deploymentTargetId, problem.RootElement.GetProperty("deploymentTargetId").GetString());
+        Assert.Equal(
+            deploymentTargetId,
+            problem.RootElement.TryGetProperty("deploymentTargetId", out var target) ? target.GetString() : null);
         Assert.Equal((int)response.StatusCode, problem.RootElement.GetProperty("status").GetInt32());
     }
 

@@ -17,6 +17,7 @@ import {
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { isBlocking, requirement, type Requirement } from '../../data/requirements'
+import { useCluster } from '../../data/useCluster'
 import { useResourceChoices } from '../../data/useResourceChoices'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
@@ -24,6 +25,7 @@ import { inAnyGroup } from '../../shell/permissions'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { GroupOptions } from '../../ui/GroupOptions'
+import { ClusterPauseNotice } from '../../ui/ClusterPauseNotice'
 import {
   MissingRequirements,
   RequirementMessage,
@@ -130,6 +132,7 @@ export function NewSeaweedFSView({
   })
   const [submitted, setSubmitted] = useState(false)
   const [validation, setValidation] = useState('')
+  const cluster = useCluster(active)
   const mutation = useScopedMutation(scopeKey)
   const dirty =
     !submitted &&
@@ -174,11 +177,12 @@ export function NewSeaweedFSView({
           <h1>Create SeaweedFS instance</h1>
         </div>
       </header>
+      <ClusterPauseNotice cluster={cluster} onCheck={refresh} />
       <form
         className="database-form"
         onSubmit={(event) => {
           event.preventDefault()
-          if (mutation.busy) return
+          if (mutation.busy || cluster.paused) return
           if (
             !capacity.isCurrent ||
             !allowed ||
@@ -241,7 +245,7 @@ export function NewSeaweedFSView({
         }}
       >
         <RequiredFieldsNote />
-        <fieldset disabled={mutation.busy}>
+        <fieldset disabled={mutation.busy || cluster.paused}>
           <div className="form-grid">
             <Field label="Name" hint={resourceNameRule}>
               <input
@@ -495,7 +499,11 @@ export function NewSeaweedFSView({
             type="submit"
             variant="primary"
             disabled={
-              mutation.busy || blocked || isBlocking(postgresRequirement) || !capacity.isCurrent
+              mutation.busy ||
+              cluster.paused ||
+              blocked ||
+              isBlocking(postgresRequirement) ||
+              !capacity.isCurrent
             }
           >
             {mutation.busy ? 'Creating…' : 'Create SeaweedFS'}

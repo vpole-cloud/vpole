@@ -284,9 +284,9 @@ public sealed class HttpProblemMapperTests
         var problem = mapper.Map(consumerError);
 
         Assert.Equal((int)HttpStatusCode.Conflict, problem.StatusCode);
-        Assert.Equal("tag:vpole.cloud,2026:problem:deployment-targets.disabled", problem.Type);
-        Assert.Equal("deployment-targets.disabled", problem.Code);
-        Assert.Equal("target-2", problem.Extensions["deploymentTargetId"]);
+        Assert.Equal("tag:vpole.cloud,2026:problem:deployment-targets.new-workloads-unavailable", problem.Type);
+        Assert.Equal("deployment-targets.new-workloads-unavailable", problem.Code);
+        Assert.DoesNotContain("deploymentTargetId", problem.Extensions.Keys);
     }
 
     [Fact]

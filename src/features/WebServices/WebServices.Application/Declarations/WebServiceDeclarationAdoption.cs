@@ -76,12 +76,13 @@ internal sealed class WebServiceDeclarationAdoption(
             references,
             new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile))!.ResourceId;
         if (await resolvePlanningTarget(
-                new DeploymentTargetAdmissionRequest(
+                new DeploymentTargetPlanningRequest(
                     request.TenantId,
                     ResourceType,
                     scopeId,
                     targetId,
-                    RequiredCapabilities(spec)),
+                    RequiredCapabilities(spec),
+                    AlreadyRuns(spec, placements.Items[0])),
                 session,
                 cancellationToken) is not DeploymentTargetPlanningSnapshot target)
             return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);

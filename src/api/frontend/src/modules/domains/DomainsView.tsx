@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useCluster } from '../../data/useCluster'
 import { eligibilityKeys } from '../../data/queryKeys'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { useEffect, useState } from 'react'
@@ -18,6 +19,7 @@ import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import type { DomainZoneBindingUsage, TenantDomainZone } from '../../types'
+import { ClusterPauseNotice } from '../../ui/ClusterPauseNotice'
 import {
   Button,
   ConfirmationDialog,
@@ -206,6 +208,7 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
       fetchAvailableDeploymentTargets(api.baseUrl, undefined, token, api.tenantId, signal),
     { active },
   )
+  const cluster = useCluster(active)
   const [targetId, setTargetId] = useState('')
   const [label, setLabel] = useState('')
   const [technicalName, setTechnicalName] = useState('')
@@ -234,11 +237,18 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
           </p>
         </div>
       </header>
+      <ClusterPauseNotice cluster={cluster} onCheck={() => void targets.refresh()} />
       <form
         className="database-form"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!target || !validLabel || !validTechnicalName || !tenant.can(domainPermissions.write))
+          if (
+            cluster.paused ||
+            !target ||
+            !validLabel ||
+            !validTechnicalName ||
+            !tenant.can(domainPermissions.write)
+          )
             return
           void mutation
             .run(
@@ -271,7 +281,7 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
         }}
       >
         <RequiredFieldsNote />
-        <fieldset disabled={mutation.busy}>
+        <fieldset disabled={mutation.busy || cluster.paused}>
           <div className="form-grid">
             <Field label="Deployment target">
               <select
@@ -323,7 +333,8 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
             </strong>
           </p>
         )}
-        {targets.status === 'success' &&
+        {!cluster.paused &&
+          targets.status === 'success' &&
           !targets.resource?.some(
             (target) => target.hasPublicIngress && target.publicBaseDomain,
           ) && (
@@ -338,7 +349,9 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
           <Button
             type="submit"
             variant="primary"
-            disabled={mutation.busy || !target || !validLabel || !validTechnicalName}
+            disabled={
+              mutation.busy || cluster.paused || !target || !validLabel || !validTechnicalName
+            }
           >
             Reserve zone
           </Button>

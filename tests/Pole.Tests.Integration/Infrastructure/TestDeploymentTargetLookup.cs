@@ -324,6 +324,16 @@ internal sealed class TestDeploymentTargetLookup
         return Task.FromResult<ApplyDeploymentTargetReferenceChangesOutcome>(new DeploymentTargetReferencesChanged());
     }
 
+    public Task<FenceDeploymentTargetForRetainedWorkloadOutcome> FenceForRetainedWorkloadAsync(
+        string deploymentTargetId,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<FenceDeploymentTargetForRetainedWorkloadOutcome>(
+            _targets.TryGetValue(deploymentTargetId, out var target) && target is
+                { Enabled: true, DeletionRequested: false }
+                ? new DeploymentTargetRetainedWorkloadFenced(target.WorkloadConfiguration.Revision)
+                : new DeploymentTargetRetainedWorkloadRejected(deploymentTargetId));
+
     public Task<FenceDeploymentTargetWorkloadConfigurationsOutcome> FenceManyOutcomeAsync(
         IReadOnlyList<DeploymentTargetWorkloadConfigurationFenceRequest> requests,
         IClientSessionHandle session,

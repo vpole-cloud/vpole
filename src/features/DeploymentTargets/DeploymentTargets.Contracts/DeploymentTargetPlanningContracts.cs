@@ -2,11 +2,27 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Workloads;
 
 namespace Pole.Features.DeploymentTargets.Contracts;
 
+/// <summary>
+///     The target that a declared workload needs. <see cref="AlreadyRuns" /> says that the workload already runs there
+///     with these capabilities. A change of it is accepted while the cluster takes no new workloads; the later checks
+///     decide when it is applied.
+/// </summary>
+public sealed record DeploymentTargetPlanningRequest(
+    string TenantId,
+    ResourceTypeId ResourceType,
+    string? IsolationScopeId,
+    string DeploymentTargetId,
+    DeploymentTargetRequiredCapabilities RequiredCapabilities,
+    bool AlreadyRuns,
+    string? RequiredNetworkSource = null
+);
+
 public sealed record DeploymentTargetPlanningSnapshot(
-    DeploymentTargetAdmissionRequest Request,
+    DeploymentTargetPlanningRequest Request,
     DeploymentTargetLookupDto Target
 );
 
@@ -27,7 +43,7 @@ public union FenceDeploymentTargetPlanningSnapshotOutcome(
     DeploymentTargetPlanningFenceRejected);
 
 public delegate Task<ResolveDeploymentTargetPlanningSnapshotOutcome> ResolveDeploymentTargetPlanningSnapshot(
-    DeploymentTargetAdmissionRequest request,
+    DeploymentTargetPlanningRequest request,
     IClientSessionHandle session,
     CancellationToken cancellationToken);
 

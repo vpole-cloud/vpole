@@ -90,14 +90,16 @@ public abstract partial class DeclarativePipelineTestBase
     private protected Task<SeaweedFSCommandOutcome> RestoreSeaweedFSAsync(string name) =>
         SendAsUserAsync(new RestoreSeaweedFS(Data.TenantId, name));
 
-    private async Task<SeaweedFSCommandOutcome> SendAsUserAsync(IMediatorRequest<SeaweedFSCommandOutcome> command)
+    /// <summary>Sends the command as a signed-in user, in the scope of one request.</summary>
+    private protected async Task<TOutcome> SendAsUserAsync<TOutcome>(IMediatorRequest<TOutcome> command)
+        where TOutcome : notnull
     {
         await using var request = Services.CreateAsyncScope();
         request.ServiceProvider
             .GetRequiredService<ActorContext>()
             .Establish(new UserActor(TestAuditActors.UserId, null, IsPlatformAdministrator: false));
         var sent = await request.ServiceProvider.GetRequiredService<IMediator>().Send(command, CancellationToken.None);
-        return Assert.IsType<SeaweedFSCommandOutcome>(sent.Value);
+        return Assert.IsType<TOutcome>(sent.Value);
     }
 
     private protected static ManifestFile[] SeaweedFSSnapshot(

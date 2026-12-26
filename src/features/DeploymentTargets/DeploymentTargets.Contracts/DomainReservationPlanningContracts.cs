@@ -5,18 +5,28 @@ using MongoDB.Driver;
 
 namespace Pole.Features.DeploymentTargets.Contracts;
 
+/// <summary>
+///     <see cref="AlreadyReserved" /> has the meaning of
+///     <see cref="DomainReservationTargetPlanningRequest.AlreadyReserved" />.
+/// </summary>
 public sealed record NamedDomainReservationTargetRequest(
     string TenantId,
-    string TechnicalName
+    string TechnicalName,
+    bool AlreadyReserved
 );
 
 public delegate Task<ResolveNamedDeploymentTargetOutcome> ResolveNamedDomainReservationTarget(
     NamedDomainReservationTargetRequest request,
     CancellationToken cancellationToken = default);
 
+/// <summary>
+///     The target of a declared domain zone. <see cref="AlreadyReserved" /> says that the zone exists. It and its
+///     hostnames keep working while the cluster takes no new workloads.
+/// </summary>
 public sealed record DomainReservationTargetPlanningRequest(
     string TenantId,
-    string DeploymentTargetId
+    string DeploymentTargetId,
+    bool AlreadyReserved
 );
 
 public sealed record DomainReservationTargetPlanningSnapshot(

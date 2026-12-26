@@ -28,7 +28,6 @@ type PostgresCatalogPlanning =
 
 type private PostgresCurrentPlanning =
     { Scope: IsolationScopePlanningSnapshot
-      Target: DeploymentTargetPlanningSnapshot
       Current: PostgresCluster option
       Placements: ResourceDeploymentPlanningSnapshot option
       BootstrapSecretId: string }
@@ -175,34 +174,7 @@ type PostgresPlanningReader
                 | _ -> return invalidOp "Unsupported isolation scope planning outcome."
         }
 
-    let readTarget (input: PostgresPlanningInput) (scope: IsolationScopePlanningSnapshot) =
-        task {
-            let! targetId = accepted input "DeploymentTarget" input.Spec.Placement.DeploymentTarget
-
-            if isNull targetId then
-                return PostgresPlanning.rejected PostgresDeclarationError.DeploymentTargetUnavailable
-            else
-                let! loaded =
-                    loadTarget.Invoke(
-                        DeploymentTargetAdmissionRequest(
-                            input.TenantId,
-                            PostgresResourceDeployment.ResourceType,
-                            scope.IsolationScopeId,
-                            targetId,
-                            DeploymentTargetRequiredCapabilities.None
-                        ),
-                        input.Session,
-                        input.CancellationToken
-                    )
-
-                match loaded.Value with
-                | :? DeploymentTargetPlanningSnapshot as target -> return Ok(scope, target)
-                | :? DeploymentTargetPlanningUnavailable ->
-                    return PostgresPlanning.rejected PostgresDeclarationError.DeploymentTargetUnavailable
-                | _ -> return invalidOp "Unsupported deployment target planning outcome."
-        }
-
-    let readCurrent (input: PostgresPlanningInput) (scope, target) =
+    let readCurrent (input: PostgresPlanningInput) (scope: IsolationScopePlanningSnapshot) =
         task {
             let! found =
                 clusters
@@ -264,40 +236,72 @@ type PostgresPlanningReader
                 return
                     Ok
                         { Scope = scope
-                          Target = target
                           Current = current
                           Placements = placement
                           BootstrapSecretId = sourceId }
         }
 
-    let selection (input: PostgresPlanningInput) (current: PostgresCurrentPlanning) profileId =
+    let readTarget (input: PostgresPlanningInput) (current: PostgresCurrentPlanning) =
+        task {
+            let! targetId = accepted input "DeploymentTarget" input.Spec.Placement.DeploymentTarget
+
+            if isNull targetId then
+                return PostgresPlanning.rejected PostgresDeclarationError.DeploymentTargetUnavailable
+            else
+                let! loaded =
+                    loadTarget.Invoke(
+                        DeploymentTargetPlanningRequest(
+                            input.TenantId,
+                            PostgresResourceDeployment.ResourceType,
+                            current.Scope.IsolationScopeId,
+                            targetId,
+                            DeploymentTargetRequiredCapabilities.None,
+                            current.Placements |> Option.exists (fun placements -> placements.Items[0].Runs)
+                        ),
+                        input.Session,
+                        input.CancellationToken
+                    )
+
+                match loaded.Value with
+                | :? DeploymentTargetPlanningSnapshot as target -> return Ok(current, target)
+                | :? DeploymentTargetPlanningUnavailable ->
+                    return PostgresPlanning.rejected PostgresDeclarationError.DeploymentTargetUnavailable
+                | _ -> return invalidOp "Unsupported deployment target planning outcome."
+        }
+
+    let selection
+        (input: PostgresPlanningInput)
+        (current: PostgresCurrentPlanning)
+        (target: DeploymentTargetPlanningSnapshot)
+        profileId
+        =
         PlacementProfileSelection(
             input.TenantId,
             PostgresResourceDeployment.ResourceType,
             profileId,
-            current.Target.Target.Id,
+            target.Target.Id,
             current.Placements
             |> Option.map (fun placements -> placements.Items[0])
             |> Option.toObj
         )
 
-    let readCompute (input: PostgresPlanningInput) (current: PostgresCurrentPlanning) =
+    let readCompute (input: PostgresPlanningInput) (current: PostgresCurrentPlanning, target) =
         task {
             let! id = accepted input "ComputeProfile" input.Spec.Placement.ComputeProfile
 
             if isNull id then
                 return PostgresPlanning.rejected PostgresDeclarationError.ComputeProfileUnavailable
             else
-                let! selected = selectCompute.Invoke(selection input current id, input.CancellationToken)
+                let! selected = selectCompute.Invoke(selection input current target id, input.CancellationToken)
 
                 match selected.Value with
-                | :? ResourceDeploymentComputeConfiguration as compute -> return Ok(current, compute)
+                | :? ResourceDeploymentComputeConfiguration as compute -> return Ok(current, target, compute)
                 | :? PlacementProfileUnavailable ->
                     return PostgresPlanning.rejected PostgresDeclarationError.ComputeProfileUnavailable
                 | _ -> return invalidOp "Unsupported compute profile selection outcome."
         }
 
-    let readStorage (input: PostgresPlanningInput) (current: PostgresCurrentPlanning, compute) =
+    let readStorage (input: PostgresPlanningInput) (current: PostgresCurrentPlanning, target, compute) =
         task {
             let! id = accepted input "StorageProfile" input.Spec.Storage.Profile
 
@@ -306,7 +310,7 @@ type PostgresPlanningReader
             else
                 let! selected =
                     selectStorage.Invoke(
-                        selection input current id,
+                        selection input current target id,
                         input.Spec.Storage.SizeGb,
                         input.CancellationToken
                     )
@@ -318,7 +322,7 @@ type PostgresPlanningReader
                             { Current = current.Current
                               Catalog =
                                 { Scope = current.Scope
-                                  Target = current.Target
+                                  Target = target
                                   Compute = compute
                                   Storage = storage }
                               Placements = current.Placements
@@ -481,8 +485,8 @@ type PostgresPlanningReader
 
     let read input =
         readScope input
-        |> PostgresPlanning.bind (readTarget input)
         |> PostgresPlanning.bind (readCurrent input)
+        |> PostgresPlanning.bind (readTarget input)
         |> PostgresPlanning.bind (readCompute input)
         |> PostgresPlanning.bind (readStorage input)
         |> PostgresPlanning.bind (checkIdentity input)

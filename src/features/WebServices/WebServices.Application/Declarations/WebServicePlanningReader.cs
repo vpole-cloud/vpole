@@ -66,19 +66,6 @@ internal sealed class WebServicePlanningReader(
             IsolationScopePlanningSnapshot scope)
             return PlanningBlocked(WebServiceDeclarationError.ResourceGroupUnavailable);
 
-        var targetId
-            = await operation.Reference(new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget));
-        if (targetId is null || await resolvePlanningTarget(
-                new DeploymentTargetAdmissionRequest(
-                    tenant,
-                    WebServiceResourceDeployment.ResourceType,
-                    scope.IsolationScopeId,
-                    targetId,
-                    RequiredCapabilities(spec)),
-                session,
-                ct) is not DeploymentTargetPlanningSnapshot target)
-            return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
-
         var current = await services.Find(session, WebServiceFilters.ById(tenant, operation.ResourceId))
             .FirstOrDefaultAsync(ct);
         ResourceDeploymentPlanningSnapshot? placements = null;
@@ -93,6 +80,20 @@ internal sealed class WebServicePlanningReader(
                 return PlanningBlocked(WebServiceDeclarationError.ImmutablePlacementChange);
             placements = placed;
         }
+
+        var targetId
+            = await operation.Reference(new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget));
+        if (targetId is null || await resolvePlanningTarget(
+                new DeploymentTargetPlanningRequest(
+                    tenant,
+                    WebServiceResourceDeployment.ResourceType,
+                    scope.IsolationScopeId,
+                    targetId,
+                    RequiredCapabilities(spec),
+                    AlreadyRuns(spec, placements?.Items[0])),
+                session,
+                ct) is not DeploymentTargetPlanningSnapshot target)
+            return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
 
         var profileId = await operation.Reference(new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile));
         if (profileId is null || await selectCompute(

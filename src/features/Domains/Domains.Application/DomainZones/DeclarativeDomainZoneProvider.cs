@@ -81,14 +81,19 @@ internal sealed class DeclarativeDomainZoneProvider(
         var address = new ResourceAddress("DeploymentTarget", spec.DeploymentTarget);
         var accepted = request.References.SingleOrDefault(item => item.Address == address);
         var targetId = accepted?.ResourceId;
+        var reserved = await IsReservedAsync(
+            request.TenantId,
+            request.Consumer.Address.Name,
+            session,
+            cancellationToken);
         if (targetId is null)
             targetId = await resolveTargetName(
-                new NamedDomainReservationTargetRequest(request.TenantId, spec.DeploymentTarget),
+                new NamedDomainReservationTargetRequest(request.TenantId, spec.DeploymentTarget, reserved),
                 cancellationToken) is DeploymentTargetLookupDto found
                 ? found.Id
                 : null;
         if (targetId is null || await readTarget(
-                new DomainReservationTargetPlanningRequest(request.TenantId, targetId),
+                new DomainReservationTargetPlanningRequest(request.TenantId, targetId, reserved),
                 session,
                 cancellationToken) is not DomainReservationTargetPlanningSnapshot target)
             return new DeclarationReadBlocked(new DomainZoneDeclarationTargetUnavailable());
@@ -115,13 +120,18 @@ internal sealed class DeclarativeDomainZoneProvider(
                     await git.ResolveAcceptedAsync(
                         new ResolveAcceptedGitReferenceRequest(operation.Context, operation.ResourceId, address),
                         transaction.Session,
+                        ct),
+                    await IsReservedAsync(
+                        operation.Context.TenantId,
+                        operation.Declaration.Address.Name,
+                        transaction.Session,
                         ct))),
             cancellationToken);
         if (accepted.Id is not null)
             return new DeclarationReferencesPrepared();
 
         var found = await resolveTargetName(
-            new NamedDomainReservationTargetRequest(operation.Context.TenantId, address.Name),
+            new NamedDomainReservationTargetRequest(operation.Context.TenantId, address.Name, accepted.Reserved),
             cancellationToken);
         if (found is not DeploymentTargetLookupDto target)
             return new DeclarationReadBlocked(
@@ -376,6 +386,7 @@ internal sealed class DeclarativeDomainZoneProvider(
         CancellationToken cancellationToken)
     {
         var spec = DeclarationJson.Read<DomainZoneDeclaration>(declaration.Spec);
+        var reserved = await IsReservedAsync(tenantId, declaration.Address.Name, session, cancellationToken);
         string? targetId;
         if (operation is not null)
         {
@@ -390,7 +401,7 @@ internal sealed class DeclarativeDomainZoneProvider(
         else
         {
             var found = await resolveTargetName(
-                new NamedDomainReservationTargetRequest(tenantId, spec.DeploymentTarget),
+                new NamedDomainReservationTargetRequest(tenantId, spec.DeploymentTarget, reserved),
                 cancellationToken);
             targetId = found is DeploymentTargetLookupDto target ? target.Id : null;
         }
@@ -399,12 +410,19 @@ internal sealed class DeclarativeDomainZoneProvider(
             return null;
 
         return await readTarget(
-            new DomainReservationTargetPlanningRequest(tenantId, targetId),
+            new DomainReservationTargetPlanningRequest(tenantId, targetId, reserved),
             session,
             cancellationToken) is DomainReservationTargetPlanningSnapshot snapshot
             ? snapshot
             : null;
     }
+
+    private Task<bool> IsReservedAsync(
+        string tenantId,
+        string name,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) => zones.Find(session, DomainFilters.ZoneByTechnicalName(tenantId, name))
+        .AnyAsync(cancellationToken);
 
     private static DeclarationProjection Project(string targetId, string label) => new(
         DeclarationJson.Write(new { deploymentTargetId = targetId, label }),
@@ -419,6 +437,7 @@ internal sealed class DeclarativeDomainZoneProvider(
     ];
 
     private sealed record AcceptedTarget(
-        string? Id
+        string? Id,
+        bool Reserved
     );
 }

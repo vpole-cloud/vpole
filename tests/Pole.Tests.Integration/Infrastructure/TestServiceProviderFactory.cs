@@ -164,6 +164,8 @@ public static class TestServiceProviderFactory
         services.AddSingleton<ApplyDeploymentTargetReferenceChanges>(deploymentTargetLookup.ApplyChangesOutcomeAsync);
         services.AddSingleton<FenceDeploymentTargetWorkloadConfigurations>(
             deploymentTargetLookup.FenceManyOutcomeAsync);
+        services.AddSingleton<FenceDeploymentTargetForRetainedWorkload>(
+            deploymentTargetLookup.FenceForRetainedWorkloadAsync);
         services.AddSingleton(TestEnvelopeEncryption.Create());
         services.AddFeatureMigrations("pole.postgres", typeof(PostgresNameIndexesMigration).Assembly);
         services.AddFeatureMigrations("pole.redis", typeof(RedisNameIndexesMigration).Assembly);

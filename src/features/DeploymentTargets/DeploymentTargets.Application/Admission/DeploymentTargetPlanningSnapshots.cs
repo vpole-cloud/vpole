@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Mongo;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.DeploymentTargets.Domain;
@@ -14,22 +15,23 @@ internal sealed class MongoDeploymentTargetPlanningSnapshots(
 )
 {
     public async Task<ResolveDeploymentTargetPlanningSnapshotOutcome> ReadAsync(
-        DeploymentTargetAdmissionRequest request,
+        DeploymentTargetPlanningRequest request,
         IClientSessionHandle session,
         CancellationToken ct)
     {
         RequireTransaction(session);
-        var id = DeploymentTargetAdmissionSupport.NormalizeDeploymentTargetId(request.ExplicitDeploymentTargetId);
+        var id = DeploymentTargetAdmissionSupport.NormalizeDeploymentTargetId(request.DeploymentTargetId);
         var target = await targets.Find(session, DeploymentTargetFilters.ById(id)).FirstOrDefaultAsync(ct);
         if (target is null)
             return new DeploymentTargetPlanningUnavailable(
                 new DeploymentTargetWorkloadAdmissionError(new DeploymentTargetNotFound(id)));
 
-        var admission = DeploymentTargetAdmissionSupport.AdmitForWorkload(target);
-        if (admission is DeploymentTargetWorkloadAdmissionError unavailable)
+        if (!request.AlreadyRuns &&
+            DeploymentTargetAdmissionSupport.AdmitForWorkload(target) is DeploymentTargetWorkloadAdmissionError
+                unavailable)
             return new DeploymentTargetPlanningUnavailable(unavailable);
 
-        var lookup = (DeploymentTargetLookupDto)admission.Value;
+        var lookup = target.ToLookupDto();
         if (!DeploymentTargetAdmissionSupport.HasRequiredCapabilities(
                 lookup,
                 request.RequiredCapabilities,
@@ -37,7 +39,7 @@ internal sealed class MongoDeploymentTargetPlanningSnapshots(
             return new DeploymentTargetPlanningUnavailable(
                 new DeploymentTargetRequiredCapabilitiesUnavailable(lookup.Id, request.RequiredCapabilities));
 
-        return new DeploymentTargetPlanningSnapshot(request with { ExplicitDeploymentTargetId = lookup.Id }, lookup);
+        return new DeploymentTargetPlanningSnapshot(request with { DeploymentTargetId = lookup.Id }, lookup);
     }
 
     public async Task<FenceDeploymentTargetPlanningSnapshotOutcome> FenceAsync(
@@ -50,6 +52,20 @@ internal sealed class MongoDeploymentTargetPlanningSnapshots(
             current.Target.Revision != request.Target.Revision || current.Target.WorkloadConfiguration.Revision !=
             request.Target.WorkloadConfiguration.Revision)
             return new DeploymentTargetPlanningFenceRejected();
+
+        if (request.Request.AlreadyRuns)
+        {
+            var written = await targets.UpdateOneAsync(
+                session,
+                DeploymentTargetFilters.AtWorkloadConfiguration(
+                    current.Target.Id,
+                    current.Target.WorkloadConfiguration.Revision),
+                Builders<DeploymentTarget>.Update.Inc(target => target.ReferenceFence, 1),
+                cancellationToken: ct);
+            return written.ModifiedCount == 1
+                ? new DeploymentTargetPlanningFenced()
+                : new DeploymentTargetPlanningFenceRejected();
+        }
 
         var result = await fence(
             [

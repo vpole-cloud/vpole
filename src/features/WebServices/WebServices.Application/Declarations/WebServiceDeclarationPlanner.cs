@@ -126,6 +126,7 @@ internal sealed class WebServiceDeclarationPlanner(
                 session,
                 WebServiceFilters.ByTechnicalName(request.TenantId, request.Declaration.Address.Name))
             .FirstOrDefaultAsync(cancellationToken);
+        var placement = await planningReader.LoadCurrentPlacementAsync(current, session, cancellationToken);
         var bound = current?.DeclaredPlacement;
         string targetId;
         if (bound?.DeploymentTargetName == spec.Placement.DeploymentTarget)
@@ -134,19 +135,21 @@ internal sealed class WebServiceDeclarationPlanner(
                      new NamedDeploymentTargetRequest(
                          request.TenantId,
                          WebServiceResourceDeployment.ResourceType,
-                         spec.Placement.DeploymentTarget),
+                         spec.Placement.DeploymentTarget,
+                         AlreadyRuns(spec, placement)),
                      cancellationToken) is DeploymentTargetLookupDto target)
             targetId = target.Id;
         else
             return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
 
         var targetRead = await resolvePlanningTarget(
-            new DeploymentTargetAdmissionRequest(
+            new DeploymentTargetPlanningRequest(
                 request.TenantId,
                 WebServiceResourceDeployment.ResourceType,
                 scope.IsolationScopeId,
                 targetId,
-                RequiredCapabilities(spec)),
+                RequiredCapabilities(spec),
+                AlreadyRuns(spec, placement)),
             session,
             cancellationToken);
         if (targetRead is not DeploymentTargetPlanningSnapshot targetSnapshot)
@@ -155,7 +158,6 @@ internal sealed class WebServiceDeclarationPlanner(
         var profileId = bound?.ComputeProfileName == spec.Placement.ComputeProfile
             ? bound.ComputeProfileId
             : await findProfileId(spec.Placement.ComputeProfile, cancellationToken);
-        var placement = await planningReader.LoadCurrentPlacementAsync(current, session, cancellationToken);
         if (profileId is null || await selectCompute(
                 new PlacementProfileSelection(
                     request.TenantId,

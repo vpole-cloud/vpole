@@ -47,31 +47,15 @@ public static class DeploymentTargetContractHttpMappings
                 HttpStatusCode.Conflict,
                 "deployment-targets.default-not-configured",
                 "The default deployment target is not configured"),
-            DeploymentTargetDisabled disabled => ForTarget(
-                HttpStatusCode.Conflict,
-                "Deployment target is disabled",
-                "deployment-targets.disabled",
-                disabled.DeploymentTargetId),
-            DeploymentTargetDeletionRequested deleting => ForTarget(
-                HttpStatusCode.Conflict,
-                "Deployment target is pending deletion",
-                "deployment-targets.deletion-requested",
-                deleting.DeploymentTargetId),
-            DeploymentTargetNewWorkloadsDisabled unavailable => ForTarget(
-                HttpStatusCode.Conflict,
-                "Deployment target does not accept new workloads",
-                "deployment-targets.new-workloads-disabled",
-                unavailable.DeploymentTargetId),
+            DeploymentTargetDisabled or DeploymentTargetDeletionRequested or DeploymentTargetNewWorkloadsDisabled =>
+                NewWorkloadsUnavailable(),
         };
 
     public static HttpProblem MapNewWorkloadAdmissionError(DeploymentTargetNewWorkloadAdmissionError error) =>
         error switch
         {
             DeploymentTargetWorkloadAdmissionError workload => MapWorkloadAdmissionError(workload),
-            NoDeploymentTargetAcceptsWorkloads => Problem(
-                HttpStatusCode.Conflict,
-                "deployment-targets.no-workload-target",
-                "No deployment target accepts new workloads"),
+            NoDeploymentTargetAcceptsWorkloads => NewWorkloadsUnavailable(),
             DeploymentTargetRequiredCapabilitiesUnavailable unavailable => Problem(
                 HttpStatusCode.UnprocessableEntity,
                 "deployment-targets.required-capabilities-unavailable",
@@ -85,28 +69,15 @@ public static class DeploymentTargetContractHttpMappings
                 ("eligibleDeploymentTargetIds", selection.EligibleDeploymentTargetIds)),
         };
 
-    private static HttpProblem MapWorkloadAdmissionError(DeploymentTargetWorkloadAdmissionError error) => error switch
+    public static HttpProblem MapWorkloadAdmissionError(DeploymentTargetWorkloadAdmissionError error) => error switch
     {
         DeploymentTargetNotFound notFound => ForTarget(
             HttpStatusCode.NotFound,
             "Deployment target not found",
             "deployment-targets.not-found",
             notFound.DeploymentTargetId),
-        DeploymentTargetDisabled disabled => ForTarget(
-            HttpStatusCode.Conflict,
-            "Deployment target is disabled",
-            "deployment-targets.disabled",
-            disabled.DeploymentTargetId),
-        DeploymentTargetDeletionRequested deleting => ForTarget(
-            HttpStatusCode.Conflict,
-            "Deployment target is pending deletion",
-            "deployment-targets.deletion-requested",
-            deleting.DeploymentTargetId),
-        DeploymentTargetNewWorkloadsDisabled unavailable => ForTarget(
-            HttpStatusCode.Conflict,
-            "Deployment target does not accept new workloads",
-            "deployment-targets.new-workloads-disabled",
-            unavailable.DeploymentTargetId),
+        DeploymentTargetDisabled or DeploymentTargetDeletionRequested or DeploymentTargetNewWorkloadsDisabled =>
+            NewWorkloadsUnavailable(),
     };
 
     public static HttpProblem MapReferenceChangeRejected(DeploymentTargetReferenceChangeRejected rejected) => new(
@@ -129,21 +100,8 @@ public static class DeploymentTargetContractHttpMappings
                 "Deployment target not found",
                 "deployment-targets.not-found",
                 notFound.DeploymentTargetId),
-            DeploymentTargetDisabled disabled => ForTarget(
-                HttpStatusCode.Conflict,
-                "Deployment target is disabled",
-                "deployment-targets.disabled",
-                disabled.DeploymentTargetId),
-            DeploymentTargetDeletionRequested deleting => ForTarget(
-                HttpStatusCode.Conflict,
-                "Deployment target is pending deletion",
-                "deployment-targets.deletion-requested",
-                deleting.DeploymentTargetId),
-            DeploymentTargetNewWorkloadsDisabled unavailable => ForTarget(
-                HttpStatusCode.Conflict,
-                "Deployment target does not accept new workloads",
-                "deployment-targets.new-workloads-disabled",
-                unavailable.DeploymentTargetId),
+            DeploymentTargetDisabled or DeploymentTargetDeletionRequested or DeploymentTargetNewWorkloadsDisabled =>
+                NewWorkloadsUnavailable(),
             NoDeploymentTargetAcceptsPublicWorkloads => Problem(
                 HttpStatusCode.Conflict,
                 "deployment-targets.public-workloads-unavailable",
@@ -172,27 +130,26 @@ public static class DeploymentTargetContractHttpMappings
             "Deployment target not found",
             "deployment-targets.not-found",
             notFound.DeploymentTargetId),
-        DeploymentTargetDisabled disabled => ForTarget(
-            HttpStatusCode.Conflict,
-            "Deployment target is disabled",
-            "deployment-targets.disabled",
-            disabled.DeploymentTargetId),
-        DeploymentTargetDeletionRequested deleting => ForTarget(
-            HttpStatusCode.Conflict,
-            "Deployment target is pending deletion",
-            "deployment-targets.deletion-requested",
-            deleting.DeploymentTargetId),
-        DeploymentTargetNewWorkloadsDisabled unavailable => ForTarget(
-            HttpStatusCode.Conflict,
-            "Deployment target does not accept new reservations",
-            "deployment-targets.new-workloads-disabled",
-            unavailable.DeploymentTargetId),
+        DeploymentTargetDisabled or DeploymentTargetDeletionRequested or DeploymentTargetNewWorkloadsDisabled =>
+            NewWorkloadsUnavailable(),
         DeploymentTargetPublicIngressUnavailable unavailable => ForTarget(
             HttpStatusCode.UnprocessableEntity,
             "Deployment target has no public ingress",
             "deployment-targets.public-ingress-unavailable",
             unavailable.DeploymentTargetId),
     };
+
+    /// <summary>
+    ///     One answer for every cause. A tenant learns that the cluster takes nothing new; the cause belongs to the
+    ///     platform API.
+    /// </summary>
+    public static HttpProblem NewWorkloadsUnavailable() => new(
+        (int)HttpStatusCode.Conflict,
+        PoleProblemTypeId.FromCode("deployment-targets.new-workloads-unavailable"),
+        "New applications are paused",
+        "deployment-targets.new-workloads-unavailable",
+        "The cluster does not take new applications at the moment. What already runs keeps running. " +
+        "A platform administrator can see the cause.");
 
     private static HttpProblem ForTarget(
         HttpStatusCode statusCode,

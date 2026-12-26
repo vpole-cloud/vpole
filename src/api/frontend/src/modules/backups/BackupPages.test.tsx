@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { openCluster, pausedCluster } from '../../test/cluster'
 import { act, useLayoutEffect, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -257,6 +258,8 @@ beforeEach(() => {
         return jsonResponse({ items: server.secrets, nextCursor: null })
       case '/api/v1/resource-groups':
         return jsonResponse({ items: [{ id: 'group', name: 'Applications' }], totalCount: 1 })
+      case '/api/v1/cluster':
+        return jsonResponse(openCluster)
       case '/api/v1/compute-profiles/available':
         return server.compute ? jsonResponse(server.compute) : problem('Profiles unavailable')
       case '/api/v1/storage-profiles':
@@ -733,6 +736,19 @@ it('selects the copy whose restore link was used, also over an open draft', asyn
   await settle()
   expect(field('Copy').value).toBe('newer')
   expect(field('Name').value).toBe('orders-copy')
+})
+
+it('restores nothing while new applications are paused, and can check again', async () => {
+  answers['GET /api/v1/cluster'] = () => jsonResponse(pausedCluster)
+  await open('/backups/orders-id/restore')
+  await vi.waitFor(() => expect(text()).toContain('New applications are paused'))
+  expect(field('Name').matches(':disabled')).toBe(true)
+  await submit()
+  expect(dialog()).toBeNull()
+  delete answers['GET /api/v1/cluster']
+  await click('Check again')
+  await vi.waitFor(() => expect(text()).not.toContain('New applications are paused'))
+  expect(field('Name').matches(':disabled')).toBe(false)
 })
 
 it.each(['copy', 'time'] as const)('restores a confirmed %s to a new database', async (kind) => {

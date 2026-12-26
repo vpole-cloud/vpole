@@ -257,7 +257,7 @@ test('the panel removes a requirement of the create forms', async ({ page }) => 
     page.getByText('No storage profile for Redis fits Primary cluster. Select Secondary cluster'),
   ).toBeVisible()
   await select(page, 'Requirements', 'no-target')
-  await expect(page.getByText('No deployment target is available.')).toBeVisible()
+  await expect(page.getByText('New applications are paused')).toBeVisible()
 })
 
 test('a failing API takes effect without a reload and keeps the console signed in', async ({

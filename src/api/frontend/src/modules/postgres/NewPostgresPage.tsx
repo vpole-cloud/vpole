@@ -6,6 +6,7 @@ import { createPostgresCluster, fetchPostgresCapabilities, validationMessage } f
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { quotaRefusal } from '../../data/quotaRefusal'
 import { isBlocking, requirement, type Requirement } from '../../data/requirements'
+import { useCluster } from '../../data/useCluster'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useResourceChoices } from '../../data/useResourceChoices'
 import { useScopedQuery } from '../../data/useScopedQuery'
@@ -14,6 +15,7 @@ import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { ChoiceCards, type Choice } from '../../ui/ChoiceCards'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
+import { ClusterPauseNotice } from '../../ui/ClusterPauseNotice'
 import { Disclosure } from '../../ui/Disclosure'
 import { GroupOptions } from '../../ui/GroupOptions'
 import {
@@ -118,6 +120,7 @@ function NewPostgresForm() {
     computeProfileId: computeId,
     storageProfileId: storageId,
   })
+  const cluster = useCluster()
   const [version, setVersion] = useState<number | null>(null)
   const versions = capabilities.resource
     ? Array.from(
@@ -208,7 +211,7 @@ function NewPostgresForm() {
       className="create-layout"
       onSubmit={(event) => {
         event.preventDefault()
-        if (mutation.busy) return
+        if (mutation.busy || cluster.paused) return
         const incomplete =
           !hasHealthyCurrentQueryData(capabilities) ||
           !choicesReady ||
@@ -274,7 +277,8 @@ function NewPostgresForm() {
           })
       }}
     >
-      <fieldset className="create-layout__fields" disabled={mutation.busy}>
+      <ClusterPauseNotice cluster={cluster} onCheck={refresh} />
+      <fieldset className="create-layout__fields" disabled={mutation.busy || cluster.paused}>
         <section className="panel" aria-label="Database">
           <h2 className="panel__title">Database</h2>
           <RequiredFieldsNote />
@@ -595,7 +599,7 @@ function NewPostgresForm() {
           <Button
             variant="primary"
             type="submit"
-            disabled={mutation.busy || blocked || isBlocking(versionRequirement)}
+            disabled={mutation.busy || cluster.paused || blocked || isBlocking(versionRequirement)}
           >
             {mutation.busy ? 'Creating…' : 'Create database'}
           </Button>

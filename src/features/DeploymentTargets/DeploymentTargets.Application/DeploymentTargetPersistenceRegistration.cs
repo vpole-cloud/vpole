@@ -119,6 +119,9 @@ public static class DeploymentTargetPersistenceRegistration
         AddCapability<MongoFenceDeploymentTargetWorkloadConfigurations, FenceDeploymentTargetWorkloadConfigurations>(
             services,
             implementation => implementation.InvokeAsync);
+        AddCapability<MongoFenceDeploymentTargetForRetainedWorkload, FenceDeploymentTargetForRetainedWorkload>(
+            services,
+            implementation => implementation.InvokeAsync);
         AddCapability<MongoFenceDeploymentTargetObservation, FenceDeploymentTargetObservation>(
             services,
             implementation => implementation.InvokeAsync);

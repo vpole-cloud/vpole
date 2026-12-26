@@ -266,20 +266,6 @@ internal sealed class FunctionDeclarationPlanning(
             IsolationScopePlanningSnapshot scope)
             return Blocked(FunctionDeclarationError.IsolationScopeUnavailable);
 
-        var targetId = await input.Reference(
-            new ResourceAddress("DeploymentTarget", declaration.Placement.DeploymentTarget));
-        if (targetId is null || await loadTarget(
-                new DeploymentTargetAdmissionRequest(
-                    input.TenantId,
-                    FunctionResourceDeployment.ResourceType,
-                    scope.IsolationScopeId,
-                    targetId,
-                    DeploymentTargetRequiredCapabilities.None,
-                    FunctionResourceDeployment.GatewaySourceName),
-                session,
-                ct) is not DeploymentTargetPlanningSnapshot target)
-            return Blocked(FunctionDeclarationError.DeploymentTargetUnavailable);
-
         var root = await resources.Find(session, FunctionAppFilters.ByTenantAndId(input.TenantId, input.ResourceId))
             .FirstOrDefaultAsync(ct);
         FunctionPlanningCurrent? current = null;
@@ -300,6 +286,21 @@ internal sealed class FunctionDeclarationPlanning(
         {
             return Blocked(FunctionDeclarationError.FunctionRouteUnavailable);
         }
+
+        var targetId = await input.Reference(
+            new ResourceAddress("DeploymentTarget", declaration.Placement.DeploymentTarget));
+        if (targetId is null || await loadTarget(
+                new DeploymentTargetPlanningRequest(
+                    input.TenantId,
+                    FunctionResourceDeployment.ResourceType,
+                    scope.IsolationScopeId,
+                    targetId,
+                    DeploymentTargetRequiredCapabilities.None,
+                    current?.Placements.Items[0] is { Runs: true },
+                    FunctionResourceDeployment.GatewaySourceName),
+                session,
+                ct) is not DeploymentTargetPlanningSnapshot target)
+            return Blocked(FunctionDeclarationError.DeploymentTargetUnavailable);
 
         var computeId = await input.Reference(
             new ResourceAddress("ComputeProfile", declaration.Placement.ComputeProfile));

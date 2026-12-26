@@ -95,6 +95,7 @@ public static class TenantScopedOperationClassification
         // Platform catalogs that placing a resource in any group needs.
         F + "ComputeProfiles.Application.Endpoints.GetAvailableComputeProfilesRequest",
         F + "DeploymentTargets.Application.Endpoints.GetAvailableDeploymentTargetsRequest",
+        F + "DeploymentTargets.Application.Endpoints.GetClusterRequest",
         F + "StorageProfiles.Application.Endpoints.GetAvailableStorageProfilesRequest",
         // The caller's own Private Access grants, which do not depend on a role in the resource's group.
         F + "PrivateAccess.Application.Endpoints.CreatePrivateAccessSessionRequest",

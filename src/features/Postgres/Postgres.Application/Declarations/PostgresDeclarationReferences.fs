@@ -97,7 +97,7 @@ type PostgresDeclarationReferences
                                 )
 
                             let! placement =
-                                if isNull compute || isNull storage then
+                                if isNull target || isNull compute || isNull storage then
                                     planning.LoadCurrentPlacementAsync(
                                         operation.Context.TenantId,
                                         operation.Declaration.Address.Name,
@@ -127,7 +127,8 @@ type PostgresDeclarationReferences
                                 NamedDeploymentTargetRequest(
                                     operation.Context.TenantId,
                                     PostgresResourceDeployment.ResourceType,
-                                    targetAddress.Name
+                                    targetAddress.Name,
+                                    not (isNull pinned.Placement) && pinned.Placement.Runs
                                 ),
                                 ct
                             )

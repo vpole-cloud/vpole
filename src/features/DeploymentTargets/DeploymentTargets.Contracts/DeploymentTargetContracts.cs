@@ -428,6 +428,28 @@ public delegate Task<FenceDeploymentTargetWorkloadConfigurationsOutcome> FenceDe
     IClientSessionHandle session,
     CancellationToken cancellationToken = default);
 
+public sealed record DeploymentTargetRetainedWorkloadFenced(
+    long WorkloadConfigurationRevision
+);
+
+public sealed record DeploymentTargetRetainedWorkloadRejected(
+    string DeploymentTargetId
+);
+
+public union FenceDeploymentTargetForRetainedWorkloadOutcome(
+    DeploymentTargetRetainedWorkloadFenced,
+    DeploymentTargetRetainedWorkloadRejected);
+
+/// <summary>
+///     Fences a target for a placement that follows a workload which already runs on it, and returns the current
+///     configuration revision. Only a disabled target or one marked for deletion is rejected: a pause of new
+///     workloads and missing NetworkPolicy evidence do not matter for what already runs.
+/// </summary>
+public delegate Task<FenceDeploymentTargetForRetainedWorkloadOutcome> FenceDeploymentTargetForRetainedWorkload(
+    string deploymentTargetId,
+    IClientSessionHandle session,
+    CancellationToken cancellationToken = default);
+
 public sealed record ApplyDeploymentTargetReferenceChangesRequest(
     DeploymentTargetReferenceOwner Owner,
     IReadOnlyCollection<string> AddedDeploymentTargetIds,

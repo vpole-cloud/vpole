@@ -65,6 +65,8 @@ export const scenario = (
   // The other tenants are always empty and know none of Alpha's resources, so switching shows a change.
   const isAlpha = ![beta.id, gamma.id].includes(request.headers['x-pole-tenant-id'])
   const none = nothing(typical)
+  // First, because the reads below replace its answer about the cluster.
+  memberOf(api, ...memberships[state.user])
   tenantReads(
     api,
     state,
@@ -81,7 +83,6 @@ export const scenario = (
       problem(403, 'Forbidden', 'This operation needs a platform administrator.'),
     )
   api.on('DELETE', realtimeSession, () => ({ status: 204 }))
-  memberOf(api, ...memberships[state.user])
   if (state.api === 'failing' && !isSession(request))
     api.onlyFor(
       request.method as 'GET',

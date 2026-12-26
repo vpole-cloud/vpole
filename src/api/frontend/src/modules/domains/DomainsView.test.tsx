@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment jsdom
+import { openCluster, pausedCluster } from '../../test/cluster'
 import { inMenu } from '../../test/inMenu'
 import { requiredLabels } from '../../test/requiredLabels'
 import { act } from 'react'
@@ -64,6 +65,7 @@ const custom: HostnameBinding = {
 let service: WebService
 let rows: HostnameBinding[]
 let targetAvailable: boolean
+let paused: boolean
 let detachFails: boolean
 let createFails: boolean
 let attachFails: boolean
@@ -183,6 +185,7 @@ beforeEach(() => {
   } as WebService
   rows = [generated, custom]
   targetAvailable = true
+  paused = false
   detachFails = false
   createFails = false
   attachFails = false
@@ -216,9 +219,11 @@ beforeEach(() => {
         url.pathname.endsWith('/hostnames'))
     )
       return json([])
+    if (url.pathname.endsWith('/cluster'))
+      return json(paused ? pausedCluster : { ...openCluster, publicAccess: targetAvailable })
     if (url.pathname.endsWith('/deployment-targets/available'))
       return json(
-        targetAvailable
+        targetAvailable && !paused
           ? [
               {
                 id: 'target',
@@ -561,8 +566,31 @@ it('blocks missing ingress and viewer mutations and clears drafts on tenant swit
   expect(container.querySelector<HTMLInputElement>('input')?.value ?? '').toBe('')
   targetAvailable = false
   await render('Owner', 'alpha', '/web-services')
-  expect(text()).toContain('Public ingress is unavailable')
+  expect(text()).toContain('The cluster has no public access')
   expect(text()).not.toContain('Attach alias')
+})
+
+it('attaches a hostname to a public service while new applications are paused', async () => {
+  paused = true
+  window.history.replaceState({}, '', '/web-services')
+  await render('Owner', 'alpha', '/web-services')
+  expect(text()).not.toContain('The cluster has no public access')
+  // The isolation state is unknown during a pause; the page must not call it missing.
+  expect(text()).not.toMatch(/isolat|NetworkPolicy/i)
+  await fill('Reserved zone', 'zone')
+  await fill('Binding technical name', 'fresh-alias')
+  await fill('Hostname label', 'during-pause')
+  await click('Attach alias')
+  expect(aliasPosts()).toHaveLength(1)
+})
+
+it('reserves no zone while new applications are paused', async () => {
+  paused = true
+  await render()
+  await click('Reserve zone')
+  expect(text()).toContain('New applications are paused')
+  expect(text()).not.toContain('No target has public ingress available')
+  expect(container.querySelector('fieldset')!.disabled).toBe(true)
 })
 
 it('preserves a reservation draft when credentials refresh and sends the new credential', async () => {
@@ -622,7 +650,7 @@ it('observes conservative binding hints without replacing an alias draft and res
     }),
   )
   await act(async () => vi.advanceTimersByTimeAsync(250))
-  expect(text()).toContain('Public ingress is unavailable')
+  expect(text()).toContain('The cluster has no public access')
   expect(text()).not.toContain('Attach alias')
   expect(fetchMock.mock.calls.some(([, init]) => init?.method && init.method !== 'GET')).toBe(false)
 })
@@ -766,7 +794,7 @@ it('blocks a draft when accepted push inventory removes its actual reserved zone
   await domainHint()
   expect(attachButton().disabled).toBe(true)
   expect(field('Hostname label').value).toBe(' Fresh.Alias ')
-  expect(text()).toContain('Reserve a tenant zone on this target')
+  expect(text()).toContain('Reserve a tenant zone before')
   await act(async () =>
     container
       .querySelector('form')!
