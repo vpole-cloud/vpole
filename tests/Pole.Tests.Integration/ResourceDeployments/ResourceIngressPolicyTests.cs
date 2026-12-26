@@ -8,6 +8,7 @@ using System.Text.Json;
 using k8s;
 using k8s.Models;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.ResourceDeployments.Application.Common;
 using Pole.Features.ResourceDeployments.Application.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
@@ -264,6 +265,57 @@ public sealed class ResourceIngressPolicyTests
         Assert.DoesNotContain(api.Requests, item => item.Is("create", "networkpolicies"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MetricsPolicy_IsOpenOnlyWithPortsAndACollector_AndIsNotCreatedClosed(bool collectorIsRemoved)
+    {
+        var name = $"pole-telemetry-metrics-{DeploymentId}";
+        var api = new FakeKubernetesApi().AddNamespace(Namespace);
+        using var kubernetes = api.CreateClient();
+        var target = Target(1, null);
+        var type = ResourceTypeId.Create("vendor/database");
+        var deployment = Deployment(type);
+        var subject = new KubernetesResourceIngressPolicyManager(
+            (_, _) => Task.FromResult<ResourceDeployment?>(deployment),
+            (_, _) => Task.FromResult<LookupDeploymentTargetOutcome>(target),
+            (_, _) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()),
+            new FixedClientProvider(kubernetes),
+            new ResourceIngressPolicyCatalog([]));
+
+        // A target without a collector, and a workload without metrics, keep their network policies.
+        await ReconcileAsync(9324, 9325);
+        target = Target(2, PodSource("agent"), "telemetry/collector");
+        await ReconcileAsync();
+        Assert.Null(api.Get<V1NetworkPolicy>(Namespace, name));
+        Assert.DoesNotContain(api.Requests, request => request.Method is "POST" or "PUT");
+
+        await ReconcileAsync(9324, 9325, 9324);
+        var open = api.Get<V1NetworkPolicy>(Namespace, name)!;
+        Assert.Equal(DeploymentId, open.Spec.PodSelector.MatchLabels["vpole.cloud/resource-deployment-id"]);
+        var rule = Assert.Single(open.Spec.Ingress);
+        Assert.Equal(["9324", "9325"], rule.Ports.Select(port => port.Port.Value));
+        Assert.Equal("agent", Assert.Single(rule.FromProperty).PodSelector.MatchLabels["app.kubernetes.io/name"]);
+
+        if (collectorIsRemoved)
+        {
+            target = Target(3, null);
+            await ReconcileAsync(9324, 9325);
+        }
+        else
+        {
+            await ReconcileAsync();
+        }
+
+        Assert.Empty(api.Get<V1NetworkPolicy>(Namespace, name)!.Spec.Ingress ?? []);
+        return;
+
+        async Task ReconcileAsync(params int[] ports) => Assert.IsType<ResourceIngressPolicyApplied>(
+            (await subject.InvokeMetricsAsync(
+                deployment.ToReconciliationSnapshot(),
+                [.. ports.Select(NetworkPort.Create)])).Value);
+    }
+
     [Fact]
     public async Task ExternalProviderContribution_RevokesMissingCurrentSourceAtNewTargetRevision()
     {
@@ -378,7 +430,10 @@ public sealed class ResourceIngressPolicyTests
             });
     }
 
-    private static DeploymentTargetLookupDto Target(long revision, DeploymentTargetNetworkSourceDto? source) => new(
+    private static DeploymentTargetLookupDto Target(
+        long revision,
+        DeploymentTargetNetworkSourceDto? source,
+        string sourceName = "public-ingress") => new(
         TargetId,
         "Target",
         "cluster",
@@ -390,9 +445,7 @@ public sealed class ResourceIngressPolicyTests
             new DeploymentTargetNetworkSourcesDto(
                 source is null
                     ? ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty
-                    : ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty.Add(
-                        "public-ingress",
-                        source)),
+                    : ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty.Add(sourceName, source)),
             DeploymentTargetNetworkDestinationsDto.None),
         1,
         Enabled: true,

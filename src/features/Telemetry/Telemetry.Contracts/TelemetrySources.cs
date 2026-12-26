@@ -22,6 +22,12 @@ public sealed record TelemetrySources(
     ///     need a workload that exports them.
     /// </summary>
     public DeliveredTelemetrySignals Signals => new(true, true, ExportsOtlp);
+
+    /// <summary>The ports that every resource of the type opens for the collector.</summary>
+    public ImmutableList<NetworkPort> MetricsPorts =>
+        Metrics is FixedMetricsEndpoints(var endpoints)
+            ? [.. endpoints.Select(endpoint => NetworkPort.Create(endpoint.Port)).Distinct()]
+            : [];
 }
 
 /// <summary>Which containers write logs that belong to the resource.</summary>
@@ -44,52 +50,16 @@ public sealed record FixedMetricsEndpoints(
     ImmutableArray<TelemetryMetricsEndpoint> Endpoints
 ) : TelemetryMetricsSource;
 
-/// <summary>Each resource has its own setting, which an <see cref="ITelemetryMetricsEndpointProvider" /> reads.</summary>
+/// <summary>
+///     Each resource has its own setting. Its pods name the port, and an annotation of its Kubernetes Service carries the
+///     path.
+/// </summary>
 public sealed record MetricsEndpointsPerResource : TelemetryMetricsSource;
 
-/// <summary>
-///     Prometheus metrics over plain HTTP. The container is null when its name differs per resource. Find the port in a
-///     pod by <see cref="PortName" />: during a rollout, old pods can still have another number.
-/// </summary>
+/// <summary>Prometheus metrics over plain HTTP, on a named port of a named container.</summary>
 public sealed record TelemetryMetricsEndpoint(
-    string? Container,
+    string Container,
     string PortName,
     int Port,
     string Path
 );
-
-/// <summary>
-///     Reads the endpoints of a type that declares <see cref="MetricsEndpointsPerResource" />. The feature that owns the
-///     type registers it as a singleton.
-/// </summary>
-public interface ITelemetryMetricsEndpointProvider
-{
-    ResourceTypeId ResourceType { get; }
-
-    /// <summary>
-    ///     The desired endpoints by resource ID, limited to the tenant. A resource without metrics has none; an unknown
-    ///     resource is absent.
-    /// </summary>
-    Task<IReadOnlyDictionary<string, ImmutableArray<TelemetryMetricsEndpoint>>> LoadAsync(
-        string tenantId,
-        IReadOnlyCollection<string> resourceIds,
-        CancellationToken cancellationToken = default);
-}
-
-public sealed record LoadTelemetryMetricsEndpointsRequest(
-    string TenantId,
-    IReadOnlyCollection<TelemetryResourceIdentity> Resources
-);
-
-public sealed record ResourceMetricsEndpoints(
-    TelemetryResourceIdentity Resource,
-    ImmutableArray<TelemetryMetricsEndpoint> Endpoints
-);
-
-/// <summary>
-///     The current endpoints of each resource that is registered in the tenant and has a bindable type; others are
-///     absent. A resource that is being deleted keeps its endpoints until it is unregistered. It does no authorization.
-/// </summary>
-public delegate Task<IReadOnlyList<ResourceMetricsEndpoints>> LoadTelemetryMetricsEndpoints(
-    LoadTelemetryMetricsEndpointsRequest request,
-    CancellationToken cancellationToken = default);

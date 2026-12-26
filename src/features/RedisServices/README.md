@@ -27,7 +27,7 @@ leaves the pod alone does not interrupt the single replica. `KubernetesWorkloadO
 when the StatefulSet carries the wanted generation and its pod has the current controller revision.
 
 The pod also runs `redis_exporter` (`RedisMetricsExporter`), which serves the metrics of Redis on port 9121 at `/metrics`.
-No NetworkPolicy opens this port. The exporter has fixed requests of 10m CPU and 32 MiB, which the quota counts on top of
+Only the [telemetry collector](../../../docs/deployment-targets.md#telemetry-collector) can reach this port. The exporter has fixed requests of 10m CPU and 32 MiB, which the quota counts on top of
 the compute profile; the profile applies to the Redis container alone.
 
 Kubernetes treats the pod as ready only while both containers run. An exporter that keeps crashing therefore takes the

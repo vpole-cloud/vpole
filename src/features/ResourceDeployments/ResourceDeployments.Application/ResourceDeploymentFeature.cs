@@ -87,6 +87,8 @@ public static class ResourceDeploymentFeature
         services.TryAddScoped<KubernetesResourceIngressPolicyManager>();
         services.TryAddScoped<ReconcileResourceIngressPolicy>(serviceProvider =>
             serviceProvider.GetRequiredService<KubernetesResourceIngressPolicyManager>().InvokeAsync);
+        services.TryAddScoped<ReconcileResourceMetricsPolicy>(serviceProvider =>
+            serviceProvider.GetRequiredService<KubernetesResourceIngressPolicyManager>().InvokeMetricsAsync);
         services.TryAddScoped<KubernetesResourcePolicyWriter>();
         services.TryAddScoped<KubernetesResourceEgressPolicyManager>();
         services.TryAddScoped<ReconcileResourceEgressPolicy>(serviceProvider =>

@@ -216,6 +216,23 @@ public sealed class TelemetryExporterTests
         Assert.DoesNotContain("secret-value", configuration.ToString(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    ///     A destination can resolve or redirect to the exporter's own pod, where no network policy applies. Before another
+    ///     listener joins this list, make sure that a tenant can send it anything.
+    /// </summary>
+    [Fact]
+    public void The_exporter_listens_only_where_a_destination_of_a_tenant_may_call_it()
+    {
+        var file = Read(Create(Destination(1)), "base.json");
+
+        Assert.Equal(["file_storage", "health_check"], file["extensions"]!.AsObject().Select(item => item.Key).Order());
+        Assert.Equal(["otlp"], file["receivers"]!.AsObject().Select(item => item.Key));
+        var protocol = Assert.Single(file["receivers"]!["otlp"]!["protocols"]!.AsObject()).Value!;
+        Assert.NotNull(protocol["tls"]!["client_ca_file"]);
+        Assert.Equal(["logs", "metrics"], file["service"]!["telemetry"]!.AsObject().Select(item => item.Key).Order());
+        Assert.Single(file["service"]!["telemetry"]!["metrics"]!["readers"]!.AsArray());
+    }
+
     [Fact]
     public void Identifiers_that_are_not_canonical_are_refused()
     {

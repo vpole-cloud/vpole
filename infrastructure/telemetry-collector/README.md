@@ -14,6 +14,12 @@ third part, the exporter, in its own namespace.
 
 Tenants choose the addresses that the exporter calls. That is why it is separate and has no Kubernetes identity.
 
+The exporter follows HTTP redirects, and the collector has no setting against it. It sends all configured headers to the new
+address too, also to another host and without TLS, so a destination has to be trusted with its credentials.
+
+A destination can also point at the exporter's own pod, where no NetworkPolicy applies. The OTLP port there needs a client
+certificate, and the health and metrics ports take no commands. A test fails when the exporter gets another listener.
+
 ## Install
 
 The agent mounts `/var/log/pods` of the node and runs as root without any capability, so its namespace must allow this:
@@ -30,6 +36,10 @@ logs. It never opens log files of namespaces that are not runtime cells of this 
 
 The pods start when the Secrets `vpole-telemetry-agent-tls` and `vpole-telemetry-receiver-tls` exist. Each one holds
 `tls.crt`, `tls.key` and `ca.crt` for the connection to the exporter.
+
+The NetworkPolicies of vPole close every metrics port. Add the agent to the cluster settings of vPole as the network
+source `telemetry/collector`, as [deployment targets](../../docs/deployment-targets.md#telemetry-collector) describes. The
+label `app.kubernetes.io/instance` is the name of the Helm release.
 
 ## Values
 

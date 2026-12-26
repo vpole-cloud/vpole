@@ -83,7 +83,7 @@ An authorized Private Access grant permits local access using `pole forward seaw
 
 ## Metrics and rollouts
 
-Every component serves Prometheus metrics at `/metrics`: master on port 9324, volume on 9325, filer on 9326 and the S3 gateway on 9327 (`SeaweedFSMetrics`). No NetworkPolicy opens these ports, and the operator is told not to create `ServiceMonitor` objects for them.
+Every component serves Prometheus metrics at `/metrics`: master on port 9324, volume on 9325, filer on 9326 and the S3 gateway on 9327 (`SeaweedFSMetrics`). Only the [telemetry collector](../../../docs/deployment-targets.md#telemetry-collector) can reach these ports, and the operator is told not to create `ServiceMonitor` objects for them.
 
 A replicated instance needs three nodes that match its compute profile. Its gateways may not share a node, so with exactly three nodes a rollout that starts a new pod first never finishes. The operator leaves the rollout strategy to Kubernetes, which does exactly that. `SeaweedFSGatewayRollout` therefore sets the gateway Deployment to stop one pod before it starts the next, and the operator keeps that setting. A rollout leaves two gateways serving. `SeaweedFS.Tests.Kubernetes` checks both behaviors on a cluster.
 

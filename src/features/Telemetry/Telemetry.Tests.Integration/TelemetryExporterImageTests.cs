@@ -4,6 +4,9 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -56,6 +59,7 @@ public sealed class TelemetryExporterImageTests
             .WithEnvironment("POD_IP", "0.0.0.0")
             .WithTmpfsMount(TelemetryExporterConfiguration.StateDirectory)
             .WithPortBinding(TelemetryExporterConfiguration.HealthPort, true)
+            .WithPortBinding(TelemetryExporterConfiguration.OtlpPort, true)
             .WithCommand(arguments)
             .WithResourceMapping(
                 Encoding.ASCII.GetBytes(certificate.ExportCertificatePem()),
@@ -84,6 +88,42 @@ public sealed class TelemetryExporterImageTests
         Assert.Contains($"value: {Key}", printed.Stdout, StringComparison.Ordinal);
         Assert.Contains("endpoint: https://otlp.example.com/$HOME/$$/a$\n", printed.Stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("PRIVATE KEY", printed.Stdout, StringComparison.Ordinal);
+
+        // The exporter believes the identity in the data, and a destination may point at the exporter itself.
+        var port = collector.GetMappedPublicPort(TelemetryExporterConfiguration.OtlpPort);
+        Assert.True(await AnswersAsync(collector.Hostname, port, certificate, timeout.Token));
+        Assert.False(await AnswersAsync(collector.Hostname, port, null, timeout.Token));
+    }
+
+    /// <summary>A gRPC server speaks first, as soon as it accepted the certificate of the client.</summary>
+    private static async Task<bool> AnswersAsync(
+        string host,
+        int port,
+        X509Certificate2? clientCertificate,
+        CancellationToken ct)
+    {
+        using var client = new TcpClient();
+        await client.ConnectAsync(host, port, ct);
+        await using var tls = new SslStream(client.GetStream());
+        try
+        {
+            await tls.AuthenticateAsClientAsync(
+                new SslClientAuthenticationOptions
+                {
+                    TargetHost = "vpole-test",
+                    ApplicationProtocols = [SslApplicationProtocol.Http2],
+                    ClientCertificates = clientCertificate is null ? [] : [clientCertificate],
+                    RemoteCertificateValidationCallback = (
+                        _, _,
+                        _, _) => true,
+                },
+                ct);
+            return await tls.ReadAsync(new byte[1], ct) > 0;
+        }
+        catch (Exception exception) when (exception is IOException or AuthenticationException)
+        {
+            return false;
+        }
     }
 
     [Fact]

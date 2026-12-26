@@ -70,7 +70,6 @@ public static class WebServicesFeatureRegistration
         services.AddScoped<IHostnameBindingWorkloadCapability, WebServiceHostnameAttachmentCapability>();
         services.AddSingleton(new ResourceConnectionSourceCapability(WebServiceResourceDeployment.ResourceType));
         services.AddSingleton(WebServiceTelemetry.Resource);
-        services.AddSingleton<ITelemetryMetricsEndpointProvider, WebServiceMetricsEndpoints>();
         services.TryAddSingleton<WebServiceCountQuota>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, WebServiceCountQuota>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IQuotaProfile, WebServiceQuotaProfile>());

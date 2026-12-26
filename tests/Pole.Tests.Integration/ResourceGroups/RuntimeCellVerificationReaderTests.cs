@@ -97,6 +97,9 @@ public sealed class RuntimeCellVerificationReaderTests(
             (_, _) => Task.FromResult<ReconcileResourceEgressPolicyOutcome>(new ResourceEgressPolicyApplied()),
             (
                 _, _,
+                _) => Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied()),
+            (
+                _, _,
                 _) => throw new InvalidOperationException("An apply must not remove network policies."),
             metrics,
             NullLogger<ResourceDeploymentReconciler>.Instance);

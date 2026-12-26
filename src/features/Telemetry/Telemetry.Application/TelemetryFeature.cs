@@ -14,7 +14,6 @@ using Pole.Features.Telemetry.Application.Declarations;
 using Pole.Features.Telemetry.Application.Destinations;
 using Pole.Features.Telemetry.Application.Endpoints;
 using Pole.Features.Telemetry.Application.Mongo;
-using Pole.Features.Telemetry.Application.Sources;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Domain;
 
@@ -59,9 +58,6 @@ public static class TelemetryFeature
         services.AddScoped<TelemetryBindingViews>();
         services.AddScoped<LoadEffectiveTelemetryDestinations>(provider =>
             provider.GetRequiredService<EffectiveTelemetryReads>().LoadEffectiveAsync);
-        services.AddScoped<TelemetryMetricsEndpointReads>();
-        services.AddScoped<LoadTelemetryMetricsEndpoints>(provider =>
-            provider.GetRequiredService<TelemetryMetricsEndpointReads>().LoadAsync);
         services.AddScoped<LoadTelemetryDestination>(provider =>
             provider.GetRequiredService<TelemetryDestinationConnections>().DescribeAsync);
         services.AddScoped<ReadTelemetryDestinationCredentials>(provider =>
