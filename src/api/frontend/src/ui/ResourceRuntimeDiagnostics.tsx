@@ -23,7 +23,7 @@ const reasons: Record<string, string> = {
   Forbidden: 'Target credentials cannot read these diagnostics.',
   LogsUnavailable:
     'Output is unavailable for this container. It may not have started, or previous output may no longer exist.',
-  CapacityBusy: 'All runtime log readers are busy. Close another log view and reconnect.',
+  CapacityBusy: 'Too many logs are open now. Close one or try again in a moment.',
   Superseded: 'This deployment changed. Refresh operations and select its current instances.',
   Timeout: 'The target read timed out.',
   LifetimeLimit: 'The stream lifetime limit was reached. Reconnect to a new recent window.',

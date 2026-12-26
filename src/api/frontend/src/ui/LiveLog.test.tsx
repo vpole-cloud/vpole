@@ -311,12 +311,12 @@ it('does not renew by itself a stream that filled its limit at once', async () =
   expect(streams).toHaveLength(2)
 })
 
-it('says that others read logs now, and tries again only when asked', async () => {
+it('says that too many logs are open, and tries again only when asked', async () => {
   refusal = 'CapacityBusy'
   await render()
   const reads = () =>
     fetchMock.mock.calls.filter(([url]) => String(url).includes('/runtime-logs')).length
-  expect(text()).toContain('Others are reading logs now')
+  expect(text()).toContain('Too many logs are open now.')
   await nextRead()
   expect(reads()).toBe(1)
   refusal = ''

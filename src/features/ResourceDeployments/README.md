@@ -126,9 +126,11 @@ Output is finite, UTF-8-safe NDJSON with Opened/Output/Ended frames and fixed te
 codes. `RuntimeDiagnostics` configures `MaximumBytes` (default 1 MiB, allowed 4 KiB–4 MiB),
 `LifetimeSeconds` (120, allowed 10–300) and `OwnershipCheckSeconds` (5, allowed 1–10).
 Each periodic ownership check has a five-second budget and ends a stalled read with Timeout.
-Four readers may run concurrently per API process; a fifth receives CapacityBusy. Closing the
-response, switching browser scope or application shutdown cancels and disposes only that read's
-upstream response, preserving the cached target client. No runtime output is persisted.
+One API process keeps at most 32 logs open, and at most 8 of one tenant, so a tenant cannot take the
+places of the others. A reader above either limit receives CapacityBusy. An open log costs one stream
+of the Kubernetes API and, for each ownership check, a few small reads. Closing the response,
+switching browser scope or application shutdown cancels and disposes only that read's upstream
+response, preserving the cached target client. No runtime output is persisted.
 
 Every reconnect opens a new recent window and may overlap prior output; there is no durable
 cursor or archive. Target outages, credentials lacking log permissions, missing/replaced instances,

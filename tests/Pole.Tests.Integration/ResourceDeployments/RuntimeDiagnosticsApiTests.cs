@@ -117,10 +117,10 @@ public sealed class RuntimeDiagnosticsApiTests(
     }
 
     [Fact]
-    public async Task Closing_response_cancels_upstream_and_releases_all_four_stream_slots()
+    public async Task Closing_response_cancels_upstream_and_gives_its_place_back()
     {
         var deployment = await SeedAsync();
-        for (var i = 0; i < 5; i++)
+        for (var i = 0; i <= RuntimeLogCapacity.PerTenant; i++)
         {
             using var response = await Client.SendAsync(
                 new HttpRequestMessage(HttpMethod.Get, Url(deployment)),
@@ -138,7 +138,7 @@ public sealed class RuntimeDiagnosticsApiTests(
             await session.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
 
-        Assert.Equal(5, provider.Sessions.Count);
+        Assert.Equal(RuntimeLogCapacity.PerTenant + 1, provider.Sessions.Count);
     }
 
     [Fact]
@@ -186,13 +186,21 @@ public sealed class RuntimeDiagnosticsApiTests(
     }
 
     [Fact]
-    public async Task Fifth_concurrent_reader_is_rejected_and_a_closed_reader_admits_a_new_read()
+    public async Task A_tenant_at_its_limit_is_refused_blocks_no_other_tenant_and_gets_a_closed_place_back()
     {
         var deployment = await SeedAsync();
+        var otherTenant = TenantFactory.Create("Other", ObjectId.GenerateNewId().ToString());
+        await Fixture.DbContext.Tenants.InsertOneAsync(
+            otherTenant with
+            {
+                Members = ImmutableList.Create(
+                    TenantFactory.CreateMember(otherTenant.Id, Data.UserId, Data.UserEmail, TenantRole.Viewer)),
+            });
+        var foreign = await SeedAsync(otherTenant.Id);
         var responses = new List<HttpResponseMessage>();
         try
         {
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < RuntimeLogCapacity.PerTenant; i++)
             {
                 var response = await Client.SendAsync(
                     new HttpRequestMessage(HttpMethod.Get, Url(deployment)),
@@ -201,15 +209,26 @@ public sealed class RuntimeDiagnosticsApiTests(
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             }
 
-            using var fifth = await Client.GetAsync(Url(deployment));
-            Assert.Equal(HttpStatusCode.Conflict, fifth.StatusCode);
-            Assert.Equal("CapacityBusy", (await fifth.Content.ReadFromJsonAsync<RuntimeLogsUnavailable>())!.Reason);
-            Assert.Equal(4, provider.Sessions.Count);
+            using var refused = await Client.GetAsync(Url(deployment));
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            Assert.Equal("CapacityBusy", (await refused.Content.ReadFromJsonAsync<RuntimeLogsUnavailable>())!.Reason);
+            Assert.Equal(RuntimeLogCapacity.PerTenant, provider.Sessions.Count);
+
+            Client.DefaultRequestHeaders.Remove("X-Pole-Tenant-ID");
+            Client.DefaultRequestHeaders.Add("X-Pole-Tenant-ID", otherTenant.Id);
+            using (var other = await Client.SendAsync(
+                       new HttpRequestMessage(HttpMethod.Get, Url(foreign)),
+                       HttpCompletionOption.ResponseHeadersRead))
+            {
+                Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+            }
+
+            Client.DefaultRequestHeaders.Remove("X-Pole-Tenant-ID");
+            Client.DefaultRequestHeaders.Add("X-Pole-Tenant-ID", Data.TenantId);
             responses[0].Dispose();
             await provider.Sessions.First().Disposed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             using var next = await OpenWhenCapacityIsReleasedAsync(deployment);
             Assert.Equal(HttpStatusCode.OK, next.StatusCode);
-            Assert.Equal(5, provider.Sessions.Count);
         }
         finally
         {
@@ -218,7 +237,46 @@ public sealed class RuntimeDiagnosticsApiTests(
         }
     }
 
-    /// <summary>The server releases the slot after it disposes the upstream, so the next read can still find it busy.</summary>
+    [Fact]
+    public async Task A_log_that_fails_to_open_or_ends_gives_its_place_back()
+    {
+        var deployment = await SeedAsync();
+        provider.Outage = true;
+        for (var i = 0; i <= RuntimeLogCapacity.PerTenant; i++)
+        {
+            using var failed = await Client.GetAsync(Url(deployment));
+            Assert.Equal(
+                "TargetUnavailable",
+                (await failed.Content.ReadFromJsonAsync<RuntimeLogsUnavailable>())!.Reason);
+        }
+
+        provider.Outage = false;
+        provider.Block = false;
+        for (var i = 0; i <= RuntimeLogCapacity.PerTenant; i++)
+        {
+            using var ended = await OpenWhenCapacityIsReleasedAsync(deployment);
+            Assert.Equal(HttpStatusCode.OK, ended.StatusCode);
+            Assert.Contains("StreamEnded", await ended.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
+    public void Every_tenant_together_stays_within_the_limit_of_the_process_and_a_place_returns_once()
+    {
+        var capacity = new RuntimeLogCapacity();
+        var places = Enumerable.Range(0, RuntimeLogCapacity.PerProcess)
+            .Select(index => capacity.TryTake($"tenant-{index / RuntimeLogCapacity.PerTenant}"))
+            .ToArray();
+        Assert.DoesNotContain(null, places);
+        Assert.Null(capacity.TryTake("another-tenant"));
+
+        places[0]!.Dispose();
+        places[0]!.Dispose();
+        Assert.NotNull(capacity.TryTake("another-tenant"));
+        Assert.Null(capacity.TryTake("another-tenant"));
+    }
+
+    /// <summary>The server gives the place back after it disposes the upstream, so the next read can still be refused.</summary>
     private async Task<HttpResponseMessage> OpenWhenCapacityIsReleasedAsync(ResourceDeployment deployment)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));

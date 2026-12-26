@@ -173,7 +173,7 @@ const reasons: Record<string, string> = {
   Superseded: 'The service changed. The log continues when the change is known here.',
   StreamEnded: 'The container stopped. The log continues when it starts again.',
   LogsUnavailable: 'The container has not written anything yet, or its output is no longer kept.',
-  CapacityBusy: 'Others are reading logs now, and vPole can open only a few at once.',
+  CapacityBusy: 'Too many logs are open now. Close one or try again in a moment.',
   OutputLimit: 'The instance writes faster than vPole can follow.',
   ContainerUnavailable: 'This container is no longer there.',
   Unsupported: 'Logs are not available for this kind of resource.',
@@ -207,8 +207,8 @@ function InstanceLog({
     ? 'This instance is gone. Its lines stay here until you leave.'
     : reason
       ? (reasons[reason] ?? 'The log stopped.')
-      : phase.kind === 'paused' || phase.kind === 'resting'
-        ? 'Paused.'
+      : phase.kind === 'paused'
+        ? 'Paused. New lines appear after Continue.'
         : phase.kind === 'complete'
           ? 'This is all that is kept from before the last restart.'
           : !connected

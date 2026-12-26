@@ -30,9 +30,56 @@ public sealed class RuntimeDiagnosticsOptions
         OwnershipCheckSeconds is >= 1 and <= 10;
 }
 
+/// <summary>
+///     How many logs one API process keeps open. An open log holds one stream of the Kubernetes API and repeats its
+///     ownership check, so the process has a limit. A tenant has its own, so that it cannot take every place.
+/// </summary>
 public sealed class RuntimeLogCapacity
 {
-    internal SemaphoreSlim Slots { get; } = new(4);
+    public const int PerProcess = 32;
+    public const int PerTenant = 8;
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, int> _openByTenant = new(StringComparer.Ordinal);
+    private int _open;
+
+    /// <summary>Takes one place, or returns null when the process or the tenant has none left.</summary>
+    public IDisposable? TryTake(string tenantId)
+    {
+        lock (_gate)
+        {
+            var open = _openByTenant.GetValueOrDefault(tenantId);
+            if (_open >= PerProcess || open >= PerTenant)
+                return null;
+            _open++;
+            _openByTenant[tenantId] = open + 1;
+            return new Place(this, tenantId);
+        }
+    }
+
+    private void Release(string tenantId)
+    {
+        lock (_gate)
+        {
+            _open--;
+            if (--_openByTenant[tenantId] == 0)
+                _openByTenant.Remove(tenantId);
+        }
+    }
+
+    private sealed class Place(
+        RuntimeLogCapacity capacity,
+        string tenantId
+    ) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+                capacity.Release(tenantId);
+        }
+    }
 }
 
 public sealed class PreparedRuntimeLogSession(
@@ -40,7 +87,7 @@ public sealed class PreparedRuntimeLogSession(
     RuntimeLogSource source,
     CancellationTokenSource lifetime,
     bool follow,
-    Action release
+    IDisposable place
 ) : IAsyncDisposable
 {
     public ResourceDeployment Deployment { get; } = deployment;
@@ -61,7 +108,7 @@ public sealed class PreparedRuntimeLogSession(
         finally
         {
             Lifetime.Dispose();
-            release();
+            place.Dispose();
         }
     }
 }
@@ -192,7 +239,9 @@ public sealed class ResourceDeploymentDiagnostics(
         var provider = Provider(deployment);
         if (provider is null)
             return new RuntimeLogsUnavailable("Unsupported");
-        if (!await capacity.Slots.WaitAsync(TimeSpan.Zero, ct))
+        ct.ThrowIfCancellationRequested();
+        var place = capacity.TryTake(deployment.TenantId);
+        if (place is null)
             return new RuntimeLogsUnavailable("CapacityBusy");
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct, Shutdown);
         lifetime.CancelAfter(TimeSpan.FromSeconds(options.LifetimeSeconds));
@@ -232,7 +281,7 @@ public sealed class ResourceDeploymentDiagnostics(
                 source!,
                 lifetime,
                 selection.Follow,
-                () => capacity.Slots.Release());
+                place);
             transferred = true;
             return new PreparedRuntimeLogs(session);
         }
@@ -247,7 +296,7 @@ public sealed class ResourceDeploymentDiagnostics(
                 finally
                 {
                     lifetime.Dispose();
-                    capacity.Slots.Release();
+                    place.Dispose();
                 }
         }
     }
