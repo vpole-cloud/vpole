@@ -77,23 +77,22 @@ public sealed class HealthBrowserE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
             await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
-            await page.GotoAsync(fixture.ConsoleUrl("web-services", id, "logs"));
+            await page.GotoAsync(fixture.ConsoleUrl("web-services", id, "overview"));
             var content = page.Locator("#app-content");
-            var healthTarget = content.GetByTestId($"health-target-{deploymentId}");
-            await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
+            var status = content.GetByTestId("deployment-status");
+            var running = content.GetByRole(
+                AriaRole.Region,
+                new LocatorGetByRoleOptions { Name = "Running now", Exact = true });
+            // The configuration is applied, but the instance does not answer its probe.
+            await Assertions.Expect(status)
                 .ToHaveTextAsync("Starting", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await Assertions.Expect(content.Locator("[data-testid='operation-status']:visible"))
-                .ToHaveTextAsync("Deployed");
-            var warnings = healthTarget.Locator("details");
-            var warningsToggle = healthTarget.GetByText("Pods and warnings");
-            await warningsToggle.ClickAsync();
-            // Keyboard toggling is covered against a quiet fake API in ui-tests/web-services.spec.ts:
-            // here a live observation refresh can replace the summary between key down and key up.
-            await Assertions.Expect(warnings).ToHaveAttributeAsync("open", "");
-            await Assertions
-                .Expect(warnings.GetByText("Unhealthy", new LocatorGetByTextOptions { Exact = false }).First)
-                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-            await BrowserWorkspaceReadiness.AssertAsync(page, id, "Operations and health");
+            await Assertions.Expect(running)
+                .ToContainTextAsync(
+                    "Release 1 is starting.",
+                    new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await Assertions.Expect(running)
+                .ToContainTextAsync("Warning: ", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await BrowserWorkspaceReadiness.AssertAsync(page, id, "Running now");
             var current = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{id}", null, ct);
             var accepted = await SendAsync(
                 HttpMethod.Put,
@@ -107,50 +106,38 @@ public sealed class HealthBrowserE2ETests(
             var generation = accepted.GetProperty("placement").GetProperty("desiredGeneration").GetInt64();
             Assert.True(generation > 1);
             await page.ReloadAsync();
-            await Assertions.Expect(
-                    content.GetByRole(
-                        AriaRole.Heading,
-                        new LocatorGetByRoleOptions { Name = "Operations and health", Exact = true }))
-                .ToBeVisibleAsync();
-            await Assertions.Expect(
-                    content.GetByText(
-                        $"desired generation {generation}",
-                        new LocatorGetByTextOptions { Exact = false }))
-                .ToBeVisibleAsync();
             await WaitForObservationAsync(id, true, ct, generation);
             // The section follows the instances by itself; it has no button to read them again.
-            await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
+            await Assertions.Expect(status)
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await BrowserWorkspaceReadiness.AssertAsync(page, id, "Operations and health");
+            await Assertions.Expect(running.GetByTestId("release-2"))
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+            await Assertions.Expect(running).Not.ToContainTextAsync("is starting.");
+
+            await page.GotoAsync(fixture.ConsoleUrl(ConsoleAddress.List));
+            var row = content.GetByTestId($"operation-row-{deploymentId}");
+            var healthTarget = content.GetByTestId($"health-target-{deploymentId}");
+            var refresh = content.GetByRole(
+                AriaRole.Button,
+                new LocatorGetByRoleOptions { Name = "Refresh operations", Exact = true });
+            var stale = content.GetByText(
+                "Previous operation state is stale.",
+                new LocatorGetByTextOptions { Exact = false });
+            await Assertions.Expect(row).ToBeVisibleAsync();
             const string operationsRoute = "**/api/v1/resource-deployments/operations?*";
             await page.RouteAsync(operationsRoute, route => route.AbortAsync("failed"));
-            // Opening the section reads its state again.
-            await page.OpenServiceSectionAsync("Overview");
-            await page.OpenServiceSectionAsync("Logs");
-            await Assertions.Expect(
-                    content.GetByText(
-                        "Previous operation state is stale.",
-                        new LocatorGetByTextOptions { Exact = false }))
-                .ToBeVisibleAsync();
-            await Assertions.Expect(content.Locator("[data-testid^='operation-row-']:visible")).ToHaveCountAsync(1);
+            await refresh.ClickAsync();
+            await Assertions.Expect(stale).ToBeVisibleAsync();
+            await Assertions.Expect(row).ToBeVisibleAsync();
             Assert.Equal(
                 0,
                 await content.GetByRole(
                         AriaRole.Button,
                         new LocatorGetByRoleOptions { Name = "Retry this apply", Exact = true })
                     .CountAsync());
-            await BrowserWorkspaceReadiness.AssertAsync(page, id, "Operations and health");
             await page.UnrouteAsync(operationsRoute);
-            // The panel of the instances can offer the same for a moment, when a newer observation overtakes its read.
-            await content.GetByRole(AriaRole.Alert)
-                .Filter(new LocatorFilterOptions { HasText = "Previous operation state is stale." })
-                .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Try again", Exact = true })
-                .ClickAsync();
-            await Assertions.Expect(
-                    content.GetByText(
-                        "Previous operation state is stale.",
-                        new LocatorGetByTextOptions { Exact = false }))
-                .ToHaveCountAsync(0);
+            await refresh.ClickAsync();
+            await Assertions.Expect(stale).ToHaveCountAsync(0);
             await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
             // The map of the group observes the same deployment.

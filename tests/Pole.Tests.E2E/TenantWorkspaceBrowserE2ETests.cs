@@ -156,15 +156,10 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                         new LocatorGetByRoleOptions { Name = "New service", Exact = true }))
                 .ToHaveCountAsync(0);
             await page.ServiceLink(serviceId).ClickAsync();
-            await page.OpenServiceSectionAsync("Logs");
-            await Assertions.Expect(content.GetByTestId("readiness-status"))
+            await Assertions.Expect(content.GetByTestId("deployment-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
             // A viewer gets no menu at all: it would hold only a new deployment and the deletion.
             await Assertions.Expect(page.ServiceActions()).ToHaveCountAsync(0);
-            await content.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Runtime logs and events", Exact = true })
-                .ClickAsync();
             var service = await SendAsync(
                 HttpMethod.Get,
                 $"/api/v1/web-services/{serviceId}",
@@ -200,11 +195,6 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                 "The owned viewer runtime instance was not ready.",
                 ct);
             var uid = Text(ownedInstance, "uid");
-            var instance = page.GetByLabel("Instance", new PageGetByLabelOptions { Exact = true });
-            await Assertions.Expect(instance.Locator($"option[value='{uid}']"))
-                .ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = 30_000 });
-            await instance.SelectOptionAsync(uid);
-            await page.GetByLabel("Container", new PageGetByLabelOptions { Exact = true }).SelectOptionAsync(alphaName);
             var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var observation = new TestActionObservation<IRequest>();
             IRequest? followed = null;
@@ -227,29 +217,28 @@ public sealed class TenantWorkspaceBrowserE2ETests(
             };
             try
             {
-                await observation.RunAsync(
-                    () => page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = "Follow runtime logs", Exact = true })
-                        .ClickAsync(),
-                    TimeSpan.FromSeconds(5),
-                    ct);
+                // The section follows a ready instance as soon as it opens.
+                await observation.RunAsync(() => page.OpenServiceSectionAsync("Logs"), TimeSpan.FromSeconds(30), ct);
             }
             finally
             {
                 page.Request -= OnRequest;
             }
 
-            await Assertions.Expect(page.GetByLabel("Runtime log output", new PageGetByLabelOptions { Exact = true }))
+            var output = page.GetByRole(AriaRole.Log, new PageGetByRoleOptions { Name = "Log output", Exact = true });
+            await Assertions.Expect(output)
+                .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+            await Assertions.Expect(page.GetByText("Following live."))
                 .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
 
-            const string operationsRoute = "**/api/v1/resource-deployments/operations?*";
+            // The section reads the instances again by itself at least every 30 seconds.
+            var instancesRoute = $"**/api/v1/resource-deployments/{deploymentId}/diagnostics";
             var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var intercept = 0;
             await page.RouteAsync(
-                operationsRoute,
+                instancesRoute,
                 async route =>
                 {
                     if (!route.Request.Headers.TryGetValue("x-pole-tenant-id", out var tenant) ||
@@ -264,9 +253,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                         var realResponse = await route.FetchAsync();
                         try
                         {
-                            Assert.True(
-                                realResponse.Ok,
-                                "The held Alpha operation response must come from the real API.");
+                            Assert.True(realResponse.Ok, "The held Alpha response must come from the real API.");
                             held.TrySetResult();
                             await release.Task.WaitAsync(ct);
                             try
@@ -287,15 +274,14 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                     }
                     catch
                     {
-                        var failure = new InvalidOperationException("The held Alpha operation phase failed.");
+                        var failure = new InvalidOperationException("The held Alpha read failed.");
                         held.TrySetException(failure);
                         delivered.TrySetException(failure);
                     }
                 });
             try
             {
-                await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
-                await held.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+                await held.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
                 switchingTenant = true;
                 await page.SelectTenantAsync(betaTenant);
                 await canceled.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
@@ -306,10 +292,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                             AriaRole.Link,
                             new LocatorGetByRoleOptions { Name = "New service", Exact = true }))
                     .ToBeVisibleAsync();
-                Assert.Equal(
-                    0,
-                    await page.GetByLabel("Runtime log output", new PageGetByLabelOptions { Exact = true })
-                        .CountAsync());
+                Assert.Equal(0, await output.CountAsync());
                 Assert.True(
                     !(await content.InnerTextAsync()).Contains(alphaName, StringComparison.Ordinal),
                     "The new tenant workspace must exclude late Alpha rows and runtime output.");
@@ -325,7 +308,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
             finally
             {
                 release.TrySetResult();
-                await page.UnrouteAsync(operationsRoute);
+                await page.UnrouteAsync(instancesRoute);
             }
         });
     }

@@ -81,16 +81,12 @@ public sealed class RealtimeObservationBrowserE2ETests(
                 generation);
             await LoginAsync(page);
             await page.GotoAsync(fixture.ConsoleUrl("web-services", owned.Id, "logs"));
-            var row = page.GetByTestId($"operation-row-{deploymentId}");
-            await Assertions.Expect(row).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
-            await Assertions.Expect(row.GetByTestId("readiness-status"))
+            await Assertions.Expect(page.Locator("#app-content").GetByTestId("deployment-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await row.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Runtime logs and events", Exact = true })
-                .ClickAsync();
-            var viewer = page.GetByTestId($"runtime-log-viewer-{deploymentId}");
-            var instance = viewer.GetByLabel("Instance", new LocatorGetByLabelOptions { Exact = true });
+            var viewer = page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "Live log", Exact = true });
+            var instance = viewer.GetByRole(
+                AriaRole.Combobox,
+                new LocatorGetByRoleOptions { Name = "Instance", Exact = true });
             await WaitUntilAsync(
                 () => journal.HasCurrentCoverage && journal.DiagnosticsVersion > 0,
                 TimeSpan.FromSeconds(30),
@@ -151,14 +147,16 @@ public sealed class RealtimeObservationBrowserE2ETests(
                     async probeCancellation => journal.HasCurrentCoverage && journal.HintVersion > before &&
                         journal.CurrentDiagnosticsExclude(podUid) &&
                         await viewer.IsVisibleAsync().WaitAsync(probeCancellation) &&
-                        await instance.Locator($"option[value='{podUid}']").CountAsync().WaitAsync(probeCancellation) ==
-                        0,
+                        await instance.Locator($"option[value='{podUid}']")
+                            .Filter(new LocatorFilterOptions { HasNotText = "gone" })
+                            .CountAsync()
+                            .WaitAsync(probeCancellation) == 0,
                     TimeSpan.FromSeconds(15),
                     "The committed native deletion did not reach current visible instance metadata.",
                     ct);
                 samples.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-                if (await instance.CountAsync() > 0)
-                    Assert.Equal("", await instance.InputValueAsync());
+                // The log keeps the lines of the removed instance and never moves to another one by itself.
+                Assert.Equal(podUid, await instance.InputValueAsync());
                 removed.Add(podUid);
             }
 

@@ -179,8 +179,8 @@ public sealed class ReleaseBrowserE2ETests(
             var placement = restored.GetProperty("placement");
             Assert.Equal(1, placement.GetProperty("fixedReplicas").GetInt32());
             await WaitForReadyAsync(id, ct);
-            await page.GotoAsync(Url(id, "logs"));
-            await Assertions.Expect(content.GetByTestId("readiness-status"))
+            await page.GotoAsync(Url(id, "overview"));
+            await Assertions.Expect(content.GetByTestId("deployment-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
         });
     }
