@@ -17,7 +17,7 @@ internal union ReadResourceConnectionTopologyOutcome(
     ConnectionEndpointUnsupported,
     ConnectionSourceHasNoPlacements,
     ConnectionPlacementDeleting,
-    ConnectionDestinationTargetMissing);
+    ConnectionDestinationHasNoPlacement);
 
 internal sealed class ResourceConnectionTopologyAdmission(
     ResourceConnectionPlacements placements,
@@ -55,7 +55,7 @@ internal sealed class ResourceConnectionTopologyAdmission(
                 {
                     ConnectionTargetSnapshot target => new ResolvedResourceConnectionTopology(target),
                     ConnectionSourceHasNoPlacements error => error,
-                    ConnectionDestinationTargetMissing error => error,
+                    ConnectionDestinationHasNoPlacement error => error,
                 };
     }
 }

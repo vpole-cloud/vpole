@@ -918,7 +918,6 @@ public sealed class RealtimeBrowserE2ETests(
                 var placement = deployment.GetProperty("placement");
                 Assert.Equal("pole/web-service", Text(deployment, "resourceType"));
                 Assert.Equal(owned.Id, Text(deployment, "resourceId"));
-                Assert.Equal(owned.TargetId, Text(placement, "deploymentTargetId"));
                 Assert.Equal(resourceRevision, placement.GetProperty("resourceRevision").GetInt64());
                 Assert.Equal("Apply", Text(placement, "desiredOperation"));
                 Assert.Equal(
@@ -1090,13 +1089,7 @@ public sealed class RealtimeBrowserE2ETests(
         resources.Defer(
             "delete realtime group and owned namespace",
             cleanup => DeleteGroupAsync(groupId, cleanup, owner));
-        var targets = await SendAsync(
-            HttpMethod.Get,
-            "/api/v1/deployment-targets/available?resourceType=pole%2Fweb-service&requiresPublicIngress=false",
-            null,
-            ct,
-            owner);
-        var targetId = Text(targets.EnumerateArray().First(), "id");
+        var targetId = await fixture.ReadDeploymentTargetIdAsync(ct);
         var created = await SendAsync(
             HttpMethod.Post,
             "/api/v1/web-services",

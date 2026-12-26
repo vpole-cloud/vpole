@@ -124,7 +124,6 @@ public sealed record BackupArchiveDto(
     DateTime CreatedAt,
     bool SupportsPointInTimeRecovery,
     int StorageGiB,
-    string DeploymentTargetId,
     ArchiveComputeProfileDto ComputeProfile,
     ArchiveStorageProfileDto StorageProfile
 );
@@ -177,7 +176,6 @@ public static class BackupViews
         a.CreatedAt,
         pitr,
         a.StorageGiB,
-        a.Placement.DeploymentTargetId,
         new(
             a.Placement.ComputeProfile.Id,
             a.Placement.ComputeProfile.Name,

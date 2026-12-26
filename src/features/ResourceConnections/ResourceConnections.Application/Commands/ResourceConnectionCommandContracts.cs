@@ -31,7 +31,7 @@ public union ResourceConnectionCommandError(
     ConnectionResourceMissing,
     ConnectionSourceHasNoPlacements,
     ConnectionPlacementDeleting,
-    ConnectionDestinationTargetMissing,
+    ConnectionDestinationHasNoPlacement,
     ResourceConnectionVersionChanged,
     ResourceConnectionDeletionConflict,
     ResourceConnectionGitOwned,

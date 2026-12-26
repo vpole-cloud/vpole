@@ -14,7 +14,7 @@ public sealed record ResourceConnectionSourceHasNoPlacements(
     string ConnectionId
 );
 
-public sealed record ResourceConnectionDestinationTargetMissing(
+public sealed record ResourceConnectionDestinationHasNoPlacement(
     string ConnectionId
 );
 
@@ -33,7 +33,7 @@ public sealed record ResourceConnectionConcurrentMutation(
 public union ReconcileConnectionsForResourceOutcome(
     ResourceConnectionTopologyValid,
     ResourceConnectionSourceHasNoPlacements,
-    ResourceConnectionDestinationTargetMissing,
+    ResourceConnectionDestinationHasNoPlacement,
     ResourceConnectionEndpointMissing,
     ResourceConnectionDestinationDeletingConflict,
     ResourceConnectionConcurrentMutation);

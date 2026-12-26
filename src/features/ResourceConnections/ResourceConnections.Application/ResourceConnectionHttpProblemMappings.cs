@@ -58,10 +58,10 @@ public static class ResourceConnectionHttpProblemMappings
             409,
             "resource-connections.deployment-deleting",
             "A deployment is deleting"),
-        ConnectionDestinationTargetMissing => Problem(
+        ConnectionDestinationHasNoPlacement => Problem(
             422,
-            "resource-connections.destination-target-missing",
-            "Destination target is missing"),
+            "resource-connections.destination-has-no-placement",
+            "The destination has no deployment yet"),
         ResourceConnectionVersionChanged => Problem(
             412,
             "resource-connections.version-changed",

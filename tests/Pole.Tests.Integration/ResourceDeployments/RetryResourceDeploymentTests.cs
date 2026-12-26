@@ -121,7 +121,7 @@ public sealed class RetryResourceDeploymentTests(
         Assert.Equal(
             [
                 new AuditSubjectRecord(TestResourceType.Value, ResourceId, ResourceId, ResourceGroupId, null),
-                new AuditSubjectRecord("pole/resource-deployment", DeploymentId, TargetId, ResourceGroupId, null),
+                new AuditSubjectRecord("pole/resource-deployment", DeploymentId, ResourceId, ResourceGroupId, null),
             ],
             record.Subjects);
         Assert.Equal([new AuditChangeRecord("operation", new AuditChangeValuesRecord(null, "apply"))], record.Changes);
@@ -153,8 +153,11 @@ public sealed class RetryResourceDeploymentTests(
         AssertRetrySuccess(result);
         var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(TenantId, DeploymentId));
         Assert.Equal(
-            new AuditSubjectRecord(TestResourceType.Value, ResourceId, "orders-cache", ResourceGroupId, null),
-            record.Subjects[0]);
+            [
+                new AuditSubjectRecord(TestResourceType.Value, ResourceId, "orders-cache", ResourceGroupId, null),
+                new AuditSubjectRecord("pole/resource-deployment", DeploymentId, "orders-cache", ResourceGroupId, null),
+            ],
+            record.Subjects);
     }
 
     [Fact]

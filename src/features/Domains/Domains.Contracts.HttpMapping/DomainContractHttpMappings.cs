@@ -31,18 +31,15 @@ public static class DomainContractHttpMappings
         GeneratedDomainZoneTargetChanged changed => Problem(
             HttpStatusCode.Conflict,
             "domains.generated-zone.target-changed",
-            "Deployment target changed while reserving a generated domain zone",
-            ("deploymentTargetIds", changed.DeploymentTargetIds)),
+            "The cluster changed while a generated domain zone was reserved"),
         GeneratedDomainZoneMismatch mismatch => Problem(
             HttpStatusCode.Conflict,
             "domains.generated-zone.domain-mismatch",
-            "Generated domain zone does not match the target public domain",
-            ("deploymentTargetId", mismatch.DeploymentTargetId)),
+            "The generated domain zone does not match the public domain of the cluster"),
         GeneratedDomainZoneConflict conflict => Problem(
             HttpStatusCode.Conflict,
             "domains.generated-zone.concurrent-change",
-            "Generated domain zone changed concurrently",
-            ("deploymentTargetIds", conflict.DeploymentTargetIds)),
+            "Generated domain zone changed concurrently"),
     };
 
     public static HttpProblem MapGeneratedBindingError(GeneratedHostnameBindingError error) => error switch
@@ -55,9 +52,8 @@ public static class DomainContractHttpMappings
         GeneratedHostnameBindingTargetMismatch mismatch => Problem(
             HttpStatusCode.Conflict,
             "domains.generated-binding.target-mismatch",
-            "Domain zone belongs to another deployment target",
-            ("tenantDomainZoneId", mismatch.TenantDomainZoneId),
-            ("deploymentTargetId", mismatch.DeploymentTargetId)),
+            "The domain zone cannot be used with this cluster",
+            ("tenantDomainZoneId", mismatch.TenantDomainZoneId)),
         GeneratedHostnameBindingZoneChanged changed => Problem(
             HttpStatusCode.Conflict,
             "domains.generated-binding.zone-changed",
@@ -84,9 +80,8 @@ public static class DomainContractHttpMappings
         CustomHostnameBindingTargetMismatch mismatch => Problem(
             HttpStatusCode.Conflict,
             "domains.hostname.zone-target-mismatch",
-            "Domain zone belongs to another deployment target",
-            ("domainZoneId", mismatch.TenantDomainZoneId),
-            ("deploymentTargetId", mismatch.DeploymentTargetId)),
+            "The domain zone cannot be used with this cluster",
+            ("domainZoneId", mismatch.TenantDomainZoneId)),
         CustomHostnameBindingNameConflict conflict => Problem(
             HttpStatusCode.Conflict,
             "domains.hostname.name-conflict",

@@ -5,14 +5,16 @@ namespace Pole.Features.ResourceConnections.Application.Topology;
 
 internal enum ConnectionTopologyKind
 {
-    Eligible, SourceHasNoPlacements, DestinationTargetMissing,
+    Eligible, SourceHasNoPlacements, DestinationHasNoPlacement,
 }
 
 internal static class ResourceConnectionTopology
 {
-    /// <summary>A null target means that the resource has no placement.</summary>
-    internal static ConnectionTopologyKind Evaluate(string? sourceTarget, string? destinationTarget) =>
-        sourceTarget is null ? ConnectionTopologyKind.SourceHasNoPlacements :
-        sourceTarget == destinationTarget ? ConnectionTopologyKind.Eligible :
-        ConnectionTopologyKind.DestinationTargetMissing;
+    /// <summary>Everything runs in one cluster, so two resources can be connected as soon as both are placed.</summary>
+    internal static ConnectionTopologyKind Evaluate(bool sourcePlaced, bool destinationPlaced) => !sourcePlaced
+        ?
+        ConnectionTopologyKind.SourceHasNoPlacements
+        : destinationPlaced
+            ? ConnectionTopologyKind.Eligible
+            : ConnectionTopologyKind.DestinationHasNoPlacement;
 }

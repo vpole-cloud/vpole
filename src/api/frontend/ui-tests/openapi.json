@@ -2945,60 +2945,6 @@
         }
       }
     },
-    "/api/v1/deployment-targets/available": {
-      "get": {
-        "tags": ["DeploymentTargets"],
-        "operationId": "GetAvailableDeploymentTargets",
-        "parameters": [
-          {
-            "name": "ResourceType",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "RequiresPublicIngress",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "name": "IsolationScopeId",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Pole-Tenant-ID",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AvailableDeploymentTargetDto"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/cluster": {
       "get": {
         "tags": ["Cluster"],
@@ -11059,43 +11005,6 @@
           }
         }
       },
-      "AvailableDeploymentTargetDto": {
-        "required": [
-          "id",
-          "displayName",
-          "workloadConfigurationRevision",
-          "hasPublicIngress",
-          "publicBaseDomain",
-          "technicalName",
-          "networkPolicy"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "displayName": {
-            "type": "string"
-          },
-          "workloadConfigurationRevision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
-          },
-          "hasPublicIngress": {
-            "type": "boolean"
-          },
-          "publicBaseDomain": {
-            "type": ["null", "string"]
-          },
-          "technicalName": {
-            "type": "string"
-          },
-          "networkPolicy": {
-            "$ref": "#/components/schemas/DeploymentTargetNetworkPolicyDto"
-          }
-        }
-      },
       "AvailableStorageProfileDto": {
         "required": [
           "id",
@@ -11168,7 +11077,6 @@
           "createdAt",
           "supportsPointInTimeRecovery",
           "storageGiB",
-          "deploymentTargetId",
           "computeProfile",
           "storageProfile"
         ],
@@ -11209,9 +11117,6 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"
-          },
-          "deploymentTargetId": {
-            "type": "string"
           },
           "computeProfile": {
             "$ref": "#/components/schemas/ArchiveComputeProfileDto"
@@ -14022,7 +13927,6 @@
         "required": [
           "id",
           "tenantId",
-          "deploymentTargetId",
           "label",
           "domain",
           "kind",
@@ -14038,9 +13942,6 @@
             "type": "string"
           },
           "tenantId": {
-            "type": "string"
-          },
-          "deploymentTargetId": {
             "type": "string"
           },
           "label": {
@@ -14527,16 +14428,13 @@
         "enum": ["Http", "Timer"]
       },
       "FunctionPlacementDto": {
-        "required": ["resourceDeploymentId", "runtimeCellId", "deploymentTargetId"],
+        "required": ["resourceDeploymentId", "runtimeCellId"],
         "type": "object",
         "properties": {
           "resourceDeploymentId": {
             "type": "string"
           },
           "runtimeCellId": {
-            "type": "string"
-          },
-          "deploymentTargetId": {
             "type": "string"
           }
         }
@@ -15416,7 +15314,6 @@
           "id",
           "tenantId",
           "tenantDomainZoneId",
-          "deploymentTargetId",
           "resourceType",
           "resourceId",
           "resourceDeploymentId",
@@ -15435,9 +15332,6 @@
             "type": "string"
           },
           "tenantDomainZoneId": {
-            "type": "string"
-          },
-          "deploymentTargetId": {
             "type": "string"
           },
           "resourceType": {
@@ -16903,7 +16797,6 @@
           "deploymentId",
           "isolationScopeId",
           "runtimeCellId",
-          "deploymentTargetId",
           "desiredGeneration",
           "observedGeneration",
           "status",
@@ -16929,9 +16822,6 @@
             "type": "string"
           },
           "runtimeCellId": {
-            "type": "string"
-          },
-          "deploymentTargetId": {
             "type": "string"
           },
           "desiredGeneration": {
@@ -17254,7 +17144,6 @@
         "required": [
           "id",
           "name",
-          "deploymentTargetId",
           "resourceGroupId",
           "isolationScopeId",
           "instances",
@@ -17266,9 +17155,6 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
-          },
-          "deploymentTargetId": {
             "type": "string"
           },
           "resourceGroupId": {
@@ -18636,7 +18522,6 @@
       "ResolvedStorageProfileDto": {
         "required": [
           "profileId",
-          "deploymentTargetId",
           "displayName",
           "storageClassName",
           "mediaType",
@@ -18645,9 +18530,6 @@
         "type": "object",
         "properties": {
           "profileId": {
-            "type": "string"
-          },
-          "deploymentTargetId": {
             "type": "string"
           },
           "displayName": {
@@ -18785,12 +18667,9 @@
         }
       },
       "ResourceConnectionTargetDto": {
-        "required": ["targetId", "phase", "status", "host", "port", "failureCode"],
+        "required": ["phase", "status", "host", "port", "failureCode"],
         "type": "object",
         "properties": {
-          "targetId": {
-            "type": "string"
-          },
           "phase": {
             "type": "string"
           },
@@ -18856,7 +18735,6 @@
           "deploymentId",
           "resourceType",
           "resourceId",
-          "targetId",
           "deploymentRevision",
           "desiredGeneration",
           "checkedAtUtc",
@@ -18871,9 +18749,6 @@
             "type": "string"
           },
           "resourceId": {
-            "type": "string"
-          },
-          "targetId": {
             "type": "string"
           },
           "deploymentRevision": {
@@ -19111,9 +18986,6 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int64"
-          },
-          "targetDisplayName": {
-            "type": ["null", "string"]
           }
         }
       },
@@ -19657,7 +19529,6 @@
           "id",
           "resourceGroupId",
           "isolationScopeId",
-          "deploymentTargetId",
           "kubernetesNamespace",
           "desiredGeneration",
           "observedGeneration",
@@ -19676,9 +19547,6 @@
             "type": "string"
           },
           "isolationScopeId": {
-            "type": "string"
-          },
-          "deploymentTargetId": {
             "type": "string"
           },
           "kubernetesNamespace": {
@@ -20147,7 +20015,6 @@
         "required": [
           "resourceDeploymentId",
           "bindingId",
-          "deploymentTargetId",
           "desiredVersion",
           "appliedVersion",
           "health",
@@ -20160,9 +20027,6 @@
             "type": "string"
           },
           "bindingId": {
-            "type": "string"
-          },
-          "deploymentTargetId": {
             "type": "string"
           },
           "desiredVersion": {
@@ -22822,7 +22686,6 @@
           "id",
           "tenantId",
           "tenantDomainZoneId",
-          "deploymentTargetId",
           "resourceType",
           "resourceId",
           "resourceDeploymentId",
@@ -22842,9 +22705,6 @@
             "type": "string"
           },
           "tenantDomainZoneId": {
-            "type": "string"
-          },
-          "deploymentTargetId": {
             "type": "string"
           },
           "resourceType": {
@@ -22936,7 +22796,6 @@
       "WebServiceReleaseDeploymentDto": {
         "required": [
           "resourceDeploymentId",
-          "deploymentTargetId",
           "resourceRevision",
           "deploymentGeneration",
           "outcome",
@@ -22947,9 +22806,6 @@
         "type": "object",
         "properties": {
           "resourceDeploymentId": {
-            "type": "string"
-          },
-          "deploymentTargetId": {
             "type": "string"
           },
           "resourceRevision": {
@@ -23376,9 +23232,6 @@
     },
     {
       "name": "ComputeProfiles"
-    },
-    {
-      "name": "DeploymentTargets"
     },
     {
       "name": "Domain zones"

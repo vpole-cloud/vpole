@@ -133,19 +133,16 @@ public sealed class ResourceConnectionCommandTests(
         Assert.Equal(before, await CountsAsync());
     }
 
-    /// <summary>The destination has no placement where the source runs.</summary>
     [Fact]
-    public async Task A_destination_that_the_source_cannot_reach_is_refused()
+    public async Task A_destination_without_a_placement_is_refused()
     {
         await ApplyServicesAsync();
         var destination = await ServiceAsync(Destination);
-        await DbContext.ResourceDeployments.UpdateOneAsync(
-            item => item.ResourceId == destination.Id,
-            Builders<ResourceDeployment>.Update.Set(item => item.ResolvedPlacement.DeploymentTargetId, Id()));
+        await DbContext.ResourceDeployments.DeleteOneAsync(item => item.ResourceId == destination.Id);
         var before = await CountsAsync();
 
-        Assert.IsType<ConnectionDestinationTargetMissing>(Refused(await SendAsync(Creation())));
-        // The changed placement can block the declared destination first, so the reason is not compared.
+        Assert.IsType<ConnectionDestinationHasNoPlacement>(Refused(await SendAsync(Creation())));
+        // The missing placement can block the declared destination first, so the reason is not compared.
         Assert.NotEqual(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(Declaration())).Status);
 
         Assert.Equal(before, await CountsAsync());

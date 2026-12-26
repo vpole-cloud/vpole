@@ -18,7 +18,6 @@ public sealed record ResolvedStorageProfile(
 
 public sealed record ResolvedStorageProfileDto(
     string ProfileId,
-    string DeploymentTargetId,
     string DisplayName,
     string StorageClassName,
     string MediaType,
@@ -29,7 +28,6 @@ public static class ResolvedStorageProfileExtensions
 {
     public static ResolvedStorageProfileDto ToDto(this ResolvedStorageProfile profile) => new(
         profile.ProfileId,
-        profile.DeploymentTargetId,
         profile.DisplayName,
         profile.StorageClassName,
         profile.MediaType.ToString(),

@@ -158,7 +158,6 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
         };
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
 
-        Assert.Empty(await CreateEligibleLoader()(DeploymentTargetRequiredCapabilities.PublicIngress));
         Assert.Equal(
             0,
             await Fixture.DbContext.DeploymentTargets.CountDocumentsAsync(
@@ -398,9 +397,6 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
 
     private AdmitDeploymentTargetForWorkload CreateWorkloadAdmission() =>
         new MongoAdmitDeploymentTargetForWorkload(CreateLoadById()).InvokeAsync;
-
-    private LoadEligibleDeploymentTargets CreateEligibleLoader() =>
-        new MongoLoadEligibleDeploymentTargets(Fixture.DbContext.DeploymentTargets).InvokeAsync;
 
     private LoadDeploymentTargetById CreateLoadById() =>
         new MongoLoadDeploymentTargetById(Fixture.DbContext.DeploymentTargets).InvokeAsync;

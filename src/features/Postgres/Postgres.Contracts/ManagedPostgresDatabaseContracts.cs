@@ -140,7 +140,6 @@ public delegate Task<PurgePostgresManagedDatabaseOutcome> PurgePostgresManagedDa
 public sealed record PostgresManagedDatabaseCandidate(
     string Id,
     string Name,
-    string DeploymentTargetId,
     string ResourceGroupId,
     string IsolationScopeId,
     int Instances,

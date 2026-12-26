@@ -21,7 +21,6 @@ public sealed record ResourceDeploymentDiagnosticsDto(
     string DeploymentId,
     string ResourceType,
     string ResourceId,
-    string TargetId,
     long DeploymentRevision,
     long DesiredGeneration,
     DateTime CheckedAtUtc,

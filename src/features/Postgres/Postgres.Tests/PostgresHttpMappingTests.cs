@@ -28,12 +28,29 @@ public sealed class PostgresHttpMappingTests
     [Fact]
     public void PostgresOutcomeUsesThePostgresOwnedStateMapping()
     {
-        var error = CreatePostgresClusterStateError.NewPostgresClusterComputeRuntimeClassUnsupported("target-1");
+        var error = CreatePostgresClusterStateError.PostgresClusterComputeRuntimeClassUnsupported;
 
         var problem = PostgresHttpMappings.mapCreateError(CreatePostgresClusterError.NewCreateState(error));
 
         Assert.Equal((int)HttpStatusCode.UnprocessableEntity, problem.StatusCode);
         Assert.Equal("postgres.compute.runtime-class-unsupported", problem.Code);
-        Assert.Equal("target-1", problem.Extensions["deploymentTargetId"]);
+        Assert.Empty(problem.Extensions);
+    }
+
+    [Fact]
+    public void Every_refused_restore_has_an_answer()
+    {
+        CreatePostgresClusterStateError[] errors =
+        [
+            CreatePostgresClusterStateError.PostgresClusterRestoreTargetAlreadyCreated,
+            CreatePostgresClusterStateError.PostgresClusterRestoreOperationUnavailable,
+            CreatePostgresClusterStateError.PostgresClusterRestorePlacementChanged,
+        ];
+
+        Assert.All(
+            errors,
+            error => Assert.Equal(
+                (int)HttpStatusCode.Conflict,
+                PostgresHttpMappings.mapCreateError(CreatePostgresClusterError.NewCreateState(error)).StatusCode));
     }
 }

@@ -17,7 +17,7 @@ namespace Pole.Features.ResourceConnections.Application.Connections;
 internal union ResolveConnectionSnapshotOutcome(
     ConnectionTargetSnapshot,
     ResourceConnectionSourceHasNoPlacements,
-    ResourceConnectionDestinationTargetMissing,
+    ResourceConnectionDestinationHasNoPlacement,
     ResourceConnectionEndpointMissing,
     ResourceConnectionDestinationDeletingConflict);
 
@@ -65,7 +65,7 @@ internal sealed class MongoResourceConnectionMutationProvider(
                         ResourceConnectionConcurrentMutation error => error,
                     },
                 ResourceConnectionSourceHasNoPlacements error => error,
-                ResourceConnectionDestinationTargetMissing error => error,
+                ResourceConnectionDestinationHasNoPlacement error => error,
                 ResourceConnectionEndpointMissing error => error,
                 ResourceConnectionDestinationDeletingConflict error => error,
             };
@@ -267,7 +267,7 @@ internal sealed class MongoResourceConnectionMutationProvider(
             {
                 ConnectionTargetSnapshot snapshot => snapshot,
                 ConnectionSourceHasNoPlacements => new ResourceConnectionSourceHasNoPlacements(connection.Id),
-                ConnectionDestinationTargetMissing => new ResourceConnectionDestinationTargetMissing(connection.Id),
+                ConnectionDestinationHasNoPlacement => new ResourceConnectionDestinationHasNoPlacement(connection.Id),
             };
     }
 

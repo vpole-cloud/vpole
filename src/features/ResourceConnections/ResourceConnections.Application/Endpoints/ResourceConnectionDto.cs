@@ -8,7 +8,6 @@ using Pole.Features.ResourceConnections.Domain;
 namespace Pole.Features.ResourceConnections.Application.Endpoints;
 
 public sealed record ResourceConnectionTargetDto(
-    string TargetId,
     string Phase,
     string Status,
     string Host,
@@ -92,7 +91,6 @@ internal static class ResourceConnectionDtoMapping
         ConnectionTargetSnapshot snapshot,
         string phase,
         (string Status, string? FailureCode) outcome) => new(
-        snapshot.TargetId,
         phase,
         outcome.Status,
         ResourceConnectionServiceDns.Build(snapshot.DestinationServiceName, snapshot.DestinationNamespace),

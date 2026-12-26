@@ -179,9 +179,10 @@ public sealed class ResourceDeploymentHealthApiTests(
         var value = (await Client.GetFromJsonAsync<ResourceDeploymentDiagnosticsDto>(uri))!;
         Assert.Equal(owned.Id, value.DeploymentId);
         Assert.Equal(owned.ResourceId, value.ResourceId);
-        Assert.Equal(owned.ResolvedPlacement.DeploymentTargetId, value.TargetId);
         Assert.Equal("Unsupported", Assert.IsType<UnavailableWorkloadDiagnostics>(value.Diagnostics).Reason);
-        Assert.DoesNotContain("private-native-namespace", await Client.GetStringAsync(uri));
+        var json = await Client.GetStringAsync(uri);
+        Assert.DoesNotContain("private-native-namespace", json);
+        Assert.DoesNotContain(owned.ResolvedPlacement.DeploymentTargetId, json);
         Assert.Equal(
             HttpStatusCode.NotFound,
             (await Client.GetAsync($"/api/v1/resource-deployments/{foreign.Id}/diagnostics")).StatusCode);

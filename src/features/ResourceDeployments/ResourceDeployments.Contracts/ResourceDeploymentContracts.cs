@@ -71,13 +71,14 @@ public sealed record CurrentResourceDeploymentComputeDto(
 ///     running it. It starts again at zero after a success, and when a new generation starts its first attempt.
 ///     <paramref name="Retryable" /> is true while the failed operation can also be retried by hand.
 ///     <paramref name="RetryNotBeforeUtc" /> is set only when Pole will retry; a final failure has no time.
+///     <paramref name="DeploymentTargetId" /> is for other features only and never leaves the server.
 /// </summary>
 [method: JsonConstructor]
 public sealed record PlacementSummaryDto(
     string DeploymentId,
     string IsolationScopeId,
     string RuntimeCellId,
-    string DeploymentTargetId,
+    [property: JsonIgnore] string DeploymentTargetId,
     long DesiredGeneration,
     long ObservedGeneration,
     ResourceDeploymentStatus Status,

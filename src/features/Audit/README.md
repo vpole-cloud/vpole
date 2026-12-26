@@ -25,8 +25,8 @@ the host.
 `AppendTenantAuditRecordRequest` carries the tenant, action, an explicit actor, one to eight
 subjects and the changes. The first subject is the resource the record belongs to; deployment,
 token or hostname actions add a second subject (for example `pole/resource-deployment`) so a
-timeline can name the exact deployment. WebService deployment subjects are named by their
-deployment target ID, which the console never shows to a tenant. The contract
+timeline can name the exact deployment. A deployment has the name of its resource. Records written before this rule
+name it by its deployment target ID, which the console never shows to a tenant. The contract
 rejects a call outside a transaction and throws on invalid input, which aborts the caller's
 transaction.
 

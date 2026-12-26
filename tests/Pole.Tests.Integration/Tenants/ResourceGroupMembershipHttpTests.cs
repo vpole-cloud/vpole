@@ -54,7 +54,6 @@ public sealed class ResourceGroupMembershipHttpTests(
     [Theory]
     [InlineData("/api/v1/compute-profiles/available?resourceType=pole/redis")]
     [InlineData("/api/v1/storage-profiles?resourceType=pole/redis")]
-    [InlineData("/api/v1/deployment-targets/available?resourceType=pole/web-service&requiresPublicIngress=false")]
     [InlineData("/api/v1/cluster")]
     [InlineData("/api/v1/search?query=group&pageNumber=1&pageSize=10")]
     [InlineData("/api/v1/private-access/grants")]

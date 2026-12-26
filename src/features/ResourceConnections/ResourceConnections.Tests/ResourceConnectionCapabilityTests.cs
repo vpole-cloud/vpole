@@ -137,13 +137,13 @@ public sealed class ResourceConnectionCapabilityTests
     }
 
     [Theory]
-    [InlineData(null, "a", "SourceHasNoPlacements")]
-    [InlineData("a", "a", "Eligible")]
-    [InlineData("a", "b", "DestinationTargetMissing")]
-    [InlineData("a", null, "DestinationTargetMissing")]
-    public void SharedTopology_RequiresTheDestinationOnTheTargetOfTheSource(
-        string? source,
-        string? destination,
+    [InlineData(false, true, "SourceHasNoPlacements")]
+    [InlineData(false, false, "SourceHasNoPlacements")]
+    [InlineData(true, true, "Eligible")]
+    [InlineData(true, false, "DestinationHasNoPlacement")]
+    public void SharedTopology_RequiresThatBothEndsArePlaced(
+        bool source,
+        bool destination,
         string kind) => Assert.Equal(kind, ResourceConnectionTopology.Evaluate(source, destination).ToString());
 
     [Fact]

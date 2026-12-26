@@ -107,8 +107,6 @@ public sealed record ResourceDeploymentOperationDto(
 )
 {
     public long OperationGeneration { get; init; } = 1;
-
-    public string? TargetDisplayName { get; init; }
 }
 
 public sealed record ResourceDeploymentObservationDto(

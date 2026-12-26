@@ -91,39 +91,6 @@ public sealed class ResourceConnectionCreateApiTests(
     }
 
     [Fact]
-    public async Task Create_RejectsMissingMatchingDestinationWithoutWrites()
-    {
-        var sourceId = Id();
-        var destinationId = Id();
-        var sourceGroup = await SeedReferenceAsync(SourceType, sourceId, "source-group");
-        var destinationGroup = await SeedReferenceAsync(
-            RedisConnectionEndpoints.ResourceType,
-            destinationId,
-            "destination-group");
-        await SeedDeploymentAsync(SourceType, sourceId, sourceGroup, Id(), "source-namespace");
-        await SeedDeploymentAsync(
-            RedisConnectionEndpoints.ResourceType,
-            destinationId,
-            destinationGroup,
-            Id(),
-            "destination-namespace");
-
-        using var response = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body());
-
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
-        Assert.Equal(0, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, CreatedEventType));
-        Assert.Equal(
-            0,
-            (await Fixture.DbContext.ResourceRegistrations.Find(item => item.ResourceId == sourceId).SingleAsync())
-            .ReferenceFence);
-        Assert.Equal(
-            0,
-            (await Fixture.DbContext.ResourceRegistrations.Find(item => item.ResourceId == destinationId).SingleAsync())
-            .ReferenceFence);
-    }
-
-    [Fact]
     public async Task Create_RejectsADestinationWithoutAPlacementWithoutWrites()
     {
         var sourceId = Id();
@@ -135,7 +102,7 @@ public sealed class ResourceConnectionCreateApiTests(
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Contains(
-            "resource-connections.destination-target-missing",
+            "resource-connections.destination-has-no-placement",
             await response.Content.ReadAsStringAsync(),
             StringComparison.Ordinal);
         Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
@@ -302,7 +269,7 @@ public sealed class ResourceConnectionCreateApiTests(
         Assert.NotNull(detail);
         Assert.Equal("Pending", detail.Status);
         var target = Assert.Single(detail.Targets);
-        Assert.Equal(targetId, target.TargetId);
+        Assert.DoesNotContain(targetId, await read.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Equal("redis-destination-group-svc.destination-namespace.svc.cluster.local", target.Host);
         Assert.Equal(6379, target.Port);
 

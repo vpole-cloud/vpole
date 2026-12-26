@@ -814,6 +814,17 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         return request;
     }
 
+    /// <summary>The ID of the only cluster. Only the platform API shows it.</summary>
+    public async Task<string> ReadDeploymentTargetIdAsync(CancellationToken cancellationToken)
+    {
+        using var request = CreatePlatformAdminRequest(HttpMethod.Get, "/api/v1/platform/deployment-targets/");
+        using var response = await Api.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var targets = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+        return targets.EnumerateArray().Single().GetProperty("id").GetString() ??
+            throw new InvalidOperationException("The deployment target has no ID.");
+    }
+
     public async Task<JsonElement> AllowTargetWithoutEnforcementAsync(
         string targetId,
         long revision,
@@ -1241,16 +1252,14 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         var cell = cellsDocument.RootElement
             .EnumerateArray()
             .Single(item => item.GetProperty("id").GetString() == runtimeCellId);
-        if (cell.GetProperty("kubernetesNamespace").GetString() != recorded.Name ||
-            cell.GetProperty("deploymentTargetId").GetString() !=
-            placement.GetProperty("deploymentTargetId").GetString())
+        if (cell.GetProperty("kubernetesNamespace").GetString() != recorded.Name)
             throw new InvalidOperationException("The current runtime placement does not match the owned namespace.");
         var identity = new WorkloadIdentityLabels(
             tenantId,
             groupId,
             placement.GetProperty("isolationScopeId").GetString()!,
             runtimeCellId,
-            placement.GetProperty("deploymentTargetId").GetString()!,
+            await ReadDeploymentTargetIdAsync(ct),
             "WebService",
             serviceId,
             deploymentId);

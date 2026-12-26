@@ -38,9 +38,7 @@ public sealed record ConnectionSourceHasNoPlacements;
 
 public sealed record ConnectionPlacementDeleting;
 
-public sealed record ConnectionDestinationTargetMissing(
-    string TargetId
-);
+public sealed record ConnectionDestinationHasNoPlacement;
 
 public sealed record ConnectionNameAlreadyExists(
     string Name
@@ -52,7 +50,7 @@ public union CreateResourceConnectionPersistenceOutcome(
     ConnectionEndpointUnsupported,
     ConnectionSourceHasNoPlacements,
     ConnectionPlacementDeleting,
-    ConnectionDestinationTargetMissing,
+    ConnectionDestinationHasNoPlacement,
     ConnectionNameAlreadyExists);
 
 internal sealed class MongoCreateResourceConnection(
@@ -101,7 +99,7 @@ internal sealed class MongoCreateResourceConnection(
             ConnectionEndpointUnsupported error => error,
             ConnectionSourceHasNoPlacements error => error,
             ConnectionPlacementDeleting error => error,
-            ConnectionDestinationTargetMissing error => error,
+            ConnectionDestinationHasNoPlacement error => error,
         };
 
         async Task<CreateResourceConnectionPersistenceOutcome> PersistAsync(ResolvedResourceConnectionTopology topology)

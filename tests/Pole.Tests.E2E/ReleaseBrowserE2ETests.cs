@@ -37,12 +37,7 @@ public sealed class ReleaseBrowserE2ETests(
                 ct);
             var groupId = Text(group, "id");
             resources.Defer("delete release browser group", cleanup => DeleteGroupAsync(groupId, cleanup));
-            var targets = await SendAsync(
-                HttpMethod.Get,
-                "/api/v1/deployment-targets/available?resourceType=pole%2Fweb-service&requiresPublicIngress=false",
-                null,
-                ct);
-            var targetId = Text(targets.EnumerateArray().First(), "id");
+            var targetId = await fixture.ReadDeploymentTargetIdAsync(ct);
             var created = await SendAsync(
                 HttpMethod.Post,
                 "/api/v1/web-services",
@@ -190,7 +185,6 @@ public sealed class ReleaseBrowserE2ETests(
                     .GetString());
             Assert.Equal("Private", Text(restored.GetProperty("exposure"), "mode"));
             var placement = restored.GetProperty("placement");
-            Assert.Equal(targetId, Text(placement, "deploymentTargetId"));
             Assert.Equal(1, placement.GetProperty("fixedReplicas").GetInt32());
             await WaitForReadyAsync(id, ct);
             await page.GotoAsync(Url(id, "operations"));

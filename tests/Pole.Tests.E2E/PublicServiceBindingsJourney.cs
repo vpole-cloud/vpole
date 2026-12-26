@@ -434,9 +434,6 @@ public sealed class PublicServiceBindingsJourney(
         var zoneTechnicalName = $"zone-{suffix}";
         var aliasTechnicalName = $"api-{suffix}";
         var replacementTechnicalName = $"next-{suffix}";
-        var service = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{appId}", null, ct);
-        var placement = service.GetProperty("placement");
-        var targetId = Text(placement, "deploymentTargetId");
         using (_timings.Measure("e2e.readiness.public-service"))
         {
             await fixture.WaitForWebServiceReadyAsync(groupId, appName, ct);
@@ -463,7 +460,6 @@ public sealed class PublicServiceBindingsJourney(
         Assert.Equal(201, reservation.Status);
         var zone = (await reservation.JsonAsync())!.Value;
         Assert.Equal(zoneTechnicalName, Text(zone, "technicalName"));
-        Assert.Equal(targetId, Text(zone, "deploymentTargetId"));
         var zoneId = Text(zone, "id");
         var domain = Text(zone, "domain");
         domainCleanup.Defer(

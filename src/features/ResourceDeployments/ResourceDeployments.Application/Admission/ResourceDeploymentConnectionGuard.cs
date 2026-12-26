@@ -43,7 +43,7 @@ internal sealed class ResourceDeploymentConnectionGuard(
             ResourceConnectionSourceHasNoPlacements error => new ResourceDeploymentConnectionConflict(
                 resourceId,
                 error.ConnectionId),
-            ResourceConnectionDestinationTargetMissing error => new ResourceDeploymentConnectionConflict(
+            ResourceConnectionDestinationHasNoPlacement error => new ResourceDeploymentConnectionConflict(
                 resourceId,
                 error.ConnectionId),
             ResourceConnectionEndpointMissing error => new ResourceDeploymentConnectionConflict(
