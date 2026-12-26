@@ -36,7 +36,8 @@ internal sealed class CliTestHost : IDisposable
 
     public HttpStatusCode OwnGrantsStatus { get; set; } = HttpStatusCode.OK;
 
-    public HttpStatusCode SessionStatus { get; set; } = HttpStatusCode.Conflict;
+    /// <summary>The answer to a new session, or null for a request that times out.</summary>
+    public HttpStatusCode? SessionStatus { get; set; } = HttpStatusCode.Conflict;
 
     public List<string> Requests { get; } = [];
 
@@ -93,8 +94,10 @@ internal sealed class CliTestHost : IDisposable
             return OwnGrantsStatus == HttpStatusCode.OK ? Json(OwnGrants) : new HttpResponseMessage(OwnGrantsStatus);
         if (path.StartsWith("/api/v1/private-access/resources/", StringComparison.Ordinal))
             return Json(new { items = ResourceGrants });
+        if (!path.EndsWith("/sessions", StringComparison.Ordinal))
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         return new HttpResponseMessage(
-            path.EndsWith("/sessions", StringComparison.Ordinal) ? SessionStatus : HttpStatusCode.NotFound);
+            SessionStatus ?? throw new TaskCanceledException("The request timed out.", new TimeoutException()));
     }
 
     private static HttpResponseMessage Json<T>(T body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };

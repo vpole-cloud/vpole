@@ -4,6 +4,8 @@
 using System.Net;
 using System.Net.Sockets;
 using Pole.Cli.Api;
+using Pole.Cli.Authentication;
+using Pole.Cli.Forwarding;
 using Xunit;
 using static Pole.Cli.Tests.CliTestHost;
 
@@ -157,11 +159,14 @@ public sealed class CliForwardCommandTests : IDisposable
         Assert.DoesNotContain("/api/v1/private-access/grants/grant-short/sessions", cli.Requests);
     }
 
-    [Fact]
-    public async Task A_route_that_is_refused_when_it_opens_says_so()
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Conflict)]
+    public async Task A_route_that_is_refused_when_it_opens_says_so(HttpStatusCode status)
     {
         cli.OwnGrants = [OwnGrant("grant-1", "redis", "cache", "Redis")];
-        cli.SessionStatus = HttpStatusCode.Conflict;
+        cli.SessionStatus = status;
         await cli.SignInAsync("tenant-1");
 
         await ForwardAsync(null, ["forward"], connect: true);
@@ -170,6 +175,44 @@ public sealed class CliForwardCommandTests : IDisposable
             Lines(
                 "The connection was refused: the resource or your access to it is not available now. Run 'pole forward' to see what you can reach."),
             cli.Error.ToString());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(null)]
+    public async Task A_server_that_fails_or_does_not_answer_is_not_called_a_refusal(HttpStatusCode? status)
+    {
+        cli.OwnGrants = [OwnGrant("grant-1", "redis", "cache", "Redis")];
+        cli.SessionStatus = status;
+        await cli.SignInAsync("tenant-1");
+
+        await ForwardAsync(null, ["forward"], connect: true);
+
+        Assert.Equal(
+            Lines("The connection could not be opened. Check the server and the network, then retry."),
+            cli.Error.ToString());
+    }
+
+    [Fact]
+    public void The_same_failure_is_reported_again_only_after_a_while()
+    {
+        var time = new ManualTime();
+        var report = new ConnectionFailureReport(
+            new CliConsole(TextReader.Null, cli.Output, cli.Error, CanPrompt: false),
+            time);
+        const string refused =
+            "The connection was refused: the resource or your access to it is not available now. Run 'pole forward' to see what you can reach.";
+        const string signIn = "The connection was closed: sign-in is required. Run 'pole login' and retry.";
+
+        report.Write(new PrivateAccessRefusedException());
+        time.Now += TimeSpan.FromSeconds(29);
+        report.Write(new PrivateAccessRefusedException());
+        Assert.Equal(Lines(refused), cli.Error.ToString());
+
+        time.Now += TimeSpan.FromSeconds(1);
+        report.Write(new PrivateAccessRefusedException());
+        report.Write(new CliLoginRequiredException());
+        Assert.Equal(Lines(refused, refused, signIn), cli.Error.ToString());
     }
 
     [Fact]
@@ -386,6 +429,13 @@ public sealed class CliForwardCommandTests : IDisposable
 
         await stop.CancelAsync();
         Assert.Equal(0, await run);
+    }
+
+    private sealed class ManualTime : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private static object[] TwoResources() =>

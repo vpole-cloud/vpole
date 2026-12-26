@@ -102,8 +102,11 @@ public sealed class LocalForwarder(
                 localToRemote,
                 remoteToLocal);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException error)
         {
+            // Without a stop of the forwarder this is a request to the server that timed out.
+            if (connection is null && !cancellationToken.IsCancellationRequested)
+                onConnectionFailed?.Invoke(error);
         }
         catch (Exception error) when (error is HttpRequestException or IOException or SocketException
                                           or WebSocketException or InvalidOperationException)
