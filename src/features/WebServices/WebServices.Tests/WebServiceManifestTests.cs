@@ -231,7 +231,7 @@ public sealed class WebServiceManifestTests
     }
 
     [Fact]
-    public void Metrics_setting_names_a_container_port_and_opens_nothing()
+    public void Metrics_setting_names_a_container_port_and_its_path_stands_on_the_Service()
     {
         var without = CreateSubject();
         var with = WithMetrics(without, 9464);
@@ -240,7 +240,14 @@ public sealed class WebServiceManifestTests
         var metrics = Assert.Single(Ports(with), port => port.Name == WebServiceInKubernetes.MetricsPortName);
         Assert.Equal((9464, "TCP"), (metrics.ContainerPort, metrics.Protocol));
         Assert.Equal(Ports(without).Count + 1, Ports(with).Count);
-        Assert.Equal(Json(without.ToService()), Json(with.ToService()));
+        Assert.False(without.ToService().Metadata.Annotations.ContainsKey(PoleMetadataKeys.MetricsPath));
+        Assert.Equal(
+            WebServiceMetrics.DefaultPath,
+            with.ToService().Metadata.Annotations[PoleMetadataKeys.MetricsPath]);
+        Assert.DoesNotContain(
+            PoleMetadataKeys.MetricsPath,
+            with.ToDeployment().Spec.Template.Metadata.Annotations?.Keys ?? []);
+        Assert.Equal(Json(without.ToService().Spec), Json(with.ToService().Spec));
         Assert.Equal(Json(without.ToIngress()), Json(with.ToIngress()));
     }
 
@@ -257,7 +264,22 @@ public sealed class WebServiceManifestTests
             port => port.ContainerPort == mapped.ContainerPort && port.Protocol == "TCP");
         Assert.Equal(WebServiceInKubernetes.MetricsPortName, port.Name);
         Assert.Equal(Ports(without).Count, Ports(with).Count);
-        Assert.Equal(Json(without.ToService()), Json(with.ToService()));
+        Assert.Equal(Json(without.ToService().Spec), Json(with.ToService().Spec));
+    }
+
+    [Fact]
+    public void Service_without_port_mappings_has_only_the_metrics_port_and_no_connection_endpoint()
+    {
+        var subject = CreateSubject();
+        var config = subject.WebService.Spec.Config with { PortMappings = [] };
+
+        var worker = WithMetrics(WithConfig(subject, config), 9464);
+
+        var port = Assert.Single(worker.ToService().Spec.Ports);
+        Assert.Equal(
+            (WebServiceInKubernetes.MetricsPortName, 9464, "9464", "TCP"),
+            (port.Name, port.Port, port.TargetPort.Value, port.Protocol));
+        Assert.Empty(WebServiceConnectionEndpointCatalog.FromConfig(worker.WebService.Spec.Config, "worker"));
     }
 
     [Fact]

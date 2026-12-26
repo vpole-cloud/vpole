@@ -274,6 +274,24 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Equal([(TenantId, ResourceId, DeploymentId, 1L, 1L)], reader.ApplyRequests);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(9464)]
+    public async Task MetricsPort_FollowsTheSettingOfTheRelease(int? port)
+    {
+        var service = CreateWebService();
+        var metrics = port is { } number ? new WebServiceMetrics(number, WebServiceMetrics.DefaultPath) : null;
+        using var kubernetes = CreateApi().CreateClient();
+        var subject = HashingAdapter(
+            service with { Spec = service.Spec with { Metrics = metrics } },
+            kubernetes,
+            FixedHash);
+
+        var ports = await subject.ResolveMetricsPortsAsync(CreateContext(includeIngress: false));
+
+        Assert.Equal(port is null ? [] : [port.Value], ports.Select(item => item.Value));
+    }
+
     [Fact]
     public async Task Apply_UsesContextClientNamespaceAndResolvedIngress()
     {

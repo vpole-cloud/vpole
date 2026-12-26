@@ -237,9 +237,15 @@ every pod belongs to its current ReplicaSet: the oldest one with the same pod te
 `spec.metrics` tells where the pods serve Prometheus metrics: `port`, and `path` with the default `/metrics`. Without it
 the service declares no metrics. The console has no field for it yet, but keeps the saved value.
 
-The setting opens nothing. It adds a container port with the name `metrics` (`WebServiceInKubernetes.MetricsPortName`),
-and neither the Service, the Ingress nor a NetworkPolicy changes. A port that is also in the port mappings stays as
-reachable as the mapping makes it, so metrics on the port of a `Public` service are public. Use a separate port for them.
+The setting adds a container port with the name `metrics` (`WebServiceInKubernetes.MetricsPortName`) and opens it to the
+[telemetry collector](../../../docs/deployment-targets.md#telemetry-collector) alone. The path stands on the Service as the
+annotation `vpole.cloud/metrics-path`, because the collector reads it there. A service without port mappings gets a
+Service with only the metrics port. It is not an endpoint for resource connections.
+
+A port that is also in the port mappings stays as reachable as the mapping makes it, so metrics on the port of a `Public`
+service are public. The collector can then also call everything else on that port. Use a separate port for metrics.
+
+When a release changes the port, the pods of the previous release are not scraped until they are replaced.
 
 When the metrics port is also in the port mappings, the container port has the name `metrics` instead of the generated one.
 Use port numbers in probes: the names of generated container ports are internal and can change.
