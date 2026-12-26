@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
@@ -32,8 +33,8 @@ internal sealed record ResolvedResourcePolicy(
 );
 
 /// <summary>
-///     Writes one policy of a resource deployment. The deployment generation and the target configuration revision
-///     fence every write, so a late reconciliation never restores an older policy.
+///     Writes one policy of a resource deployment, unless it is already correct. The deployment generation and the
+///     target configuration revision fence every write, so a late reconciliation never restores an older policy.
 /// </summary>
 internal sealed class KubernetesResourcePolicyWriter(
     LoadPolicyDeployment loadDeployment,
@@ -121,13 +122,14 @@ internal sealed class KubernetesResourcePolicyWriter(
                 catch (HttpOperationException exception) when
                     (exception.Response?.StatusCode == HttpStatusCode.Conflict)
                 {
-                    V1NetworkPolicy existing;
+                    StoredNetworkPolicy stored;
                     try
                     {
-                        existing = await kubernetes.NetworkingV1.ReadNamespacedNetworkPolicyAsync(
+                        stored = await StoredNetworkPolicy.ReadAsync(
+                            kubernetes,
                             desired.Metadata.Name,
                             identity.KubernetesNamespace,
-                            cancellationToken: cancellationToken);
+                            cancellationToken);
                     }
                     catch (HttpOperationException readException) when (readException.Response?.StatusCode ==
                                                                        HttpStatusCode.NotFound)
@@ -135,6 +137,7 @@ internal sealed class KubernetesResourcePolicyWriter(
                         continue;
                     }
 
+                    var existing = stored.Policy;
                     if (!HasLabels(existing, desired.Metadata.Labels))
                         return ResourcePolicyWriteOutcome.OwnershipConflict;
                     if (!CanReplace(existing, identity.DeploymentDesiredGeneration, targetRevision))
@@ -143,6 +146,8 @@ internal sealed class KubernetesResourcePolicyWriter(
                     desired.Metadata.ResourceVersion = existing.Metadata!.ResourceVersion;
                     if (!await StillCurrentAsync(identity, closing, targetRevision, allowTraffic, cancellationToken))
                         return ResourcePolicyWriteOutcome.StaleRevision;
+                    if (stored.Matches(desired))
+                        return ResourcePolicyWriteOutcome.Applied;
                     try
                     {
                         await kubernetes.NetworkingV1.ReplaceNamespacedNetworkPolicyAsync(
@@ -175,6 +180,10 @@ internal sealed class KubernetesResourcePolicyWriter(
             return ResourcePolicyWriteOutcome.Unavailable;
         }
         catch (HttpRequestException)
+        {
+            return ResourcePolicyWriteOutcome.Unavailable;
+        }
+        catch (JsonException)
         {
             return ResourcePolicyWriteOutcome.Unavailable;
         }

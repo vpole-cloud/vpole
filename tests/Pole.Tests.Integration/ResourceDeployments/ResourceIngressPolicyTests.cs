@@ -12,6 +12,7 @@ using Pole.Features.ResourceDeployments.Application.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Testing.Kubernetes;
 using Xunit;
 
 namespace Pole.Tests.Integration.ResourceDeployments;
@@ -151,6 +152,33 @@ public sealed class ResourceIngressPolicyTests
             Assert.Single(Assert.Single(handler.ReplacedPolicy.Spec.Ingress).FromProperty)
                 .PodSelector
                 .MatchLabels["app.kubernetes.io/name"]);
+    }
+
+    [Theory]
+    [InlineData(true, true, 0)]
+    [InlineData(false, false, 0)]
+    [InlineData(true, false, 1)]
+    [InlineData(false, true, 1)]
+    public async Task ExistingPolicy_IsReplacedOnlyWhenItOpensOrCloses(bool open, bool openRequested, int replacements)
+    {
+        var api = new FakeKubernetesApi().AddNamespace(Namespace);
+        using var kubernetes = api.CreateClient();
+        var subject = new KubernetesResourceIngressPolicyManager(
+            (_, _) => Task.FromResult<ResourceDeployment?>(Deployment()),
+            (_, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target(revision: 1, source: PodSource())),
+            (_, _) =>
+                Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()),
+            new FixedClientProvider(kubernetes),
+            Catalog());
+        Assert.IsType<ResourceIngressPolicyApplied>(
+            (await subject.InvokeAsync(Request("web-public", open ? [8080] : []))).Value);
+
+        Assert.IsType<ResourceIngressPolicyApplied>(
+            (await subject.InvokeAsync(Request("web-public", openRequested ? [8080] : []))).Value);
+
+        Assert.Equal(replacements, api.Requests.Count(request => request.Method == "PUT"));
+        var stored = api.Get<V1NetworkPolicy>(Namespace, $"pole-web-public-{DeploymentId}")!;
+        Assert.Equal(openRequested ? 1 : 0, stored.Spec.Ingress?.Count ?? 0);
     }
 
     [Fact]

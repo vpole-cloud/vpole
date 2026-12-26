@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
-using System.Text.Json.Nodes;
-using k8s;
 using k8s.Models;
 using Pole.Features.ResourceGroups.Domain;
 
@@ -50,31 +48,6 @@ public static class RuntimeCellNetworkPolicyManifestBuilder
                 ],
             }),
     ];
-
-    /// <summary>
-    ///     Whether <paramref name="existing" /> needs no write. Any difference counts, also one that would not open
-    ///     traffic. Only an empty list of ingress rules equals a missing one, because the API server drops it.
-    /// </summary>
-    public static bool Matches(V1NetworkPolicy existing, V1NetworkPolicy desired) =>
-        existing.Spec is not null && existing.Metadata is
-        {
-            DeletionTimestamp: null,
-            Annotations: null or { Count: 0 },
-            Finalizers: null or { Count: 0 },
-            OwnerReferences: null or { Count: 0 },
-            Labels: { } labels,
-        } && labels.Count == desired.Metadata.Labels.Count && desired.Metadata.Labels.All(expected =>
-            labels.TryGetValue(expected.Key, out var value) &&
-            string.Equals(value, expected.Value, StringComparison.Ordinal)) &&
-        JsonNode.DeepEquals(Comparable(existing.Spec), Comparable(desired.Spec));
-
-    private static JsonNode? Comparable(V1NetworkPolicySpec spec)
-    {
-        var node = JsonNode.Parse(KubernetesJson.Serialize(spec));
-        if (node is JsonObject json && json["ingress"] is JsonArray { Count: 0 })
-            json.Remove("ingress");
-        return node;
-    }
 
     private static V1NetworkPolicy Policy(RuntimeCell runtimeCell, string name, V1NetworkPolicySpec spec) => new()
     {

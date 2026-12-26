@@ -46,30 +46,29 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
     {
         var desired = RuntimeCellNetworkPolicyManifestBuilder.Build(cell);
         var before = await ReadAsync();
-        Assert.All(
-            before.Zip(desired),
-            pair => Assert.True(RuntimeCellNetworkPolicyManifestBuilder.Matches(pair.First, pair.Second)));
+        Assert.All(before.Zip(desired), pair => Assert.True(pair.First.Matches(pair.Second)));
 
         for (var i = 0; i < 3; i++)
             Assert.IsType<Unit>((await baseline.EnsureCreatedAsync(cell, cancellationToken)).Value);
 
         Assert.Equal(before.Select(Version), (await ReadAsync()).Select(Version));
 
-        async Task<List<V1NetworkPolicy>> ReadAsync()
+        async Task<List<StoredNetworkPolicy>> ReadAsync()
         {
-            var policies = new List<V1NetworkPolicy>();
+            var policies = new List<StoredNetworkPolicy>();
             foreach (var policy in desired)
                 policies.Add(
-                    await Kubernetes.NetworkingV1.ReadNamespacedNetworkPolicyAsync(
+                    await StoredNetworkPolicy.ReadAsync(
+                        Kubernetes,
                         policy.Metadata.Name,
                         NamespaceName,
-                        cancellationToken: cancellationToken));
+                        cancellationToken));
             return policies;
         }
-
-        static (string, long?, string) Version(V1NetworkPolicy policy) =>
-            (policy.Metadata.Uid, policy.Metadata.Generation, policy.Metadata.ResourceVersion);
     }
+
+    private static (string, long?, string) Version(StoredNetworkPolicy stored) => (
+        stored.Policy.Metadata.Uid, stored.Policy.Metadata.Generation, stored.Policy.Metadata.ResourceVersion);
 
     [KubernetesFact]
     public async Task BaselineAndPublicPolicies_EnforceSelectedSourcesAndPorts_AndRevokeTraffic()
@@ -158,8 +157,8 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
             Catalog());
         var appRequest = Request("web-public", [8080]);
         var solverRequest = Request("web-http01", [8089]);
-        Assert.IsType<ResourceIngressPolicyApplied>((await writer.InvokeAsync(appRequest, ct)).Value);
-        Assert.IsType<ResourceIngressPolicyApplied>((await writer.InvokeAsync(solverRequest, ct)).Value);
+        await ApplyAsync(appRequest);
+        await ApplyAsync(solverRequest);
 
         await WaitForTrafficAsync("selected", app, 8080, allowed: true, ct, clients.Name);
         await WaitForTrafficAsync("selected", solver, 8089, allowed: true, ct, clients.Name);
@@ -171,16 +170,25 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         // A still-working server/source proves negative probes were not caused by failed pods.
         await WaitForTrafficAsync("selected", app, 8080, allowed: true, ct, clients.Name);
 
-        Assert.IsType<ResourceIngressPolicyApplied>(
-            (await writer.InvokeAsync(appRequest with { AllowedTcpPorts = [] }, ct)).Value);
-        Assert.IsType<ResourceIngressPolicyApplied>(
-            (await writer.InvokeAsync(solverRequest with { AllowedTcpPorts = [] }, ct)).Value);
+        await ApplyAsync(appRequest with { AllowedTcpPorts = [] });
+        await ApplyAsync(solverRequest with { AllowedTcpPorts = [] });
         await WaitForTrafficAsync("selected", app, 8080, allowed: false, ct, clients.Name);
         await WaitForTrafficAsync("selected", solver, 8089, allowed: false, ct, clients.Name);
 
         // Reapplying the authoritative desired state restores traffic after revocation.
-        Assert.IsType<ResourceIngressPolicyApplied>((await writer.InvokeAsync(appRequest, ct)).Value);
+        await ApplyAsync(appRequest);
         await WaitForTrafficAsync("selected", app, 8080, allowed: true, ct, clients.Name);
+        return;
+
+        async Task ApplyAsync(ResourceIngressPolicyRequest request)
+        {
+            var name = $"pole-{request.Purpose}-{DeploymentId}";
+            Assert.IsType<ResourceIngressPolicyApplied>((await writer.InvokeAsync(request, ct)).Value);
+            var written = Version(await StoredNetworkPolicy.ReadAsync(Kubernetes, name, NamespaceName, ct));
+            for (var i = 0; i < 2; i++)
+                Assert.IsType<ResourceIngressPolicyApplied>((await writer.InvokeAsync(request, ct)).Value);
+            Assert.Equal(written, Version(await StoredNetworkPolicy.ReadAsync(Kubernetes, name, NamespaceName, ct)));
+        }
     }
 
     private async Task<string> CreatePodAsync(
