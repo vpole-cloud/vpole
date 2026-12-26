@@ -44,46 +44,61 @@ internal static class MongoTransactionPersistence
     {
         using var session = await client.StartSessionAsync(cancellationToken: cancellationToken);
         await using var driver = new DriverCancellation(timeProvider, cancellationToken);
-        var decision = await session.WithTransactionAsync(
-            async (transactionSession, _) =>
-            {
-                driver.StartAttempt();
-                var joinable = new JoinableMongoTransaction(transactionSession);
-                try
+        MongoTransactionDecision<TOutcome> decision;
+        try
+        {
+            decision = await session.WithTransactionAsync(
+                async (transactionSession, _) =>
                 {
-                    var context = new MongoTransactionContext<TOutcome>(transactionSession, joinable);
-                    var transactionDecision = await operation(context, cancellationToken);
-                    if (transactionDecision is MongoTransactionAbort<TOutcome>)
-                        await AbortAsync(transactionSession, timeProvider);
-                    else if (joinable.MustAbort)
-                        throw new InvalidOperationException(
-                            "A joined command aborted, so its transaction cannot commit.");
-                    else
-                        driver.StartCommit();
-
-                    return transactionDecision;
-                }
-                catch (Exception original)
-                {
-                    // Abort before the driver marks the session aborted using the cancelled request token.
-                    if (transactionSession.IsInTransaction)
-                        try
-                        {
+                    driver.StartAttempt();
+                    var joinable = new JoinableMongoTransaction(transactionSession);
+                    try
+                    {
+                        var context = new MongoTransactionContext<TOutcome>(transactionSession, joinable);
+                        var transactionDecision = await operation(context, cancellationToken);
+                        if (transactionDecision is MongoTransactionAbort<TOutcome>)
                             await AbortAsync(transactionSession, timeProvider);
-                        }
-                        catch (Exception cleanupFailure)
-                        {
-                            original.Data["Pole.MongoTransaction.AbortFailure"] = cleanupFailure;
-                        }
+                        else if (joinable.MustAbort)
+                            throw new InvalidOperationException(
+                                "A joined command aborted, so its transaction cannot commit.");
+                        else
+                            driver.StartCommit();
 
-                    throw;
-                }
-                finally
-                {
-                    joinable.Close();
-                }
-            },
-            cancellationToken: driver.Token);
+                        return transactionDecision;
+                    }
+                    catch (Exception original)
+                    {
+                        // Abort before the driver marks the session aborted using the cancelled request token.
+                        if (transactionSession.IsInTransaction)
+                            try
+                            {
+                                await AbortAsync(transactionSession, timeProvider);
+                            }
+                            catch (Exception cleanupFailure)
+                            {
+                                original.Data["Pole.MongoTransaction.AbortFailure"] = cleanupFailure;
+                            }
+
+                        throw;
+                    }
+                    finally
+                    {
+                        joinable.Close();
+                    }
+                },
+                cancellationToken: driver.Token);
+        }
+        catch (OperationCanceledException cancelled) when (cancellationToken.IsCancellationRequested &&
+                                                           cancelled.CancellationToken != cancellationToken)
+        {
+            // Callers such as MassTransit recognize their own cancellation by its token.
+            throw new OperationCanceledException(
+                driver.IsCommitting
+                    ? "The commit of a cancelled transaction was not confirmed in time, so it is unknown whether its writes were stored."
+                    : cancelled.Message,
+                cancelled,
+                cancellationToken);
+        }
 
         return decision switch
         {
@@ -99,9 +114,9 @@ internal static class MongoTransactionPersistence
     }
 
     /// <summary>
-    ///     The token for the driver's own steps: the waits between attempts and the commit. It follows the caller at
-    ///     once until a commit starts. The driver treats a commit with a cancelled token as done without sending it, so
-    ///     a cancellation from then on only limits its time.
+    ///     The token for the driver: the commands of a transaction, the waits between attempts and the commit. It
+    ///     follows the caller at once until a commit starts. The driver treats a commit with a cancelled token as done
+    ///     without sending it, so a cancellation from then on only limits its time.
     /// </summary>
     private sealed class DriverCancellation : IAsyncDisposable
     {
@@ -119,6 +134,17 @@ internal static class MongoTransactionPersistence
         }
 
         public CancellationToken Token => source.Token;
+
+        public bool IsCommitting
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return committing;
+                }
+            }
+        }
 
         public void StartAttempt() => Enter(commit: false);
 
@@ -143,13 +169,7 @@ internal static class MongoTransactionPersistence
 
         private void CallerCancelled()
         {
-            bool limitOnly;
-            lock (gate)
-            {
-                limitOnly = committing;
-            }
-
-            if (limitOnly)
+            if (IsCommitting)
                 source.CancelAfter(EndLimit);
             else
                 source.Cancel();

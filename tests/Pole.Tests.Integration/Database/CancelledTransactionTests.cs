@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
@@ -31,7 +32,7 @@ public sealed class CancelledTransactionTests(
         await InsertAsync();
         using var caller = new CancellationTokenSource();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync<string>(
                 async (transaction, cancellationToken) =>
                 {
@@ -42,6 +43,7 @@ public sealed class CancelledTransactionTests(
                 },
                 caller.Token));
 
+        Assert.Equal(caller.Token, exception.CancellationToken);
         await MongoCommandTrigger.AssertNoOpenTransactionAsync(Fixture.Client);
         Assert.False(await IsChangedAsync());
     }
@@ -60,7 +62,7 @@ public sealed class CancelledTransactionTests(
             });
         var attempts = 0;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             new MongoRunTransaction(client).InvokeOutcomeAsync<string>(
                 async (transaction, cancellationToken) =>
                 {
@@ -78,6 +80,7 @@ public sealed class CancelledTransactionTests(
                 },
                 caller.Token));
 
+        Assert.Equal(caller.Token, exception.CancellationToken);
         Assert.Equal(1, attempts);
         await MongoCommandTrigger.AssertNoOpenTransactionAsync(Fixture.Client);
         Assert.False(await IsChangedAsync());
@@ -117,7 +120,6 @@ public sealed class CancelledTransactionTests(
             {
                 if (command != "commitTransaction")
                     return;
-                relay.HoldAnswers();
                 caller.Cancel();
                 cancelled.TrySetResult();
             });
@@ -126,11 +128,13 @@ public sealed class CancelledTransactionTests(
         var change = ChangeAsync(new MongoRunTransaction(client, clock), client, caller.Token);
         await cancelled.Task.WaitAsync(Patience);
         clock.Advance(TimeSpan.FromSeconds(9));
-        await relay.AnswerHeld.WaitAsync(Patience);
+        await relay.CommitAnswerHeld.WaitAsync(Patience);
         Assert.False(change.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(1));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => change.WaitAsync(Patience));
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => change.WaitAsync(Patience));
+        Assert.Equal(caller.Token, exception.CancellationToken);
+        Assert.Contains("unknown whether its writes were stored", exception.Message);
         // The server had committed. The caller cannot know this, so it must not get a result.
         Assert.True(await IsChangedAsync());
     }
@@ -155,15 +159,16 @@ public sealed class CancelledTransactionTests(
     private async Task<bool> IsChangedAsync() =>
         (await Documents(Fixture.Client).Find(Document).SingleAsync()).Contains("changed");
 
-    /// <summary>Passes everything to MongoDB, but can keep the answers, like a server that no longer responds.</summary>
+    /// <summary>Passes everything to MongoDB, but keeps the answer to a commit, like a server that no longer responds.</summary>
     private sealed class AnswerRelay : IAsyncDisposable
     {
-        private readonly TaskCompletionSource answerHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource
+            commitAnswerHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         private readonly TcpListener listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource stopping = new();
         private readonly int target;
         private readonly Task accepting;
-        private volatile bool holding;
 
         public AnswerRelay(int target)
         {
@@ -174,9 +179,7 @@ public sealed class CancelledTransactionTests(
 
         public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
 
-        public Task AnswerHeld => answerHeld.Task;
-
-        public void HoldAnswers() => holding = true;
+        public Task CommitAnswerHeld => commitAnswerHeld.Task;
 
         public async ValueTask DisposeAsync()
         {
@@ -207,9 +210,11 @@ public sealed class CancelledTransactionTests(
             try
             {
                 await server.ConnectAsync(IPAddress.Loopback, target, stopping.Token);
+                // The driver checks the server over other connections, so only the one with the commit goes silent.
+                var commitSent = new StrongBox<bool>();
                 await Task.WhenAny(
-                    client.GetStream().CopyToAsync(server.GetStream(), stopping.Token),
-                    ReturnAnswersAsync(server.GetStream(), client.GetStream()));
+                    PassRequestsAsync(client.GetStream(), server.GetStream(), commitSent),
+                    ReturnAnswersAsync(server.GetStream(), client.GetStream(), commitSent));
             }
             catch (Exception exception) when (exception is OperationCanceledException or IOException or SocketException)
             {
@@ -217,15 +222,33 @@ public sealed class CancelledTransactionTests(
             }
         }
 
-        private async Task ReturnAnswersAsync(NetworkStream server, NetworkStream client)
+        private async Task PassRequestsAsync(
+            NetworkStream client,
+            NetworkStream server,
+            StrongBox<bool> commitSent)
+        {
+            var buffer = new byte[16 * 1024];
+            int count;
+            while ((count = await client.ReadAsync(buffer, stopping.Token)) > 0)
+            {
+                if (buffer.AsSpan(0, count).IndexOf("commitTransaction"u8) >= 0)
+                    Volatile.Write(ref commitSent.Value, true);
+                await server.WriteAsync(buffer.AsMemory(0, count), stopping.Token);
+            }
+        }
+
+        private async Task ReturnAnswersAsync(
+            NetworkStream server,
+            NetworkStream client,
+            StrongBox<bool> commitSent)
         {
             var buffer = new byte[16 * 1024];
             int count;
             while ((count = await server.ReadAsync(buffer, stopping.Token)) > 0)
             {
-                if (holding)
+                if (Volatile.Read(ref commitSent.Value))
                 {
-                    answerHeld.TrySetResult();
+                    commitAnswerHeld.TrySetResult();
                     await Task.Delay(Timeout.InfiniteTimeSpan, stopping.Token);
                 }
 
