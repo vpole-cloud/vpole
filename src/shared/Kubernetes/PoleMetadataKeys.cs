@@ -28,5 +28,11 @@ public static class PoleMetadataKeys
     /// </summary>
     public const string DeploymentGeneration = Prefix + "deployment-generation";
 
+    /// <summary>
+    ///     The release that was applied. It stands on the Deployment, and Kubernetes copies it to the ReplicaSet of the
+    ///     current pod template. A ReplicaSet of an earlier template keeps the last release that used it.
+    /// </summary>
+    public const string ReleaseId = Prefix + "release-id";
+
     public const string DeploymentRequestedAt = Prefix + "deployment-requested-at";
 }

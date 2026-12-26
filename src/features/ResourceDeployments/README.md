@@ -56,6 +56,10 @@ explicit; warning-read failure can coexist with usable pod observations. Respons
 pod phases/readiness/restarts and allowlisted reasons/counts/times, never raw messages, conditions,
 workload specifications, commands, environment, credential material or native exception bodies.
 
+A pod of a Deployment has the `releaseId` that its ReplicaSet carries (`vpole.cloud/release-id`), so a rollout shows which
+instances still run an earlier release. A release that leaves the pod template alone keeps the pods, and they take its
+ID. The ID is null for other kinds of service, and while the ReplicaSet does not carry a valid one.
+
 `GET /resource-deployments/observations?deploymentId=...` answers for 1 to 50 deployments, for a page that
 shows many of them. An ID that is missing or outside the caller's read scope is left out. Each item answers for
 itself: one that is slow, refused or missing is unavailable with its reason, and an unexpected error of one is

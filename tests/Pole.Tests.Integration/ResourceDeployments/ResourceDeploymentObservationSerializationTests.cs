@@ -32,7 +32,7 @@ public sealed class ResourceDeploymentObservationSerializationTests
                 0,
                 0,
                 false,
-                [new ObservedWorkloadPod("pod-a", "Running", false, true, 1, ["CrashLoopBackOff"])],
+                [new ObservedWorkloadPod("pod-a", "Running", false, true, 1, ["CrashLoopBackOff"], "release-a")],
                 [new ObservedWorkloadEvent("BackOff", 1, DateTime.UnixEpoch)],
                 null)
             : new UnavailableWorkloadObservation("Forbidden");

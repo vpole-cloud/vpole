@@ -153,8 +153,31 @@ public static class KubernetesWorkloadObservation
             status?.ReadyReplicas ?? 0,
             status?.AvailableReplicas ?? 0,
             cancellationToken,
-            withEvents);
+            withEvents,
+            ReleaseOfPods(owned));
     }
+
+    /// <summary>
+    ///     A pod runs the release that its ReplicaSet carries. The Deployment cannot say it: during a rollout it already
+    ///     carries the new release while earlier pods still serve requests.
+    /// </summary>
+    private static Func<V1Pod, string?> ReleaseOfPods(IEnumerable<V1ReplicaSet> owned)
+    {
+        var releases = owned.ToDictionary(
+            replica => replica.Metadata.Uid,
+            replica => replica.Metadata.Annotations?.TryGetValue(PoleMetadataKeys.ReleaseId, out var release) == true &&
+                IsReleaseId(release)
+                    ? release
+                    : null,
+            StringComparer.Ordinal);
+        return pod => pod.Metadata.OwnerReferences?.FirstOrDefault(owner => owner.Controller == true) is { } owner
+            ? releases.GetValueOrDefault(owner.Uid)
+            : null;
+    }
+
+    /// <summary>Anyone who may edit the ReplicaSet can write the annotation, so any other text is not passed on.</summary>
+    private static bool IsReleaseId(string? value) => value is { Length: > 0 and <= 64 } &&
+        value.All(character => char.IsAsciiLetterOrDigit(character) || character == '-');
 
     /// <summary>Checks the source binding before reads; callers must revalidate again after diagnostics.</summary>
     public static async Task<bool> MatchesDeploymentBindingAsync(
@@ -238,7 +261,8 @@ public static class KubernetesWorkloadObservation
         int ready,
         int available,
         CancellationToken cancellationToken,
-        bool withEvents = true)
+        bool withEvents = true,
+        Func<V1Pod, string?>? releaseOf = null)
     {
         if (!Owns(controller, identity))
             return new UnavailableWorkloadObservation("OwnershipMismatch");
@@ -252,7 +276,8 @@ public static class KubernetesWorkloadObservation
                 ControlledBy(pod.Metadata, controllerUids))
             .OrderBy(pod => pod.Metadata.Name, StringComparer.Ordinal)
             .ToArray();
-        var summary = pods.Select(pod => SummarizePod(pod, isCurrent(pod))).ToArray();
+        var summary = pods.Select(pod => SummarizePod(pod, isCurrent(pod)) with { ReleaseId = releaseOf?.Invoke(pod) })
+            .ToArray();
         var truncated = !string.IsNullOrEmpty(listed.Metadata.ContinueProperty);
         var currentPods = pods.Where(pod => pod.Metadata.DeletionTimestamp is null).ToArray();
         var rolloutCurrent = controllerCurrent && !truncated && current == desired && updated == desired &&

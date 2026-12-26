@@ -37,13 +37,17 @@ public sealed record ObservedWorkload(
     };
 }
 
+/// <param name="ReleaseId">
+///     The release whose configuration the pod runs. Null when the controller does not record one or it is not known.
+/// </param>
 public sealed record ObservedWorkloadPod(
     string Name,
     string Phase,
     bool Ready,
     bool CurrentGeneration,
     int RestartCount,
-    IReadOnlyList<string> Reasons
+    IReadOnlyList<string> Reasons,
+    string? ReleaseId = null
 );
 
 public sealed record ObservedWorkloadEvent(
