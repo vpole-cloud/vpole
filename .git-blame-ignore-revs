@@ -1,0 +1,5 @@
+# Commits that only reformat code. GitHub skips them in its blame view. For local use, run once in a clone:
+# git config blame.ignoreRevsFile ':(optional).git-blame-ignore-revs'
+
+# style: format all C# files with CleanupCode 2026.3.2 (#411)
+e3e6433af1e866973eea2266d9af41cc946f2da3
