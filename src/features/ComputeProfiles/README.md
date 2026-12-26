@@ -95,8 +95,12 @@ transaction that changes the profile. A placement fences the profile document in
 transaction, so a concurrent placement and removal cannot both commit.
 
 Mongo schema and index migrations are self-contained historical contracts. Startup runs target
-bootstrap first, then creates the built-in default profile if the catalog is empty. Existing
-administrator-created defaults are never overwritten. Bootstrap resolves the configured target
+bootstrap first, then creates the built-in default profile if there is no default profile. Existing
+administrator-created defaults are never overwritten. Without a connected cluster, or while the
+cluster takes no new workloads, startup goes on without the profile. `CreateDefaultComputeProfileConsumer`
+repeats the attempt after every change of the target, so the profile appears without a restart. If
+another profile already has the technical name `default`, the server logs a warning and an
+administrator chooses the default. Bootstrap resolves the configured target
 without workload admission: a fresh target can remain `Unknown` until an administrator attests
 NetworkPolicy enforcement through the running API. Compute-profile references still require an
 enabled target accepting workloads and fence target deletion, but do not require attestation.

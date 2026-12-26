@@ -17,6 +17,7 @@
         <ProjectReference Include="..\ComputeProfiles.Contracts.HttpMapping\ComputeProfiles.Contracts.HttpMapping.csproj"/>
         <ProjectReference Include="..\ComputeProfiles.Domain\ComputeProfiles.Domain.csproj"/>
         <ProjectReference Include="..\..\DeploymentTargets\DeploymentTargets.Contracts\DeploymentTargets.Contracts.csproj"/>
+        <ProjectReference Include="..\..\DeploymentTargets\DeploymentTargets.Events\DeploymentTargets.Events.csproj"/>
         <ProjectReference Include="..\..\ResourceDeployments\ResourceDeployments.Contracts\ResourceDeployments.Contracts.csproj"/>
         <ProjectReference Include="..\..\Tenants\Tenants.Contracts\Tenants.Contracts.csproj"/>
         <ProjectReference Include="..\..\..\shared\helpers\ASP\ASP.csproj"/>
@@ -33,6 +34,7 @@
     <ItemGroup>
         <PackageReference Include="FluentValidation"/>
         <PackageReference Include="KubernetesClient"/>
+        <PackageReference Include="MassTransit"/>
     </ItemGroup>
 
 </Project>

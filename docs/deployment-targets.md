@@ -192,7 +192,7 @@ Other services in the same cluster may stay unreachable.
 Tenants cannot see or change destinations. A tenant may choose the endpoint of a backup destination, but backups reach
 it only when the operator lists its address here.
 
-Set `DeploymentTargets:Bootstrap:Enabled=false` only for specialized test or recovery hosts that intentionally start without a default target.
+With `DeploymentTargets:Bootstrap:Enabled=false` the server starts without a cluster. Tenants see that new applications are paused until a platform administrator connects the cluster with `POST /api/v1/platform/deployment-targets/`. The [default compute profile](../src/features/ComputeProfiles/README.md) follows shortly after, without a restart.
 
 #### Upgrade from a version without egress isolation
 

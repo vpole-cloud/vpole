@@ -23,9 +23,7 @@ public sealed class ComputeProfileBootstrapperTests
         var persistCount = 0;
         var services = new ServiceCollection();
         services.AddScoped<LoadDefaultComputeProfile>(_ => cancellationToken => Task.FromResult(durableDefault));
-        services.AddScoped<PersistCreatedComputeProfile>(_ => (
-            profile, _,
-            cancellationToken) =>
+        services.AddScoped<PersistBuiltInComputeProfile>(_ => (profile, cancellationToken) =>
         {
             persistCount++;
             durableDefault = profile;

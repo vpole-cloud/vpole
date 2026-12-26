@@ -38,6 +38,8 @@ public static class ComputeProfilePersistenceRegistration
             implementation.InvokeAsync);
         services.AddCapability<MongoPersistCreatedComputeProfile, PersistCreatedComputeProfile>(implementation =>
             implementation.InvokeAsync);
+        services.AddScoped<PersistBuiltInComputeProfile>(provider =>
+            provider.GetRequiredService<MongoPersistCreatedComputeProfile>().InvokeBuiltInAsync);
         services.AddCapability<MongoPersistUpdatedComputeProfile, PersistUpdatedComputeProfile>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<MongoDeleteComputeProfile, DeleteComputeProfile>(implementation =>
