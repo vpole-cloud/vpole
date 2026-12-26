@@ -142,6 +142,8 @@ keep the host are not affected, and the removal of the host checks the claims ag
 When the host stays in the same source, the run that removes the consumer can end as `Blocked` with
 `GitLifecycleApprovalStale` after the final purge, although the consumer is gone. Synchronize the source again to
 complete it ([#437](https://github.com/vpole-cloud/vpole/issues/437)).
+A plan that removes or replaces a cluster is also refused while another consumer uses the credential of the cluster;
+see the [Secrets lifecycle](../Secrets/README.md#mutation-and-lifecycle-flows).
 SeaweedFS soft deletion retains the claim, role, database and credential so restore can reuse them.
 Final purge removes only that consumer's owned database, then its role and credential; it preserves
 the host, sibling consumers, and unrelated user data. Purge waits for native deletion to finish.

@@ -72,6 +72,46 @@ public sealed class BlockedPlanApiTests(
     }
 
     [Fact]
+    public async Task The_other_user_of_a_credential_is_named_only_for_a_caller_who_reads_every_group()
+    {
+        var source = await Create(files: [RedisManifest(), GroupManifest("kept")]);
+        await Run(source.Id);
+        var redis = await Fixture.Database
+            .GetCollection<Redis>("RedisServices")
+            .Find(item => item.TenantId == Data.TenantId)
+            .SingleAsync();
+        var credential = await SharedCredentialTestData.InsertAsync(
+            Fixture.Database,
+            await Group("cache-group"),
+            "pole/redis",
+            redis.Id);
+        source = await Prune(source);
+        repository.Publish("repo", [GroupManifest("cache-group"), GroupManifest("kept")]);
+
+        var (problem, diagnostic) = await Block(source);
+
+        foreach (var answer in new[] { problem, diagnostic })
+        {
+            var blocker = Assert.Single(answer.GetProperty("blockers").EnumerateArray());
+            AssertResource(
+                blocker.GetProperty("resource"),
+                "SecretBinding",
+                credential.Name,
+                credential.Bindings[1].Id);
+            AssertResource(blocker.GetProperty("required"), "RedisService", "cache", redis.Id);
+            var page = blocker.GetProperty("page");
+            Assert.Equal("pole/secret", page.GetProperty("resourceTypeId").GetString());
+            Assert.Equal(credential.Id, page.GetProperty("resourceId").GetString());
+        }
+
+        groupAccess.Select(Data.TenantId, (await Group("kept")).Id);
+        var hidden = await LatestDiagnostic(source.Id);
+        AssertCounts(hidden, 0, 1);
+        Assert.DoesNotContain(credential.Name, hidden.GetRawText());
+        Assert.DoesNotContain(credential.Id, hidden.GetRawText());
+    }
+
+    [Fact]
     public async Task Another_source_a_kept_declaration_and_a_running_deletion_are_told_apart()
     {
         var source = await Create(files: [GroupManifest("old"), ScopeManifest("declared"), GroupManifest("kept")]);

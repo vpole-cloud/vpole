@@ -24,6 +24,11 @@ internal static class ManagedSecretFilters
             x => ((ProviderManagedSecret)x.Management).Purpose,
             ProviderManagedSecret.RequirePurpose(owner.Purpose));
 
+    /// <summary>The credentials of a resource that other consumers may use too. A resource ID is unique by itself.</summary>
+    public static FilterDefinition<Secret> SharedBy(string ownerId) => SecretFilters.ProviderManaged &
+        Builders<Secret>.Filter.Eq(x => ((ProviderManagedSecret)x.Management).ResourceId, ownerId) &
+        Builders<Secret>.Filter.Eq(x => ((ProviderManagedSecret)x.Management).Sharing, ManagedSecretSharing.Shareable);
+
     public static FilterDefinition<Secret> Adoption(ManagedSecretAdoptionSnapshot request) =>
         Owner(request.Request.TenantId, request.Request.Owner) &
         SecretFilters.Identity(request.Request.TenantId, request.SecretId) &
@@ -109,7 +114,7 @@ internal static class SecretFilters
 
 internal static class SecretLifecycleFilters
 {
-    public static FilterDefinition<Secret>? Selection(
+    public static FilterDefinition<Secret> Selection(
         ReadLifecycleDependenciesRequest request,
         IReadOnlyDictionary<string, SecretDeclarationConsumer> kinds)
     {
@@ -121,12 +126,13 @@ internal static class SecretLifecycleFilters
             return tenant & Builders<Secret>.Filter.Eq(item => item.ResourceGroupId, id);
         if (request.Resource.Address.Kind == "IsolationScope")
             return tenant & Builders<Secret>.Filter.Eq(item => item.IsolationScopeId, id);
-        return kinds.TryGetValue(request.Resource.Address.Kind, out var consumer)
-            ? tenant & Builders<Secret>.Filter.ElemMatch(
+        var credentials = ManagedSecretFilters.SharedBy(id);
+        return tenant & (kinds.TryGetValue(request.Resource.Address.Kind, out var consumer)
+            ? credentials | Builders<Secret>.Filter.ElemMatch(
                 item => item.Bindings,
                 binding => binding.Consumer.ResourceType == consumer.ResourceType.Value &&
                     binding.Consumer.ResourceId == id)
-            : null;
+            : credentials);
     }
 }
 

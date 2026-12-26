@@ -141,12 +141,6 @@ internal sealed class DeclarativeResourceGroupProvider(
 
         if (request.Resource.Address.Kind != Kind || current.Name != request.Resource.Address.Name)
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
-        if (!await lifecycleReferences.HasKnownRegistrationsAsync(
-                request.TenantId,
-                current.Id,
-                session,
-                cancellationToken))
-            return new DeclarationReadBlocked(new GitLifecycleUnsupported());
 
         return new GitLifecycleResourceSnapshot(
             request.Resource,
@@ -155,7 +149,12 @@ internal sealed class DeclarativeResourceGroupProvider(
                 ? GitLifecyclePresence.Active
                 : GitLifecyclePresence.Deleting,
             GitLifecycleProtection.ConfigurationOnly,
-            GitLifecycleVersionSemantics.ObservedDocuments);
+            GitLifecycleVersionSemantics.ObservedDocuments,
+            await lifecycleReferences.UnresolvedRegistrationsAsync(
+                request.TenantId,
+                current.Id,
+                session,
+                cancellationToken));
     }
 
     public async Task<RemoveLifecycleResourceOutcome> RemoveAsync(
@@ -172,7 +171,10 @@ internal sealed class DeclarativeResourceGroupProvider(
 
         if (read is DeclarationReadBlocked blocked)
             return blocked;
-        if (!ResourceGroupLifecycleVersions.Same(((GitLifecycleResourceSnapshot)read.Value).Version, request.Expected))
+        var snapshot = (GitLifecycleResourceSnapshot)read.Value;
+        if (snapshot.RetainedBy is { Count: > 0 })
+            return new DeclarationReadBlocked(new GitLifecycleDependencyRetained());
+        if (!ResourceGroupLifecycleVersions.Same(snapshot.Version, request.Expected))
             return new DeclarationPreconditionsChanged();
 
         // The dependency graph deletes each additional scope first; never cascade a user scope implicitly.

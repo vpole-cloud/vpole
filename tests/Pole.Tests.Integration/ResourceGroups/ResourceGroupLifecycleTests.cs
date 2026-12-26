@@ -225,7 +225,7 @@ public sealed class ResourceGroupLifecycleTests(
     }
 
     [Fact]
-    public async Task Unknown_registered_resource_type_blocks_lifecycle_instead_of_being_skipped()
+    public async Task Unknown_registered_resource_type_blocks_the_removal_instead_of_being_skipped()
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("reviewed"));
         await DbContext.ResourceRegistrations.InsertOneAsync(
@@ -238,9 +238,19 @@ public sealed class ResourceGroupLifecycleTests(
                 "unknown",
                 new ResourceRegistrationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow)));
         using var session = await Fixture.Client.StartSessionAsync();
-        var blocked = Assert.IsType<DeclarationReadBlocked>(
+        session.StartTransaction();
+        var snapshot = Assert.IsType<GitLifecycleResourceSnapshot>(
             (await Provider("ResourceGroup").ReadLifecycleAsync(Read(group), session, default)).Value);
-        Assert.IsType<GitLifecycleUnsupported>(blocked.Failure);
+        Assert.Equal(["resource"], snapshot.RetainedBy);
+        var blocked = Assert.IsType<DeclarationReadBlocked>(
+            (await Provider("ResourceGroup")
+                .RemoveAsync(
+                    new RemoveLifecycleResourceRequest(authorization.Authority, snapshot.Resource, snapshot.Version),
+                    session,
+                    default)).Value);
+        Assert.IsType<GitLifecycleDependencyRetained>(blocked.Failure);
+        await session.CommitTransactionAsync();
+        Assert.True(await DbContext.ResourceGroups.Find(item => item.Id == group.Id).AnyAsync());
     }
 
     [Fact]

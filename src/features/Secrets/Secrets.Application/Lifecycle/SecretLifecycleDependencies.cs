@@ -35,17 +35,17 @@ internal sealed class SecretLifecycleDependencies(
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var filter = SecretLifecycleFilters.Selection(request, kinds);
-        if (filter is null)
-            return [];
-
-        var current = await secrets.Find(session, filter).SortBy(item => item.Id).ToListAsync(ct);
-        return current.SelectMany(secret =>
-                Dependents(request, secret)
-                    .Select(resource => new GitLifecycleDependency(
-                        resource,
-                        request.Resource,
-                        new DeclarationVersionToken(SecretPlanningFence.Versions(secret)))))
+        var current = await secrets.Find(session, SecretLifecycleFilters.Selection(request, kinds))
+            .SortBy(item => item.Id)
+            .ToListAsync(ct);
+        return current.SelectMany(secret => Dependents(request, secret)
+                .Select(resource => new GitLifecycleDependency(
+                    resource,
+                    request.Resource,
+                    new DeclarationVersionToken(SecretPlanningFence.Versions(secret)),
+                    ManagedOn: secret.Management is ProviderManagedSecret
+                        ? new GitLifecycleManagingResource(SecretResource.Type, secret.Id)
+                        : null)))
             .ToArray();
     }
 
@@ -69,13 +69,10 @@ internal sealed class SecretLifecycleDependencies(
         var selection = SecretLifecycleFilters.Selection(
             new ReadLifecycleDependenciesRequest(request.TenantId, request.Resource),
             kinds);
-        if (selection is not null)
-        {
-            var roots = await secrets.Find(session, selection).ToListAsync(ct);
-            foreach (var root in roots)
-                if (!await secretFence.FenceAsync(root, session, ct))
-                    return new DeclarationPreconditionsChanged();
-        }
+        var roots = await secrets.Find(session, selection).ToListAsync(ct);
+        foreach (var root in roots)
+            if (!await secretFence.FenceAsync(root, session, ct))
+                return new DeclarationPreconditionsChanged();
 
         if (kinds.TryGetValue(request.Resource.Address.Kind, out var consumer))
         {
@@ -121,18 +118,22 @@ internal sealed class SecretLifecycleDependencies(
             yield break;
         }
 
+        // Every other consumer of a managed credential also needs its owner, for example the database it opens.
+        var managed = secret.Management as ProviderManagedSecret;
+        var all = request.Resource.Address.Kind == "Secret" || managed?.ResourceId == request.Resource.ResourceId;
         foreach (var binding in secret.Bindings)
         {
-            if (secret.Management is ProviderManagedSecret owner && owner.BindingId == binding.Id)
+            if (managed?.BindingId == binding.Id)
                 continue;
-            if (request.Resource.Address.Kind != "Secret" &&
-                (!kinds.TryGetValue(request.Resource.Address.Kind, out var consumer) ||
+            if (!all && (!kinds.TryGetValue(request.Resource.Address.Kind, out var consumer) ||
                     binding.Consumer.ResourceType != consumer.ResourceType.Value ||
                     binding.Consumer.ResourceId != request.Resource.ResourceId))
                 continue;
 
             yield return new GitLifecycleResourceReference(
-                new ResourceAddress("SecretBinding", binding.DeclarationName ?? binding.Id),
+                new ResourceAddress(
+                    "SecretBinding",
+                    binding.DeclarationName ?? (managed is null ? binding.Id : secret.Name)),
                 binding.Id);
         }
     }

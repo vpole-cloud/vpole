@@ -201,6 +201,52 @@ public sealed class SecretLifecycleTests(
         await session.AbortTransactionAsync();
     }
 
+    [Fact]
+    public async Task A_shared_credential_makes_only_the_other_binding_of_its_tenant_a_dependent_of_the_owner()
+    {
+        var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var owner = Id();
+        var credential = await SharedCredentialTestData.InsertAsync(Fixture.Database, group, "pole/seaweedfs", owner);
+        // Another tenant can never have the same owner ID, but the read must not depend on that.
+        var foreign = await SharedCredentialTestData.InsertAsync(
+            Fixture.Database,
+            group with { TenantId = Id() },
+            "pole/seaweedfs",
+            owner);
+        var dependencies = Services.GetServices<IDeclarativeLifecycleDependencyProvider>()
+            .Single(item => item.DependencyOwner == "Secrets");
+        var target = new GitLifecycleResourceReference(new ResourceAddress("SeaweedFSService", "media"), owner);
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+
+        var dependency = Assert.Single(
+            await dependencies.ReadDependenciesAsync(
+                new ReadLifecycleDependenciesRequest(Data.TenantId, target),
+                session,
+                default));
+
+        Assert.Equal(credential.Bindings[1].Id, dependency.Dependent.ResourceId);
+        Assert.Equal(credential.Name, dependency.Dependent.Address.Name);
+        Assert.Equal(credential.Id, dependency.ManagedOn!.ResourceId);
+        Assert.IsType<DeclarationPreconditionsChanged>(
+            (await dependencies.FenceDependenciesAsync(
+                new FenceLifecycleDependenciesRequest(Data.TenantId, target, []),
+                session,
+                default)).Value);
+        Assert.IsType<DeclarationFenced>(
+            (await dependencies.FenceDependenciesAsync(
+                new FenceLifecycleDependenciesRequest(Data.TenantId, target, [dependency]),
+                session,
+                default)).Value);
+        await session.CommitTransactionAsync();
+        Assert.Equal(
+            credential.ReferenceFence + 1,
+            (await Secrets.Find(item => item.Id == credential.Id).SingleAsync()).ReferenceFence);
+        Assert.Equal(
+            foreign.ReferenceFence,
+            (await Secrets.Find(item => item.Id == foreign.Id).SingleAsync()).ReferenceFence);
+    }
+
     [Theory]
     [InlineData(GitLifecycleAction.Remove)]
     [InlineData(GitLifecycleAction.Replace)]
