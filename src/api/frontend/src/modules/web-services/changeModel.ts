@@ -9,8 +9,13 @@ import type { ChangeStep, RollbackAvailability, WebServiceChange } from './chang
 
 type Observed = Extract<WorkloadObservation, { kind: 'Observed' }>
 
-/** What is known now about the current release. Older releases have only what was recorded. */
+/**
+ * What is known now about the current release. Older releases have only what was recorded. The changes and
+ * the service are separate reads, so one of them can already know a newer release than the other.
+ */
 export interface RolloutNow {
+  /** The release that the placement and the observation belong to. */
+  revision: number
   placement: ResourcePlacement | null
   /** Only a fresh observation of this very generation. */
   observed: Observed | null
@@ -94,7 +99,8 @@ function releaseStep({ build, release, stoppedAt }: WebServiceChange): Step {
   return build?.progress === 'Built' ? step('running', 'starting') : step('none', 'waiting')
 }
 
-function rolloutStep({ release, stoppedAt }: WebServiceChange, now: RolloutNow): Step {
+function rolloutStep(change: WebServiceChange, now: RolloutNow): Step {
+  const { release, stoppedAt } = change
   const step = (state: Step['state'], detail: string): Step => ({ name: 'Rollout', state, detail })
   if (!release) return step('none', stoppedAt ? 'not reached' : 'waiting')
   if (stoppedAt === 'Rollout' || release.outcome === 'Failed') return step('failed', 'failed')
@@ -104,8 +110,12 @@ function rolloutStep({ release, stoppedAt }: WebServiceChange, now: RolloutNow):
     return release.outcome === 'Succeeded'
       ? step('done', 'applied')
       : step('none', 'replaced by a newer release')
-  const { placement, observed } = now
-  if (placement && deploymentStatus(placement).kind === 'retrying')
+  const observed = ownInstances(change, now)
+  if (
+    release.revision === now.revision &&
+    now.placement &&
+    deploymentStatus(now.placement).kind === 'retrying'
+  )
     return step('running', 'trying again')
   if (release.outcome === 'Pending') return step('running', 'starting')
   if (!observed) return step('unknown', 'applied, instances not known')
@@ -123,11 +133,11 @@ export const changeSteps = (
   change: WebServiceChange,
   buildsIncluded: boolean,
   now: RolloutNow,
-): Step[] => [
-  buildStep(change, buildsIncluded),
-  releaseStep(change),
-  rolloutStep(change, change.release?.isCurrent ? now : { placement: null, observed: null }),
-]
+): Step[] => [buildStep(change, buildsIncluded), releaseStep(change), rolloutStep(change, now)]
+
+/** The instances of this release, only when it is current in both reads. */
+export const ownInstances = ({ release }: WebServiceChange, now: RolloutNow) =>
+  release?.isCurrent && release.revision === now.revision ? now.observed : null
 
 /**
  * Which earlier releases still run while the current one starts, by the IDs of their instances. For a
@@ -144,12 +154,13 @@ export function earlierReleases(observed: Observed | null) {
  * Whether ready instances run this release now. The generation decides for the current one: for a moment
  * after an apply that keeps the pods, they still carry the ID of the release before.
  */
-export const isLive = ({ release }: WebServiceChange, observed: Observed | null) =>
+export const isLive = ({ release }: WebServiceChange, { revision, observed }: RolloutNow) =>
   Boolean(
     release &&
     observed?.pods.some(
       (pod) =>
-        pod.ready && (pod.currentGeneration ? release.isCurrent : pod.releaseId === release.id),
+        pod.ready &&
+        (pod.currentGeneration ? release.revision === revision : pod.releaseId === release.id),
     ),
   )
 

@@ -17,6 +17,7 @@ import { RollbackAction } from './ReleaseActions'
 import { useChangeActors } from './useChangeActors'
 import './webServices.css'
 import type { WebService } from './types'
+import { rolloutNow, useSameRelease } from './useSameRelease'
 
 const deployments: ListKind = {
   one: 'deployment',
@@ -31,10 +32,13 @@ const deployments: ListKind = {
 export function ChangeList({
   service,
   pods,
+  onRefresh,
   onChanged,
 }: {
   service: WebService
   pods: ObservedPods | null
+  /** Reads the service again. */
+  onRefresh: () => Promise<unknown>
   onChanged: () => Promise<unknown>
 }) {
   const { api, navigation } = useAppServices()
@@ -59,6 +63,8 @@ export function ChangeList({
   const page = read.isCurrent ? read.resource : null
   const items = page?.items ?? []
   useVisibleRefresh(items.some(isPending), read.refresh, 2500, realtime)
+  const current = items.find(({ release }) => release?.isCurrent)?.release?.revision
+  useSameRelease(service, current, read.refresh, onRefresh)
   const actorOf = useChangeActors(items)
   const open = (next: readonly string[]) =>
     navigation.setSearch(new URLSearchParams(next.map((value) => ['after', value])))
@@ -87,12 +93,17 @@ export function ChangeList({
                 service={service}
                 change={change}
                 buildsIncluded={page?.buildsIncluded ?? false}
-                now={{ placement: service.placement, observed: pods?.current ?? null }}
+                now={rolloutNow(service, pods)}
                 known={items}
                 actor={actorOf(change.actor)}
                 href={navigation.href('web-services', service.id, 'deployments', change.id)}
                 actions={
-                  <RollbackAction service={service} change={change} onAccepted={onChanged} />
+                  <RollbackAction
+                    service={service}
+                    change={change}
+                    current={current}
+                    onAccepted={onChanged}
+                  />
                 }
               />
             </li>

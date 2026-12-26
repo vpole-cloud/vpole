@@ -85,7 +85,7 @@ const placement = (values: Partial<ResourcePlacement> = {}) =>
     retryable: false,
     ...values,
   }) as ResourcePlacement
-const unknown: RolloutNow = { placement: null, observed: null }
+const unknown: RolloutNow = { revision: 14, placement: null, observed: null }
 const words = (value: WebServiceChange, now = unknown, buildsIncluded = true) =>
   changeSteps(value, buildsIncluded, now).map(({ state, detail }) => `${state}: ${detail}`)
 
@@ -155,7 +155,11 @@ describe('the steps of a change', () => {
   })
 
   it('count instances only for the current release', () => {
-    const now = { placement: placement(), observed: observed([pod(), pod()], { ready: true }) }
+    const now = {
+      revision: 14,
+      placement: placement(),
+      observed: observed([pod(), pod()], { ready: true }),
+    }
     expect(words(change(), now).at(2)).toBe('done: applied')
     expect(words(change({ release: release({ isCurrent: true }) }), now).at(2)).toBe(
       'done: 2 of 2 instances ready',
@@ -170,11 +174,19 @@ describe('the steps of a change', () => {
     const earlier = pod({ currentGeneration: false, releaseId: 'release-12' })
     const starting = pod({ ready: false, reasons: ['ContainerCreating'] })
     expect(
-      words(current, { placement: placement(), observed: observed([earlier, starting]) }).at(2),
+      words(current, {
+        revision: 14,
+        placement: placement(),
+        observed: observed([earlier, starting]),
+      }).at(2),
     ).toBe('running: 0 of 2 instances ready')
     const broken = pod({ ready: false, reasons: ['ImageRunsAsRoot'] })
     expect(
-      words(current, { placement: placement(), observed: observed([earlier, broken]) }).at(2),
+      words(current, {
+        revision: 14,
+        placement: placement(),
+        observed: observed([earlier, broken]),
+      }).at(2),
     ).toBe('failed: 0 of 2 instances ready')
   })
 
@@ -183,10 +195,24 @@ describe('the steps of a change', () => {
     expect(words(current).at(2)).toBe('unknown: applied, instances not known')
     expect(
       words(current, {
+        revision: 14,
         placement: placement({ status: 'Failed', failedAttempts: 2, retryable: true }),
         observed: null,
       }).at(2),
     ).toBe('running: trying again')
+  })
+
+  it('do not take the instances of one release for those of another', () => {
+    const newer = change({
+      release: release({ id: 'release-15', revision: 15, isCurrent: true }),
+    })
+    const now = {
+      revision: 14,
+      placement: placement({ status: 'Failed', failedAttempts: 2, retryable: true }),
+      observed: observed([pod(), pod()], { ready: true }),
+    }
+    expect(words(newer, now).at(2)).toBe('unknown: applied, instances not known')
+    expect(isLive(newer, now)).toBe(false)
   })
 })
 
@@ -219,18 +245,22 @@ describe('the releases that still run', () => {
 })
 
 it('marks as live only the releases of ready instances', () => {
-  const current = change({ release: release({ id: 'release-15', isCurrent: true }) })
+  const current = change({
+    release: release({ id: 'release-15', revision: 15, isCurrent: true }),
+  })
   const before = change()
   const old = pod({ currentGeneration: false })
   const starting = pod({ ready: false, releaseId: 'release-15' })
   const live = (pods: ObservedWorkloadPod[]) =>
-    [current, before].map((item) => isLive(item, observed(pods)))
+    [current, before].map((item) =>
+      isLive(item, { revision: 15, placement: null, observed: observed(pods) }),
+    )
   expect(live([old, starting])).toEqual([false, true])
   expect(live([old, pod({ releaseId: 'release-15' })])).toEqual([true, true])
   // The pods were kept by the apply and carry the earlier ID for a moment.
   expect(live([pod()])).toEqual([true, false])
   expect(live([starting])).toEqual([false, false])
-  expect(isLive(current, null)).toBe(false)
+  expect(isLive(current, { revision: 15, placement: null, observed: null })).toBe(false)
 })
 
 it('names a problem of the current instances once', () => {

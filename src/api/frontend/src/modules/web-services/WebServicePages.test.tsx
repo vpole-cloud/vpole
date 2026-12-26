@@ -4,7 +4,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import type { Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { jsonResponse, strictFetch } from '../../test/http'
 import { resourceGroup, webService } from '../../test/fixtures'
@@ -103,6 +103,8 @@ const server = {} as {
   pages: Record<string, { items: WebServiceChange[]; nextCursor: string | null }>
   buildsIncluded: boolean
   pods: ObservedWorkloadPod[]
+  /** The builds of the service, with only what the page of a service reads. */
+  jobs: { id: string; state: { status: string } }[]
   reads: string[]
   /** The status and code with which the server refuses every change. */
   refusal: [status: number, code: string] | null
@@ -177,6 +179,8 @@ function respond(input: RequestInfo | URL, init?: RequestInit) {
       },
     })
   if (path === '/tenants/alpha/members') return jsonResponse([])
+  if (path === '/source-build-jobs')
+    return jsonResponse({ items: server.jobs, pageNumber: 1, pageSize: 20, totalCount: 0 })
   if (path === `/source-build-jobs/${buildId}`)
     return jsonResponse({
       id: buildId,
@@ -224,6 +228,7 @@ beforeEach(() => {
     pages: { '': { items: [change(), earlier()], nextCursor: null } },
     buildsIncluded: true,
     pods: [pod()],
+    jobs: [],
     reads: [],
     refusal: null,
     writes: [],
@@ -352,6 +357,56 @@ it('returns to an earlier release with the revision that the reader saw', async 
   ])
 })
 
+describe('when the deployments and the service know different releases', () => {
+  const newer = () =>
+    change({
+      id: 'release-15',
+      release: { ...change().release!, id: 'release-15', revision: 15 },
+    })
+  const before = () =>
+    change({ release: { ...change().release!, isCurrent: false, rollback: 'Available' } })
+  const serviceReads = () =>
+    server.reads.filter((path) => path === `/web-services/${server.service.id}`).length
+  const listReads = () => server.reads.filter((path) => path.includes('/changes')).length
+
+  it('does not show the instances of the earlier release as those of the newer one', async () => {
+    server.pages[''].items = [newer(), before()]
+    await open(deployments())
+    expect(row('release-15')).toContain('applied, instances not known')
+    expect(row('release-15')).not.toContain('Live')
+    expect(row('release-14')).toContain('Live')
+    expect(serviceReads()).toBe(2)
+    await open(`${deployments()}/release-15`)
+    expect(main()).toContain('applied, instances not known')
+    expect(serviceReads()).toBe(4)
+  })
+
+  it('does not show the instances of the newer release as those of the earlier one', async () => {
+    server.service = { ...server.service, activeRevision: 15 }
+    server.pods = [pod({ ready: false, releaseId: 'release-15', reasons: ['ImageRunsAsRoot'] })]
+    await open(deployments())
+    expect(row('release-14')).toContain('applied, instances not known')
+    expect(row('release-14')).not.toContain('The image runs as root')
+    expect(listReads()).toBe(2)
+  })
+
+  it('does not replace a release that the reader has not seen', async () => {
+    server.service = { ...server.service, activeRevision: 15 }
+    await open(deployments())
+    await click('Roll back to this: release 12')
+    expect(main()).not.toContain('This replaces')
+    expect(main()).toContain('The service has another release now.')
+    await click('Roll back', 'main dialog')
+    expect(server.writes).toEqual([])
+  })
+
+  it('names the release that a rollback replaces where the page does not show it', async () => {
+    await open(`${deployments()}/release-12`)
+    await click('Roll back to this: release 12')
+    expect(main()).toContain('This replaces release 14, which is the newest one now.')
+  })
+})
+
 it('explains a refused rollback and reads the page again', async () => {
   await open(deployments())
   await click('Roll back to this: release 12')
@@ -362,7 +417,7 @@ it('explains a refused rollback and reads the page again', async () => {
   server.service = { ...server.service, activeRevision: 15 }
   await click('Roll back', 'main dialog')
   expect(main()).toContain('The service has changed since you opened this question.')
-  expect(main()).toContain('The service has a newer release now.')
+  expect(main()).toContain('The service has another release now.')
   expect(main()).not.toContain('raw-server-text')
   expect(server.writes).toHaveLength(2)
   await click('Roll back', 'main dialog')
@@ -490,8 +545,7 @@ it('opens an old link to a build on the page of that build, with its log', async
   expect(main()).toContain('npm ERR! missing')
 })
 
-it('builds the latest commit and opens the new build', async () => {
-  server.pages[''].items = [failed(), change()]
+const builtFromSource = () => {
   server.service = {
     ...server.service,
     spec: {
@@ -505,6 +559,29 @@ it('builds the latest commit and opens the new build', async () => {
       },
     },
   }
+}
+
+it('does not start a build that would make the running one fail', async () => {
+  builtFromSource()
+  const button = () =>
+    [...container.querySelectorAll('button')].find(
+      (item) => item.textContent === 'Deploy latest commit',
+    )!
+  server.jobs = [{ id: buildId, state: { status: 'building' } }]
+  await open(deployments())
+  expect(button().disabled).toBe(true)
+  const reason = document.getElementById(button().getAttribute('aria-describedby')!)!
+  expect(reason.textContent).toBe('A build is running.')
+  expect(reason.getAttribute('href')).toBe(`${deployments()}/${buildId}`)
+  server.jobs = [{ id: buildId, state: { status: 'failed' } }]
+  await reread()
+  expect(button().disabled).toBe(false)
+  expect(main()).not.toContain('A build is running.')
+})
+
+it('builds the latest commit and opens the new build', async () => {
+  server.pages[''].items = [failed(), change()]
+  builtFromSource()
   await open(deployments())
   await click('Deploy latest commit')
   expect(server.writes.map(({ path }) => path)).toEqual([

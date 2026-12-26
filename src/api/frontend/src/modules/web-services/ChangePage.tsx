@@ -17,6 +17,7 @@ import { ChangeSummary } from './ChangeSummary'
 import { RollbackAction } from './ReleaseActions'
 import type { WebService } from './types'
 import { useChangeActors } from './useChangeActors'
+import { rolloutNow, useSameRelease } from './useSameRelease'
 import './webServices.css'
 
 /** One change with what only its page shows: its values, its identifiers and the log of its build. */
@@ -24,11 +25,14 @@ export function ChangePage({
   service,
   changeId,
   pods,
+  onRefresh,
   onChanged,
 }: {
   service: WebService
   changeId: string
   pods: ObservedPods | null
+  /** Reads the service again. */
+  onRefresh: () => Promise<unknown>
   onChanged: () => Promise<unknown>
 }) {
   const { api, navigation } = useAppServices()
@@ -49,6 +53,13 @@ export function ChangePage({
   })
   const details = read.isCurrent ? read.resource : null
   useVisibleRefresh(Boolean(details && isPending(details.change)), read.refresh, 2500, realtime)
+  const release = details?.change.release
+  useSameRelease(
+    service,
+    release?.isCurrent ? release.revision : undefined,
+    read.refresh,
+    onRefresh,
+  )
   const actorOf = useChangeActors(details ? [details.change] : [])
   const back = (
     <a href={navigation.href('web-services', service.id, 'deployments')}>All deployments</a>
@@ -96,7 +107,7 @@ export function ChangePage({
           service={service}
           change={change}
           buildsIncluded={buildsIncluded}
-          now={{ placement: service.placement, observed: pods?.current ?? null }}
+          now={rolloutNow(service, pods)}
           known={[change]}
           actor={actorOf(change.actor)}
           actions={<RollbackAction service={service} change={change} onAccepted={onChanged} />}

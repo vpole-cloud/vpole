@@ -47,6 +47,7 @@ import type { WebService } from './types'
 import { WebServiceDependencies } from './WebServiceDependencies'
 import { WebServiceSettings } from './WebServiceSettings'
 import { useMayDeploy } from './useMayDeploy'
+import { useSourceBuildJobs } from './useSourceBuilds'
 import { WithPods } from './WithPods'
 
 interface Place {
@@ -160,6 +161,10 @@ function Service({
   const canDelete = canEditDesiredConfiguration(can.delete, gitOps) && !deleting
   const configurationId = service.spec.imageAuthority?.configurationId
   const canBuild = can.build && !deleting && Boolean(configurationId)
+  const builds = useSourceBuildJobs(api, id, {
+    enabled: canBuild && tenant.can(sourceBuildPermissions.read, inGroup),
+    active: true,
+  })
   const group = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key: ['resource-groups', 'detail', resourceGroupId],
@@ -250,9 +255,25 @@ function Service({
       actions={
         <>
           {canBuild && (
-            <Button variant="primary" disabled={mutation.busy} onClick={build}>
-              Deploy latest commit
-            </Button>
+            <>
+              {builds.running && (
+                <a
+                  id="running-build"
+                  href={navigation.href('web-services', id, 'deployments', builds.running.id)}
+                >
+                  A build is running.
+                </a>
+              )}
+              {/* Another build would make the running one fail. */}
+              <Button
+                variant="primary"
+                disabled={mutation.busy || builds.isInitialLoading || Boolean(builds.running)}
+                aria-describedby={builds.running && 'running-build'}
+                onClick={build}
+              >
+                Deploy latest commit
+              </Button>
+            </>
           )}
           {(mayDeploy || canDelete) && (
             <Menu
@@ -386,10 +407,16 @@ function Service({
                 service={service}
                 changeId={item}
                 pods={pods}
+                onRefresh={onRefresh}
                 onChanged={afterWrite}
               />
             ) : (
-              <ChangeList service={service} pods={pods} onChanged={afterWrite} />
+              <ChangeList
+                service={service}
+                pods={pods}
+                onRefresh={onRefresh}
+                onChanged={afterWrite}
+              />
             )
           }
         </WithPods>

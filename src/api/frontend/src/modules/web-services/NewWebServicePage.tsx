@@ -1,10 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react'
 import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { useAppServices } from '../../shell/AppContext'
-import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { CreatePage } from '../../ui/ResourcePage'
 import { NewWebServiceView } from './NewWebServiceView'
 import { webServicesTitle, webServiceType } from './pages'
@@ -19,8 +17,6 @@ export function NewWebServicePage() {
     token: api.token,
     enabled: Boolean(tenant.active),
   })
-  const [dirty, setDirty] = useState(false)
-  useUnsavedChanges(dirty, 'New web service')
   return (
     <CreatePage
       parent={{ label: webServicesTitle, href: navigation.href('web-services') }}
@@ -34,7 +30,6 @@ export function NewWebServicePage() {
         groupsStatus={groups.status}
         groupsError={groups.error}
         onRefreshGroups={groups.refresh}
-        onDirtyChange={setDirty}
         onCreated={(id, section) =>
           navigation.openResource(
             {

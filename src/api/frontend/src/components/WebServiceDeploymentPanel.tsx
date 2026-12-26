@@ -67,7 +67,7 @@ export function WebServiceDeploymentPanel({
           {...form}
         />
       )}
-      <p className="field__hint">Manage hostnames in the Domains section.</p>
+      <p className="field__hint">Manage hostnames below, under Domains.</p>
     </section>
   )
 }

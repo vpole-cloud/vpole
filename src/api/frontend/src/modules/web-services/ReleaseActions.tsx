@@ -15,10 +15,13 @@ import { useWebServiceMutation } from './useWebServiceMutation'
 export function RollbackAction({
   service,
   change: { release },
+  current,
   onAccepted,
 }: {
   service: WebService
   change: WebServiceChange
+  /** The current release that the reader sees next to this one, when the page holds it. */
+  current?: number
   onAccepted: () => Promise<unknown>
 }) {
   const { api } = useAppServices()
@@ -35,6 +38,7 @@ export function RollbackAction({
       {asking && (
         <ReleaseQuestion
           service={service}
+          current={current}
           title={`Roll back to release ${revision}?`}
           confirmLabel="Roll back"
           send={(expectedRevision, signal) =>
@@ -105,6 +109,7 @@ export function DeployAgainQuestion({
 
 function ReleaseQuestion({
   service,
+  current = service.activeRevision,
   title,
   confirmLabel,
   send,
@@ -113,6 +118,7 @@ function ReleaseQuestion({
   children,
 }: {
   service: WebService
+  current?: number
   title: string
   confirmLabel: string
   send: (expectedRevision: number, signal: AbortSignal) => Promise<{ resourceRevision: number }>
@@ -123,7 +129,7 @@ function ReleaseQuestion({
   const { notifications } = useAppServices()
   const mutation = useWebServiceMutation(`release:${service.id}`, useMayDeploy(service))
   /** The revision that the reader saw when the question opened; the server refuses another one. */
-  const [asked] = useState(service.activeRevision)
+  const [asked] = useState(current)
   const changed = asked !== service.activeRevision
   return (
     <ConfirmationDialog
@@ -149,9 +155,10 @@ function ReleaseQuestion({
       }
     >
       {children}
+      {!changed && <p>This replaces release {asked}, which is the newest one now.</p>}
       {changed && !mutation.busy && (
         <Notice tone="error">
-          The service has a newer release now. Close this and look at the list again.
+          The service has another release now. Close this and look at its deployments again.
         </Notice>
       )}
       {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}

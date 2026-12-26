@@ -4,6 +4,7 @@
 import type { FakePoleApi } from './fakePoleApi'
 import { observation, resourceGroup, serviceWorkspace, webService } from './resources'
 import { buildConfiguration, buildJob, buildLog, sourceRepository } from './sourceBuilds'
+import { page } from './world'
 
 const applications = resourceGroup('group-apps', { name: 'Applications', resourceCount: 1 })
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
@@ -323,6 +324,7 @@ export const deploymentsOf = (api: FakePoleApi, name: DeploymentScene) => {
   const configuration = buildConfiguration(service, repository, {
     recipe: { dockerfile: 'FROM node:24-alpine' },
   })
+  const jobs: ReturnType<typeof buildJob>[] = []
   for (const item of scene.changes)
     if (item.build) {
       const failed = item.build.progress === 'Failed'
@@ -330,8 +332,9 @@ export const deploymentsOf = (api: FakePoleApi, name: DeploymentScene) => {
         ...buildJob(item.build.id, configuration, repository, {
           status: failed ? 'failed' : item.build.progress === 'Running' ? 'building' : 'succeeded',
         }),
-        commitSha: item.commit?.sha,
+        commitSha: item.commit?.sha ?? '',
       }
+      jobs.push(job)
       api.json('GET', `/api/v1/source-build-jobs/${job.id}`, job)
       api.json(
         'GET',
@@ -343,5 +346,6 @@ export const deploymentsOf = (api: FakePoleApi, name: DeploymentScene) => {
         ]),
       )
     }
+  api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: page(request, jobs) }))
   return { service, address: `/web-services/${service.id}/deployments`, changes: scene.changes }
 }

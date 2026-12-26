@@ -33,6 +33,35 @@ interface Options {
 }
 const terminal = new Set(['succeeded', 'failed'])
 
+/** The newest builds of a service, and the one that runs now. Every part of the page shares one read. */
+export function useSourceBuildJobs(
+  api: { baseUrl: string; token?: string; tenantId?: string },
+  webServiceId: string | null | undefined,
+  { enabled, active }: { enabled: boolean; active: boolean },
+) {
+  const { credential } = useApiScope(api)
+  const realtime = [
+    {
+      topic: 'source-builds' as const,
+      tenantId: api.tenantId,
+      resourceId: webServiceId ?? undefined,
+    },
+  ]
+  const read = useScopedQuery({
+    scope: [api.baseUrl, api.tenantId],
+    key: ['source-builds', 'jobs', webServiceId],
+    enabled: enabled && Boolean(webServiceId),
+    active,
+    realtime,
+    interval: 20000,
+    load: (signal) =>
+      fetchSourceBuildJobs(api.baseUrl, webServiceId!, credential(), api.tenantId, signal),
+  })
+  const running = read.resource?.items.find((job) => !terminal.has(job.state.status))
+  useVisibleRefresh(active && Boolean(running), read.refresh, 2500, realtime)
+  return { ...read, running }
+}
+
 export function useSourceBuildsManager({
   apiBaseUrl,
   token,
@@ -63,22 +92,14 @@ export function useSourceBuildsManager({
     realtime: gitInterests(tenantId, ['git', 'sources']),
     load: (signal) => fetchSourceRepositories(apiBaseUrl, scope.credential(), tenantId, signal),
   })
-  const jobs = useScopedQuery({
-    scope: queryScope,
-    key: ['source-builds', 'jobs', webServiceId],
-    enabled: visited && Boolean(webServiceId),
+  const jobs = useSourceBuildJobs({ baseUrl: apiBaseUrl, token, tenantId }, webServiceId, {
+    enabled: visited,
     active: enabled,
-    realtime: [{ topic: 'source-builds', tenantId, resourceId: webServiceId ?? undefined }],
-    load: (signal) =>
-      fetchSourceBuildJobs(apiBaseUrl, webServiceId!, scope.credential(), tenantId, signal),
   })
   const mutation = useScopedMutation(`${scope.identity}:${webServiceId}:source-builds:${canWrite}`)
   const [actionStatus, setActionStatus] = useState<LoadStatus>('idle')
   const visibleJobs = jobs.resource?.items ?? []
-  const hasActiveBuild = visibleJobs.some((job) => !terminal.has(job.state.status))
-  useVisibleRefresh(enabled && hasActiveBuild, jobs.refresh, 2500, [
-    { topic: 'source-builds', tenantId, resourceId: webServiceId ?? undefined },
-  ])
+  const hasActiveBuild = Boolean(jobs.running)
 
   const setRead = async <T>(queryKey: readonly unknown[], value: T, guard: () => void) => {
     await scope.session.client.cancelQueries({ queryKey, exact: true })

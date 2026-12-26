@@ -62,6 +62,19 @@ test('a deployment opens and closes by keyboard, and Reload and Back keep the pl
   await expect(heading).toBeVisible()
 })
 
+test('no build starts while another one runs, and the page leads to that one', async ({
+  page,
+  api,
+}) => {
+  const { address, changes } = deploymentsOf(api, 'building')
+  await page.goto(address)
+  const button = page.getByRole('button', { name: 'Deploy latest commit' })
+  await expect(button).toBeDisabled()
+  await expect(button).toHaveAccessibleDescription('A build is running.')
+  await page.getByRole('link', { name: 'A build is running.' }).click()
+  await expect(page).toHaveURL(new RegExp(`${address}/${changes[0].id}$`))
+})
+
 test('a rollback asks first, and its button follows the facts on a phone', async ({
   page,
   api,

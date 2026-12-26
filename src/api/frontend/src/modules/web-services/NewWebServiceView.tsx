@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { hasHealthyCurrentQueryData, usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { fetchIsolationScopes } from '../../api'
 import { eligibilityKeys } from '../../data/queryKeys'
@@ -30,7 +30,6 @@ export function NewWebServiceView({
   groupsError,
   onRefreshGroups,
   onCreated,
-  onDirtyChange,
   active = true,
 }: {
   groups: ResourceGroup[]
@@ -38,7 +37,6 @@ export function NewWebServiceView({
   groupsError?: string
   onRefreshGroups?: () => Promise<unknown>
   onCreated: (id: string, section?: string) => void
-  onDirtyChange: (dirty: boolean) => void
   active?: boolean
 }) {
   const { api, notifications, navigation, tenant } = useAppServices()
@@ -100,10 +98,6 @@ export function NewWebServiceView({
   const hasDraft =
     !createdId && (dirty || Boolean(source) || Boolean(technicalName) || Boolean(dockerfile))
   useUnsavedChanges(hasDraft, 'New service')
-  useEffect(() => {
-    onDirtyChange(hasDraft)
-    return () => onDirtyChange(false)
-  }, [hasDraft, onDirtyChange])
   return (
     <div className="web-service-editor">
       <section className="panel delivery-choice">

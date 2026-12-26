@@ -329,7 +329,7 @@ real runtime follow stream. A narrowly intercepted, already fetched real Alpha A
 released after switching to Beta; it cannot populate Beta's pages or persistence.
 `HealthBrowserE2ETests` injects a browser read failure, retains explicitly stale operation state,
 and restores it by reading the real API again. `MultiClusterWebServiceE2ETests` confirms the exact
-failed service's retry through Operations and verifies its request revision and the unchanged
+failed service's retry with "Retry now" on its page and verifies its request revision and the unchanged
 native release/generations of the other service. It also checks that a second cluster is refused. The runtime relay test
 covers a real transport outage of the cluster independently of this browser read injection.
 

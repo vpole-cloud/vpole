@@ -14,6 +14,7 @@ import {
   failureReason,
   instanceProblems,
   isLive,
+  ownInstances,
   unansweredProbe,
   type RolloutNow,
 } from './changeModel'
@@ -51,7 +52,7 @@ export function ChangeSummary({
         <div>
           <div className="change__heading">
             <h2 className="panel__title">{href ? <a href={href}>{title}</a> : title}</h2>
-            {isLive(change, now.observed) && <span className="change__live">Live</span>}
+            {isLive(change, now) && <span className="change__live">Live</span>}
           </div>
           <p className="change__facts">
             {release && <>Release {release.revision}, </>}
@@ -78,9 +79,9 @@ function Explanation({
   now: RolloutNow
   known: readonly WebServiceChange[]
 }) {
-  const { failure, release } = change
+  const { failure } = change
   // A release that Kubernetes refused can be the current one while an earlier one still serves.
-  const current = release?.isCurrent ? now.observed : null
+  const current = ownInstances(change, now)
   const problems = current?.ready ? [] : instanceProblems(current)
   const waiting = current?.ready ? null : unansweredProbe(current, service.spec.probes.readiness)
   const earlier = earlierReleases(current)

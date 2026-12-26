@@ -11,6 +11,7 @@ export const webServicePermissions = {
   delete: groupPermission('pole/web-services.delete'),
 }
 export const sourceBuildPermissions = {
+  read: groupPermission('pole/source-builds.read'),
   write: groupPermission('pole/source-builds.write'),
   delete: groupPermission('pole/source-builds.delete'),
 }
