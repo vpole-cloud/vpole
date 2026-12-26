@@ -84,8 +84,8 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
   StatefulSet `vpole-telemetry-exporter`. Its volumes and the data that waits there go with it, and vPole creates it again.
 - **Changes** of destinations, bindings and credentials reach the exporter together, after ten quiet seconds and at most a
   minute after the first one. Its pods are replaced one at a time, at most every two minutes.
-- **Revoked access** to a Secret or a destination does not wait for the two minutes. The old configuration is deleted at once,
-  and old pods that still run after five minutes are deleted too.
+- **Revoked access to a Secret** does not wait for the two minutes. The old configuration is deleted at once, and old pods that
+  still run after five minutes are deleted too.
 - **Wrong settings.** When the collector does not start with a destination, vPole leaves that destination out and tries it
   again every ten minutes. The old pod keeps working meanwhile.
 - **Internal addresses.** The exporter reaches public IPv4 addresses and nothing in private ranges. The network destinations
