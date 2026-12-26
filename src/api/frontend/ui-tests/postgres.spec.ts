@@ -4,6 +4,7 @@
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import { expectReasonInQuestion, refused } from './support/refusals'
 import {
   availableComputeProfile,
   availableStorageProfile,
@@ -223,4 +224,23 @@ test('every state of the instances says in words what they do', async ({ page, a
       }
     }
   }
+})
+
+test('a refused password rotation is explained in the question and keeps the password', async ({
+  page,
+  api,
+}) => {
+  const { become } = world(api)
+  become({ status: 'Applied', observedGeneration: 1 })
+  api.on('PATCH', '/api/v1/postgres/pg-orders/password', refused('Another rotation still runs.'))
+  await page.goto('/postgres/pg-orders/credentials')
+  const password = page.getByLabel('New database password')
+  await password.fill('abcdefghijklmnop12345678')
+  await expectReasonInQuestion(page, {
+    open: () => page.getByRole('button', { name: 'Rotate password' }).click(),
+    confirm: 'Rotate password',
+    reason: 'Another rotation still runs.',
+  })
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(password).toHaveValue('abcdefghijklmnop12345678')
 })

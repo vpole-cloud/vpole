@@ -191,6 +191,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
       : operation === 'restore'
         ? can.write
         : can.credentialsRotate)
+  const question = pending && allowed(pending.operation, pending.bucketId !== null) ? pending : null
   const refresh = () =>
     origin.invalidate([['seaweedfs'], ['resource-groups'], ['search'], ['overview'], ['secrets']])
   const run = (action: (signal: AbortSignal) => Promise<unknown>, accepted: () => void) => {
@@ -258,6 +259,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
         disabled={mutation.busy}
         onClick={() => {
           const { name, revision } = item
+          mutation.clearError()
           if (isBucket) setPending({ operation, name, revision, bucketId: item.id })
           else if (operation === 'restore')
             setPending({ operation, name, revision, bucketId: null })
@@ -495,14 +497,15 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
                   {allowed('rotate', true) && (
                     <Button
                       disabled={mutation.busy || !buckets.isCurrent}
-                      onClick={() =>
+                      onClick={() => {
+                        mutation.clearError()
                         setPending({
                           operation: 'rotate',
                           name: bucket.name,
                           bucketId: bucket.id,
                           revision: bucket.revision,
                         })
-                      }
+                      }}
                     >
                       Rotate key
                     </Button>
@@ -523,37 +526,41 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
           />
         )}
       </TabPanel>
-      {Boolean(mutation.error) && (
+      {Boolean(mutation.error) && !question && (
         <Notice tone="error">
           {isOutdated(mutation.error)
             ? 'The instance changed after this page loaded it, so nothing was done. Check it and try again.'
             : 'The request failed. Refresh the instance before retrying.'}
         </Notice>
       )}
-      {pending && allowed(pending.operation, pending.bucketId !== null) && (
+      {question && (
         <ConfirmationDialog
-          title={`${pending.operation === 'rotate' ? 'Rotate key for' : pending.operation === 'restore' ? 'Restore' : 'Delete'} ${pending.name}?`}
+          title={`${question.operation === 'rotate' ? 'Rotate key for' : question.operation === 'restore' ? 'Restore' : 'Delete'} ${question.name}?`}
           confirmLabel={
-            pending.operation === 'rotate'
+            question.operation === 'rotate'
               ? 'Rotate key'
-              : pending.operation === 'delete'
+              : question.operation === 'delete'
                 ? 'Delete'
                 : 'Restore'
           }
           busy={mutation.busy}
-          onCancel={() => setPending(null)}
+          failure={mutation.error instanceof Error ? mutation.error.message : null}
+          onCancel={() => {
+            mutation.clearError()
+            setPending(null)
+          }}
           onConfirm={() =>
             run(
-              (signal) => confirm(pending, signal),
+              (signal) => confirm(question, signal),
               () => setPending(null),
             )
           }
         >
-          {pending.operation === 'delete'
+          {question.operation === 'delete'
             ? 'Access will close. Data is retained until the scheduled deletion time.'
-            : pending.operation === 'rotate'
+            : question.operation === 'rotate'
               ? 'Clients using the old key will need the new credential.'
-              : pending.bucketId === null
+              : question.bucketId === null
                 ? 'The instance will become available after reconciliation. Its connections do not come back: create them again.'
                 : 'The resource will become available after reconciliation.'}
         </ConfirmationDialog>

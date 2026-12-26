@@ -13,6 +13,7 @@ import {
   namesSection,
   useTheme,
 } from './support/layout'
+import { expectReasonInQuestion, refused } from './support/refusals'
 import { resourceGroup, serviceChange, serviceWorkspace, webService } from './support/resources'
 import {
   buildConfiguration,
@@ -237,4 +238,19 @@ test.describe('every source build screen fits desktop and phone', () => {
           if (namesSection(screen.url)) await expectSelectedSectionVisible(page)
         }
       })
+})
+
+test('a refused removal of the source is explained in the question', async ({ page, api }) => {
+  world(api)
+  api.on(
+    'DELETE',
+    `/api/v1/source-build-configurations/${configuration.id}`,
+    refused('A build of this configuration still runs.'),
+  )
+  await page.goto(section('configuration'))
+  await expectReasonInQuestion(page, {
+    open: () => page.getByRole('button', { name: 'Remove configuration' }).click(),
+    confirm: 'Remove configuration',
+    reason: 'A build of this configuration still runs.',
+  })
 })

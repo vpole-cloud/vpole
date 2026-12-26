@@ -32,6 +32,9 @@ export function PostgresCredentials({
   const scopeKey = `${origin.identity}:${cluster.id}`
   const credentials = useRevealedCredentials(cluster)
   const rotate = useScopedMutation(scopeKey)
+  const failure =
+    validationMessage(rotate.error, 'Password') ||
+    (rotate.error instanceof Error ? rotate.error.message : null)
   const [password, setPassword] = useState('')
   const [confirming, setConfirming] = useState(false)
   useUnsavedChanges(Boolean(password), `${cluster.name} password`)
@@ -77,7 +80,9 @@ export function PostgresCredentials({
           className="database-form"
           onSubmit={(event) => {
             event.preventDefault()
-            if (password && !rotate.busy && !credentials.busy) setConfirming(true)
+            if (!password || rotate.busy || credentials.busy) return
+            rotate.clearError()
+            setConfirming(true)
           }}
         >
           <div>
@@ -98,14 +103,11 @@ export function PostgresCredentials({
               onChange={(event) => setPassword(event.target.value)}
               disabled={rotate.busy}
             />
-            {validationMessage(rotate.error, 'Password') && (
-              <span className="field-error">{validationMessage(rotate.error, 'Password')}</span>
-            )}
           </Field>
           <Button type="submit" disabled={!password || rotate.busy || credentials.busy}>
             Rotate password
           </Button>
-          {rotate.error instanceof Error && <Notice tone="error">{rotate.error.message}</Notice>}
+          {!confirming && failure && <Notice tone="error">{failure}</Notice>}
         </form>
       )}
       {confirming && canRotate && (
@@ -113,7 +115,11 @@ export function PostgresCredentials({
           title={`Rotate password for ${cluster.name}?`}
           confirmLabel="Rotate password"
           busy={rotate.busy}
-          onCancel={() => setConfirming(false)}
+          failure={failure}
+          onCancel={() => {
+            rotate.clearError()
+            setConfirming(false)
+          }}
           onConfirm={() => {
             if (!password) return
             credentials.hide()

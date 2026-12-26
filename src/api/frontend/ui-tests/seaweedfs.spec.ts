@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import { expectReasonInQuestion, refused } from './support/refusals'
 import {
   placement,
   resourceGroup,
@@ -435,3 +436,46 @@ test('a realtime change refreshes the open instance once provisioning finishes',
   await expect(page.getByRole('button', { name: 'Create bucket' })).toBeVisible()
   await expect(page.getByText('Configuration is pending.')).toHaveCount(0)
 })
+
+const retired = instance('retired', {
+  revision: 3,
+  lifecycle: 'Deleting',
+  deletionDeadlineUtc: retainedUntil,
+})
+for (const [action, item, method, address, button, confirm] of [
+  [
+    'key rotation',
+    media,
+    'POST',
+    path(media, `/buckets/${assets.id}/rotate-credentials`),
+    'Rotate key',
+    'Rotate key',
+  ],
+  [
+    'bucket deletion',
+    media,
+    'DELETE',
+    path(media, `/buckets/${assets.id}`),
+    'Delete bucket',
+    'Delete',
+  ],
+  [
+    'bucket restore',
+    media,
+    'POST',
+    path(media, `/buckets/${archive.id}/restore`),
+    'Restore bucket',
+    'Restore',
+  ],
+  ['instance restore', retired, 'POST', named(retired, '/restore'), 'Restore instance', 'Restore'],
+] as const)
+  test(`a refused ${action} is explained in the question`, async ({ page, api }) => {
+    world(api, [item], { [media.id]: [assets, archive] })
+    api.on(method, address, refused('Another change of the store still runs.'))
+    await page.goto(workspace(item))
+    await expectReasonInQuestion(page, {
+      open: () => page.getByRole('button', { name: button }).click(),
+      confirm,
+      reason: 'Another change of the store still runs.',
+    })
+  })

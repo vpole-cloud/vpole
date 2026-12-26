@@ -6,6 +6,7 @@ import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
 import { invitation, member } from './support/members'
+import { expectReasonInQuestion, refused } from './support/refusals'
 import { resourceGroup } from './support/resources'
 import { ada, alpha, memberOf, noResourceGroups, page as groupPage } from './support/world'
 
@@ -420,3 +421,16 @@ for (const theme of ['light', 'dark'] as const)
     await expectFitsViewport(page)
     await expectReadableText(page.getByRole('main'))
   })
+
+test('a refused removal of a member is explained in the question', async ({ page, api }) => {
+  memberOf(api, alpha)
+  directory(api)
+  api.on('DELETE', `${members}/${grace.id}`, refused('Grace still owns a resource group.'))
+  await page.goto(view)
+  await expectReasonInQuestion(page, {
+    open: () =>
+      page.getByTestId(`tenant-member-${grace.id}`).getByRole('button', { name: 'Remove' }).click(),
+    confirm: 'Remove member',
+    reason: 'Grace still owns a resource group.',
+  })
+})
