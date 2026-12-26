@@ -117,6 +117,52 @@ public sealed class PostgresLifecycleTests(
     }
 
     [Fact]
+    public async Task Removal_refuses_a_managed_database_even_when_it_is_claimed_during_the_removal()
+    {
+        var resource = await Seed("PostgresCluster");
+        var clusters = Services.GetRequiredService<IMongoCollection<PostgresCluster>>();
+        await clusters.UpdateOneAsync(
+            item => item.Id == resource.ResourceId,
+            Builders<PostgresCluster>.Update.Set(item => item.Spec.Instances, 3)
+                .Set(item => item.Spec.ReplicationMode, PostgresReplicationMode.SynchronousHa));
+        var provider = Services.GetServices<IDeclarativeResourceLifecycleProvider>()
+            .Single(item => item.Kind == "PostgresCluster");
+        using var session = await Fixture.Client.StartSessionAsync();
+
+        // The claim commits after the snapshot of the removal transaction and before its first write.
+        session.StartTransaction();
+        var free = await ReadAsync();
+        Assert.Empty(free.RetainedBy ?? []);
+        var consumer = await ManagedDatabaseClaim.CreateAsync(Services, Fixture, Data, resource.ResourceId);
+        var conflict = await Assert.ThrowsAnyAsync<MongoException>(() => RemoveAsync(free.Version));
+        Assert.True(conflict.HasErrorLabel("TransientTransactionError"));
+        await session.AbortTransactionAsync();
+
+        // The retry sees the claim. The removal refuses by itself, also with the current versions.
+        session.StartTransaction();
+        var retained = await ReadAsync();
+        Assert.Equal(GitLifecyclePresence.Active, retained.Presence);
+        Assert.Equal([consumer], retained.RetainedBy);
+        foreach (var version in new[] { retained.Version, free.Version })
+            Assert.IsType<GitLifecycleDependencyRetained>(
+                Assert.IsType<DeclarationReadBlocked>(await RemoveAsync(version)).Failure);
+        await session.AbortTransactionAsync();
+        Assert.IsType<ActivePostgresClusterLifecycle>(
+            (await clusters.Find(item => item.Id == resource.ResourceId).SingleAsync()).Lifecycle);
+
+        async Task<GitLifecycleResourceSnapshot> ReadAsync() => Assert.IsType<GitLifecycleResourceSnapshot>(
+            (await provider.ReadLifecycleAsync(
+                new ReadLifecycleResourceRequest(Data.TenantId, resource),
+                session,
+                default)).Value);
+
+        async Task<object?> RemoveAsync(DeclarationVersionToken expected) => (await provider.RemoveAsync(
+            new RemoveLifecycleResourceRequest(authorization.Authority, resource, expected),
+            session,
+            default)).Value;
+    }
+
+    [Fact]
     public async Task Lifecycle_deletion_requires_an_explicit_reviewed_connection_set()
     {
         var resource = await Seed("PostgresCluster");

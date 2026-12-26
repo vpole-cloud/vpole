@@ -19,12 +19,16 @@ public sealed record ReadLifecycleResourceRequest(
 
 // ManagedConfiguration opts into an authoritative desired-state/dependency version vector;
 // its provider must cover identity, managed configuration and required mutation guards without runtime progress.
+// RetainedBy has the IDs of the resources whose data lives in this one. While it is not empty, removal and replacement
+// are refused, whatever else the plan removes. The provider must also refuse in RemoveAsync by itself. A plan that keeps
+// the resource is not affected.
 public sealed record GitLifecycleResourceSnapshot(
     GitLifecycleResourceReference Resource,
     DeclarationVersionToken Version,
     GitLifecyclePresence Presence,
     GitLifecycleProtection Protection,
-    GitLifecycleVersionSemantics VersionSemantics
+    GitLifecycleVersionSemantics VersionSemantics,
+    IReadOnlyList<string>? RetainedBy = null
 );
 
 public sealed record GitLifecycleResourceAbsent;

@@ -125,11 +125,7 @@ type PostgresDeclarationLifecycle
                     .Find(session, PostgresFilters.byId request.TenantId request.Resource.ResourceId)
                     .FirstOrDefaultAsync(ct)
 
-            let! hasDependencies =
-                databaseGuard.HasLiveDependenciesAsync(request.TenantId, request.Resource.ResourceId, session, ct)
-            if hasDependencies then
-                return ReadLifecycleResourceOutcome(DeclarationReadBlocked(GitLifecycleDependencyRetained()))
-            elif isNull (box current) then
+            if isNull (box current) then
                 return ReadLifecycleResourceOutcome(GitLifecycleResourceAbsent())
             elif
                 request.Resource.Address.Kind <> PostgresDeclarations.Kind
@@ -148,6 +144,9 @@ type PostgresDeclarationLifecycle
                         ct
                     )
 
+                let! databaseOwners =
+                    databaseGuard.LiveOwnersAsync(request.TenantId, current.Id, session, ct)
+
                 let presence =
                     if current.Lifecycle :? DeletingPostgresClusterLifecycle then
                         GitLifecyclePresence.Deleting
@@ -161,7 +160,8 @@ type PostgresDeclarationLifecycle
                             versions current placements,
                             presence,
                             GitLifecycleProtection.ProtectedData,
-                            GitLifecycleVersionSemantics.ManagedConfiguration
+                            GitLifecycleVersionSemantics.ManagedConfiguration,
+                            RetainedBy = databaseOwners
                         )
                     )
         }
@@ -176,6 +176,8 @@ type PostgresDeclarationLifecycle
             match read.Value with
             | :? GitLifecycleResourceAbsent -> return RemoveLifecycleResourceOutcome(GitLifecycleResourceRemoved())
             | :? DeclarationReadBlocked as blocked -> return RemoveLifecycleResourceOutcome(blocked)
+            | :? GitLifecycleResourceSnapshot as snapshot when snapshot.RetainedBy.Count > 0 ->
+                return RemoveLifecycleResourceOutcome(DeclarationReadBlocked(GitLifecycleDependencyRetained()))
             | :? GitLifecycleResourceSnapshot as snapshot when not (same snapshot.Version request.Expected) ->
                 return RemoveLifecycleResourceOutcome(DeclarationPreconditionsChanged())
             | :? GitLifecycleResourceSnapshot as snapshot ->
