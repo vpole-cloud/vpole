@@ -136,6 +136,12 @@ pods and namespace to the selected PostgreSQL deployment.
 
 An active or purging claim prevents deleting its PostgreSQL host, disabling synchronous HA, or
 reducing the host below three instances. Manual and repository-managed updates share these guards.
+A GitOps plan that removes or replaces the host is refused and names the consumer, also when the same plan
+removes the consumer. Remove the consumer first, and the host after the final purge of the consumer. Plans that
+keep the host are not affected, and the removal of the host checks the claims again by itself.
+When the host stays in the same source, the run that removes the consumer can end as `Blocked` with
+`GitLifecycleApprovalStale` after the final purge, although the consumer is gone. Synchronize the source again to
+complete it ([#437](https://github.com/vpole-cloud/vpole/issues/437)).
 SeaweedFS soft deletion retains the claim, role, database and credential so restore can reuse them.
 Final purge removes only that consumer's owned database, then its role and credential; it preserves
 the host, sibling consumers, and unrelated user data. Purge waits for native deletion to finish.

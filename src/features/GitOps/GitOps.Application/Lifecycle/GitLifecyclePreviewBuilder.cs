@@ -183,6 +183,7 @@ public sealed class GitLifecyclePreviewBuilder(
         var dependencySets = new Dictionary<(string Owner, GitResourceIdentity Target), GitPreviewDependencySet>();
         var inspected = new HashSet<string>(StringComparer.Ordinal);
         var blocking = new List<GitBlockingDependency>();
+        GitResourceIdentity? unnamed = null;
         while (selected.Values.FirstOrDefault(item => !inspected.Contains(item.Resource.ResourceId)) is var pending &&
                pending.Resource is not null)
         {
@@ -195,16 +196,19 @@ public sealed class GitLifecyclePreviewBuilder(
             {
                 if (blocking.Count > 0)
                     continue;
-                return await RejectRemovalAsync(rejected.Failure, pending.Resource);
+                return Reject(rejected.Failure, pending.Resource);
             }
 
+            var retainedBy = (lifecycleRead.Value as GitLifecycleResourceSnapshot)?.RetainedBy ?? [];
+            var retainedByUnnamed = retainedBy.Count > 0;
             var sets = await resources.DependencySetsAsync(source.TenantId, pending.Resource, session, ct);
             foreach (var set in sets)
             {
                 dependencySets[(set.Owner, set.Target)] = set;
                 foreach (var dependency in set.Dependencies)
                 {
-                    if (selected.ContainsKey(dependency.Dependent.ResourceId))
+                    var retains = retainedBy.Contains(dependency.Dependent.ResourceId, StringComparer.Ordinal);
+                    if (!retains && selected.ContainsKey(dependency.Dependent.ResourceId))
                         continue;
                     var owner = await inventory.Find(
                             session,
@@ -214,9 +218,10 @@ public sealed class GitLifecyclePreviewBuilder(
                                 dependency.Dependent.ResourceId))
                         .FirstOrDefaultAsync(ct);
                     // The rest of the plan is still inspected, so that one answer names everything that blocks it.
-                    if (owner?.SourceId != source.Id)
+                    if (retains || owner?.SourceId != source.Id)
                     {
                         blocking.Add(new GitBlockingDependency(dependency.Dependent, pending.Resource, owner));
+                        retainedByUnnamed &= !retains;
                         continue;
                     }
 
@@ -241,10 +246,16 @@ public sealed class GitLifecyclePreviewBuilder(
                     }
                 }
             }
+
+            if (retainedByUnnamed)
+                unnamed ??= pending.Resource;
         }
 
         if (blocking.Count > 0)
             return await resources.RetainedAsync(source, blocking, IsDeclared, session, ct);
+        // The data of a resource that no contributor reports any more still keeps its host.
+        if (unnamed is not null)
+            return Reject(new GitLifecycleDependencyRetained(), unnamed);
 
         if (snapshot is not null)
         {
@@ -521,31 +532,6 @@ public sealed class GitLifecyclePreviewBuilder(
             GitResourceIdentity? replacement) => selected[resource.ResourceId] = (resource, action, replacement);
 
         bool IsDeclared(ManagedDeclaration owner) => desired.ContainsKey((owner.Kind, owner.Name));
-
-        // An owner can know that its resource is in use without knowing by what; the contributors can name it.
-        async Task<GitPreviewRejected> RejectRemovalAsync(IDeclarationFailure failure, GitResourceIdentity resource)
-        {
-            if (failure is not GitLifecycleDependencyRetained { Blockers: null })
-                return Reject(failure, resource);
-            var users = new List<GitBlockingDependency>();
-            foreach (var dependency in (await resources.DependencySetsAsync(source.TenantId, resource, session, ct))
-                     .SelectMany(set => set.Dependencies)
-                     .Where(item => item.Order == GitLifecycleDependencyOrder.BeforeRemoval))
-                users.Add(
-                    new GitBlockingDependency(
-                        dependency.Dependent,
-                        resource,
-                        await inventory.Find(
-                                session,
-                                ManagedDeclarationFilters.Resource(
-                                    source.TenantId,
-                                    dependency.Dependent.Kind,
-                                    dependency.Dependent.ResourceId))
-                            .FirstOrDefaultAsync(ct)));
-            return users.Count == 0
-                ? Reject(failure, resource)
-                : await resources.RetainedAsync(source, users, IsDeclared, session, ct);
-        }
     }
 
     private async Task<PreviewLifecycleAdoptionOutcome> PreviewAdoptionAsync(

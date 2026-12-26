@@ -16,3 +16,10 @@ type PostgresManagedDatabaseGuard(claims: IMongoCollection<PostgresManagedDataba
                             .Limit(1).FirstOrDefaultAsync(ct)
             return not (isNull (box claim))
         }
+
+    /// The IDs of the resources whose managed databases live on the cluster, without duplicates.
+    member _.LiveOwnersAsync(tenantId, clusterId, session: IClientSessionHandle, ct: CancellationToken) =
+        task {
+            let! live = claims.Find(session, PostgresDatabaseFilters.liveForCluster tenantId clusterId).ToListAsync(ct)
+            return live |> Seq.map _.Owner.ResourceId |> Seq.distinct |> Seq.sort |> Seq.toArray
+        }
