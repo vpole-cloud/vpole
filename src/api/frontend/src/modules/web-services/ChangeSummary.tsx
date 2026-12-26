@@ -63,12 +63,13 @@ export function ChangeSummary({
         {actions}
       </div>
       <ChangeSteps steps={changeSteps(change, buildsIncluded, now)} />
-      <Explanation service={service} change={change} now={now} known={known} />
+      <ChangeExplanation service={service} change={change} now={now} known={known} />
     </>
   )
 }
 
-function Explanation({
+/** Why a change stopped or still waits, and which earlier release serves meanwhile. */
+export function ChangeExplanation({
   service,
   change,
   now,

@@ -13,7 +13,7 @@ export const workloadReason = (code: string) => explanations[code] ?? code
 
 const observationProblems: Record<string, string> = {
   Unsupported: 'This provider does not publish runtime observations.',
-  Forbidden: 'The target credentials cannot read this workload.',
+  Forbidden: 'vPole may not read this workload.',
   NotFound: 'No owned native workload was found. Provisioning or cleanup may still be in progress.',
   OwnershipMismatch: 'Native ownership could not be verified.',
   TargetUnavailable: 'The cluster is unavailable.',

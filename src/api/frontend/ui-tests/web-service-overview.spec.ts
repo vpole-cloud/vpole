@@ -1,0 +1,69 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, test } from './support/fixtures'
+import { deploymentScenes, deploymentsOf, type DeploymentScene } from './support/deployments'
+import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import { ada, alpha, memberOf } from './support/world'
+
+test.beforeEach(async ({ signIn }) => {
+  await signIn(ada)
+})
+
+/** A sentence that "Running now" has to show in each scene. */
+const says: Record<DeploymentScene, string> = {
+  succeeded: 'Release14',
+  building: 'A newer build is running: Speed up the cart query',
+  failedBuild: 'A newer build failed: Speed up the cart query',
+  failedRollout: 'Release 14 still serves requests.',
+  rollingOut: 'Release 14 still serves requests.',
+  managedByGit: 'Release14',
+  withoutBuilds: 'Commit4f1c9ab',
+  fromImage: 'Release14',
+  publicAddress: 'Release14',
+  empty: 'This service does not run yet.',
+}
+
+for (const scene of Object.keys(deploymentScenes) as DeploymentScene[])
+  for (const theme of ['light', 'dark'] as const)
+    test(`overview, ${scene}, ${theme}: readable and as wide as the screen`, async ({
+      page,
+      api,
+    }) => {
+      memberOf(api, alpha)
+      const { overview } = deploymentsOf(api, scene)
+      await useTheme(page, theme)
+      await page.goto(overview)
+      const main = page.getByRole('main')
+      await expect(main.getByRole('region', { name: 'Running now' })).toContainText(says[scene])
+      await expect(main.getByRole('region', { name: 'Uses' })).toContainText('checkout-db')
+      await expectReadableText(main)
+      for (const size of [mobile, desktop]) {
+        await page.setViewportSize(size)
+        await expectFitsViewport(page)
+      }
+    })
+
+test('the overview leads to the failed build by keyboard, and Back returns', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { overview, address, changes } = deploymentsOf(api, 'failedBuild')
+  await page.goto(overview)
+  await page.getByRole('link', { name: 'Speed up the cart query' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`${address}/${changes[0].id}$`))
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`${overview}$`))
+  await expect(page.getByRole('region', { name: 'Running now' })).toBeVisible()
+})
+
+test('a viewer sees what runs, but no way to change it', async ({ page, api }) => {
+  memberOf(api, { ...alpha, role: 'Viewer' })
+  const { overview } = deploymentsOf(api, 'publicAddress')
+  await page.goto(overview)
+  const address = page.getByRole('region', { name: 'Address' })
+  await expect(address.getByRole('link')).toHaveText(['https://checkout.example.com'])
+  await expect(page.getByRole('link', { name: 'Connect a resource' })).toHaveCount(0)
+})

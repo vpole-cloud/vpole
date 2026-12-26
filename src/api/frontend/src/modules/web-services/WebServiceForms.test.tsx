@@ -163,6 +163,8 @@ beforeEach(() => {
     if (path.includes('/changes/')) return json({ code: 'web-services.change-not-found' }, 404)
     if (path.endsWith('/hostnames') || path.endsWith('/domain-zones')) return json([])
     if (path.endsWith('/audit-records/resource')) return json({ items: [], nextCursor: null })
+    if (/\/resource-groups\/[^/]+\/connections$/.test(path))
+      return json({ items: [], pageNumber: 1, pageSize: 200, totalCount: 0 })
     if (path.endsWith('/resource-groups')) return json(page([group]))
     if (path.endsWith(`/resource-groups/${group.id}`)) return json(group)
     if (path.endsWith('/cluster')) return json(paused ? pausedCluster : openCluster)

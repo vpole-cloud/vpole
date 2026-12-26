@@ -13,6 +13,7 @@ import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
 import type { TenantRole, WebService } from '../../types'
 import type { ObservedWorkloadPod } from '../operations/types'
+import type { GroupConnectionDto } from '../resource-groups/types'
 import type { WebServiceChange } from './changeTypes'
 import { NewWebServicePage } from './NewWebServicePage'
 import { movedSection, webServiceSections } from './pages'
@@ -105,6 +106,8 @@ const server = {} as {
   pods: ObservedWorkloadPod[]
   /** The builds of the service, with only what the page of a service reads. */
   jobs: { id: string; state: { status: string } }[]
+  /** The connections of the group. */
+  connections: GroupConnectionDto[]
   reads: string[]
   /** The status and code with which the server refuses every change. */
   refusal: [status: number, code: string] | null
@@ -138,7 +141,9 @@ function respond(input: RequestInfo | URL, init?: RequestInit) {
       buildsIncluded: server.buildsIncluded,
     })
   if (path.startsWith(`${own}/changes/`)) {
-    const found = all.find(({ id }) => path.endsWith(`/${id}`))
+    const found = all.find(({ id, release }) =>
+      path.endsWith('/current') ? release?.isCurrent : path.endsWith(`/${id}`),
+    )
     return found
       ? jsonResponse({
           change: found,
@@ -155,6 +160,20 @@ function respond(input: RequestInfo | URL, init?: RequestInit) {
       : jsonResponse({ code: 'web-services.change-not-found' }, 404)
   }
   if (path === `/resource-groups/${group.id}`) return jsonResponse(group)
+  if (path === `/resource-groups/${group.id}/connections`)
+    return jsonResponse({
+      items: server.connections,
+      pageNumber: 1,
+      pageSize: 200,
+      totalCount: server.connections.length,
+    })
+  if (path === '/audit-records/resource') return jsonResponse({ items: [], nextCursor: null })
+  if (path === '/resource-connections/endpoints')
+    return jsonResponse({
+      availability: 'Available',
+      endpoints: [],
+      topology: { status: 'NotEvaluated', reasonCode: null },
+    })
   const placement = service.placement!
   if (path === `/resource-deployments/${placement.deploymentId}/observation`)
     return jsonResponse({
@@ -229,6 +248,7 @@ beforeEach(() => {
     buildsIncluded: true,
     pods: [pod()],
     jobs: [],
+    connections: [],
     reads: [],
     refusal: null,
     writes: [],
@@ -599,6 +619,103 @@ it('builds the latest commit and opens the new build', async () => {
     '/source-build-configurations/configuration/builds',
   ])
   expect(window.location.pathname).toBe(`${deployments()}/${buildId}`)
+})
+
+describe('Overview', () => {
+  const overview = () => `/web-services/${server.service.id}/overview`
+  const panel = (label: string) =>
+    container.querySelector(`main section[aria-label="${label}"]`)?.textContent
+  const link = (label: string) =>
+    [...container.querySelectorAll('main a')].find((item) => item.textContent === label)
+
+  it('shows the release that runs, and a newer build that failed on a line of its own', async () => {
+    server.pages[''].items = [failed(), change(), earlier()]
+    server.pods = [pod({ restartCount: 2 })]
+    await open(overview())
+    expect(panel('Running now')).toContain('Release14')
+    expect(panel('Running now')).toContain('Restarts2')
+    expect(panel('Running now')).toContain('A newer build failed: Speed up the cart query')
+    expect(link('Speed up the cart query')?.getAttribute('href')).toBe(
+      `${deployments()}/${buildId}`,
+    )
+    expect(link('14')?.getAttribute('href')).toBe(`${deployments()}/release-14`)
+  })
+
+  it('says nothing about a failed build that is older than the release', async () => {
+    server.pages[''].items = [change(), failed()]
+    await open(overview())
+    expect(panel('Running now')).toContain('Release14')
+    expect(panel('Running now')).not.toContain('newer')
+  })
+
+  it('names the release that still serves while the newest one starts', async () => {
+    server.pods = [
+      pod({ name: 'old', currentGeneration: false, releaseId: 'release-12' }),
+      pod({ name: 'new', ready: false, reasons: ['ContainersNotReady'] }),
+    ]
+    await open(overview())
+    expect(panel('Running now')).toContain('Release 12 still serves requests.')
+  })
+
+  it('shows the addresses only of a public service, with the port of the application', async () => {
+    const { placement } = server.service
+    const ingress = { ...placement!.ingress!, hostnames: ['shop.example.com', 'www.example.com'] }
+    server.service = {
+      ...server.service,
+      exposure: { ...server.service.exposure, mode: 'Public' },
+      placement: { ...placement!, ingress },
+    }
+    await open(overview())
+    expect(link('https://shop.example.com')?.getAttribute('rel')).toContain('noopener')
+    expect(link('https://www.example.com')).toBeDefined()
+    expect(panel('Address')).toMatch(/Traffic goes to port \w+ of the application/)
+    server.service = {
+      ...server.service,
+      exposure: { ...server.service.exposure, mode: 'Private' },
+    }
+    await open(overview())
+    expect(panel('Address')).toContain('Not open to the internet.')
+    expect(link('https://shop.example.com')).toBeUndefined()
+  })
+
+  it('lists what this service uses, not what uses it', async () => {
+    const own = {
+      resourceType: 'pole/web-service',
+      resourceId: server.service.id,
+      name: 'checkout',
+      resourceGroupId: group.id,
+    }
+    const other = (resourceId: string, name: string | null) => ({
+      resourceType: 'pole/postgresql',
+      resourceId,
+      name,
+      resourceGroupId: group.id,
+    })
+    const connection = { failureCode: null, status: 'Applied' } as const
+    server.connections = [
+      { ...connection, id: '1', name: 'one', source: own, destination: other('pg', 'orders-db') },
+      { ...connection, id: '2', name: 'two', source: own, destination: other('gone', null) },
+      { ...connection, id: '3', name: 'three', source: other('x', 'caller'), destination: own },
+    ]
+    server.connections[1].status = 'Failed'
+    server.service.spec.config.secretEnvironmentReferences = {
+      ONE: { secretId: 'secret', key: 'one' },
+      TWO: { secretId: 'secret', key: 'two' },
+    }
+    await open(overview())
+    expect(panel('Uses')).toMatch(/orders-db.*Connected.*gone.*Not connected.*Values of 1 secret$/)
+    expect(panel('Uses')).not.toContain('caller')
+    expect(link('Connect a resource')?.getAttribute('href')).toBe(
+      `/web-services/${server.service.id}/connections`,
+    )
+  })
+
+  it('offers a reader no change', async () => {
+    await open(overview(), 'Viewer')
+    expect(panel('Running now')).toContain('Release14')
+    expect(link('Connect a resource')).toBeUndefined()
+    expect(link('Change access')).toBeUndefined()
+  })
 })
 
 it('says that a deployment was not found', async () => {

@@ -292,19 +292,45 @@ export const deploymentsOf = (api: FakePoleApi, name: DeploymentScene) => {
   const path = `/api/v1/web-services/${service.id}/changes`
   const buildsIncluded = scene.buildsIncluded ?? true
   api.json('GET', path, { items: scene.changes, nextCursor: null, buildsIncluded })
+  const end = (type: string, id: string, name: string) => ({
+    resourceType: type,
+    resourceId: id,
+    name,
+    resourceGroupId: applications.id,
+  })
+  const connections = [
+    { id: 'connection-1', status: 'Applied', to: end('pole/postgresql', 'pg-1', 'checkout-db') },
+    { id: 'connection-2', status: 'Pending', to: end('pole/redis', 'rd-1', 'sessions-cache') },
+  ]
+  api.on('GET', `/api/v1/resource-groups/${applications.id}/connections`, (request) => ({
+    body: page(
+      request,
+      connections.map(({ id, status, to }) => ({
+        id,
+        name: id,
+        source: end('pole/web-service', service.id, service.name),
+        destination: to,
+        status,
+        failureCode: null,
+      })),
+    ),
+  }))
+  const current = scene.changes.find((item) => item.release?.isCurrent)
+  if (!current) api.on('GET', `${path}/current`, () => ({ status: 404, body: { status: 404 } }))
   for (const item of scene.changes)
-    api.json('GET', `${path}/${item.id}`, {
-      change: item,
-      buildsIncluded,
-      externalSource: null,
-      externalBuildUrl: null,
-      variableCount: item.release ? 3 : null,
-      portCount: item.release ? 1 : null,
-      deploymentId: item.release && service.placement.deploymentId,
-      deploymentGeneration: item.release && service.placement.desiredGeneration,
-      traceId: item.release && '4bf92f3577b34da6a3ce929d0e0e4736',
-      correlationId: null,
-    })
+    for (const id of item === current ? [item.id, 'current'] : [item.id])
+      api.json('GET', `${path}/${id}`, {
+        change: item,
+        buildsIncluded,
+        externalSource: null,
+        externalBuildUrl: null,
+        variableCount: item.release ? 3 : null,
+        portCount: item.release ? 1 : null,
+        deploymentId: item.release && service.placement.deploymentId,
+        deploymentGeneration: item.release && service.placement.desiredGeneration,
+        traceId: item.release && '4bf92f3577b34da6a3ce929d0e0e4736',
+        correlationId: null,
+      })
   const pods = scene.pods ?? [pod('checkout-1'), pod('checkout-2')]
   api.on(
     'GET',
@@ -347,5 +373,10 @@ export const deploymentsOf = (api: FakePoleApi, name: DeploymentScene) => {
       )
     }
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: page(request, jobs) }))
-  return { service, address: `/web-services/${service.id}/deployments`, changes: scene.changes }
+  return {
+    service,
+    address: `/web-services/${service.id}/deployments`,
+    overview: `/web-services/${service.id}/overview`,
+    changes: scene.changes,
+  }
 }

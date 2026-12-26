@@ -88,3 +88,35 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.service-addresses,
+.used-resources {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.service-addresses li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.service-addresses a {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.used-resources li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding-block: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.used-resources li + li {
+  border-top: 1px solid var(--color-line);
+}
+.used-resources li:last-child {
+  padding-bottom: 0;
+}
+.used-resources p {
+  margin: 0;
+}

@@ -117,7 +117,7 @@ export function ResourceEndpoints({
       {value?.topology.status === 'Eligible' && (
         <StatusBadge tone="done">Both sides are deployed</StatusBadge>
       )}
-      {value?.topology.status === 'NotEvaluated' && (
+      {!live && value?.topology.status === 'NotEvaluated' && (
         <p className="field__hint">
           Select a source resource when configuring a dependency to check whether both sides are
           deployed.

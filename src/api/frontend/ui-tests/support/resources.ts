@@ -173,13 +173,15 @@ export const connectionEndpoints = (
   resourceType: string,
   resource: { id: string; name: string },
   endpoints: unknown[],
+  /** Whether the request names a source; the server compares places only then. */
+  withSource = true,
 ) => ({
   resourceType,
   resourceId: resource.id,
   displayName: resource.name,
   availability: 'Supported',
   endpoints,
-  topology: { status: 'Eligible', reasonCode: null },
+  topology: { status: withSource ? 'Eligible' : 'NotEvaluated', reasonCode: null },
 })
 
 /** The isolation scope every group starts with. */
@@ -294,7 +296,14 @@ export const running = (
     'GET',
     '/api/v1/resource-connections/endpoints',
     (request) => request.query.get('resourceId') === resource.id,
-    () => ({ body: connectionEndpoints(resourceType, resource, endpoints) }),
+    (request) => ({
+      body: connectionEndpoints(
+        resourceType,
+        resource,
+        endpoints,
+        request.query.has('sourceResourceId'),
+      ),
+    }),
   )
   for (const deployment of placements)
     api.json(
@@ -365,6 +374,18 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
       items: [serviceChange(service)],
       nextCursor: null,
       buildsIncluded: true,
+    })
+    api.json('GET', `/api/v1/web-services/${service.id}/changes/current`, {
+      change: serviceChange(service),
+      buildsIncluded: true,
+      externalSource: null,
+      externalBuildUrl: null,
+      variableCount: 0,
+      portCount: 1,
+      deploymentId: service.placement.deploymentId,
+      deploymentGeneration: service.placement.desiredGeneration,
+      traceId: null,
+      correlationId: null,
     })
   }
   api.on('GET', '/api/v1/audit-records/resource', (request) => {
