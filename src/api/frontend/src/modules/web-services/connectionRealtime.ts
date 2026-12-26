@@ -11,6 +11,9 @@ export function matchesConnectionQuery(key: readonly unknown[], event: RealtimeC
   // different ID positions. Re-read their public metadata across the affected tenant.
   return (
     event.topic === 'resource-connections' &&
-    ((key[0] === 'connections' && key[1] === 'source') || key[0] === 'endpoints')
+    ((key[0] === 'connections' && key[1] === 'source') ||
+      // The notice names the group of only one end.
+      (key[0] === 'resource-groups' && key[1] === 'connections') ||
+      key[0] === 'endpoints')
   )
 }

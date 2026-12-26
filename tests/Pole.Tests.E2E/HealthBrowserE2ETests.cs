@@ -162,10 +162,14 @@ public sealed class HealthBrowserE2ETests(
                 .ToHaveCountAsync(0);
             await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await page.GotoAsync(fixture.ConsoleUrl("resource-groups", groupId, "operations"));
-            await Assertions.Expect(healthTarget.GetByTestId("readiness-status"))
-                .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await BrowserWorkspaceReadiness.AssertAsync(page, groupId, "Operations and health");
+            // The map of the group observes the same deployment.
+            await page.GotoAsync(fixture.ConsoleUrl("resource-groups", groupId));
+            await Assertions.Expect(
+                    content.GetByRole(
+                        AriaRole.List,
+                        new LocatorGetByRoleOptions { Name = "Not connected", Exact = true }))
+                .ToContainTextAsync("Ready", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+            await BrowserWorkspaceReadiness.AssertAsync(page, groupId, Text(group, "name"));
 
             var peer = await SendAsync(
                 HttpMethod.Post,

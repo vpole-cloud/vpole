@@ -171,3 +171,18 @@ export function fetchResourceDiagnostics(
     signal,
   )
 }
+
+/** Observes at most 50 deployments in one read; one that the reader may not see is left out. */
+export function fetchResourceObservations(
+  base: string,
+  deploymentIds: readonly string[],
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams(deploymentIds.map((id) => ['deploymentId', id]))
+  return fetchJson<ResourceDeploymentObservation[]>(
+    `${base}/api/v1/resource-deployments/observations?${query}`,
+    { headers: buildHeaders(token, tenantId), signal },
+  )
+}

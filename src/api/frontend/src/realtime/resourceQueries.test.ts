@@ -3,7 +3,7 @@
 
 import { expect, it } from 'vitest'
 import { matchesPilotQuery } from './pilotQueries'
-import { groupInterests, operationInterests } from './resourceInterests'
+import { groupContentInterests, groupInterests, operationInterests } from './resourceInterests'
 import type { RealtimeChange } from './types'
 import {
   endpointInterests,
@@ -102,6 +102,36 @@ it('maps logical registration IDs and group IDs to their own query dependencies'
   expect(groupInterests('tenant', 'group')).toEqual([
     { topic: 'resource-groups', tenantId: 'tenant', resourceId: 'group' },
     { topic: 'workspace-inventory', tenantId: 'tenant' },
+  ])
+})
+
+it('refreshes the page of a group when its resources, deployments or connections change', () => {
+  const change = (topic: RealtimeChange['topic'], resourceGroupId?: string): RealtimeChange => ({
+    version: 1,
+    topic,
+    tenantId: 'tenant',
+    resourceGroupId,
+  })
+  for (const kind of ['contents', 'resources']) {
+    const key = ['resource-groups', kind, 'group', 1, 20]
+    for (const topic of ['resource-groups', 'workspace-inventory', 'operations'] as const) {
+      expect(matchesPilotQuery(key, change(topic, 'group'))).toBe(true)
+      expect(matchesPilotQuery(key, change(topic))).toBe(true)
+      expect(matchesPilotQuery(key, change(topic, 'other'))).toBe(false)
+    }
+  }
+  const cells = ['resource-groups', 'runtime-cells', 'group']
+  expect(matchesPilotQuery(cells, change('resource-groups', 'group'))).toBe(true)
+  expect(matchesPilotQuery(cells, change('operations', 'group'))).toBe(false)
+  // The states ask the cluster, so the page itself decides when to read them.
+  const states = ['resource-groups', 'states', 'group', 'deployment']
+  for (const topic of ['resource-groups', 'workspace-inventory', 'operations'] as const)
+    expect(matchesPilotQuery(states, change(topic, 'group'))).toBe(false)
+  expect(groupContentInterests('tenant', 'group').map((value) => value.topic)).toEqual([
+    'resource-groups',
+    'workspace-inventory',
+    'operations',
+    'resource-connections',
   ])
 })
 
@@ -258,6 +288,7 @@ it('refreshes conservative hostname ownership and connection composites without 
   }
   for (const key of [
     ['connections', 'source', 'app'],
+    ['resource-groups', 'connections', 'group'],
     ['endpoints', 'dependency-fields', 'app', 'declaration:2'],
     ['endpoints', 'pole/postgresql', 'database', 'pole/web-service', 'app'],
   ])

@@ -929,6 +929,13 @@ form:not([class]) > * + * {
   background: var(--color-surface);
   font-weight: 600;
 }
+.ui-menu--primary .ui-menu__button,
+.ui-menu--primary .ui-menu__button:hover:not(:disabled),
+.ui-menu--primary .ui-menu__button[aria-expanded='true'] {
+  border-color: var(--color-action);
+  color: var(--color-on-action);
+  background: var(--color-action);
+}
 .ui-menu__button:hover:not(:disabled),
 .ui-menu__button[aria-expanded='true'] {
   background: var(--color-selected);

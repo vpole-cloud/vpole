@@ -212,7 +212,7 @@ test('a created resource opens although nothing is stored', async ({ page }) => 
   await page.goto('/')
   await select(page, 'Content', 'empty')
   await page.goto('/resource-groups')
-  await expect(page.getByRole('main').getByText('0 groups')).toBeVisible()
+  await expect(page.getByRole('main').getByText('No resource groups yet')).toBeVisible()
   await page.goto('/resource-groups/new')
   await page.getByLabel('Name', { exact: true }).fill('new-group')
   await page.getByRole('button', { name: 'Create group' }).click()

@@ -48,7 +48,7 @@ The suite covers:
   replica availability, configuration updates, independent catalog/create/resource sections,
   draft retention, tab keyboard controls, reload and confirmation-dialog focus at desktop and
   mobile viewports;
-  resource-group metadata tabs, dirty-close confirmation, direct URLs/reload, and typed resource
+  resource-group pages, confirmation before a draft is lost, direct URLs/reload, and typed resource
   links from group contents;
 - web services on two Kubernetes targets, where one target fails and only its service is retried;
 - browser named repository/branch selection, optional build-plan analysis and explicit inline

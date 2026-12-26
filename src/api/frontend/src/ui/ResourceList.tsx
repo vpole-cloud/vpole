@@ -46,7 +46,7 @@ export function ResourceList<T>({
   onClearFilters?: () => void
   onFirstPage?: () => void
   /** Opens the creation page or tab. Without it the message offers no action. */
-  create?: { href: string } | { onClick: () => void }
+  create?: { href: string } | { onClick: () => void } | { menu: ReactNode }
   /** What a user who may create has to do first, or where the action is when it is not in this list. */
   hint?: string
   /** Leaves out the picture, for a list that stands beside the main one of its page. */
@@ -152,7 +152,9 @@ export function ResourceList<T>({
         </p>
         {offered &&
           create &&
-          ('href' in create ? (
+          ('menu' in create ? (
+            create.menu
+          ) : 'href' in create ? (
             <a className="button button--primary" href={create.href}>
               {kind.create!.label}
             </a>

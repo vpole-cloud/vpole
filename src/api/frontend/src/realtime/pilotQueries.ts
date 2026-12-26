@@ -31,8 +31,16 @@ function matchesGroup(key: readonly unknown[], groupId?: string) {
   // Paginated group inventory and group-scoped registration inventory share a prefix.
   if (key[1] === 'choices' || (key[1] === 'inventory' && typeof key[2] !== 'string')) return true
   return (
-    ['detail', 'scopes', 'resources', 'inventory', 'complete-inventory'].includes(String(key[1])) &&
-    sameGroup(key[2], groupId)
+    [
+      'detail',
+      'scopes',
+      'runtime-cells',
+      'resources',
+      'contents',
+      'connections',
+      'inventory',
+      'complete-inventory',
+    ].includes(String(key[1])) && sameGroup(key[2], groupId)
   )
 }
 export function matchesPilotQuery(
@@ -129,6 +137,11 @@ export function matchesPilotQuery(
   }
   if (event.topic === 'operations') {
     if (namespace === 'operations') return matchesOperations(key, event)
+    // The resources of a group carry the states of their deployments.
+    if (namespace === 'resource-groups')
+      return (
+        ['contents', 'resources'].includes(String(kind)) && sameGroup(key[2], event.resourceGroupId)
+      )
     return (
       metadataProviders.has(String(namespace)) &&
       ['detail', ...(namespace === 'web-services' ? ['releases'] : [])].includes(String(kind)) &&

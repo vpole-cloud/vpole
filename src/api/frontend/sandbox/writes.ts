@@ -6,6 +6,7 @@ import {
   defaultIsolationScope,
   operation,
   placement,
+  runtimeCell,
   storageProfile,
 } from '../ui-tests/support/resources'
 import { member } from '../ui-tests/support/members'
@@ -201,6 +202,17 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
         isDefault: false,
         ...echo(r, 'name'),
       }),
+    ],
+    ['DELETE', '/resource-groups/*/isolation-scopes/*', 204],
+    [
+      'POST',
+      '/resource-groups/*/runtime-cells/*/retry',
+      202,
+      (r) =>
+        runtimeCell(defaultIsolationScope(at(known.groups, r)), {
+          id: r.path.split('/').at(-2),
+          state: 'provisioning',
+        }),
     ],
     [
       'POST',

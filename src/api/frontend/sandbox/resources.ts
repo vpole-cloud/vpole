@@ -59,9 +59,25 @@ const retrying = (failedAttempts: number, failureCode: string) => {
   }
 }
 
+interface DeploymentExample {
+  placement: Record<string, unknown>
+  operation: Record<string, unknown>
+  workload: Workload
+  release: Record<string, unknown>
+  restarted: boolean
+}
+
 /** How a placement, its operation and its workload look in each deployment state. */
 const deploymentStates = {
   healthy: () => ({
+    placement: {},
+    operation: {},
+    workload: { pods: [pod('Running', true)] },
+    release: {},
+    restarted: false,
+  }),
+  /** Each resource has its own state; see `stateOf`. */
+  mixed: (): DeploymentExample => ({
     placement: {},
     operation: {},
     workload: { pods: [pod('Running', true)] },
@@ -126,7 +142,7 @@ const deploymentStates = {
     release: { outcome: 'Failed', failureMessage: 'The target rejected the new configuration.' },
     restarted: true,
   }),
-} satisfies Record<Deployments, () => Record<string, unknown>>
+} satisfies Record<Deployments, () => DeploymentExample>
 
 function pod(phase: string, ready: boolean, reasons: string[] = [], restartCount = 0) {
   return {
@@ -162,7 +178,21 @@ export const workloadOf = (workload: Workload, resource: object): Workload => {
   }
 }
 
-export const deploymentState = (deployments: Deployments) => deploymentStates[deployments]()
+export const deploymentState = (deployments: Deployments): DeploymentExample =>
+  deploymentStates[deployments]()
+
+/** The state of one resource, which differs between resources only in the mixed example. */
+export const stateOf = (deployments: Deployments, id: string): DeploymentExample => {
+  if (deployments !== 'mixed') return deploymentState(deployments)
+  if (['sw-media', 'svc-worker-31', 'rd-cache-05'].includes(id))
+    return deploymentState('progressing')
+  if (id === 'svc-worker-44') return deploymentState('failed')
+  if (id !== 'svc-payments' && id !== 'svc-worker-17') return deploymentState('healthy')
+  return {
+    ...deploymentState('not-ready'),
+    workload: { ...brokenWorkload, pods: [pod('Pending', false, ['ImagePullBackOff'])] },
+  }
+}
 
 /** `count` items after the named ones, so a long inventory still starts with the familiar resources. */
 const more = <T>(count: number, create: (number: string) => T) =>
@@ -175,9 +205,8 @@ const more = <T>(count: number, create: (number: string) => T) =>
 export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployments'>) => {
   const many = state.content === 'many'
   const count = (items: number) => (many ? items : 0)
-  const placed = deploymentState(state.deployments).placement
   const at = (id: string, group: { defaultIsolationScopeId: string }) =>
-    placement(id, group, placed)
+    placement(id, group, stateOf(state.deployments, id).placement)
 
   const database = (id: string, group: { defaultIsolationScopeId: string }) => {
     const placement = at(id, group)
@@ -205,9 +234,16 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     name: 'Customer data',
     description: 'Databases, caches and objects',
   })
+  const loyalty = resourceGroup('group-loyalty', {
+    name: 'Loyalty programme',
+    description: 'Starts in spring',
+  })
+  // Some caches of a long inventory belong to the services that use them.
+  const cacheGroup = (number: string) => (Number(number) <= 12 ? applications : data)
   const groups = [
     applications,
     data,
+    loyalty,
     ...more(count(28), (number) =>
       resourceGroup(`group-team-${number}`, { name: `Team ${number}` }),
     ),
@@ -256,6 +292,10 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     ...(['billing', 'inventory', 'staging'] as const).map((name) =>
       postgresCluster(`pg-${name}`, data, { name, placement: database(`pg-${name}`, data) }),
     ),
+    postgresCluster('pg-checkout', applications, {
+      name: 'checkout-db',
+      placement: database('pg-checkout', applications),
+    }),
     ...more(count(40), (number) =>
       postgresCluster(`pg-tenant-${number}`, data, {
         name: `tenant-db-${number}`,
@@ -264,28 +304,71 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     ),
   ]
   const redis = [
-    redisService('rd-sessions', data, {
+    redisService('rd-sessions', applications, {
       name: 'sessions-cache',
-      placement: at('rd-sessions', data),
+      placement: at('rd-sessions', applications),
     }),
     ...more(count(40), (number) =>
-      redisService(`rd-cache-${number}`, data, {
+      redisService(`rd-cache-${number}`, cacheGroup(number), {
         name: `cache-${number}`,
-        placement: at(`rd-cache-${number}`, data),
+        placement: at(`rd-cache-${number}`, cacheGroup(number)),
       }),
     ),
   ]
   const seaweedFS = [
-    seaweedFSInstance('sw-media', data, {
+    seaweedFSInstance('sw-media', applications, {
       name: 'media-store',
       tags: ['media'],
-      placement: at('sw-media', data),
+      placement: at('sw-media', applications),
     }),
     ...more(count(30), (number) =>
       seaweedFSInstance(`sw-archive-${number}`, data, {
         name: `archive-${number}`,
         placement: at(`sw-archive-${number}`, data),
       }),
+    ),
+  ]
+  const connectionOf = (
+    source: { id: string; name: string; resourceGroupId: string },
+    destinationType: string,
+    destination: { id: string; name: string; resourceGroupId: string },
+    status = 'Applied',
+  ) => {
+    const end = (resourceType: string, { id, name, resourceGroupId }: typeof source) => ({
+      resourceType,
+      resourceId: id,
+      name,
+      resourceGroupId,
+    })
+    return {
+      id: `connection-${source.id}-${destination.id}`,
+      name: `${source.name}-${destination.name}`,
+      source: end('pole/web-service', source),
+      destination: end(destinationType, destination),
+      status,
+      failureCode: status === 'Failed' ? 'NamespaceUnavailable' : null,
+    }
+  }
+  const storefront = services[2]
+  const checkoutDatabase = postgres.find((item) => item.id === 'pg-checkout')!
+  const connections = [
+    connectionOf(checkout, 'pole/postgresql', checkoutDatabase),
+    connectionOf(checkout, 'pole/redis', redis[0]),
+    connectionOf(checkout, 'pole/postgresql', postgres[0]),
+    connectionOf(
+      payments,
+      'pole/postgresql',
+      checkoutDatabase,
+      state.deployments === 'mixed' ? 'Failed' : 'Applied',
+    ),
+    connectionOf(storefront, 'pole/web-service', checkout),
+    connectionOf(storefront, 'pole/seaweedfs', seaweedFS[0]),
+    ...more(count(60), (number) =>
+      connectionOf(
+        services[Number(number) + 2],
+        'pole/redis',
+        redis[1 + ((Number(number) * 7) % (Number(number) % 3 ? 4 : 12))],
+      ),
     ),
   ]
   const buckets = [
@@ -542,6 +625,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     redis,
     seaweedFS,
     buckets,
+    connections,
     secrets,
     zones,
     repositories: [repository],

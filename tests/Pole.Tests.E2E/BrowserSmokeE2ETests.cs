@@ -112,9 +112,14 @@ public sealed class BrowserSmokeE2ETests(
 
                 await page.SelectTenantAsync(tenantId);
                 await page.OpenViewAsync("Resource groups");
-                await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Environment boundaries" })
+                await content.GetByRole(
+                        AriaRole.Heading,
+                        new LocatorGetByRoleOptions { Name = "Resource groups", Exact = true })
                     .WaitForAsync();
-                await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New group" }).ClickAsync();
+                await content.GetByRole(
+                        AriaRole.Link,
+                        new LocatorGetByRoleOptions { Name = "New group", Exact = true })
+                    .ClickAsync();
                 var resourceGroupName = $"{name}-{Guid.NewGuid():N}"[..20];
                 await content.GetByRole(AriaRole.Textbox, new LocatorGetByRoleOptions { Name = "Name", Exact = true })
                     .FillAsync(resourceGroupName);
@@ -140,22 +145,27 @@ public sealed class BrowserSmokeE2ETests(
                         new LocatorGetByRoleOptions { Name = resourceGroupName, Exact = true })
                     .WaitForAsync();
                 Assert.Equal(resourceGroupId, ConsoleAddress.Page(page.Url));
-                await ExpectWorkspaceAsync(page, "group-resources", resourceGroupId);
-                await content.GetByRole(
-                        AriaRole.Tab,
-                        new LocatorGetByRoleOptions { Name = "Configuration", Exact = true })
+                await Assertions.Expect(content.GetByText("No resources yet")).ToBeVisibleAsync();
+                var groupSections = content.GetByTestId("section-links");
+                await groupSections.GetByRole(
+                        AriaRole.Link,
+                        new LocatorGetByRoleOptions { Name = "Configuration" })
                     .ClickAsync();
                 await page.GetByLabel("Description").FillAsync($"{name} metadata saved through group workspace");
-                await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "All groups", Exact = true })
+                await groupSections.GetByRole(
+                        AriaRole.Link,
+                        new LocatorGetByRoleOptions { Name = "Overview", Exact = true })
                     .ClickAsync();
-                await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = resourceGroupName })
+                await groupSections.GetByRole(
+                        AriaRole.Link,
+                        new LocatorGetByRoleOptions { Name = "Configuration" })
                     .ClickAsync();
                 Assert.Equal(
                     $"{name} metadata saved through group workspace",
                     await page.GetByLabel("Description").InputValueAsync());
-                await page.GetByRole(
-                        AriaRole.Button,
-                        new PageGetByRoleOptions { Name = $"Close {resourceGroupName}", Exact = true })
+                await content.GetByRole(
+                        AriaRole.Link,
+                        new LocatorGetByRoleOptions { Name = "Resource groups", Exact = true })
                     .ClickAsync();
                 var groupDraftDialog = page.GetByRole(AriaRole.Dialog);
                 await groupDraftDialog.WaitForAsync();
@@ -182,7 +192,9 @@ public sealed class BrowserSmokeE2ETests(
                     $"{name} metadata saved through group workspace",
                     await page.GetByLabel("Description").InputValueAsync());
                 await ExpectWorkspaceAsync(page, "group-configuration", resourceGroupId);
-                await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = resourceGroupName })
+                await content.GetByRole(
+                        AriaRole.Heading,
+                        new LocatorGetByRoleOptions { Name = resourceGroupName, Exact = true })
                     .WaitForAsync();
 
                 await page.OpenViewAsync("Web services");
@@ -476,10 +488,17 @@ public sealed class BrowserSmokeE2ETests(
                 await dialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
                 Assert.True(await deleteButton.EvaluateAsync<bool>("element => element === document.activeElement"));
 
+                // The map on Overview names every resource of the group.
+                await page.GotoAsync(fixture.ConsoleUrl("resource-groups", resourceGroupId));
+                await Assertions.Expect(
+                        content.GetByRole(
+                            AriaRole.List,
+                            new LocatorGetByRoleOptions { Name = "Not connected", Exact = true }))
+                    .ToContainTextAsync(serviceName);
                 await page.GotoAsync(fixture.ConsoleUrl("resource-groups", resourceGroupId, "resources"));
                 await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
                     .WaitForAsync();
-                await ExpectWorkspaceAsync(page, "group-resources", resourceGroupId);
+                Assert.Equal(resourceGroupId, ConsoleAddress.Page(page.Url));
                 await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
                     .ClickAsync();
                 await content.GetByRole(
@@ -543,7 +562,6 @@ public sealed class BrowserSmokeE2ETests(
         {
             "group-create" => "New resource group",
             "group-configuration" => "Edit resource group",
-            "group-resources" => "Group resources",
             "create" => "Create a web service",
             "overview" => "Service overview",
             "deployments" => "Deployment",

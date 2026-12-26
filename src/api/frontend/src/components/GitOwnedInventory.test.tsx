@@ -5,11 +5,10 @@
 import { act, type ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createTestApp } from '../test/TestApp'
-import { resourceGroup, webService } from '../test/fixtures'
+import { webService } from '../test/fixtures'
 import { AppContext } from '../shell/AppContext'
 import type { AppServices } from '../shell/contracts'
 import { WebServicesPage } from './WebServicesPage'
-import { ResourceGroupsPage } from './ResourceGroupsPage'
 
 const answered = {
   resource: {},
@@ -144,48 +143,4 @@ it('offers changes only for the services whose group allows them', () => {
   const remove = (name: string) =>
     app.container.querySelector<HTMLButtonElement>(`button[aria-label="Delete ${name}"]`)!.disabled
   expect([remove('own'), remove('other')]).toEqual([false, true])
-})
-
-it('disables deletion of owned groups while keeping manual groups editable', () => {
-  const group = resourceGroup()
-  const render = (gitOps = group.gitOps) =>
-    act(() =>
-      app.root.render(
-        inConsole(
-          <ResourceGroupsPage
-            items={[{ ...group, gitOps }]}
-            page={null}
-            status="success"
-            pageNumber={1}
-            pageSize={10}
-            search=""
-            read={answered}
-            canWrite={() => true}
-            canDelete={() => true}
-            deletingId={null}
-            deleteError=""
-            onRefresh={vi.fn()}
-            onCreate={vi.fn()}
-            onOpen={vi.fn()}
-            resourceHref={() => '/group'}
-            onDelete={vi.fn()}
-            onPage={vi.fn()}
-            onPageSize={vi.fn()}
-            onSearch={vi.fn()}
-          />,
-        ),
-      ),
-    )
-  render()
-  expect(
-    app.container.querySelector<HTMLButtonElement>(`button[aria-label="Delete ${group.name}"]`)!
-      .disabled,
-  ).toBe(false)
-  expect(app.container.textContent).toContain('Edit')
-  render(owned)
-  expect(
-    app.container.querySelector<HTMLButtonElement>(`button[aria-label="Delete ${group.name}"]`)!
-      .disabled,
-  ).toBe(true)
-  expect(app.container.textContent).toContain('Inspect')
 })

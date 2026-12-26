@@ -56,11 +56,11 @@ export function ResourceGroupForm({
   const fieldError = (field: string) => validationMessage(failure, field)
   return (
     <section className="panel resource-group-form-panel">
-      <div className="panel__header">
-        <h2 className="panel__title">
-          {mode === 'create' ? 'New resource group' : 'Edit resource group'}
-        </h2>
-      </div>
+      {mode === 'edit' && (
+        <div className="panel__header">
+          <h2 className="panel__title">Edit resource group</h2>
+        </div>
+      )}
       <form
         className="resource-group-form"
         onSubmit={async (event) => {

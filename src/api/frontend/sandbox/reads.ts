@@ -14,6 +14,7 @@ import {
   observation,
   operation,
   registration,
+  runtimeCell,
   serviceRelease,
   storageProfile,
 } from '../ui-tests/support/resources'
@@ -23,7 +24,13 @@ import { s3Endpoint, seaweedFSStorageProfile } from '../ui-tests/support/seaweed
 import { secretProjection, secretUsage } from '../ui-tests/support/secrets'
 import { buildLog, gitConnection, offeredRepository } from '../ui-tests/support/sourceBuilds'
 import { alpha, beta, gitOpsPage, page } from '../ui-tests/support/world'
-import { deployedResources, deploymentState, workloadOf, type SandboxResources } from './resources'
+import {
+  deployedResources,
+  deploymentState,
+  stateOf,
+  workloadOf,
+  type SandboxResources,
+} from './resources'
 import type { SandboxState } from './state'
 
 const v1 = '/api/v1'
@@ -169,18 +176,87 @@ export const tenantReads = (
 
   // Resource groups
   const inventory = deployedResources(listed)
+  const undeployed = (
+    type: string,
+    items: readonly { id: string; name: string; resourceGroupId: string }[],
+  ) => items.map((resource) => ({ type, resource, placements: [] }))
+  // The server orders the resources of a group by type.
+  const registered = [
+    ...inventory,
+    ...undeployed('pole/secret', listed.secrets),
+    ...undeployed('pole/backup-destination', listed.backups.destinations),
+  ].sort((one, other) => one.type.localeCompare(other.type))
+  const registrationsOf = (groupId: string) =>
+    registered
+      .filter((item) => item.resource.resourceGroupId === groupId)
+      .map((item) => registration(item.type, item.resource, item.placements[0]))
   const counted = listed.groups.map((group) => ({
     ...group,
-    resourceCount: inventory.filter((item) => item.resource.resourceGroupId === group.id).length,
+    resourceCount: registrationsOf(group.id).length,
   }))
   api.on('GET', `${v1}/resource-groups`, (request) => ({ body: listing(request, counted) }))
-  byId(api, `${v1}/resource-groups`, known.groups)
   byId(
     api,
     `${v1}/resource-groups`,
     known.groups,
-    (group) => [defaultIsolationScope(group)],
+    (group) => counted.find(({ id }) => id === group.id) ?? group,
+  )
+  byId(
+    api,
+    `${v1}/resource-groups`,
+    known.groups,
+    (group) => [
+      defaultIsolationScope(group),
+      ...(group.id === known.groups[0].id
+        ? [
+            {
+              ...defaultIsolationScope(group),
+              id: `${group.id}-staging`,
+              name: 'staging',
+              isDefault: false,
+            },
+            {
+              ...defaultIsolationScope(group),
+              id: `${group.id}-partners`,
+              name: 'partners',
+              isDefault: false,
+              gitOps: known.services[1].gitOps,
+            },
+          ]
+        : []),
+    ],
     '/isolation-scopes',
+  )
+  const cell = (groupId: string, scope: string, namespace: string, changes = {}) =>
+    runtimeCell(
+      { id: `${groupId}-${scope}`, resourceGroupId: groupId },
+      { kubernetesNamespace: namespace, createdAtUtc: now, updatedAtUtc: now, ...changes },
+    )
+  byId(
+    api,
+    `${v1}/resource-groups`,
+    known.groups,
+    (group) =>
+      group.id === known.groups[0].id
+        ? [
+            cell(group.id, 'default', 'pole-t-66f0a1b2-is-66f0a1b2c3d4e5f6a7b8c9d0'),
+            cell(
+              group.id,
+              'staging',
+              'pole-t-66f0a1b2-is-671c5e08b94d2f3a6e7081c5',
+              state.deployments === 'mixed'
+                ? {
+                    state: 'failed',
+                    failureCode: 'NetworkPolicyApplyFailed',
+                    retryNotBeforeUtc: new Date(Date.now() + 4 * 60_000).toISOString(),
+                  }
+                : {},
+            ),
+          ]
+        : registrationsOf(group.id).length
+          ? [cell(group.id, 'default', 'pole-t-66f0a1b2-is-6702d9b1f5a84c3e7d60b2f9')]
+          : [],
+    '/runtime-cells',
   )
   byId(
     api,
@@ -189,10 +265,17 @@ export const tenantReads = (
     (group, request) =>
       listing(
         request,
-        inventory
-          .filter((item) => item.resource.resourceGroupId === group.id)
-          .map((item) => registration(item.type, item.resource)),
+        listed.connections.filter(({ source, destination }) =>
+          [source.resourceGroupId, destination.resourceGroupId].includes(group.id),
+        ),
       ),
+    '/connections',
+  )
+  byId(
+    api,
+    `${v1}/resource-groups`,
+    known.groups,
+    (group, request) => listing(request, registrationsOf(group.id)),
     '/resources',
   )
 
@@ -200,7 +283,13 @@ export const tenantReads = (
   const operationsOf = (items: ReturnType<typeof deployedResources>) =>
     items.flatMap(({ type, resource, placements }) =>
       placements.map((placement) =>
-        operation(type, resource, resource.resourceGroupId, placement, deployment.operation),
+        operation(
+          type,
+          resource,
+          resource.resourceGroupId,
+          placement,
+          stateOf(state.deployments, resource.id).operation,
+        ),
       ),
     )
   api.on('GET', `${v1}/resource-deployments/operations`, (request) => {
@@ -240,19 +329,21 @@ export const tenantReads = (
       .map((item) => item.placement),
   }))
   // The console marks an observation stale after 45 seconds, so it is always taken just now.
-  byId(
-    api,
-    deployments,
-    placed,
-    ({ placement, resource }) => ({
+  const observed = ({ placement, resource }: (typeof placed)[number]) => {
+    const { workload } = stateOf(state.deployments, resource.id)
+    return {
       ...observation(placement),
-      ...('kind' in deployment.workload
-        ? { observation: deployment.workload }
-        : observation(placement, workloadOf(deployment.workload, resource))),
+      ...('kind' in workload
+        ? { observation: workload }
+        : observation(placement, workloadOf(workload, resource))),
       checkedAtUtc: now,
-    }),
-    '/observation',
-  )
+    }
+  }
+  byId(api, deployments, placed, observed, '/observation')
+  api.on('GET', `${deployments}/observations`, (request) => {
+    const ids = request.query.getAll('deploymentId')
+    return { body: placed.filter(({ id }) => ids.includes(id)).map(observed) }
+  })
   byId(
     api,
     deployments,
