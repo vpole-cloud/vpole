@@ -42,7 +42,8 @@
 }
 .change__reason + .web-service-facts,
 .web-service-facts + .web-service-facts,
-.change-steps + .web-service-facts {
+.change-steps + .web-service-facts,
+summary + .web-service-facts {
   margin-top: var(--space-4);
 }
 .change-steps {
