@@ -47,9 +47,9 @@ internal static class WebServiceAudit
     public const string DeploymentTokenType = "pole/web-service-deployment-token";
 
     private static readonly string[] ConfigurationFields =
-        [
-            ImageTagField, MinReplicasField, MaxReplicasField, ReplicasField, ComputeProfileField, InternetAccessField,
-        ];
+    [
+        ImageTagField, MinReplicasField, MaxReplicasField, ReplicasField, ComputeProfileField, InternetAccessField,
+    ];
 
     public static TenantAuditActions Actions { get; } = new(
         Namespace,
@@ -74,8 +74,14 @@ internal static class WebServiceAudit
         service.ResourceGroupId);
 
     /// <summary>A deployment is named by its deployment target, which identifies it within the WebService.</summary>
-    public static AuditSubject DeploymentSubject(WebService service, string deploymentId, string deploymentTargetId) =>
-        new(DeploymentSubjectType, deploymentId, deploymentTargetId, service.ResourceGroupId);
+    public static AuditSubject DeploymentSubject(
+        WebService service,
+        string deploymentId,
+        string deploymentTargetId) => new(
+        DeploymentSubjectType,
+        deploymentId,
+        deploymentTargetId,
+        service.ResourceGroupId);
 
     public static AuditSubject TokenSubject(WebServiceDeploymentToken token) =>
         new(DeploymentTokenType, token.Id, token.Name, null);
@@ -85,14 +91,17 @@ internal static class WebServiceAudit
     public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
 
     /// <summary>A source-build configuration; the requesting user is kept when the build had one.</summary>
-    public static AuditActor SourceBuild(string configurationId, string buildJobId, string? userId, string? email) =>
-        new AuditAutomationActor(
-            SourceBuildType,
-            configurationId,
-            buildJobId,
-            string.IsNullOrWhiteSpace(userId)
-                ? null
-                : new AuditUserActor(userId, string.IsNullOrWhiteSpace(email) ? null : email));
+    public static AuditActor SourceBuild(
+        string configurationId,
+        string buildJobId,
+        string? userId,
+        string? email) => new AuditAutomationActor(
+        SourceBuildType,
+        configurationId,
+        buildJobId,
+        string.IsNullOrWhiteSpace(userId)
+            ? null
+            : new AuditUserActor(userId, string.IsNullOrWhiteSpace(email) ? null : email));
 
     public static AuditActor DeploymentToken(string tokenId, string tokenName) =>
         new AuditCredentialActor(DeploymentTokenType, tokenId, tokenName);
@@ -200,8 +209,7 @@ internal static class WebServiceAudit
         if (before == after)
             yield break;
 
-        if (before is ImageInfo previous && after is ImageInfo next &&
-            previous with { Tag = next.Tag } == next)
+        if (before is ImageInfo previous && after is ImageInfo next && previous with { Tag = next.Tag } == next)
             yield return AuditChange.WithValues(ImageTagField, previous.Tag, next.Tag);
         else
             yield return AuditChange.Named("image");
@@ -225,7 +233,10 @@ internal static class WebServiceAudit
             yield return AuditChange.Named("autoscaling.metric");
     }
 
-    private static void AddNamed(List<AuditChange> changes, string field, bool changed)
+    private static void AddNamed(
+        List<AuditChange> changes,
+        string field,
+        bool changed)
     {
         if (changed)
             changes.Add(AuditChange.Named(field));

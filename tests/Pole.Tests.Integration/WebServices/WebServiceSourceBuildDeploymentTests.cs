@@ -185,7 +185,9 @@ public sealed class WebServiceSourceBuildDeploymentTests(
             (await service.DeployAsync(CreateRequest(webService.Id))).Value);
         var pending = await LoadReleaseAsync(promoted.ReleaseId);
         Assert.Equal(WebServiceReleaseOutcome.Pending, pending.Outcome);
-        Assert.Equal(promoted.ReleaseId, Assert.IsType<DeployingSourceBuild>((await LoadJobAsync(JobId)).State).ReleaseId);
+        Assert.Equal(
+            promoted.ReleaseId,
+            Assert.IsType<DeployingSourceBuild>((await LoadJobAsync(JobId)).State).ReleaseId);
         Assert.IsType<SourceBuildWebServiceHasActiveJobs>((await CheckDeletionAsync(webService.Id)).Value);
         Assert.IsType<SourceBuildConfigurationHasActiveJobs>((await DeleteConfigurationAsync()).Value);
 
@@ -281,37 +283,39 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         Fixture.Database.WebServiceReleases().Find(item => item.Id == releaseId).SingleAsync();
 
     private async Task<IReadOnlyList<TEvent>> LoadEventsAsync<TEvent>(string eventType) =>
-        (await Fixture.DbContext.OutboxMessages
+        (await Fixture.DbContext
+            .OutboxMessages
             .Find(item => item.TenantId == Data.TenantId && item.EventType == eventType)
-            .ToListAsync())
-        .Select(item => JsonSerializer.Deserialize<TEvent>(item.PayloadJson, EventExtensions.SerializerOptions)!)
+            .ToListAsync()).Select(item =>
+            JsonSerializer.Deserialize<TEvent>(item.PayloadJson, EventExtensions.SerializerOptions)!)
         .ToArray();
 
     private CompleteSourceBuildOnDeploymentConsumer CreateSourceBuildConsumer() => new(
         Services.GetRequiredService<CompleteSourceBuildJobOnDeployment>(),
         TimeProvider.System);
 
-    private Task ApplyDeploymentAsync(WebServiceRelease release) => new WebServiceDeploymentConsumer(
-        Services.GetRequiredService<CompleteWebServiceDeployment>(),
-        TimeProvider.System).Handle(
-        new ResourceDeploymentAppliedEvent(
-            release.Deployment.ResourceDeploymentId,
-            WebServiceResourceDeployment.ResourceType.Value,
-            release.WebServiceId,
-            "507f1f77bcf86cd799439071",
-            release.Deployment.DeploymentGeneration,
-            release.Deployment.ResourceRevision)
-        {
-            EventCore = EventCore.Create(Data.TenantId),
-        });
+    private Task ApplyDeploymentAsync(WebServiceRelease release) =>
+        new WebServiceDeploymentConsumer(
+            Services.GetRequiredService<CompleteWebServiceDeployment>(),
+            TimeProvider.System).Handle(
+            new ResourceDeploymentAppliedEvent(
+                release.Deployment.ResourceDeploymentId,
+                WebServiceResourceDeployment.ResourceType.Value,
+                release.WebServiceId,
+                "507f1f77bcf86cd799439071",
+                release.Deployment.DeploymentGeneration,
+                release.Deployment.ResourceRevision)
+            {
+                EventCore = EventCore.Create(Data.TenantId),
+            });
 
     private Task<EnsureNoWebServiceActiveSourceBuildsOutcome> CheckDeletionAsync(string webServiceId) =>
-        DbContext.RunOutcomeInTransactionAsync<EnsureNoWebServiceActiveSourceBuildsOutcome>(
-            async (transaction, cancellationToken) => transaction.Commit(
-                await Services.GetRequiredService<EnsureNoWebServiceActiveSourceBuilds>()(
-                    new EnsureNoWebServiceActiveSourceBuildsRequest(Data.TenantId, webServiceId),
-                    transaction.Session,
-                    cancellationToken)));
+        DbContext.RunOutcomeInTransactionAsync<EnsureNoWebServiceActiveSourceBuildsOutcome>(async (
+            transaction, cancellationToken) => transaction.Commit(
+            await Services.GetRequiredService<EnsureNoWebServiceActiveSourceBuilds>()(
+                new EnsureNoWebServiceActiveSourceBuildsRequest(Data.TenantId, webServiceId),
+                transaction.Session,
+                cancellationToken)));
 
     private Task<PersistDeletedSourceBuildConfigurationOutcome> DeleteConfigurationAsync() =>
         Services.GetRequiredService<DeleteSourceBuildConfiguration>()(
@@ -437,9 +441,10 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         return webService;
     }
 
-    private WebServiceSourceBuildDeploymentService CreateService(
-        IReadOnlyList<PlacementSummaryDto> deployments,
-        RequestResourceDeploymentSetApply requestSetApply) => new(
+    private WebServiceSourceBuildDeploymentService
+        CreateService(
+            IReadOnlyList<PlacementSummaryDto> deployments,
+            RequestResourceDeploymentSetApply requestSetApply) => new(
         Services.GetRequiredService<LoadWebServiceForSourceBuild>(),
         Services.GetRequiredService<RunMongoOutcomeTransaction<DeploySourceBuildWebServiceOutcome>>(),
         new FixedSetQueryService(deployments).LoadAsync,

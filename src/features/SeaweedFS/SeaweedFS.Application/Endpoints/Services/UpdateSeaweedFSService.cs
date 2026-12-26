@@ -25,13 +25,12 @@ public static class UpdateSeaweedFSServiceEndpoint
                 async (
                         [FromServices] IMediator mediator, [AsParameters] UpdateSeaweedFSServiceRequest request,
                         CancellationToken cancellationToken) =>
-                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome =>
-                        outcome switch
-                        {
-                            SeaweedFSSaved saved => Results.Accepted(
-                                value: new UpdateSeaweedFSServiceResponse(saved.SeaweedFSId, saved.Placement)),
-                            SeaweedFSCommandError error => SeaweedFSHttpMappings.MapCommandError(error),
-                        }))
+                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome => outcome switch
+                    {
+                        SeaweedFSSaved saved => Results.Accepted(
+                            value: new UpdateSeaweedFSServiceResponse(saved.SeaweedFSId, saved.Placement)),
+                        SeaweedFSCommandError error => SeaweedFSHttpMappings.MapCommandError(error),
+                    }))
             .WithName("UpdateSeaweedFSService")
             .WithDescription(
                 "Changes the tags of a SeaweedFS instance by its name. Every other field is fixed after creation: it may " +
@@ -49,7 +48,8 @@ public sealed record UpdateSeaweedFSServiceRequest(
     [FromRoute] string Name,
     [FromBody] UpdateSeaweedFSServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
-    [FromHeader(Name = ResourceETag.IfMatch)] string? IfMatch = null
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
 )
 {
     public ConfigureSeaweedFS ToCommand() => new(

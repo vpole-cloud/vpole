@@ -74,9 +74,8 @@ internal static class GitProviderAudit
         [Subject(connection)],
         [AuditChange.WithValues(AccountField, connection.AccountLogin, null)]);
 
-    public static AppendTenantAuditRecordRequest RepositoryLinkedRecord(
-        SourceRepository repository,
-        AuditActor actor) => new(
+    public static AppendTenantAuditRecordRequest
+        RepositoryLinkedRecord(SourceRepository repository, AuditActor actor) => new(
         repository.TenantId,
         RepositoryLinked,
         actor,
@@ -86,9 +85,8 @@ internal static class GitProviderAudit
             AuditChange.WithValues(BranchField, null, repository.Branch),
         ]);
 
-    public static AppendTenantAuditRecordRequest RepositoryRemovedRecord(
-        SourceRepository repository,
-        AuditActor actor) => new(
+    public static AppendTenantAuditRecordRequest
+        RepositoryRemovedRecord(SourceRepository repository, AuditActor actor) => new(
         repository.TenantId,
         RepositoryRemoved,
         actor,
@@ -98,15 +96,25 @@ internal static class GitProviderAudit
             AuditChange.WithValues(BranchField, repository.Branch, null),
         ]);
 
-    private static void Add(List<AuditChange> changes, string field, string? before, string after)
+    private static void Add(
+        List<AuditChange> changes,
+        string field,
+        string? before,
+        string after)
     {
         if (!string.Equals(before, after, StringComparison.Ordinal))
             changes.Add(AuditChange.WithValues(field, before, after));
     }
 
-    private static AuditSubject Subject(GitProviderConnection connection) =>
-        new(ConnectionNamespace, connection.Id, connection.TechnicalName, null);
+    private static AuditSubject Subject(GitProviderConnection connection) => new(
+        ConnectionNamespace,
+        connection.Id,
+        connection.TechnicalName,
+        null);
 
-    private static AuditSubject Subject(SourceRepository repository) =>
-        new(RepositoryNamespace, repository.Id, repository.TechnicalName, null);
+    private static AuditSubject Subject(SourceRepository repository) => new(
+        RepositoryNamespace,
+        repository.Id,
+        repository.TechnicalName,
+        null);
 }

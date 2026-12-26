@@ -36,10 +36,7 @@ public static class TenantEndpoints
             .MapUpdateTenantInvitationEndpoint()
             .MapUpdateTenantMemberEndpoint()
             .MapDeleteTenantMemberEndpoint();
-        app.MapGroup(PlatformRoute)
-            .WithoutTenantContext()
-            .WithTags("PlatformTenants")
-            .MapRecoverTenantOwnerEndpoint();
+        app.MapGroup(PlatformRoute).WithoutTenantContext().WithTags("PlatformTenants").MapRecoverTenantOwnerEndpoint();
 
         return app;
     }

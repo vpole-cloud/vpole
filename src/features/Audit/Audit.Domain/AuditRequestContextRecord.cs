@@ -13,12 +13,8 @@ namespace Pole.Features.Audit.Domain;
 ///     These are personal data: tenant Admins and Owners and platform administrators read them.
 /// </summary>
 public sealed record AuditRequestContextRecord(
-    [property: BsonIgnoreIfNull]
-    string? ClientAddress,
-    [property: BsonIgnoreIfNull]
-    string? UserAgent,
-    [property: BsonIgnoreIfNull]
-    string? SessionId,
-    [property: BsonIgnoreIfNull]
-    AuditNetworkRecord? Network
+    [property: BsonIgnoreIfNull] string? ClientAddress,
+    [property: BsonIgnoreIfNull] string? UserAgent,
+    [property: BsonIgnoreIfNull] string? SessionId,
+    [property: BsonIgnoreIfNull] AuditNetworkRecord? Network
 );

@@ -71,13 +71,13 @@ internal sealed class MongoPersistUpdatedTenantMemberRoles(
                 return transaction.Abort(new TenantLastOwner(request.TenantId, request.MemberId));
 
             // A role kept in a group that is being deleted ends with the group, so only new grants are admitted.
-            var granted = request.Roles.ResourceGroupRoles.Except(existingMember.ResourceGroupRoles)
+            var granted = request.Roles
+                .ResourceGroupRoles
+                .Except(existingMember.ResourceGroupRoles)
                 .Select(role => role.ResourceGroupId)
                 .ToArray();
-            if (await admitResourceGroups(
-                    new AdmitResourceGroupsRequest(tenant.Id, granted),
-                    transaction.Session,
-                    ct) is ResourceGroupsUnavailable unavailable)
+            if (await admitResourceGroups(new AdmitResourceGroupsRequest(tenant.Id, granted), transaction.Session, ct)
+                is ResourceGroupsUnavailable unavailable)
                 return transaction.Abort(unavailable);
 
             var updatedTenant = await _tenants.FindOneAndUpdateAsync(

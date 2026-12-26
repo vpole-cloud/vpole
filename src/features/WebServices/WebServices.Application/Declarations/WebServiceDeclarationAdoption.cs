@@ -149,10 +149,7 @@ internal sealed class WebServiceDeclarationAdoption(
             spec.Tags,
             spec.Exposure,
             new PlanningPlacement(groupId, scopeId, targetId, buildId),
-            new PlanningCompute(
-                computeId,
-                spec.FixedReplicas,
-                ComputeProjection(compute)),
+            new PlanningCompute(computeId, spec.FixedReplicas, ComputeProjection(compute)),
             DesiredIngress(spec, target.Target));
         if (!JsonElement.DeepEquals(projected.Identity, desired.Identity))
             return new DeclarationReadBlocked(new DeclarationReplacementRequired());

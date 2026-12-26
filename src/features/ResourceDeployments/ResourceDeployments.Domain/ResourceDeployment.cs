@@ -642,9 +642,7 @@ public sealed record ResolvedStorageConfiguration(
     string StorageClassName
 )
 {
-    public static ResolvedStorageConfiguration Create(
-        string storageProfileId,
-        string storageClassName) => new(
+    public static ResolvedStorageConfiguration Create(string storageProfileId, string storageClassName) => new(
         ResourceDeploymentValueGuard.ObjectId(storageProfileId, nameof(storageProfileId)),
         ResourceDeploymentValueGuard.Required(
             storageClassName,

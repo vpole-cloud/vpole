@@ -87,8 +87,9 @@ internal abstract class TelemetryDeclarationProvider<T>(
     public async Task<string?> ResolveAsync(
         ResolveDeclaredResourceRequest request,
         IClientSessionHandle session,
-        CancellationToken ct) =>
-        await FindByNameAsync(request.TenantId, request.Name, session, ct) is { } found ? Describe(found).Id : null;
+        CancellationToken ct) => await FindByNameAsync(request.TenantId, request.Name, session, ct) is { } found
+        ? Describe(found).Id
+        : null;
 
     public async Task<ReadCurrentDeclarationOutcome> ReadCurrentAsync(
         ReadCurrentDeclarationRequest request,
@@ -132,12 +133,7 @@ internal abstract class TelemetryDeclarationProvider<T>(
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
 
         return await ProjectAsync(
-                new TelemetryDeclarationRead(
-                    request.TenantId,
-                    request.Declaration,
-                    null,
-                    request.References,
-                    session),
+                new TelemetryDeclarationRead(request.TenantId, request.Declaration, null, request.References, session),
                 ct) switch
             {
                 DeclarationProjection desired => new GitLifecycleAdoptionPreview(found, desired, request.References),

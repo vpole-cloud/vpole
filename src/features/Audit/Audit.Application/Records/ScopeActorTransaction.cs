@@ -23,9 +23,8 @@ internal sealed class ScopeActorTransaction(
         IClientSessionHandle session,
         CancellationToken cancellationToken) => Transaction().CompleteAsync(mutation, session, cancellationToken);
 
-    private IActorTransaction Transaction() => transaction ??= factories.Select(factory => factory.Create(actors.Current))
-            .OfType<IActorTransaction>()
-            .SingleOrDefault() ??
+    private IActorTransaction Transaction() => transaction
+        ??= factories.Select(factory => factory.Create(actors.Current)).OfType<IActorTransaction>().SingleOrDefault() ??
         throw new InvalidOperationException(
             $"An actor of type {actors.Current.GetType().Name} cannot take part in a command's transaction.");
 }

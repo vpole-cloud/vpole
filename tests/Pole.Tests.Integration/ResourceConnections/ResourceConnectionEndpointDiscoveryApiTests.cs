@@ -52,7 +52,8 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
                 },
             },
         };
-        await Fixture.Database.GetCollection<WebService>("WebServices")
+        await Fixture.Database
+            .GetCollection<WebService>("WebServices")
             .ReplaceOneAsync(item => item.Id == sourceWeb.Id, sourceWeb);
         var target = Id();
         await PlaceAsync(destination, DestinationType, target);
@@ -129,7 +130,8 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
         {
             Spec = emptyWeb.Spec with { Config = emptyWeb.Spec.Config with { PortMappings = [] } },
         };
-        await Fixture.Database.GetCollection<WebService>("WebServices")
+        await Fixture.Database
+            .GetCollection<WebService>("WebServices")
             .ReplaceOneAsync(item => item.Id == emptyWeb.Id, emptyWeb);
         // Discovery is authorized in the resource's group through its owner's named locator: a type without one,
         // such as a plugin resource, is rejected before any registration lookup.
@@ -139,6 +141,7 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
             Assert.Equal(HttpStatusCode.BadRequest, unsupportedResult.StatusCode);
             Assert.Contains("resourceType", await unsupportedResult.Content.ReadAsStringAsync());
         }
+
         var emptyResult = await Client.GetFromJsonAsync<ResourceConnectionEndpointsDto>(
             $"/api/v1/resource-connections/endpoints?resourceType=pole%2Fweb-service&resourceId={empty.Id}");
         Assert.Equal("Supported", emptyResult!.Availability);
@@ -183,10 +186,12 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
         Assert.NotEqual(source.Group.DefaultIsolationScopeId, destination.Group.DefaultIsolationScopeId);
         await Fixture.DbContext.ResourceDeployments.DeleteOneAsync(item => item.ResourceId == source.Id);
         await PlaceAsync(source, SourceType, Id());
-        var sourceName = (await Fixture.Database.GetCollection<WebService>("WebServices")
+        var sourceName = (await Fixture.Database
+            .GetCollection<WebService>("WebServices")
             .Find(item => item.Id == source.Id)
             .SingleAsync()).Name;
-        var destinationName = (await Fixture.Database.GetCollection<Redis>("RedisServices")
+        var destinationName = (await Fixture.Database
+            .GetCollection<Redis>("RedisServices")
             .Find(item => item.Id == destination.Id)
             .SingleAsync()).Name;
         var response = await Client.PostAsJsonAsync(
@@ -249,7 +254,10 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
         // Discovery is authorized in each resource's group through its owner's locator.
         if (type == SourceType)
             await Fixture.DbContext.InsertWebServiceAsync(
-                Data.SeedWebService(group.Id, tenant, id: id) with { IsolationScopeId = group.DefaultIsolationScopeId });
+                Data.SeedWebService(group.Id, tenant, id: id) with
+                {
+                    IsolationScopeId = group.DefaultIsolationScopeId
+                });
         return new Reference(id, group);
     }
 

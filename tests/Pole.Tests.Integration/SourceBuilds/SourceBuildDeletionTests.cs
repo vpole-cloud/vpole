@@ -72,7 +72,8 @@ public sealed class SourceBuildDeletionTests(
 
         var completed = job.Fail(SourceBuildPhase.Queued, "test", "finished", DateTime.UtcNow);
         await DbContext.SourceBuildJobs.ReplaceOneAsync(x => x.Id == job.Id, completed);
-        (await Mediator.Send(new DeleteWebServiceRequest(service.WebServiceId, Data.TenantId, Data.User))).AssertSuccess();
+        (await Mediator.Send(new DeleteWebServiceRequest(service.WebServiceId, Data.TenantId, Data.User)))
+            .AssertSuccess();
         Assert.Single(
             await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.WebServiceId),
             record => record.ActionId == "pole/web-service.deletion-requested");
@@ -118,12 +119,17 @@ public sealed class SourceBuildDeletionTests(
         Assert.Equal(
             job.Id,
             (await Services.GetRequiredService<LoadSourceBuildJobPage>()(
-                new SourceBuildJobListQuery(TenantReadScope.AllGroups(Data.TenantId), configuration.Id, service.WebServiceId, 1, 20))).Items
-            .Single()
+                new SourceBuildJobListQuery(
+                    TenantReadScope.AllGroups(Data.TenantId),
+                    configuration.Id,
+                    service.WebServiceId,
+                    1,
+                    20))).Items.Single()
             .Id);
 
         var missingJob = Job(configuration);
-        Assert.IsType<SourceBuildConfigurationUpdateConflict>((await queue(missingJob, Requested(missingJob), TestAuditActors.User)).Value);
+        Assert.IsType<SourceBuildConfigurationUpdateConflict>(
+            (await queue(missingJob, Requested(missingJob), TestAuditActors.User)).Value);
     }
 
     [Fact]
@@ -136,7 +142,8 @@ public sealed class SourceBuildDeletionTests(
         var snapshot = await Fixture.Database.WebServices().Find(x => x.Id == configuration.WebServiceId).SingleAsync();
         var job = Job(configuration);
         Assert.IsType<SourceBuildJob>(
-            (await Services.GetRequiredService<QueueSourceBuildJob>()(job, Requested(job), TestAuditActors.User)).Value);
+            (await Services.GetRequiredService<QueueSourceBuildJob>()(job, Requested(job), TestAuditActors.User))
+            .Value);
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         var staleDeletion = await Services.GetRequiredService<BeginWebServiceDeletionOutcome>()(

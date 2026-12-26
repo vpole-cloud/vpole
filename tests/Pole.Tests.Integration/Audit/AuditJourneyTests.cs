@@ -74,7 +74,9 @@ public sealed class AuditJourneyTests(
             Assert.Equal(HttpStatusCode.Forbidden, foreignRead.StatusCode);
 
         // No record carries the password, whoever reads it.
-        var stored = await Fixture.Database.TenantAuditRecords().Find(FilterDefinition<TenantAuditRecord>.Empty)
+        var stored = await Fixture.Database
+            .TenantAuditRecords()
+            .Find(FilterDefinition<TenantAuditRecord>.Empty)
             .ToListAsync();
         Assert.All(stored, record => Assert.DoesNotContain(Password, record.ToBson().ToJson()));
     }
@@ -140,13 +142,16 @@ public sealed class AuditJourneyTests(
         using var body = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
         var clusterId = body.RootElement.GetProperty("id").GetString()!;
 
-        var deployment = await Fixture.DbContext.ResourceDeployments
+        var deployment = await Fixture.DbContext
+            .ResourceDeployments
             .Find(item => item.ResourceId == clusterId)
             .SingleAsync();
         var startedAt = deployment.UpdatedAtUtc.AddSeconds(1);
         if (deployment.State is WaitingForRuntimeCellResourceDeploymentState)
         {
-            var cell = await Fixture.DbContext.RuntimeCells.Find(item => item.Id == deployment.RuntimeCellId)
+            var cell = await Fixture.DbContext
+                .RuntimeCells
+                .Find(item => item.Id == deployment.RuntimeCellId)
                 .SingleAsync();
             await Fixture.DbContext.RuntimeCells.ReplaceOneAsync(
                 item => item.Id == cell.Id,
@@ -183,16 +188,18 @@ public sealed class AuditJourneyTests(
         string userId,
         string tenantId,
         string resourceType,
-        string resourceId) =>
-        await PageAsync(
-            userId,
-            tenantId,
-            $"/api/v1/audit-records/resource?resourceType={resourceType}&resourceId={resourceId}");
+        string resourceId) => await PageAsync(
+        userId,
+        tenantId,
+        $"/api/v1/audit-records/resource?resourceType={resourceType}&resourceId={resourceId}");
 
     private Task<AuditRecordDto[]> HistoryAsync(string userId, string tenantId) =>
         PageAsync(userId, tenantId, "/api/v1/audit-records");
 
-    private async Task<AuditRecordDto[]> PageAsync(string userId, string tenantId, string uri)
+    private async Task<AuditRecordDto[]> PageAsync(
+        string userId,
+        string tenantId,
+        string uri)
     {
         using var response = await SendAsync(userId, tenantId, uri);
         Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
@@ -201,7 +208,10 @@ public sealed class AuditJourneyTests(
         return page.Items;
     }
 
-    private Task<HttpResponseMessage> SendAsync(string userId, string tenantId, string uri)
+    private Task<HttpResponseMessage> SendAsync(
+        string userId,
+        string tenantId,
+        string uri)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.Remove(TenantHeaders.TenantId);

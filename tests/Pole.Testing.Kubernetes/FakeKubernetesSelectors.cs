@@ -71,9 +71,7 @@ internal static class FakeKubernetesSelectors
             return labels =>
             {
                 var value = Label(labels, key);
-                return include
-                    ? value is not null && values.Contains(value)
-                    : value is null || !values.Contains(value);
+                return include ? value is not null && values.Contains(value) : value is null || !values.Contains(value);
             };
         }
 
@@ -111,8 +109,8 @@ internal static class FakeKubernetesSelectors
         var (path, value) = notEqual >= 0
             ? (requirement[..notEqual].Trim(), requirement[(notEqual + 2)..].Trim())
             : (requirement[..equal].Trim(), requirement[(equal + 1)..].TrimStart('=').Trim());
-        var supported = path is "metadata.name" or "metadata.namespace" ||
-            (type.BuiltIn && SupportedFields.TryGetValue(type.Plural, out var fields) && fields.Contains(path));
+        var supported = path is "metadata.name" or "metadata.namespace" || (type.BuiltIn &&
+            SupportedFields.TryGetValue(type.Plural, out var fields) && fields.Contains(path));
         if (!supported)
             throw new NotSupportedException($"field label not supported: {path}");
         return notEqual >= 0 ? item => Field(item, path) != value : item => Field(item, path) == value;

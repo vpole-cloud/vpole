@@ -24,25 +24,24 @@ internal sealed class MongoPersistCreatedTenant(
     AppendTenantAuditRecord appendTenantAuditRecord
 )
 {
-    public Task InvokeAsync(Tenant tenant, AuditActor actor, CancellationToken cancellationToken = default) =>
-        runTransaction(
-            async (transaction, ct) =>
-            {
-                await _tenants.InsertOneAsync(transaction.Session, tenant, cancellationToken: ct);
-                await storeOutboxWrites(
-                    transaction.Session,
-                    tenant.Members
-                        .Select(member => member.UserId)
-                        .Distinct(StringComparer.Ordinal)
-                        .Select(userId => TenantAccessEventExtensions.MembershipChanged(tenant.Id, userId))
-                        .ToArray(),
-                    ct);
-                await appendPlatformAuditRecord(
-                    TenantAudit.PlatformCreatedRecord(tenant, actor),
-                    transaction.Session,
-                    ct);
-                await appendTenantAuditRecord(TenantAudit.TenantCreatedRecord(tenant, actor), transaction.Session, ct);
-                return transaction.Commit(Unit.Value);
-            },
-            cancellationToken);
+    public Task InvokeAsync(
+        Tenant tenant,
+        AuditActor actor,
+        CancellationToken cancellationToken = default) => runTransaction(
+        async (transaction, ct) =>
+        {
+            await _tenants.InsertOneAsync(transaction.Session, tenant, cancellationToken: ct);
+            await storeOutboxWrites(
+                transaction.Session,
+                tenant.Members
+                    .Select(member => member.UserId)
+                    .Distinct(StringComparer.Ordinal)
+                    .Select(userId => TenantAccessEventExtensions.MembershipChanged(tenant.Id, userId))
+                    .ToArray(),
+                ct);
+            await appendPlatformAuditRecord(TenantAudit.PlatformCreatedRecord(tenant, actor), transaction.Session, ct);
+            await appendTenantAuditRecord(TenantAudit.TenantCreatedRecord(tenant, actor), transaction.Session, ct);
+            return transaction.Commit(Unit.Value);
+        },
+        cancellationToken);
 }

@@ -66,7 +66,12 @@ public sealed class ResourceConnectionPlanningTests(
         Assert.Equal(
             [
                 new AuditSubjectRecord("pole/web-service", service.Id, service.Name, service.ResourceGroupId, null),
-                new AuditSubjectRecord("pole/resource-connection", connection.Id, "api-loopback", service.ResourceGroupId, null),
+                new AuditSubjectRecord(
+                    "pole/resource-connection",
+                    connection.Id,
+                    "api-loopback",
+                    service.ResourceGroupId,
+                    null),
             ],
             record.Subjects);
         var detail = (await Mediator.Send(new GetResourceConnectionRequest(connection.Id, connection.TenantId)))
@@ -110,8 +115,7 @@ public sealed class ResourceConnectionPlanningTests(
         var current = await Connections.Find(item => item.Id == original.Id).SingleAsync();
         Assert.Equal(recorded.Revision, current.Revision);
         Assert.Equal(recorded.Generation, current.Generation);
-        Assert.IsType<AppliedConnectionApply>(
-            Assert.IsType<ActiveResourceConnection>(current.Lifecycle).Target.Status);
+        Assert.IsType<AppliedConnectionApply>(Assert.IsType<ActiveResourceConnection>(current.Lifecycle).Target.Status);
         Assert.Equal(events, await BusinessEvents());
     }
 

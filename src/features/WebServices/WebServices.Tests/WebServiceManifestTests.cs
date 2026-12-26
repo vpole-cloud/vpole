@@ -294,7 +294,10 @@ public sealed class WebServiceManifestTests
     [InlineData("OTEL_SERVICE_NAME", "mine", "OTEL_RESOURCE_ATTRIBUTES")]
     [InlineData("OTEL_RESOURCE_ATTRIBUTES", "team=shop", "OTEL_SERVICE_NAME")]
     [InlineData("OTEL_RESOURCE_ATTRIBUTES", "team=shop, service.name=mine", "")]
-    public void OpenTelemetry_variables_of_the_user_win(string name, string value, string remaining)
+    public void OpenTelemetry_variables_of_the_user_win(
+        string name,
+        string value,
+        string remaining)
     {
         var subject = CreateSubject();
         var config = subject.WebService.Spec.Config;
@@ -313,22 +316,22 @@ public sealed class WebServiceManifestTests
         const string name = WorkloadTelemetryIdentity.ServiceNameVariable;
         var subject = CreateSubject();
         subject = WithConfig(
-            subject,
-            subject.WebService.Spec.Config with
+                subject,
+                subject.WebService.Spec.Config with
+                {
+                    SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty.Add(
+                        name,
+                        new SecretEnvironmentReference("logical-secret", "name")),
+                }) with
             {
-                SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty.Add(
-                    name,
-                    new SecretEnvironmentReference("logical-secret", "name")),
-            }) with
-        {
-            ResolvedEnvironment = [new V1EnvVar { Name = name, Value = "resolved" }],
-        };
+                ResolvedEnvironment = [new V1EnvVar { Name = name, Value = "resolved" }],
+            };
 
         Assert.Equal("resolved", TelemetryEnvironment(subject)[name]);
     }
 
-    private static WebServiceInKubernetes WithConfig(WebServiceInKubernetes subject, WebServiceConfig config) =>
-        subject with
+    private static WebServiceInKubernetes WithConfig(WebServiceInKubernetes subject, WebServiceConfig config) => subject
+        with
         {
             WebService = subject.WebService with { Spec = subject.WebService.Spec with { Config = config } },
         };
@@ -403,10 +406,7 @@ public sealed class WebServiceManifestTests
                 ConfigurationHash = "hash",
                 WebService = manifest.WebService.Redeploy(),
             }).ToDeployment(metadata)
-            .Spec
-            .Template
-            .Metadata
-            .Annotations;
+            .Spec.Template.Metadata.Annotations;
 
         Assert.Equal(["app.kubernetes.io/managed-by"], plain.Keys.Order(StringComparer.Ordinal));
         Assert.Equal(
@@ -534,7 +534,9 @@ public sealed class WebServiceManifestTests
                     ["LOG_LEVEL"] = "Debug",
                 }.ToImmutableDictionary(),
                 PortMappings = portMappings ??
-                    [new PortMapping(80, "8080", "TCP", "http"), new PortMapping(9090, "metrics", "TCP", "metrics")],
+                [
+                    new PortMapping(80, "8080", "TCP", "http"), new PortMapping(9090, "metrics", "TCP", "metrics")
+                ],
                 ConnectionEnvironmentReferences = ImmutableDictionary<string, ConnectionEnvironmentReference>.Empty,
                 SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
             },

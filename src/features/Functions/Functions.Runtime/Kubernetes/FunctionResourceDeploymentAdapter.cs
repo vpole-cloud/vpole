@@ -37,7 +37,7 @@ public sealed class FunctionResourceDeploymentAdapter(
         return ResourceEgressRules.None with
         {
             InternetAccess = revisions.ActiveRevision?.Spec.InternetAccess is true ||
-                revisions.PendingRevision?.Spec.InternetAccess is true,
+            revisions.PendingRevision?.Spec.InternetAccess is true,
         };
     }
 

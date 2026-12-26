@@ -66,8 +66,8 @@ public sealed class SeaweedFSTenantFakes
     /// <summary>Replaces the mediator result of this tenant's next requests, to prove only its HTTP mapping.</summary>
     public object? MediatorOutcome { get; set; }
 
-    private static Task<T> Unexpected<T>(string contract) =>
-        Task.FromException<T>(new InvalidOperationException($"The case did not configure {contract}."));
+    private static Task<T> Unexpected<T>(string contract) => Task.FromException<T>(
+        new InvalidOperationException($"The case did not configure {contract}."));
 }
 
 /// <summary>Uses the real mediator unless the requesting tenant's case configured an outcome.</summary>

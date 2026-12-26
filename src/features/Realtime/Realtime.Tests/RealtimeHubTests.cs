@@ -25,7 +25,11 @@ public sealed class RealtimeHubTests
             (
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
-                new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)),
+                new TenantMemberSnapshot(
+                    request.TenantId,
+                    request.UserId,
+                    TenantMembershipRole.Viewer,
+                    TestMembership.NoGroupRoles)),
             registry,
             RealtimeAccessFixture.NoResourceGroups);
         var tickets = new MemoryTickets();

@@ -165,8 +165,8 @@ internal sealed class KubernetesResourcePolicyWriter(
                         cancellationToken: cancellationToken);
                     return ResourcePolicyWriteOutcome.Applied;
                 }
-                catch (HttpOperationException exception) when (exception.Response?.StatusCode is
-                                                                   HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+                catch (HttpOperationException exception) when (exception.Response?.StatusCode is HttpStatusCode.Conflict
+                                                                   or HttpStatusCode.NotFound)
                 {
                     // Someone else changed or removed the policy. Check the deployment and read it again.
                 }
@@ -230,7 +230,9 @@ internal sealed class KubernetesResourcePolicyWriter(
         CancellationToken cancellationToken)
     {
         if (await loadDeployment(identity, cancellationToken) is
-            { DesiredOperation: not ResourceDeploymentOperation.Delete, State: not DeletedResourceDeploymentState })
+            {
+                DesiredOperation: not ResourceDeploymentOperation.Delete, State: not DeletedResourceDeploymentState
+            })
             return;
 
         await KubernetesResourcePolicyRemover.DeleteAsync(kubernetes, created, cancellationToken);
@@ -253,8 +255,10 @@ internal sealed class KubernetesResourcePolicyWriter(
             (!allowTraffic || target.NetworkPolicy.AllowsWorkloads);
     }
 
-    private static bool IsCurrent(ResourceDeployment deployment, ResourcePolicyIdentity identity, bool closing) =>
-        deployment.DesiredGeneration == identity.DeploymentDesiredGeneration &&
+    private static bool IsCurrent(
+        ResourceDeployment deployment,
+        ResourcePolicyIdentity identity,
+        bool closing) => deployment.DesiredGeneration == identity.DeploymentDesiredGeneration &&
         deployment.State is not DeletedResourceDeploymentState &&
         (closing || deployment.DesiredOperation != ResourceDeploymentOperation.Delete);
 
@@ -265,10 +269,15 @@ internal sealed class KubernetesResourcePolicyWriter(
 
     private static bool HasLabels(V1NetworkPolicy existing, IDictionary<string, string> ownership) =>
         existing.Metadata?.Labels is { } labels && ownership.All(expected =>
-            labels.TryGetValue(expected.Key, out var value) &&
-            string.Equals(value, expected.Value, StringComparison.Ordinal));
+            labels.TryGetValue(expected.Key, out var value) && string.Equals(
+                value,
+                expected.Value,
+                StringComparison.Ordinal));
 
-    private static bool CanReplace(V1NetworkPolicy existing, long desiredGeneration, long desiredTargetRevision)
+    private static bool CanReplace(
+        V1NetworkPolicy existing,
+        long desiredGeneration,
+        long desiredTargetRevision)
     {
         var annotations = existing.Metadata?.Annotations;
         if (annotations is null ||
@@ -284,7 +293,6 @@ internal sealed class KubernetesResourcePolicyWriter(
                 out var targetRevision))
             return false;
 
-        return generation <= desiredGeneration &&
-            targetRevision <= desiredTargetRevision;
+        return generation <= desiredGeneration && targetRevision <= desiredTargetRevision;
     }
 }

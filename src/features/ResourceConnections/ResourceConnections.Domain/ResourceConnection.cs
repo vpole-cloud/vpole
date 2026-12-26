@@ -86,9 +86,7 @@ public sealed record ResourceConnection(
         };
     }
 
-    public ConnectionApplyOutcome RecordApplied(
-        long expectedGeneration,
-        DateTime appliedAtUtc) => ChangeApplyStatus(
+    public ConnectionApplyOutcome RecordApplied(long expectedGeneration, DateTime appliedAtUtc) => ChangeApplyStatus(
         expectedGeneration,
         new AppliedConnectionApply(RequireUtc(appliedAtUtc, nameof(appliedAtUtc))));
 

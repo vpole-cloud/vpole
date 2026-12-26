@@ -33,8 +33,7 @@ public sealed record WorkloadTelemetryIdentity(
         var names = values.Keys.Concat(references).ToHashSet(StringComparer.Ordinal);
         var environment = new List<V1EnvVar>();
         // An SDK prefers OTEL_SERVICE_NAME, so the default would hide a name that the user gave as an attribute.
-        if (!names.Contains(ServiceNameVariable) &&
-            !NamesService(values.GetValueOrDefault(ResourceAttributesVariable)))
+        if (!names.Contains(ServiceNameVariable) && !NamesService(values.GetValueOrDefault(ResourceAttributesVariable)))
             environment.Add(new V1EnvVar { Name = ServiceNameVariable, Value = ServiceName });
         if (!names.Contains(ResourceAttributesVariable))
             environment.Add(new V1EnvVar { Name = ResourceAttributesVariable, Value = ResourceAttributes() });

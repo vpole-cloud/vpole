@@ -37,10 +37,7 @@ public abstract partial class DeclarativePipelineTestBase
         var previews = Services.GetRequiredService<GitLifecyclePreviews>();
         var preview = Assert.IsType<GitOperationPreview>(
             (await previews.CreateAsync(
-                new CreateLifecyclePreview(
-                    new GitSourceIdentity(owner.TenantId, owner.Id),
-                    owner.Revision,
-                    intent),
+                new CreateLifecyclePreview(new GitSourceIdentity(owner.TenantId, owner.Id), owner.Revision, intent),
                 default)).Value);
         var scheduled = Assert.IsType<GitLifecycleScheduled>(
             (await previews.ConfirmAsync(

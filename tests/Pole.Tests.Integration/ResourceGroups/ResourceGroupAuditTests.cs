@@ -146,8 +146,7 @@ public sealed class ResourceGroupAuditTests(
                 RuntimeCellFactory.DefaultOptions));
 
         var first = await Mediator.Send(new DeleteIsolationScopeRequest(group.Id, scope.Id, Data.TenantId, Data.User));
-        var second = await Mediator.Send(
-            new DeleteIsolationScopeRequest(group.Id, scope.Id, Data.TenantId, Data.User));
+        var second = await Mediator.Send(new DeleteIsolationScopeRequest(group.Id, scope.Id, Data.TenantId, Data.User));
 
         Assert.True(first.AssertHandlerOutcome() is IsolationScopeDeletionRequested);
         Assert.False(second.AssertHandlerOutcome() is IsolationScopeDeletionCompleted);
@@ -176,10 +175,8 @@ public sealed class ResourceGroupAuditTests(
                 failedAtUtc,
                 failedAtUtc));
 
-        var retried = await Mediator.Send(
-            new RetryRuntimeCellRequest(group.Id, cell.Id, Data.TenantId, Data.User));
-        var rejected = await Mediator.Send(
-            new RetryRuntimeCellRequest(group.Id, cell.Id, Data.TenantId, Data.User));
+        var retried = await Mediator.Send(new RetryRuntimeCellRequest(group.Id, cell.Id, Data.TenantId, Data.User));
+        var rejected = await Mediator.Send(new RetryRuntimeCellRequest(group.Id, cell.Id, Data.TenantId, Data.User));
 
         Assert.IsType<RuntimeCellDto>(retried.AssertHandlerOutcome().Value);
         Assert.IsType<RetryRuntimeCellError>(rejected.AssertHandlerOutcome().Value);

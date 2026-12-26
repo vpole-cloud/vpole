@@ -58,10 +58,7 @@ public sealed class SearchReadScopeFilterTests
     [Fact]
     public void Each_selection_gets_its_own_branch_and_types_with_the_same_selection_share_one()
     {
-        var filter = Render(
-            Scoped(Groups, Selected(GroupA)),
-            Scoped(Web, All()),
-            Scoped(Redis, Selected(GroupA)));
+        var filter = Render(Scoped(Groups, Selected(GroupA)), Scoped(Web, All()), Scoped(Redis, Selected(GroupA)));
 
         Assert.Equal(
             new BsonDocument(
@@ -98,12 +95,7 @@ public sealed class SearchReadScopeFilterTests
     [Fact]
     public void The_source_match_combines_tenant_key_prefix_and_read_scope_in_one_match()
     {
-        var query = new SearchQuery(
-            "Orders",
-            TenantId,
-            1,
-            10,
-            ListModule.OfSeq([Scoped(Web, Selected(GroupA))]));
+        var query = new SearchQuery("Orders", TenantId, 1, 10, ListModule.OfSeq([Scoped(Web, Selected(GroupA))]));
 
         var filter = RenderFilter(SearchProjectionFilters.sourceMatch(query));
 

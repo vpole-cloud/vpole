@@ -21,24 +21,25 @@ public sealed class ResourceConnectionNameRuleTests
 {
     private const string ValidId = "507f1f77bcf86cd799439011";
 
-    public static TheoryData<string, bool> Names => new()
-    {
-        { "a", true },
-        { "orders-cache", true },
-        { "orders--cache-2", true },
-        { new string('a', ResourceConnectionName.MaximumLength), true },
-        { "", false },
-        { "-", false },
-        { "1orders", false },
-        { "-orders", false },
-        { "orders-", false },
-        { "Orders", false },
-        { "orders_1", false },
-        { "orders.1", false },
-        { "orders 1", false },
-        { "\u043erders", false }, // A Cyrillic letter that looks like "o".
-        { new string('a', ResourceConnectionName.MaximumLength + 1), false },
-    };
+    public static TheoryData<string, bool> Names =>
+        new()
+        {
+            { "a", true },
+            { "orders-cache", true },
+            { "orders--cache-2", true },
+            { new string('a', ResourceConnectionName.MaximumLength), true },
+            { "", false },
+            { "-", false },
+            { "1orders", false },
+            { "-orders", false },
+            { "orders-", false },
+            { "Orders", false },
+            { "orders_1", false },
+            { "orders.1", false },
+            { "orders 1", false },
+            { "\u043erders", false }, // A Cyrillic letter that looks like "o".
+            { new string('a', ResourceConnectionName.MaximumLength + 1), false },
+        };
 
     [Theory]
     [MemberData(nameof(Names))]
@@ -56,14 +57,14 @@ public sealed class ResourceConnectionNameRuleTests
             "destination-group",
             "redis",
             ConnectionTargetSnapshot.Create(
-                    "target",
-                    "deployment",
-                    "cell",
-                    "namespace",
-                    "service",
-                    6379,
-                    6379,
-                    new ConnectionSourcePlacement("source-deployment", "cell", "namespace"))));
+                "target",
+                "deployment",
+                "cell",
+                "namespace",
+                "service",
+                6379,
+                6379,
+                new ConnectionSourcePlacement("source-deployment", "cell", "namespace"))));
 
         if (valid)
             Assert.Null(failure);
@@ -99,7 +100,9 @@ public sealed class ResourceConnectionNameRuleTests
             new ResourceGroupLocatorRegistration(
                 typeof(ResourceConnection),
                 new ResourceNotFoundProblem("not-found", "Not found", "id"),
-                (_, _, _, _) => Task.FromResult<string?>(null),
+                (
+                    _, _,
+                    _, _) => Task.FromResult<string?>(null),
                 new NamedResourceType(type.Value, "read", "write", "WebService")),
         ]);
         var endpoints = new ResourceConnectionEndpointCatalog(
@@ -110,7 +113,16 @@ public sealed class ResourceConnectionNameRuleTests
             new DeclarativeProviderRegistry(
             [
                 new DeclarativeResourceConnectionProvider(
-                    null!, locators, endpoints, null!, null!, null!, null!, null!, null!, null!),
+                    null!,
+                    locators,
+                    endpoints,
+                    null!,
+                    null!,
+                    null!,
+                    null!,
+                    null!,
+                    null!,
+                    null!),
             ]));
 
         var snapshot = compiler.Compile(
@@ -118,19 +130,19 @@ public sealed class ResourceConnectionNameRuleTests
             new ManifestFile(
                 "connection.yaml",
                 $$"""
-                apiVersion: {{ManifestCompiler.ApiVersion}}
-                kind: ResourceConnection
-                metadata:
-                  name: "{{name}}"
-                spec:
-                  source:
-                    kind: WebService
-                    name: orders
-                  destination:
-                    kind: WebService
-                    name: billing
-                  endpoint: http
-                """),
+                  apiVersion: {{ManifestCompiler.ApiVersion}}
+                  kind: ResourceConnection
+                  metadata:
+                    name: "{{name}}"
+                  spec:
+                    source:
+                      kind: WebService
+                      name: orders
+                    destination:
+                      kind: WebService
+                      name: billing
+                    endpoint: http
+                  """),
         ]);
 
         if (valid)
@@ -139,7 +151,9 @@ public sealed class ResourceConnectionNameRuleTests
             Assert.Equal("metadata.name", Assert.Single(snapshot.Diagnostics).Field);
     }
 
-    private sealed class Destination(ResourceTypeId type) : IResourceConnectionDestinationCapability
+    private sealed class Destination(
+        ResourceTypeId type
+    ) : IResourceConnectionDestinationCapability
     {
         public ResourceTypeId ResourceType => type;
 

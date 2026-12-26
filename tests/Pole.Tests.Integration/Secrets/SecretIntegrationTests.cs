@@ -644,12 +644,11 @@ public sealed partial class SecretIntegrationTests(
             IsolationScopeFactory.DefaultOptions);
         await DbContext.IsolationScopes.InsertOneAsync(scope);
         Metadata(await CreateAsync(group.TenantId, group.Id, scope.Id, "retained", "tests", Values(), default));
-        var scopeResult
-            = await Services.GetRequiredService<BeginIsolationScopeDeletion>()(
-                group.TenantId,
-                group.Id,
-                scope.Id,
-                new AuditUserActor(Data.UserId, Data.UserEmail));
+        var scopeResult = await Services.GetRequiredService<BeginIsolationScopeDeletion>()(
+            group.TenantId,
+            group.Id,
+            scope.Id,
+            new AuditUserActor(Data.UserId, Data.UserEmail));
         Assert.True(scopeResult is IsolationScopeDeletionError error && error is IsolationScopeReferenced);
         var groupResult = await Services.GetRequiredService<BeginResourceGroupDeletion>()(
             group.TenantId,
@@ -709,7 +708,12 @@ public sealed partial class SecretIntegrationTests(
             Values(),
             Data.Actor,
             default));
-        Assert.Empty((await Services.GetRequiredService<LoadSecretPage>()(TenantReadScope.AllGroups(group.TenantId), null, 50, default)).Items);
+        Assert.Empty(
+            (await Services.GetRequiredService<LoadSecretPage>()(
+                TenantReadScope.AllGroups(group.TenantId),
+                null,
+                50,
+                default)).Items);
         Assert.Equal(
             0,
             await Versions.CountDocumentsAsync(
@@ -984,16 +988,15 @@ public sealed partial class SecretIntegrationTests(
         string name,
         string purpose,
         Dictionary<string, string> values,
-        CancellationToken ct) =>
-        (await Services.GetRequiredService<PersistCreatedSecret>()(
-            tenantId,
-            groupId,
-            scopeId,
-            name,
-            purpose,
-            values,
-            Data.Actor,
-            ct)).Value;
+        CancellationToken ct) => (await Services.GetRequiredService<PersistCreatedSecret>()(
+        tenantId,
+        groupId,
+        scopeId,
+        name,
+        purpose,
+        values,
+        Data.Actor,
+        ct)).Value;
 
     private async Task<object?> RotateAsync(
         string tenantId,

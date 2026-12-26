@@ -93,7 +93,9 @@ internal sealed class AuditNetworkLookup(
     ///     One configured file and the reader of its last readable version. Files are read into memory, so a
     ///     replaced reader holds no file handle and is left to the garbage collector while lookups may still use it.
     /// </summary>
-    private sealed class DatabaseFile(AuditNetworkDatabaseSettings settings)
+    private sealed class DatabaseFile(
+        AuditNetworkDatabaseSettings settings
+    )
     {
         private readonly Lock _gate = new();
         private State? _state;
@@ -124,8 +126,7 @@ internal sealed class AuditNetworkLookup(
         {
             try
             {
-                return file.LinkTarget is not null &&
-                       file.ResolveLinkTarget(returnFinalTarget: true) is FileInfo target
+                return file.LinkTarget is not null && file.ResolveLinkTarget(returnFinalTarget: true) is FileInfo target
                     ? target
                     : file;
             }

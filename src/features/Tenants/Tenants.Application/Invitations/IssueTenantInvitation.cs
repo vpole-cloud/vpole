@@ -19,7 +19,10 @@ public sealed record InvitationIssuer(
     TenantInvitationIssuerKind Kind
 );
 
-public union IssuedTenantInvitation(TenantInvitation, InvitationAlreadyPending, InvitationEncryptionUnavailable);
+public union IssuedTenantInvitation(
+    TenantInvitation,
+    InvitationAlreadyPending,
+    InvitationEncryptionUnavailable);
 
 /// <summary>The live pending invitation that a reissue superseded, and its next revision.</summary>
 public sealed record ReplacedTenantInvitation(
@@ -100,11 +103,13 @@ internal sealed class IssueTenantInvitation(
         IClientSessionHandle session,
         Tenant tenant,
         string normalizedEmail,
-        CancellationToken ct) => await invitations
-        .Find(session, InvitationFilters.ById(InvitationIdentity.Slot(tenant.Id, normalizedEmail)))
+        CancellationToken ct) => await invitations.Find(
+            session,
+            InvitationFilters.ById(InvitationIdentity.Slot(tenant.Id, normalizedEmail)))
         .SingleOrDefaultAsync(ct);
 
-    private bool IsLive([NotNullWhen(true)] TenantInvitation? invitation) => invitation is { Status: TenantInvitationStatus.Pending } &&
+    private bool IsLive([NotNullWhen(true)] TenantInvitation? invitation) =>
+        invitation is { Status: TenantInvitationStatus.Pending } &&
         invitation.ExpiresAtUtc > timeProvider.GetUtcNow().UtcDateTime;
 
     private async Task<CreatedTenantInvitation> CreateAsync(

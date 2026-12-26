@@ -152,8 +152,7 @@ public sealed class UpdateWebServiceImageTagHandler(
                     transaction.Session,
                     webService,
                     updatedWebService,
-                    updatedWebService.ToUpdatedEvent(
-                        WebServiceDeploymentWorkflow.ToEventDeployment(updatedPlacement)),
+                    updatedWebService.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployment(updatedPlacement)),
                     ct);
                 if (persisted is WebServiceUpdateConflict persistenceError)
                     return transaction.Abort(Error(new UpdateWebServiceImageTagError(persistenceError)));

@@ -36,7 +36,10 @@ public sealed class AppendTenantAuditRecordTests(
         {
             await fixture.Transactions.InvokeOutcomeAsync<string>(async (transaction, ct) =>
             {
-                await changes.InsertOneAsync(transaction.Session, new BsonDocument("_id", ResourceId), cancellationToken: ct);
+                await changes.InsertOneAsync(
+                    transaction.Session,
+                    new BsonDocument("_id", ResourceId),
+                    cancellationToken: ct);
                 await append(Request(TenantId), transaction.Session, ct);
                 return transaction.Commit("committed");
             });
@@ -62,7 +65,10 @@ public sealed class AppendTenantAuditRecordTests(
 
         await fixture.Transactions.InvokeOutcomeAsync<string>(async (transaction, ct) =>
         {
-            await changes.InsertOneAsync(transaction.Session, new BsonDocument("_id", ResourceId), cancellationToken: ct);
+            await changes.InsertOneAsync(
+                transaction.Session,
+                new BsonDocument("_id", ResourceId),
+                cancellationToken: ct);
             await append(Request(TenantId), transaction.Session, ct);
             return transaction.Abort("conflict");
         });
@@ -150,9 +156,7 @@ public sealed class AppendTenantAuditRecordTests(
         await Assert.ThrowsAsync<InvalidOperationException>(() => append([Request(TenantId)], session));
 
         var records = await fixture.Records.Find(FilterDefinition<TenantAuditRecord>.Empty).ToListAsync();
-        Assert.Equal(
-            ["2", "3"],
-            records.Select(record => Assert.Single(record.Changes).Values!.After!).Order());
+        Assert.Equal(["2", "3"], records.Select(record => Assert.Single(record.Changes).Values!.After!).Order());
         Assert.Equal(2, records.Select(record => record.Id).Distinct().Count());
     }
 

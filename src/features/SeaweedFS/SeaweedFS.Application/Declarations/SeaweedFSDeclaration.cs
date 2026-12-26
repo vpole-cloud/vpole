@@ -102,9 +102,7 @@ internal static class SeaweedFSDeclarations
             DeclarationFieldPaths.StorageSizeGb);
         DeclarationJson.Require(DeclarationNames.Valid(value.Storage.Profile), DeclarationFieldPaths.StorageProfile);
         // Existing PostgreSQL metadata replaces the dedicated CNPG cluster of a replicated instance only.
-        DeclarationJson.Require(
-            value.Metadata is null || value.DomainMode == SeaweedFSMode.Replicated,
-            MetadataField);
+        DeclarationJson.Require(value.Metadata is null || value.DomainMode == SeaweedFSMode.Replicated, MetadataField);
         DeclarationJson.Require(
             value.Metadata is null || DeclarationNames.Valid(value.Metadata.PostgresCluster),
             MetadataPostgresField);

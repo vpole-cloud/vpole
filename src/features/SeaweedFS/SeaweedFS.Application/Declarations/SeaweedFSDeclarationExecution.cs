@@ -129,8 +129,8 @@ internal sealed class SeaweedFSDeclarationExecution(
             operation,
             SeaweedFSDeclarationError.MetadataPostgresUnavailable),
         PostgresManagedDatabaseIneligible => Rejected(operation, SeaweedFSDeclarationError.MetadataPostgresIneligible),
-        PostgresManagedDatabaseProtectionUnavailable or ManagedSecretEncryptionUnavailable or
-            ManagedSecretReferenceRejected or ManagedSecretChanged or ManagedSecretUnavailable => Rejected(
+        PostgresManagedDatabaseProtectionUnavailable or ManagedSecretEncryptionUnavailable
+            or ManagedSecretReferenceRejected or ManagedSecretChanged or ManagedSecretUnavailable => Rejected(
                 operation,
                 SeaweedFSDeclarationError.CredentialUnavailable),
         QuotaExecutionError => Rejected(operation, SeaweedFSDeclarationError.QuotaUnavailable),
@@ -146,6 +146,7 @@ internal sealed class SeaweedFSDeclarationExecution(
         _ => throw new ArgumentOutOfRangeException(nameof(reference)),
     };
 
-    private static GitOperationResult Rejected(GitOperation operation, SeaweedFSDeclarationError reason) =>
-        new(operation.ResourceId, new SeaweedFSDeclarationRejected(reason));
+    private static GitOperationResult Rejected(GitOperation operation, SeaweedFSDeclarationError reason) => new(
+        operation.ResourceId,
+        new SeaweedFSDeclarationRejected(reason));
 }

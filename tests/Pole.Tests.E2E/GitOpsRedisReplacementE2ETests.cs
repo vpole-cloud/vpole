@@ -241,8 +241,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 new
                 {
                     resourceGroup = group,
-                    placement
-                        = new { deploymentTarget = target, computeProfile = profile },
+                    placement = new { deploymentTarget = target, computeProfile = profile },
                     storage = new { sizeGb = 1, profile = profile },
                     tags = Array.Empty<string>(),
                 }),

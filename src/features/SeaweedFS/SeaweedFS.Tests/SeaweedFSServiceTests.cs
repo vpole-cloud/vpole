@@ -27,7 +27,8 @@ public sealed class SeaweedFSServiceTests
     public void Managed_bucket_names_match_the_operator_and_filer(string name, bool accepted)
     {
         var id = ObjectId.GenerateNewId().ToString();
-        var result = new CreateSeaweedFSBucketValidator().Validate(new CreateSeaweedFSBucketRequest(id, new(name), id, TestUser));
+        var result = new CreateSeaweedFSBucketValidator().Validate(
+            new CreateSeaweedFSBucketRequest(id, new(name), id, TestUser));
         Assert.Equal(accepted, result.IsValid);
     }
 
@@ -113,7 +114,11 @@ public sealed class SeaweedFSServiceTests
         var service = NewService();
         var instancePurge = Assert.IsType<PurgingSeaweedFSLifecycle>(
             service.BeginDeletion(now, TimeSpan.FromHours(6)).BeginPurge().Lifecycle);
-        var bucket = SeaweedFSBucket.Create(service.TenantId, service.Id, "assets", ObjectId.GenerateNewId().ToString());
+        var bucket = SeaweedFSBucket.Create(
+            service.TenantId,
+            service.Id,
+            "assets",
+            ObjectId.GenerateNewId().ToString());
         var deletedBucket = bucket.BeginDeletion(now.AddHours(-1), TimeSpan.FromHours(2));
 
         var inherited = bucket.BeginPurge(instancePurge);
@@ -142,7 +147,11 @@ public sealed class SeaweedFSServiceTests
     {
         var now = new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc);
         var service = NewService();
-        var bucket = SeaweedFSBucket.Create(service.TenantId, service.Id, "assets", ObjectId.GenerateNewId().ToString());
+        var bucket = SeaweedFSBucket.Create(
+            service.TenantId,
+            service.Id,
+            "assets",
+            ObjectId.GenerateNewId().ToString());
 
         Assert.Equal(2, bucket.RotateCredentials().Revision);
         Assert.Equal(["blue"], service.ActivatePrepared(["blue"]).Tags);

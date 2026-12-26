@@ -133,7 +133,10 @@ internal sealed class GitHubSetupService(
 
     private string FrontendRedirect(string status, string reason) => FrontendRedirect(status, "reason", reason);
 
-    private string FrontendRedirect(string status, string key, string value) => QueryHelpers.AddQueryString(
+    private string FrontendRedirect(
+        string status,
+        string key,
+        string value) => QueryHelpers.AddQueryString(
         options.FrontendBaseUrl.TrimEnd('/') + "/integrations",
         new Dictionary<string, string?>
         {

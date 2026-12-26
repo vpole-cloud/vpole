@@ -21,65 +21,66 @@ public sealed class SourceBuildsRoleMatrixTests(
     private const string ConfigurationPlaceholder = "{configuration}";
     private const string JobPlaceholder = "{job}";
 
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "list build configurations",
-            "GET",
-            "/api/v1/source-build-configurations",
-            SourceBuildsPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "list build jobs",
-            "GET",
-            "/api/v1/source-build-jobs",
-            SourceBuildsPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "read build job",
-            "GET",
-            $"/api/v1/source-build-jobs/{JobPlaceholder}",
-            SourceBuildsPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "read build logs",
-            "GET",
-            $"/api/v1/source-build-jobs/{JobPlaceholder}/logs?webServiceId={WebServicePlaceholder}",
-            SourceBuildsPermissions.LogsRead,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "create build configuration",
-            "POST",
-            "/api/v1/source-build-configurations",
-            SourceBuildsPermissions.Write,
-            TenantRole.Member,
-            new
-            {
-                technicalName = "role-matrix-create",
-                sourceRepositoryId = GuardedAction.NewId(),
-                webServiceId = WebServicePlaceholder,
-                recipe = new { dockerfile = "FROM scratch" },
-            }),
-        new GuardedAction(
-            "update build configuration",
-            "PUT",
-            $"/api/v1/source-build-configurations/{ConfigurationPlaceholder}",
-            SourceBuildsPermissions.Write,
-            TenantRole.Member,
-            new { recipe = new { dockerfile = "FROM busybox" }, expectedRevision = 999 }),
-        new GuardedAction(
-            "start build",
-            "POST",
-            $"/api/v1/source-build-configurations/{ConfigurationPlaceholder}/builds",
-            SourceBuildsPermissions.Write,
-            TenantRole.Member),
-        new GuardedAction(
-            "delete build configuration",
-            "DELETE",
-            $"/api/v1/source-build-configurations/{ConfigurationPlaceholder}",
-            SourceBuildsPermissions.Delete,
-            TenantRole.Member),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "list build configurations",
+                "GET",
+                "/api/v1/source-build-configurations",
+                SourceBuildsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "list build jobs",
+                "GET",
+                "/api/v1/source-build-jobs",
+                SourceBuildsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "read build job",
+                "GET",
+                $"/api/v1/source-build-jobs/{JobPlaceholder}",
+                SourceBuildsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "read build logs",
+                "GET",
+                $"/api/v1/source-build-jobs/{JobPlaceholder}/logs?webServiceId={WebServicePlaceholder}",
+                SourceBuildsPermissions.LogsRead,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "create build configuration",
+                "POST",
+                "/api/v1/source-build-configurations",
+                SourceBuildsPermissions.Write,
+                TenantRole.Member,
+                new
+                {
+                    technicalName = "role-matrix-create",
+                    sourceRepositoryId = GuardedAction.NewId(),
+                    webServiceId = WebServicePlaceholder,
+                    recipe = new { dockerfile = "FROM scratch" },
+                }),
+            new GuardedAction(
+                "update build configuration",
+                "PUT",
+                $"/api/v1/source-build-configurations/{ConfigurationPlaceholder}",
+                SourceBuildsPermissions.Write,
+                TenantRole.Member,
+                new { recipe = new { dockerfile = "FROM busybox" }, expectedRevision = 999 }),
+            new GuardedAction(
+                "start build",
+                "POST",
+                $"/api/v1/source-build-configurations/{ConfigurationPlaceholder}/builds",
+                SourceBuildsPermissions.Write,
+                TenantRole.Member),
+            new GuardedAction(
+                "delete build configuration",
+                "DELETE",
+                $"/api/v1/source-build-configurations/{ConfigurationPlaceholder}",
+                SourceBuildsPermissions.Delete,
+                TenantRole.Member),
+        };
 
     [Theory]
     [MemberData(nameof(Actions))]

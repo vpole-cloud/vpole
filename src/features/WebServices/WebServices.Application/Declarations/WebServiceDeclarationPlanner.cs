@@ -219,10 +219,7 @@ internal sealed class WebServiceDeclarationPlanner(
             spec.Tags,
             spec.Exposure,
             new PlanningPlacement(groupId, scope.IsolationScopeId, targetId),
-            new PlanningCompute(
-                profileId,
-                spec.FixedReplicas,
-                ComputeProjection(compute)),
+            new PlanningCompute(profileId, spec.FixedReplicas, ComputeProjection(compute)),
             DesiredIngress(spec, targetSnapshot.Target));
     }
 

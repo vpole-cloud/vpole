@@ -38,7 +38,8 @@ public sealed class BlockedPlanApiTests(
     {
         var source = await Create(files: [RedisManifest(), GroupManifest("kept")]);
         await Run(source.Id);
-        var redis = await Fixture.Database.GetCollection<Redis>("RedisServices")
+        var redis = await Fixture.Database
+            .GetCollection<Redis>("RedisServices")
             .Find(item => item.TenantId == Data.TenantId)
             .SingleAsync();
         var service = await Fixture.DbContext.InsertWebServiceAsync(Data.SeedWebService(redis.ResourceGroupId));
@@ -136,7 +137,8 @@ public sealed class BlockedPlanApiTests(
         Assert.Equal(Retained, problem.GetProperty("reason").GetString());
         foreach (var answer in new[] { problem, diagnostic })
         {
-            Assert.False(answer.TryGetProperty("resource", out var resource) && resource.ValueKind != JsonValueKind.Null);
+            Assert.False(
+                answer.TryGetProperty("resource", out var resource) && resource.ValueKind != JsonValueKind.Null);
             Assert.Empty(answer.GetProperty("blockers").EnumerateArray());
             AssertCounts(answer, 0, 2);
             Assert.DoesNotContain("scope-", answer.GetRawText());
@@ -214,11 +216,15 @@ public sealed class BlockedPlanApiTests(
         return (await response.Content.ReadFromJsonAsync<RepositorySourceView>())!;
     }
 
-    private Task<ResourceGroup> Group(string name) => Fixture.Database.GetCollection<ResourceGroup>("ResourceGroups")
+    private Task<ResourceGroup> Group(string name) => Fixture.Database
+        .GetCollection<ResourceGroup>("ResourceGroups")
         .Find(item => item.TenantId == Data.TenantId && item.Name == name)
         .SingleAsync();
 
-    private async Task<IsolationScope> AddScope(ResourceGroup group, string name, bool deleting = false)
+    private async Task<IsolationScope> AddScope(
+        ResourceGroup group,
+        string name,
+        bool deleting = false)
     {
         var scope = IsolationScopeFactory.CreateAdditional(
             Data.TenantId,
@@ -231,14 +237,21 @@ public sealed class BlockedPlanApiTests(
         return scope;
     }
 
-    private static void AssertResource(JsonElement resource, string kind, string name, string id)
+    private static void AssertResource(
+        JsonElement resource,
+        string kind,
+        string name,
+        string id)
     {
         Assert.Equal(kind, resource.GetProperty("kind").GetString());
         Assert.Equal(name, resource.GetProperty("name").GetString());
         Assert.Equal(id, resource.GetProperty("resourceId").GetString());
     }
 
-    private static void AssertCounts(JsonElement answer, int omitted, int hidden)
+    private static void AssertCounts(
+        JsonElement answer,
+        int omitted,
+        int hidden)
     {
         Assert.Equal(omitted, answer.GetProperty("omittedBlockerCount").GetInt32());
         Assert.Equal(hidden, answer.GetProperty("hiddenBlockerCount").GetInt32());

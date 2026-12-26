@@ -77,9 +77,9 @@ public sealed class WebServiceConnectionUseScopeTests(
         var service = await SeedServiceAsync();
         var concealed = await ConnectAsync(service, hidden);
         var current = Host(concealed);
-        await Fixture.Database.WebServices().ReplaceOneAsync(
-            item => item.Id == service.Id,
-            service with { Spec = Spec(current).ToDomain() });
+        await Fixture.Database
+            .WebServices()
+            .ReplaceOneAsync(item => item.Id == service.Id, service with { Spec = Spec(current).ToDomain() });
         EditOnly(visible);
 
         Assert.Equal(Authorized, (await UpdateAsync(service, current)).Code);
@@ -87,7 +87,9 @@ public sealed class WebServiceConnectionUseScopeTests(
 
         var port = await UpdateAsync(service, current, current with { ValueKind = "Port" });
         Assert.Equal((HttpStatusCode.NotFound, ConnectionNotFound), (port.Status, port.Code));
-        var key = await UpdateAsync(service, new ConnectionEnvironmentReferenceDto(concealed, "Configuration", "Database"));
+        var key = await UpdateAsync(
+            service,
+            new ConnectionEnvironmentReferenceDto(concealed, "Configuration", "Database"));
         Assert.Equal((HttpStatusCode.NotFound, ConnectionNotFound), (key.Status, key.Code));
     }
 
@@ -140,10 +142,7 @@ public sealed class WebServiceConnectionUseScopeTests(
     }
 
     private Task<WebService> SeedServiceAsync() => Fixture.DbContext.InsertWebServiceAsync(
-        Data.SeedWebService(
-            visible.Id,
-            id: ObjectId.GenerateNewId().ToString(),
-            activeRevision: OldRevision + 1));
+        Data.SeedWebService(visible.Id, id: ObjectId.GenerateNewId().ToString(), activeRevision: OldRevision + 1));
 
     private async Task<string> ConnectAsync(WebService service, ResourceGroup destination) =>
         (await Fixture.Database.InsertResourceConnectionAsync(

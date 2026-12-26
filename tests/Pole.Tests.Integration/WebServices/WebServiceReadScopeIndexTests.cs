@@ -42,8 +42,12 @@ public sealed class WebServiceReadScopeIndexTests(
             "one" => TenantReadScope.AllGroups(tenant).Narrow(groups[3]),
             _ => TenantReadScope.SelectedGroups(tenant, []),
         };
-        var filter = Builders<WebService>.Filter.ForReadScope(scope)
-            .Render(new RenderArgs<WebService>(BsonSerializer.LookupSerializer<WebService>(), BsonSerializer.SerializerRegistry));
+        var filter = Builders<WebService>.Filter
+            .ForReadScope(scope)
+            .Render(
+                new RenderArgs<WebService>(
+                    BsonSerializer.LookupSerializer<WebService>(),
+                    BsonSerializer.SerializerRegistry));
 
         var find = await ExplainAsync(
             new BsonDocument

@@ -137,8 +137,9 @@ public sealed class OperationAccessDeclarationTests
     [Fact]
     public async Task StoredTargetsWithoutAResolverPreventStartup()
     {
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api =>
-            api.MapDelete("/cs/{Id}", ([AsParameters] UnresolvedStoredTargetsRequest request) => request.TenantId)));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api => api.MapDelete(
+            "/cs/{Id}",
+            ([AsParameters] UnresolvedStoredTargetsRequest request) => request.TenantId)));
 
         Assert.Contains("no stored-target resolver is registered", error.Message);
     }
@@ -152,7 +153,9 @@ public sealed class OperationAccessDeclarationTests
                 new("unlocated.not-found", "Not found", "id"),
                 new NamedResourceType("test/unlocated", ReadPermission, GroupPermission))));
 
-        Assert.Contains($"permission '{ReadPermission}', which is not a declared resource-group permission", error.Message);
+        Assert.Contains(
+            $"permission '{ReadPermission}', which is not a declared resource-group permission",
+            error.Message);
     }
 
     [Fact]
@@ -168,8 +171,9 @@ public sealed class OperationAccessDeclarationTests
     [Fact]
     public async Task ATargetOnATenantScopedPermissionPreventsStartup()
     {
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api =>
-            api.MapGet("/cs", ([AsParameters] TenantScopedTargetRequest request) => request.TenantId)));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api => api.MapGet(
+            "/cs",
+            ([AsParameters] TenantScopedTargetRequest request) => request.TenantId)));
 
         Assert.Contains($"permission '{ReadPermission}' is not resource-group-scoped", error.Message);
     }
@@ -177,8 +181,9 @@ public sealed class OperationAccessDeclarationTests
     [Fact]
     public async Task ATargetedResourceWithoutALocatorPreventsStartup()
     {
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api =>
-            api.MapGet("/cs/{Id}", ([AsParameters] UnlocatedResourceRequest request) => request.TenantId)));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(api => api.MapGet(
+            "/cs/{Id}",
+            ([AsParameters] UnlocatedResourceRequest request) => request.TenantId)));
 
         Assert.Contains("has no registered resource-group locator", error.Message);
     }
@@ -207,9 +212,8 @@ public sealed class OperationAccessDeclarationTests
     private static Endpoint[] Endpoints(WebApplication app) =>
         ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).ToArray();
 
-    private static Task<WebApplication> StartAsync(
-        Action<RouteGroupBuilder> map,
-        params TenantPermissionSet[] extra) => StartAsync(map, null, extra);
+    private static Task<WebApplication> StartAsync(Action<RouteGroupBuilder> map, params TenantPermissionSet[] extra) =>
+        StartAsync(map, null, extra);
 
     private static async Task<WebApplication> StartAsync(
         Action<RouteGroupBuilder> map,
@@ -242,20 +246,27 @@ public sealed class OperationAccessDeclarationTests
     }
 
     [RequiresTenantPermission(ReadPermission)]
-    private sealed record DeclaredRequest([FromTenantHeader] string TenantId) : IMediatorRequest<string>, ITenantOperation;
+    private sealed record DeclaredRequest(
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantOperation;
 
-    private sealed record UndeclaredRequest([FromTenantHeader] string TenantId)
-        : IMediatorRequest<string>, ITenantOperation;
+    private sealed record UndeclaredRequest(
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantOperation;
 
     [RequiresTenantPermission("test/fixtures.unknown")]
-    private sealed record UnknownPermissionRequest([FromTenantHeader] string TenantId)
-        : IMediatorRequest<string>, ITenantOperation;
+    private sealed record UnknownPermissionRequest(
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantOperation;
 
     [RequiresTenantPermission(ReadPermission)]
-    private sealed record CredentialPermissionRequest([FromQuery] string? Name)
-        : IMediatorRequest<string>, ICredentialOperation;
+    private sealed record CredentialPermissionRequest(
+        [FromQuery] string? Name
+    ) : IMediatorRequest<string>, ICredentialOperation;
 
-    private sealed record UnclassifiedRequest([FromQuery] string? Name) : IMediatorRequest<string>;
+    private sealed record UnclassifiedRequest(
+        [FromQuery] string? Name
+    ) : IMediatorRequest<string>;
 
     private sealed record Fixture(
         string TenantId,
@@ -269,8 +280,10 @@ public sealed class OperationAccessDeclarationTests
 
     private sealed class FixtureLocator : IResourceGroupLocator<Fixture>
     {
-        public Task<string?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken) =>
-            Task.FromResult<string?>(null);
+        public Task<string?> LocateAsync(
+            TenantReadScope scope,
+            string resourceId,
+            CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
 
     [RequiresTenantPermission(GroupPermission)]
@@ -289,16 +302,19 @@ public sealed class OperationAccessDeclarationTests
     ) : IMediatorRequest<string>, ITenantResourceGroupTarget;
 
     [RequiresTenantPermission(GroupPermission)]
-    private sealed record GroupListRequest([FromTenantHeader] string TenantId)
-        : IMediatorRequest<string>, ITenantReadScopedOperation;
+    private sealed record GroupListRequest(
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantReadScopedOperation;
 
     [RequiresTenantPermission(GroupPermission)]
-    private sealed record UntargetedGroupRequest([FromTenantHeader] string TenantId)
-        : IMediatorRequest<string>, ITenantOperation;
+    private sealed record UntargetedGroupRequest(
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantOperation;
 
     [RequiresTenantPermission(ReadPermission)]
-    private sealed record TenantScopedTargetRequest([FromTenantHeader] string TenantId)
-        : IMediatorRequest<string>, ITenantReadScopedOperation;
+    private sealed record TenantScopedTargetRequest(
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantReadScopedOperation;
 
     [RequiresTenantPermission(GroupPermission)]
     private sealed record UnlocatedResourceRequest(
@@ -320,8 +336,9 @@ public sealed class OperationAccessDeclarationTests
     }
 
     [RequiresTenantPermission(GroupPermission)]
-    private sealed record AllGroupsRequest([FromTenantHeader] string TenantId)
-        : IMediatorRequest<string>, ITenantAllResourceGroupsOperation;
+    private sealed record AllGroupsRequest(
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantAllResourceGroupsOperation;
 
     [RequiresTenantPermission(GroupPermission)]
     private sealed record MultiResourceRequest(
@@ -365,11 +382,14 @@ public sealed class OperationAccessDeclarationTests
 
     private sealed class UnlocatedLocator : IResourceGroupLocator<Unlocated>
     {
-        public Task<string?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken) =>
-            Task.FromResult<string?>(null);
+        public Task<string?> LocateAsync(
+            TenantReadScope scope,
+            string resourceId,
+            CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
 
     [RequiresTenantPermission(ReadPermission)]
-    private sealed record AmbiguousRequest([FromTenantHeader] string TenantId)
-        : IMediatorRequest<string>, ITenantOperation, ISelfServiceOperation;
+    private sealed record AmbiguousRequest(
+        [FromTenantHeader] string TenantId
+    ) : IMediatorRequest<string>, ITenantOperation, ISelfServiceOperation;
 }

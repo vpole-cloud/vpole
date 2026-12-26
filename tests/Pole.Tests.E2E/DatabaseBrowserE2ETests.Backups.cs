@@ -40,7 +40,8 @@ public sealed partial class DatabaseBrowserE2ETests
                 "/api/v1/postgres/",
                 new
                 {
-                    name = "before-recovery", resourceGroupId = group, version = 17, instances = 1, storage = 1, password,
+                    name = "before-recovery", resourceGroupId = group, version = 17, instances = 1, storage = 1,
+                    password,
                     storageProfileId = profiles.ProfileId, placement = new { deploymentTargetId = profiles.TargetId },
                 },
                 ct);
@@ -194,7 +195,8 @@ public sealed partial class DatabaseBrowserE2ETests
                         {
                             idempotencyKey = Guid.NewGuid().ToString("N"),
                             name = useTime ? "at-selected-time" : "at-first-backup",
-                            backupId = useTime ? null : firstId, targetTime = useTime ? targetTime : null, confirmed = true,
+                            backupId = useTime ? null : firstId, targetTime = useTime ? targetTime : null,
+                            confirmed = true,
                             storageGiB = useTime ? 2 : (int?)null,
                         },
                         ct);

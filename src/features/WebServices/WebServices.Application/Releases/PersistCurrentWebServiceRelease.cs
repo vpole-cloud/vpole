@@ -27,7 +27,8 @@ internal sealed class MongoPersistCurrentWebServiceRelease(
     {
         WebServicePersistenceGuards.EnsureTransaction(session, "Web service release persistence");
         var pending = WebServiceReleaseFilters.PendingForWebService(release.TenantId, release.WebServiceId);
-        var supersededIds = await releases.Find(session, pending).Project(item => item.Id).ToListAsync(cancellationToken);
+        var supersededIds
+            = await releases.Find(session, pending).Project(item => item.Id).ToListAsync(cancellationToken);
         if (supersededIds.Count > 0)
         {
             await releases.UpdateManyAsync(

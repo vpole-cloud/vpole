@@ -129,7 +129,8 @@ public static class OperationAccess
             return $"Tenant operation '{operationType.FullName}' declares no required permission.";
 
         if (permission is not null && kinds[0] != OperationAccessKind.Tenant)
-            return $"Operation '{operationType.FullName}' is not a tenant operation but declares permission '{permission}'.";
+            return
+                $"Operation '{operationType.FullName}' is not a tenant operation but declares permission '{permission}'.";
 
         if (permission is not null && catalog is not null && !catalog.Contains(permission))
             return $"Operation '{operationType.FullName}' requires undeclared permission '{permission}'.";
@@ -176,16 +177,16 @@ public static class OperationAccess
 
         return declarations[0] switch
         {
-            { Kind: ResourceGroupDeclarationKind.Resource, ResourceType: { } resource }
-                when !locators.Contains(resource) =>
+            { Kind: ResourceGroupDeclarationKind.Resource, ResourceType: { } resource } when
+                !locators.Contains(resource) =>
                 $"Operation '{operationType.FullName}' targets resource '{resource.FullName}', which has no " +
                 $"registered resource-group locator.",
-            { Kind: ResourceGroupDeclarationKind.ResourceByName, ResourceType: { } resource }
-                when locators.Find(resource) is not { FindsByName: true } =>
+            { Kind: ResourceGroupDeclarationKind.ResourceByName, ResourceType: { } resource } when
+                locators.Find(resource) is not { FindsByName: true } =>
                 $"Operation '{operationType.FullName}' names a resource '{resource.FullName}', which has no " +
                 $"registered locator by name.",
-            { Kind: ResourceGroupDeclarationKind.ResourceGroupByName }
-                when locators.ResourceGroup is not { FindsByName: true } =>
+            { Kind: ResourceGroupDeclarationKind.ResourceGroupByName } when locators.ResourceGroup is not
+                    { FindsByName: true } =>
                 $"Operation '{operationType.FullName}' names a resource group, but no locator finds groups by name.",
             _ => null,
         };

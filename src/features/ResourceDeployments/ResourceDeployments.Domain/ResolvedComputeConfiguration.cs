@@ -230,8 +230,10 @@ public sealed record ResolvedComputeConfiguration(
             KubernetesValueGuard.OptionalDnsSubdomain(runtimeClassName, nameof(runtimeClassName)));
     }
 
-    public bool Uses(string computeProfileId) =>
-        string.Equals(ComputeProfileId, computeProfileId, StringComparison.Ordinal);
+    public bool Uses(string computeProfileId) => string.Equals(
+        ComputeProfileId,
+        computeProfileId,
+        StringComparison.Ordinal);
 
     private static ImmutableList<ResolvedComputeExtendedResource> NormalizeExtendedResources(
         IEnumerable<ResolvedComputeExtendedResource>? extendedResources)

@@ -55,7 +55,8 @@ public static class ResourceGroupApplicationRegistration
     {
         services.AddResourceGroupsAuthorization();
         services.AddResourceGroupHttpMappings();
-        services.AddSingleton(RealtimeTopic.GroupScoped<ResourceGroup>("resource-groups", ResourceGroupsPermissions.Read));
+        services.AddSingleton(
+            RealtimeTopic.GroupScoped<ResourceGroup>("resource-groups", ResourceGroupsPermissions.Read));
         // Inventory resource IDs are logical workloads of any type: they filter hints like the inventory list.
         services.AddSingleton(RealtimeTopic.GroupScoped("workspace-inventory", ResourceGroupsPermissions.Read));
         services.AddSingleton<SearchSourceType>(ResourceGroupSearchProjection.SourceType);

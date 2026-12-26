@@ -40,7 +40,10 @@ internal static class InvitationIdentity
     /// </summary>
     public static bool IssuerCanGrant(Tenant tenant, TenantInvitation invitation) => invitation.IssuerKind switch
     {
-        TenantInvitationIssuerKind.Member => CanGrant(tenant, new InvitationActor(invitation.IssuerId), invitation.Role),
+        TenantInvitationIssuerKind.Member => CanGrant(
+            tenant,
+            new InvitationActor(invitation.IssuerId),
+            invitation.Role),
         TenantInvitationIssuerKind.PlatformRecovery => invitation.Role == TenantRole.Owner,
         _ => false,
     };

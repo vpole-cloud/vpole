@@ -60,9 +60,7 @@ public sealed class ResourceConnectionCreateApiTests(
             targetId,
             "destination-namespace");
 
-        using var response = await Client.PostAsJsonAsync(
-            "/api/v1/resource-connections",
-            Body());
+        using var response = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body());
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var accepted = await response.Content.ReadFromJsonAsync<CreateResourceConnectionResponse>();
@@ -86,9 +84,7 @@ public sealed class ResourceConnectionCreateApiTests(
             (await Fixture.DbContext.ResourceRegistrations.Find(item => item.ResourceId == destinationId).SingleAsync())
             .ReferenceFence);
 
-        using var duplicate = await Client.PostAsJsonAsync(
-            "/api/v1/resource-connections",
-            Body());
+        using var duplicate = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body());
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         Assert.Equal(1, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
         Assert.Equal(1, await Fixture.DbContext.CountOutboxMessagesAsync(Data.TenantId, CreatedEventType));
@@ -112,9 +108,7 @@ public sealed class ResourceConnectionCreateApiTests(
             Id(),
             "destination-namespace");
 
-        using var response = await Client.PostAsJsonAsync(
-            "/api/v1/resource-connections",
-            Body());
+        using var response = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body());
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
@@ -178,9 +172,7 @@ public sealed class ResourceConnectionCreateApiTests(
         await SeedReferenceAsync(SourceType, sourceId, "source-group");
         await SeedReferenceAsync(RedisConnectionEndpoints.ResourceType, destinationId, "destination-group");
 
-        using var response = await Client.PostAsJsonAsync(
-            "/api/v1/resource-connections",
-            Body());
+        using var response = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body());
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal(0, await Connections.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
@@ -192,14 +184,16 @@ public sealed class ResourceConnectionCreateApiTests(
     public async Task Storage_RefusesASecondPlacementOfAConnectedResource()
     {
         await SeedConnectableAsync();
-        var placed = await Fixture.DbContext.ResourceDeployments
+        var placed = await Fixture.DbContext
+            .ResourceDeployments
             .Find(item => item.TenantId == Data.TenantId)
             .ToListAsync();
         Assert.Equal(2, placed.Count);
 
         foreach (var deployment in placed)
         {
-            var group = await Fixture.DbContext.ResourceGroups
+            var group = await Fixture.DbContext
+                .ResourceGroups
                 .Find(item => item.Id == deployment.ResourceGroupId)
                 .SingleAsync();
             var exception = await Assert.ThrowsAsync<MongoWriteException>(() => SeedDeploymentAsync(
@@ -232,9 +226,7 @@ public sealed class ResourceConnectionCreateApiTests(
             "destination-namespace");
 
         await SetTenantRoleAsync(TenantRole.Viewer);
-        using var rejected = await Client.PostAsJsonAsync(
-            "/api/v1/resource-connections",
-            Body("viewer-link"));
+        using var rejected = await Client.PostAsJsonAsync("/api/v1/resource-connections", Body("viewer-link"));
         Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
         foreach (var role in new[] { TenantRole.Member, TenantRole.Admin, TenantRole.Owner })
         {
@@ -366,7 +358,8 @@ public sealed class ResourceConnectionCreateApiTests(
         var tag = read.Headers.ETag!.Tag;
         Assert.Equal($"\"{accepted.Id}.{accepted.Generation}\"", tag);
 
-        foreach (var outdated in new[] { $"\"{accepted.Id}.{accepted.Generation + 1}\"", $"\"{Id()}.1\"", "unreadable" })
+        foreach (var outdated in new[]
+                     { $"\"{accepted.Id}.{accepted.Generation + 1}\"", $"\"{Id()}.1\"", "unreadable" })
         {
             using var refused = await DeleteAsync(accepted.Name, outdated);
             Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
@@ -400,13 +393,20 @@ public sealed class ResourceConnectionCreateApiTests(
     }
 
     [Theory]
-    [InlineData("""{ "name": "orders-cache", "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
-    [InlineData("""{ "name": "orders-cache", "source": null, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
-    [InlineData("""{ "name": "orders-cache", "source": { "kind": "WebService", "name": "source\u0000group" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
-    [InlineData("""{ "name": "orders-cache", "source": { "kind": "WebService" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
-    [InlineData("""{ "name": "orders-cache", "source": { "name": "source-group" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
-    [InlineData("""{ "name": "Orders", "source": { "kind": "WebService", "name": "source-group" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
-    [InlineData("""{ "name": "orders-cache", "source": { "kind": "WebService", "name": "source-group" }, "destination": { "kind": "RedisService", "name": "destination-group" } }""")]
+    [InlineData(
+        """{ "name": "orders-cache", "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData(
+        """{ "name": "orders-cache", "source": null, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData(
+        """{ "name": "orders-cache", "source": { "kind": "WebService", "name": "source\u0000group" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData(
+        """{ "name": "orders-cache", "source": { "kind": "WebService" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData(
+        """{ "name": "orders-cache", "source": { "name": "source-group" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData(
+        """{ "name": "Orders", "source": { "kind": "WebService", "name": "source-group" }, "destination": { "kind": "RedisService", "name": "destination-group" }, "endpoint": "redis" }""")]
+    [InlineData(
+        """{ "name": "orders-cache", "source": { "kind": "WebService", "name": "source-group" }, "destination": { "kind": "RedisService", "name": "destination-group" } }""")]
     [InlineData("null")]
     public async Task Create_refuses_an_incomplete_body(string json)
     {

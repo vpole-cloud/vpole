@@ -59,8 +59,10 @@ public sealed record AuditChange(
 {
     public static AuditChange Named(string field) => new(field, null);
 
-    public static AuditChange WithValues(string field, string? before, string? after) =>
-        new(field, new AuditChangeValues(before, after));
+    public static AuditChange WithValues(
+        string field,
+        string? before,
+        string? after) => new(field, new AuditChangeValues(before, after));
 }
 
 /// <summary>Values of a changed field. A missing value means the field was added or removed.</summary>

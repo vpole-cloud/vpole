@@ -44,7 +44,8 @@ public sealed class AuditReadScopeContractTests(
         hidden = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("hidden"));
         var now = DateTime.UtcNow;
         // No resource documents exist: every timeline below reads records of resources that are gone.
-        await Fixture.Database.TenantAuditRecords()
+        await Fixture.Database
+            .TenantAuditRecords()
             .InsertManyAsync(
             [
                 Record(
@@ -52,8 +53,12 @@ public sealed class AuditReadScopeContractTests(
                     new AuditSubjectRecord(Type, visibleId, "visible-service", visible.Id, null),
                     new AuditSubjectRecord("pole/secret", hiddenId, "hidden-secret", hidden.Id, null),
                     new AuditSubjectRecord("pole/domain-zone", ungroupedId, "zone.example", null, null)),
-                Record(now.AddMinutes(-1), new AuditSubjectRecord(Type, visibleId, "visible-service", visible.Id, null)),
-                Record(now.AddMinutes(-2), new AuditSubjectRecord("pole/secret", hiddenId, "hidden-secret", hidden.Id, null)),
+                Record(
+                    now.AddMinutes(-1),
+                    new AuditSubjectRecord(Type, visibleId, "visible-service", visible.Id, null)),
+                Record(
+                    now.AddMinutes(-2),
+                    new AuditSubjectRecord("pole/secret", hiddenId, "hidden-secret", hidden.Id, null)),
                 Record(
                     now.AddMinutes(-3),
                     new AuditSubjectRecord("pole/domain-zone", ungroupedId, "zone.example", null, null)),

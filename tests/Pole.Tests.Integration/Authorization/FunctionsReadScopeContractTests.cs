@@ -25,8 +25,10 @@ public sealed class FunctionsReadScopeContractTests(
 
     protected override string ResourceNotFoundCode => "function-apps.not-found";
 
-    protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name) =>
-        (await Fixture.Database.InsertPreparedFunctionAppAsync(tenantId, resourceGroupId, name)).Id;
+    protected override async Task<string> SeedResourceAsync(
+        string tenantId,
+        string resourceGroupId,
+        string name) => (await Fixture.Database.InsertPreparedFunctionAppAsync(tenantId, resourceGroupId, name)).Id;
 
     protected override Task<long> CountResourcesAsync(string tenantId) =>
         Fixture.Database.FunctionApps().CountDocumentsAsync(app => app.TenantId == tenantId);
@@ -41,7 +43,8 @@ public sealed class FunctionsReadScopeContractTests(
 
     protected override async Task<string> StoredStateAsync(string tenantId, string resourceId)
     {
-        var app = await Fixture.Database.FunctionApps()
+        var app = await Fixture.Database
+            .FunctionApps()
             .Find(item => item.TenantId == tenantId && item.Id == resourceId)
             .SingleAsync();
         return $"state={app.DesiredState};status={app.Status};next={app.NextRevisionNumber};" +
@@ -51,12 +54,7 @@ public sealed class FunctionsReadScopeContractTests(
     protected override IEnumerable<GuardedAction> Writes(string resourceId) =>
     [
         ProbeWrite(resourceId),
-        new GuardedAction(
-            "delete",
-            "DELETE",
-            $"{Route}/{resourceId}",
-            FunctionsPermissions.Delete,
-            TenantRole.Member),
+        new GuardedAction("delete", "DELETE", $"{Route}/{resourceId}", FunctionsPermissions.Delete, TenantRole.Member),
         new GuardedAction(
             "retry invocation",
             "POST",
@@ -80,7 +78,13 @@ public sealed class FunctionsReadScopeContractTests(
         Route,
         FunctionsPermissions.Write,
         TenantRole.Member,
-        Json(new CreateFunctionAppRequestBody("scoped-create", "scoped-create", resourceGroupId, RevisionRequest(), [])));
+        Json(
+            new CreateFunctionAppRequestBody(
+                "scoped-create",
+                "scoped-create",
+                resourceGroupId,
+                RevisionRequest(),
+                [])));
 
     // The API reads enums by name.
     private static JsonElement Json<TBody>(TBody body) => JsonSerializer.SerializeToElement(

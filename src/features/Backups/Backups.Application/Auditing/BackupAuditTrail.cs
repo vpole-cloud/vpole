@@ -85,10 +85,12 @@ public sealed class BackupAuditTrail(
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var policy = await policies
-            .Find(session, BackupsFilters<BackupPolicy>.ById(archive.TenantId, archive.PolicyId))
+        var policy = await policies.Find(session, BackupsFilters<BackupPolicy>.ById(archive.TenantId, archive.PolicyId))
             .SingleOrDefaultAsync(ct);
-        await append(BackupAudit.RestoreRequestedRecord(archive, selection, target, profiles, policy, actor), session, ct);
+        await append(
+            BackupAudit.RestoreRequestedRecord(archive, selection, target, profiles, policy, actor),
+            session,
+            ct);
     }
 
     public async Task ArchiveForgottenAsync(

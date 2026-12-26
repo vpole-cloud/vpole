@@ -106,7 +106,8 @@ internal sealed class DeleteWebServiceHostnameHandler(
                 ResourceId: webService.Id),
             cancellationToken: cancellationToken);
         if (placements.SingleOrDefault(WebServiceDeploymentWorkflow.IsDesiredPlacement) is not { } placement)
-            return Error(new WebServiceLifecycleMutationStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
+            return Error(
+                new WebServiceLifecycleMutationStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
 
         return await runTransaction(
             (session, ct) => DeleteAndApplySnapshotAsync(request, webService, placement, session, ct),
@@ -235,16 +236,14 @@ internal sealed class DeleteWebServiceHostnameHandler(
         return transaction.Commit(new DeleteWebServiceHostnameOutcome(changed));
     }
 
-    private static DeleteWebServiceHostnameOutcome Error(WebServiceHostnameError error) =>
-        new(error);
+    private static DeleteWebServiceHostnameOutcome Error(WebServiceHostnameError error) => new(error);
 
     private static MongoTransactionDecision<DeleteWebServiceHostnameOutcome> Abort(
         MongoTransactionContext<DeleteWebServiceHostnameOutcome> transaction,
         WebServiceHostnameError error) => transaction.Abort(Error(error));
 }
 
-public sealed class DeleteWebServiceHostnameValidator
-    : AbstractValidator<DeleteWebServiceHostnameRequest>
+public sealed class DeleteWebServiceHostnameValidator : AbstractValidator<DeleteWebServiceHostnameRequest>
 {
     public DeleteWebServiceHostnameValidator()
     {

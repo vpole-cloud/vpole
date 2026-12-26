@@ -61,10 +61,7 @@ public sealed class GitAcceptedSnapshotExecutor(
             var provider = providers.Find(descriptor.Kind) ??
                 throw new InvalidOperationException("An accepted declaration provider is no longer registered.");
             var inputOperation = new GitOperationInput(context, declaration, descriptor.Phase, descriptor.ResourceId);
-            var result = await ApplyPlannedAsync(
-                inputOperation,
-                (claim.Run.Input as GitInputLifecycle)?.Plan,
-                ct);
+            var result = await ApplyPlannedAsync(inputOperation, (claim.Run.Input as GitInputLifecycle)?.Plan, ct);
             results.Add(result);
             if (result.Failure is GitLifecycleRepositoryDeferred)
                 return await runs.DelayAsync(
@@ -148,7 +145,9 @@ public sealed class GitAcceptedSnapshotExecutor(
     private async Task<GitOperationResult> ApplyAsActorAsync(GitOperation operation, CancellationToken ct)
     {
         await using var scope = actorScopes.Create(new GitOperationActor(operation));
-        var provider = scope.ServiceProvider.GetRequiredService<DeclarativeProviderRegistry>()
+        var provider
+            = scope.ServiceProvider
+                .GetRequiredService<DeclarativeProviderRegistry>()
                 .Find(operation.Declaration.Address.Kind) ??
             throw new InvalidOperationException("A planned declaration provider is no longer registered.");
         return await provider.ApplyAsync(operation, ct);

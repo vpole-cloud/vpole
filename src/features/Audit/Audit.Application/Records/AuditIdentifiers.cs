@@ -15,16 +15,15 @@ internal static partial class AuditIdentifiers
     public const int MaximumValueLength = 512;
 
     /// <summary>Lowercase path segments such as <c>pole/web-service</c>.</summary>
-    public static bool IsNamespacedType(string? value) =>
-        value is { Length: > 0 and <= MaximumIdentifierLength } && NamespacedTypePattern().IsMatch(value);
+    public static bool IsNamespacedType(string? value) => value is { Length: > 0 and <= MaximumIdentifierLength } &&
+        NamespacedTypePattern().IsMatch(value);
 
     /// <summary>An action name such as <c>deletion-requested</c>, appended to its owner's namespace.</summary>
-    public static bool IsActionName(string? value) =>
-        value is { Length: > 0 } && ActionNamePattern().IsMatch(value);
+    public static bool IsActionName(string? value) => value is { Length: > 0 } && ActionNamePattern().IsMatch(value);
 
     /// <summary>A camelCase field path such as <c>image.tag</c> or <c>environmentVariables</c>.</summary>
-    public static bool IsFieldName(string? value) =>
-        value is { Length: > 0 and <= MaximumIdentifierLength } && FieldNamePattern().IsMatch(value);
+    public static bool IsFieldName(string? value) => value is { Length: > 0 and <= MaximumIdentifierLength } &&
+        FieldNamePattern().IsMatch(value);
 
     public static bool IsIdentifier(string? value) =>
         !string.IsNullOrWhiteSpace(value) && value.Length <= MaximumIdentifierLength;

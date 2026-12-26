@@ -12,16 +12,17 @@ namespace Pole.Features.Audit.Tests;
 
 public sealed class TenantAuditRecordSerializationTests
 {
-    public static TheoryData<AuditActor, string> Actors => new()
-    {
-        { new AuditUserActor("user-1", "user@example.test"), "user" },
-        { new AuditCredentialActor("pole/web-service-deployment-token", "token-1", "ci"), "credential" },
+    public static TheoryData<AuditActor, string> Actors =>
+        new()
         {
-            new AuditAutomationActor("pole/gitops-source", "source-1", "run-1", new AuditUserActor("user-2", null)),
-            "automation"
-        },
-        { new AuditSystemActor("pole/users"), "system" },
-    };
+            { new AuditUserActor("user-1", "user@example.test"), "user" },
+            { new AuditCredentialActor("pole/web-service-deployment-token", "token-1", "ci"), "credential" },
+            {
+                new AuditAutomationActor("pole/gitops-source", "source-1", "run-1", new AuditUserActor("user-2", null)),
+                "automation"
+            },
+            { new AuditSystemActor("pole/users"), "system" },
+        };
 
     [Theory]
     [MemberData(nameof(Actors))]

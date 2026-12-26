@@ -25,11 +25,13 @@ internal static class TenantSelection
                 string.Equals(tenant.Name, input, StringComparison.Ordinal))
             .ToArray());
 
-    public static TenantSelectionResult ResolveId(string id, IReadOnlyList<TenantDto> tenants) =>
-        ToResult(tenants.Where(tenant => string.Equals(tenant.Id, id, StringComparison.Ordinal)).ToArray());
+    public static TenantSelectionResult ResolveId(string id, IReadOnlyList<TenantDto> tenants) => ToResult(
+        tenants.Where(tenant => string.Equals(tenant.Id, id, StringComparison.Ordinal)).ToArray());
 
-    public static NameLabels<TenantDto> Labels(IReadOnlyList<TenantDto> tenants) =>
-        new(tenants, tenant => tenant.Name, tenant => tenant.Id);
+    public static NameLabels<TenantDto> Labels(IReadOnlyList<TenantDto> tenants) => new(
+        tenants,
+        tenant => tenant.Name,
+        tenant => tenant.Id);
 
     /// <summary>The command that selects one of these tenants, with placeholders instead of their names.</summary>
     public static string Hint(IReadOnlyList<TenantDto> choices, NameLabels<TenantDto> labels)

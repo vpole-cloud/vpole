@@ -57,24 +57,24 @@ public sealed class ManifestSchemaTests(
 
         Assert.Equal(
             """
-            {"environment":{"APP_MODE":"production"},
-            "functionRoute":"function-worker-demo",
-            "handlers":[
-            {"maxConcurrencyPerInstance":1,"name":"clock",
-            "trigger":{"concurrencyPolicy":"Forbid","cron":"*/5 * * * *",
-            "misfirePolicy":"Skip","retry":{"backoffSeconds":[5],"maxAttempts":2},"type":"timer"}},
-            {"maxConcurrencyPerInstance":10,"name":"hello",
-            "trigger":{"exposure":"Internal","methods":["GET"],"route":"hello","type":"http"}}],
-            "image":{"name":"function","server":"example.test","tag":"one"},
-            "internetAccess":false,
-            "placement":{"computeProfile":"small","deploymentTarget":"lab","isolationScope":"function-scope"},
-            "resourceGroup":"function-group",
-            "resources":{"limits":{"cpuMillis":500,"memoryMi":512},"requests":{"cpuMillis":100,"memoryMi":256}},
-            "scaling":{"activationTimeoutSeconds":120,"maxConcurrencyPerInstance":10,
-            "maxInstances":2,"minInstances":0,"scaleDownDelaySeconds":60,"targetConcurrencyPerInstance":1},
-            "secretEnvironment":{},
-            "tags":["functions"]}
-            """.ReplaceLineEndings(""),
+                {"environment":{"APP_MODE":"production"},
+                "functionRoute":"function-worker-demo",
+                "handlers":[
+                {"maxConcurrencyPerInstance":1,"name":"clock",
+                "trigger":{"concurrencyPolicy":"Forbid","cron":"*/5 * * * *",
+                "misfirePolicy":"Skip","retry":{"backoffSeconds":[5],"maxAttempts":2},"type":"timer"}},
+                {"maxConcurrencyPerInstance":10,"name":"hello",
+                "trigger":{"exposure":"Internal","methods":["GET"],"route":"hello","type":"http"}}],
+                "image":{"name":"function","server":"example.test","tag":"one"},
+                "internetAccess":false,
+                "placement":{"computeProfile":"small","deploymentTarget":"lab","isolationScope":"function-scope"},
+                "resourceGroup":"function-group",
+                "resources":{"limits":{"cpuMillis":500,"memoryMi":512},"requests":{"cpuMillis":100,"memoryMi":256}},
+                "scaling":{"activationTimeoutSeconds":120,"maxConcurrencyPerInstance":10,
+                "maxInstances":2,"minInstances":0,"scaleDownDelaySeconds":60,"targetConcurrencyPerInstance":1},
+                "secretEnvironment":{},
+                "tags":["functions"]}
+                """.ReplaceLineEndings(""),
             function.Spec.GetRawText());
         Assert.Equal("44F85C6AADE92C0D100662AB810E55B737DB33FB9A906925D53F880DF6065CEB", function.Hash);
     }
@@ -83,7 +83,10 @@ public sealed class ManifestSchemaTests(
     [InlineData("resource-connection.yaml", "source", "spec.source")]
     [InlineData("resource-connection.yaml", "destination", "spec.destination")]
     [InlineData("secret-binding-web.yaml", "consumer", "spec")]
-    public void Reference_without_a_kind_is_reported_at_its_field(string example, string reference, string field)
+    public void Reference_without_a_kind_is_reported_at_its_field(
+        string example,
+        string reference,
+        string field)
     {
         var file = ReadExample("full").Single(item => item.Path == $"manifests/{example}");
         var declaration = Assert.Single(Compiler.Compile([file]).Declarations);
@@ -149,12 +152,18 @@ public sealed class ManifestSchemaTests(
     private CompiledDeclaration Function()
     {
         var files = FunctionSnapshot()
-            .Select(file => file with { Content = file.Content.Replace(Data.TenantId, "demo", StringComparison.Ordinal) })
+            .Select(file => file with
+            {
+                Content = file.Content.Replace(Data.TenantId, "demo", StringComparison.Ordinal)
+            })
             .ToArray();
         return Compiler.Compile(files).Declarations.Single(item => item.Address.Kind == "FunctionApp");
     }
 
-    private CompiledSnapshot Compile(string kind, string name, JsonNode spec) => Compiler.Compile(
+    private CompiledSnapshot Compile(
+        string kind,
+        string name,
+        JsonNode spec) => Compiler.Compile(
     [
         new ManifestFile(
             "manifest.yaml",
@@ -167,11 +176,17 @@ public sealed class ManifestSchemaTests(
             }.ToJsonString()),
     ]);
 
-    private CompiledSnapshot Restore(string kind, string name, JsonNode spec) => Compiler.Restore(
+    private CompiledSnapshot Restore(
+        string kind,
+        string name,
+        JsonNode spec) => Compiler.Restore(
         ManifestCompiler.ApiVersion,
         [new AcceptedManifestDeclaration(kind, name, spec.ToJsonString())]);
 
-    private static string Replace(string content, string from, string to)
+    private static string Replace(
+        string content,
+        string from,
+        string to)
     {
         Assert.Contains(from, content, StringComparison.Ordinal);
         return content.Replace(from, to, StringComparison.Ordinal);
@@ -194,9 +209,13 @@ public sealed class ManifestSchemaTests(
         }
     }
 
-    private static void Damage(JsonNode spec, string[] path, string change)
+    private static void Damage(
+        JsonNode spec,
+        string[] path,
+        string change)
     {
-        var parent = path[..^1].Aggregate(spec, (node, key) => node is JsonArray array ? array[Index(key)]! : node[key]!);
+        var parent = path[..^1]
+            .Aggregate(spec, (node, key) => node is JsonArray array ? array[Index(key)]! : node[key]!);
         var removed = change == "removed";
         var value = removed ? null : JsonNode.Parse(change);
         switch (parent)

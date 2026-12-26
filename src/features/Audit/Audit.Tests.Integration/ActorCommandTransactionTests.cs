@@ -41,7 +41,10 @@ public sealed class ActorCommandTransactionTests(
     [InlineData("enter", "declined", new[] { "enter" })]
     [InlineData("write", "refused", new[] { "enter", "write" })]
     [InlineData("complete", "declined", new[] { "enter", "write", "complete" })]
-    public async Task A_refusal_at_any_step_leaves_nothing(string refusedStep, string expected, string[] steps)
+    public async Task A_refusal_at_any_step_leaves_nothing(
+        string refusedStep,
+        string expected,
+        string[] steps)
     {
         _actor.DeclinedStep = refusedStep;
 

@@ -29,17 +29,19 @@ public sealed class SearchReadScopeIndexTests(
     MongoReplicaSetFixture fixture
 ) : MongoIntegrationTestBase(fixture)
 {
-    private static readonly string[] Words = ["orders", "billing", "users", "catalog", "payments", "search", "auth", "cart"];
+    private static readonly string[] Words =
+        ["orders", "billing", "users", "catalog", "payments", "search", "auth", "cart"];
 
-    public static TheoryData<string, string> Scopes => new()
-    {
-        { "orders", "all" },
-        { "orders", "selected" },
-        { "orders", "mixed" },
-        { "orders", "one-type" },
-        { "orders", "empty" },
-        { "orders-type1-1-", "selected" },
-    };
+    public static TheoryData<string, string> Scopes =>
+        new()
+        {
+            { "orders", "all" },
+            { "orders", "selected" },
+            { "orders", "mixed" },
+            { "orders", "one-type" },
+            { "orders", "empty" },
+            { "orders-type1-1-", "selected" },
+        };
 
     [Theory]
     [MemberData(nameof(Scopes))]
@@ -64,9 +66,15 @@ public sealed class SearchReadScopeIndexTests(
         {
             for (var group = 0; group < groups.Length; group++)
             for (var index = 0; index < 40; index++)
-                documents.Add(Document(tenant, type, $"{Words[index % 8]}-{type.ApiName.ToLowerInvariant()}-{group}-{index}", groups[group]));
+                documents.Add(
+                    Document(
+                        tenant,
+                        type,
+                        $"{Words[index % 8]}-{type.ApiName.ToLowerInvariant()}-{group}-{index}",
+                        groups[group]));
             for (var index = 0; index < 8; index++)
-                documents.Add(Document(tenant, type, $"{Words[index]}-{type.ApiName.ToLowerInvariant()}-ungrouped", null));
+                documents.Add(
+                    Document(tenant, type, $"{Words[index]}-{type.ApiName.ToLowerInvariant()}-ungrouped", null));
         }
 
         await Database.GetCollection<SearchSourceDocument>("SearchSourceDocuments").InsertManyAsync(documents);
@@ -80,7 +88,8 @@ public sealed class SearchReadScopeIndexTests(
             "one-type" => [new SearchTypeScope(types[1], selected)],
             _ => types.Select(type => new SearchTypeScope(type, TenantReadScope.SelectedGroups(tenants[0], []))),
         };
-        var filter = SearchProjectionFilters.sourceMatch(new SearchQuery(query, tenants[0], 1, 20, ListModule.OfSeq(scopes)))
+        var filter = SearchProjectionFilters
+            .sourceMatch(new SearchQuery(query, tenants[0], 1, 20, ListModule.OfSeq(scopes)))
             .Render(
                 new RenderArgs<SearchSourceDocument>(
                     BsonSerializer.LookupSerializer<SearchSourceDocument>(),
@@ -104,7 +113,9 @@ public sealed class SearchReadScopeIndexTests(
 
         var cursor = explain.Contains("queryPlanner")
             ? explain
-            : explain["stages"].AsBsonArray.Select(stage => stage.AsBsonDocument)
+            : explain["stages"]
+                .AsBsonArray
+                .Select(stage => stage.AsBsonDocument)
                 .First(stage => stage.Contains("$cursor"))["$cursor"].AsBsonDocument;
         var winning = cursor["queryPlanner"]["winningPlan"].ToJson();
         var stats = cursor["executionStats"].AsBsonDocument;
@@ -116,7 +127,11 @@ public sealed class SearchReadScopeIndexTests(
             Assert.Contains(SearchReadScopeIndexMigration.IndexName, winning);
     }
 
-    private static SearchSourceDocument Document(string tenant, SearchSourceType type, string name, string? group) => new(
+    private static SearchSourceDocument Document(
+        string tenant,
+        SearchSourceType type,
+        string name,
+        string? group) => new(
         ObjectId.GenerateNewId().ToString(),
         type.ResourceTypeId.Value,
         type.ApiName,

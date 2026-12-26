@@ -90,9 +90,7 @@ public sealed class PostgresDriftTests(
         var record = Assert.Single(
             timeline,
             item => item.ActionId.StartsWith("pole/postgresql.", StringComparison.Ordinal));
-        Assert.Equal(
-            ["pole/secret.bound"],
-            timeline.Where(item => item != record).Select(item => item.ActionId));
+        Assert.Equal(["pole/secret.bound"], timeline.Where(item => item != record).Select(item => item.ActionId));
         Assert.Equal("pole/postgresql.created", record.ActionId);
         Assert.Equal("pole/gitops-source", Assert.IsType<AutomationAuditActorRecord>(record.Actor).SourceType);
         Assert.Contains(record.Changes, change => change.Field == "version" && change.Values is not null);
@@ -288,7 +286,8 @@ public sealed class PostgresDriftTests(
             await DbContext.ResourceRegistrations.CountDocumentsAsync(item =>
                 item.TenantId == Data.TenantId && item.DisplayName == "database"));
         Assert.False(
-            await Fixture.Database.TenantAuditRecords()
+            await Fixture.Database
+                .TenantAuditRecords()
                 .Find(item => item.TenantId == Data.TenantId && item.ActionId.StartsWith("pole/postgresql."))
                 .AnyAsync());
         var owned = await Inventory.Find(item => item.TenantId == Data.TenantId && item.Kind == "PostgresCluster")

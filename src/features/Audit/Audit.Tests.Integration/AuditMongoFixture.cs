@@ -39,8 +39,7 @@ public sealed class AuditMongoFixture : MongoReplicaSetFixture
 
     internal ServiceProvider CreateServices(int retentionDays = 365)
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { ["Audit:RetentionDays"] = retentionDays.ToString() })
             .Build();
         var services = new ServiceCollection();

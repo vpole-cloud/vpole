@@ -126,7 +126,9 @@ public sealed class HttpDiscriminatorContractTests
     [JsonDerivedType(typeof(Circle), "Circle")]
     public abstract record Shape;
 
-    public sealed record Circle(int Radius) : Shape;
+    public sealed record Circle(
+        int Radius
+    ) : Shape;
 
     public sealed record Nested(
         Shape? Optional,
@@ -137,7 +139,9 @@ public sealed class HttpDiscriminatorContractTests
     /// <summary>A base type that can be created, so its discriminator is optional.</summary>
     [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
     [JsonDerivedType(typeof(Special), "Special")]
-    public record Concrete(string Name);
+    public record Concrete(
+        string Name
+    );
 
     public sealed record Special(
         string Name,

@@ -30,7 +30,8 @@ public sealed partial class SecretIntegrationTests
                         "tests",
                         new Dictionary<string, string> { ["password"] = "first-value" }),
                     Data.TenantId,
-                    Data.User))).AssertHandlerOutcome().Value);
+                    Data.User))).AssertHandlerOutcome()
+            .Value);
         var stale = await Mediator.Send(
             new RotateSecretRequest(
                 created.Id,
@@ -46,7 +47,8 @@ public sealed partial class SecretIntegrationTests
                         1,
                         new Dictionary<string, string> { ["password"] = "second-value", ["user"] = "u" }),
                     Data.TenantId,
-                    Data.User))).AssertHandlerOutcome().Value);
+                    Data.User))).AssertHandlerOutcome()
+            .Value);
 
         var consumer = await Consumer(group);
         var bind = new BindSecretRequest(
@@ -62,20 +64,17 @@ public sealed partial class SecretIntegrationTests
         Assert.IsType<SecretMetadata>((await Mediator.Send(bind)).AssertHandlerOutcome().Value);
         Assert.IsType<SecretConsumerAlreadyBound>((await Mediator.Send(bind)).AssertHandlerOutcome().Value);
         Assert.IsType<SecretBindingsRemain>(
-            (await Mediator.Send(new DeleteSecretRequest(created.Id, Data.TenantId, Data.User)))
-            .AssertHandlerOutcome()
+            (await Mediator.Send(new DeleteSecretRequest(created.Id, Data.TenantId, Data.User))).AssertHandlerOutcome()
             .Value);
-        var binding = (await Fixture.Database.GetCollection<Secret>("Secrets")
-                .Find(item => item.Id == created.Id)
-                .SingleAsync())
-            .Bindings
-            .Single();
+        var binding = (await Fixture.Database
+            .GetCollection<Secret>("Secrets")
+            .Find(item => item.Id == created.Id)
+            .SingleAsync()).Bindings.Single();
         var detach = new DetachSecretBindingRequest(created.Id, binding.Id, Data.TenantId, Data.User);
         Assert.IsType<SecretMetadata>((await Mediator.Send(detach)).AssertHandlerOutcome().Value);
         Assert.IsType<SecretMetadata>((await Mediator.Send(detach)).AssertHandlerOutcome().Value);
         Assert.IsType<SecretDeleted>(
-            (await Mediator.Send(new DeleteSecretRequest(created.Id, Data.TenantId, Data.User)))
-            .AssertHandlerOutcome()
+            (await Mediator.Send(new DeleteSecretRequest(created.Id, Data.TenantId, Data.User))).AssertHandlerOutcome()
             .Value);
 
         var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, created.Id);
@@ -96,16 +95,19 @@ public sealed partial class SecretIntegrationTests
             record => Assert.Equal(
                 new AuditSubjectRecord("pole/secret", created.Id, "audited", group.Id, null),
                 record.Subjects[0]));
-        Assert.Equal(
-            [new AuditChangeRecord("version", new AuditChangeValuesRecord(null, "1"))],
-            records[0].Changes);
+        Assert.Equal([new AuditChangeRecord("version", new AuditChangeValuesRecord(null, "1"))], records[0].Changes);
         Assert.Equal(
             [
                 new AuditChangeRecord("version", new AuditChangeValuesRecord("1", "2")),
                 new AuditChangeRecord("keyNames", null),
             ],
             records[1].Changes);
-        var consumerSubject = new AuditSubjectRecord("pole/web-service", consumer.ResourceId, "consumer", group.Id, null);
+        var consumerSubject = new AuditSubjectRecord(
+            "pole/web-service",
+            consumer.ResourceId,
+            "consumer",
+            group.Id,
+            null);
         Assert.Equal(consumerSubject, records[2].Subjects[1]);
         Assert.Equal(consumerSubject, records[3].Subjects[1]);
         Assert.Empty(records[2].Changes);
@@ -115,10 +117,10 @@ public sealed partial class SecretIntegrationTests
             .Select(record => record.Id));
 
         // Values, mappings and key names never reach a stored document.
-        var stored = (await Fixture.Database.GetCollection<BsonDocument>("TenantAuditRecords")
+        var stored = (await Fixture.Database
+                .GetCollection<BsonDocument>("TenantAuditRecords")
                 .Find(new BsonDocument("TenantId", Data.TenantId))
-                .ToListAsync())
-            .Select(document => document.ToJson())
+                .ToListAsync()).Select(document => document.ToJson())
             .ToList();
         Assert.NotEmpty(stored);
         Assert.All(

@@ -157,7 +157,8 @@ public sealed class AutomaticPhaseEvidenceTests
         using var directory = new EvidenceDirectory();
         var journal = new TestPhaseJournal("rejected request", directory.Path);
         using var activation = journal.Activate();
-        const string problem = """{"title":"title-canary","detail":"detail-canary","code":"domains.hostname.changed"}""";
+        const string problem
+            = """{"title":"title-canary","detail":"detail-canary","code":"domains.hostname.changed"}""";
         using var api = Client((_, _) => Task.FromResult(
             new HttpResponseMessage(HttpStatusCode.Conflict)
             {
@@ -205,8 +206,9 @@ public sealed class AutomaticPhaseEvidenceTests
         try
         {
             var problem = Assert.Single(
-                records,
-                record => record.RootElement.GetProperty("phase").GetString() == "ProblemReceived").RootElement;
+                    records,
+                    record => record.RootElement.GetProperty("phase").GetString() == "ProblemReceived")
+                .RootElement;
             Assert.Equal(code, problem.GetProperty("code").GetString());
             Assert.Equal(409, problem.GetProperty("status").GetInt32());
             Assert.Equal(1, problem.GetProperty("request").GetInt64());

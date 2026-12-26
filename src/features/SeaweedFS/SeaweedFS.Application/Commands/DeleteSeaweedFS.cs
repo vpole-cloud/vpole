@@ -34,8 +34,7 @@ public sealed record DeleteSeaweedFS(
     ImmutableHashSet<ResourceVersion>? ExpectedVersions = null,
     string? ConfirmedConnections = null,
     AcceptedSeaweedFSRemoval? Accepted = null
-) : IMediatorRequest<SeaweedFSCommandOutcome>, ITenantResourceCommand,
-    ITenantResourceByNameOperation<SeaweedFSService>
+) : IMediatorRequest<SeaweedFSCommandOutcome>, ITenantResourceCommand, ITenantResourceByNameOperation<SeaweedFSService>
 {
     string ITenantResourceCommand.ResourceKind => SeaweedFSResourceDeployment.GitOpsKind;
     string ITenantResourceCommand.ResourceName => Name;
@@ -162,8 +161,10 @@ internal sealed class DeleteSeaweedFSHandler(
             SeaweedFSAudit.Entry(deleted, SeaweedFSAudit.DeletionRequested, []));
     }
 
-    private static LoadResourceDeploymentRequest PlacementOf(SeaweedFSService instance) =>
-        new(instance.TenantId, SeaweedFSResourceDeployment.ResourceType, instance.Id);
+    private static LoadResourceDeploymentRequest PlacementOf(SeaweedFSService instance) => new(
+        instance.TenantId,
+        SeaweedFSResourceDeployment.ResourceType,
+        instance.Id);
 
     private static SeaweedFSCommandError PlacementUnavailable(SeaweedFSService instance) => new(
         new ResourceDeploymentMutationError(new ResourceDeploymentPlacementUnavailable(instance.Id)));

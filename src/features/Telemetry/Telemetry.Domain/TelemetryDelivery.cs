@@ -13,8 +13,7 @@ public sealed record TelemetrySignals(
     bool Traces
 )
 {
-    [BsonIgnore]
-    public bool HasAny => Logs || Metrics || Traces;
+    [BsonIgnore] public bool HasAny => Logs || Metrics || Traces;
 }
 
 /// <summary>What a resource says about its own telemetry. Without it, the resource follows its group's default.</summary>

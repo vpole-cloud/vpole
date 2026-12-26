@@ -642,7 +642,8 @@ public sealed class FunctionScalerTests
         // Many revisions, because the order of new items is random.
         harness.TargetSource.Targets =
         [
-            .. Enumerable.Range(0, 20).Select(index => Another(harness.Target, index, stalledTenantId, stalledTargetId)),
+            .. Enumerable.Range(0, 20)
+                .Select(index => Another(harness.Target, index, stalledTenantId, stalledTargetId)),
             harness.Target,
         ];
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -716,7 +717,13 @@ public sealed class FunctionScalerTests
         int timerRuns = 0)
     {
         var harness = CreateHarness(
-            scaling: new FunctionScalingPolicy(1, 5, 4, 8, state.StartsWith("idle", StringComparison.Ordinal) ? 3600 : 0, 30),
+            scaling: new FunctionScalingPolicy(
+                1,
+                5,
+                4,
+                8,
+                state.StartsWith("idle", StringComparison.Ordinal) ? 3600 : 0,
+                30),
             status: status ?? new DrainingFunctionRevisionStatus(Now.AddDays(-1), DrainingSinceUtc: Now),
             isServing: false,
             replicaState: state switch
@@ -805,7 +812,8 @@ public sealed class FunctionScalerTests
                     "webhook",
                     handlerConcurrency,
                     new HttpFunctionTriggerSpec("", "orders", ["POST"], FunctionExposure.Public)),
-            ], InternetAccess: false);
+            ],
+            InternetAccess: false);
         var created = FunctionAppFactory.Create(
             "tenant-1",
             "resource-group-1",
@@ -932,7 +940,9 @@ public sealed class FunctionScalerTests
         MutableTimeProvider time
     ) : IFunctionScalingCoordinator
     {
-        private readonly ConcurrentDictionary<FunctionRevisionCoordinationKey, FunctionScalerOwnershipToken> ownerships = new();
+        private readonly ConcurrentDictionary<FunctionRevisionCoordinationKey, FunctionScalerOwnershipToken> ownerships
+            = new();
+
         private int intentSequence;
         private int ownershipSequence;
 
@@ -1057,8 +1067,8 @@ public sealed class FunctionScalerTests
             FunctionQuiescingCompleteRequest request,
             CancellationToken cancellationToken = default)
         {
-            if (!Owns(key, request.ScalerToken) || QuiescingIntent is null || QuiescingIntent.LeaseId != request.LeaseId ||
-                QuiescingIntent.Epoch != request.Epoch)
+            if (!Owns(key, request.ScalerToken) || QuiescingIntent is null ||
+                QuiescingIntent.LeaseId != request.LeaseId || QuiescingIntent.Epoch != request.Epoch)
                 return Task.FromResult(FunctionQuiescingCompleteDecision.Stale);
             if (PendingScaleIntent is not null)
                 return Task.FromResult(FunctionQuiescingCompleteDecision.Busy);
@@ -1185,8 +1195,7 @@ public sealed class FunctionScalerTests
         }
 
         private bool Owns(FunctionRevisionCoordinationKey key, FunctionScalerOwnershipToken token) =>
-            ownerships.TryGetValue(key, out var ownership) &&
-            ownership.ExpiresAtUtc > time.GetUtcNow() &&
+            ownerships.TryGetValue(key, out var ownership) && ownership.ExpiresAtUtc > time.GetUtcNow() &&
             string.Equals(ownership.OperationId, token.OperationId, StringComparison.Ordinal) &&
             string.Equals(ownership.OwnerId, token.OwnerId, StringComparison.Ordinal) &&
             string.Equals(ownership.LeaseId, token.LeaseId, StringComparison.Ordinal) &&
@@ -1321,7 +1330,11 @@ public sealed class FunctionScalerTests
 
         public override DateTimeOffset GetUtcNow() => utcNow;
 
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period)
         {
             var timer = new ManualTimer(() => callback(state));
             timers.Enqueue((utcNow + dueTime, timer.Fire));

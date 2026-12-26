@@ -80,7 +80,7 @@ public static class TelemetryDestinationFactory
     }
 
     /// <summary>A DNS label that starts with a letter, as manifests name resources.</summary>
-    public static bool IsValidName(string? name) =>
-        name is { Length: > 0 and <= MaximumNameLength } && char.IsAsciiLetterLower(name[0]) && name[^1] != '-' &&
-        name.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-');
+    public static bool IsValidName(string? name) => name is { Length: > 0 and <= MaximumNameLength } &&
+        char.IsAsciiLetterLower(name[0]) && name[^1] != '-' && name.All(character =>
+            char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-');
 }

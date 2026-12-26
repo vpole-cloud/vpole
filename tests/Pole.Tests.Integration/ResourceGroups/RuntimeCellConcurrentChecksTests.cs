@@ -23,6 +23,7 @@ public sealed class RuntimeCellConcurrentChecksTests
     private const string Egress = RuntimeCellNetworkPolicyManifestBuilder.EgressName;
 
     private readonly FakeKubernetesApi _api = new();
+
     private readonly RuntimeCell _cell = RuntimeCellFactory.Create(
         ObjectId.GenerateNewId().ToString(),
         ObjectId.GenerateNewId().ToString(),
@@ -41,22 +42,23 @@ public sealed class RuntimeCellConcurrentChecksTests
         Assert.DoesNotContain(_api.Requests, request => request.Method == "PUT");
     }
 
-    public static TheoryData<string, string> Differences => new()
-    {
-        { Ingress, "ingress-rule" },
-        { Ingress, "pod-selector" },
-        { Ingress, "policy-types" },
-        { Ingress, "no-policy-types" },
-        { Ingress, "label" },
-        { Ingress, "annotation" },
-        { Ingress, "owner" },
-        { Egress, "ingress-rule" },
-        { Egress, "egress-rule" },
-        { Egress, "no-egress" },
-        { Egress, "port" },
-        { Egress, "port-range" },
-        { Egress, "peer" },
-    };
+    public static TheoryData<string, string> Differences =>
+        new()
+        {
+            { Ingress, "ingress-rule" },
+            { Ingress, "pod-selector" },
+            { Ingress, "policy-types" },
+            { Ingress, "no-policy-types" },
+            { Ingress, "label" },
+            { Ingress, "annotation" },
+            { Ingress, "owner" },
+            { Egress, "ingress-rule" },
+            { Egress, "egress-rule" },
+            { Egress, "no-egress" },
+            { Egress, "port" },
+            { Egress, "port-range" },
+            { Egress, "peer" },
+        };
 
     [Theory]
     [MemberData(nameof(Differences))]
@@ -77,7 +79,8 @@ public sealed class RuntimeCellConcurrentChecksTests
     {
         await CheckAsync();
         _api.Modify<V1NetworkPolicy>(_cell.KubernetesNamespace, Ingress, policy => Change(policy, "ingress-rule"));
-        var gate = _api.Gate(request => request.Method == "PUT" && request.Path.EndsWith(Ingress, StringComparison.Ordinal));
+        var gate = _api.Gate(request =>
+            request.Method == "PUT" && request.Path.EndsWith(Ingress, StringComparison.Ordinal));
         var slow = CheckAsync();
         await gate.Reached;
 
@@ -93,7 +96,8 @@ public sealed class RuntimeCellConcurrentChecksTests
     {
         await CheckAsync();
         _api.Modify<V1NetworkPolicy>(_cell.KubernetesNamespace, Ingress, policy => Change(policy, "ingress-rule"));
-        var gate = _api.Gate(request => request.Method == "PUT" && request.Path.EndsWith(Ingress, StringComparison.Ordinal));
+        var gate = _api.Gate(request =>
+            request.Method == "PUT" && request.Path.EndsWith(Ingress, StringComparison.Ordinal));
         var check = CheckAsync();
         await gate.Reached;
         _api.Modify<V1NetworkPolicy>(
@@ -111,7 +115,8 @@ public sealed class RuntimeCellConcurrentChecksTests
     {
         await CheckAsync();
         _api.Modify<V1NetworkPolicy>(_cell.KubernetesNamespace, Ingress, policy => Change(policy, "ingress-rule"));
-        var gate = _api.Gate(request => request.Method == "PUT" && request.Path.EndsWith(Ingress, StringComparison.Ordinal));
+        var gate = _api.Gate(request =>
+            request.Method == "PUT" && request.Path.EndsWith(Ingress, StringComparison.Ordinal));
         var check = CheckAsync();
         await gate.Reached;
         _api.Delete<V1NetworkPolicy>(_cell.KubernetesNamespace, Ingress);
@@ -142,8 +147,9 @@ public sealed class RuntimeCellConcurrentChecksTests
             null,
             _cell.KubernetesNamespace,
             item => item.Metadata.Labels.Remove(RestrictedPodSecurity.EnforceLabel));
-        var gate = _api.Gate(request => request.Method == "PATCH" &&
-            request.Path.EndsWith($"/namespaces/{_cell.KubernetesNamespace}", StringComparison.Ordinal));
+        var gate = _api.Gate(request => request.Method == "PATCH" && request.Path.EndsWith(
+            $"/namespaces/{_cell.KubernetesNamespace}",
+            StringComparison.Ordinal));
         var check = CheckAsync();
         await gate.Reached;
         _api.Modify<V1Namespace>(
@@ -172,13 +178,21 @@ public sealed class RuntimeCellConcurrentChecksTests
         var spec = policy.Spec;
         switch (difference)
         {
-            case "ingress-rule": spec.Ingress = [new V1NetworkPolicyIngressRule()]; break;
+            case "ingress-rule":
+                spec.Ingress = [new V1NetworkPolicyIngressRule()];
+                break;
             case "pod-selector":
                 spec.PodSelector.MatchLabels = new Dictionary<string, string> { ["app"] = "one" };
                 break;
-            case "policy-types": spec.PolicyTypes = ["Ingress", "Egress"]; break;
-            case "no-policy-types": spec.PolicyTypes = null; break;
-            case "label": policy.Metadata.Labels["example.com/extra"] = "yes"; break;
+            case "policy-types":
+                spec.PolicyTypes = ["Ingress", "Egress"];
+                break;
+            case "no-policy-types":
+                spec.PolicyTypes = null;
+                break;
+            case "label":
+                policy.Metadata.Labels["example.com/extra"] = "yes";
+                break;
             case "annotation":
                 policy.Metadata.Annotations = new Dictionary<string, string> { ["example.com/extra"] = "yes" };
                 break;
@@ -186,12 +200,23 @@ public sealed class RuntimeCellConcurrentChecksTests
                 policy.Metadata.OwnerReferences =
                     [new V1OwnerReference { ApiVersion = "v1", Kind = "ConfigMap", Name = "owner", Uid = "uid" }];
                 break;
-            case "egress-rule": spec.Egress.Add(new V1NetworkPolicyEgressRule()); break;
-            case "no-egress": spec.Egress = null; break;
-            case "port": spec.Egress[0].Ports[0].Port = 443; break;
-            case "port-range": spec.Egress[0].Ports[0].EndPort = 65535; break;
-            case "peer": spec.Egress[0].To[0].PodSelector = null; break;
-            default: throw new ArgumentOutOfRangeException(nameof(difference), difference, null);
+            case "egress-rule":
+                spec.Egress.Add(new V1NetworkPolicyEgressRule());
+                break;
+            case "no-egress":
+                spec.Egress = null;
+                break;
+            case "port":
+                spec.Egress[0].Ports[0].Port = 443;
+                break;
+            case "port-range":
+                spec.Egress[0].Ports[0].EndPort = 65535;
+                break;
+            case "peer":
+                spec.Egress[0].To[0].PodSelector = null;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(difference), difference, null);
         }
     }
 

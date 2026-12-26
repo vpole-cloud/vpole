@@ -33,15 +33,16 @@ public sealed class SeaweedFSCommandParityTests(
     [InlineData(SeaweedFSMode.SingleNode, false, true)]
     [InlineData(SeaweedFSMode.Replicated, false, false)]
     [InlineData(SeaweedFSMode.Replicated, true, false)]
-    public async Task Creation_ends_in_the_same_state(SeaweedFSMode mode, bool existingPostgres, bool ingress)
+    public async Task Creation_ends_in_the_same_state(
+        SeaweedFSMode mode,
+        bool existingPostgres,
+        bool ingress)
     {
         if (ingress)
             await UseIngressAsync();
         var cluster = existingPostgres ? await SeedMetadataClusterAsync(Metadata) : null;
         var metadata = existingPostgres ? Metadata : null;
-        Assert.Equal(
-            RepositoryPipelineStatus.ConfigurationApplied,
-            (await Apply(Declaration(mode, metadata))).Status);
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(Declaration(mode, metadata))).Status);
         var usage = await UsageAsync();
 
         Saved(await SendAsync(Creation(mode, metadata)));
@@ -90,7 +91,8 @@ public sealed class SeaweedFSCommandParityTests(
     public async Task An_exhausted_quota_is_refused()
     {
         await ApplyGroupsAsync();
-        await Fixture.Database.GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
+        await Fixture.Database
+            .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
             .InsertOneAsync(
                 QuotaDomainFactory.CreatePolicy(
                     Data.TenantId,

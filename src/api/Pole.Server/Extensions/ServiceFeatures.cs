@@ -15,9 +15,8 @@ namespace Pole.Server.Extensions;
 /// <summary>Feature composition for the statically shipped workload and service providers.</summary>
 public static class ServiceFeatures
 {
-    public static IServiceCollection AddServiceFeatures(
-        this IServiceCollection services,
-        IConfiguration configuration) => services
+    public static IServiceCollection
+        AddServiceFeatures(this IServiceCollection services, IConfiguration configuration) => services
         .AddFunctionAppsFeature()
         .AddWebServicesFeature()
         .AddBackupsFeature()

@@ -205,11 +205,11 @@ public sealed class SeaweedFSHttpMappingTests(
                 .Select(row => row.Refusal == typeof(TestDeclined) ? nameof(ActorDeclined) : row.Refusal.Name)
                 .Order(StringComparer.Ordinal));
 
-        var endpointOutcomes = typeof(CreateSeaweedFSBucketOutcome).Assembly.GetTypes()
+        var endpointOutcomes = typeof(CreateSeaweedFSBucketOutcome).Assembly
+            .GetTypes()
             .Where(type => type.Namespace?.StartsWith(
-                    "Pole.Features.SeaweedFS.Application.Endpoints.",
-                    StringComparison.Ordinal) == true &&
-                type.Name.EndsWith("Outcome", StringComparison.Ordinal))
+                "Pole.Features.SeaweedFS.Application.Endpoints.",
+                StringComparison.Ordinal) == true && type.Name.EndsWith("Outcome", StringComparison.Ordinal))
             .Select(type => type.Name)
             .Append(nameof(SeaweedFSCommandOutcome))
             .Order(StringComparer.Ordinal);
@@ -223,7 +223,11 @@ public sealed class SeaweedFSHttpMappingTests(
     {
         var placement = JsonSerializer.Deserialize<PlacementSummaryDto>("{}", Json)!;
         var saved = new SeaweedFSCommandOutcome(new SeaweedFSSaved(Instance, placement));
-        Row Refused(SeaweedFSCommandError error, int status, string code) => new(
+
+        Row Refused(
+            SeaweedFSCommandError error,
+            int status,
+            string code) => new(
             "PUT",
             "media",
             new { tags = new[] { "blue" } },
@@ -376,18 +380,19 @@ public sealed class SeaweedFSHttpMappingTests(
         string? Code = null
     )
     {
-        public Type Case => IsUnion(Outcome.GetType())
-            ? Outcome.GetType().GetProperty("Value")!.GetValue(Outcome)!.GetType()
-            : Outcome.GetType();
+        public Type Case =>
+            IsUnion(Outcome.GetType())
+                ? Outcome.GetType().GetProperty("Value")!.GetValue(Outcome)!.GetType()
+                : Outcome.GetType();
 
         /// <summary>The refusal itself, when the outcome holds a union of refusals.</summary>
-        public Type Refusal => Outcome is SeaweedFSCommandOutcome { Value: SeaweedFSCommandError error }
-            ? error.Value!.GetType()
-            : Case;
+        public Type Refusal =>
+            Outcome is SeaweedFSCommandOutcome { Value: SeaweedFSCommandError error } ? error.Value!.GetType() : Case;
 
         // The change and the restore share one outcome, so the route tells them apart.
-        public string Name => Outcome is SeaweedFSCommandOutcome
-            ? $"{Method} {Path}: {Refusal.Name}"
-            : $"{Outcome.GetType().Name}: {Case.Name}";
+        public string Name =>
+            Outcome is SeaweedFSCommandOutcome
+                ? $"{Method} {Path}: {Refusal.Name}"
+                : $"{Outcome.GetType().Name}: {Case.Name}";
     }
 }

@@ -159,12 +159,12 @@ public static class DeploymentTargetDtoExtensions
         DeploymentTargetCidrNetworkSource cidr => new DeploymentTargetCidrNetworkSourceDto(cidr.Cidr),
     };
 
-    public static DeploymentTargetNetworkDestinationsDto
-        ToDto(this DeploymentTargetNetworkDestinations destinations) => new(
-        destinations.Entries.ToImmutableDictionary(
-            entry => entry.Key,
-            entry => entry.Value.ToDto(),
-            StringComparer.Ordinal));
+    public static DeploymentTargetNetworkDestinationsDto ToDto(this DeploymentTargetNetworkDestinations destinations) =>
+        new(
+            destinations.Entries.ToImmutableDictionary(
+                entry => entry.Key,
+                entry => entry.Value.ToDto(),
+                StringComparer.Ordinal));
 
     private static DeploymentTargetNetworkDestinationDto ToDto(this DeploymentTargetNetworkDestination destination) =>
         destination switch

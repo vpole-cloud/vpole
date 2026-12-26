@@ -66,8 +66,7 @@ public sealed class ResourceConnectionTests
         Assert.Equal("redis", refreshed.EndpointId);
         Assert.Equal(original.Generation + 1, refreshed.Generation);
         AssertApply<StaleConnectionApply>(refreshed.RecordApplied(original.Generation, Timestamp));
-        AssertApply<StaleConnectionApply>(
-            refreshed.RecordApplyFailure(original.Generation, "unavailable", Timestamp));
+        AssertApply<StaleConnectionApply>(refreshed.RecordApplyFailure(original.Generation, "unavailable", Timestamp));
         var active = Assert.IsType<ActiveResourceConnection>(refreshed.Lifecycle);
         Assert.IsType<PendingConnectionApply>(active.Target.Status);
         Assert.Equal(6380, active.Target.Snapshot.DestinationPort);
@@ -182,15 +181,15 @@ public sealed class ResourceConnectionTests
         Assert.Equal(
             [Location("target-2"), Location("target-1")],
             Assert.IsType<DeletingResourceConnection>(deleting.Lifecycle)
-                .Targets.Select(target => target.Snapshot.PolicyLocation));
+                .Targets
+                .Select(target => target.Snapshot.PolicyLocation));
     }
 
     [Fact]
     public void AppliedTarget_CannotBeDowngradedByALateFailure()
     {
         var connection = Create(Target("target-1", "destination-deployment-1"));
-        var applied = AssertApply<ConnectionApplyRecorded>(
-                connection.RecordApplied(connection.Generation, Timestamp))
+        var applied = AssertApply<ConnectionApplyRecorded>(connection.RecordApplied(connection.Generation, Timestamp))
             .Connection;
 
         AssertApply<ConnectionApplyAlreadyApplied>(
@@ -212,7 +211,8 @@ public sealed class ResourceConnectionTests
         Assert.Same(deleting, deleting.BeginDeletion(Timestamp));
         AssertApply<StaleConnectionApply>(deleting.RecordApplied(connection.Generation, Timestamp));
         AssertApply<ConnectionNoLongerActive>(deleting.RecordApplied(deleting.Generation, Timestamp));
-        Assert.Throws<InvalidOperationException>(() => deleting.RefreshResolvedTarget(Target("target-1", "replacement-deployment")));
+        Assert.Throws<InvalidOperationException>(() =>
+            deleting.RefreshResolvedTarget(Target("target-1", "replacement-deployment")));
 
         var lifecycle = Assert.IsType<DeletingResourceConnection>(deleting.Lifecycle);
         var snapshot = Assert.Single(lifecycle.Targets).Snapshot;
@@ -265,9 +265,8 @@ public sealed class ResourceConnectionTests
         var active = Assert.IsType<ActiveResourceConnection>(failed.Lifecycle);
         Assert.IsType<FailedConnectionApply>(active.Target.Status);
 
-        var recovered
-            = AssertApply<ConnectionApplyRecorded>(failed.RecordApplied(failed.Generation, Timestamp))
-                .Connection;
+        var recovered = AssertApply<ConnectionApplyRecorded>(failed.RecordApplied(failed.Generation, Timestamp))
+            .Connection;
         Assert.IsType<AppliedConnectionApply>(
             Assert.IsType<ActiveResourceConnection>(recovered.Lifecycle).Target.Status);
     }
@@ -300,19 +299,18 @@ public sealed class ResourceConnectionTests
     private static T AssertCleanup<T>(ConnectionCleanupOutcome outcome)
         where T : class => Assert.IsType<T>(outcome.Value);
 
-    private static ResourceConnection Create(ConnectionTargetSnapshot target) =>
-        ResourceConnectionFactory.Create(
-            ObjectId.GenerateNewId().ToString(),
-            "tenant-id",
-            "cache-link",
-            ResourceTypeId.Create("pole/web-service"),
-            "source-resource-id",
-            "source-group",
-            ResourceTypeId.Create("pole/redis"),
-            "destination-resource-id",
-            "destination-group",
-            "redis",
-            target);
+    private static ResourceConnection Create(ConnectionTargetSnapshot target) => ResourceConnectionFactory.Create(
+        ObjectId.GenerateNewId().ToString(),
+        "tenant-id",
+        "cache-link",
+        ResourceTypeId.Create("pole/web-service"),
+        "source-resource-id",
+        "source-group",
+        ResourceTypeId.Create("pole/redis"),
+        "destination-resource-id",
+        "destination-group",
+        "redis",
+        target);
 
     private static ConnectionTargetSnapshot Target(
         string targetId,

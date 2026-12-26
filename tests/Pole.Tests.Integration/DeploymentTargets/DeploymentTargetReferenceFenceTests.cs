@@ -26,8 +26,8 @@ public sealed class DeploymentTargetReferenceFenceTests(
 {
     private AppendPlatformAuditRecord? _platformAudit;
 
-    private AppendPlatformAuditRecord PlatformAudit => _platformAudit ??= Database.PlatformAuditWriter(
-        DeploymentTargetAudit.Actions);
+    private AppendPlatformAuditRecord PlatformAudit =>
+        _platformAudit ??= Database.PlatformAuditWriter(DeploymentTargetAudit.Actions);
 
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
 
@@ -279,15 +279,14 @@ public sealed class DeploymentTargetReferenceFenceTests(
         EnsureNoDeploymentTargetReferences ensureNoDeploymentTargetReferences,
         TimeProvider? timeProvider = null) => new(
         new MongoDeleteDeploymentTarget(
-                Fixture.DbContext.DeploymentTargets,
-                Fixture.DbContext.DeploymentTargetSettings,
-                ensureNoDeploymentTargetReferences,
-                new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-                timeProvider ?? TimeProvider.System,
-                new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-                new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
-                PlatformAudit)
-            .InvokeAsync,
+            Fixture.DbContext.DeploymentTargets,
+            Fixture.DbContext.DeploymentTargetSettings,
+            ensureNoDeploymentTargetReferences,
+            new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
+            timeProvider ?? TimeProvider.System,
+            new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
+            new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
+            PlatformAudit).InvokeAsync,
         new NoOpClientCache().Invalidate);
 
     private ApplyDeploymentTargetReferenceChanges CreateAdmission() => new MongoApplyDeploymentTargetReferenceChanges(

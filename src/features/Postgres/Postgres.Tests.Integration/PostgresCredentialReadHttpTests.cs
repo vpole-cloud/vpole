@@ -123,7 +123,8 @@ public sealed class PostgresCredentialReadHttpTests(
     private async Task<HttpClient> ViewerClientAsync(FeatureTestHost host)
     {
         const string viewerId = "credential-read-viewer";
-        await fixture.Database.GetCollection<Tenant>("Tenants")
+        await fixture.Database
+            .GetCollection<Tenant>("Tenants")
             .UpdateOneAsync(
                 item => item.Id == TestPlatformDefaults.TenantId,
                 Builders<Tenant>.Update.Push(
@@ -181,7 +182,9 @@ public sealed class PostgresCredentialReadHttpTests(
                     var inner = (AppendTenantAuditRecord)write.ImplementationFactory!(provider);
                     // A failing write appends the record first, so the test proves the read's transaction rolls
                     // it back rather than that nothing was written.
-                    return async (request, session, ct) =>
+                    return async (
+                        request, session,
+                        ct) =>
                     {
                         await inner(request, session, ct);
                         if (audit.Fail)

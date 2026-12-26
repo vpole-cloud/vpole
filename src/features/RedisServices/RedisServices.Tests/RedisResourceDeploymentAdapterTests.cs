@@ -191,11 +191,7 @@ public sealed class RedisResourceDeploymentAdapterTests
             TargetWorkloadConfigurationRevision: 1,
             KubernetesNamespace,
             Ingress: null,
-            includeStorage
-                ? new ResourceDeploymentStorageConfiguration(
-                    StorageProfileId,
-                    StorageClassName)
-                : null,
+            includeStorage ? new ResourceDeploymentStorageConfiguration(StorageProfileId, StorageClassName) : null,
             new ResourceDeploymentComputeConfiguration(
                 "507f1f77bcf86cd799439019",
                 TargetId,

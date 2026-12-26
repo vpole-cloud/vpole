@@ -49,15 +49,13 @@ public static class DeleteRedisService
 public sealed record DeleteRedisServiceRequest(
     [FromRoute] string Name,
     [FromTenantHeader] string TenantId,
-    [FromQuery(Name = "confirmedConnections")] string? ConfirmedConnections = null,
-    [FromHeader(Name = ResourceETag.IfMatch)] string? IfMatch = null
+    [FromQuery(Name = "confirmedConnections")]
+    string? ConfirmedConnections = null,
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
 )
 {
-    public DeleteRedis ToCommand() => new(
-        TenantId,
-        Name,
-        ResourceETag.ParseIfMatch(IfMatch),
-        ConfirmedConnections);
+    public DeleteRedis ToCommand() => new(TenantId, Name, ResourceETag.ParseIfMatch(IfMatch), ConfirmedConnections);
 }
 
 public sealed record DeleteRedisServiceResponse(

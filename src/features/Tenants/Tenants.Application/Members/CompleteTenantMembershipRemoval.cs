@@ -20,7 +20,10 @@ internal sealed class CompleteTenantMembershipRemoval(
     StoreOutboxWrites storeOutboxWrites
 )
 {
-    public async Task InvokeAsync(IClientSessionHandle session, TenantMember removed, CancellationToken ct)
+    public async Task InvokeAsync(
+        IClientSessionHandle session,
+        TenantMember removed,
+        CancellationToken ct)
     {
         var remaining = await tenants.Find(session, TenantFilters.ForMemberUser(removed.UserId)).ToListAsync(ct);
         await reconcileDefault(

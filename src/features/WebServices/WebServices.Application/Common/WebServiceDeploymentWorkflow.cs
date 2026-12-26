@@ -36,11 +36,7 @@ internal static class WebServiceDeploymentWorkflow
         WebServiceSpec spec)
     {
         ArgumentNullException.ThrowIfNull(compute);
-        return WebServiceQuotaInput.Create(
-            compute.Requests.CpuMillis,
-            compute.Requests.MemoryMi,
-            spec,
-            fixedReplicas);
+        return WebServiceQuotaInput.Create(compute.Requests.CpuMillis, compute.Requests.MemoryMi, spec, fixedReplicas);
     }
 
     public static WebServiceReleaseDeployment ToReleaseDeployment(PlacementSummaryDto deployment)

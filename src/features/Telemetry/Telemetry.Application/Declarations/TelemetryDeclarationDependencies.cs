@@ -58,8 +58,9 @@ internal sealed class TelemetryDeclarationDependencies(
         if (bindable.FindByKind(request.Resource.Address.Kind) is not { } type)
             return [];
 
-        var own = await bindings
-            .Find(session, TelemetryBindingFilters.ForResource(request.TenantId, type.Value, resourceId))
+        var own = await bindings.Find(
+                session,
+                TelemetryBindingFilters.ForResource(request.TenantId, type.Value, resourceId))
             .FirstOrDefaultAsync(ct);
         return own?.DeclarationName is null ? [] : [Dependency(request, own)];
     }
@@ -89,9 +90,8 @@ internal sealed class TelemetryDeclarationDependencies(
         return new DeclarationFenced();
     }
 
-    private static GitLifecycleDependency Dependency(
-        ReadLifecycleDependenciesRequest request,
-        TelemetryBinding binding) => Dependency(
+    private static GitLifecycleDependency
+        Dependency(ReadLifecycleDependenciesRequest request, TelemetryBinding binding) => Dependency(
         request,
         new ResourceAddress(TelemetryDeclarationKinds.Binding, binding.DeclarationName ?? binding.Id),
         binding.Id,

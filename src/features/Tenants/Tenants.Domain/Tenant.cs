@@ -53,7 +53,12 @@ public static class TenantFactory
         string userId,
         string email,
         TenantRole role,
-        bool isDefault = false) => CreateMember(tenantId, userId, email, TenantRoleAssignment.TenantWide(role), isDefault);
+        bool isDefault = false) => CreateMember(
+        tenantId,
+        userId,
+        email,
+        TenantRoleAssignment.TenantWide(role),
+        isDefault);
 
     public static TenantMember CreateMember(
         string tenantId,

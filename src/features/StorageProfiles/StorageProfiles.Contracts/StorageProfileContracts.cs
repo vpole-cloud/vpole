@@ -105,10 +105,8 @@ public static class StorageProfileResolutionErrorExtensions
     public static bool ConcernsHiddenProfile(this StorageProfileResolutionError error) => error switch
     {
         StorageProfileNotFound or StorageProfileDisabled or StorageProfileTenantAccessDenied => true,
-        StorageProfileResourceTypeNotAllowed
-            or StorageProfileSizeNotAllowed
-            or StorageProfileDeploymentTargetNotConfigured
-            or StorageProfileStorageClassUnavailable
+        StorageProfileResourceTypeNotAllowed or StorageProfileSizeNotAllowed
+            or StorageProfileDeploymentTargetNotConfigured or StorageProfileStorageClassUnavailable
             or StorageProfileDiscoveryUnavailable => false,
     };
 }

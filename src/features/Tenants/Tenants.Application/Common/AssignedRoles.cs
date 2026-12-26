@@ -42,7 +42,8 @@ public static class AssignedRolesExtensions
                 $"Assign roles in at most {TenantRoleAssignment.MaximumResourceGroupRoles} resource groups.");
         if (groups.Any(item => item is null || !ObjectId.TryParse(item.ResourceGroupId, out _)))
             context.AddFailure("ResourceGroupRoles", "A resource group ID is invalid.");
-        else if (groups.DistinctBy(item => item.ResourceGroupId, StringComparer.OrdinalIgnoreCase).Count() != groups.Count)
+        else if (groups.DistinctBy(item => item.ResourceGroupId, StringComparer.OrdinalIgnoreCase).Count() !=
+                 groups.Count)
             context.AddFailure("ResourceGroupRoles", "Assign one role in each resource group.");
         if (groups.Any(item => item is not null && (!Enum.IsDefined(item.Role) || item.Role == TenantRole.Owner)))
             context.AddFailure("ResourceGroupRoles", "A role in a resource group is Viewer, Member or Admin.");

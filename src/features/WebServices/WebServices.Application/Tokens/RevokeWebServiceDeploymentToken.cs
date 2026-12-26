@@ -59,8 +59,9 @@ internal sealed class MongoRevokeWebServiceDeploymentToken(
         if (revoked is not null)
             return new WebServiceDeploymentTokenRevoked(revoked);
 
-        var exists = await tokens
-            .Find(session, WebServiceDeploymentTokenFilters.ById(command.TenantId, command.WebServiceId, command.TokenId))
+        var exists = await tokens.Find(
+                session,
+                WebServiceDeploymentTokenFilters.ById(command.TenantId, command.WebServiceId, command.TokenId))
             .AnyAsync(cancellationToken);
         return exists
             ? new WebServiceDeploymentTokenAlreadyRevoked()

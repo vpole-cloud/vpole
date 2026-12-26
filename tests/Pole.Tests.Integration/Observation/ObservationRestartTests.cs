@@ -161,8 +161,12 @@ public sealed class ObservationRestartTests
         private readonly ObservationWakeup wakeup;
         private readonly World world;
 
-        public Server(World world, int maximumSources)
-            : this(world, maximumSources, new ServiceCollection().BuildServiceProvider(), new ObservationWakeup(), new Log())
+        public Server(World world, int maximumSources) : this(
+            world,
+            maximumSources,
+            new ServiceCollection().BuildServiceProvider(),
+            new ObservationWakeup(),
+            new Log())
         {
         }
 
@@ -171,15 +175,14 @@ public sealed class ObservationRestartTests
             int maximumSources,
             ServiceProvider services,
             ObservationWakeup wakeup,
-            Log log)
-            : base(
-                services.GetRequiredService<IServiceScopeFactory>(),
-                true,
-                maximumSources,
-                8,
-                wakeup,
-                world.Clock,
-                log)
+            Log log) : base(
+            services.GetRequiredService<IServiceScopeFactory>(),
+            true,
+            maximumSources,
+            8,
+            wakeup,
+            world.Clock,
+            log)
         {
             this.world = world;
             this.services = services;

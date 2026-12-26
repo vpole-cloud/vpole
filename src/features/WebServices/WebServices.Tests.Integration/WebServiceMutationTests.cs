@@ -80,7 +80,12 @@ public sealed class WebServiceMutationTests(
         var updated = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 current.Id,
-                new UpdateWebServiceRequestBody(dto, current.Tags, current.Exposure.Mode, Replicas: 2, ExpectedRevision: current.ActiveRevision),
+                new UpdateWebServiceRequestBody(
+                    dto,
+                    current.Tags,
+                    current.Exposure.Mode,
+                    Replicas: 2,
+                    ExpectedRevision: current.ActiveRevision),
                 current.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
 
@@ -192,7 +197,11 @@ public sealed class WebServiceMutationTests(
         (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(WebServiceTestData.Spec(), [], WebServiceExposureMode.Public, Replicas: 2),
+                new UpdateWebServiceRequestBody(
+                    WebServiceTestData.Spec(),
+                    [],
+                    WebServiceExposureMode.Public,
+                    Replicas: 2),
                 TestPlatformDefaults.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
 
@@ -252,7 +261,11 @@ public sealed class WebServiceMutationTests(
         (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(WebServiceTestData.Spec(), [], WebServiceExposureMode.Private, Replicas: 2),
+                new UpdateWebServiceRequestBody(
+                    WebServiceTestData.Spec(),
+                    [],
+                    WebServiceExposureMode.Private,
+                    Replicas: 2),
                 TestPlatformDefaults.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
 
@@ -315,7 +328,8 @@ public sealed class WebServiceMutationTests(
         _scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current = new TenantContext(
             otherTenantId,
             "Other tenant",
-            TenantRole.Member, ResourceGroupRoles.None);
+            TenantRole.Member,
+            ResourceGroupRoles.None);
         var history = await Mediator.Send(
             new GetWebServiceReleasesRequest
             {
@@ -372,7 +386,12 @@ public sealed class WebServiceMutationTests(
         var accepted = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 service.Id,
-                new UpdateWebServiceRequestBody(spec, service.Tags, service.Exposure.Mode, Replicas: 2, ExpectedRevision: service.ActiveRevision),
+                new UpdateWebServiceRequestBody(
+                    spec,
+                    service.Tags,
+                    service.Exposure.Mode,
+                    Replicas: 2,
+                    ExpectedRevision: service.ActiveRevision),
                 service.TenantId,
                 WebServiceTestData.User))).AssertSuccess();
         Assert.Equal(service.ActiveRevision + 1, accepted.ResourceRevision);

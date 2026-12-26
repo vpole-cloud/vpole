@@ -68,7 +68,10 @@ internal static class AuditActionRegistry
         return actions.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
-    private static string? Validate(string owner, string? actionId, IReadOnlyList<string> valueFields)
+    private static string? Validate(
+        string owner,
+        string? actionId,
+        IReadOnlyList<string> valueFields)
     {
         var prefix = owner + ".";
         if (actionId is null || !actionId.StartsWith(prefix, StringComparison.Ordinal) ||

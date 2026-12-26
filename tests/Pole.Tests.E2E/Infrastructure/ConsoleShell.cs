@@ -33,8 +33,9 @@ internal static class ConsoleShell
     }
 
     /// <summary>Waits until a tenant is the one of this browser tab.</summary>
-    public static Task ExpectTenantAsync(this IPage page, string tenantId) =>
-        Assertions.Expect(page.GetByTestId("tenant-menu").First).ToHaveAttributeAsync("data-tenant-id", tenantId);
+    public static Task ExpectTenantAsync(this IPage page, string tenantId) => Assertions
+        .Expect(page.GetByTestId("tenant-menu").First)
+        .ToHaveAttributeAsync("data-tenant-id", tenantId);
 
     /// <summary>Waits until this browser tab has no usable tenant and asks for one.</summary>
     public static Task ExpectNoTenantAsync(this IPage page) => Assertions.Expect(

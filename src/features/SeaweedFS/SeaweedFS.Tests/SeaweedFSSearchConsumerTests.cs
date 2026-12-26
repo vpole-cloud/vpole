@@ -32,9 +32,7 @@ public sealed class SeaweedFSSearchConsumerTests
                 SeaweedFSResourceDeployment.ResourceType,
                 scenario.Instance.Id),
             snapshot.Identity);
-        Assert.Equal(
-            ["media", scenario.Instance.Id, "blue"],
-            snapshot.Fields.Select(field => field.Value));
+        Assert.Equal(["media", scenario.Instance.Id, "blue"], snapshot.Fields.Select(field => field.Value));
         Assert.DoesNotContain(scenario.Instance.AdminSecretId, snapshot.ToString());
     }
 

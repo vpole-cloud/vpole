@@ -32,11 +32,15 @@ internal static class TelemetryAudit
             new TenantAuditAction(DestinationDeleted, AuditVisibility.ResourceReaders, []),
         ]);
 
-    public static ActorMutation Created(TelemetryDestination destination) =>
-        Mutation(destination, DestinationCreated, Changes(null, destination.Settings));
+    public static ActorMutation Created(TelemetryDestination destination) => Mutation(
+        destination,
+        DestinationCreated,
+        Changes(null, destination.Settings));
 
-    public static ActorMutation Updated(TelemetryDestination before, TelemetryDestination after) =>
-        Mutation(after, DestinationUpdated, Changes(before.Settings, after.Settings));
+    public static ActorMutation Updated(TelemetryDestination before, TelemetryDestination after) => Mutation(
+        after,
+        DestinationUpdated,
+        Changes(before.Settings, after.Settings));
 
     public static ActorMutation Deleted(TelemetryDestination destination) =>
         Mutation(destination, DestinationDeleted, []);

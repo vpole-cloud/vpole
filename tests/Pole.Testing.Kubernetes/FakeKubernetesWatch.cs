@@ -38,11 +38,13 @@ internal sealed class FakeKubernetesWatch(
 
     public bool Matches(JsonObject item) =>
         (watchedNamespace is null || item["metadata"]?["namespace"]?.GetValue<string>() == watchedNamespace) &&
-        labels(item) &&
-        fields(item);
+        labels(item) && fields(item);
 
     /// <summary>Sends an event as the watch cache would, translating selector transitions.</summary>
-    public void Publish(string eventType, JsonObject current, JsonObject? previous)
+    public void Publish(
+        string eventType,
+        JsonObject current,
+        JsonObject? previous)
     {
         var now = Matches(current);
         var before = previous is not null && Matches(previous);

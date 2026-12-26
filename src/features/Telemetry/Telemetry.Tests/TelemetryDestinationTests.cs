@@ -24,7 +24,8 @@ public sealed class TelemetryDestinationTests
         TelemetryTls[] modes = [new SystemTrustTls(), new CustomCaTls(Ca), new InsecureTls()];
         foreach (var tls in modes)
         {
-            var destination = Create(External(tls: tls, headers: tls is InsecureTls ? [] : [new("authorization", Token)]));
+            var destination = Create(
+                External(tls: tls, headers: tls is InsecureTls ? [] : [new("authorization", Token)]));
             var bson = destination.ToBsonDocument();
             Assert.Equal(BsonType.ObjectId, bson["_id"].BsonType);
             Assert.Equal(BsonType.ObjectId, bson["ResourceGroupId"].BsonType);
@@ -41,7 +42,9 @@ public sealed class TelemetryDestinationTests
         var changed = destination.ChangeSettings(External("https://other.example"), CreatedAt.AddMinutes(1));
         Assert.Equal(2, changed.Revision);
         Assert.Equal(new TelemetryTimestamps(CreatedAt, CreatedAt.AddMinutes(1)), changed.Timestamps);
-        Assert.Equal(destination with { Settings = changed.Settings, Revision = 2, Timestamps = changed.Timestamps }, changed);
+        Assert.Equal(
+            destination with { Settings = changed.Settings, Revision = 2, Timestamps = changed.Timestamps },
+            changed);
     }
 
     [Fact]
@@ -56,8 +59,9 @@ public sealed class TelemetryDestinationTests
     public void A_change_needs_a_UTC_time_after_creation()
     {
         var destination = Create(External());
-        Assert.Throws<ArgumentException>(() =>
-            destination.ChangeSettings(External("https://other.example"), CreatedAt.AddMinutes(-1)));
+        Assert.Throws<ArgumentException>(() => destination.ChangeSettings(
+            External("https://other.example"),
+            CreatedAt.AddMinutes(-1)));
         Assert.Throws<ArgumentException>(() => destination.ChangeSettings(
             External("https://other.example"),
             DateTime.SpecifyKind(CreatedAt.AddMinutes(1), DateTimeKind.Unspecified)));
@@ -84,8 +88,10 @@ public sealed class TelemetryDestinationTests
     [InlineData("/relative", OtlpProtocol.HttpProtobuf, false)]
     [InlineData("", OtlpProtocol.HttpProtobuf, false)]
     [InlineData(null, OtlpProtocol.HttpProtobuf, false)]
-    public void Endpoint_rules(string? endpoint, OtlpProtocol protocol, bool valid) =>
-        Assert.Equal(valid, ExternalTelemetryRules.IsValidEndpoint(endpoint, protocol));
+    public void Endpoint_rules(
+        string? endpoint,
+        OtlpProtocol protocol,
+        bool valid) => Assert.Equal(valid, ExternalTelemetryRules.IsValidEndpoint(endpoint, protocol));
 
     [Theory]
     [InlineData("authorization", true)]
@@ -97,8 +103,9 @@ public sealed class TelemetryDestinationTests
     [InlineData("line\r\nbreak", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
-    public void Header_name_rules(string? name, bool valid) =>
-        Assert.Equal(valid, ExternalTelemetryRules.AreValidHeaderNames([name]));
+    public void Header_name_rules(string? name, bool valid) => Assert.Equal(
+        valid,
+        ExternalTelemetryRules.AreValidHeaderNames([name]));
 
     [Fact]
     public void Header_names_are_bounded_and_distinct_without_case()
@@ -111,8 +118,10 @@ public sealed class TelemetryDestinationTests
     [Fact]
     public void Secret_headers_never_travel_without_TLS_and_the_scheme_matches_the_mode()
     {
-        Assert.Throws<ArgumentException>(() =>
-            External("http://otlp.example", [new("authorization", Token)], new InsecureTls()));
+        Assert.Throws<ArgumentException>(() => External(
+            "http://otlp.example",
+            [new("authorization", Token)],
+            new InsecureTls()));
         Assert.Throws<ArgumentException>(() => External("http://otlp.example"));
         Assert.Throws<ArgumentException>(() => External("https://otlp.example", tls: new InsecureTls()));
         Assert.Equal("http://otlp.example", External("http://otlp.example", tls: new InsecureTls()).Endpoint);
@@ -157,10 +166,7 @@ public sealed class TelemetryDestinationTests
 
     private static TelemetryDestination Create(TelemetryDestinationSettings settings) =>
         TelemetryDestinationFactory.Create(
-            new TelemetryDestinationFactory.Placement(
-                TenantId,
-                "507f1f77bcf86cd799439013",
-                "507f1f77bcf86cd799439014"),
+            new TelemetryDestinationFactory.Placement(TenantId, "507f1f77bcf86cd799439013", "507f1f77bcf86cd799439014"),
             "traces",
             settings,
             new TelemetryDestinationFactory.CreateOptions("507f1f77bcf86cd799439012", CreatedAt));

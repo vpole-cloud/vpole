@@ -59,8 +59,8 @@ internal static class SecretFilters
         Builders<Secret>.Filter.ForReadScope(scope) &
         Builders<Secret>.Filter.Eq(x => x.Id, SecretIdentity.ObjectId(id));
 
-    internal static FilterDefinition<Secret> ProviderManaged { get; } =
-        Builders<Secret>.Filter.OfType<SecretManagement, ProviderManagedSecret>(x => x.Management);
+    internal static FilterDefinition<Secret> ProviderManaged { get; }
+        = Builders<Secret>.Filter.OfType<SecretManagement, ProviderManagedSecret>(x => x.Management);
 
     internal static FilterDefinition<Secret> Identity(string tenantId, string id) =>
         Builders<Secret>.Filter.ForTenant(SecretIdentity.ObjectId(tenantId)) &

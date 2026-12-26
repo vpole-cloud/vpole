@@ -73,10 +73,9 @@ public sealed partial class DatabaseBrowserE2ETests(
                 .WaitForAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.List, "PostgreSQL databases");
             // An empty list repeats the link of its heading.
-            await content.GetByRole(
-                    AriaRole.Link,
-                    new LocatorGetByRoleOptions { Name = "New database", Exact = true })
-                .First.ClickAsync();
+            await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "New database", Exact = true })
+                .First
+                .ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
             await OpenMoreSettingsAsync(content, timeout.Token);
             await content.GetByLabel("Deployment target").SelectOptionAsync(placement.TargetId);

@@ -127,7 +127,9 @@ internal sealed class RepositoryPipelineDriver(
                 executorOverrides.Add(overrideCompiler);
                 executorOverrides.Add(
                     new GitActorScopes(
-                        new ProviderOverrideScopes(services.GetRequiredService<IServiceScopeFactory>(), customProviders)));
+                        new ProviderOverrideScopes(
+                            services.GetRequiredService<IServiceScopeFactory>(),
+                            customProviders)));
                 workerOverrides.Add(overrideCompiler);
             }
 

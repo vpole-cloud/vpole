@@ -21,15 +21,12 @@ public sealed class IntegrationTestData(
 
     /// <summary>The signed-in test user as the actor of an audited workflow.</summary>
     public AuditActor Actor => new AuditUserActor(UserId, UserEmail);
+
     public string Hostname(string label = "app") => scope.Hostname(label);
 
     public CreateResourceGroupRequest CreateResourceGroupRequest(
         string name = "alpha",
-        string description = "primary group") => TestData.CreateResourceGroupRequest(
-        TenantId,
-        User,
-        name,
-        description);
+        string description = "primary group") => TestData.CreateResourceGroupRequest(TenantId, User, name, description);
 
     public CreateWebServiceRequest CreateWebServiceRequest(
         string resourceGroupId,

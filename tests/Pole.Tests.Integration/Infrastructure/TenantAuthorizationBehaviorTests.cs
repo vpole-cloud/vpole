@@ -60,7 +60,11 @@ public sealed class TenantAuthorizationBehaviorTests
     [InlineData(TenantRole.Member, true, true, false)]
     [InlineData(TenantRole.Admin, true, true, true)]
     [InlineData(TenantRole.Owner, true, true, true)]
-    public async Task RolesReceiveTheirDeclaredPermissions(TenantRole role, bool read, bool write, bool secret)
+    public async Task RolesReceiveTheirDeclaredPermissions(
+        TenantRole role,
+        bool read,
+        bool write,
+        bool secret)
     {
         await AssertAllowed(new ReadRequest("tenant-1"), role, read, ReadPermission);
         await AssertAllowed(new WriteRequest("tenant-1"), role, write, WritePermission);
@@ -85,10 +89,7 @@ public sealed class TenantAuthorizationBehaviorTests
     {
         var behavior = CreateBehavior<UndeclaredTenantRequest>(Context(TenantRole.Owner));
 
-        var result = await behavior.Handle(
-            new UndeclaredTenantRequest("tenant-1"),
-            MustNotRun,
-            CancellationToken.None);
+        var result = await behavior.Handle(new UndeclaredTenantRequest("tenant-1"), MustNotRun, CancellationToken.None);
 
         Assert.IsType<OperationAccessUndeclared>(AssertRejected(result));
     }
@@ -120,7 +121,8 @@ public sealed class TenantAuthorizationBehaviorTests
     {
         var withoutTenant = CreateBehavior<ReadRequest>(tenantContext: null, AdminClaim);
         Assert.IsType<TenantContextRequired>(
-            AssertRejected(await withoutTenant.Handle(new ReadRequest("tenant-1"), MustNotRun, CancellationToken.None)));
+            AssertRejected(
+                await withoutTenant.Handle(new ReadRequest("tenant-1"), MustNotRun, CancellationToken.None)));
 
         var asViewer = CreateBehavior<WriteRequest>(Context(TenantRole.Viewer), AdminClaim);
         Assert.IsType<TenantPermissionRequired>(
@@ -327,10 +329,7 @@ public sealed class TenantAuthorizationBehaviorTests
         var actors = new ActorContext();
         if (actor is not null)
             actors.Establish(actor);
-        var permissions = new TenantPermissionEvaluator(
-            tenants,
-            Catalog,
-            new MembershipResourceGroupAccessResolver());
+        var permissions = new TenantPermissionEvaluator(tenants, Catalog, new MembershipResourceGroupAccessResolver());
         return new TenantAuthorizationBehavior<TRequest, string>(
             tenants,
             permissions,

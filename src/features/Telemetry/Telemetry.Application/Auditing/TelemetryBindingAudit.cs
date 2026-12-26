@@ -50,8 +50,12 @@ internal static class TelemetryBindingAudit
         destination,
         Changes(before?.Delivery, after.Delivery));
 
-    public static ActorMutation Removed(RegisteredResource resource) =>
-        Mutation(resource.TenantId, BindingRemoved, Resource(resource), null, []);
+    public static ActorMutation Removed(RegisteredResource resource) => Mutation(
+        resource.TenantId,
+        BindingRemoved,
+        Resource(resource),
+        null,
+        []);
 
     public static ActorMutation DefaultSet(
         string groupName,
@@ -64,8 +68,12 @@ internal static class TelemetryBindingAudit
         destination,
         Changes(before?.Delivery, after.Delivery));
 
-    public static ActorMutation DefaultRemoved(string groupName, TelemetryGroupDefault groupDefault) =>
-        Mutation(groupDefault.TenantId, DefaultRemovedAction, Group(groupName, groupDefault), null, []);
+    public static ActorMutation DefaultRemoved(string groupName, TelemetryGroupDefault groupDefault) => Mutation(
+        groupDefault.TenantId,
+        DefaultRemovedAction,
+        Group(groupName, groupDefault),
+        null,
+        []);
 
     private static ActorMutation Mutation(
         string tenantId,
@@ -122,12 +130,13 @@ internal static class TelemetryBindingAudit
         OptedOutDelivery => "OptedOut",
     };
 
-    private static string? Signals(TelemetryDelivery? delivery) => delivery is DestinationDelivery { Signals: var signals }
-        ? string.Join(
-            ", ",
-            new[]
-            {
-                signals.Logs ? "Logs" : null, signals.Metrics ? "Metrics" : null, signals.Traces ? "Traces" : null,
-            }.OfType<string>())
-        : null;
+    private static string? Signals(TelemetryDelivery? delivery) =>
+        delivery is DestinationDelivery { Signals: var signals }
+            ? string.Join(
+                ", ",
+                new[]
+                {
+                    signals.Logs ? "Logs" : null, signals.Metrics ? "Metrics" : null, signals.Traces ? "Traces" : null,
+                }.OfType<string>())
+            : null;
 }

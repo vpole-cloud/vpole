@@ -22,13 +22,12 @@ public static class RestoreSeaweedFSServiceEndpoint
                 async (
                         [FromServices] IMediator mediator, [AsParameters] RestoreSeaweedFSServiceRequest request,
                         CancellationToken cancellationToken) =>
-                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome =>
-                        outcome switch
-                        {
-                            SeaweedFSSaved saved => Results.Accepted(
-                                value: new RestoreSeaweedFSServiceResponse(saved.SeaweedFSId, saved.Placement)),
-                            SeaweedFSCommandError error => SeaweedFSHttpMappings.MapCommandError(error),
-                        }))
+                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome => outcome switch
+                    {
+                        SeaweedFSSaved saved => Results.Accepted(
+                            value: new RestoreSeaweedFSServiceResponse(saved.SeaweedFSId, saved.Placement)),
+                        SeaweedFSCommandError error => SeaweedFSHttpMappings.MapCommandError(error),
+                    }))
             .WithName("RestoreSeaweedFSService")
             .WithDescription(
                 "Restores a deleted SeaweedFS instance by its name, until its deletion deadline. With If-Match, only " +
@@ -43,7 +42,8 @@ public static class RestoreSeaweedFSServiceEndpoint
 public sealed record RestoreSeaweedFSServiceRequest(
     [FromRoute] string Name,
     [FromTenantHeader] string TenantId,
-    [FromHeader(Name = ResourceETag.IfMatch)] string? IfMatch = null
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
 )
 {
     public RestoreSeaweedFS ToCommand() => new(TenantId, Name, ResourceETag.ParseIfMatch(IfMatch));

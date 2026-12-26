@@ -26,16 +26,16 @@ public sealed class ResourceCommandBoundaryTests
         "src/features/SeaweedFS/SeaweedFS.Application/Endpoints/Services/GetSeaweedFSCredentials.cs",
     ];
 
-    private const string CollectionWrite =
-        "^(Insert(One|Many)|Update(One|Many)|ReplaceOne|Delete(One|Many)|FindOneAnd(Update|Replace|Delete)|BulkWrite)(Async)?$";
+    private const string CollectionWrite
+        = "^(Insert(One|Many)|Update(One|Many)|ReplaceOne|Delete(One|Many)|FindOneAnd(Update|Replace|Delete)|BulkWrite)(Async)?$";
 
     /// <summary>
     ///     What an entry may be given besides its own types: a named read or planning fence, the mediator, and the shared
     ///     services that plan, authorize or record a Git operation. Anything else might change a resource, so a new
     ///     service is added here deliberately.
     /// </summary>
-    private const string AllowedService =
-        @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission)$";
+    private const string AllowedService
+        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission)$";
 
     [Fact]
     public void Entries_change_resources_only_through_commands()
@@ -156,15 +156,20 @@ public sealed class ResourceCommandBoundaryTests
 
     private static IEnumerable<string> Violations(ArchitectureSource source, HashSet<string> own)
     {
-        var writes = source.Root.DescendantNodes()
+        var writes = source.Root
+            .DescendantNodes()
             .OfType<MemberAccessExpressionSyntax>()
             .Where(member => Regex.IsMatch(member.Name.Identifier.ValueText, CollectionWrite) && !IsFence(member));
-        var services = source.Root.DescendantNodes()
+        var services = source.Root
+            .DescendantNodes()
             .OfType<ParameterSyntax>()
             .Where(parameter => IsInjected(parameter) && parameter.Type?.ToString() is { } type &&
                 !own.Contains(type) && !Regex.IsMatch(type, AllowedService));
         return writes.Concat<SyntaxNode>(services)
-            .Select(node => ArchitectureSources.Describe(source, node, $"'{node}' may change a resource without a command"));
+            .Select(node => ArchitectureSources.Describe(
+                source,
+                node,
+                $"'{node}' may change a resource without a command"));
     }
 
     /// <summary>
@@ -173,13 +178,14 @@ public sealed class ResourceCommandBoundaryTests
     /// </summary>
     private static bool IsInjected(ParameterSyntax parameter)
     {
-        var attributes = parameter.AttributeLists.SelectMany(list => list.Attributes)
+        var attributes = parameter.AttributeLists
+            .SelectMany(list => list.Attributes)
             .Select(attribute => attribute.Name.ToString())
             .ToArray();
         return parameter.Parent?.Parent is ClassDeclarationSyntax or ConstructorDeclarationSyntax ||
-            attributes.Any(name => name is "FromServices" or "FromKeyedServices") ||
-            (IsOfRoute(parameter) && parameter.Type?.ToString() != "CancellationToken" &&
-                !attributes.Any(name => name is "AsParameters" || name.StartsWith("From", StringComparison.Ordinal)));
+            attributes.Any(name => name is "FromServices" or "FromKeyedServices") || (IsOfRoute(parameter) &&
+                parameter.Type?.ToString() != "CancellationToken" && !attributes.Any(name =>
+                    name is "AsParameters" || name.StartsWith("From", StringComparison.Ordinal)));
     }
 
     private static bool IsOfRoute(ParameterSyntax parameter) =>
@@ -194,7 +200,6 @@ public sealed class ResourceCommandBoundaryTests
             },
         } && Regex.IsMatch(called.Name.Identifier.ValueText, "^Map(Get|Post|Put|Patch|Delete|Methods)$");
 
-    private static bool IsFence(SyntaxNode node) =>
-        node.FirstAncestorOrSelf<MethodDeclarationSyntax>() is { } method &&
+    private static bool IsFence(SyntaxNode node) => node.FirstAncestorOrSelf<MethodDeclarationSyntax>() is { } method &&
         method.Identifier.ValueText.StartsWith("Fence", StringComparison.Ordinal);
 }

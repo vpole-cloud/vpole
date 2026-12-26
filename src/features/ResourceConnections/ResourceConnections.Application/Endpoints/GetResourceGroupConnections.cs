@@ -83,7 +83,8 @@ public sealed class GetResourceGroupConnectionsHandler(
             request.PageNumber,
             request.PageSize,
             cancellationToken);
-        var ends = page.Items.SelectMany(connection => new[] { Source(connection), Destination(connection) })
+        var ends = page.Items
+            .SelectMany(connection => new[] { Source(connection), Destination(connection) })
             .Distinct()
             .ToArray();
         var names = (await loadResources(new LoadRegisteredResourcesRequest(request.TenantId, ends), cancellationToken))

@@ -85,10 +85,9 @@ public sealed class HarborContractTests(
         Assert.Equal(0, await CleanUpByNameAsync(projectName));
         Assert.Equal(0, await CleanUpByNameAsync($"{projectName}-missing"));
 
-        async Task<ProvisionedRegistryProject> ProvisionAsync(string name) =>
-            Assert.IsType<ProvisionedRegistryProject>(
-                (await client.ProvisionProjectAsync(
-                    new RegistryProjectProvisioningRequest("cleanup-contract-test", name, attemptId))).Value);
+        async Task<ProvisionedRegistryProject> ProvisionAsync(string name) => Assert.IsType<ProvisionedRegistryProject>(
+            (await client.ProvisionProjectAsync(
+                new RegistryProjectProvisioningRequest("cleanup-contract-test", name, attemptId))).Value);
 
         async Task<int> CleanUpByNameAsync(string name)
         {
@@ -171,8 +170,10 @@ public sealed class HarborContractTests(
         completed = true;
     }
 
-    private static HarborContainerRegistryClient CreateClient(HttpClient httpClient, HarborOptions options) =>
-        new(httpClient, options, NullLogger<HarborContainerRegistryClient>.Instance);
+    private static HarborContainerRegistryClient CreateClient(HttpClient httpClient, HarborOptions options) => new(
+        httpClient,
+        options,
+        NullLogger<HarborContainerRegistryClient>.Instance);
 }
 
 public sealed class HarborBuildKitContractFactAttribute : FactAttribute

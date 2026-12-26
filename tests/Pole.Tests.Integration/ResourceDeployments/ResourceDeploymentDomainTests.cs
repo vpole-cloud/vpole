@@ -196,7 +196,10 @@ public sealed class ResourceDeploymentDomainTests
         var applied = Applied();
 
         Assert.False(
-            applied.RequestReconciliation(applied.ResolvedPlacement, runtimeCellReady: true, CreatedAtUtc.AddMinutes(10))
+            applied.RequestReconciliation(
+                    applied.ResolvedPlacement,
+                    runtimeCellReady: true,
+                    CreatedAtUtc.AddMinutes(10))
                 .ServesAppliedGeneration);
         Assert.False(applied.RequestDeletion(CreatedAtUtc.AddMinutes(10)).ServesAppliedGeneration);
     }
@@ -352,12 +355,7 @@ public sealed class ResourceDeploymentDomainTests
             ClaimId,
             CreatedAtUtc.AddMinutes(1),
             CreatedAtUtc.AddMinutes(6))
-        .Complete(
-            expectedGeneration: 1,
-            ResourceDeploymentOperation.Apply,
-            ClaimId,
-            [],
-            CreatedAtUtc.AddMinutes(2));
+        .Complete(expectedGeneration: 1, ResourceDeploymentOperation.Apply, ClaimId, [], CreatedAtUtc.AddMinutes(2));
 
     private static ResourceDeployment CreateDeployment(bool runtimeCellReady, bool deferredActivation = false)
     {

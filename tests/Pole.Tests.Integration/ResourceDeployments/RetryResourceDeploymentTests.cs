@@ -124,9 +124,7 @@ public sealed class RetryResourceDeploymentTests(
                 new AuditSubjectRecord("pole/resource-deployment", DeploymentId, TargetId, ResourceGroupId, null),
             ],
             record.Subjects);
-        Assert.Equal(
-            [new AuditChangeRecord("operation", new AuditChangeValuesRecord(null, "apply"))],
-            record.Changes);
+        Assert.Equal([new AuditChangeRecord("operation", new AuditChangeValuesRecord(null, "apply"))], record.Changes);
     }
 
     [Fact]

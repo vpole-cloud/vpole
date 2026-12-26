@@ -61,11 +61,7 @@ public sealed class CreateTenantHandler(
     {
         var tenant = TenantFactory.Create(request.Body.Name);
 
-        var owner = TenantFactory.CreateMember(
-            tenant.Id,
-            request.User.UserId,
-            request.User.Email!,
-            TenantRole.Owner);
+        var owner = TenantFactory.CreateMember(tenant.Id, request.User.UserId, request.User.Email!, TenantRole.Owner);
         tenant = tenant with { Members = [owner] };
 
         await persistCreatedTenant(tenant, TenantAudit.User(request.User), cancellationToken);

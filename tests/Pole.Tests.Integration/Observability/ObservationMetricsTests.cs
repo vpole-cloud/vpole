@@ -53,9 +53,7 @@ public sealed class ObservationMetricsTests
                 Id = "bbbbbbbbbbbbbbbbbbbbbbbb",
                 CreatedAtUtc = DateTime.UtcNow,
             });
-        var context = new ResourceDeploymentObservationContext(
-            deployment.ToReconciliationSnapshot(),
-            1);
+        var context = new ResourceDeploymentObservationContext(deployment.ToReconciliationSnapshot(), 1);
         var store = new Store();
         var observer = new Observer();
         var source = new Source();

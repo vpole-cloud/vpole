@@ -31,8 +31,8 @@ internal sealed class TestTelemetryServiceLocator(
         TenantReadScope scope,
         string resourceId,
         CancellationToken cancellationToken) => await load(
-            new(scope.TenantId, ResourceTypeId.Create(TestTelemetryService.Bindable), resourceId),
-            cancellationToken) is { } resource && scope.Includes(resource.ResourceGroupId)
+        new(scope.TenantId, ResourceTypeId.Create(TestTelemetryService.Bindable), resourceId),
+        cancellationToken) is { } resource && scope.Includes(resource.ResourceGroupId)
         ? resource.ResourceGroupId
         : null;
 }
@@ -50,8 +50,8 @@ internal sealed class OtherTestTelemetryServiceLocator(
         TenantReadScope scope,
         string resourceId,
         CancellationToken cancellationToken) => await load(
-            new(scope.TenantId, ResourceTypeId.Create(TestTelemetryService.Unbindable), resourceId),
-            cancellationToken) is { } resource && scope.Includes(resource.ResourceGroupId)
+        new(scope.TenantId, ResourceTypeId.Create(TestTelemetryService.Unbindable), resourceId),
+        cancellationToken) is { } resource && scope.Includes(resource.ResourceGroupId)
         ? resource.ResourceGroupId
         : null;
 }

@@ -92,11 +92,22 @@ public sealed record TenantOwnerRecoveryDto(
     bool ReplacedInvitation
 )
 {
-    public static TenantOwnerRecoveryDto Promoted(string tenantId, string email, TenantMember member) =>
-        new(tenantId, email, TenantOwnerRecoveryResult.Promoted, member.Id, null, null, false);
+    public static TenantOwnerRecoveryDto Promoted(
+        string tenantId,
+        string email,
+        TenantMember member) => new(tenantId, email, TenantOwnerRecoveryResult.Promoted, member.Id, null, null, false);
 
-    public static TenantOwnerRecoveryDto AlreadyOwner(string tenantId, string email, TenantMember member) =>
-        new(tenantId, email, TenantOwnerRecoveryResult.AlreadyOwner, member.Id, null, null, false);
+    public static TenantOwnerRecoveryDto AlreadyOwner(
+        string tenantId,
+        string email,
+        TenantMember member) => new(
+        tenantId,
+        email,
+        TenantOwnerRecoveryResult.AlreadyOwner,
+        member.Id,
+        null,
+        null,
+        false);
 
     public static TenantOwnerRecoveryDto Invited(TenantInvitation invitation, bool replacedInvitation) => new(
         invitation.TenantId,

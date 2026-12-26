@@ -75,7 +75,9 @@ public sealed class RuntimeCellVerificationReaderTests(
         var completion = new ResourceDeploymentCompletionPersistence(
             DbContext.ResourceDeployments,
             (operation, ct) => DbContext.RunOutcomeInTransactionAsync(operation, cancellationToken: ct),
-            (s, w, ct) => Fixture.StoreOutboxWrites(s, w, ct));
+            (
+                s, w,
+                ct) => Fixture.StoreOutboxWrites(s, w, ct));
         var reconciler = new ResourceDeploymentReconciler(
             new ClaimResourceDeploymentOperation(
                 DbContext.ResourceDeployments,
@@ -93,16 +95,13 @@ public sealed class RuntimeCellVerificationReaderTests(
             (id, _) => Target(id),
             (_, _) => BaselineAsync(cell, Unit.Value),
             (_, _) => Task.FromResult<ReconcileResourceEgressPolicyOutcome>(new ResourceEgressPolicyApplied()),
-            (_, _, _) => throw new InvalidOperationException("An apply must not remove network policies."),
+            (
+                _, _,
+                _) => throw new InvalidOperationException("An apply must not remove network policies."),
             metrics,
             NullLogger<ResourceDeploymentReconciler>.Instance);
 
-        await reconciler.HandleAsync(
-            cell.TenantId,
-            deployment.Id,
-            cell.Id,
-            1,
-            ResourceDeploymentOperation.Apply);
+        await reconciler.HandleAsync(cell.TenantId, deployment.Id, cell.Id, 1, ResourceDeploymentOperation.Apply);
 
         var saved = await DbContext.ResourceDeployments.Find(item => item.Id == deployment.Id).SingleAsync();
         Assert.IsType<AppliedResourceDeploymentState>(saved.State);
@@ -163,8 +162,8 @@ public sealed class RuntimeCellVerificationReaderTests(
         var app = await DbContext.FunctionApps.Find(item => item.Id == created.FunctionAppId).SingleAsync();
         var revision = await DbContext.FunctionRevisions.Find(item => item.Id == created.RevisionId).SingleAsync();
         var placement = (FunctionResourcePlacement)(await new FunctionResourcePlacementResolver(
-                Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>())
-            .ResolveForStartAsync(app)).Value!;
+                Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>()).ResolveForStartAsync(app))
+            .Value!;
         var subject = new FunctionRevisionInKubernetes(app, revision, placement);
         var manager = Manager(client, readyCell);
         var applied = await manager.ApplyAsync(subject);
@@ -247,8 +246,8 @@ public sealed class RuntimeCellVerificationReaderTests(
         new FixedKubernetesClientProvider(client),
         (id, _) => Target(id),
         (_, _) => new KubernetesEnsureRuntimeCellIngressBaseline(
-            CreateLifecyclePersistence(DateTime.UtcNow),
-            new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(client)).EnsureCreatedAsync)
+                CreateLifecyclePersistence(DateTime.UtcNow),
+                new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(client)).EnsureCreatedAsync)
             .InvokeAsync(cell.TenantId, cell.Id, cell.DeploymentTargetId, cell.KubernetesNamespace),
         [],
         new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());

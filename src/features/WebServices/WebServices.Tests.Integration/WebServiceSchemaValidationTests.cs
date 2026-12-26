@@ -232,7 +232,9 @@ public sealed class WebServiceSchemaValidationTests(
                 SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
             },
             autoscaling,
-            CreateProbes(), InternetAccess: false, Metrics: null),
+            CreateProbes(),
+            InternetAccess: false,
+            Metrics: null),
         WebServiceExposure.Create(generatedHostnameLabelPrefix: "api"),
         WebServiceFactory.DefaultOptions with
         {

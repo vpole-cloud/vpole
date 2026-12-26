@@ -56,11 +56,11 @@ public sealed class TenantAuditActionCatalogTests
     public void Action_outside_its_owner_namespace_prevents_startup(string actionId)
     {
         var error = Assert.Throws<InvalidOperationException>(() => new TenantAuditActionCatalog(
-            [
-                new TenantAuditActions(
-                    "pole/orders",
-                    [new TenantAuditAction(actionId, AuditVisibility.ResourceReaders, [])]),
-            ]));
+        [
+            new TenantAuditActions(
+                "pole/orders",
+                [new TenantAuditAction(actionId, AuditVisibility.ResourceReaders, [])]),
+        ]));
 
         Assert.Contains($"'{actionId}' must be 'pole/orders.'", error.Message);
     }
@@ -84,11 +84,11 @@ public sealed class TenantAuditActionCatalogTests
     public void Invalid_value_field_prevents_startup(string field)
     {
         var error = Assert.Throws<InvalidOperationException>(() => new TenantAuditActionCatalog(
-            [
-                new TenantAuditActions(
-                    "pole/orders",
-                    [new TenantAuditAction("pole/orders.updated", AuditVisibility.ResourceReaders, [field])]),
-            ]));
+        [
+            new TenantAuditActions(
+                "pole/orders",
+                [new TenantAuditAction("pole/orders.updated", AuditVisibility.ResourceReaders, [field])]),
+        ]));
 
         Assert.Contains("not a camelCase path", error.Message);
     }

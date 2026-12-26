@@ -41,7 +41,8 @@ internal static class SeaweedFSGatewayRollout
 
         // The operator labels its Deployment for itself; the identity of the instance is on the pods.
         var labels = gateway.Spec.Template.Metadata?.Labels;
-        if (options.Identity.ToDictionary()
+        if (options.Identity
+            .ToDictionary()
             .Any(label => labels is null || !labels.TryGetValue(label.Key, out var value) || value != label.Value))
             throw new InvalidOperationException("SeaweedFS Kubernetes object ownership changed.");
 

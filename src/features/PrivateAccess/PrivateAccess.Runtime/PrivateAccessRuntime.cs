@@ -61,7 +61,8 @@ public static class PrivateAccessRuntime
             return;
         // The keys HttpsRedirectionMiddleware reads; ASPNETCORE_HTTPS_PORT arrives as HTTPS_PORT.
         var port = configuration["HTTPS_PORT"] ?? configuration["ANCM_HTTPS_PORT"];
-        if (int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value is > 0 and < 65536)
+        if (int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out var value) &&
+            value is > 0 and < 65536)
             return;
         throw new InvalidOperationException(
             "Private Access adds HTTPS listeners, so HTTPS redirection cannot infer the public HTTPS port. " +

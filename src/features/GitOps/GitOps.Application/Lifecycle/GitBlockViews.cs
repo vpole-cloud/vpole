@@ -39,8 +39,10 @@ public sealed class GitBlockViews(
         View(tenant, GitBlockDiagnostics.Of(rejected, providers));
 
     private bool ReadsEveryGroup(string tenant) => caller.Current is not null &&
-        permissions.ReadScope is { Groups: AllResourceGroups } scope &&
-        string.Equals(scope.TenantId, tenant, StringComparison.OrdinalIgnoreCase);
+        permissions.ReadScope is { Groups: AllResourceGroups } scope && string.Equals(
+            scope.TenantId,
+            tenant,
+            StringComparison.OrdinalIgnoreCase);
 
     private static RepositoryRunDiagnosticView View(
         GitRunDiagnostic diagnostic,
@@ -67,8 +69,10 @@ public sealed class GitBlockViews(
         blocker.Presence,
         blocker.ManagedOn is { } page
             ? new PlanBlockerPageView(page.ResourceTypeId, page.ResourceId)
-            : providers.Find(blocker.Dependent.Kind) is IDeclarativeResourceViewProvider own
-                ? new PlanBlockerPageView(own.ResourceType.Value, blocker.Dependent.ResourceId)
+            :
+            providers.Find(blocker.Dependent.Kind) is IDeclarativeResourceViewProvider own
+                ?
+                new PlanBlockerPageView(own.ResourceType.Value, blocker.Dependent.ResourceId)
                 : null);
 
     private static BlockedResourceView Resource(GitResourceIdentity resource) => new(

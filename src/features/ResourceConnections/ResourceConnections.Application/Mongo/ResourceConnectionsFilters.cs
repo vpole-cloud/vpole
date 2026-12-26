@@ -48,16 +48,13 @@ internal static class ResourceConnectionFilters
         TenantReadScope scope,
         ResourceTypeId? sourceType,
         string? sourceId) => sourceType is { } type
-        ? InReadScope(scope) &
-        Builders<ResourceConnection>.Filter.Eq(item => item.SourceResourceTypeId, type.Value) &
+        ? InReadScope(scope) & Builders<ResourceConnection>.Filter.Eq(item => item.SourceResourceTypeId, type.Value) &
         Builders<ResourceConnection>.Filter.Eq(item => item.SourceResourceId, sourceId)
         : InReadScope(scope);
 
     /// <summary>The connections a caller may list that start or end in one group.</summary>
-    public static FilterDefinition<ResourceConnection> VisibleForGroup(
-        TenantReadScope scope,
-        string resourceGroupId) => InReadScope(scope) &
-        Builders<ResourceConnection>.Filter.Or(
+    public static FilterDefinition<ResourceConnection> VisibleForGroup(TenantReadScope scope, string resourceGroupId) =>
+        InReadScope(scope) & Builders<ResourceConnection>.Filter.Or(
             Builders<ResourceConnection>.Filter.Eq(item => item.SourceResourceGroupId, resourceGroupId),
             Builders<ResourceConnection>.Filter.Eq(item => item.DestinationResourceGroupId, resourceGroupId));
 

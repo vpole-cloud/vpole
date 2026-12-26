@@ -17,12 +17,12 @@ public sealed class PrivateAccessAuditExpiryMigration : IMigration
     public string Name => "Private access audit expiry";
     public string Description => "Expires Private Access session audit records at their ExpiresAtUtc.";
 
-    public Task Up(IMongoDatabase context, CancellationToken cancellationToken = default) =>
-        context.GetCollection<BsonDocument>(CollectionName)
-            .Indexes
-            .CreateOneAsync(
-                new CreateIndexModel<BsonDocument>(
-                    Builders<BsonDocument>.IndexKeys.Ascending("ExpiresAtUtc"),
-                    new CreateIndexOptions { Name = ExpiryIndexName, ExpireAfter = TimeSpan.Zero }),
-                cancellationToken: cancellationToken);
+    public Task Up(IMongoDatabase context, CancellationToken cancellationToken = default) => context
+        .GetCollection<BsonDocument>(CollectionName)
+        .Indexes
+        .CreateOneAsync(
+            new CreateIndexModel<BsonDocument>(
+                Builders<BsonDocument>.IndexKeys.Ascending("ExpiresAtUtc"),
+                new CreateIndexOptions { Name = ExpiryIndexName, ExpireAfter = TimeSpan.Zero }),
+            cancellationToken: cancellationToken);
 }

@@ -161,9 +161,7 @@ public static class ResourceConnectionsFeature
             .MapGetResourceConnectionEndpoint()
             .MapGetResourceConnectionsEndpoint()
             .MapDeleteResourceConnectionEndpoint();
-        app.MapGroup("/resource-groups")
-            .WithTags("ResourceConnections")
-            .MapGetResourceGroupConnectionsEndpoint();
+        app.MapGroup("/resource-groups").WithTags("ResourceConnections").MapGetResourceGroupConnectionsEndpoint();
         return app;
     }
 }

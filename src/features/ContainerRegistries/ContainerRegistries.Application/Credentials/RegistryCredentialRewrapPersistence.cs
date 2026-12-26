@@ -26,10 +26,7 @@ public sealed class RegistryCredentialRewrapPersistence(
         CancellationToken cancellationToken) => runTransaction.InvokeOutcomeAsync<RewrapRequestRecorded>(
         async (transaction, ct) =>
         {
-            await appendAuditRecord(
-                RegistryCredentialAudit.RewrapRequestedRecord(key, actor),
-                transaction.Session,
-                ct);
+            await appendAuditRecord(RegistryCredentialAudit.RewrapRequestedRecord(key, actor), transaction.Session, ct);
             return transaction.Commit(new RewrapRequestRecorded());
         },
         cancellationToken);

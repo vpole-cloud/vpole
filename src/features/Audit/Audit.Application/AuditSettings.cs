@@ -101,7 +101,7 @@ public sealed class AuditSettingsValidator : IValidateOptions<AuditSettings>
                 $"Attribution must be at most {AuditNetworkDatabaseSettings.MaximumAttributionLength} characters.";
         if (database.AttributionUrl is not null &&
             !(Uri.TryCreate(database.AttributionUrl, UriKind.Absolute, out var url) &&
-              (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp)))
+                (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp)))
             yield return "AttributionUrl must be an absolute http or https URL.";
     }
 }

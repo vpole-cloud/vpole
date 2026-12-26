@@ -12,7 +12,9 @@ namespace Pole.Features.Core.Kubernetes;
 ///     A network policy as the API server returned it. The typed model silently drops fields that it does not know, so
 ///     the comparison uses the original document.
 /// </summary>
-public sealed class StoredNetworkPolicy(JsonObject document)
+public sealed class StoredNetworkPolicy(
+    JsonObject document
+)
 {
     private static readonly string[] ServerOwnedMetadata =
     [

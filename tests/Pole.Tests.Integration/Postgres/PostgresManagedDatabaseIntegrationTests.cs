@@ -265,14 +265,18 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         var host = await SeedHost(PostgresReplicationMode.SynchronousHa);
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
-        await StageOwner(host.SourceGroup, ResourceTypeId.Create(host.Owner.ResourceType), host.Owner.ResourceId, 1, session);
+        await StageOwner(
+            host.SourceGroup,
+            ResourceTypeId.Create(host.Owner.ResourceType),
+            host.Owner.ResourceId,
+            1,
+            session);
         var reference = Assert.IsType<PostgresManagedDatabaseReference>(
             (await Services.GetRequiredService<ClaimPostgresManagedDatabase>()(Request(host), session, default)).Value);
         await session.CommitTransactionAsync();
         var claim = await Claims.Find(item => item.Id == reference.ClaimId).SingleAsync();
         var ns = claim.Target.KubernetesNamespace;
-        var api = new FakeKubernetesApi()
-            .AddNamespace(ns)
+        var api = new FakeKubernetesApi().AddNamespace(ns)
             .RegisterCustomResource("postgresql.cnpg.io", "v1", "databases", "Database")
             .RegisterCustomResource("postgresql.cnpg.io", "v1", "databaseroles", "DatabaseRole");
         api.Seed(PostgresManagedDatabaseManifests.networkPolicy(claim, []));
@@ -296,7 +300,8 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
                     {
                         Spec = new V1PodSpec
                         {
-                            RestartPolicy = "Never", Containers = [new V1Container { Name = "verify", Image = "postgres" }],
+                            RestartPolicy = "Never",
+                            Containers = [new V1Container { Name = "verify", Image = "postgres" }],
                         },
                     },
                 },
@@ -323,6 +328,7 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         var request = new PurgePostgresManagedDatabaseRequest(claim.TenantId, host.Owner);
         var secrets = Services.GetRequiredService<IMongoCollection<Secret>>();
         bool Deleting(string plural) => api.Requests.Any(item => item.Is("delete", plural));
+
         async Task ExpectPendingAsync(PostgresManagedDatabasePendingReason reason) => Assert.Equal(
             reason,
             Assert.IsType<PostgresManagedDatabasePending>((await purge.InvokeAsync(request, default)).Value).Reason);
@@ -341,7 +347,8 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         var probeAccess = PostgresManagedDatabaseProbeManifests.policyName(claim);
         api.Fail(item => item.Is("delete", "networkpolicies", probeAccess), HttpStatusCode.Conflict, times: 2);
         await ExpectPendingAsync(PostgresManagedDatabasePendingReason.PurgePending);
-        Assert.True(api.Requests.Any(item => item.Is("delete", "jobs", PostgresManagedDatabaseProbeManifests.name(claim))));
+        Assert.True(
+            api.Requests.Any(item => item.Is("delete", "jobs", PostgresManagedDatabaseProbeManifests.name(claim))));
         await ExpectPendingAsync(PostgresManagedDatabasePendingReason.PurgePending);
         Assert.Empty(api.List<V1Job>(ns));
         Assert.False(Deleting("databases"));
@@ -354,14 +361,22 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         Assert.Single(api.Requests, item => item.Is("delete", "databases"));
         Assert.False(Deleting("databaseroles"));
 
-        api.Modify("postgresql.cnpg.io/v1", "databases", ns, PostgresManagedDatabaseManifests.resourceName(claim), item =>
-            item["metadata"]!["finalizers"] = new JsonArray());
+        api.Modify(
+            "postgresql.cnpg.io/v1",
+            "databases",
+            ns,
+            PostgresManagedDatabaseManifests.resourceName(claim),
+            item => item["metadata"]!["finalizers"] = new JsonArray());
         await ExpectPendingAsync(PostgresManagedDatabasePendingReason.PurgePending);
         Assert.True(Deleting("databaseroles"));
         Assert.Equal(1, await secrets.CountDocumentsAsync(item => item.Id == claim.CredentialId));
 
-        api.Modify("postgresql.cnpg.io/v1", "databaseroles", ns, PostgresManagedDatabaseManifests.resourceName(claim), item =>
-            item["metadata"]!["finalizers"] = new JsonArray());
+        api.Modify(
+            "postgresql.cnpg.io/v1",
+            "databaseroles",
+            ns,
+            PostgresManagedDatabaseManifests.resourceName(claim),
+            item => item["metadata"]!["finalizers"] = new JsonArray());
         Assert.IsType<PostgresManagedDatabasePurged>((await purge.InvokeAsync(request, default)).Value);
         Assert.True((await Claims.Find(item => item.Id == claim.Id).SingleAsync()).IsPurged);
         Assert.Equal(0, await secrets.CountDocumentsAsync(item => item.Id == claim.CredentialId));

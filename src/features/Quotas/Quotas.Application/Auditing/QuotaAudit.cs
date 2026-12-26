@@ -24,11 +24,13 @@ internal static partial class QuotaAudit
     private const string TenantSubjectType = "pole/tenant";
     private const string Unlimited = "unlimited";
 
-    public static PlatformAuditActions PlatformActions(QuotaCatalog catalog) =>
-        new(Namespace, [new PlatformAuditAction(Updated, Fields(catalog))]);
+    public static PlatformAuditActions PlatformActions(QuotaCatalog catalog) => new(
+        Namespace,
+        [new PlatformAuditAction(Updated, Fields(catalog))]);
 
-    public static TenantAuditActions TenantActions(QuotaCatalog catalog) =>
-        new(Namespace, [new TenantAuditAction(Updated, AuditVisibility.Administrators, Fields(catalog))]);
+    public static TenantAuditActions TenantActions(QuotaCatalog catalog) => new(
+        Namespace,
+        [new TenantAuditAction(Updated, AuditVisibility.Administrators, Fields(catalog))]);
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
@@ -39,8 +41,7 @@ internal static partial class QuotaAudit
     public static IReadOnlyList<AuditChange> Changes(
         QuotaCatalog catalog,
         TenantQuotaPolicy? before,
-        TenantQuotaPolicy after) =>
-        (before?.Limits ?? []).Select(limit => limit.Key)
+        TenantQuotaPolicy after) => (before?.Limits ?? []).Select(limit => limit.Key)
         .Concat(after.Limits.Select(limit => limit.Key))
         .Distinct()
         .OrderBy(key => key.Value, StringComparer.Ordinal)

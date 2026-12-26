@@ -74,7 +74,9 @@ public sealed class ResourceConnectionRealtimeTests
                 EventCore = EventCore.Create("tenant"),
             });
 
-        Assert.Equal(new RealtimeChange("resource-connections", "tenant", "connection", "group", Generation: 1), Assert.Single(notices));
+        Assert.Equal(
+            new RealtimeChange("resource-connections", "tenant", "connection", "group", Generation: 1),
+            Assert.Single(notices));
     }
 
     [Fact]

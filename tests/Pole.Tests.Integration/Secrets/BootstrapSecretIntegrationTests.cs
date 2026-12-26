@@ -179,8 +179,7 @@ public sealed partial class ManagedSecretIntegrationTests
                 source.Id,
                 binding,
                 Data.Actor,
-                default))
-            .Value);
+                default)).Value);
         return new BootstrapSecretRequest(
             group.TenantId,
             owner,

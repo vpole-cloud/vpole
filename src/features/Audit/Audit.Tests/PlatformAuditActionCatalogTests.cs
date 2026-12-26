@@ -37,9 +37,9 @@ public sealed class PlatformAuditActionCatalogTests
         var action = new PlatformAuditAction("pole/targets.created", []);
 
         var error = Assert.Throws<InvalidOperationException>(() => new PlatformAuditActionCatalog(
-            [new PlatformAuditActions(
-                "pole/targets",
-                [action, action]), new PlatformAuditActions("pole/targets", [])]));
+        [
+            new PlatformAuditActions("pole/targets", [action, action]), new PlatformAuditActions("pole/targets", [])
+        ]));
 
         Assert.StartsWith("Invalid platform audit action registrations:", error.Message);
         Assert.Contains("'pole/targets.created' is registered more than once", error.Message);
@@ -62,9 +62,9 @@ public sealed class PlatformAuditActionCatalogTests
     public void Value_field_that_is_not_a_camel_case_path_prevents_startup()
     {
         var error = Assert.Throws<InvalidOperationException>(() => new PlatformAuditActionCatalog(
-            [new PlatformAuditActions(
-                "pole/targets",
-                [new PlatformAuditAction("pole/targets.created", ["Kubeconfig"])])]));
+        [
+            new PlatformAuditActions("pole/targets", [new PlatformAuditAction("pole/targets.created", ["Kubeconfig"])])
+        ]));
 
         Assert.Contains("not a camelCase path", error.Message);
     }

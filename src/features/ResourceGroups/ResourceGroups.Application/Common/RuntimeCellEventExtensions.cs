@@ -51,7 +51,11 @@ internal static class RuntimeCellEventExtensions
             throw new InvalidOperationException(
                 "Only reconciliation failures can produce a runtime-cell reconciliation-failed event.");
 
-        return new RuntimeCellReconciliationFailedEvent(cell.Id, cell.ResourceGroupId, state.Generation, state.FailureCode)
+        return new RuntimeCellReconciliationFailedEvent(
+            cell.Id,
+            cell.ResourceGroupId,
+            state.Generation,
+            state.FailureCode)
         {
             EventCore = EventCore.Create(cell.TenantId),
         };

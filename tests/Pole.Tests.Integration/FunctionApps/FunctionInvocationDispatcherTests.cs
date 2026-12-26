@@ -737,9 +737,7 @@ public sealed class FunctionInvocationDispatcherTests(
     [Fact]
     public async Task Tenants_with_many_due_runs_share_the_places_evenly()
     {
-        var tenants = Enumerable.Range(0, 5)
-            .Select(index => CreateSubjectOfAnotherTenant($"tenant-{index}"))
-            .ToArray();
+        var tenants = Enumerable.Range(0, 5).Select(index => CreateSubjectOfAnotherTenant($"tenant-{index}")).ToArray();
         // The first tenant has the oldest runs, and so on.
         var runs = tenants.Select((tenant, index) => CreateDueRuns(tenant, 10, Now.AddHours(index - 10))).ToArray();
         for (var index = 0; index < tenants.Length; index++)
@@ -861,8 +859,7 @@ public sealed class FunctionInvocationDispatcherTests(
             agent.Hold([.. runs]);
         var dispatchers = agents.Select(agent => CreateDispatcher(agent.Client, options: Places(3))).ToArray();
 
-        await Task.WhenAll(
-            dispatchers.Select(dispatcher => Task.Run(() => SweepAsync(dispatcher))));
+        await Task.WhenAll(dispatchers.Select(dispatcher => Task.Run(() => SweepAsync(dispatcher))));
 
         var stored = await Task.WhenAll(runs.Select(LoadAsync));
         Assert.All(stored, run => Assert.Equal(FunctionInvocationState.Dispatching, run.State));
@@ -1041,7 +1038,9 @@ public sealed class FunctionInvocationDispatcherTests(
             DbContext.FunctionMeterEvents);
         return new FunctionInvocationDispatcher(
             new MongoLoadExpiredFunctionInvocations(DbContext.FunctionInvocations).InvokeAsync,
-            async (ownerId, leaseSeconds, excludedTenantIds, cancellationToken) =>
+            async (
+                ownerId, leaseSeconds,
+                excludedTenantIds, cancellationToken) =>
             {
                 if (beforeClaim is not null)
                     await beforeClaim();
@@ -1049,7 +1048,9 @@ public sealed class FunctionInvocationDispatcherTests(
             },
             new MongoLoadFunctionInvocationDispatchSubject(DbContext.FunctionApps, DbContext.FunctionRevisions, time)
                 .InvokeAsync,
-            async (current, next, meter, cancellationToken) =>
+            async (
+                current, next,
+                meter, cancellationToken) =>
             {
                 if (beforePersist is not null)
                     await beforePersist(current);
@@ -1075,8 +1076,9 @@ public sealed class FunctionInvocationDispatcherTests(
             logger ?? NullLogger<FunctionInvocationDispatcher>.Instance);
     }
 
-    private Task<FunctionInvocation> LoadAsync(FunctionInvocation invocation) =>
-        DbContext.FunctionInvocations.Find(candidate => candidate.Id == invocation.Id).SingleAsync();
+    private Task<FunctionInvocation> LoadAsync(FunctionInvocation invocation) => DbContext.FunctionInvocations
+        .Find(candidate => candidate.Id == invocation.Id)
+        .SingleAsync();
 
     private FunctionSubject CreateReplacedSubject(DateTimeOffset replacedAtUtc)
     {
@@ -1137,8 +1139,9 @@ public sealed class FunctionInvocationDispatcherTests(
         await DbContext.FunctionInvocations.InsertManyAsync(invocations);
     }
 
-    private Task<long> CountClaimedAsync(FunctionSubject subject) => DbContext.FunctionInvocations.CountDocumentsAsync(
-        run => run.TenantId == subject.App.TenantId && run.State == FunctionInvocationState.Dispatching);
+    private Task<long> CountClaimedAsync(FunctionSubject subject) =>
+        DbContext.FunctionInvocations.CountDocumentsAsync(run =>
+            run.TenantId == subject.App.TenantId && run.State == FunctionInvocationState.Dispatching);
 
     /// <summary>Runs that have never been tried, the oldest first.</summary>
     private static FunctionInvocation[] CreateDueRuns(
@@ -1210,7 +1213,8 @@ public sealed class FunctionInvocationDispatcherTests(
                         TimerMisfirePolicy.FireOnce,
                         ScheduleVersion: 1,
                         Retry: new FunctionRetryPolicy(3, [5, 30]))),
-            ], InternetAccess: false);
+            ],
+            InternetAccess: false);
         var created = FunctionAppFactory.Create(
             Data.TenantId,
             "group-1",
@@ -1595,8 +1599,7 @@ public sealed class FunctionInvocationDispatcherTests(
                 Signal(gates, run.Id);
         }
 
-        public void Fail(FunctionInvocation run, Exception exception) =>
-            Signal(gates, run.Id).SetException(exception);
+        public void Fail(FunctionInvocation run, Exception exception) => Signal(gates, run.Id).SetException(exception);
 
         public void ReleaseAll()
         {

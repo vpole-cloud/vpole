@@ -19,8 +19,7 @@ public sealed class LoadPlatformAuditRecordPage(
 {
     public async Task<PlatformAuditRecordPageResult> LoadAsync(PlatformAuditRecordPageQuery query, CancellationToken ct)
     {
-        var page = await records
-            .Find(AuditFilters.PlatformPage(query, timeProvider.GetUtcNow().UtcDateTime))
+        var page = await records.Find(AuditFilters.PlatformPage(query, timeProvider.GetUtcNow().UtcDateTime))
             .Sort(AuditFilters.PlatformNewestFirst)
             .Limit(query.PageSize + 1)
             .ToListAsync(ct);

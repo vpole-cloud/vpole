@@ -51,11 +51,14 @@ public sealed class SeaweedFSGitOpsTests(
         Assert.True(instance.Tags.SetEquals(["media", "production"]));
         var placement = await DbContext.ResourceDeployments.Find(item => item.ResourceId == instance.Id).SingleAsync();
         Assert.IsNotType<PreparedResourceDeploymentState>(placement.State);
-        Assert.Equal("seaweedfs-storage", (await DbContext.StorageProfiles
-            .Find(item => item.Id == placement.ResolvedPlacement.Storage!.StorageProfileId)
-            .SingleAsync()).TechnicalName);
+        Assert.Equal(
+            "seaweedfs-storage",
+            (await DbContext.StorageProfiles
+                .Find(item => item.Id == placement.ResolvedPlacement.Storage!.StorageProfileId)
+                .SingleAsync()).TechnicalName);
         Assert.True(
-            await Fixture.Database.GetCollection<Secret>("Secrets")
+            await Fixture.Database
+                .GetCollection<Secret>("Secrets")
                 .Find(item => item.TenantId == Data.TenantId && item.Id == instance.AdminSecretId)
                 .AnyAsync());
 
@@ -78,7 +81,9 @@ public sealed class SeaweedFSGitOpsTests(
         var events = await BusinessEvents();
         var stableRun = await Apply(files);
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, stableRun.Status);
-        Assert.Equal(repaired.Revision, (await SeaweedFSInstances.Find(item => item.Id == instance.Id).SingleAsync()).Revision);
+        Assert.Equal(
+            repaired.Revision,
+            (await SeaweedFSInstances.Find(item => item.Id == instance.Id).SingleAsync()).Revision);
         Assert.Equal(events, await BusinessEvents());
 
         var detail = await ActivatorUtilities.CreateInstance<GetSeaweedFSServiceHandler>(Services)
@@ -250,9 +255,7 @@ public sealed class SeaweedFSGitOpsTests(
 
         var created = await Apply(files);
 
-        Assert.Equal(
-            RepositoryPipelineStatus.ConfigurationApplied,
-            created.Status);
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, created.Status);
         var instance = await LoadSeaweedFSAsync();
         Assert.IsType<ActiveSeaweedFSLifecycle>(instance.Lifecycle);
         Assert.Equal(cluster.Id, Assert.IsType<ExistingPostgresSeaweedFSMetadata>(instance.Spec.Metadata).PostgresId);
@@ -373,7 +376,8 @@ public sealed class SeaweedFSGitOpsTests(
         var adopter = await AdoptionSourceAsync([AdoptionManifest("SeaweedFSService", files)]);
 
         var previews = scope.ServiceProvider.GetRequiredService<GitLifecyclePreviews>();
-        var preview = Assert.IsType<GitOperationPreview>((await PreviewAdoptionAsync(previews, adopter, original)).Value);
+        var preview = Assert.IsType<GitOperationPreview>(
+            (await PreviewAdoptionAsync(previews, adopter, original)).Value);
         Assert.Contains(preview.References, item => item.Target.ResourceId == original.ResourceGroupId);
         var scheduled = Assert.IsType<GitLifecycleScheduled>(
             (await previews.ConfirmAsync(
@@ -384,17 +388,17 @@ public sealed class SeaweedFSGitOpsTests(
                     Data.UserId),
                 TestAuditActors.User,
                 default)).Value);
-        await scope.ServiceProvider.GetRequiredService<RepositorySourceJob>()
+        await scope.ServiceProvider
+            .GetRequiredService<RepositorySourceJob>()
             .ProcessAsync(new GitSourceIdentity(adopter.TenantId, adopter.Id), default);
 
-        var run = (await scope.ServiceProvider.GetRequiredService<GitRepositorySources>()
+        var run = (await scope.ServiceProvider
+            .GetRequiredService<GitRepositorySources>()
             .RunAsync(adopter.TenantId, adopter.Id, scheduled.RunId, default))!;
         Assert.True(
             run.State is GitRunFinished { Completion: GitRunCompletion.ConfigurationApplied },
             string.Join(",", run.Diagnostics.Select(item => item.Code)));
-        Assert.Equal(
-            original.Id,
-            (await Inventory.Find(item => item.SourceId == adopter.Id).SingleAsync()).ResourceId);
+        Assert.Equal(original.Id, (await Inventory.Find(item => item.SourceId == adopter.Id).SingleAsync()).ResourceId);
         var adopted = await LoadSeaweedFSAsync();
         Assert.Equal(
             (original.Revision, original.Spec, original.AdminSecretId),
@@ -520,8 +524,9 @@ public sealed class SeaweedFSPreparedPurgeTests(
             .ProcessAsync(CancellationToken.None);
     }
 
-    private Task<ResourceDeployment> LoadPlacementAsync(SeaweedFSService instance) =>
-        DbContext.ResourceDeployments.Find(item => item.ResourceId == instance.Id).SingleAsync();
+    private Task<ResourceDeployment> LoadPlacementAsync(SeaweedFSService instance) => DbContext.ResourceDeployments
+        .Find(item => item.ResourceId == instance.Id)
+        .SingleAsync();
 
     private async Task<long> CpuUsageAsync()
     {

@@ -47,12 +47,14 @@ public sealed class TenantMemberAuthorizationBehavior<TRequest, TResponse>(
             !permissions.Grants(currentMember.Role, TenantsPermissions.MembersRead))
             return Reject(new TenantPermissionRequired(TenantsPermissions.MembersRead));
 
-        if (request is ITenantMemberManageOperation &&
-            !permissions.Grants(currentMember.Role, TenantsPermissions.MembersManage))
+        if (request is ITenantMemberManageOperation && !permissions.Grants(
+                currentMember.Role,
+                TenantsPermissions.MembersManage))
             return Reject(new TenantPermissionRequired(TenantsPermissions.MembersManage));
 
-        if (request is ITenantMemberRoleOperation { Role: TenantRole.Owner } &&
-            !permissions.Grants(currentMember.Role, TenantsPermissions.OwnersManage))
+        if (request is ITenantMemberRoleOperation { Role: TenantRole.Owner } && !permissions.Grants(
+                currentMember.Role,
+                TenantsPermissions.OwnersManage))
             return Reject(new TenantPermissionRequired(TenantsPermissions.OwnersManage));
 
         var targetMemberId = request switch
@@ -67,8 +69,9 @@ public sealed class TenantMemberAuthorizationBehavior<TRequest, TResponse>(
             if (targetMember is null)
                 return Reject(new TenantMemberNotFound(tenantOperation.TenantId, targetMemberId));
 
-            if (targetMember.Role == TenantRole.Owner &&
-                !permissions.Grants(currentMember.Role, TenantsPermissions.OwnersManage))
+            if (targetMember.Role == TenantRole.Owner && !permissions.Grants(
+                    currentMember.Role,
+                    TenantsPermissions.OwnersManage))
                 return Reject(new TenantPermissionRequired(TenantsPermissions.OwnersManage));
         }
 

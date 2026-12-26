@@ -96,19 +96,21 @@ public sealed class FunctionResourcePlacementResolverTests
                     "webhook",
                     4,
                     new HttpFunctionTriggerSpec("", "orders", ["POST"], FunctionExposure.Public)),
-            ], InternetAccess: false);
+            ],
+            InternetAccess: false);
         return FunctionAppFactory.Create(
-            "tenant-1",
-            "resource-group-1",
-            new FunctionPlacementIdentity(
-                "507f1f77bcf86cd799439091",
-                "507f1f77bcf86cd799439092",
-                "507f1f77bcf86cd799439093"),
-            "order-functions",
-            "orders",
-            spec,
-            [],
-            DateTimeOffset.UnixEpoch).FunctionApp;
+                "tenant-1",
+                "resource-group-1",
+                new FunctionPlacementIdentity(
+                    "507f1f77bcf86cd799439091",
+                    "507f1f77bcf86cd799439092",
+                    "507f1f77bcf86cd799439093"),
+                "order-functions",
+                "orders",
+                spec,
+                [],
+                DateTimeOffset.UnixEpoch)
+            .FunctionApp;
     }
 }
 
@@ -117,23 +119,22 @@ internal static class DeploymentPlacements
 {
     public static FunctionResourcePlacementResolver Resolver(
         ResourceDeploymentStatus status,
-        Func<ResourceDeploymentRuntimePlacementDto, ResourceDeploymentRuntimePlacementDto?>? change = null) => new((
-        request,
-        _) =>
-    {
-        var placement = new ResourceDeploymentRuntimePlacementDto(
-            request.DeploymentId,
-            request.ResourceId,
-            "507f1f77bcf86cd799439092",
-            "507f1f77bcf86cd799439093",
-            "pole-tenant-rg",
-            DeploymentRevision: 1,
-            DesiredGeneration: 1,
-            Compute: null!,
-            status,
-            ResourceDeploymentDesiredOperation.Apply,
-            "507f1f77bcf86cd799439044",
-            ServesAppliedGeneration: status == ResourceDeploymentStatus.Applied);
-        return Task.FromResult(change is null ? placement : change(placement));
-    });
+        Func<ResourceDeploymentRuntimePlacementDto, ResourceDeploymentRuntimePlacementDto?>? change = null) =>
+        new((request, _) =>
+        {
+            var placement = new ResourceDeploymentRuntimePlacementDto(
+                request.DeploymentId,
+                request.ResourceId,
+                "507f1f77bcf86cd799439092",
+                "507f1f77bcf86cd799439093",
+                "pole-tenant-rg",
+                DeploymentRevision: 1,
+                DesiredGeneration: 1,
+                Compute: null!,
+                status,
+                ResourceDeploymentDesiredOperation.Apply,
+                "507f1f77bcf86cd799439044",
+                ServesAppliedGeneration: status == ResourceDeploymentStatus.Applied);
+            return Task.FromResult(change is null ? placement : change(placement));
+        });
 }

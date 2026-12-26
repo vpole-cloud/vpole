@@ -53,9 +53,8 @@ internal sealed class ResourceConnectionPlacements(
         string tenantId,
         (ResourceTypeId Type, string Id) resource,
         IClientSessionHandle session,
-        CancellationToken cancellationToken) =>
-        (await loadPlacements(
-            new LoadResourceDeploymentConnectionPlacementsRequest(tenantId, resource.Type, resource.Id),
-            session,
-            cancellationToken)).SingleOrDefault(item => !item.DeletionRequested);
+        CancellationToken cancellationToken) => (await loadPlacements(
+        new LoadResourceDeploymentConnectionPlacementsRequest(tenantId, resource.Type, resource.Id),
+        session,
+        cancellationToken)).SingleOrDefault(item => !item.DeletionRequested);
 }

@@ -38,7 +38,8 @@ public sealed class RedisAuditTests(
         _ = (await Mediator.Send(RedisTestData.DeleteRedis())).AssertSuccess();
         _ = (await Mediator.Send(RedisTestData.DeleteRedis())).AssertSuccess();
 
-        var records = await DbContext.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords")
+        var records = await DbContext.Database
+            .GetCollection<TenantAuditRecord>("TenantAuditRecords")
             .Find(record => record.TenantId == RedisTestData.TenantId)
             .SortBy(record => record.OccurredAtUtc)
             .ThenBy(record => record.Id)
@@ -50,7 +51,9 @@ public sealed class RedisAuditTests(
             records,
             record =>
             {
-                Assert.Equal(new UserAuditActorRecord(RedisTestData.User.UserId, RedisTestData.User.Email), record.Actor);
+                Assert.Equal(
+                    new UserAuditActorRecord(RedisTestData.User.UserId, RedisTestData.User.Email),
+                    record.Actor);
                 Assert.Equal(
                     new AuditSubjectRecord("pole/redis", created.RedisId, "redis-main", group.Id, null),
                     Assert.Single(record.Subjects));
@@ -90,7 +93,8 @@ public sealed class RedisAuditTests(
         var service = await DbContext.RedisServices.Find(item => item.Id == created.RedisId).SingleAsync();
         Assert.IsType<ActiveRedisLifecycle>(service.Lifecycle);
         var record = Assert.Single(
-            await DbContext.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords")
+            await DbContext.Database
+                .GetCollection<TenantAuditRecord>("TenantAuditRecords")
                 .Find(record => record.ActionId == "pole/redis.updated")
                 .ToListAsync());
         Assert.Empty(record.Changes);

@@ -22,6 +22,7 @@ namespace Pole.Features.PrivateAccess.Tests;
 public sealed class PrivateAccessGatewayIsolationTests
 {
     private const string Cell = "cccccccccccccccccccccccc";
+
     private readonly PrivateAccessGatewayEndpointSnapshot _endpoint = new(
         "redis",
         Cell,
@@ -30,16 +31,21 @@ public sealed class PrivateAccessGatewayIsolationTests
         "redis",
         6379,
         6379);
+
     private readonly PrivateAccessGatewayIdentity _identity = new(
         new string('a', 24),
         new string('b', 24),
         PrivateAccessGatewayIds.StableId(new string('a', 24), new string('b', 24)),
         1,
         1);
+
     private readonly ManualTime _time = new();
     private readonly PrivateAccessIsolationGrace _grace;
     private readonly List<PrivateAccessGatewayEndpointSnapshot> _endpoints;
-    private Func<string, EnsureRuntimeCellIngressBaselineOutcome> _baseline = _ => new RuntimeCellIngressBaselineReady();
+
+    private Func<string, EnsureRuntimeCellIngressBaselineOutcome>
+        _baseline = _ => new RuntimeCellIngressBaselineReady();
+
     private LookupDeploymentTargetOutcome _target = Target();
     private int _withdrawals;
 
@@ -218,8 +224,12 @@ public sealed class PrivateAccessGatewayIsolationTests
             (_, _) => Task.FromResult(true),
             (_, _) => Task.FromResult(true),
             resources.EnsureAsync,
-            (_, _, _) => throw new InvalidOperationException(),
-            (_, _, _) =>
+            (
+                _, _,
+                _) => throw new InvalidOperationException(),
+            (
+                _, _,
+                _) =>
             {
                 _withdrawals++;
                 return Task.FromResult<DeletePrivateAccessGatewayOutcome>(new PrivateAccessGatewayCleanupPending());
@@ -271,8 +281,10 @@ public sealed class PrivateAccessGatewayIsolationTests
         public DateTime UtcNow => GetUtcNow().UtcDateTime;
         public override long TimestampFrequency => 1;
         public override long GetTimestamp() => _seconds;
+
         public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 12, 24, 0, 0, 0, TimeSpan.Zero)
             .AddSeconds(_seconds);
+
         public void Advance(int seconds) => _seconds += seconds;
     }
 

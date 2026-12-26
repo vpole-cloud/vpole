@@ -41,7 +41,10 @@ public sealed partial class ManagedSecretIntegrationTests
         Assert.Equal(2, stored!.Bindings.Length);
     }
 
-    private BindSecretRequest Bind(string tenantId, string secretId, ManagedSecretOwner consumer) => new(
+    private BindSecretRequest Bind(
+        string tenantId,
+        string secretId,
+        ManagedSecretOwner consumer) => new(
         secretId,
         new BindSecretBody(consumer.ResourceType, consumer.ResourceId, true, []),
         tenantId,

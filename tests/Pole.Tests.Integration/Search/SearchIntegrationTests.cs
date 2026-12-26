@@ -489,9 +489,7 @@ public sealed class SearchSchemaMigrationTests(
             .List()
             .ToListAsync();
 
-        var readScope = Assert.Single(
-            scopedIndexes,
-            index => index["name"] == SearchReadScopeIndexMigration.IndexName);
+        var readScope = Assert.Single(scopedIndexes, index => index["name"] == SearchReadScopeIndexMigration.IndexName);
         Assert.Equal(
             ["TenantId", "SearchKeys.Value", "ResourceTypeId", "ResourceGroupId"],
             readScope["key"].AsBsonDocument.Names);

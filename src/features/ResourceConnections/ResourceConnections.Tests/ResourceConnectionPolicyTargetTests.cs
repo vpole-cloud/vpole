@@ -87,7 +87,8 @@ public sealed class ResourceConnectionPolicyTargetTests
         Assert.Equal(written, fixture.Writes.Count);
         var name = Assert.Single(fixture.Api.List<V1NetworkPolicy>(driftedNamespace)).Metadata.Name;
 
-        foreach (var drift in new Action<V1NetworkPolicyPort>[] { port => port.Port = 9090, port => port.EndPort = 9090 })
+        foreach (var drift in new Action<V1NetworkPolicyPort>[]
+                     { port => port.Port = 9090, port => port.EndPort = 9090 })
         {
             fixture.Api.Modify<V1NetworkPolicy>(driftedNamespace, name, policy => drift(Port(policy)));
             await fixture.ApplyAsync();
@@ -130,8 +131,7 @@ public sealed class ResourceConnectionPolicyTargetTests
         var moved = fixture.Connection.RefreshResolvedTarget(movedSnapshot);
         fixture.ConnectionInStore = moved;
 
-        Assert.IsType<ResourceConnectionPolicySucceeded>(
-            (await fixture.Target.ApplyAsync(moved, movedSnapshot)).Value);
+        Assert.IsType<ResourceConnectionPolicySucceeded>((await fixture.Target.ApplyAsync(moved, movedSnapshot)).Value);
         Assert.IsType<ResourceConnectionPolicySucceeded>(
             (await fixture.Target.DeleteAsync(moved, fixture.Snapshot)).Value);
 
@@ -497,8 +497,7 @@ public sealed class ResourceConnectionPolicyTargetTests
 
     private sealed class Fixture : IDisposable
     {
-        public readonly FakeKubernetesApi Api = new FakeKubernetesApi()
-            .AddNamespace("destination-namespace")
+        public readonly FakeKubernetesApi Api = new FakeKubernetesApi().AddNamespace("destination-namespace")
             .AddNamespace("new-destination-namespace")
             .AddNamespace("source-namespace")
             .AddNamespace("other-source-namespace")
@@ -558,15 +557,15 @@ public sealed class ResourceConnectionPolicyTargetTests
         public ImmutableList<FakeKubernetesRequest> Writes =>
             [.. Api.Requests.Where(request => request.Verb is not ("get" or "list"))];
 
-        public IEnumerable<string> PolicyKeys => Api.List<V1NetworkPolicy>()
-            .Select(policy => $"{policy.Metadata.NamespaceProperty}/{policy.Metadata.Name}")
-            .Order(StringComparer.Ordinal);
+        public IEnumerable<string> PolicyKeys =>
+            Api.List<V1NetworkPolicy>()
+                .Select(policy => $"{policy.Metadata.NamespaceProperty}/{policy.Metadata.Name}")
+                .Order(StringComparer.Ordinal);
 
         public string IngressKey => $"destination-namespace/pole-connection-{Connection.Id}";
 
         public IEnumerable<string> IngressSources =>
-            Api.Get<V1NetworkPolicy>("destination-namespace", $"pole-connection-{Connection.Id}")!
-                .Spec
+            Api.Get<V1NetworkPolicy>("destination-namespace", $"pole-connection-{Connection.Id}")!.Spec
                 .Ingress
                 .Single()
                 .FromProperty
@@ -604,8 +603,12 @@ public sealed class ResourceConnectionPolicyTargetTests
         }
 
         /// <summary>Kubernetes refuses the next matching request for a network policy.</summary>
-        public void Refuse(string verb, string ns, HttpStatusCode status = HttpStatusCode.Forbidden) =>
-            Api.Fail(request => request.Is(verb, "networkpolicies") && request.Namespace == ns, status);
+        public void Refuse(
+            string verb,
+            string ns,
+            HttpStatusCode status = HttpStatusCode.Forbidden) => Api.Fail(
+            request => request.Is(verb, "networkpolicies") && request.Namespace == ns,
+            status);
 
         public void Purge()
         {

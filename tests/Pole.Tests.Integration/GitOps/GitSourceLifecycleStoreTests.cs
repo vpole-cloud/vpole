@@ -39,7 +39,8 @@ public sealed class GitSourceLifecycleStoreTests(
         var detaching = source.BeginDetach();
         await Documents.ReplaceOneAsync(item => item.Id == source.Id, detaching);
         await Inventory.InsertOneAsync(Ownership(source));
-        var paused = Assert.IsType<RepositorySource>((await Lifecycle.PauseAsync(Activity(detaching), TestAuditActors.User, default)).Value);
+        var paused = Assert.IsType<RepositorySource>(
+            (await Lifecycle.PauseAsync(Activity(detaching), TestAuditActors.User, default)).Value);
         Assert.Equal(GitSourceActivity.Paused, paused.Activity);
         Assert.Equal(detaching.Revision + 1, paused.Revision);
         var state = await Sources.StateAsync(source.TenantId, source.Id, default);
@@ -56,7 +57,8 @@ public sealed class GitSourceLifecycleStoreTests(
             (await Runs.ClaimAsync(new GitSourceIdentity(source.TenantId, source.Id), "worker", default)).Value);
         await Inventory.InsertOneAsync(Ownership(source));
         await Sources.RequestSyncAsync(Command(source), TestAuditActors.User, default);
-        var paused = Assert.IsType<RepositorySource>((await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
+        var paused = Assert.IsType<RepositorySource>(
+            (await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
         Assert.Equal(GitSourceActivity.Paused, paused.Activity);
         Assert.Equal(2, paused.Revision);
         var state = await Sources.StateAsync(source.TenantId, source.Id, default);
@@ -71,17 +73,23 @@ public sealed class GitSourceLifecycleStoreTests(
         Assert.Equal(GitRunCompletion.Superseded, Assert.IsType<GitRunFinished>(old!.State).Completion);
         Assert.IsType<GitNoWorkAvailable>(
             (await Runs.ClaimAsync(new GitSourceIdentity(source.TenantId, source.Id), "stale-job", default)).Value);
-        Assert.IsType<GitSourceInactive>((await Sources.RequestSyncAsync(Command(paused), TestAuditActors.User, default)).Value);
         Assert.IsType<GitSourceInactive>(
-            (await Sources.RetryAsync(new RetryGitSourceCommand(Command(paused), claim.Run.Id), TestAuditActors.User, default)).Value);
+            (await Sources.RequestSyncAsync(Command(paused), TestAuditActors.User, default)).Value);
+        Assert.IsType<GitSourceInactive>(
+            (await Sources.RetryAsync(
+                new RetryGitSourceCommand(Command(paused), claim.Run.Id),
+                TestAuditActors.User,
+                default)).Value);
     }
 
     [Fact]
     public async Task Resume_schedules_fresh_input_with_actor_audit_and_no_old_retry()
     {
         var source = await Create();
-        var paused = Assert.IsType<RepositorySource>((await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
-        var resumed = Assert.IsType<RepositorySource>((await Lifecycle.ResumeAsync(Activity(paused), TestAuditActors.User, default)).Value);
+        var paused = Assert.IsType<RepositorySource>(
+            (await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
+        var resumed = Assert.IsType<RepositorySource>(
+            (await Lifecycle.ResumeAsync(Activity(paused), TestAuditActors.User, default)).Value);
         Assert.Equal(GitSourceActivity.Active, resumed.Activity);
         Assert.Equal(3, resumed.Revision);
         var state = await Sources.StateAsync(source.TenantId, source.Id, default);
@@ -97,14 +105,16 @@ public sealed class GitSourceLifecycleStoreTests(
         Assert.IsType<GitInputUnresolved>(claim.Run.Input);
         Assert.Equal(3, claim.Run.Stamp.ConfigurationRevision);
         Assert.Equal(2, await WakeCount());
-        Assert.IsType<GitSourceInactive>((await Lifecycle.ResumeAsync(Activity(resumed), TestAuditActors.User, default)).Value);
+        Assert.IsType<GitSourceInactive>(
+            (await Lifecycle.ResumeAsync(Activity(resumed), TestAuditActors.User, default)).Value);
     }
 
     [Fact]
     public async Task Resume_outbox_failure_rolls_back_source_state_and_generation()
     {
         var source = await Create();
-        var paused = Assert.IsType<RepositorySource>((await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
+        var paused = Assert.IsType<RepositorySource>(
+            (await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
         var states = Services.GetRequiredService<IMongoCollection<GitSynchronizationState>>();
         var runs = Services.GetRequiredService<IMongoCollection<GitReconciliationRun>>();
         var transactions = Services.GetRequiredService<MongoRunTransaction>();
@@ -126,7 +136,10 @@ public sealed class GitSourceLifecycleStoreTests(
             failingSources,
             transactions,
             Services.GetRequiredService<AppendTenantAuditRecord>());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => failing.ResumeAsync(Activity(paused), TestAuditActors.User, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failing.ResumeAsync(
+            Activity(paused),
+            TestAuditActors.User,
+            default));
         var persisted = (await Sources.LoadAsync(source.TenantId, source.Id, default))!;
         Assert.Equal(paused, persisted);
         var state = await Sources.StateAsync(source.TenantId, source.Id, default);
@@ -139,7 +152,8 @@ public sealed class GitSourceLifecycleStoreTests(
     public async Task Paused_policy_change_keeps_work_stopped_and_exposes_explicit_prune()
     {
         var source = await Create();
-        var paused = Assert.IsType<RepositorySource>((await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
+        var paused = Assert.IsType<RepositorySource>(
+            (await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
         var changed = Assert.IsType<RepositorySource>(
             (await Sources.ChangePolicyAsync(
                 new ChangeGitSourcePolicy(
@@ -165,7 +179,8 @@ public sealed class GitSourceLifecycleStoreTests(
     public async Task Ordinary_signals_and_recovery_do_not_schedule_paused_or_detached_sources()
     {
         var source = await Create();
-        var paused = Assert.IsType<RepositorySource>((await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
+        var paused = Assert.IsType<RepositorySource>(
+            (await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
         var scheduler = Services.GetRequiredService<GitSourceScheduling>();
         var signal = new RepositorySyncSignal(
             source.TenantId,
@@ -229,13 +244,18 @@ public sealed class GitSourceLifecycleStoreTests(
     {
         var source = await Create();
         Assert.IsType<GitSourceBusy>(
-            (await Lifecycle.DeleteAsync(new DeleteGitSource(source.TenantId, source.Id, source.Revision), TestAuditActors.User, default))
-            .Value);
-        var paused = Assert.IsType<RepositorySource>((await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
+            (await Lifecycle.DeleteAsync(
+                new DeleteGitSource(source.TenantId, source.Id, source.Revision),
+                TestAuditActors.User,
+                default)).Value);
+        var paused = Assert.IsType<RepositorySource>(
+            (await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
         await Inventory.InsertOneAsync(Ownership(source) with { PendingRemoval = true });
         var blocked = Assert.IsType<GitSourceDetachRequired>(
-            (await Lifecycle.DeleteAsync(new DeleteGitSource(source.TenantId, source.Id, paused.Revision), TestAuditActors.User, default))
-            .Value);
+            (await Lifecycle.DeleteAsync(
+                new DeleteGitSource(source.TenantId, source.Id, paused.Revision),
+                TestAuditActors.User,
+                default)).Value);
         Assert.Equal(1, blocked.OwnedResources);
         var retained = (await Sources.LoadAsync(source.TenantId, source.Id, default))!;
         Assert.Equal(GitSourceActivity.Paused, retained.Activity);
@@ -245,13 +265,17 @@ public sealed class GitSourceLifecycleStoreTests(
     public async Task Tombstone_hides_source_and_history_but_preserves_creation_idempotency()
     {
         var request = Creation();
-        var source = Assert.IsType<RepositorySource>((await Sources.CreateAsync(request, TestAuditActors.User, default)).Value);
+        var source = Assert.IsType<RepositorySource>(
+            (await Sources.CreateAsync(request, TestAuditActors.User, default)).Value);
         var claim = Assert.IsType<GitWorkClaim>(
             (await Runs.ClaimAsync(new GitSourceIdentity(source.TenantId, source.Id), "worker", default)).Value);
-        var paused = Assert.IsType<RepositorySource>((await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
+        var paused = Assert.IsType<RepositorySource>(
+            (await Lifecycle.PauseAsync(Activity(source), TestAuditActors.User, default)).Value);
         var deletion = new DeleteGitSource(source.TenantId, source.Id, paused.Revision);
-        Assert.IsType<GitSourceDeletionRecorded>((await Lifecycle.DeleteAsync(deletion, TestAuditActors.User, default)).Value);
-        Assert.IsType<GitSourceDeletionRecorded>((await Lifecycle.DeleteAsync(deletion, TestAuditActors.User, default)).Value);
+        Assert.IsType<GitSourceDeletionRecorded>(
+            (await Lifecycle.DeleteAsync(deletion, TestAuditActors.User, default)).Value);
+        Assert.IsType<GitSourceDeletionRecorded>(
+            (await Lifecycle.DeleteAsync(deletion, TestAuditActors.User, default)).Value);
         Assert.Null(await Sources.LoadAsync(source.TenantId, source.Id, default));
         var queries = Services.GetRequiredService<GitRepositoryQueries>();
         Assert.Null(await queries.SourceAsync(source.TenantId, source.Id, default));
@@ -259,8 +283,10 @@ public sealed class GitSourceLifecycleStoreTests(
         Assert.Null(await queries.RunsAsync(source.TenantId, source.Id, 1, 50, default));
         Assert.Null(await queries.RunAsync(source.TenantId, source.Id, claim.Run.Id, default));
         Assert.Null(await queries.OperationsAsync(source.TenantId, source.Id, claim.Run.Id, 1, 50, default));
-        Assert.IsType<GitSourceCreationDeleted>((await Sources.CreateAsync(request, TestAuditActors.User, default)).Value);
-        Assert.IsType<GitSourceNotFound>((await Sources.RequestSyncAsync(Command(paused), TestAuditActors.User, default)).Value);
+        Assert.IsType<GitSourceCreationDeleted>(
+            (await Sources.CreateAsync(request, TestAuditActors.User, default)).Value);
+        Assert.IsType<GitSourceNotFound>(
+            (await Sources.RequestSyncAsync(Command(paused), TestAuditActors.User, default)).Value);
         var tombstone = await Documents.Find(item => item.Id == source.Id).SingleAsync();
         Assert.Equal(GitSourceActivity.Deleted, tombstone.Activity);
         Assert.Equal(source.Audit.CreatedByUserId, tombstone.Audit.CreatedByUserId);
@@ -314,7 +340,10 @@ public sealed class GitSourceLifecycleStoreTests(
             item => item.Id == current.Id,
             current.CompleteRun(finished.Stamp, GitRunCompletion.Blocked));
 
-        var retried = await Sources.RetryAsync(new RetryGitSourceCommand(Command(source), finished.Id), TestAuditActors.User, default);
+        var retried = await Sources.RetryAsync(
+            new RetryGitSourceCommand(Command(source), finished.Id),
+            TestAuditActors.User,
+            default);
         Assert.IsType<GitRetryNotAvailable>(retried.Value);
         Assert.Equal(1, (await Sources.StateAsync(source.TenantId, source.Id, default)).RequestedGeneration);
         Assert.Equal(
@@ -343,13 +372,14 @@ public sealed class GitSourceLifecycleStoreTests(
                 TestAuditActors.User,
                 default)).Value);
         Assert.IsType<GitSourceNotFound>(
-            (await Lifecycle.DeleteAsync(new DeleteGitSource("foreign", source.Id, 1), TestAuditActors.User, default)).Value);
+            (await Lifecycle.DeleteAsync(new DeleteGitSource("foreign", source.Id, 1), TestAuditActors.User, default))
+            .Value);
         var unchanged = (await Sources.LoadAsync(source.TenantId, source.Id, default))!;
         Assert.Equal(GitSourceActivity.Active, unchanged.Activity);
     }
 
-    private async Task<RepositorySource> Create() =>
-        Assert.IsType<RepositorySource>((await Sources.CreateAsync(Creation(), TestAuditActors.User, default)).Value);
+    private async Task<RepositorySource> Create() => Assert.IsType<RepositorySource>(
+        (await Sources.CreateAsync(Creation(), TestAuditActors.User, default)).Value);
 
     private CreateGitRepositorySource Creation() => new(
         Data.TenantId,

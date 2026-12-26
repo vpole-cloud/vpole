@@ -35,8 +35,9 @@ public sealed class TelemetryBindingTests
     [Fact]
     public void A_delivery_needs_a_signal()
     {
-        Assert.Throws<ArgumentException>(() =>
-            DestinationDelivery.Create(Own.DestinationId, new TelemetrySignals(false, false, false)));
+        Assert.Throws<ArgumentException>(() => DestinationDelivery.Create(
+            Own.DestinationId,
+            new TelemetrySignals(false, false, false)));
         Assert.True(new TelemetrySignals(false, false, true).HasAny);
     }
 
@@ -73,7 +74,10 @@ public sealed class TelemetryBindingTests
     public void Events_round_trip_with_their_scope()
     {
         EffectiveTelemetryScope[] scopes =
-            [new ResourceTelemetryScope("pole/web-service", "507f1f77bcf86cd799439041"), new ResourceGroupTelemetryScope()];
+        [
+            new ResourceTelemetryScope("pole/web-service", "507f1f77bcf86cd799439041"),
+            new ResourceGroupTelemetryScope()
+        ];
         foreach (var scope in scopes)
         {
             var changed = new EffectiveTelemetryDestinationChangedEvent(GroupId, scope, EventCore.Create(TenantId));
@@ -97,8 +101,9 @@ public sealed class TelemetryBindingTests
         Assert.Contains("Revision = 3", credentials.ToString());
     }
 
-    private static DestinationDelivery Delivery(string destinationId) =>
-        DestinationDelivery.Create(destinationId, new TelemetrySignals(true, false, true));
+    private static DestinationDelivery Delivery(string destinationId) => DestinationDelivery.Create(
+        destinationId,
+        new TelemetrySignals(true, false, true));
 
     private static TelemetryBinding Binding(TelemetryDelivery delivery) => TelemetryBindingFactory.Create(
         new TelemetryBindingFactory.Resource(TenantId, GroupId, "pole/web-service", "507f1f77bcf86cd799439041"),

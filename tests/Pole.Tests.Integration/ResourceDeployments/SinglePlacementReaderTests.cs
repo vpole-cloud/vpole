@@ -47,7 +47,9 @@ public sealed class SinglePlacementReaderTests(
 
     private Task<ResourceDeploymentPlanningItem?> LoadAsync(LoadResourceDeploymentPlanningSnapshotOutcome stored) =>
         new SinglePlacementReader(
-            (request, session, _) =>
+            (
+                request, session,
+                _) =>
             {
                 Assert.Same(Request, request);
                 Assert.True(session.IsInTransaction);
@@ -55,8 +57,11 @@ public sealed class SinglePlacementReaderTests(
             },
             new CommandTransactions(new MongoRunTransaction(Database.Client))).LoadAsync(Request, default);
 
-    private static ResourceDeploymentPlanningSnapshot Snapshot(params ResourceDeploymentPlanningItem[] items) =>
-        new(Request.TenantId, Request.ResourceType, Request.ResourceId, items);
+    private static ResourceDeploymentPlanningSnapshot Snapshot(params ResourceDeploymentPlanningItem[] items) => new(
+        Request.TenantId,
+        Request.ResourceType,
+        Request.ResourceId,
+        items);
 
     private static ResourceDeploymentPlanningItem Placement(ResourceDeploymentPlanningState state)
     {

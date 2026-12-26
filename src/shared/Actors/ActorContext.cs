@@ -17,8 +17,8 @@ public sealed class ActorContext : IActorContext
 {
     private Actor? established;
 
-    public Actor Current => established ??
-        throw new InvalidOperationException("No entry point established the actor of this scope.");
+    public Actor Current =>
+        established ?? throw new InvalidOperationException("No entry point established the actor of this scope.");
 
     /// <summary>
     ///     Sets the actor once. A scope never changes its identity: work for another actor needs its own scope.

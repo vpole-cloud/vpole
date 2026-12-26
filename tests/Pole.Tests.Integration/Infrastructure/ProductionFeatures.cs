@@ -32,16 +32,16 @@ public static class ProductionFeatures
     public static IReadOnlyList<ServiceDescriptor> ProductionRegistrations { get; } = ComposeProductionRegistrations();
 
     /// <summary>The resource-group locators the production composition registers.</summary>
-    public static IReadOnlyList<ResourceGroupLocatorRegistration> LocatorRegistrations { get; } =
-        ProductionRegistrations
+    public static IReadOnlyList<ResourceGroupLocatorRegistration> LocatorRegistrations { get; }
+        = ProductionRegistrations
             .Where(descriptor => descriptor.ServiceType == typeof(ResourceGroupLocatorRegistration))
             .Select(descriptor => descriptor.ImplementationInstance)
             .OfType<ResourceGroupLocatorRegistration>()
             .ToArray();
 
     /// <summary>The stored-target resolvers the production composition registers.</summary>
-    public static IReadOnlyList<StoredResourceTargetsRegistration> StoredTargetRegistrations { get; } =
-        ProductionRegistrations
+    public static IReadOnlyList<StoredResourceTargetsRegistration> StoredTargetRegistrations { get; }
+        = ProductionRegistrations
             .Where(descriptor => descriptor.ServiceType == typeof(StoredResourceTargetsRegistration))
             .Select(descriptor => descriptor.ImplementationInstance)
             .OfType<StoredResourceTargetsRegistration>()
@@ -78,8 +78,7 @@ public static class ProductionFeatures
     private static IReadOnlyList<ServiceDescriptor> ComposeProductionRegistrations()
     {
         var configuration = new ConfigurationBuilder().Build();
-        return new ServiceCollection()
-            .AddPolePlatform(configuration, [], [], [])
+        return new ServiceCollection().AddPolePlatform(configuration, [], [], [])
             .AddServiceFeatures(configuration)
             .ToArray();
     }

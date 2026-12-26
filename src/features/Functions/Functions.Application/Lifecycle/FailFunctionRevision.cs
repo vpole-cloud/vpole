@@ -109,51 +109,54 @@ internal sealed class MongoFailFunctionRevision(
         var targetAllocation = state.ActiveRevision is null
             ? new FunctionQuotaAllocation(1, 0, 0, 0)
             : FunctionQuotaAllocation.FromRevision(state.ActiveRevision.Spec);
-        var failing = await
-            quotaAdmissionExecutor.ExecuteOutcomeAsync<FunctionQuotaAllocation, FunctionRevisionLifecycleOutcome>(
-                new ExecuteQuotaAdmissionRequest<FunctionQuotaAllocation, FunctionRevisionLifecycleOutcome>(
-                    TenantId: tenantId,
-                    ResourceKey: FunctionAppQuotaResourceKey.Create(functionAppId),
-                    Mutation: new UpdateQuotaMutation<FunctionQuotaAllocation>(
-                        state.App.AdmittedQuota,
-                        targetAllocation),
-                    QuotaError: quotaError => quotaError,
-                    MutationCallback: async (transaction, transactionCancellationToken) =>
-                    {
-                        var now = timeProvider.GetUtcNow();
-                        var failedRevision = state.Revision.Fail(failure);
-                        var revisionUpdate = await functionRevisions.UpdateOneAsync(
-                            transaction.Session,
-                            unchanged,
-                            Builders<FunctionRevision>.Update.Set(revision => revision.Status, failedRevision.Status),
-                            cancellationToken: transactionCancellationToken);
-                        if (revisionUpdate.MatchedCount != 1)
-                            return transaction.Abort(
-                                new FunctionRevisionConcurrencyConflict(functionAppId, revisionId));
+        var failing
+            = await quotaAdmissionExecutor
+                .ExecuteOutcomeAsync<FunctionQuotaAllocation, FunctionRevisionLifecycleOutcome>(
+                    new ExecuteQuotaAdmissionRequest<FunctionQuotaAllocation, FunctionRevisionLifecycleOutcome>(
+                        TenantId: tenantId,
+                        ResourceKey: FunctionAppQuotaResourceKey.Create(functionAppId),
+                        Mutation: new UpdateQuotaMutation<FunctionQuotaAllocation>(
+                            state.App.AdmittedQuota,
+                            targetAllocation),
+                        QuotaError: quotaError => quotaError,
+                        MutationCallback: async (transaction, transactionCancellationToken) =>
+                        {
+                            var now = timeProvider.GetUtcNow();
+                            var failedRevision = state.Revision.Fail(failure);
+                            var revisionUpdate = await functionRevisions.UpdateOneAsync(
+                                transaction.Session,
+                                unchanged,
+                                Builders<FunctionRevision>.Update.Set(
+                                    revision => revision.Status,
+                                    failedRevision.Status),
+                                cancellationToken: transactionCancellationToken);
+                            if (revisionUpdate.MatchedCount != 1)
+                                return transaction.Abort(
+                                    new FunctionRevisionConcurrencyConflict(functionAppId, revisionId));
 
-                        var appUpdate = await functionApps.UpdateOneAsync(
-                            transaction.Session,
-                            FunctionRevisionLifecycleFilters.PendingApp(tenantId, functionAppId, revisionId),
-                            Builders<FunctionApp>.Update
-                                .Set(app => app.PendingRevisionId, null)
-                                .Set(
-                                    app => app.Status,
-                                    state.App.ActiveRevisionId is null
-                                        ? FunctionAppStatus.Failed
-                                        : FunctionAppStatus.Ready)
-                                .Set(app => app.AdmittedQuota, targetAllocation)
-                                .Set(app => app.UpdatedAtUtc, now),
-                            cancellationToken: transactionCancellationToken);
-                        if (appUpdate.MatchedCount != 1)
-                            return transaction.Abort(new FunctionAppConcurrencyConflict(functionAppId));
+                            var appUpdate = await functionApps.UpdateOneAsync(
+                                transaction.Session,
+                                FunctionRevisionLifecycleFilters.PendingApp(tenantId, functionAppId, revisionId),
+                                Builders<FunctionApp>.Update
+                                    .Set(app => app.PendingRevisionId, null)
+                                    .Set(
+                                        app => app.Status,
+                                        state.App.ActiveRevisionId is null
+                                            ? FunctionAppStatus.Failed
+                                            : FunctionAppStatus.Ready)
+                                    .Set(app => app.AdmittedQuota, targetAllocation)
+                                    .Set(app => app.UpdatedAtUtc, now),
+                                cancellationToken: transactionCancellationToken);
+                            if (appUpdate.MatchedCount != 1)
+                                return transaction.Abort(new FunctionAppConcurrencyConflict(functionAppId));
 
-                        await storeOutboxWrites(
-                            transaction.Session,
-                            [OutboxWrite.Create(state.Revision.ToFailedEvent(state.App, failure))],
-                            transactionCancellationToken);
-                        return transaction.Commit(new FunctionRevisionLifecycleCompleted());
-                    }),
-                cancellationToken: cancellationToken);
+                            await storeOutboxWrites(
+                                transaction.Session,
+                                [OutboxWrite.Create(state.Revision.ToFailedEvent(state.App, failure))],
+                                transactionCancellationToken);
+                            return transaction.Commit(new FunctionRevisionLifecycleCompleted());
+                        }),
+                    cancellationToken: cancellationToken);
         if (failing is FunctionRevisionLifecycleCompleted)
             return failing;
 

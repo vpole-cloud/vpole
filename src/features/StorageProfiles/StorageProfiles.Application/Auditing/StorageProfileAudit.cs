@@ -38,8 +38,11 @@ internal static class StorageProfileAudit
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
-    public static AppendPlatformAuditRecordRequest CreatedRecord(StorageProfile profile, AuditActor actor) =>
-        new(Created, actor, [Subject(profile)], Changes(null, profile));
+    public static AppendPlatformAuditRecordRequest CreatedRecord(StorageProfile profile, AuditActor actor) => new(
+        Created,
+        actor,
+        [Subject(profile)],
+        Changes(null, profile));
 
     /// <summary>The update record, or null when no recorded field changed.</summary>
     public static AppendPlatformAuditRecordRequest? UpdatedRecord(
@@ -92,13 +95,19 @@ internal static class StorageProfileAudit
         Named("tenantAccess", TenantAccess(before?.TenantAccess), TenantAccess(after.TenantAccess));
         return changes;
 
-        void Value(string field, string? old, string? current)
+        void Value(
+            string field,
+            string? old,
+            string? current)
         {
             if (!string.Equals(old, current, StringComparison.Ordinal))
                 changes.Add(AuditChange.WithValues(field, old, current));
         }
 
-        void Named(string field, string old, string current)
+        void Named(
+            string field,
+            string old,
+            string current)
         {
             if (!string.Equals(old, current, StringComparison.Ordinal))
                 changes.Add(AuditChange.Named(field));

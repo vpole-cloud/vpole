@@ -37,7 +37,9 @@ public sealed class GitMetadataOutboxTests(
         var persistence = SetupPersistence(Fixture.StoreOutboxWrites);
         var id = await persistence.UpsertConnectionAsync(attempt, metadata, TestAuditActors.User, now, default);
         Assert.IsType<LinkedGitProviderConnection>(id.Value);
-        Assert.Equal(id, await persistence.UpsertConnectionAsync(attempt, metadata, TestAuditActors.User, now, default));
+        Assert.Equal(
+            id,
+            await persistence.UpsertConnectionAsync(attempt, metadata, TestAuditActors.User, now, default));
         Assert.IsType<GitProviderConnectionOwnershipRejected>(
             (await persistence.UpsertConnectionAsync(
                 attempt with
@@ -95,8 +97,10 @@ public sealed class GitMetadataOutboxTests(
                 TestAuditActors.User)).Value);
         var stored = await DbContext.SourceRepositories.Find(row => row.Id == repository.Id).SingleAsync();
         var delete = Delete(Fixture.StoreOutboxWrites);
-        Assert.IsType<SourceRepositoryDeleted>((await delete.InvokeAsync(stored.TenantId, stored.Id, TestAuditActors.User)).Value);
-        Assert.IsType<SourceRepositoryNotFound>((await delete.InvokeAsync(stored.TenantId, stored.Id, TestAuditActors.User)).Value);
+        Assert.IsType<SourceRepositoryDeleted>(
+            (await delete.InvokeAsync(stored.TenantId, stored.Id, TestAuditActors.User)).Value);
+        Assert.IsType<SourceRepositoryNotFound>(
+            (await delete.InvokeAsync(stored.TenantId, stored.Id, TestAuditActors.User)).Value);
         Assert.Equal(2, await DbContext.CountAllOutboxMessagesAsync(RepositoryEvent));
         Assert.All(
             await DbContext.OutboxMessages.Find(row => row.EventType == RepositoryEvent).ToListAsync(),

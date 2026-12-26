@@ -40,8 +40,7 @@ public sealed class LoadAuditRecordPageTests(
 
         var pages = await AllPagesAsync(Timeline(includeAdministrators: true), pageSize: 2);
 
-        var expected = records
-            .OrderByDescending(record => record.OccurredAtUtc)
+        var expected = records.OrderByDescending(record => record.OccurredAtUtc)
             .ThenByDescending(record => ObjectId.Parse(record.Id))
             .Select(record => record.Id);
         Assert.Equal(expected, pages.SelectMany(page => page).Select(record => record.Id));
@@ -118,19 +117,11 @@ public sealed class LoadAuditRecordPageTests(
         Assert.Equal(
             [byToken.Id],
             await Ids(
-                new HistorySelection(
-                    null,
-                    null,
-                    new AuditActorFilter(AuditActorKind.Credential, "token-1"),
-                    null)));
+                new HistorySelection(null, null, new AuditActorFilter(AuditActorKind.Credential, "token-1"), null)));
         Assert.Equal(
             [byBuild.Id],
             await Ids(
-                new HistorySelection(
-                    null,
-                    null,
-                    new AuditActorFilter(AuditActorKind.Automation, "build-1"),
-                    null)));
+                new HistorySelection(null, null, new AuditActorFilter(AuditActorKind.Automation, "build-1"), null)));
         Assert.Empty(
             await Ids(new HistorySelection(null, null, new AuditActorFilter(AuditActorKind.System, null), null)));
         Assert.Equal([byBuild.Id], await Ids(new HistorySelection(null, null, null, "pole/other-resource")));
@@ -176,15 +167,16 @@ public sealed class LoadAuditRecordPageTests(
         Assert.Null(hidden.NextCursor);
     }
 
-    public static TheoryData<string, string> Plans => new()
-    {
-        { "timeline", TenantAuditRecordIndexesMigration.ResourceTimelineIndexName },
-        { "timeline-groups", TenantAuditRecordIndexesMigration.ResourceTimelineIndexName },
-        { "history", TenantAuditRecordIndexesMigration.TenantHistoryIndexName },
-        { "history-time", TenantAuditRecordIndexesMigration.TenantHistoryIndexName },
-        { "history-actor", TenantAuditRecordIndexesMigration.TenantHistoryIndexName },
-        { "history-subject", TenantAuditRecordIndexesMigration.TenantHistoryIndexName },
-    };
+    public static TheoryData<string, string> Plans =>
+        new()
+        {
+            { "timeline", TenantAuditRecordIndexesMigration.ResourceTimelineIndexName },
+            { "timeline-groups", TenantAuditRecordIndexesMigration.ResourceTimelineIndexName },
+            { "history", TenantAuditRecordIndexesMigration.TenantHistoryIndexName },
+            { "history-time", TenantAuditRecordIndexesMigration.TenantHistoryIndexName },
+            { "history-actor", TenantAuditRecordIndexesMigration.TenantHistoryIndexName },
+            { "history-subject", TenantAuditRecordIndexesMigration.TenantHistoryIndexName },
+        };
 
     [Theory]
     [MemberData(nameof(Plans))]
@@ -267,8 +259,12 @@ public sealed class LoadAuditRecordPageTests(
         null,
         50);
 
-    private static AuditRecordPageQuery History(HistorySelection selection) =>
-        new(TenantReadScope.AllGroups(TenantId), selection, true, null, 50);
+    private static AuditRecordPageQuery History(HistorySelection selection) => new(
+        TenantReadScope.AllGroups(TenantId),
+        selection,
+        true,
+        null,
+        50);
 
     private static TenantAuditRecord Record(
         DateTime occurredAtUtc,

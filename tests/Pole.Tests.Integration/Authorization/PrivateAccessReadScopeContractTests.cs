@@ -59,9 +59,7 @@ public sealed class PrivateAccessReadScopeContractTests(
             new Dictionary<string, TenantRole> { [visible.Id] = TenantRole.Viewer });
 
         var listed = await Client.GetFromJsonAsync<PrivateAccessGrantDto[]>(Route);
-        Assert.Equal(
-            new[] { visibleGrant.Id, hiddenGrant.Id }.Order(),
-            listed!.Select(grant => grant.Id).Order());
+        Assert.Equal(new[] { visibleGrant.Id, hiddenGrant.Id }.Order(), listed!.Select(grant => grant.Id).Order());
         using (var read = await Client.GetAsync($"{Route}/{hiddenGrant.Id}"))
             Assert.Equal(HttpStatusCode.OK, read.StatusCode);
 
@@ -180,9 +178,7 @@ public sealed class PrivateAccessReadScopeContractTests(
         // The tenant-wide role manages every group's grants.
         groupAccess.Reset(Data.TenantId);
         var managed = await Client.GetFromJsonAsync<PrivateAccessGrantDto[]>($"{Route}/manage");
-        Assert.Equal(
-            new[] { visibleGrant.Id, hiddenGrant.Id }.Order(),
-            managed!.Select(grant => grant.Id).Order());
+        Assert.Equal(new[] { visibleGrant.Id, hiddenGrant.Id }.Order(), managed!.Select(grant => grant.Id).Order());
     }
 
     private static async Task AssertNotFoundAsync(HttpResponseMessage response, string code)

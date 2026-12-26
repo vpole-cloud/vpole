@@ -43,7 +43,12 @@ public sealed class WebServiceSpecValidationApiTests(
             await AssertValidationError(create, "Body.Spec." + field);
             using var update = await Client.PutAsJsonAsync(
                 $"/api/v1/web-services/{created.WebServiceId}",
-                new UpdateWebServiceRequestBody(spec, body.Tags, body.Exposure, Replicas: 2, ExpectedRevision: original.Revision));
+                new UpdateWebServiceRequestBody(
+                    spec,
+                    body.Tags,
+                    body.Exposure,
+                    Replicas: 2,
+                    ExpectedRevision: original.Revision));
             await AssertValidationError(update, "Body.Spec." + field);
         }
 

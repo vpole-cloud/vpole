@@ -110,10 +110,7 @@ public sealed class TelemetryBindingApiTests(
         using var staleDefault = await client.PutAsJsonAsync(
             $"{Defaults}/{placement.GroupId}",
             new { expectedRevision = 0, delivery = Input(destination) });
-        await AssertProblemAsync(
-            staleDefault,
-            HttpStatusCode.Conflict,
-            "telemetry.group-default-revision-conflict");
+        await AssertProblemAsync(staleDefault, HttpStatusCode.Conflict, "telemetry.group-default-revision-conflict");
 
         var unbound = await RegisterServiceAsync(host, placement.GroupId);
         using var missing = await client.DeleteAsync($"{Query(unbound)}&expectedRevision=1");
@@ -170,8 +167,7 @@ public sealed class TelemetryBindingApiTests(
         var service = await RegisterServiceAsync(host, placement.GroupId);
         var before = await setup.Destinations.Find(_ => true).SingleAsync();
 
-        await AssertInjectedFailureAsync(() =>
-            client.PutAsJsonAsync(Bindings, Binding(service, 0, To(destination))));
+        await AssertInjectedFailureAsync(() => client.PutAsJsonAsync(Bindings, Binding(service, 0, To(destination))));
         await AssertInjectedFailureAsync(() => client.PutAsJsonAsync(
             $"{Defaults}/{placement.GroupId}",
             new { expectedRevision = 0, delivery = Input(destination) }));
@@ -224,9 +220,7 @@ public sealed class TelemetryBindingApiTests(
             using var bound = await binding;
             using var deleted = await deletion;
 
-            var expected = bound.StatusCode == HttpStatusCode.OK
-                ? HttpStatusCode.Conflict
-                : HttpStatusCode.NoContent;
+            var expected = bound.StatusCode == HttpStatusCode.OK ? HttpStatusCode.Conflict : HttpStatusCode.NoContent;
             Assert.Equal(expected, deleted.StatusCode);
             Assert.Contains(bound.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound });
             Assert.Equal(
@@ -249,8 +243,8 @@ public sealed class TelemetryBindingApiTests(
         await SetDefaultAsync(client, placement.GroupId, destination, 0);
 
         await using var scope = host.Services.CreateAsyncScope();
-        var resources = ActivatorUtilities.CreateInstance<RemoveTelemetryBindingOnResourceUnregistered>(
-            scope.ServiceProvider);
+        var resources
+            = ActivatorUtilities.CreateInstance<RemoveTelemetryBindingOnResourceUnregistered>(scope.ServiceProvider);
         var groups = ActivatorUtilities.CreateInstance<RemoveTelemetryDefaultOnResourceGroupDeleted>(
             scope.ServiceProvider);
         for (var delivery = 0; delivery < 2; delivery++)
@@ -267,7 +261,8 @@ public sealed class TelemetryBindingApiTests(
                 });
         }
 
-        var remaining = await mongo.Database.GetCollection<TelemetryBinding>("TelemetryBindings")
+        var remaining = await mongo.Database
+            .GetCollection<TelemetryBinding>("TelemetryBindings")
             .Find(_ => true)
             .SingleAsync();
         Assert.Equal(kept, remaining.ResourceId);
@@ -289,7 +284,9 @@ public sealed class TelemetryBindingApiTests(
             client,
             placement,
             "certificate",
-            Settings(null, tls: new { mode = "CustomCa", certificate = new { secretId = placement.SecretId, key = "ca" } }));
+            Settings(
+                null,
+                tls: new { mode = "CustomCa", certificate = new { secretId = placement.SecretId, key = "ca" } }));
         await DestinationAsync(client, placement, "unrelated", Settings(other));
 
         await using var scope = host.Services.CreateAsyncScope();
@@ -319,12 +316,14 @@ public sealed class TelemetryBindingApiTests(
         Assert.Equal(
             SecretValue,
             Assert.IsType<TelemetryDestinationCredentials>(
-                (await read(new(TestPlatformDefaults.TenantId, certificate))).Value).CertificateAuthority);
+                    (await read(new(TestPlatformDefaults.TenantId, certificate))).Value)
+                .CertificateAuthority);
 
         var foreign = ObjectId.GenerateNewId().ToString();
         Assert.Null(await describe(new(foreign, header)));
         Assert.IsType<TelemetryDestinationNotFound>((await read(new(foreign, header))).Value);
-        await mongo.Database.GetCollection<BsonDocument>("Secrets")
+        await mongo.Database
+            .GetCollection<BsonDocument>("Secrets")
             .UpdateManyAsync(new BsonDocument(), Builders<BsonDocument>.Update.Set("Bindings", new BsonArray()));
         Assert.IsType<TelemetryDestinationCredentialsDenied>(
             (await read(new(TestPlatformDefaults.TenantId, header))).Value);
@@ -332,8 +331,7 @@ public sealed class TelemetryBindingApiTests(
             $"{Route}/{header}",
             new { expectedRevision = 1, settings = Settings(placement.SecretId) });
         restored.EnsureSuccessStatusCode();
-        Assert.IsType<TelemetryDestinationCredentials>(
-            (await read(new(TestPlatformDefaults.TenantId, header))).Value);
+        Assert.IsType<TelemetryDestinationCredentials>((await read(new(TestPlatformDefaults.TenantId, header))).Value);
 
         var outage = new TelemetryDestinationConnections(
             scope.ServiceProvider.GetRequiredService<TelemetryDestinationReads>(),
@@ -370,10 +368,7 @@ public sealed class TelemetryBindingApiTests(
         using var unsupported = await client.PutAsJsonAsync(
             Bindings,
             Binding(unbindable, 0, To(destination), TestTelemetryService.Unbindable));
-        await AssertProblemAsync(
-            unsupported,
-            HttpStatusCode.UnprocessableEntity,
-            "telemetry.resource-unsupported");
+        await AssertProblemAsync(unsupported, HttpStatusCode.UnprocessableEntity, "telemetry.resource-unsupported");
         using var unknownType = await client.PutAsJsonAsync(
             Bindings,
             Binding(service, 0, To(destination), "pole/unknown"));

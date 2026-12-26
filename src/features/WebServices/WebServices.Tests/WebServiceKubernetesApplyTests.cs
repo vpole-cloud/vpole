@@ -40,7 +40,8 @@ public sealed class WebServiceKubernetesApplyTests
         Assert.Equal(80, Assert.Single(nativeService.Spec.Ports).Port);
         Assert.Equal("api.example.test", Assert.Single(ingress.Spec.Rules).Host);
         Assert.Null(api.Get<V2HorizontalPodAutoscaler>(Namespace, service.AutoscalerName));
-        foreach (var resource in new IKubernetesObject<V1ObjectMeta>[] { configMap, deployment, nativeService, ingress })
+        foreach (var resource in new IKubernetesObject<V1ObjectMeta>[]
+                     { configMap, deployment, nativeService, ingress })
             Assert.Equal(service.PlacementIdentity.ToDictionary(), resource.Metadata.Labels);
     }
 
@@ -53,11 +54,14 @@ public sealed class WebServiceKubernetesApplyTests
         Assert.IsType<WebServiceKubernetesApplied>(
             (await WebServiceKubernetesResourceManager.ApplyAsync(client, service, Metadata("release-1"))).Value);
         var first = api.Get<V1Deployment>(Namespace, service.DeploymentName)!;
-        api.Modify<V1Service>(Namespace, service.ServiceName, native =>
-        {
-            native.Spec.ClusterIP = "10.43.0.7";
-            native.Spec.ClusterIPs = ["10.43.0.7"];
-        });
+        api.Modify<V1Service>(
+            Namespace,
+            service.ServiceName,
+            native =>
+            {
+                native.Spec.ClusterIP = "10.43.0.7";
+                native.Spec.ClusterIPs = ["10.43.0.7"];
+            });
         var before = api.Requests.Count;
 
         var outcome = await WebServiceKubernetesResourceManager.ApplyAsync(client, service, Metadata("release-2"));
@@ -79,8 +83,10 @@ public sealed class WebServiceKubernetesApplyTests
         using var healthyClient = healthy.CreateClient();
         using var otherClient = other.CreateClient();
         Assert.IsType<WebServiceKubernetesApplied>(
-            (await WebServiceKubernetesResourceManager.ApplyAsync(healthyClient, Subject("target-a"), Metadata("release-1")))
-            .Value);
+            (await WebServiceKubernetesResourceManager.ApplyAsync(
+                healthyClient,
+                Subject("target-a"),
+                Metadata("release-1"))).Value);
         var before = healthy.Get<V1Deployment>(Namespace, "api")!;
         var healthyRequests = healthy.Requests.Count;
         other.Disconnect(times: 1);
@@ -105,8 +111,7 @@ public sealed class WebServiceKubernetesApplyTests
         Assert.Equal(before.Metadata.ResourceVersion, after.Metadata.ResourceVersion);
     }
 
-    private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi()
-        .AddNamespace(Namespace);
+    private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi().AddNamespace(Namespace);
 
     private static WebServiceResourceDeploymentMetadata Metadata(string releaseId) =>
         WebServiceResourceDeploymentMetadata.Create(releaseId, 1, 1, DateTime.UnixEpoch);

@@ -39,8 +39,7 @@ public sealed record ResourceGroupRoles
         role is TenantRole.Viewer or TenantRole.Member or TenantRole.Admin;
 
     /// <summary>The role assigned in this group, or null when none is.</summary>
-    public TenantRole? In(string resourceGroupId) =>
-        ByGroup.TryGetValue(resourceGroupId, out var role) ? role : null;
+    public TenantRole? In(string resourceGroupId) => ByGroup.TryGetValue(resourceGroupId, out var role) ? role : null;
 
     public bool Equals(ResourceGroupRoles? other) => other is not null && ByGroup.Count == other.ByGroup.Count &&
         ByGroup.All(entry => other.In(entry.Key) == entry.Value);

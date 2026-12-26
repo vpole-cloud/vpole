@@ -308,7 +308,12 @@ public sealed class OutboxProcessorLifecycleTests(
     private OutboxMessage CreateValidMessage(string? pendingKey = null, DateTime? enqueuedAtUtc = null)
     {
         var enqueued = enqueuedAtUtc ?? InitialNowUtc.AddMinutes(-1);
-        var @event = new RuntimeCellReconciliationRequestedEvent(ObjectId.GenerateNewId().ToString(), "group", 1, null, 0)
+        var @event = new RuntimeCellReconciliationRequestedEvent(
+            ObjectId.GenerateNewId().ToString(),
+            "group",
+            1,
+            null,
+            0)
         {
             EventCore = new EventCore
             {

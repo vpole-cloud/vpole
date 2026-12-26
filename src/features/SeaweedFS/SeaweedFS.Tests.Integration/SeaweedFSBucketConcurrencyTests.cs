@@ -191,9 +191,7 @@ public sealed class SeaweedFSBucketConcurrencyTests(
 
     private SeaweedFSBucketOperations Operations()
     {
-        var reads = new MongoSeaweedFSReads(
-            Case.Instances,
-            Case.Buckets);
+        var reads = new MongoSeaweedFSReads(Case.Instances, Case.Buckets);
         return new SeaweedFSBucketOperations(Storage(), reads.BucketAsync);
     }
 

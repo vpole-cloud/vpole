@@ -23,7 +23,10 @@ public sealed class TrustedProxySettings
 
     public string[] TrustedProxies { get; set; } = [];
 
-    internal static bool TryParse(string entry, out IPAddress? address, out IPNetwork? network)
+    internal static bool TryParse(
+        string entry,
+        out IPAddress? address,
+        out IPNetwork? network)
     {
         address = null;
         network = null;
@@ -58,9 +61,7 @@ internal sealed class TrustedProxySettingsValidator : IValidateOptions<TrustedPr
 public static class TrustedProxies
 {
     /// <summary>Binds <see cref="TrustedProxySettings" /> and configures forwarded headers from them.</summary>
-    public static IServiceCollection AddTrustedProxies(
-        this IServiceCollection services,
-        IConfiguration configuration)
+    public static IServiceCollection AddTrustedProxies(this IServiceCollection services, IConfiguration configuration)
     {
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IValidateOptions<TrustedProxySettings>, TrustedProxySettingsValidator>());

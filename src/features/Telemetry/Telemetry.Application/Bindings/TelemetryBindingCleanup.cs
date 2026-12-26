@@ -36,17 +36,19 @@ public sealed class TelemetryBindingCleanup(
         },
         ct);
 
-    public Task RemoveForGroupAsync(string tenantId, string resourceGroupId, CancellationToken ct) =>
-        transactions.InvokeOutcomeAsync<bool>(
-            async (transaction, token) =>
-            {
-                var removed = await groupDefaults.FindOneAndDeleteAsync(
-                    transaction.Session,
-                    TelemetryGroupDefaultFilters.ForGroup(tenantId, resourceGroupId),
-                    cancellationToken: token);
-                if (removed is not null)
-                    await outbox(transaction.Session, [EffectiveTelemetryNotifications.Changed(removed)], token);
-                return transaction.Commit(removed is not null);
-            },
-            ct);
+    public Task RemoveForGroupAsync(
+        string tenantId,
+        string resourceGroupId,
+        CancellationToken ct) => transactions.InvokeOutcomeAsync<bool>(
+        async (transaction, token) =>
+        {
+            var removed = await groupDefaults.FindOneAndDeleteAsync(
+                transaction.Session,
+                TelemetryGroupDefaultFilters.ForGroup(tenantId, resourceGroupId),
+                cancellationToken: token);
+            if (removed is not null)
+                await outbox(transaction.Session, [EffectiveTelemetryNotifications.Changed(removed)], token);
+            return transaction.Commit(removed is not null);
+        },
+        ct);
 }

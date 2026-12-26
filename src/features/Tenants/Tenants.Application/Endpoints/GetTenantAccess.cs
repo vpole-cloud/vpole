@@ -74,16 +74,20 @@ public sealed class GetTenantAccessHandler(
         var evaluator = evaluators.For(context);
         var all = Granted(permission => permission.Scope == TenantPermissionScope.ResourceGroup &&
             evaluator.ReadScopeFor(permission.Id).Groups is AllResourceGroups);
-        var groups = context.ResourceGroupRoles.ByGroup.Keys
+        var groups = context.ResourceGroupRoles
+            .ByGroup
+            .Keys
             .Order(StringComparer.Ordinal)
-            .Select(group => (Group: group, Permissions: Granted(permission =>
-                evaluator.Has(permission.Id, group) && !all.Contains(permission.Id, StringComparer.Ordinal))))
+            .Select(group => (Group: group,
+                Permissions: Granted(permission =>
+                    evaluator.Has(permission.Id, group) && !all.Contains(permission.Id, StringComparer.Ordinal))))
             .Where(entry => entry.Permissions.Count > 0)
             .ToDictionary(entry => entry.Group, entry => entry.Permissions, StringComparer.Ordinal);
         return new TenantAccessDto(
             request.TenantId,
             member.Role,
-            Granted(permission => permission.Scope != TenantPermissionScope.ResourceGroup && evaluator.Has(permission.Id)),
+            Granted(permission =>
+                permission.Scope != TenantPermissionScope.ResourceGroup && evaluator.Has(permission.Id)),
             new TenantResourceGroupAccessDto(all, groups));
     }
 

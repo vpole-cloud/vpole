@@ -47,8 +47,10 @@ public sealed class RealtimeResourceGroupTests
             acknowledgements[1] with { SubscriptionId = "", ResourceId = "" },
             acknowledgements[2] with { SubscriptionId = "", ResourceId = "" });
         Assert.Equal(
-            [Resource(Visible), new RealtimeSubscriptionRequest("listing", Tenant),
-                new RealtimeSubscriptionRequest("tenant-wide", Tenant)],
+            [
+                Resource(Visible), new RealtimeSubscriptionRequest("listing", Tenant),
+                new RealtimeSubscriptionRequest("tenant-wide", Tenant)
+            ],
             scenario.Subscriptions.Connections["viewer"].Select(value => value.Request));
         Assert.Empty(viewer.Client.AccessRevocations);
         Assert.Empty(viewer.Client.SubscriptionRevocations);
@@ -97,9 +99,13 @@ public sealed class RealtimeResourceGroupTests
 
         var reconnected = scenario.Connect("viewer", "reconnected");
         scenario.Access.Limit(TenantRole.Viewer, GroupB);
-        Assert.Equal([false, true], (await reconnected.Hub.Subscribe([Resource(Visible), Resource(Hidden)])).Select(value => value.Covered));
+        Assert.Equal(
+            [false, true],
+            (await reconnected.Hub.Subscribe([Resource(Visible), Resource(Hidden)])).Select(value => value.Covered));
         scenario.Access.Limit(TenantRole.Viewer, GroupA, GroupB);
-        Assert.All(await reconnected.Hub.Subscribe([Resource(Visible), Resource(Hidden)]), value => Assert.True(value.Covered));
+        Assert.All(
+            await reconnected.Hub.Subscribe([Resource(Visible), Resource(Hidden)]),
+            value => Assert.True(value.Covered));
     }
 
     [Fact]
@@ -250,7 +256,9 @@ public sealed class RealtimeResourceGroupTests
         await publisher.PublishAsync(new RealtimeChange("resources", Tenant, Visible, GroupA, 2));
 
         Assert.Empty(scenario.Hub.Changes("alone"));
-        Assert.Equal([("viewer", Resource(Visible)), ("alone", Resource(Visible))], scenario.Hub.SubscriptionRevocations);
+        Assert.Equal(
+            [("viewer", Resource(Visible)), ("alone", Resource(Visible))],
+            scenario.Hub.SubscriptionRevocations);
         Assert.Empty(scenario.Subscriptions.Connections["alone"]);
         Assert.Empty(scenario.Hub.AccessRevocations);
     }
@@ -284,8 +292,11 @@ public sealed class RealtimeResourceGroupTests
         var catalog = Catalog();
         var locators = Locators(new Dictionary<string, string> { [Visible] = GroupA, [Hidden] = GroupB });
         var access = new RealtimeAccess(
-            (request, _, _) => Task.FromResult<LoadTenantMemberOutcome>(
-                new TenantMemberSnapshot(request.TenantId, request.UserId, null, roles)),
+            (
+                    request, _,
+                    _) =>
+                Task.FromResult<LoadTenantMemberOutcome>(
+                    new TenantMemberSnapshot(request.TenantId, request.UserId, null, roles)),
             Registry(
                 RealtimeTopic.GroupScoped<FakeResource>("resources", Read),
                 RealtimeTopic.TenantScoped("members", "test/fake.tenant"),
@@ -296,8 +307,10 @@ public sealed class RealtimeResourceGroupTests
                 new ServiceCollection().BuildServiceProvider()));
         var user = IdentityFixture.User();
         var all = new RealtimeSubscriptionRequest("resources", Tenant);
+
         Task<RealtimeAccessDecision> Subscribe(RealtimeSubscriptionRequest request) =>
             access.AuthorizeAsync(user, request, CancellationToken.None);
+
         Task<RealtimeAccessDecision> Deliver(string group) => access.AuthorizeDeliveryAsync(
             user,
             all,
@@ -340,8 +353,10 @@ public sealed class RealtimeResourceGroupTests
         Assert.Empty(Registry(RealtimeTopic.GroupScoped("named", Read, "pole/fake")).Validate(catalog, locators));
         Assert.Empty(Registry(RealtimeTopic.TenantScoped("tenant", "test/fake.tenant")).Validate(catalog, locators));
         Assert.Single(Registry(RealtimeTopic.TenantScoped("group-scoped", Read)).Validate(catalog, locators));
-        Assert.Single(Registry(RealtimeTopic.GroupScoped("undeclared", "test/fake.unknown")).Validate(catalog, locators));
-        Assert.Single(Registry(RealtimeTopic.GroupScoped("tenant-scoped", "test/fake.tenant")).Validate(catalog, locators));
+        Assert.Single(
+            Registry(RealtimeTopic.GroupScoped("undeclared", "test/fake.unknown")).Validate(catalog, locators));
+        Assert.Single(
+            Registry(RealtimeTopic.GroupScoped("tenant-scoped", "test/fake.tenant")).Validate(catalog, locators));
         Assert.Single(Registry(RealtimeTopic.GroupScoped<string>("unlocated", Read)).Validate(catalog, locators));
         Assert.Single(Registry(RealtimeTopic.GroupScoped("unnamed", Read, "pole/unknown")).Validate(catalog, locators));
     }
@@ -350,8 +365,7 @@ public sealed class RealtimeResourceGroupTests
     public async Task StartupRejectsAGroupTopicThatMultitenancyCannotAuthorize()
     {
         Task StartAsync(params RealtimeTopic[] topics) => new RealtimeTopicStartupValidation(
-            new ServiceCollection()
-                .AddSingleton(Registry(topics))
+            new ServiceCollection().AddSingleton(Registry(topics))
                 .AddSingleton(Catalog())
                 .AddSingleton(Locators(new Dictionary<string, string>()))
                 .BuildServiceProvider()).StartAsync(CancellationToken.None);
@@ -362,10 +376,8 @@ public sealed class RealtimeResourceGroupTests
         Assert.Contains("tenant-scoped", failure.Message, StringComparison.Ordinal);
         // Without a topic that names a permission, realtime starts without multitenancy services.
         await new RealtimeTopicStartupValidation(
-                new ServiceCollection()
-                    .AddSingleton(Registry(new RealtimeTopic("tenant-wide", RealtimeScope.Tenant)))
-                    .BuildServiceProvider())
-            .StartAsync(CancellationToken.None);
+            new ServiceCollection().AddSingleton(Registry(new RealtimeTopic("tenant-wide", RealtimeScope.Tenant)))
+                .BuildServiceProvider()).StartAsync(CancellationToken.None);
     }
 
     private static RealtimeTopicRegistry Registry(params RealtimeTopic[] topics) => new(topics, new RealtimeOptions());
@@ -388,7 +400,9 @@ public sealed class RealtimeResourceGroupTests
         new ResourceGroupLocatorRegistration(
             typeof(FakeResource),
             new ResourceNotFoundProblem("fake.not-found", "Not found", "fakeId"),
-            (_, scope, id, _) => Task.FromResult(
+            (
+                _, scope,
+                id, _) => Task.FromResult(
                 groups.TryGetValue(id, out var group) && scope.Includes(group) ? group : null),
             new NamedResourceType("pole/fake", Read, Read)),
     ]);
@@ -407,12 +421,13 @@ public sealed class RealtimeResourceGroupTests
             _ => AllResourceGroups.Instance,
         };
 
-        public TenantRole? RoleIn(TenantContext context, string resourceGroupId) =>
-            context.Role is { } role && (!limits.TryGetValue(role, out var groups) || groups.Contains(resourceGroupId))
+        public TenantRole? RoleIn(TenantContext context, string resourceGroupId) => context.Role is { } role &&
+            (!limits.TryGetValue(role, out var groups) || groups.Contains(resourceGroupId))
                 ? role
                 : null;
 
-        public ResourceGroupSelection ReadableGroupsWhere(TenantContext context, Func<TenantRole, bool> roleQualifies) =>
+        public ResourceGroupSelection
+            ReadableGroupsWhere(TenantContext context, Func<TenantRole, bool> roleQualifies) =>
             context.Role is { } role && roleQualifies(role) ? ReadableGroups(context) : SelectedResourceGroups.None;
 
         public void Limit(TenantRole role, params string[] groups) => limits[role] = groups;
@@ -473,12 +488,18 @@ public sealed class RealtimeResourceGroupTests
             var locators = Locators(scenario.Resources);
             Assert.Empty(scenario.Registry.Validate(catalog, locators));
             scenario.RealtimeAccess = new RealtimeAccess(
-                (request, _, _) =>
+                (
+                    request, _,
+                    _) =>
                 {
                     scenario.OnMemberLoad?.Invoke(++scenario.MemberLoads);
                     return Task.FromResult<LoadTenantMemberOutcome>(
                         request.TenantId == Tenant && scenario.Members.TryGetValue(request.UserId, out var role)
-                            ? new TenantMemberSnapshot(request.TenantId, request.UserId, role, TestMembership.NoGroupRoles)
+                            ? new TenantMemberSnapshot(
+                                request.TenantId,
+                                request.UserId,
+                                role,
+                                TestMembership.NoGroupRoles)
                             : new TenantMemberMissing(request.TenantId, request.UserId));
                 },
                 scenario.Registry,
@@ -500,8 +521,13 @@ public sealed class RealtimeResourceGroupTests
             return new Connection(hub, client);
         }
 
-        public RealtimePublisher Publisher() =>
-            new(Subscriptions, Tickets, RealtimeAccess, Registry, Hub, TimeProvider.System);
+        public RealtimePublisher Publisher() => new(
+            Subscriptions,
+            Tickets,
+            RealtimeAccess,
+            Registry,
+            Hub,
+            TimeProvider.System);
     }
 
     private sealed record Connection(
@@ -516,7 +542,8 @@ public sealed class RealtimeResourceGroupTests
 
         public List<(string Connection, string? Tenant)> AccessRevocations { get; } = [];
 
-        public List<(string Connection, RealtimeSubscriptionRequest Subscription)> SubscriptionRevocations { get; } = [];
+        public List<(string Connection, RealtimeSubscriptionRequest Subscription)> SubscriptionRevocations { get; } =
+            [];
 
         public IHubClients<IRealtimeClient> Clients => this;
         public IGroupManager Groups => throw new NotSupportedException();
@@ -552,15 +579,17 @@ public sealed class RealtimeResourceGroupTests
         string connection
     ) : IRealtimeClient
     {
-        public IReadOnlyList<string?> AccessRevocations => hub.AccessRevocations
-            .Where(value => value.Connection == connection)
-            .Select(value => value.Tenant)
-            .ToArray();
+        public IReadOnlyList<string?> AccessRevocations =>
+            hub.AccessRevocations
+                .Where(value => value.Connection == connection)
+                .Select(value => value.Tenant)
+                .ToArray();
 
-        public IReadOnlyList<RealtimeSubscriptionRequest> SubscriptionRevocations => hub.SubscriptionRevocations
-            .Where(value => value.Connection == connection)
-            .Select(value => value.Subscription)
-            .ToArray();
+        public IReadOnlyList<RealtimeSubscriptionRequest> SubscriptionRevocations =>
+            hub.SubscriptionRevocations
+                .Where(value => value.Connection == connection)
+                .Select(value => value.Subscription)
+                .ToArray();
 
         public Task Changed(RealtimeChange change)
         {

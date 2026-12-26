@@ -99,9 +99,7 @@ public static class ResourceConnectionPolicyManifestBuilder
     ///     The policy that lets the source deployment reach this destination. NetworkPolicy filters both ends, so the
     ///     ingress policy alone does not open a connection.
     /// </summary>
-    public static V1NetworkPolicy BuildEgress(
-        ResourceConnection connection,
-        ConnectionTargetSnapshot snapshot) => new()
+    public static V1NetworkPolicy BuildEgress(ResourceConnection connection, ConnectionTargetSnapshot snapshot) => new()
     {
         ApiVersion = "networking.k8s.io/v1",
         Kind = "NetworkPolicy",
@@ -222,8 +220,9 @@ public static class ResourceConnectionPolicyManifestBuilder
 
     private static bool SamePeer(V1NetworkPolicyPeer current, V1NetworkPolicyPeer desired) => current.IpBlock is null &&
         NoExpressions(current.NamespaceSelector) && NoExpressions(current.PodSelector) &&
-        SameLabels(current.NamespaceSelector?.MatchLabels, desired.NamespaceSelector.MatchLabels) &&
-        SameLabels(current.PodSelector?.MatchLabels, desired.PodSelector.MatchLabels);
+        SameLabels(current.NamespaceSelector?.MatchLabels, desired.NamespaceSelector.MatchLabels) && SameLabels(
+            current.PodSelector?.MatchLabels,
+            desired.PodSelector.MatchLabels);
 
     private static ImmutableList<(IList<V1NetworkPolicyPort>? Ports, IList<V1NetworkPolicyPeer>? Peers)> Rules(
         V1NetworkPolicySpec spec) =>
@@ -232,8 +231,11 @@ public static class ResourceConnectionPolicyManifestBuilder
         .. (spec.Egress ?? []).Select(rule => (rule.Ports, rule.To)),
     ];
 
-    private static bool HasLabel(IDictionary<string, string> labels, string name, string value) =>
-        labels.TryGetValue(name, out var actual) && string.Equals(actual, value, StringComparison.Ordinal);
+    private static bool HasLabel(
+        IDictionary<string, string> labels,
+        string name,
+        string value) => labels.TryGetValue(name, out var actual) &&
+        string.Equals(actual, value, StringComparison.Ordinal);
 
     private static bool NoExpressions(V1LabelSelector? selector) => selector?.MatchExpressions is null or { Count: 0 };
 

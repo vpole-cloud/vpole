@@ -58,8 +58,8 @@ public sealed class PrivateAccessListUnavailableException()
     : InvalidOperationException("Pole did not return Private Access grants.");
 
 /// <summary>The server answered, and does not open a session for this grant now.</summary>
-public sealed class PrivateAccessRefusedException()
-    : InvalidOperationException("Pole refused a new Private Access session.");
+public sealed class PrivateAccessRefusedException() : InvalidOperationException(
+    "Pole refused a new Private Access session.");
 
 public interface IPrivateAccessSessionSource
 {

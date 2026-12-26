@@ -96,8 +96,9 @@ internal sealed class MongoQueueSourceBuildJob(
                         OutboxWrite.Create(job.ToStateChangedEvent() with { EventCore = requestedEvent.EventCore }),
                     ],
                     ct);
-                var configuration = await configurations
-                    .Find(transaction.Session, SourceBuildConfigurationFilters.ById(job.TenantId, job.ConfigurationId))
+                var configuration = await configurations.Find(
+                        transaction.Session,
+                        SourceBuildConfigurationFilters.ById(job.TenantId, job.ConfigurationId))
                     .SingleAsync(ct);
                 await appendAuditRecord(
                     SourceBuildAudit.BuildStartedRecord(configuration, job, actor),

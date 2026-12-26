@@ -21,7 +21,11 @@ internal static class SeaweedFSReplacements
         CancellationToken ct)
     {
         EnsureSameOwnership(current, replacement);
-        return services.ReplaceOneAsync(session, SeaweedFSFilters.AtRevision(current), replacement, cancellationToken: ct);
+        return services.ReplaceOneAsync(
+            session,
+            SeaweedFSFilters.AtRevision(current),
+            replacement,
+            cancellationToken: ct);
     }
 
     public static Task<ReplaceOneResult> ReplaceAtRevisionAsync(
@@ -56,7 +60,8 @@ internal static class SeaweedFSReplacements
         ArgumentNullException.ThrowIfNull(replacement);
         if (!string.Equals(current.TenantId, replacement.TenantId, StringComparison.Ordinal) ||
             !string.Equals(current.Id, replacement.Id, StringComparison.Ordinal))
-            throw new InvalidOperationException("A SeaweedFS bucket replacement must preserve its tenant and identity.");
+            throw new InvalidOperationException(
+                "A SeaweedFS bucket replacement must preserve its tenant and identity.");
         if (!string.Equals(current.SeaweedFSId, replacement.SeaweedFSId, StringComparison.Ordinal))
             throw new InvalidOperationException("A SeaweedFS bucket replacement must preserve its instance.");
     }

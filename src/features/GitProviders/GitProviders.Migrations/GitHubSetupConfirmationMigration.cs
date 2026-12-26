@@ -15,7 +15,8 @@ public sealed class GitHubSetupConfirmationMigration : IMigration
 
     public Task Up(IMongoDatabase context, CancellationToken cancellationToken = default) => context
         .GetCollection<BsonDocument>("GitHubSetupAttempts")
-        .Indexes.CreateOneAsync(
+        .Indexes
+        .CreateOneAsync(
             new CreateIndexModel<BsonDocument>(
                 Builders<BsonDocument>.IndexKeys.Ascending("State.ConfirmationTokenHash"),
                 new CreateIndexOptions

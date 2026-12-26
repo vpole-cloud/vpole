@@ -22,7 +22,8 @@ public sealed class MeterRegistrationTests
             .Select(variable => Literal(variable.Initializer?.Value))
             .ToHashSet(StringComparer.Ordinal);
         var registered = sources.Single(source => source.RelativePath == "src/api/ServiceDefaults/Extensions.cs")
-            .Root.DescendantNodes()
+            .Root
+            .DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Where(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AddMeter" })
             .SelectMany(call => call.ArgumentList.Arguments)
@@ -39,7 +40,8 @@ public sealed class MeterRegistrationTests
     {
         var violations = ArchitectureSources.ProductionCSharp()
             .Where(source => !source.RelativePath.Contains(".Tests/", StringComparison.Ordinal))
-            .SelectMany(source => source.Root.DescendantNodes()
+            .SelectMany(source => source.Root
+                .DescendantNodes()
                 .OfType<BaseObjectCreationExpressionSyntax>()
                 .Where(creation => CreatesMeter(creation) &&
                     creation.ArgumentList?.Arguments.FirstOrDefault()?.Expression is not IdentifierNameSyntax
@@ -47,10 +49,11 @@ public sealed class MeterRegistrationTests
                         Identifier.ValueText: MeterName,
                     })
                 .Select(creation => ArchitectureSources.Describe(source, creation, "name the meter with MeterName")))
-            .Concat(ArchitectureSources.ProductionFSharp()
-                .SelectMany(source => source.Lines
-                    .Where(line => line.Text.Contains("new Meter(", StringComparison.Ordinal))
-                    .Select(line => ArchitectureSources.Describe(source, line.Number, "declare the meter in C#"))))
+            .Concat(
+                ArchitectureSources.ProductionFSharp()
+                    .SelectMany(source => source.Lines
+                        .Where(line => line.Text.Contains("new Meter(", StringComparison.Ordinal))
+                        .Select(line => ArchitectureSources.Describe(source, line.Number, "declare the meter in C#"))))
             .ToArray();
 
         Assert.Equal([], violations);

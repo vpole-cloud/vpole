@@ -64,7 +64,9 @@ internal sealed class SeaweedFSDeclarationPlanner(
                 new DeclarationDocumentVersion(
                     DeclarationVersionKeys.PlanningFence(Kind, current.Id),
                     current.PlanningFence),
-                new DeclarationDocumentVersion(ResourceDeploymentVersionKeys.Revision(item.DeploymentId), item.Revision),
+                new DeclarationDocumentVersion(
+                    ResourceDeploymentVersionKeys.Revision(item.DeploymentId),
+                    item.Revision),
             ]),
             Project(
                 phase,
@@ -97,13 +99,10 @@ internal sealed class SeaweedFSDeclarationPlanner(
 
         var dependencies = (SeaweedFSPlanningDependencies)loaded.Value;
         var spec = DeclarationJson.Read<SeaweedFSDeclaration>(request.Declaration.Spec);
-        return Project(
-                request.Operation.Phase,
-                DesiredIdentity(spec, dependencies),
-                spec.Tags) with
-            {
-                Dependencies = new DeclarationVersionToken(DependencyVersions(dependencies)),
-            };
+        return Project(request.Operation.Phase, DesiredIdentity(spec, dependencies), spec.Tags) with
+        {
+            Dependencies = new DeclarationVersionToken(DependencyVersions(dependencies)),
+        };
     }
 
     public async Task<FenceDeclarationOutcome> FenceAsync(
@@ -233,7 +232,14 @@ internal sealed class SeaweedFSDeclarationPlanner(
                 return Blocked(SeaweedFSDeclarationError.MetadataPostgresUnavailable);
         }
 
-        return new SeaweedFSPlanningDependencies(current, scope, target, compute, storage, metadataPostgresId, placements);
+        return new SeaweedFSPlanningDependencies(
+            current,
+            scope,
+            target,
+            compute,
+            storage,
+            metadataPostgresId,
+            placements);
     }
 
     internal static SeaweedFSManagedIdentity DesiredIdentity(
@@ -251,7 +257,8 @@ internal sealed class SeaweedFSDeclarationPlanner(
     private async Task<ResourceDeploymentPlanningSnapshot?> LoadPlacementAsync(
         SeaweedFSService current,
         IClientSessionHandle session,
-        CancellationToken ct) => await loadPlacements(
+        CancellationToken ct) =>
+        await loadPlacements(
             new ResourceDeploymentPlanningRequest(current.TenantId, ResourceType, current.Id),
             session,
             ct) is ResourceDeploymentPlanningSnapshot { Items.Count: 1 } found &&

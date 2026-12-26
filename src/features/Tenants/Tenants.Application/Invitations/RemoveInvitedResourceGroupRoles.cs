@@ -32,8 +32,9 @@ internal sealed class MongoRemoveInvitedResourceGroupRoles(
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var affected = await invitations
-            .Find(session, InvitationFilters.PendingInGroup(request.TenantId, request.ResourceGroupId))
+        var affected = await invitations.Find(
+                session,
+                InvitationFilters.PendingInGroup(request.TenantId, request.ResourceGroupId))
             .ToListAsync(ct);
         if (affected.Count == 0)
             return;
@@ -70,7 +71,8 @@ internal sealed class MongoRemoveInvitedResourceGroupRoles(
 
     private static TenantInvitation WithoutGroup(TenantInvitation invitation, RemoveResourceGroupRolesRequest request)
     {
-        var remaining = invitation.ResourceGroupRoles.RemoveAll(role => role.ResourceGroupId == request.ResourceGroupId);
+        var remaining
+            = invitation.ResourceGroupRoles.RemoveAll(role => role.ResourceGroupId == request.ResourceGroupId);
         return invitation.Role is null && remaining.IsEmpty
             ? invitation with { Status = TenantInvitationStatus.Revoked }
             : invitation with { ResourceGroupRoles = remaining };

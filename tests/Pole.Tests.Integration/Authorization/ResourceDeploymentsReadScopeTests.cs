@@ -85,8 +85,12 @@ public sealed class ResourceDeploymentsReadScopeTests(
     public async Task A_resources_deployment_set_shows_only_visible_deployments()
     {
         groupAccess.Select(Data.TenantId, visibleA.Id);
-        var visible = await Fixture.DbContext.ResourceDeployments.Find(d => d.Id == IdsIn(visibleA.Id)[0]).SingleAsync();
-        var invisible = await Fixture.DbContext.ResourceDeployments.Find(d => d.Id == IdsIn(hidden.Id)[0]).SingleAsync();
+        var visible = await Fixture.DbContext
+            .ResourceDeployments
+            .Find(d => d.Id == IdsIn(visibleA.Id)[0])
+            .SingleAsync();
+        var invisible
+            = await Fixture.DbContext.ResourceDeployments.Find(d => d.Id == IdsIn(hidden.Id)[0]).SingleAsync();
 
         Assert.Single(await SetAsync(visible.ResourceId));
         Assert.Empty(await SetAsync(invisible.ResourceId));
@@ -144,7 +148,9 @@ public sealed class ResourceDeploymentsReadScopeTests(
                 $"{read.StatusCode} {await read.Content.ReadAsStringAsync()}");
 
         groupAccess.Select(Data.TenantId, visibleC.Id);
-        Assert.Contains(NotFound, await SendAsync(HttpMethod.Get, $"{Route}/{upper}/diagnostics", HttpStatusCode.NotFound));
+        Assert.Contains(
+            NotFound,
+            await SendAsync(HttpMethod.Get, $"{Route}/{upper}/diagnostics", HttpStatusCode.NotFound));
     }
 
     private static IEnumerable<(HttpMethod Method, string Route)> Routes(string id) =>
@@ -215,7 +221,10 @@ public sealed class ResourceDeploymentsReadScopeTests(
         return document.RootElement.EnumerateArray().Select(item => item.Clone()).ToArray();
     }
 
-    private async Task<string> SendAsync(HttpMethod method, string route, HttpStatusCode expected)
+    private async Task<string> SendAsync(
+        HttpMethod method,
+        string route,
+        HttpStatusCode expected)
     {
         using var request = new HttpRequestMessage(method, route);
         using var response = await Client.SendAsync(request);

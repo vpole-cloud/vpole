@@ -96,6 +96,7 @@ public sealed class ResourceDeploymentHealthApiTests(
         var groupId = ObjectId.GenerateNewId().ToString();
         const ResourceDeploymentOperation apply = ResourceDeploymentOperation.Apply;
         const ResourceDeploymentOperation delete = ResourceDeploymentOperation.Delete;
+
         FailedResourceDeploymentState Failed(bool retryable) => new(
             1,
             apply,
@@ -105,6 +106,7 @@ public sealed class ResourceDeploymentHealthApiTests(
             3,
             now,
             now.AddMinutes(1));
+
         (string Total, int FailedAttempts, DateTime? RetryAtUtc, ResourceDeploymentState State)[] cases =
         [
             ("waiting", 0, null, new PreparedResourceDeploymentState(1)),
@@ -112,16 +114,15 @@ public sealed class ResourceDeploymentHealthApiTests(
             ("accepted", 0, null, new PendingResourceDeploymentState(1, apply, 0, now)),
             ("retrying", 2, null, new PendingResourceDeploymentState(1, apply, 2, now)),
             ("running", 0, null, new ReconcilingResourceDeploymentState(1, apply, claimId, 1, now, now.AddMinutes(5))),
-            ("retrying", 1, null, new ReconcilingResourceDeploymentState(1, delete, claimId, 2, now, now.AddMinutes(5))),
+            ("retrying", 1, null,
+                new ReconcilingResourceDeploymentState(1, delete, claimId, 2, now, now.AddMinutes(5))),
             ("applied", 0, null, new AppliedResourceDeploymentState(1, now)),
             ("retrying", 3, now.AddMinutes(1), Failed(retryable: true)),
             ("failed", 3, null, Failed(retryable: false)),
         ];
-        var stored = cases.Select(item => (
-            item.Total,
-            item.FailedAttempts,
-            item.RetryAtUtc,
-            Deployment: Create(Data.TenantId) with { ResourceGroupId = groupId, State = item.State })).ToArray();
+        var stored = cases.Select(item => (item.Total, item.FailedAttempts, item.RetryAtUtc,
+                Deployment: Create(Data.TenantId) with { ResourceGroupId = groupId, State = item.State }))
+            .ToArray();
         await Fixture.DbContext.ResourceDeployments.InsertManyAsync(stored.Select(item => item.Deployment));
 
         var page = (await Client.GetFromJsonAsync<ResourceDeploymentOperationsPage>(

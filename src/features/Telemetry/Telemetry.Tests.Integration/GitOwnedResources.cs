@@ -24,9 +24,9 @@ public class GitOwnedResources : DispatchProxy
                 {
                     var proxy = Create<IGitOpsMutations, GitOwnedResources>();
                     ((GitOwnedResources)(object)proxy).owns = owns;
-                    ((GitOwnedResources)(object)proxy).inner = (IGitOpsMutations)(
-                        real.ImplementationFactory?.Invoke(provider) ??
-                        ActivatorUtilities.CreateInstance(provider, real.ImplementationType!));
+                    ((GitOwnedResources)(object)proxy).inner
+                        = (IGitOpsMutations)(real.ImplementationFactory?.Invoke(provider) ??
+                            ActivatorUtilities.CreateInstance(provider, real.ImplementationType!));
                     return proxy;
                 },
                 real.Lifetime));

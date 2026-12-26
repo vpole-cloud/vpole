@@ -33,8 +33,11 @@ public sealed class DurationHistogramTests
     }
 
     [Fact]
-    public void ReconciliationsAreSeparatedUpToTheLongestClaimLease() =>
-        AssertCovers(Boundaries("pole.resource_deployments.reconciliation.duration"), from: 0.1, to: 3600, widestStep: 5);
+    public void ReconciliationsAreSeparatedUpToTheLongestClaimLease() => AssertCovers(
+        Boundaries("pole.resource_deployments.reconciliation.duration"),
+        from: 0.1,
+        to: 3600,
+        widestStep: 5);
 
     private static void AssertCovers(
         IReadOnlyList<double> boundaries,

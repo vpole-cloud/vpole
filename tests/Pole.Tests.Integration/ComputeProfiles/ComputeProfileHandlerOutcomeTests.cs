@@ -66,11 +66,12 @@ public sealed class ComputeProfileHandlerOutcomeTests
     [Fact]
     public async Task Create_returns_target_reference_rejection_directly()
     {
-        PersistCreatedComputeProfile persist = (profile, _, cancellationToken) =>
-            Task.FromResult<PersistCreatedComputeProfileOutcome>(
-                new DeploymentTargetReferenceChangeRejected(
-                    new DeploymentTargetReferenceOwner("compute-profile", profile.Id),
-                    [TargetId]));
+        PersistCreatedComputeProfile persist = (
+            profile, _,
+            cancellationToken) => Task.FromResult<PersistCreatedComputeProfileOutcome>(
+            new DeploymentTargetReferenceChangeRejected(
+                new DeploymentTargetReferenceOwner("compute-profile", profile.Id),
+                [TargetId]));
         var handler = new CreateComputeProfileHandler(
             ValidTenantAccess,
             ValidTargetMappings,
@@ -93,7 +94,9 @@ public sealed class ComputeProfileHandlerOutcomeTests
             missing,
             ValidTenantAccess,
             ValidTargetMappings,
-            (_, _, _, _) => throw new XunitException("Persistence must not be called."),
+            (
+                _, _,
+                _, _) => throw new XunitException("Persistence must not be called."),
             TimeProvider.System);
 
         var outcome = await handler.HandleAsync(
@@ -116,8 +119,8 @@ public sealed class ComputeProfileHandlerOutcomeTests
         LoadComputeProfileById load = (computeProfileId, cancellationToken) =>
             Task.FromResult<ComputeProfile?>(current);
         PersistUpdatedComputeProfile persist = (
-                existing, replacement, _,
-                cancellationToken) =>
+                existing, replacement,
+                _, cancellationToken) =>
             Task.FromResult<PersistUpdatedComputeProfileOutcome>(new DefaultComputeProfileCannotBeDemoted(existing.Id));
         var handler = new UpdateComputeProfileHandler(
             load,

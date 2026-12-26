@@ -70,7 +70,8 @@ public sealed class StorageProfileGitOpsContractsTests(
             await DbContext.CountAllOutboxMessagesAsync("pole.storage-profiles/v1/storage-profile-catalog-changed"));
         await Assert.ThrowsAsync<ArgumentException>(() => update(
             profile,
-            profile with { TechnicalName = "renamed", Revision = 2 }, TestAuditActors.User));
+            profile with { TechnicalName = "renamed", Revision = 2 },
+            TestAuditActors.User));
     }
 
     [Fact]
@@ -118,8 +119,8 @@ public sealed class StorageProfileGitOpsContractsTests(
         Assert.IsType<StorageProfileSizeNotAllowed>(
             Assert.IsType<StorageProfileResolutionError>((await check(profile.Id, 4)).Value).Value);
         Assert.IsType<StorageProfileNotFound>(
-            Assert.IsType<StorageProfileResolutionError>(
-                (await check(ObjectId.GenerateNewId().ToString(), 10)).Value).Value);
+            Assert.IsType<StorageProfileResolutionError>((await check(ObjectId.GenerateNewId().ToString(), 10)).Value)
+                .Value);
     }
 
     [Fact]

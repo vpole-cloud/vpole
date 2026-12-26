@@ -244,7 +244,8 @@ public sealed class RedisIntegrationTests(
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
         var otherTenant = ObjectId.GenerateNewId().ToString();
-        await DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles")
+        await DbContext.Database
+            .GetCollection<ComputeProfile>("ComputeProfiles")
             .InsertOneAsync(
                 RedisTestData.SeedComputeProfile(ObjectId.GenerateNewId().ToString(), isDefault: false) with
                 {
@@ -281,7 +282,8 @@ public sealed class RedisIntegrationTests(
                 .AssertRefused<RedisReferenceUnavailable>());
 
         // A visible compute profile that the target lacks is refused before any storage profile is looked at.
-        await DbContext.Database.GetCollection<ComputeProfile>("ComputeProfiles")
+        await DbContext.Database
+            .GetCollection<ComputeProfile>("ComputeProfiles")
             .InsertOneAsync(
                 RedisTestData.SeedComputeProfile(ObjectId.GenerateNewId().ToString(), isDefault: false) with
                 {
@@ -477,11 +479,10 @@ public sealed class RedisIntegrationTests(
         Assert.Equal(events, await DbContext.OutboxMessages.CountDocumentsAsync(FilterDefinition<OutboxMessage>.Empty));
 
         (await Mediator.Send(
-                RedisTestData.ConfigureRedis(tags: "current") with
-                {
-                    ExpectedVersions = [new(created.RedisId, 1), new(created.RedisId, 2)],
-                }))
-            .AssertSuccess();
+            RedisTestData.ConfigureRedis(tags: "current") with
+            {
+                ExpectedVersions = [new(created.RedisId, 1), new(created.RedisId, 2)],
+            })).AssertSuccess();
         var stored = await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).SingleAsync();
         Assert.Equal(["current"], stored.Tags);
         Assert.Equal(3, stored.Revision);
@@ -495,8 +496,7 @@ public sealed class RedisIntegrationTests(
         var created = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
         var predecessor = await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).SingleAsync();
         await DbContext.RedisServices.DeleteOneAsync(redis => redis.Id == predecessor.Id);
-        await DbContext.RedisServices.InsertOneAsync(
-            predecessor with { Id = ObjectId.GenerateNewId().ToString() });
+        await DbContext.RedisServices.InsertOneAsync(predecessor with { Id = ObjectId.GenerateNewId().ToString() });
 
         var result = await Mediator.Send(
             RedisTestData.ConfigureRedis(tags: "stale") with
@@ -700,8 +700,8 @@ public sealed class RedisIntegrationTests(
                  })
             (await Mediator.Send(RedisTestData.DeleteRedis() with { ExpectedVersions = stale }))
                 .AssertRefused<RedisRevisionChanged>();
-        Assert.IsType<ActiveRedisLifecycle>((await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId)
-            .SingleAsync()).Lifecycle);
+        Assert.IsType<ActiveRedisLifecycle>(
+            (await DbContext.RedisServices.Find(redis => redis.Id == created.RedisId).SingleAsync()).Lifecycle);
 
         (await Mediator.Send(RedisTestData.DeleteRedis() with { ExpectedVersions = [new(created.RedisId, 2)] }))
             .AssertSuccess();
@@ -731,8 +731,7 @@ public sealed class RedisIntegrationTests(
     public async Task FinalizeDeletion_IsTenantScoped_AtomicAndIdempotent()
     {
         var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
-        var createResult = await Mediator.Send(
-            RedisTestData.CreateRedis(resourceGroup.Name, "finalize-redis"));
+        var createResult = await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name, "finalize-redis"));
         var created = createResult.AssertSuccess();
         var deleteResult = await Mediator.Send(RedisTestData.DeleteRedis("finalize-redis"));
         _ = deleteResult.AssertSuccess();

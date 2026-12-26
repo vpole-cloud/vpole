@@ -40,7 +40,8 @@ public sealed class TelemetryBindingGroupAccessTests(
         serviceGroup = (await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("services"))).Id;
         destinationGroup = (await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("platform"))).Id;
         service = (await Fixture.DbContext.InsertWebServiceAsync(Data.SeedWebService(serviceGroup))).Id;
-        await Fixture.Database.GetCollection<ResourceRegistration>("ResourceRegistrations")
+        await Fixture.Database
+            .GetCollection<ResourceRegistration>("ResourceRegistrations")
             .InsertOneAsync(
                 ResourceRegistrationFactory.Create(
                     Data.TenantId,
@@ -141,7 +142,8 @@ public sealed class TelemetryBindingGroupAccessTests(
         await Fixture.DbContext.ResourceGroups.ReplaceOneAsync(
             item => item.Id == serviceGroup,
             group.RequestDeletion(group.UpdatedAtUtc.AddMinutes(1)));
-        var destinationRoute = $"/api/v1/telemetry/destinations/{destination.Id}?expectedRevision={destination.Revision}";
+        var destinationRoute
+            = $"/api/v1/telemetry/destinations/{destination.Id}?expectedRevision={destination.Revision}";
 
         using var read = await Client.GetAsync($"{Defaults}/{serviceGroup}");
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
@@ -169,8 +171,7 @@ public sealed class TelemetryBindingGroupAccessTests(
             [destinationGroup] = inDestinationGroup,
         });
 
-    private string Query() =>
-        $"{Bindings}?resourceType={Uri.EscapeDataString(WebServiceType)}&resourceId={service}";
+    private string Query() => $"{Bindings}?resourceType={Uri.EscapeDataString(WebServiceType)}&resourceId={service}";
 
     private Task<HttpResponseMessage> BindAsync(long expectedRevision) => Client.PutAsJsonAsync(
         Bindings,
@@ -207,6 +208,7 @@ public sealed class TelemetryBindingGroupAccessTests(
         Assert.Contains(permission, body);
     }
 
-    private Task<long> CountAsync(string collection) => Fixture.Database.GetCollection<BsonDocument>(collection)
+    private Task<long> CountAsync(string collection) => Fixture.Database
+        .GetCollection<BsonDocument>(collection)
         .CountDocumentsAsync(new BsonDocument("TenantId", ObjectId.Parse(Data.TenantId)));
 }

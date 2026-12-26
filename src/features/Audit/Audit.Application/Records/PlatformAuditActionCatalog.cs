@@ -39,8 +39,7 @@ public sealed class PlatformAuditActionCatalog
 
     public bool IsRegistered(string actionId) => _actions.ContainsKey(actionId);
 
-    internal RegisteredPlatformAuditAction Resolve(string actionId) =>
-        _actions.TryGetValue(actionId, out var action)
-            ? action
-            : throw new InvalidOperationException($"Platform audit action '{actionId}' is not registered.");
+    internal RegisteredPlatformAuditAction Resolve(string actionId) => _actions.TryGetValue(actionId, out var action)
+        ? action
+        : throw new InvalidOperationException($"Platform audit action '{actionId}' is not registered.");
 }

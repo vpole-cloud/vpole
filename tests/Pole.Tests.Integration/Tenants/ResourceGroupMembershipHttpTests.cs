@@ -37,7 +37,8 @@ public sealed class ResourceGroupMembershipHttpTests(
         await SetRolesAsync(null, TenantRole.Viewer);
 
         using var tenants = JsonDocument.Parse(await GetAsync("/api/v1/tenants", HttpStatusCode.OK));
-        var tenant = tenants.RootElement.EnumerateArray()
+        var tenant = tenants.RootElement
+            .EnumerateArray()
             .Single(item => item.GetProperty("id").GetString() == Data.TenantId);
         Assert.Equal(JsonValueKind.Null, tenant.GetProperty("role").ValueKind);
 
@@ -51,8 +52,11 @@ public sealed class ResourceGroupMembershipHttpTests(
     }
 
     [Theory]
-    [InlineData("/api/v1/compute-profiles/available?resourceType=pole/redis&deploymentTargetId=" + TestData.DefaultDeploymentTargetId)]
-    [InlineData("/api/v1/storage-profiles?resourceType=pole/redis&deploymentTargetId=" + TestData.DefaultDeploymentTargetId)]
+    [InlineData(
+        "/api/v1/compute-profiles/available?resourceType=pole/redis&deploymentTargetId=" +
+        TestData.DefaultDeploymentTargetId)]
+    [InlineData(
+        "/api/v1/storage-profiles?resourceType=pole/redis&deploymentTargetId=" + TestData.DefaultDeploymentTargetId)]
     [InlineData("/api/v1/deployment-targets/available?resourceType=pole/web-service&requiresPublicIngress=false")]
     [InlineData("/api/v1/search?query=group&pageNumber=1&pageSize=10")]
     [InlineData("/api/v1/private-access/grants")]
@@ -74,11 +78,14 @@ public sealed class ResourceGroupMembershipHttpTests(
         foreach (var (method, route, body) in new (HttpMethod, string, object?)[]
                  {
                      (HttpMethod.Get, members, null),
-                     (HttpMethod.Put, own, new { role = "Owner", resourceGroupRoles = Array.Empty<object>(), expectedRevision = 1 }),
+                     (HttpMethod.Put, own,
+                         new { role = "Owner", resourceGroupRoles = Array.Empty<object>(), expectedRevision = 1 }),
                      (HttpMethod.Delete, own, null),
                      (HttpMethod.Get, $"/api/v1/tenants/{Data.TenantId}/invitations", null),
-                     (HttpMethod.Post, $"/api/v1/tenants/{Data.TenantId}/invitations",
-                         new { email = "new@example.test", role = "Admin", resourceGroupRoles = Array.Empty<object>() }),
+                     (HttpMethod.Post, $"/api/v1/tenants/{Data.TenantId}/invitations", new
+                     {
+                         email = "new@example.test", role = "Admin", resourceGroupRoles = Array.Empty<object>()
+                     }),
                      (HttpMethod.Delete, $"/api/v1/resource-groups/{assigned.Id}", null),
                  })
         {
@@ -128,11 +135,12 @@ public sealed class ResourceGroupMembershipHttpTests(
         await SetRolesAsync(tenantWide, inGroup);
         var catalog = ApiServices.GetRequiredService<TenantPermissionCatalog>();
         var evaluator = ApiServices.GetRequiredService<TenantPermissionEvaluatorFactory>()
-            .For(new TenantContext(
-                Data.TenantId,
-                "tenant",
-                tenantWide,
-                new ResourceGroupRoles([KeyValuePair.Create(assigned.Id, inGroup)])));
+            .For(
+                new TenantContext(
+                    Data.TenantId,
+                    "tenant",
+                    tenantWide,
+                    new ResourceGroupRoles([KeyValuePair.Create(assigned.Id, inGroup)])));
 
         using var document = JsonDocument.Parse(
             await GetAsync($"/api/v1/tenants/{Data.TenantId}/access", HttpStatusCode.OK));

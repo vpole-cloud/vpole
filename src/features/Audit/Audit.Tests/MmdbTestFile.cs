@@ -51,9 +51,8 @@ internal static class MmdbTestFile
         {
             foreach (var (child, offset) in new[] { (node.Left, node.LeftData), (node.Right, node.RightData) })
             {
-                var value = child is not null ? child.Number
-                    : offset is { } dataOffset ? nodes.Count + 16 + dataOffset
-                    : nodes.Count;
+                var value = child is not null ? child.Number :
+                    offset is { } dataOffset ? nodes.Count + 16 + dataOffset : nodes.Count;
                 BinaryPrimitives.WriteUInt32BigEndian(record, (uint)value);
                 output.Write(record);
             }
@@ -79,7 +78,11 @@ internal static class MmdbTestFile
         File.WriteAllBytes(path, output.ToArray());
     }
 
-    private static void Insert(Node root, byte[] address, int prefix, int offset)
+    private static void Insert(
+        Node root,
+        byte[] address,
+        int prefix,
+        int offset)
     {
         var node = root;
         for (var bit = 0; bit < prefix; bit++)
@@ -145,7 +148,10 @@ internal static class MmdbTestFile
         }
     }
 
-    private static void Unsigned(Stream stream, int type, ulong value)
+    private static void Unsigned(
+        Stream stream,
+        int type,
+        ulong value)
     {
         var bytes = new List<byte>();
         for (; value > 0; value >>= 8)
@@ -154,7 +160,10 @@ internal static class MmdbTestFile
         stream.Write(bytes.ToArray());
     }
 
-    private static void Control(Stream stream, int type, int size)
+    private static void Control(
+        Stream stream,
+        int type,
+        int size)
     {
         var extended = type > 7;
         var sizeBits = size < 29 ? size : size < 285 ? 29 : 30;

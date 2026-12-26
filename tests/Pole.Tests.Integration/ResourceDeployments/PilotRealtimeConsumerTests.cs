@@ -43,7 +43,9 @@ public sealed class PilotRealtimeConsumerTests
         Assert.Equal(
             [null, typeof(ResourceDeployment), null, typeof(WebService)],
             topics.OrderBy(topic => topic.Name, StringComparer.Ordinal).Select(topic => topic.ResourceType));
-        Assert.Equal("pole/web-service", Assert.Single(topics, topic => topic.Name == "source-builds").ResourceTypeName);
+        Assert.Equal(
+            "pole/web-service",
+            Assert.Single(topics, topic => topic.Name == "source-builds").ResourceTypeName);
     }
 
     [Fact]

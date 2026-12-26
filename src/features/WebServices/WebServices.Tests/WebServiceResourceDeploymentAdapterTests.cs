@@ -209,7 +209,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             (request, _) => Task.FromResult<EnsureConsumerSecretProjectionsOutcome>(
                 new ConsumerSecretProjectionKeys(
                 [
-                    .. request.References.Distinct()
+                    .. request.References
+                        .Distinct()
                         .Select(reference => new ConsumerSecretProjectionKey(
                             reference.SecretId,
                             reference.Key,
@@ -321,12 +322,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Equal([8089], policyRequests[1].AllowedTcpPorts.Select(port => port.Value));
         Assert.Equal([(TenantId, ResourceId, DeploymentId, 1L, 1L)], reader.ApplyRequests);
         Assert.Equal(6, api.Requests.Count);
-        Assert.Equal(
-            2,
-            api.Requests.Count(request => request.Is("get", "horizontalpodautoscalers")));
-        Assert.DoesNotContain(
-            api.Requests,
-            request => request.Is("delete", "horizontalpodautoscalers"));
+        Assert.Equal(2, api.Requests.Count(request => request.Is("get", "horizontalpodautoscalers")));
+        Assert.DoesNotContain(api.Requests, request => request.Is("delete", "horizontalpodautoscalers"));
         Assert.All(
             api.Requests,
             request => Assert.Contains($"/namespaces/{KubernetesNamespace}/", request.Path, StringComparison.Ordinal));
@@ -345,9 +342,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
 
         using var deployment = JsonDocument.Parse(
             Assert.Single(api.Requests, request => request.Is("create", "deployments")).Body!);
-        var annotations = deployment.RootElement
-            .GetProperty("metadata")
-            .GetProperty("annotations");
+        var annotations = deployment.RootElement.GetProperty("metadata").GetProperty("annotations");
         var labels = deployment.RootElement.GetProperty("metadata").GetProperty("labels");
         Assert.Equal(DeploymentId, labels.GetProperty("vpole.cloud/resource-deployment-id").GetString());
         Assert.Equal(RuntimeCellId, labels.GetProperty("vpole.cloud/runtime-cell-id").GetString());
@@ -484,9 +479,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         var result = await subject.ApplyAsync(CreateContext(includeIngress: true));
 
         Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
-        Assert.DoesNotContain(
-            api.Requests,
-            request => request.Path.EndsWith("/ingresses", StringComparison.Ordinal));
+        Assert.DoesNotContain(api.Requests, request => request.Path.EndsWith("/ingresses", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -887,7 +880,9 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                 Probes: new ProbeSpec(
                     new ProbeConfig("/health", "8080"),
                     new ProbeConfig("/health", "8080"),
-                    new ProbeConfig("/health", "8080")), InternetAccess: false, Metrics: null),
+                    new ProbeConfig("/health", "8080")),
+                InternetAccess: false,
+                Metrics: null),
             exposure: WebServiceExposure.Create(WebServiceExposureMode.Public),
             options: WebServiceFactory.DefaultOptions with
             {
@@ -904,8 +899,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Equal(resourceVersion, preconditions["resourceVersion"]!.GetValue<string>());
     }
 
-    private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi()
-        .AddNamespace(KubernetesNamespace);
+    private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi().AddNamespace(KubernetesNamespace);
 
     /// <summary>Stores the ingress an earlier apply of deployment generation 1 created.</summary>
     private static V1Ingress SeedOwnedIngress(FakeKubernetesApi api) => api.Seed(

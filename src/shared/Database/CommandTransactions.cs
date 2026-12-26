@@ -16,9 +16,10 @@ public sealed class JoinableMongoTransaction
 
     internal JoinableMongoTransaction(IClientSessionHandle session) => this.session = session;
 
-    public IClientSessionHandle Session => !closed && session.IsInTransaction
-        ? session
-        : throw new InvalidOperationException("The transaction to join is no longer open.");
+    public IClientSessionHandle Session =>
+        !closed && session.IsInTransaction
+            ? session
+            : throw new InvalidOperationException("The transaction to join is no longer open.");
 
     internal bool MustAbort { get; private set; }
 

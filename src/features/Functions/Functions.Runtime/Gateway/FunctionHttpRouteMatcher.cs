@@ -13,7 +13,10 @@ public sealed record FunctionHttpMethodNotAllowed(
     ImmutableArray<string> AllowedMethods
 );
 
-public union FunctionHttpRouteMatch(FunctionHttpRouteBinding, FunctionHttpMethodNotAllowed, FunctionHttpRouteNotFound);
+public union FunctionHttpRouteMatch(
+    FunctionHttpRouteBinding,
+    FunctionHttpMethodNotAllowed,
+    FunctionHttpRouteNotFound);
 
 public static class FunctionHttpRouteMatcher
 {
@@ -37,8 +40,7 @@ public static class FunctionHttpRouteMatcher
         if (onPath.Length == 0)
             return new FunctionHttpRouteNotFound();
 
-        var match = onPath
-            .Where(route => route.Methods.Contains(method, StringComparer.OrdinalIgnoreCase))
+        var match = onPath.Where(route => route.Methods.Contains(method, StringComparer.OrdinalIgnoreCase))
             .OrderBy(route => Specificity(route.HandlerRoute), StringComparer.Ordinal)
             .ThenBy(route => route.HandlerRoute, StringComparer.Ordinal)
             .FirstOrDefault();

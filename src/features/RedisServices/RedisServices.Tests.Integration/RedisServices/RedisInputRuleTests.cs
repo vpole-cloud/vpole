@@ -52,37 +52,39 @@ public sealed class RedisInputRuleTests(
                     Storage = new RedisStorageSpec(sizeGb, "standard"),
                     Tags = [.. tags],
                 })
-            .Errors.Select(error => error.PropertyName),
+            .Errors
+            .Select(error => error.PropertyName),
     ];
 
     private static string[] UpdateErrors(int sizeGb, string[] tags) =>
     [
         .. new ConfigureRedisValidator().Validate(
                 RedisTestData.ConfigureRedis(tags: tags) with { Storage = new RedisStorageSpec(sizeGb, "standard") })
-            .Errors.Select(error => error.PropertyName),
+            .Errors
+            .Select(error => error.PropertyName),
     ];
 
     private string?[] DeclarationErrors(int sizeGb, string[] tags) =>
     [
-        .. new ManifestCompiler(
-                new DeclarativeProviderRegistry(Services.GetServices<IDeclarativeResourceProvider>()))
+        .. new ManifestCompiler(new DeclarativeProviderRegistry(Services.GetServices<IDeclarativeResourceProvider>()))
             .Compile([new ManifestFile("redis.yaml", Manifest(sizeGb, tags))])
-            .Diagnostics.Select(diagnostic => diagnostic.Field),
+            .Diagnostics
+            .Select(diagnostic => diagnostic.Field),
     ];
 
     private static string Manifest(int sizeGb, string[] tags) => $$"""
-        apiVersion: {{ManifestCompiler.ApiVersion}}
-        kind: RedisService
-        metadata:
-          name: cache
-        spec:
-          resourceGroup: shop
-          placement:
-            deploymentTarget: primary
-            computeProfile: small
-          storage:
-            sizeGb: {{sizeGb}}
-            profile: standard
-          tags: {{JsonSerializer.Serialize(tags)}}
-        """;
+                                                                   apiVersion: {{ManifestCompiler.ApiVersion}}
+                                                                   kind: RedisService
+                                                                   metadata:
+                                                                     name: cache
+                                                                   spec:
+                                                                     resourceGroup: shop
+                                                                     placement:
+                                                                       deploymentTarget: primary
+                                                                       computeProfile: small
+                                                                     storage:
+                                                                       sizeGb: {{sizeGb}}
+                                                                       profile: standard
+                                                                     tags: {{JsonSerializer.Serialize(tags)}}
+                                                                   """;
 }

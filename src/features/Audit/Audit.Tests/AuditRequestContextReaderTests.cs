@@ -49,11 +49,12 @@ public sealed class AuditRequestContextReaderTests
         Assert.Null(Reader(context).Read(User)!.SessionId);
     }
 
-    public static TheoryData<AuditActor> ActorsWithoutRequests => new()
-    {
-        new AuditAutomationActor("pole/gitops-source", "source-1", "run-1", new AuditUserActor("user-1", null)),
-        new AuditSystemActor("pole/personal-tenants"),
-    };
+    public static TheoryData<AuditActor> ActorsWithoutRequests =>
+        new()
+        {
+            new AuditAutomationActor("pole/gitops-source", "source-1", "run-1", new AuditUserActor("user-1", null)),
+            new AuditSystemActor("pole/personal-tenants"),
+        };
 
     [Theory]
     [MemberData(nameof(ActorsWithoutRequests))]
@@ -65,12 +66,10 @@ public sealed class AuditRequestContextReaderTests
     {
         Assert.Null(
             new AuditRequestContextReader(
-                    new HttpContextAccessor(),
-                    new AuditSettings(),
-                    AuditNetworkLookupTests.Lookup())
-                .Read(User));
-        Assert.Null(
-            Reader(Request(userId: "user-1"), new AuditSettings { RecordRequestContext = false }).Read(User));
+                new HttpContextAccessor(),
+                new AuditSettings(),
+                AuditNetworkLookupTests.Lookup()).Read(User));
+        Assert.Null(Reader(Request(userId: "user-1"), new AuditSettings { RecordRequestContext = false }).Read(User));
     }
 
     [Fact]
@@ -150,11 +149,10 @@ public sealed class AuditRequestContextReaderTests
     private static AuditRequestContextReader Reader(
         HttpContext context,
         AuditSettings? settings = null,
-        AuditNetworkLookup? network = null) =>
-        new(
-            new HttpContextAccessor { HttpContext = context },
-            settings ?? new AuditSettings(),
-            network ?? AuditNetworkLookupTests.Lookup());
+        AuditNetworkLookup? network = null) => new(
+        new HttpContextAccessor { HttpContext = context },
+        settings ?? new AuditSettings(),
+        network ?? AuditNetworkLookupTests.Lookup());
 
     private static DefaultHttpContext Request(
         IPAddress? address = null,

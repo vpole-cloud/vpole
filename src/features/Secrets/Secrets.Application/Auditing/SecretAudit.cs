@@ -56,7 +56,10 @@ internal static class SecretAudit
     /// <summary>
     ///     A declared metadata change; <see langword="null" /> when neither purpose nor key names changed.
     /// </summary>
-    public static AppendTenantAuditRecordRequest? UpdatedRecord(Secret before, Secret after, AuditActor actor)
+    public static AppendTenantAuditRecordRequest? UpdatedRecord(
+        Secret before,
+        Secret after,
+        AuditActor actor)
     {
         var changes = new List<AuditChange>();
         if (before.Purpose != after.Purpose)
@@ -66,7 +69,10 @@ internal static class SecretAudit
         return changes.Count == 0 ? null : Record(after, Updated, actor, changes);
     }
 
-    public static AppendTenantAuditRecordRequest RotatedRecord(Secret before, Secret after, AuditActor actor) => Record(
+    public static AppendTenantAuditRecordRequest RotatedRecord(
+        Secret before,
+        Secret after,
+        AuditActor actor) => Record(
         after,
         Rotated,
         actor,

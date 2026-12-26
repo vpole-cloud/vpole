@@ -35,8 +35,8 @@ public sealed class DeploymentTargetCredentialRewrapTests(
 {
     private AppendPlatformAuditRecord? _platformAudit;
 
-    private AppendPlatformAuditRecord PlatformAudit => _platformAudit ??= Database.PlatformAuditWriter(
-        DeploymentTargetAudit.Actions);
+    private AppendPlatformAuditRecord PlatformAudit =>
+        _platformAudit ??= Database.PlatformAuditWriter(DeploymentTargetAudit.Actions);
 
     private const string KubeconfigToken = "rewrap-kubeconfig-token";
     private const string ServiceAccountToken = "rewrap-service-account-token";
@@ -170,8 +170,9 @@ public sealed class DeploymentTargetCredentialRewrapTests(
                     ],
                     record.Changes);
             });
-        var raw = (await Database.PlatformAuditRecords().Find(FilterDefinition<PlatformAuditRecord>.Empty)
-            .ToListAsync()).ToJson();
+        var raw
+            = (await Database.PlatformAuditRecords().Find(FilterDefinition<PlatformAuditRecord>.Empty).ToListAsync())
+            .ToJson();
         Assert.DoesNotContain(ServiceAccountToken, raw, StringComparison.Ordinal);
         Assert.DoesNotContain(KubeconfigToken, raw, StringComparison.Ordinal);
     }
@@ -193,16 +194,18 @@ public sealed class DeploymentTargetCredentialRewrapTests(
             Fixture.DbContext.DeploymentTargets,
             encryption.RotatingService,
             new MongoRunTransaction(Fixture.Client),
-            (_, _, _) => throw new InvalidOperationException("The audit store is unavailable."));
+            (
+                _, _,
+                _) => throw new InvalidOperationException("The audit store is unavailable."));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.InvokeAsync(encryption.RotatingService.ActiveKey, TestAuditActors.User));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.InvokeAsync(
+            encryption.RotatingService.ActiveKey,
+            TestAuditActors.User));
 
         var stored = await Fixture.DbContext.DeploymentTargets.Find(target => target.Id == targetId).SingleAsync();
         var originalEnvelope = Assert.IsType<KubeconfigDeploymentTargetConnection>(original.Connection)
             .EncryptedKubeconfig;
-        var storedEnvelope = Assert.IsType<KubeconfigDeploymentTargetConnection>(stored.Connection)
-            .EncryptedKubeconfig;
+        var storedEnvelope = Assert.IsType<KubeconfigDeploymentTargetConnection>(stored.Connection).EncryptedKubeconfig;
         Assert.Equal(originalEnvelope.KeyEncryptionKeyId, storedEnvelope.KeyEncryptionKeyId);
         Assert.Equal(originalEnvelope.KeyEncryptionKeyVersion, storedEnvelope.KeyEncryptionKeyVersion);
         Assert.Empty(await Database.PlatformAuditRecordsAsync(DeploymentTargetAudit.CredentialsRewrapRequested));
@@ -234,23 +237,22 @@ public sealed class DeploymentTargetCredentialRewrapTests(
             () =>
             {
                 var summary = Assert.IsType<DeploymentTargetCredentialRewrapSummary>(
-                    rewrapService.InvokeAsync(
-                        encryption.RotatingService.ActiveKey,
-                        TestAuditActors.User).GetAwaiter().GetResult().Value);
+                    rewrapService.InvokeAsync(encryption.RotatingService.ActiveKey, TestAuditActors.User)
+                        .GetAwaiter()
+                        .GetResult()
+                        .Value);
                 Assert.Equal(1, summary.Rewrapped);
             });
         var handler = new UpdateDeploymentTargetHandler(
             LoadById,
             LoadDefaultId,
             new MongoPersistUpdatedDeploymentTarget(
-                    Fixture.DbContext.DeploymentTargets,
-                    CreateNoPublicBaseDomainReferences(),
-                    CreateNoOverlappingPublicBaseDomain(),
-                    new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-                    new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages"))
-                        .InvokeAsync,
-                        PlatformAudit)
-                .InvokeAsync,
+                Fixture.DbContext.DeploymentTargets,
+                CreateNoPublicBaseDomainReferences(),
+                CreateNoOverlappingPublicBaseDomain(),
+                new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
+                new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
+                PlatformAudit).InvokeAsync,
             new NoOpClientCache().Invalidate,
             timeProvider);
 

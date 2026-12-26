@@ -116,8 +116,8 @@ public sealed class GitLifecycleResources(
         var shown = distinct.Take(BlockerLimit).ToArray();
         var managedOn = new Dictionary<(string Dependent, string Required), GitLifecycleManagingResource?>();
         foreach (var required in shown.Select(item => item.Required).Distinct())
-            foreach (var dependency in await DependenciesAsync(source.TenantId, required, session, ct))
-                managedOn[(dependency.Dependent.ResourceId, required.ResourceId)] = dependency.ManagedOn;
+        foreach (var dependency in await DependenciesAsync(source.TenantId, required, session, ct))
+            managedOn[(dependency.Dependent.ResourceId, required.ResourceId)] = dependency.ManagedOn;
 
         var items = new List<GitLifecycleBlocker>();
         foreach (var item in shown)

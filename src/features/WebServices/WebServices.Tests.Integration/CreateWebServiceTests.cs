@@ -126,9 +126,7 @@ public sealed class CreateWebServiceTests(
         var outcome = await Send(OnTarget(null, WebServiceExposureMode.Public));
 
         var created = Assert.IsType<CreateWebServiceResponse>(outcome.Value);
-        Assert.Equal(
-            TestPlatformDefaults.DeploymentTargetId,
-            created.Placement.DeploymentTargetId);
+        Assert.Equal(TestPlatformDefaults.DeploymentTargetId, created.Placement.DeploymentTargetId);
     }
 
     [Fact]

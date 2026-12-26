@@ -136,10 +136,8 @@ public sealed class ResourceConnectionLifecycleTests(
                 (await Provider.ReadLifecycleAsync(Read(connection), session, default)).Value);
             Assert.IsType<GitLifecycleRemovalRequested>(
                 (await RemoveAsync(
-                    new RemoveLifecycleResourceRequest(
-                        authorization.Authority,
-                        snapshot.Resource,
-                        snapshot.Version))).Value);
+                    new RemoveLifecycleResourceRequest(authorization.Authority, snapshot.Resource, snapshot.Version)))
+                .Value);
         }
 
         Assert.Equal(1, await DbContext.CountOutboxMessagesAsync(Data.TenantId, DeletionEvent));
@@ -322,9 +320,9 @@ public sealed class ResourceConnectionLifecycleTests(
     }
 
     /// <summary>Removes as the lifecycle executor does: in its transaction, with a scope that acts for the removal.</summary>
-    private Task<RemoveLifecycleResourceOutcome> RemoveAsync(
-        RemoveLifecycleResourceRequest request,
-        bool commit = true) => Services.GetRequiredService<MongoRunTransaction>()
+    private Task<RemoveLifecycleResourceOutcome>
+        RemoveAsync(RemoveLifecycleResourceRequest request, bool commit = true) => Services
+        .GetRequiredService<MongoRunTransaction>()
         .InvokeOutcomeAsync<RemoveLifecycleResourceOutcome>(async (transaction, ct) =>
         {
             await using var scope = Services.GetRequiredService<GitActorScopes>()
@@ -356,14 +354,14 @@ public sealed class ResourceConnectionLifecycleTests(
         "destination-group",
         "redis",
         ConnectionTargetSnapshot.Create(
-                "target",
-                "destination-deployment",
-                "cell",
-                "namespace",
-                "service",
-                6379,
-                6379,
-                new ConnectionSourcePlacement("source-deployment", "cell", "namespace")));
+            "target",
+            "destination-deployment",
+            "cell",
+            "namespace",
+            "service",
+            6379,
+            6379,
+            new ConnectionSourcePlacement("source-deployment", "cell", "namespace")));
 
     // Isolate the owning feature's transaction boundary; the GitOps suite exercises real admission.
     private sealed class ReviewedAuthority(

@@ -51,9 +51,9 @@ public sealed class TenantContextHttpTests
         app.MapApiEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).ToArray();
         var tenantEndpoints = endpoints.Where(endpoint =>
-                endpoint.Metadata.OfType<SentRequestMetadata>()
-                    .Any(sent => typeof(ITenantOperation).IsAssignableFrom(sent.RequestType)) ||
                 endpoint.Metadata
+                    .OfType<SentRequestMetadata>()
+                    .Any(sent => typeof(ITenantOperation).IsAssignableFrom(sent.RequestType)) || endpoint.Metadata
                     .GetMetadata<MethodInfo>()
                     ?.GetParameters()
                     .Any(parameter => typeof(ITenantOperation).IsAssignableFrom(parameter.ParameterType)) == true)
@@ -308,7 +308,10 @@ public sealed class TenantContextHttpTests
     [InlineData(false, true, "declare the command it sends")]
     [InlineData(true, false, "must declare required active tenant context")]
     [InlineData(true, true, null)]
-    public async Task ACommandThatAnEndpointBuildsIsDeclaredAndChecked(bool declares, bool tenant, string? error)
+    public async Task ACommandThatAnEndpointBuildsIsDeclaredAndChecked(
+        bool declares,
+        bool tenant,
+        string? error)
     {
         var builder = WebApplication.CreateBuilder();
         ProductionFeatures.AddTenantAuthorization(builder.Services);

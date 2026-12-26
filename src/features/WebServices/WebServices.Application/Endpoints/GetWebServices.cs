@@ -86,10 +86,11 @@ public sealed class GetWebServicesHandler(
                 ResourceIds: page.Items.Select(item => item.Id).ToArray()),
             ct: cancellationToken);
         return new PaginatedResponse<WebServiceDto>(
-            Items: page.Items.Select(service => service.ToDto(placements.GetValueOrDefault(service.Id)?.SingleOrDefault()) with
-            {
-                GitOps = statuses.GetValueOrDefault(service.Id),
-            }),
+            Items: page.Items.Select(service =>
+                service.ToDto(placements.GetValueOrDefault(service.Id)?.SingleOrDefault()) with
+                {
+                    GitOps = statuses.GetValueOrDefault(service.Id),
+                }),
             TotalCount: page.TotalCount,
             PageNumber: request.PageNumber,
             PageSize: request.PageSize);
@@ -99,7 +100,8 @@ public sealed class GetWebServicesHandler(
 public union GetWebServicesOutcome(PaginatedResponse<WebServiceDto>);
 
 [RequiresTenantPermission(WebServicesPermissions.Read)]
-public record GetWebServicesRequest : PaginatedRequest, IMediatorRequest<GetWebServicesOutcome>, ITenantReadScopedOperation
+public record GetWebServicesRequest
+    : PaginatedRequest, IMediatorRequest<GetWebServicesOutcome>, ITenantReadScopedOperation
 {
     [FromQuery] public string? ResourceGroupId { get; init; }
     [FromQuery] public string? Search { get; init; }

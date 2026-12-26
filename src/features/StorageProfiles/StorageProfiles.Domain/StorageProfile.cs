@@ -85,9 +85,7 @@ public sealed record StorageProfile(
     public ImmutableList<string> ChangedTargetMappings(IEnumerable<StorageProfileTargetMapping> mappings)
     {
         ArgumentNullException.ThrowIfNull(mappings);
-        var existing = TargetMappings.ToDictionary(
-            mapping => mapping.DeploymentTargetId,
-            StringComparer.Ordinal);
+        var existing = TargetMappings.ToDictionary(mapping => mapping.DeploymentTargetId, StringComparer.Ordinal);
         return mappings
             .Where(mapping => existing.TryGetValue(mapping.DeploymentTargetId, out var current) && current != mapping)
             .Select(mapping => mapping.DeploymentTargetId)

@@ -29,8 +29,8 @@ public static class TenantScopedOperationClassification
 {
     private const string F = "Pole.Features.";
 
-    public static IReadOnlyDictionary<string, TenantScopedOperationKind> Reviewed { get; } =
-        new Dictionary<string, TenantScopedOperationKind>(StringComparer.Ordinal)
+    public static IReadOnlyDictionary<string, TenantScopedOperationKind> Reviewed { get; }
+        = new Dictionary<string, TenantScopedOperationKind>(StringComparer.Ordinal)
         {
             // Every record of the tenant.
             [F + "Audit.Application.Endpoints.ListTenantAuditRecordsRequest"] = TenantWideView,
@@ -71,8 +71,8 @@ public static class TenantScopedOperationClassification
             [F + "GitProviders.Application.Endpoints.Repositories.LinkProviderRepositoryRequest"] = TenantObject,
             [F + "GitProviders.Application.Endpoints.SourceRepositories.DeleteSourceRepositoryRequest"] = TenantObject,
             [F + "GitProviders.Application.Endpoints.SourceRepositories.GetSourceRepositoriesRequest"] = TenantObject,
-            [F + "GitProviders.Application.Endpoints.SourceRepositories.ReanalyzeSourceRepositoryRequest"] =
-                TenantObject,
+            [F + "GitProviders.Application.Endpoints.SourceRepositories.ReanalyzeSourceRepositoryRequest"]
+                = TenantObject,
             // Administration of every member's access in every group: grants change who reaches a resource.
             [F + "PrivateAccess.Application.Endpoints.CreatePrivateAccessGrantRequest"] = TenantWideView,
             [F + "PrivateAccess.Application.Endpoints.ManagePrivateAccessGrantsRequest"] = TenantWideView,

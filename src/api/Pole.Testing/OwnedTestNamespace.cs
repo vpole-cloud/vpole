@@ -78,8 +78,7 @@ public static class OwnedTestNamespace
                     new V1DeleteOptions { Preconditions = new V1Preconditions { Uid = uid } },
                     cancellationToken: deadline.Token);
             }
-            catch (HttpOperationException exception) when
-                (exception.Response?.StatusCode == HttpStatusCode.NotFound)
+            catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.NotFound)
             {
                 return false;
             }
@@ -175,25 +174,36 @@ public static class OwnedTestNamespace
         }
     }
 
-    private static Task ExpeditePodsAsync(IKubernetes client, string name, CancellationToken cancellationToken) =>
-        client.CoreV1.DeleteCollectionNamespacedPodAsync(
-            name,
-            new V1DeleteOptions { GracePeriodSeconds = 0 },
-            gracePeriodSeconds: 0,
-            cancellationToken: cancellationToken);
+    private static Task ExpeditePodsAsync(
+        IKubernetes client,
+        string name,
+        CancellationToken cancellationToken) => client.CoreV1.DeleteCollectionNamespacedPodAsync(
+        name,
+        new V1DeleteOptions { GracePeriodSeconds = 0 },
+        gracePeriodSeconds: 0,
+        cancellationToken: cancellationToken);
 
-    private static TimeoutException NotDeleted(string name, string location, TimeSpan timeout) =>
-        new($"Namespace '{name}' {location} was not deleted within {timeout.TotalSeconds:0} seconds.");
+    private static TimeoutException NotDeleted(
+        string name,
+        string location,
+        TimeSpan timeout) => new(
+        $"Namespace '{name}' {location} was not deleted within {timeout.TotalSeconds:0} seconds.");
 
-    private static bool IsOwned(V1Namespace existing, string uid, TestRunIdentity identity) =>
-        string.Equals(existing.Metadata.Uid, uid, StringComparison.Ordinal) &&
-        existing.Metadata.Labels is { } labels &&
-        HasLabel(labels, TestRunIdentity.OwnerLabel, TestRunIdentity.Owner) &&
-        HasLabel(labels, TestRunIdentity.WorktreeLabel, identity.WorktreeId) &&
-        HasLabel(labels, TestRunIdentity.RunLabel, identity.RunId);
+    private static bool IsOwned(
+        V1Namespace existing,
+        string uid,
+        TestRunIdentity identity) => string.Equals(existing.Metadata.Uid, uid, StringComparison.Ordinal) &&
+        existing.Metadata.Labels is { } labels && HasLabel(labels, TestRunIdentity.OwnerLabel, TestRunIdentity.Owner) &&
+        HasLabel(labels, TestRunIdentity.WorktreeLabel, identity.WorktreeId) && HasLabel(
+            labels,
+            TestRunIdentity.RunLabel,
+            identity.RunId);
 
-    private static bool HasLabel(IDictionary<string, string> labels, string key, string expected) =>
-        labels.TryGetValue(key, out var value) && string.Equals(value, expected, StringComparison.Ordinal);
+    private static bool HasLabel(
+        IDictionary<string, string> labels,
+        string key,
+        string expected) => labels.TryGetValue(key, out var value) &&
+        string.Equals(value, expected, StringComparison.Ordinal);
 
     private static IDisposable? Measure(TestTimings? timings, string phase) => timings?.Measure(phase);
 }

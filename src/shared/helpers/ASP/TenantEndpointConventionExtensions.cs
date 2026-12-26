@@ -80,8 +80,10 @@ public static class TenantEndpointConventionExtensions
 
     /// <summary>The attribute may be on the parameter itself, or in its type on a constructor parameter or a property.</summary>
     private static bool BindsTenant(ParameterInfo parameter) => IsTenantHeader(parameter) ||
-        parameter.ParameterType.GetConstructors().SelectMany(constructor => constructor.GetParameters()).Any(IsTenantHeader) ||
-        parameter.ParameterType.GetProperties().Any(IsTenantHeader);
+        parameter.ParameterType
+            .GetConstructors()
+            .SelectMany(constructor => constructor.GetParameters())
+            .Any(IsTenantHeader) || parameter.ParameterType.GetProperties().Any(IsTenantHeader);
 
     private static bool IsTenantHeader(ICustomAttributeProvider member) =>
         member.IsDefined(typeof(FromTenantHeaderAttribute), inherit: false);

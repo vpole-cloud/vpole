@@ -64,7 +64,12 @@ public sealed class WebServiceMetadataUpdateTests(
         var result = await handler.HandleAsync(
             new UpdateWebServiceRequest(
                 service.Id,
-                new UpdateWebServiceRequestBody(spec, ["metadata"], service.Exposure.Mode, Replicas: 2, ExpectedRevision: service.ActiveRevision),
+                new UpdateWebServiceRequestBody(
+                    spec,
+                    ["metadata"],
+                    service.Exposure.Mode,
+                    Replicas: 2,
+                    ExpectedRevision: service.ActiveRevision),
                 service.TenantId,
                 Data.User));
 

@@ -48,11 +48,7 @@ internal static class ResourceGroupAudit
 
     public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
 
-    public static AuditSubject Subject(ResourceGroup group) => new(
-        Namespace,
-        group.Id,
-        group.Name,
-        group.Id);
+    public static AuditSubject Subject(ResourceGroup group) => new(Namespace, group.Id, group.Name, group.Id);
 
     public static AppendTenantAuditRecordRequest Record(
         ResourceGroup group,

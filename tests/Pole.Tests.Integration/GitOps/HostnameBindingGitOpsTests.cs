@@ -35,8 +35,7 @@ public sealed class HostnameBindingGitOpsGlobalTests(
             .SingleAsync();
         Assert.Equal(service.Id, binding.ResourceId);
         Assert.Equal("api.company." + Data.Hostname("apps"), binding.Hostname);
-        var listing = (await Mediator.Send(
-                new GetWebServiceHostnamesRequest(service.Id, Data.TenantId)))
+        var listing = (await Mediator.Send(new GetWebServiceHostnamesRequest(service.Id, Data.TenantId)))
             .AssertHandlerOutcome();
         var listed = Assert.IsAssignableFrom<IReadOnlyList<WebServiceHostnameBindingDto>>(listing.Value);
         Assert.Equal(source, listed.Single(item => item.Id == binding.Id).GitOps!.SourceId);
@@ -104,7 +103,8 @@ public sealed class HostnameBindingGitOpsGlobalTests(
                         "pole/resource-deployment",
                         binding.ResourceDeploymentId,
                         TestData.DefaultDeploymentTargetId,
-                        service.ResourceGroupId, null),
+                        service.ResourceGroupId,
+                        null),
                     record.Subjects[1]);
             });
 

@@ -13,52 +13,53 @@ public sealed class BackupsRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "restore backup",
-            "POST",
-            $"/api/v1/backups/archives/{ArchivePlaceholder}/restores",
-            BackupsPermissions.Restore,
-            TenantRole.Admin,
-            new { idempotencyKey = "restore", name = "restored", backupId = "backup", confirmed = true }),
-        new GuardedAction(
-            "forget archive",
-            "DELETE",
-            $"/api/v1/backups/archives/{ArchivePlaceholder}?confirmed=true",
-            BackupsPermissions.ArchivesForget,
-            TenantRole.Admin),
-        new GuardedAction(
-            "list destinations",
-            "GET",
-            "/api/v1/backups/destinations",
-            BackupsPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "delete destination",
-            "DELETE",
-            $"/api/v1/backups/destinations/{DestinationPlaceholder}?expectedRevision=1",
-            BackupsPermissions.Delete,
-            TenantRole.Member),
-        new GuardedAction(
-            "list policies",
-            "GET",
-            "/api/v1/backups/policies",
-            BackupsPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "stop policy",
-            "DELETE",
-            $"/api/v1/backups/policies/{PolicyPlaceholder}?expectedRevision=999",
-            BackupsPermissions.Delete,
-            TenantRole.Member),
-        new GuardedAction(
-            "read operation",
-            "GET",
-            $"/api/v1/backups/operations/{OperationPlaceholder}",
-            BackupsPermissions.Read,
-            TenantRole.Viewer),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "restore backup",
+                "POST",
+                $"/api/v1/backups/archives/{ArchivePlaceholder}/restores",
+                BackupsPermissions.Restore,
+                TenantRole.Admin,
+                new { idempotencyKey = "restore", name = "restored", backupId = "backup", confirmed = true }),
+            new GuardedAction(
+                "forget archive",
+                "DELETE",
+                $"/api/v1/backups/archives/{ArchivePlaceholder}?confirmed=true",
+                BackupsPermissions.ArchivesForget,
+                TenantRole.Admin),
+            new GuardedAction(
+                "list destinations",
+                "GET",
+                "/api/v1/backups/destinations",
+                BackupsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "delete destination",
+                "DELETE",
+                $"/api/v1/backups/destinations/{DestinationPlaceholder}?expectedRevision=1",
+                BackupsPermissions.Delete,
+                TenantRole.Member),
+            new GuardedAction(
+                "list policies",
+                "GET",
+                "/api/v1/backups/policies",
+                BackupsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "stop policy",
+                "DELETE",
+                $"/api/v1/backups/policies/{PolicyPlaceholder}?expectedRevision=999",
+                BackupsPermissions.Delete,
+                TenantRole.Member),
+            new GuardedAction(
+                "read operation",
+                "GET",
+                $"/api/v1/backups/operations/{OperationPlaceholder}",
+                BackupsPermissions.Read,
+                TenantRole.Viewer),
+        };
 
     private const string DestinationPlaceholder = "{destination}";
     private const string PolicyPlaceholder = "{policy}";

@@ -40,10 +40,9 @@ public sealed class TenantAuditActionCatalog
 
     public bool IsRegistered(string actionId) => _actions.ContainsKey(actionId);
 
-    internal RegisteredTenantAuditAction Resolve(string actionId) =>
-        _actions.TryGetValue(actionId, out var action)
-            ? action
-            : throw new InvalidOperationException($"Audit action '{actionId}' is not registered.");
+    internal RegisteredTenantAuditAction Resolve(string actionId) => _actions.TryGetValue(actionId, out var action)
+        ? action
+        : throw new InvalidOperationException($"Audit action '{actionId}' is not registered.");
 
     private static RegisteredTenantAuditAction ToRegistered(TenantAuditAction action) => new(
         action.Id,

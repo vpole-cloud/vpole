@@ -42,11 +42,19 @@ public sealed class WebServiceAuditApiTests(
 
         var changedSpec = body.Spec with
         {
-            Config = config with { EnvironmentVariables = config.EnvironmentVariables.SetItem(MarkerName, ChangedMarkerValue) },
+            Config = config with
+            {
+                EnvironmentVariables = config.EnvironmentVariables.SetItem(MarkerName, ChangedMarkerValue)
+            },
         };
         using var update = await Client.PutAsJsonAsync(
             $"/api/v1/web-services/{serviceId}",
-            new UpdateWebServiceRequestBody(changedSpec, ImmutableHashSet.Create("audited"), body.Exposure, Replicas: 2, ExpectedRevision: 1));
+            new UpdateWebServiceRequestBody(
+                changedSpec,
+                ImmutableHashSet.Create("audited"),
+                body.Exposure,
+                Replicas: 2,
+                ExpectedRevision: 1));
         Assert.Equal(HttpStatusCode.Accepted, update.StatusCode);
 
         using var tokenResponse = await Client.PostAsJsonAsync(
@@ -69,12 +77,15 @@ public sealed class WebServiceAuditApiTests(
             $"/api/v1/web-services/{serviceId}/image-tag",
             new { tag = "1.29", source = "manual" });
         Assert.Equal(HttpStatusCode.Accepted, userUpdate.StatusCode);
-        using var redeploy = await Client.PostAsync($"/api/v1/web-services/{serviceId}/redeploy?expectedRevision=4", null);
+        using var redeploy = await Client.PostAsync(
+            $"/api/v1/web-services/{serviceId}/redeploy?expectedRevision=4",
+            null);
         Assert.Equal(HttpStatusCode.Accepted, redeploy.StatusCode);
 
         using var revoke = await Client.DeleteAsync($"/api/v1/web-services/{serviceId}/deployment-tokens/{tokenId}");
         Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
-        var revokedAt = (await Fixture.Database.WebServiceDeploymentTokens().Find(item => item.Id == tokenId).SingleAsync())
+        var revokedAt
+            = (await Fixture.Database.WebServiceDeploymentTokens().Find(item => item.Id == tokenId).SingleAsync())
             .RevokedAtUtc;
         using var repeated = await Client.DeleteAsync($"/api/v1/web-services/{serviceId}/deployment-tokens/{tokenId}");
         Assert.Equal(HttpStatusCode.NoContent, repeated.StatusCode);
@@ -100,7 +111,9 @@ public sealed class WebServiceAuditApiTests(
         Assert.Equal([user, user, user, token, user, user, user], records.Select(record => record.Actor));
         Assert.All(records, record => Assert.Equal(serviceId, record.Subjects[0].Id));
 
-        Assert.Contains(new AuditChangeRecord("image.tag", new AuditChangeValuesRecord(null, "1.27")), records[0].Changes);
+        Assert.Contains(
+            new AuditChangeRecord("image.tag", new AuditChangeValuesRecord(null, "1.27")),
+            records[0].Changes);
         Assert.Contains(new AuditChangeRecord("replicas", new AuditChangeValuesRecord(null, "2")), records[0].Changes);
         Assert.Equal(
             [new AuditChangeRecord("environmentVariables", null), new AuditChangeRecord("tags", null)],
@@ -117,10 +130,10 @@ public sealed class WebServiceAuditApiTests(
 
         var stored = string.Join(
             '\n',
-            (await Fixture.Database.GetCollection<BsonDocument>("TenantAuditRecords")
+            (await Fixture.Database
+                .GetCollection<BsonDocument>("TenantAuditRecords")
                 .Find(document => true)
-                .ToListAsync())
-            .Select(document => document.ToJson()));
+                .ToListAsync()).Select(document => document.ToJson()));
         Assert.DoesNotContain(MarkerName, stored, StringComparison.Ordinal);
         Assert.DoesNotContain(MarkerValue, stored, StringComparison.Ordinal);
         Assert.DoesNotContain(ChangedMarkerValue, stored, StringComparison.Ordinal);

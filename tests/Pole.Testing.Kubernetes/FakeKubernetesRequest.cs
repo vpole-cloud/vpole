@@ -59,8 +59,10 @@ public sealed class FakeKubernetesRequest
 
     public string? QueryValue(string key) => _query.GetValueOrDefault(key);
 
-    public bool Is(string verb, string resource, string? name = null) =>
-        Verb == verb && Resource == resource && (name is null || Name == name);
+    public bool Is(
+        string verb,
+        string resource,
+        string? name = null) => Verb == verb && Resource == resource && (name is null || Name == name);
 
     public override string ToString() => $"{Verb} {Path}";
 
@@ -70,8 +72,8 @@ public sealed class FakeKubernetesRequest
         return response;
     }
 
-    internal static bool IsTrue(string? value) =>
-        value is not null && (value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase));
+    internal static bool IsTrue(string? value) => value is not null &&
+        (value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>A response produced by <see cref="FakeKubernetesApi"/>; watches carry a stream instead of a body.</summary>

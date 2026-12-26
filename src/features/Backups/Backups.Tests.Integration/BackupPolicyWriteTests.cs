@@ -200,14 +200,7 @@ public sealed class BackupPolicyWriteTests(
             new(
                 TestPlatformDefaults.TenantId,
                 Id(),
-                new BackupPolicyInput(
-                    "daily",
-                    provider.ResourceType,
-                    sourceId,
-                    destination.Id,
-                    "0 2 * * *",
-                    false,
-                    30),
+                new BackupPolicyInput("daily", provider.ResourceType, sourceId, destination.Id, "0 2 * * *", false, 30),
                 BackupTestSetup.Actor),
             default));
         Assert.Equal(

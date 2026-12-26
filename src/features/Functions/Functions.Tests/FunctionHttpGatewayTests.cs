@@ -114,8 +114,7 @@ public sealed class FunctionHttpGatewayTests
             routeResolver: RouteResolver(Route("items/{id}", FunctionExposure.Public, "GET", "HEAD")));
         var context = fixture.CreateContext(HttpMethods.Trace);
         context.Request.Path = path;
-        context.RequestServices = new ServiceCollection()
-            .AddSingleton<IFunctionHttpGateway>(fixture.Gateway)
+        context.RequestServices = new ServiceCollection().AddSingleton<IFunctionHttpGateway>(fixture.Gateway)
             .BuildServiceProvider();
 
         await FunctionGatewayEndpointMapping.DispatchAsync(context);
@@ -783,7 +782,8 @@ public sealed class FunctionHttpGatewayTests
                             "items/{id}",
                             ["GET", "HEAD", "POST"],
                             FunctionExposure.Public)),
-                ], InternetAccess: false);
+                ],
+                InternetAccess: false);
             var created = FunctionAppFactory.Create(
                 "tenant-1",
                 "group-1",

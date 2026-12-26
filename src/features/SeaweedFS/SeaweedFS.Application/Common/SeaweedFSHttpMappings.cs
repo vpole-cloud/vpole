@@ -70,11 +70,11 @@ public static class SeaweedFSHttpMappings
             503,
             "metadata-protection-unavailable",
             "Metadata credential protection unavailable"),
-        ManagedSecretEncryptionUnavailable => Problem(503, "encryption-unavailable", "Credential encryption unavailable"),
-        ManagedSecretReferenceRejected => Problem(
-            409,
-            "secret-reference-rejected",
-            "Credential reference unavailable"),
+        ManagedSecretEncryptionUnavailable => Problem(
+            503,
+            "encryption-unavailable",
+            "Credential encryption unavailable"),
+        ManagedSecretReferenceRejected => Problem(409, "secret-reference-rejected", "Credential reference unavailable"),
         ManagedSecretChanged => Problem(409, "secret-changed", "Credential changed concurrently"),
         ManagedSecretUnavailable => Problem(409, "secret-unavailable", "Credential unavailable"),
         SeaweedFSRevisionChanged changed => Problem(

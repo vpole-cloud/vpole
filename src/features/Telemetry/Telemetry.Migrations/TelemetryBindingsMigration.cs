@@ -15,7 +15,9 @@ public sealed class TelemetryBindingsMigration : IMigration
 
     public ObjectId Id => new("6aee9a00b291b17648c002fb");
     public string Name => "Telemetry bindings and group defaults";
-    public string Description => "One binding per resource, one default per group, and lookups by destination and Secret group.";
+
+    public string Description =>
+        "One binding per resource, one default per group, and lookups by destination and Secret group.";
 
     public async Task Up(IMongoDatabase context, CancellationToken cancellationToken = default)
     {
@@ -98,8 +100,7 @@ public sealed class TelemetryBindingsMigration : IMigration
 
     private static BsonDocument Revision() => new() { ["bsonType"] = "long", ["minimum"] = 1L };
 
-    private static BsonDocument Timestamps() =>
-        Object(("CreatedAtUtc", Type("date")), ("UpdatedAtUtc", Type("date")));
+    private static BsonDocument Timestamps() => Object(("CreatedAtUtc", Type("date")), ("UpdatedAtUtc", Type("date")));
 
     private static BsonDocument Object(params (string Name, BsonDocument Schema)[] fields) => new()
     {

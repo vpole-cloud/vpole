@@ -10,7 +10,9 @@ namespace Pole.Features.PrivateAccess.Runtime;
 ///     Limits how long a gateway stays when Kubernetes does not answer the check of its isolation. The state is in
 ///     memory, so a restart or another replica starts the count again.
 /// </summary>
-public sealed class PrivateAccessIsolationGrace(TimeProvider time)
+public sealed class PrivateAccessIsolationGrace(
+    TimeProvider time
+)
 {
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(90);
     public const int MinimumAttempts = 3;

@@ -26,20 +26,19 @@ public static class CreateResourceConnectionEndpoint
                 async (
                         IMediator mediator, [AsParameters] CreateResourceConnectionRequest request,
                         CancellationToken cancellationToken) =>
-                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome =>
-                        outcome switch
-                        {
-                            ResourceConnectionSaved saved => Results.Accepted(
-                                $"/api/v1/resource-connections/{saved.ConnectionId}",
-                                new CreateResourceConnectionResponse(
-                                    saved.ConnectionId,
-                                    request.Body.Name,
-                                    request.Body.Endpoint,
-                                    saved.Generation,
-                                    "Pending")),
-                            ResourceConnectionCommandError error =>
-                                ResourceConnectionHttpProblemMappings.MapCommandError(error),
-                        }))
+                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome => outcome switch
+                    {
+                        ResourceConnectionSaved saved => Results.Accepted(
+                            $"/api/v1/resource-connections/{saved.ConnectionId}",
+                            new CreateResourceConnectionResponse(
+                                saved.ConnectionId,
+                                request.Body.Name,
+                                request.Body.Endpoint,
+                                saved.Generation,
+                                "Pending")),
+                        ResourceConnectionCommandError error => ResourceConnectionHttpProblemMappings.MapCommandError(
+                            error),
+                    }))
             .WithName("CreateResourceConnection")
             .WithDescription(
                 "Lets the source reach one endpoint of the destination. Both are named by kind and name, as in a " +

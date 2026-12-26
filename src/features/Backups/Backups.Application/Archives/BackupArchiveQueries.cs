@@ -17,10 +17,7 @@ public sealed class BackupArchiveQueries(
 {
     /// <summary>The archives in <paramref name="scope" />, the tenant and groups the caller may list.</summary>
     public async Task<BackupArchiveDto[]> ArchivesAsync(TenantReadScope scope, CancellationToken ct) =>
-        (await archives.Find(BackupArchiveFilters.ForList(scope))
-            .SortByDescending(a => a.CreatedAt)
-            .ToListAsync(ct)).Select(a => BackupViews.From(
-            a,
-            providers.Find(a.ResourceType)?.SupportsPointInTimeRecovery == true))
+        (await archives.Find(BackupArchiveFilters.ForList(scope)).SortByDescending(a => a.CreatedAt).ToListAsync(ct))
+        .Select(a => BackupViews.From(a, providers.Find(a.ResourceType)?.SupportsPointInTimeRecovery == true))
         .ToArray();
 }

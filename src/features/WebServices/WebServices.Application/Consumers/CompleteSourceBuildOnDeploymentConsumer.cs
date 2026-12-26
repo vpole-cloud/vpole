@@ -26,29 +26,27 @@ public sealed class CompleteSourceBuildOnDeploymentConsumer(
 
     public Task HandleAsync(
         WebServiceDeploymentCompletedEvent deployment,
-        CancellationToken cancellationToken = default) =>
-        completeSourceBuildJobOnDeployment(
-            new SourceBuildDeploymentCompletion(
-                deployment.EventCore.TenantId,
-                deployment.ReleaseId,
-                deployment.ReleaseOutcome == nameof(WebServiceReleaseOutcome.Succeeded)
-                    ? SourceBuildReleaseOutcome.Succeeded
-                    : SourceBuildReleaseOutcome.Failed,
-                deployment.FailureMessage,
-                timeProvider.GetUtcNow().UtcDateTime),
-            cancellationToken);
+        CancellationToken cancellationToken = default) => completeSourceBuildJobOnDeployment(
+        new SourceBuildDeploymentCompletion(
+            deployment.EventCore.TenantId,
+            deployment.ReleaseId,
+            deployment.ReleaseOutcome == nameof(WebServiceReleaseOutcome.Succeeded)
+                ? SourceBuildReleaseOutcome.Succeeded
+                : SourceBuildReleaseOutcome.Failed,
+            deployment.FailureMessage,
+            timeProvider.GetUtcNow().UtcDateTime),
+        cancellationToken);
 
     public Task HandleAsync(
         WebServiceReleaseSupersededEvent superseded,
-        CancellationToken cancellationToken = default) =>
-        completeSourceBuildJobOnDeployment(
-            new SourceBuildDeploymentCompletion(
-                superseded.EventCore.TenantId,
-                superseded.ReleaseId,
-                SourceBuildReleaseOutcome.Superseded,
-                FailureMessage: null,
-                timeProvider.GetUtcNow().UtcDateTime),
-            cancellationToken);
+        CancellationToken cancellationToken = default) => completeSourceBuildJobOnDeployment(
+        new SourceBuildDeploymentCompletion(
+            superseded.EventCore.TenantId,
+            superseded.ReleaseId,
+            SourceBuildReleaseOutcome.Superseded,
+            FailureMessage: null,
+            timeProvider.GetUtcNow().UtcDateTime),
+        cancellationToken);
 }
 
 /// <summary>

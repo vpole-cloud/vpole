@@ -105,7 +105,9 @@ public sealed class ResourceDeploymentObservationsTests(
         harness.Clock.Advance(ObserveResourceDeployments.ItemTimeout);
         var answers = await batch.WaitAsync(Wait);
 
-        Assert.Equal([slow.Id, refused.Id, missing.Id, ready.Id, last.Id], answers.Select(answer => answer.DeploymentId));
+        Assert.Equal(
+            [slow.Id, refused.Id, missing.Id, ready.Id, last.Id],
+            answers.Select(answer => answer.DeploymentId));
         Assert.Equal(["Timeout", "Forbidden", "NotFound"], answers.Take(3).Select(Reason));
         Assert.True(Assert.IsType<ObservedWorkload>(answers[3].Observation).Ready);
         Assert.Equal("Timeout", Reason(answers[4]));
@@ -192,10 +194,11 @@ public sealed class ResourceDeploymentObservationsTests(
             return Ready;
         };
 
-        var deployments = await Persistence().LoadVisibleAsync(
-            TenantReadScope.AllGroups(Data.TenantId),
-            [.. requested, requested[0]],
-            CancellationToken.None);
+        var deployments = await Persistence()
+            .LoadVisibleAsync(
+                TenantReadScope.AllGroups(Data.TenantId),
+                [.. requested, requested[0]],
+                CancellationToken.None);
         var batch = harness.Batch.InvokeAsync(deployments, CancellationToken.None);
         await harness.StartedAsync(4);
         harness.Clock.Advance(ObserveResourceDeployments.BatchTimeout);
@@ -398,18 +401,8 @@ public sealed class ResourceDeploymentObservationsTests(
         await Task.WhenAll(held);
     }
 
-    private static ObservedWorkload ReadyWithEvents => new(
-        true,
-        true,
-        1,
-        1,
-        1,
-        1,
-        1,
-        false,
-        [],
-        [new ObservedWorkloadEvent("BackOff", 1, DateTime.UnixEpoch)],
-        null);
+    private static ObservedWorkload ReadyWithEvents =>
+        new(true, true, 1, 1, 1, 1, 1, false, [], [new ObservedWorkloadEvent("BackOff", 1, DateTime.UnixEpoch)], null);
 
     private static WorkloadObservation Ready => ReadyWithEvents.WithoutEvents();
 
@@ -420,7 +413,8 @@ public sealed class ResourceDeploymentObservationsTests(
 
     private async Task<string> ReadAsync(HttpStatusCode expected, params string[] ids)
     {
-        using var response = await Client.GetAsync($"{Route}?{string.Join('&', ids.Select(id => $"deploymentId={id}"))}");
+        using var response
+            = await Client.GetAsync($"{Route}?{string.Join('&', ids.Select(id => $"deploymentId={id}"))}");
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == expected, $"{response.StatusCode} {body}");
         return body;
@@ -482,8 +476,11 @@ public sealed class ResourceDeploymentObservationsTests(
                 NullLogger<ObserveResourceDeployments>.Instance);
         }
 
-        public Func<ResourceDeploymentReconciliationSnapshot, CancellationToken, Task<WorkloadObservation>> Read { get; set; }
-            = (_, _) => Task.FromResult(Ready);
+        public Func<ResourceDeploymentReconciliationSnapshot, CancellationToken, Task<WorkloadObservation>> Read
+        {
+            get;
+            set;
+        } = (_, _) => Task.FromResult(Ready);
 
         public NativeWatchTestClock Clock { get; } = new();
         public ObservationTestStore Store { get; } = new();
@@ -496,25 +493,26 @@ public sealed class ResourceDeploymentObservationsTests(
         public int MostActive => Volatile.Read(ref mostActive);
         public int ReadsWithEvents => Volatile.Read(ref readsWithEvents);
 
-        private static DeploymentTargetLookupDto Target => new(
-            "target",
-            "Target",
-            "cluster",
-            "kubeconfig",
-            1,
-            new DeploymentTargetWorkloadConfigurationLookupDto(
+        private static DeploymentTargetLookupDto Target =>
+            new(
+                "target",
+                "Target",
+                "cluster",
+                "kubeconfig",
                 1,
-                null,
-                new DeploymentTargetNetworkSourcesDto(
-                    ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
-                DeploymentTargetNetworkDestinationsDto.None),
-            1,
-            true,
-            true,
-            false,
-            "Healthy",
-            TechnicalName: "test-target",
-            NetworkPolicy: DeploymentTargetNetworkPolicyDto.Unknown);
+                new DeploymentTargetWorkloadConfigurationLookupDto(
+                    1,
+                    null,
+                    new DeploymentTargetNetworkSourcesDto(
+                        ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
+                    DeploymentTargetNetworkDestinationsDto.None),
+                1,
+                true,
+                true,
+                false,
+                "Healthy",
+                TechnicalName: "test-target",
+                NetworkPolicy: DeploymentTargetNetworkPolicyDto.Unknown);
 
         public void Dispose()
         {

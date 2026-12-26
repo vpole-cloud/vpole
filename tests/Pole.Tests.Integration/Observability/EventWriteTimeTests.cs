@@ -20,12 +20,12 @@ public sealed class EventWriteTimeTests
     {
         await using var bus = await TestBus.StartAsync();
 
-        await bus.PublishAsync(async scope => await new MassTransitOutboxPublisher(
-            scope.GetRequiredService<IPublishEndpoint>()).PublishAsync(
-            new SourceMessage("outbox"),
-            typeof(SourceMessage),
-            WrittenAtUtc,
-            CancellationToken.None));
+        await bus.PublishAsync(async scope =>
+            await new MassTransitOutboxPublisher(scope.GetRequiredService<IPublishEndpoint>()).PublishAsync(
+                new SourceMessage("outbox"),
+                typeof(SourceMessage),
+                WrittenAtUtc,
+                CancellationToken.None));
 
         Assert.Equal(new DateTimeOffset(WrittenAtUtc), await bus.Received<SourceMessage>());
         Assert.Null(await bus.Received<DerivedMessage>());

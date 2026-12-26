@@ -50,7 +50,9 @@ public sealed class UserActorTransactionTests
         new(
             actors,
             [
-                new UserActorTransactions((requests, _, _) =>
+                new UserActorTransactions((
+                    requests, _,
+                    _) =>
                 {
                     recorded.AddRange(requests);
                     return Task.CompletedTask;

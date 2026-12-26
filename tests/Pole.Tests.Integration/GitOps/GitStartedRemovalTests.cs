@@ -58,9 +58,7 @@ public sealed partial class GitPrunePlanningTests
 
         await AssertCompletedAsync(source, GitRunCompletion.AlreadyCurrent);
         Assert.Equal(["kept-id"], await OwnedIdsAsync());
-        Assert.Equal(
-            revision + 1,
-            (await Sources.StateAsync(source.TenantId, source.Id, default)).InventoryRevision);
+        Assert.Equal(revision + 1, (await Sources.StateAsync(source.TenantId, source.Id, default)).InventoryRevision);
         Assert.Equal(1, widgets.RemovalRequests);
         // The completion belongs to the approved operation and not to the commit that noticed it.
         Assert.Equal(approved.Id, (await CompletionsAsync()).Single().RunId);
@@ -98,18 +96,15 @@ public sealed partial class GitPrunePlanningTests
         Assert.DoesNotContain("manual-id", await OwnedIdsAsync());
         Assert.Equal(1, widgets.RemovalRequests);
         if (change == "adopt")
-            Assert.Equal(
-                nameof(DeclarationAdoptionRequired),
-                Assert.Single((await Latest(source)).Diagnostics).Code);
+            Assert.Equal(nameof(DeclarationAdoptionRequired), Assert.Single((await Latest(source)).Diagnostics).Code);
         if (change != "remove")
             return;
         // The plan to approve names only the new removal, not the one that is already running.
         Assert.Equal("kept-id", Assert.Single(await AwaitedRemovalsAsync(source)).ResourceId);
 
         async Task<IEnumerable<(string, long, string, string)>> GadgetsAsync() =>
-            (await gadgets.Documents.Find(_ => true).ToListAsync())
-            .Select(item => (item["_id"].AsString, item["Revision"].ToInt64(), item["Identity"].AsString,
-                item["Value"].AsString))
+            (await gadgets.Documents.Find(_ => true).ToListAsync()).Select(item => (item["_id"].AsString,
+                item["Revision"].ToInt64(), item["Identity"].AsString, item["Value"].AsString))
             .Order();
     }
 
@@ -138,9 +133,7 @@ public sealed partial class GitPrunePlanningTests
     public async Task An_absent_resource_without_its_own_started_removal_keeps_its_entry(string receipt)
     {
         var (source, _) = await StartApprovedRemovalAsync(GitPrunePolicy.Retain);
-        var begun = await Receipts
-            .Find(item => item.Lifecycle!.Step == GitLifecycleStep.BeginRemoval)
-            .SingleAsync();
+        var begun = await Receipts.Find(item => item.Lifecycle!.Step == GitLifecycleStep.BeginRemoval).SingleAsync();
         await Receipts.DeleteOneAsync(item => item.Id == begun.Id);
         if (receipt != "missing")
             await Receipts.InsertOneAsync(
@@ -257,8 +250,7 @@ public sealed partial class GitPrunePlanningTests
         Assert.Equal(["kept-id", "parent-id"], await OwnedIdsAsync());
         Assert.Equal(["parent-id"], await AwaitedIdsAsync());
         Assert.Equal(1, widgets.RemovalRequests);
-        Assert.False(
-            (await widgets.Documents.Find(_ => true).SingleAsync()).GetValue("Deleting", false).AsBoolean);
+        Assert.False((await widgets.Documents.Find(_ => true).SingleAsync()).GetValue("Deleting", false).AsBoolean);
 
         async Task<IEnumerable<string>> AwaitedIdsAsync() =>
             (await AwaitedRemovalsAsync(source)).Select(item => item.ResourceId).Order();
@@ -324,9 +316,7 @@ public sealed partial class GitPrunePlanningTests
             });
         var state = await Sources.StateAsync(source.TenantId, source.Id, default);
         await Services.GetRequiredService<IMongoCollection<GitSynchronizationState>>()
-            .ReplaceOneAsync(
-                item => item.Id == state.Id,
-                state.CompleteRun(approved.Stamp, GitRunCompletion.Blocked));
+            .ReplaceOneAsync(item => item.Id == state.Id, state.CompleteRun(approved.Stamp, GitRunCompletion.Blocked));
         await widgets.Documents.DeleteOneAsync(_ => true);
         repository.Commit = NextCommit;
         repository.Files = [Manifest("Gadget", "kept", value: "next")];
@@ -469,11 +459,14 @@ public sealed partial class GitPrunePlanningTests
                 run with { State = waiting with { NextAttemptAtUtc = DateTime.UtcNow.AddMinutes(-1) } });
     }
 
-    private async Task AssertCompletedAsync(RepositorySource source, GitRunCompletion completion) =>
-        Assert.Equal(completion, Assert.IsType<GitRunFinished>((await Latest(source)).State).Completion);
+    private async Task AssertCompletedAsync(RepositorySource source, GitRunCompletion completion) => Assert.Equal(
+        completion,
+        Assert.IsType<GitRunFinished>((await Latest(source)).State).Completion);
 
-    private async Task<IReadOnlyList<string>> OwnedIdsAsync() =>
-        await Inventory.Find(_ => true).SortBy(item => item.ResourceId).Project(item => item.ResourceId).ToListAsync();
+    private async Task<IReadOnlyList<string>> OwnedIdsAsync() => await Inventory.Find(_ => true)
+        .SortBy(item => item.ResourceId)
+        .Project(item => item.ResourceId)
+        .ToListAsync();
 
     private Task<List<GitOperationReceipt>> CompletionsAsync() => Receipts
         .Find(item => item.Lifecycle!.Step == GitLifecycleStep.RemovalCompleted)
@@ -491,7 +484,8 @@ public sealed partial class GitPrunePlanningTests
             .ToArray();
     }
 
-    private async Task<RepositoryOperationStatus> RemovalStatusAsync(RepositorySource source, GitReconciliationRun run) =>
+    private async Task<RepositoryOperationStatus>
+        RemovalStatusAsync(RepositorySource source, GitReconciliationRun run) =>
         (await Services.GetRequiredService<GitRepositoryQueries>()
             .OperationsAsync(source.TenantId, source.Id, run.Id, 1, 100, default))!.Items
         .Single(item => item.Lifecycle is not null)

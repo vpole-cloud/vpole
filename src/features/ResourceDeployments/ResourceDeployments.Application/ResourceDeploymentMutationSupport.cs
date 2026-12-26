@@ -59,11 +59,10 @@ internal static class ResourceDeploymentMutationSupport
     public static ResourceDeploymentMutationError? EnsureExpectedCompute(
         string resourceId,
         ComputeProfileReference expectedCompute,
-        ResourceDeployment current) =>
-        current.ResolvedPlacement.Compute.Uses(expectedCompute.ComputeProfileId)
-            ? (ResourceDeploymentMutationError?)null
-            : new ResourceDeploymentMutationError(
-                new ResourceDeploymentComputeConfigurationChanged([expectedCompute.ComputeProfileId]));
+        ResourceDeployment current) => current.ResolvedPlacement.Compute.Uses(expectedCompute.ComputeProfileId)
+        ? (ResourceDeploymentMutationError?)null
+        : new ResourceDeploymentMutationError(
+            new ResourceDeploymentComputeConfigurationChanged([expectedCompute.ComputeProfileId]));
 
     public static bool HasSameIngressIdentity(
         ResolvedIngressConfiguration? current,

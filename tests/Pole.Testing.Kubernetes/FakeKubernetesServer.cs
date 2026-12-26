@@ -35,7 +35,11 @@ public sealed class FakeKubernetesServer : IAsyncDisposable
     private readonly X509Certificate2 _certificate;
     private volatile bool _unreachable;
 
-    private FakeKubernetesServer(FakeKubernetesApi api, WebApplication app, X509Certificate2 authority, X509Certificate2 certificate)
+    private FakeKubernetesServer(
+        FakeKubernetesApi api,
+        WebApplication app,
+        X509Certificate2 authority,
+        X509Certificate2 certificate)
     {
         Api = api;
         _app = app;
@@ -56,19 +60,27 @@ public sealed class FakeKubernetesServer : IAsyncDisposable
     public string CertificateAuthorityPem => _authority.ExportCertificatePem();
 
     /// <summary>Starts serving <paramref name="api"/> on a free loopback port.</summary>
-    public static async Task<FakeKubernetesServer> StartAsync(FakeKubernetesApi api, CancellationToken cancellationToken = default)
+    public static async Task<FakeKubernetesServer> StartAsync(
+        FakeKubernetesApi api,
+        CancellationToken cancellationToken = default)
     {
         var (authority, certificate) = CreateCertificates();
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(kestrel =>
-            kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate)));
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(
+            IPAddress.Loopback,
+            0,
+            listen => listen.UseHttps(certificate)));
         var app = builder.Build();
         var server = new FakeKubernetesServer(api, app, authority, certificate);
         app.Run(server.ServeAsync);
         await app.StartAsync(cancellationToken);
-        var address = app.Services.GetRequiredService<IServer>().Features.GetRequiredFeature<IServerAddressesFeature>()
-            .Addresses.Single();
+        var address = app.Services
+            .GetRequiredService<IServer>()
+            .Features
+            .GetRequiredFeature<IServerAddressesFeature>()
+            .Addresses
+            .Single();
         server.Endpoint = new Uri($"https://127.0.0.1:{new Uri(address).Port.ToString(CultureInfo.InvariantCulture)}");
         return server;
     }
@@ -85,24 +97,24 @@ public sealed class FakeKubernetesServer : IAsyncDisposable
 
     /// <summary>A kubeconfig with one context that reaches this server.</summary>
     public string Kubeconfig(string context) => $"""
-        apiVersion: v1
-        kind: Config
-        clusters:
-        - name: {context}
-          cluster:
-            server: {Endpoint.ToString().TrimEnd('/')}
-            certificate-authority-data: {Convert.ToBase64String(Encoding.ASCII.GetBytes(CertificateAuthorityPem))}
-        users:
-        - name: {context}
-          user:
-            token: {Token}
-        contexts:
-        - name: {context}
-          context:
-            cluster: {context}
-            user: {context}
-        current-context: {context}
-        """;
+                                                 apiVersion: v1
+                                                 kind: Config
+                                                 clusters:
+                                                 - name: {context}
+                                                   cluster:
+                                                     server: {Endpoint.ToString().TrimEnd('/')}
+                                                     certificate-authority-data: {Convert.ToBase64String(Encoding.ASCII.GetBytes(CertificateAuthorityPem))}
+                                                 users:
+                                                 - name: {context}
+                                                   user:
+                                                     token: {Token}
+                                                 contexts:
+                                                 - name: {context}
+                                                   context:
+                                                     cluster: {context}
+                                                     user: {context}
+                                                 current-context: {context}
+                                                 """;
 
     /// <summary>A client configuration that trusts this server's authority.</summary>
     public KubernetesClientConfiguration CreateConfiguration()
@@ -140,13 +152,18 @@ public sealed class FakeKubernetesServer : IAsyncDisposable
 
         if (context.Request.Headers.Authorization.ToString() != $"Bearer {Token}")
         {
-            await WriteAsync(context, HttpStatusCode.Unauthorized, """{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure","message":"Unauthorized","reason":"Unauthorized","code":401}""");
+            await WriteAsync(
+                context,
+                HttpStatusCode.Unauthorized,
+                """{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Failure","message":"Unauthorized","reason":"Unauthorized","code":401}""");
             return;
         }
 
         using var reader = new StreamReader(context.Request.Body, Encoding.UTF8);
         var body = await reader.ReadToEndAsync(context.RequestAborted);
-        var contentType = MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var media) ? media.MediaType : null;
+        var contentType = MediaTypeHeaderValue.TryParse(context.Request.ContentType, out var media)
+            ? media.MediaType
+            : null;
         var target = context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget;
         FakeKubernetesResponse response;
         try
@@ -193,7 +210,11 @@ public sealed class FakeKubernetesServer : IAsyncDisposable
         }
     }
 
-    private static async Task WriteAsync(HttpContext context, HttpStatusCode status, string body, string contentType = "application/json")
+    private static async Task WriteAsync(
+        HttpContext context,
+        HttpStatusCode status,
+        string body,
+        string contentType = "application/json")
     {
         context.Response.StatusCode = (int)status;
         context.Response.ContentType = contentType;
@@ -215,8 +236,7 @@ public sealed class FakeKubernetesServer : IAsyncDisposable
         using var serverKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var serverRequest = new CertificateRequest("CN=fake-kubernetes", serverKey, HashAlgorithmName.SHA256);
         serverRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
-        serverRequest.CertificateExtensions.Add(
-            new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        serverRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
         serverRequest.CertificateExtensions.Add(
             new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false));
         var names = new SubjectAlternativeNameBuilder();

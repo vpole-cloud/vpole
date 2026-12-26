@@ -191,8 +191,7 @@ public sealed class BackupApiTests(
             pending[0].ArchiveId,
             DateTime.UtcNow.AddHours(1),
             origin);
-        var leased = BackupOperation
-            .RequestCopy(
+        var leased = BackupOperation.RequestCopy(
                 ObjectId.GenerateNewId().ToString(),
                 TestPlatformDefaults.TenantId,
                 pending[0].ResourceGroupId,
@@ -760,10 +759,11 @@ public sealed class BackupApiTests(
 
         // Retiring the policy with its source is automatic and records nothing; the archive record names
         // the removed source from the archive.
-        var records = (await mongo.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords")
+        var records
+            = (await mongo.Database
+                .GetCollection<TenantAuditRecord>("TenantAuditRecords")
                 .Find(record => record.ActionId.StartsWith("pole/backup-"))
-                .ToListAsync())
-            .OrderBy(record => record.OccurredAtUtc)
+                .ToListAsync()).OrderBy(record => record.OccurredAtUtc)
             .ThenBy(record => record.Id, StringComparer.Ordinal)
             .ToList();
         Assert.Equal(
@@ -778,7 +778,12 @@ public sealed class BackupApiTests(
         Assert.Equal(
             [
                 new AuditSubjectRecord(sourceType.Value, sourceId, archive.ResourceName, input.ResourceGroupId, null),
-                new AuditSubjectRecord("pole/backup-destination", destination.Id, input.Name, input.ResourceGroupId, null),
+                new AuditSubjectRecord(
+                    "pole/backup-destination",
+                    destination.Id,
+                    input.Name,
+                    input.ResourceGroupId,
+                    null),
             ],
             records[3].Subjects);
         // The policy was removed with its source, so the restore names it by its ID.

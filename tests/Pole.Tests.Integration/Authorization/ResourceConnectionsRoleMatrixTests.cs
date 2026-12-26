@@ -20,47 +20,48 @@ public sealed class ResourceConnectionsRoleMatrixTests(
     private const string SourcePlaceholder = "{source}";
     private const string DestinationPlaceholder = "{destination}";
 
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "list resource connections",
-            "GET",
-            "/api/v1/resource-connections",
-            ResourceConnectionsPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "read resource connection",
-            "GET",
-            $"/api/v1/resource-connections/{ConnectionPlaceholder}",
-            ResourceConnectionsPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "discover connection endpoints",
-            "GET",
-            "/api/v1/resource-connections/endpoints?resourceType=pole%2Fredis" +
-            $"&resourceId={DestinationPlaceholder}&sourceResourceType=pole%2Fweb-service&sourceResourceId={SourcePlaceholder}",
-            ResourceConnectionsPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "create resource connection",
-            "POST",
-            "/api/v1/resource-connections",
-            ResourceConnectionsPermissions.Write,
-            TenantRole.Member,
-            new
-            {
-                name = "role-matrix-create",
-                source = new { kind = "WebService", name = "role-matrix" },
-                destination = new { kind = "RedisService", name = "role-matrix" },
-                endpoint = "redis",
-            }),
-        new GuardedAction(
-            "delete resource connection",
-            "DELETE",
-            "/api/v1/resource-connections/role-matrix",
-            ResourceConnectionsPermissions.Delete,
-            TenantRole.Member),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "list resource connections",
+                "GET",
+                "/api/v1/resource-connections",
+                ResourceConnectionsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "read resource connection",
+                "GET",
+                $"/api/v1/resource-connections/{ConnectionPlaceholder}",
+                ResourceConnectionsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "discover connection endpoints",
+                "GET",
+                "/api/v1/resource-connections/endpoints?resourceType=pole%2Fredis" +
+                $"&resourceId={DestinationPlaceholder}&sourceResourceType=pole%2Fweb-service&sourceResourceId={SourcePlaceholder}",
+                ResourceConnectionsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "create resource connection",
+                "POST",
+                "/api/v1/resource-connections",
+                ResourceConnectionsPermissions.Write,
+                TenantRole.Member,
+                new
+                {
+                    name = "role-matrix-create",
+                    source = new { kind = "WebService", name = "role-matrix" },
+                    destination = new { kind = "RedisService", name = "role-matrix" },
+                    endpoint = "redis",
+                }),
+            new GuardedAction(
+                "delete resource connection",
+                "DELETE",
+                "/api/v1/resource-connections/role-matrix",
+                ResourceConnectionsPermissions.Delete,
+                TenantRole.Member),
+        };
 
     [Theory]
     [MemberData(nameof(Actions))]
@@ -84,10 +85,11 @@ public sealed class ResourceConnectionsRoleMatrixTests(
             group.Id,
             destination.Id,
             group.Id);
-        string Replace(string value) => value
-            .Replace(ConnectionPlaceholder, connection.Id, StringComparison.Ordinal)
+
+        string Replace(string value) => value.Replace(ConnectionPlaceholder, connection.Id, StringComparison.Ordinal)
             .Replace(SourcePlaceholder, source.Id, StringComparison.Ordinal)
             .Replace(DestinationPlaceholder, destination.Id, StringComparison.Ordinal);
+
         return action with
         {
             Route = Replace(action.Route),

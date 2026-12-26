@@ -81,22 +81,25 @@ public abstract class RuntimeCellLifecycleTestBase(
         CancellationToken cancellationToken = default) =>
         Task.FromResult<ApplyDeploymentTargetReferenceChangesOutcome>(new DeploymentTargetReferencesChanged());
 
-    private protected static RuntimeCellReconciliationRequestedEvent ReconciliationEvent(RuntimeCell cell) =>
-        new(
-            cell.Id,
-            cell.ResourceGroupId,
-            cell.DesiredGeneration,
-            (cell.State as VerifyingRuntimeCellState)?.NextCheckAtUtc,
-            cell.ConsecutiveFailures)
-        {
-            EventCore = EventCore.Create(cell.TenantId),
-        };
+    private protected static RuntimeCellReconciliationRequestedEvent ReconciliationEvent(RuntimeCell cell) => new(
+        cell.Id,
+        cell.ResourceGroupId,
+        cell.DesiredGeneration,
+        (cell.State as VerifyingRuntimeCellState)?.NextCheckAtUtc,
+        cell.ConsecutiveFailures)
+    {
+        EventCore = EventCore.Create(cell.TenantId),
+    };
 
-    private protected static RuntimeCellDeletionRequestedEvent DeletionEvent(RuntimeCell cell) =>
-        new(cell.Id, cell.ResourceGroupId, cell.DesiredGeneration, null, 0)
-        {
-            EventCore = EventCore.Create(cell.TenantId),
-        };
+    private protected static RuntimeCellDeletionRequestedEvent DeletionEvent(RuntimeCell cell) => new(
+        cell.Id,
+        cell.ResourceGroupId,
+        cell.DesiredGeneration,
+        null,
+        0)
+    {
+        EventCore = EventCore.Create(cell.TenantId),
+    };
 
     private protected sealed class RecordingNamespaceManager(
         RuntimeCellEnsureOutcome ensureResult,
@@ -146,7 +149,10 @@ public abstract class RuntimeCellLifecycleTestBase(
         public override DateTimeOffset GetUtcNow() => new(utcNow);
 
         /// <summary>Lets a test reach a time limit without waiting for it.</summary>
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-            base.CreateTimer(callback, state, timerDelay ?? dueTime, period);
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period) => base.CreateTimer(callback, state, timerDelay ?? dueTime, period);
     }
 }

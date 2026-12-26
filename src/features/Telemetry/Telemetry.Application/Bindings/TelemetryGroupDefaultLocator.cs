@@ -28,10 +28,12 @@ internal sealed class TelemetryGroupDefaultLocator(
             ? resourceId
             : null;
 
-    private async Task<bool> ExistsAsync(string tenantId, string resourceGroupId, CancellationToken ct) =>
-        await getGroup(tenantId, resourceGroupId, ct) switch
-        {
-            ResourceGroupOwnership => true,
-            ResourceGroupOwnershipError error => error is ResourceGroupOwnershipDeleting,
-        };
+    private async Task<bool> ExistsAsync(
+        string tenantId,
+        string resourceGroupId,
+        CancellationToken ct) => await getGroup(tenantId, resourceGroupId, ct) switch
+    {
+        ResourceGroupOwnership => true,
+        ResourceGroupOwnershipError error => error is ResourceGroupOwnershipDeleting,
+    };
 }

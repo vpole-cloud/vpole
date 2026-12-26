@@ -90,7 +90,9 @@ internal sealed class TelemetryTestSetup(
                 if (failOutbox is null && !failEffectiveChanges)
                     return;
                 services.RemoveAll<StoreOutboxWrites>();
-                services.AddSingleton<StoreOutboxWrites>(_ => async (session, writes, ct) =>
+                services.AddSingleton<StoreOutboxWrites>(_ => async (
+                    session, writes,
+                    ct) =>
                 {
                     await mongo.StoreOutboxWrites(session, writes, ct);
                     if (writes.Any(write => write.Event switch
@@ -140,7 +142,11 @@ internal sealed class TelemetryTestSetup(
         return new TelemetryPlacement(groupId, scopeId, await SecretAsync(client, groupId, scopeId, "exporter"));
     }
 
-    internal static async Task<string> SecretAsync(HttpClient client, string groupId, string scopeId, string name)
+    internal static async Task<string> SecretAsync(
+        HttpClient client,
+        string groupId,
+        string scopeId,
+        string name)
     {
         using var response = await client.PostAsJsonAsync(
             "/api/v1/secrets/",
@@ -165,13 +171,14 @@ internal sealed class TelemetryTestSetup(
         kind = "External",
         endpoint,
         protocol = "Grpc",
-        headers = secretId is null
-            ? []
-            : new[] { new { name = "Authorization", value = new { secretId, key } } },
+        headers = secretId is null ? [] : new[] { new { name = "Authorization", value = new { secretId, key } } },
         tls = tls ?? new { mode = "SystemTrust" },
     };
 
-    internal static object Body(TelemetryPlacement placement, object settings, string name = "traces") => new
+    internal static object Body(
+        TelemetryPlacement placement,
+        object settings,
+        string name = "traces") => new
     {
         name,
         resourceGroupId = placement.GroupId,
@@ -187,10 +194,12 @@ internal sealed class TelemetryTestSetup(
     {
         var id = ObjectId.GenerateNewId().ToString();
         await using var scope = host.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<MongoRunTransaction>()
+        await scope.ServiceProvider
+            .GetRequiredService<MongoRunTransaction>()
             .InvokeOutcomeAsync<bool>(async (transaction, ct) =>
             {
-                var outcome = await scope.ServiceProvider.GetRequiredService<IResourceRegistrar>()
+                var outcome = await scope.ServiceProvider
+                    .GetRequiredService<IResourceRegistrar>()
                     .RegisterAsync(
                         new(
                             TestPlatformDefaults.TenantId,

@@ -42,11 +42,12 @@ public static class KubernetesWorkloadObservation
     /// </summary>
     public static string SafeReason(string? reason, string? message) => reason switch
     {
-        "CreateContainerConfigError" or "Failed" when message is not null &&
-            message.Contains("runAsNonRoot and image will run as root", StringComparison.Ordinal) => ImageRunsAsRoot,
-        "CreateContainerConfigError" or "Failed" when message is not null &&
-            message.Contains("runAsNonRoot and image has non-numeric user", StringComparison.Ordinal) =>
-            ImageUserNotNumeric,
+        "CreateContainerConfigError" or "Failed" when message is not null && message.Contains(
+            "runAsNonRoot and image will run as root",
+            StringComparison.Ordinal) => ImageRunsAsRoot,
+        "CreateContainerConfigError" or "Failed" when message is not null && message.Contains(
+            "runAsNonRoot and image has non-numeric user",
+            StringComparison.Ordinal) => ImageUserNotNumeric,
         _ => SafeReason(reason),
     };
 
@@ -320,8 +321,7 @@ public static class KubernetesWorkloadObservation
         var reasons = containers
             .Select(container => container.State?.Waiting is { Reason: not null } waiting
                 ? SafeReasonOrNull(waiting.Reason, waiting.Message)
-                : SafeReasonOrNull(
-                    container.State?.Terminated?.Reason ?? container.LastState?.Terminated?.Reason))
+                : SafeReasonOrNull(container.State?.Terminated?.Reason ?? container.LastState?.Terminated?.Reason))
             .Concat(
                 pod.Status
                     ?.Conditions

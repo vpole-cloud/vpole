@@ -15,24 +15,26 @@ public sealed class FixedPortContainerPolicyTests : IDisposable
 {
     private readonly string _evidence = Directory.CreateTempSubdirectory("pole-fixed-port-").FullName;
 
-    public static TheoryData<string> PortTakenTexts => new()
-    {
-        """{"cause":"rootlessport listen tcp :40001: bind: address already in use","response":500}""",
-        """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port 0.0.0.0:40001/tcp: address already in use"}""",
-        """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port [::]:40001/tcp: address already in use"}""",
-        """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port for 0.0.0.0:40001:172.17.0.3:6379/tcp: address already in use"}""",
-        """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port for [::]:40001:172.17.0.3:6379/tcp: address already in use"}""",
-        """{"message":"driver failed programming external connectivity on endpoint name-canary (id): Bind for 0.0.0.0:40001 failed: port is already allocated"}""",
-    };
+    public static TheoryData<string> PortTakenTexts =>
+        new()
+        {
+            """{"cause":"rootlessport listen tcp :40001: bind: address already in use","response":500}""",
+            """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port 0.0.0.0:40001/tcp: address already in use"}""",
+            """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port [::]:40001/tcp: address already in use"}""",
+            """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port for 0.0.0.0:40001:172.17.0.3:6379/tcp: address already in use"}""",
+            """{"message":"driver failed programming external connectivity on endpoint name-canary (id): failed to bind host port for [::]:40001:172.17.0.3:6379/tcp: address already in use"}""",
+            """{"message":"driver failed programming external connectivity on endpoint name-canary (id): Bind for 0.0.0.0:40001 failed: port is already allocated"}""",
+        };
 
-    public static TheoryData<string> OtherTexts => new()
-    {
-        """{"message":"connection refused"}""",
-        """{"message":"address already in use"}""",
-        """{"message":"failed to bind host port 0.0.0.0:40002/tcp: address already in use"}""",
-        """{"message":"failed to bind host port for 0.0.0.0:40002:172.17.0.3:40001/tcp: address already in use"}""",
-        """{"message":"failed to bind host port 0.0.0.0:40001/tcp: permission denied"}""",
-    };
+    public static TheoryData<string> OtherTexts =>
+        new()
+        {
+            """{"message":"connection refused"}""",
+            """{"message":"address already in use"}""",
+            """{"message":"failed to bind host port 0.0.0.0:40002/tcp: address already in use"}""",
+            """{"message":"failed to bind host port for 0.0.0.0:40002:172.17.0.3:40001/tcp: address already in use"}""",
+            """{"message":"failed to bind host port 0.0.0.0:40001/tcp: permission denied"}""",
+        };
 
     public void Dispose() => Directory.Delete(_evidence, recursive: true);
 
@@ -127,8 +129,7 @@ public sealed class FixedPortContainerPolicyTests : IDisposable
 
     private (string?, int?)[] Records() => File.ReadAllLines(Assert.Single(Directory.GetFiles(_evidence)))
         .Select(line => JsonDocument.Parse(line).RootElement)
-        .Select(record => (
-            record.GetProperty("phase").GetString(),
+        .Select(record => (record.GetProperty("phase").GetString(),
             record.GetProperty("attempt").ValueKind == JsonValueKind.Null
                 ? (int?)null
                 : record.GetProperty("attempt").GetInt32()))

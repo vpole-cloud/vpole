@@ -135,6 +135,9 @@ internal static class SeaweedFSAudit
         _ => throw new InvalidOperationException($"Unknown SeaweedFS metadata '{metadata.GetType().Name}'."),
     };
 
-    private static AuditSubject Subject(SeaweedFSService service) =>
-        new(Namespace, service.Id, service.Name, service.ResourceGroupId);
+    private static AuditSubject Subject(SeaweedFSService service) => new(
+        Namespace,
+        service.Id,
+        service.Name,
+        service.ResourceGroupId);
 }

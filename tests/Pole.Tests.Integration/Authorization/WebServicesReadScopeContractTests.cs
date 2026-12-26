@@ -23,7 +23,10 @@ public sealed class WebServicesReadScopeContractTests(
 
     protected override string CollectionRoute => Route;
 
-    protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name)
+    protected override async Task<string> SeedResourceAsync(
+        string tenantId,
+        string resourceGroupId,
+        string name)
     {
         var service = await Fixture.DbContext.InsertWebServiceAsync(
             Data.SeedWebService(resourceGroupId, tenantId, name, GuardedAction.NewId()));
@@ -31,8 +34,9 @@ public sealed class WebServicesReadScopeContractTests(
         return service.Id;
     }
 
-    protected override Task<long> CountResourcesAsync(string tenantId) =>
-        Fixture.Database.WebServices().CountDocumentsAsync(service => service.TenantId == tenantId);
+    protected override Task<long> CountResourcesAsync(string tenantId) => Fixture.Database
+        .WebServices()
+        .CountDocumentsAsync(service => service.TenantId == tenantId);
 
     protected override IEnumerable<string> ReadRoutes(string resourceId) =>
     [
@@ -46,10 +50,12 @@ public sealed class WebServicesReadScopeContractTests(
 
     protected override async Task<string> StoredStateAsync(string tenantId, string resourceId)
     {
-        var service = await Fixture.Database.WebServices()
+        var service = await Fixture.Database
+            .WebServices()
             .Find(item => item.TenantId == tenantId && item.Id == resourceId)
             .SingleAsync();
-        var tokens = await Fixture.Database.WebServiceDeploymentTokens()
+        var tokens = await Fixture.Database
+            .WebServiceDeploymentTokens()
             .CountDocumentsAsync(token => token.TenantId == tenantId && token.WebServiceId == resourceId);
         return $"revision={service.Revision};active={service.ActiveRevision};tokens={tokens}";
     }
@@ -96,9 +102,7 @@ public sealed class WebServicesReadScopeContractTests(
     [Fact]
     public async Task The_signed_in_image_tag_update_follows_the_read_scope_and_the_group_role()
     {
-        GroupAccess.Grant(
-            Data.TenantId,
-            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
+        GroupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
         var visible = IdsIn(VisibleA.Id)[0];
         var hidden = IdsIn(Hidden.Id)[0];
         var body = new { tag = "1.2", source = "test" };

@@ -28,24 +28,26 @@ public sealed class SeaweedFSRealtimeTests
         var hints = new List<RealtimeChange>();
         var consumer = Consumer(hints);
 
-        await consumer.Consume(TestConsumeContext.Create(
-            new SeaweedFSServiceCreatedEvent(
-                Resource,
-                "private-name",
-                Group,
-                new SeaweedFSServiceSpecSnapshot("SingleNode", 10, "private-storage-profile"),
-                ImmutableHashSet<string>.Empty,
-                1,
-                EventCore.Create(Tenant))));
-        await consumer.Consume(TestConsumeContext.Create(
-            new SeaweedFSServiceChangedEvent(
-                Resource,
-                "private-name",
-                Group,
-                2,
-                SeaweedFSChangeOperations.BucketCreated,
-                EventCore.Create(Tenant),
-                "private-bucket")));
+        await consumer.Consume(
+            TestConsumeContext.Create(
+                new SeaweedFSServiceCreatedEvent(
+                    Resource,
+                    "private-name",
+                    Group,
+                    new SeaweedFSServiceSpecSnapshot("SingleNode", 10, "private-storage-profile"),
+                    ImmutableHashSet<string>.Empty,
+                    1,
+                    EventCore.Create(Tenant))));
+        await consumer.Consume(
+            TestConsumeContext.Create(
+                new SeaweedFSServiceChangedEvent(
+                    Resource,
+                    "private-name",
+                    Group,
+                    2,
+                    SeaweedFSChangeOperations.BucketCreated,
+                    EventCore.Create(Tenant),
+                    "private-bucket")));
 
         Assert.Equal(
             [
@@ -79,8 +81,8 @@ public sealed class SeaweedFSRealtimeTests
     public async Task Historical_requests_without_a_provider_invalidate_tenant_reads_broadly()
     {
         var hints = new List<RealtimeChange>();
-        var payload =
-            "{\"resourceDeploymentId\":\"deployment\",\"runtimeCellId\":\"cell\",\"generation\":4,\"resourceRevision\":6,\"eventCore\":{\"tenantId\":\"" +
+        var payload
+            = "{\"resourceDeploymentId\":\"deployment\",\"runtimeCellId\":\"cell\",\"generation\":4,\"resourceRevision\":6,\"eventCore\":{\"tenantId\":\"" +
             Tenant + "\"}}";
         await Consumer(hints)
             .HandleAsync(

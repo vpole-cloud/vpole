@@ -44,8 +44,9 @@ public sealed class GitStartedRemovals(
                     return tx.Abort(false);
 
                 var source = run.Stamp.Source;
-                var owned = await inventory
-                    .Find(tx.Session, ManagedDeclarationFilters.SourceInventory(source.TenantId, source.SourceId))
+                var owned = await inventory.Find(
+                        tx.Session,
+                        ManagedDeclarationFilters.SourceInventory(source.TenantId, source.SourceId))
                     .ToListAsync(token);
                 var started = await FindAsync(source, owned, tx.Session, token);
                 await ReleaseAsync(run.Stamp, started.Where(item => item.Gone), tx.Session, token);
@@ -106,8 +107,10 @@ public sealed class GitStartedRemovals(
         {
             await inventory.DeleteOneAsync(
                 session,
-                ManagedDeclarationFilters.SourceInventory(tenant, source) &
-                ManagedDeclarationFilters.Resource(tenant, removal.Resource.Kind, removal.Resource.ResourceId),
+                ManagedDeclarationFilters.SourceInventory(tenant, source) & ManagedDeclarationFilters.Resource(
+                    tenant,
+                    removal.Resource.Kind,
+                    removal.Resource.ResourceId),
                 cancellationToken: ct);
             var state = await states.FindOneAndUpdateAsync(
                 session,

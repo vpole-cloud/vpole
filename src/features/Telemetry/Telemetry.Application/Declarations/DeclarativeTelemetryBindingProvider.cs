@@ -119,8 +119,7 @@ internal sealed class DeclarativeTelemetryBindingProvider(
                     .Find(read.Session, TelemetryDestinationFilters.ById(read.TenantId, id))
                     .AnyAsync(ct))
                 return Blocked(new TelemetryDeclarationDestinationUnavailable());
-            if (await bindings
-                    .Find(
+            if (await bindings.Find(
                         read.Session,
                         TelemetryBindingFilters.ForResource(read.TenantId, type.Value, serviceId))
                     .FirstOrDefaultAsync(ct) is { } existing && existing.Id != operation.ResourceId)
@@ -139,13 +138,13 @@ internal sealed class DeclarativeTelemetryBindingProvider(
     {
         var service = Service(desired);
         return await fenceService(
-                new FenceRegisteredResourceRequest(
-                    read.TenantId,
-                    ResourceTypeId.Create(service.ResourceType),
-                    service.ResourceId),
-                read.Session,
-                ct) is not null &&
-            (Delivery(desired) is not DestinationDelivery delivery || await destinationReferences.FenceAsync(
+            new FenceRegisteredResourceRequest(
+                read.TenantId,
+                ResourceTypeId.Create(service.ResourceType),
+                service.ResourceId),
+            read.Session,
+            ct) is not null && (Delivery(desired) is not DestinationDelivery delivery ||
+            await destinationReferences.FenceAsync(
                 read.TenantId,
                 delivery.DestinationId,
                 read.Session,

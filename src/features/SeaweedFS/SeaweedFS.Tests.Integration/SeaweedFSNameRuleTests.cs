@@ -78,7 +78,8 @@ public sealed class SeaweedFSNameRuleTests(
     {
         // The compiler asks a provider for its schema and name length only, never for stored data.
         var compiler = new ManifestCompiler(
-            new DeclarativeProviderRegistry([new DeclarativeSeaweedFSProvider(null!, null!, null!, null!, null!, null!)]));
+            new DeclarativeProviderRegistry(
+                [new DeclarativeSeaweedFSProvider(null!, null!, null!, null!, null!, null!)]));
 
         foreach (var (name, valid) in Names)
         {
@@ -126,18 +127,18 @@ public sealed class SeaweedFSNameRuleTests(
         new SeaweedFSQuotaCharge(100, 128, 4, 12));
 
     private static string Manifest(string name) => $$"""
-        apiVersion: {{ManifestCompiler.ApiVersion}}
-        kind: {{DeclarativeSeaweedFSProvider.ResourceKind}}
-        metadata:
-          name: "{{name}}"
-        spec:
-          resourceGroup: shop
-          mode: SingleNode
-          placement:
-            deploymentTarget: primary
-            computeProfile: small
-          storage:
-            sizeGb: 5
-            profile: standard
-        """;
+                                                     apiVersion: {{ManifestCompiler.ApiVersion}}
+                                                     kind: {{DeclarativeSeaweedFSProvider.ResourceKind}}
+                                                     metadata:
+                                                       name: "{{name}}"
+                                                     spec:
+                                                       resourceGroup: shop
+                                                       mode: SingleNode
+                                                       placement:
+                                                         deploymentTarget: primary
+                                                         computeProfile: small
+                                                       storage:
+                                                         sizeGb: 5
+                                                         profile: standard
+                                                     """;
 }

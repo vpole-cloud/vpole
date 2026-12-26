@@ -541,14 +541,15 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
         Assert.True(Assert.IsType<FunctionRevisionKubernetesOperationError>(result.Value).IsTemporary());
     }
 
-    public static TheoryData<Exception, string> TransportFailures => new()
-    {
-        { new HttpRequestException("private-host:6443 refused"), "the connection to Kubernetes failed." },
-        { new IOException("private-host closed the connection"), "the connection to Kubernetes failed." },
-        { new TaskCanceledException("private-host timed out"), "Kubernetes did not answer in time." },
-        { new TimeoutException("private-host timed out"), "Kubernetes did not answer in time." },
-        { new JsonException("private-host sent <html>"), "Kubernetes gave an unusable answer." },
-    };
+    public static TheoryData<Exception, string> TransportFailures =>
+        new()
+        {
+            { new HttpRequestException("private-host:6443 refused"), "the connection to Kubernetes failed." },
+            { new IOException("private-host closed the connection"), "the connection to Kubernetes failed." },
+            { new TaskCanceledException("private-host timed out"), "Kubernetes did not answer in time." },
+            { new TimeoutException("private-host timed out"), "Kubernetes did not answer in time." },
+            { new JsonException("private-host sent <html>"), "Kubernetes gave an unusable answer." },
+        };
 
     [Theory]
     [MemberData(nameof(TransportFailures))]
@@ -593,9 +594,7 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
 
         var result = await manager.ApplyAsync(subject);
 
-        Assert.Equal(
-            temporary,
-            Assert.IsType<FunctionRevisionKubernetesOperationError>(result.Value).IsTemporary());
+        Assert.Equal(temporary, Assert.IsType<FunctionRevisionKubernetesOperationError>(result.Value).IsTemporary());
         Assert.Empty(handler.PostRequests);
     }
 
@@ -692,7 +691,8 @@ public sealed class FunctionRevisionKubernetesManagerScaleFenceTests
                     "webhook",
                     4,
                     new HttpFunctionTriggerSpec("", "orders/{id}", ["POST"], FunctionExposure.Public)),
-            ], InternetAccess: false);
+            ],
+            InternetAccess: false);
         var created = FunctionAppFactory.Create(
             "tenant-1",
             "resource-group-1",

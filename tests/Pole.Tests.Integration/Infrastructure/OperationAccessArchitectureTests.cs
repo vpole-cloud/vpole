@@ -49,7 +49,8 @@ public sealed class OperationAccessArchitectureTests
             .ToArray();
         Assert.Equal(expected, discovered);
 
-        var outside = AppDomain.CurrentDomain.GetAssemblies()
+        var outside = AppDomain.CurrentDomain
+            .GetAssemblies()
             .Where(assembly => assembly.GetName().Name is { } name &&
                 name.StartsWith("Pole.Features.", StringComparison.Ordinal) &&
                 !name.EndsWith(".Application", StringComparison.Ordinal))
@@ -69,15 +70,16 @@ public sealed class OperationAccessArchitectureTests
             .SelectMany(assembly => assembly.GetTypes())
             .Where(type => type is { IsAbstract: false, IsInterface: false })
             .SelectMany(type => type.GetInterfaces())
-            .Where(type => type.IsGenericType &&
-                (type.GetGenericTypeDefinition() == typeof(IResourceGroupLocator<>) ||
-                    type.GetGenericTypeDefinition() == typeof(IMultiGroupResourceLocator<>)))
+            .Where(type => type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(IResourceGroupLocator<>) ||
+                type.GetGenericTypeDefinition() == typeof(IMultiGroupResourceLocator<>)))
             .Select(type => type.GetGenericArguments()[0])
             .ToArray();
         Assert.NotEmpty(implemented);
-        Assert.All(implemented, resource => Assert.True(
-            Locators.Contains(resource),
-            $"The locator for '{resource.FullName}' is implemented but not registered in production."));
+        Assert.All(
+            implemented,
+            resource => Assert.True(
+                Locators.Contains(resource),
+                $"The locator for '{resource.FullName}' is implemented but not registered in production."));
     }
 
     [Fact]
@@ -97,9 +99,11 @@ public sealed class OperationAccessArchitectureTests
             .ToArray();
 
         Assert.NotEmpty(consumers);
-        Assert.All(consumers, type => Assert.True(
-            Locators.FindNamed(type) is not null,
-            $"Secret consumer type '{type}' has no named resource-group locator."));
+        Assert.All(
+            consumers,
+            type => Assert.True(
+                Locators.FindNamed(type) is not null,
+                $"Secret consumer type '{type}' has no named resource-group locator."));
     }
 
     /// <summary>
@@ -128,9 +132,11 @@ public sealed class OperationAccessArchitectureTests
                 "pole/web-service",
             ],
             declared.Order(StringComparer.Ordinal));
-        Assert.All(declared, type => Assert.True(
-            Locators.FindNamed(type) is not null,
-            $"Resource type '{type}' has no named resource-group locator."));
+        Assert.All(
+            declared,
+            type => Assert.True(
+                Locators.FindNamed(type) is not null,
+                $"Resource type '{type}' has no named resource-group locator."));
     }
 
     /// <summary>
@@ -165,9 +171,11 @@ public sealed class OperationAccessArchitectureTests
             .Select(source => source.ResourceType.Value)
             .Append("pole/seaweedfs")
             .ToArray();
-        Assert.All(ends, type => Assert.True(
-            Locators.FindNamed(type) is { FindsByName: true },
-            $"Connections start or end at '{type}', which no locator finds by name."));
+        Assert.All(
+            ends,
+            type => Assert.True(
+                Locators.FindNamed(type) is { FindsByName: true },
+                $"Connections start or end at '{type}', which no locator finds by name."));
     }
 
     /// <summary>
@@ -180,10 +188,15 @@ public sealed class OperationAccessArchitectureTests
     {
         var sources = Directory
             .EnumerateFiles(Path.Combine(RepositoryRoot(), "src", "features"), "*.*", SearchOption.AllDirectories)
-            .Where(path => path.EndsWith(".cs", StringComparison.Ordinal) || path.EndsWith(".fs", StringComparison.Ordinal))
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
-                !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
-                !path.Contains(".Tests", StringComparison.Ordinal))
+            .Where(path => path.EndsWith(".cs", StringComparison.Ordinal) ||
+                path.EndsWith(".fs", StringComparison.Ordinal))
+            .Where(path =>
+                !path.Contains(
+                    $"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}",
+                    StringComparison.Ordinal) &&
+                !path.Contains(
+                    $"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}",
+                    StringComparison.Ordinal) && !path.Contains(".Tests", StringComparison.Ordinal))
             .Select(path => (Path: path, Text: File.ReadAllText(path)))
             .ToArray();
         // Every occurrence must parse, so a use written in another shape fails instead of being skipped.
@@ -191,10 +204,10 @@ public sealed class OperationAccessArchitectureTests
             Assert.True(
                 TypedTargetOccurrence.Count(source.Text) == TypedTarget.Count(source.Text),
                 $"{source.Path}: write each ResourceTarget.Of<T>(id, <Feature>Permissions.<Name>) on one call so this check can verify it.");
-        var uses = sources
-            .SelectMany(source => TypedTarget.Matches(source.Text)
-                .Select(match => (source.Path, Resource: match.Groups["resource"].Value,
-                    Permission: match.Groups["permission"].Value)))
+        var uses = sources.SelectMany(source =>
+                TypedTarget.Matches(source.Text)
+                    .Select(match => (source.Path, Resource: match.Groups["resource"].Value,
+                        Permission: match.Groups["permission"].Value)))
             .ToArray();
         Assert.NotEmpty(uses);
 
@@ -246,9 +259,10 @@ public sealed class OperationAccessArchitectureTests
                 .Where(property => property.PropertyType == typeof(Pole.Workloads.ResourceTypeId) &&
                     property.GetIndexParameters().Length == 0 && property.GetMethod is not null)
                 .Select(property => property.GetValue(null))
-                .Concat(type.GetFields(members)
-                    .Where(field => field.FieldType == typeof(Pole.Workloads.ResourceTypeId))
-                    .Select(field => field.GetValue(null))))
+                .Concat(
+                    type.GetFields(members)
+                        .Where(field => field.FieldType == typeof(Pole.Workloads.ResourceTypeId))
+                        .Select(field => field.GetValue(null))))
             .OfType<Pole.Workloads.ResourceTypeId>()
             .Select(type => type.Value)
             .Distinct(StringComparer.Ordinal)
@@ -265,9 +279,11 @@ public sealed class OperationAccessArchitectureTests
             .Where(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IStoredResourceTargets<>))
             .Select(type => type.GetGenericArguments()[0])
             .ToArray();
-        Assert.All(implemented, operation => Assert.True(
-            Locators.ResolvesStoredTargets(operation),
-            $"The stored-target resolver for '{operation.FullName}' is implemented but not registered in production."));
+        Assert.All(
+            implemented,
+            operation => Assert.True(
+                Locators.ResolvesStoredTargets(operation),
+                $"The stored-target resolver for '{operation.FullName}' is implemented but not registered in production."));
     }
 
     /// <summary>
@@ -309,8 +325,9 @@ public sealed class OperationAccessArchitectureTests
         var stale = TenantScopedOperationClassification.Reviewed.Keys.Except(tenantScoped).ToArray();
         Assert.True(
             unclassified.Length == 0 && stale.Length == 0,
-            "Unclassified Tenant-scoped requests:" + Environment.NewLine + string.Join(Environment.NewLine, unclassified) +
-            Environment.NewLine + "Classified requests that are not Tenant-scoped:" + Environment.NewLine +
+            "Unclassified Tenant-scoped requests:" + Environment.NewLine +
+            string.Join(Environment.NewLine, unclassified) + Environment.NewLine +
+            "Classified requests that are not Tenant-scoped:" + Environment.NewLine +
             string.Join(Environment.NewLine, stale));
     }
 
@@ -361,7 +378,8 @@ public sealed class OperationAccessArchitectureTests
     {
         Assert.Null(typeof(ITenantOperation).Assembly.GetType("Pole.Features.Core.Multitenancy.ITenantReadOperation"));
         Assert.Null(typeof(ITenantOperation).Assembly.GetType("Pole.Features.Core.Multitenancy.ITenantWriteOperation"));
-        Assert.Null(typeof(ITenantOperation).Assembly.GetType("Pole.Features.Core.Multitenancy.ITenantCreateOperation"));
+        Assert.Null(
+            typeof(ITenantOperation).Assembly.GetType("Pole.Features.Core.Multitenancy.ITenantCreateOperation"));
     }
 
     [Fact]
@@ -374,7 +392,9 @@ public sealed class OperationAccessArchitectureTests
 
     private static string RepositoryRoot()
     {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
+             directory is not null;
+             directory = directory.Parent)
             if (File.Exists(Path.Combine(directory.FullName, "Pole.slnx")))
                 return directory.FullName;
         throw new InvalidOperationException("The repository root containing Pole.slnx was not found.");

@@ -66,8 +66,11 @@ public sealed class SeaweedFSBucketDataPurgerTests
         Assert.Equal([scenario.Name], scenario.Names("seaweeds"));
     }
 
-    private static PurgeSeaweedFSBucketDataRequest Request(SeaweedFSBucket bucket) =>
-        new(bucket.TenantId, bucket.SeaweedFSId, bucket.Id, bucket.Name);
+    private static PurgeSeaweedFSBucketDataRequest Request(SeaweedFSBucket bucket) => new(
+        bucket.TenantId,
+        bucket.SeaweedFSId,
+        bucket.Id,
+        bucket.Name);
 
     private static async Task AssertRetryableAsync(
         SeaweedFSKubernetesScenario scenario,
@@ -99,10 +102,11 @@ public sealed class SeaweedFSBucketDataPurgerTests
         return new SeaweedFSBucketDataPurger(
             scenario.LoadInstance,
             (
-                tenantId, instanceId,
-                bucketId, _) => Task.FromResult(
-                scenario.Buckets.SingleOrDefault(bucket => bucket.TenantId == tenantId &&
-                    bucket.SeaweedFSId == instanceId && bucket.Id == bucketId)),
+                    tenantId, instanceId,
+                    bucketId, _) =>
+                Task.FromResult(
+                    scenario.Buckets.SingleOrDefault(bucket => bucket.TenantId == tenantId &&
+                        bucket.SeaweedFSId == instanceId && bucket.Id == bucketId)),
             (_, _) => Task.FromResult<IReadOnlyList<ResourceDeploymentRuntimePlacementDto>>(
                 Enumerable.Repeat(placement, placements).ToArray()),
             scenario.Clients,

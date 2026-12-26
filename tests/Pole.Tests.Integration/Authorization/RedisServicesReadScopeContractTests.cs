@@ -28,7 +28,10 @@ public sealed class RedisServicesReadScopeContractTests(
 
     protected override string ResourceNotFoundCode => "redis-services.not-found";
 
-    protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name)
+    protected override async Task<string> SeedResourceAsync(
+        string tenantId,
+        string resourceGroupId,
+        string name)
     {
         var redis = await Fixture.Database.InsertRedisAsync(tenantId, resourceGroupId, name, StorageProfileId);
         _names.Add(redis.Id, name);
@@ -42,7 +45,8 @@ public sealed class RedisServicesReadScopeContractTests(
 
     protected override async Task<string> StoredStateAsync(string tenantId, string resourceId)
     {
-        var redis = await Fixture.Database.RedisServices()
+        var redis = await Fixture.Database
+            .RedisServices()
             .Find(item => item.TenantId == tenantId && item.Id == resourceId)
             .SingleAsync();
         return $"revision={redis.Revision};lifecycle={redis.Lifecycle.GetType().Name};size={redis.Spec.Storage.SizeGb}";
@@ -106,7 +110,9 @@ public sealed class RedisServicesReadScopeContractTests(
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         var deletion = JsonDocument.Parse(body).RootElement;
-        Assert.Equal("seen-link", Assert.Single(deletion.GetProperty("visible").EnumerateArray()).GetProperty("name").GetString());
+        Assert.Equal(
+            "seen-link",
+            Assert.Single(deletion.GetProperty("visible").EnumerateArray()).GetProperty("name").GetString());
         Assert.Equal(1, deletion.GetProperty("hiddenCount").GetInt32());
         Assert.False(string.IsNullOrEmpty(deletion.GetProperty("confirmation").GetString()));
         Assert.DoesNotContain("secret-link", body);

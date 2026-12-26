@@ -40,7 +40,7 @@ public sealed class SecretBindingConsumerCatalog
             null or SecretConsumerProjectionPolicy.RuntimeBindings => true,
             SecretConsumerProjectionPolicy.DeclaredPurposeForAllDeployments
                 or SecretConsumerProjectionPolicy.ControlPlaneOnly => binding.Usage == capability.Usage &&
-                    binding.Selection is AllSecretDeployments,
+                binding.Selection is AllSecretDeployments,
             _ => throw new ArgumentOutOfRangeException(nameof(binding)),
         };
     }

@@ -60,7 +60,10 @@ public sealed class SourceBuildBoundConfigurationTests(
             .AddAuditFeature(new ConfigurationBuilder().Build())
             .AddSourceBuildsFeature(new ConfigurationBuilder().Build())
             .BuildServiceProvider();
-        var result = await services.GetRequiredService<DeleteSourceBuildConfiguration>()(current.TenantId, current.Id, TestAuditActors.User);
+        var result = await services.GetRequiredService<DeleteSourceBuildConfiguration>()(
+            current.TenantId,
+            current.Id,
+            TestAuditActors.User);
         if (bound)
         {
             var inUse = Assert.IsType<SourceBuildConfigurationInUse>(result.Value);

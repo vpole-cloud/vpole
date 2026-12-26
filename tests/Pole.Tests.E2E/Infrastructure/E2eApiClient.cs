@@ -97,8 +97,9 @@ public sealed class E2eApiClient(
         HttpResponseMessage response,
         CancellationToken ct)
     {
-        if (journal is null ||
-            !PhaseRequestEvidence.IsProblem((int)response.StatusCode, response.Content.Headers.ContentType?.MediaType))
+        if (journal is null || !PhaseRequestEvidence.IsProblem(
+                (int)response.StatusCode,
+                response.Content.Headers.ContentType?.MediaType))
             return;
         try
         {

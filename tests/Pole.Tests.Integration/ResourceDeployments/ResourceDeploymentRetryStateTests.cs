@@ -85,12 +85,8 @@ public sealed class ResourceDeploymentRetryStateTests
         var failed = Fail(Start(Complete(Start(Pending())).RequestDeletion(Next())), retryable: true);
         var waiting = failed.Retry(Next());
 
-        Assert.Equal(
-            ResourceDeploymentStatus.Deleting,
-            AssertRetry(waiting, failedAttempts: 1).Status);
-        Assert.Equal(
-            ResourceDeploymentStatus.Deleting,
-            AssertRetry(Start(waiting), failedAttempts: 1).Status);
+        Assert.Equal(ResourceDeploymentStatus.Deleting, AssertRetry(waiting, failedAttempts: 1).Status);
+        Assert.Equal(ResourceDeploymentStatus.Deleting, AssertRetry(Start(waiting), failedAttempts: 1).Status);
     }
 
     private static PlacementSummaryDto AssertRetry(
@@ -133,26 +129,26 @@ public sealed class ResourceDeploymentRetryStateTests
         now.AddMinutes(1));
 
     private static ResourceDeployment Pending() => ResourceDeploymentFactory.Create(
+        ObjectId.GenerateNewId().ToString(),
+        ResourceTypeId.Create("pole/retry-test"),
+        ObjectId.GenerateNewId().ToString(),
+        ObjectId.GenerateNewId().ToString(),
+        ObjectId.GenerateNewId().ToString(),
+        ResolvedResourcePlacement.Create(
             ObjectId.GenerateNewId().ToString(),
-            ResourceTypeId.Create("pole/retry-test"),
             ObjectId.GenerateNewId().ToString(),
-            ObjectId.GenerateNewId().ToString(),
-            ObjectId.GenerateNewId().ToString(),
-            ResolvedResourcePlacement.Create(
-                ObjectId.GenerateNewId().ToString(),
-                ObjectId.GenerateNewId().ToString(),
-                "private-native-namespace",
-                1,
-                1,
-                null,
-                null,
-                ResourceDeploymentTestData.Compute(),
-                CreatedAtUtc),
-            ResourcePlacementCapability.SingleTarget,
-            true,
-            ResourceDeploymentFactory.DefaultOptions with
-            {
-                Id = ObjectId.GenerateNewId().ToString(),
-                CreatedAtUtc = CreatedAtUtc,
-            });
+            "private-native-namespace",
+            1,
+            1,
+            null,
+            null,
+            ResourceDeploymentTestData.Compute(),
+            CreatedAtUtc),
+        ResourcePlacementCapability.SingleTarget,
+        true,
+        ResourceDeploymentFactory.DefaultOptions with
+        {
+            Id = ObjectId.GenerateNewId().ToString(),
+            CreatedAtUtc = CreatedAtUtc,
+        });
 }

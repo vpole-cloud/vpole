@@ -71,8 +71,7 @@ public sealed class ObservationEndTests
                 session.Sample = _ => throw new OperationCanceledException(Private);
                 break;
             case "read refused":
-                session.Sample = _ =>
-                    throw new HttpRequestException(Private, null, HttpStatusCode.ServiceUnavailable);
+                session.Sample = _ => throw new HttpRequestException(Private, null, HttpStatusCode.ServiceUnavailable);
                 break;
             case "read without a result":
                 session.Sample = _ => Task.FromResult(ObservationSampleResult.Unavailable);
@@ -96,7 +95,11 @@ public sealed class ObservationEndTests
         var clock = new NativeWatchTestClock();
         var log = new Coordinator.Log();
         await using var services = new ServiceCollection().BuildServiceProvider();
-        using var coordinator = new Coordinator(services.GetRequiredService<IServiceScopeFactory>(), session, clock, log);
+        using var coordinator = new Coordinator(
+            services.GetRequiredService<IServiceScopeFactory>(),
+            session,
+            clock,
+            log);
         await coordinator.StartAsync(CancellationToken.None);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while (!coordinator.Released.IsCompleted)
@@ -152,14 +155,7 @@ public sealed class ObservationEndTests
         Session session,
         TimeProvider clock,
         Coordinator.Log log
-    ) : ObservationCoordinator<string, string, string>(
-        scopes,
-        true,
-        1,
-        1,
-        new ObservationWakeup(),
-        clock,
-        log)
+    ) : ObservationCoordinator<string, string, string>(scopes, true, 1, 1, new ObservationWakeup(), clock, log)
     {
         private readonly Adapter adapter = new(session, clock);
 

@@ -236,8 +236,12 @@ public sealed class GitRunLeaseTests(
             Guid.NewGuid().ToString("D"),
             new GitRunInitiator(GitRunTrigger.Manual, Data.UserId));
         Assert.IsType<GitSourceScheduled>(
-            (await Sources.RetryAsync(new RetryGitSourceCommand(request, first.Run.Id), TestAuditActors.User, default)).Value);
-        await Sources.RequestSyncAsync(request with { RequestKey = Guid.NewGuid().ToString("D") }, TestAuditActors.User, default);
+            (await Sources.RetryAsync(new RetryGitSourceCommand(request, first.Run.Id), TestAuditActors.User, default))
+            .Value);
+        await Sources.RequestSyncAsync(
+            request with { RequestKey = Guid.NewGuid().ToString("D") },
+            TestAuditActors.User,
+            default);
         var retry = Assert.IsType<GitWorkClaim>(
             (await Store.ClaimAsync(new GitSourceIdentity(source.TenantId, source.Id), "retry", default)).Value);
         Assert.Equal(first.Run.Id, retry.Run.RetryOfRunId);

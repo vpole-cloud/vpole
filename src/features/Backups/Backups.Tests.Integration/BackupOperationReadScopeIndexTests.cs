@@ -47,15 +47,16 @@ public sealed class BackupOperationReadScopeIndexTests(
         var operations = new List<BackupOperation>();
         foreach (var tenant in tenants)
             for (var index = 0; index < 1000; index++)
-                operations.Add(BackupOperation.RequestCopy(
-                    ObjectId.GenerateNewId().ToString(),
-                    tenant,
-                    groups[index % groups.Length],
-                    $"key-{index}",
-                    "policy",
-                    "archive",
-                    start.AddMinutes(index),
-                    origin));
+                operations.Add(
+                    BackupOperation.RequestCopy(
+                        ObjectId.GenerateNewId().ToString(),
+                        tenant,
+                        groups[index % groups.Length],
+                        $"key-{index}",
+                        "policy",
+                        "archive",
+                        start.AddMinutes(index),
+                        origin));
         var collection = mongo.Database.GetCollection<BackupOperation>("BackupOperations");
         await collection.InsertManyAsync(operations);
         var scope = kind switch

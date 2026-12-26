@@ -24,10 +24,10 @@ internal sealed class MongoResourceDeletionConnections(
         CancellationToken cancellationToken)
     {
         // One read decides what is confirmed and what is shown, so they describe the same connections.
-        var affected = await connections.Find(ResourceConnectionFilters.ActiveByResource(
-                    request.TenantId,
-                    request.ResourceType,
-                    request.ResourceId)).ToListAsync(cancellationToken);
+        var affected = await connections
+            .Find(
+                ResourceConnectionFilters.ActiveByResource(request.TenantId, request.ResourceType, request.ResourceId))
+            .ToListAsync(cancellationToken);
         var scope = permissions.ReadScopeFor(ResourceConnectionsPermissions.Read);
         var visible = affected
             .Where(connection => scope.Includes(connection.SourceResourceGroupId) &&
@@ -70,19 +70,20 @@ internal sealed class MongoResourceDeletionConnections(
             throw new InvalidOperationException("A deletion is confirmed in its own transaction.");
         return Confirmation(
             request,
-            await connections.Find(session, ResourceConnectionFilters.ActiveByResource(
-                    request.TenantId,
-                    request.ResourceType,
-                    request.ResourceId))
+            await connections
+                .Find(
+                    session,
+                    ResourceConnectionFilters.ActiveByResource(
+                        request.TenantId,
+                        request.ResourceType,
+                        request.ResourceId))
                 .Project(connection => connection.Id)
                 .ToListAsync(cancellationToken));
     }
 
     // A connection never changes what it connects, so its ID is enough. Its revision also moves when a policy is
     // applied, and that must not invalidate a confirmation.
-    private static string? Confirmation(
-        ResourceDeletionConnectionsRequest request,
-        IEnumerable<string> connectionIds)
+    private static string? Confirmation(ResourceDeletionConnectionsRequest request, IEnumerable<string> connectionIds)
     {
         var ids = connectionIds.Order(StringComparer.Ordinal).ToArray();
         return ids.Length == 0

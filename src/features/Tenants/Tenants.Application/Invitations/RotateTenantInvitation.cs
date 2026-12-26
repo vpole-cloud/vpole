@@ -12,7 +12,10 @@ using Pole.Features.Tenants.Events;
 
 namespace Pole.Features.Tenants.Application.Invitations;
 
-public union RotatedTenantInvitation(TenantInvitation, InvitationRevisionConflict, InvitationEncryptionUnavailable);
+public union RotatedTenantInvitation(
+    TenantInvitation,
+    InvitationRevisionConflict,
+    InvitationEncryptionUnavailable);
 
 /// <summary>
 ///     Writes the next revision of a pending invitation inside the caller's transaction: a new secret, so earlier

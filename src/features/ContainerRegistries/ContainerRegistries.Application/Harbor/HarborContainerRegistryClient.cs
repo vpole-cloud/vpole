@@ -324,10 +324,12 @@ public sealed class HarborContainerRegistryClient(
             if (!response.IsSuccessStatusCode)
                 return Unavailable();
 
-            var projects
-                = await response.Content.ReadFromJsonAsync<HarborProject[]>(JsonOptions, cancellationToken) ?? [];
-            var project = projects.FirstOrDefault(item =>
-                string.Equals(item.Name, projectName, StringComparison.Ordinal));
+            var projects = await response.Content.ReadFromJsonAsync<HarborProject[]>(JsonOptions, cancellationToken) ??
+                [];
+            var project = projects.FirstOrDefault(item => string.Equals(
+                item.Name,
+                projectName,
+                StringComparison.Ordinal));
             if (project is not null || projects.Length < pageSize)
                 return new HarborProjectLookup(project);
         }

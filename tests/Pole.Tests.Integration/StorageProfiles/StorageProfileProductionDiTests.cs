@@ -43,8 +43,10 @@ public sealed class StorageProfileProductionDiTests
         services.AddSingleton<FenceDeploymentTargetObservation>((
             _, _,
             _) => Task.FromResult<FenceDeploymentTargetObservationOutcome>(new DeploymentTargetObservationFenced()));
-        services.AddSingleton<ApplyDeploymentTargetReferenceChanges>((_, _, _) =>
-            Task.FromResult<ApplyDeploymentTargetReferenceChangesOutcome>(new DeploymentTargetReferencesChanged()));
+        services.AddSingleton<ApplyDeploymentTargetReferenceChanges>((
+            _, _,
+            _) => Task.FromResult<ApplyDeploymentTargetReferenceChangesOutcome>(
+            new DeploymentTargetReferencesChanged()));
         services.AddSingleton<IObservationReadBudget, ObservationReadBudget>();
         services.AddSingleton<EnsureStorageProfileUnreferenced>((
             _, _,

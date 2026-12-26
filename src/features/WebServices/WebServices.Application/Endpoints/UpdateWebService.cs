@@ -187,10 +187,7 @@ public sealed class UpdateWebServiceHandler(
                 async (transaction, ct) =>
                 {
                     await appendAuditRecord(
-                        WebServiceAudit.Record(
-                            webService,
-                            WebServiceAudit.Updated,
-                            WebServiceAudit.User(request.User)),
+                        WebServiceAudit.Record(webService, WebServiceAudit.Updated, WebServiceAudit.User(request.User)),
                         transaction.Session,
                         ct);
                     return transaction.Commit(
@@ -277,8 +274,7 @@ public sealed class UpdateWebServiceHandler(
                         transaction.Session,
                         webService,
                         nextWebService,
-                        nextWebService.ToUpdatedEvent(
-                            WebServiceDeploymentWorkflow.ToEventDeployment(updatedPlacement)),
+                        nextWebService.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployment(updatedPlacement)),
                         ct);
                     if (persisted is WebServiceUpdateConflict persistenceError)
                         return transaction.Abort(Error(new UpdateWebServiceError(persistenceError)));

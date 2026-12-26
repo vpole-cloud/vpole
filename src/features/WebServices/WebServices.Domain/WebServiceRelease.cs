@@ -145,8 +145,7 @@ public static class WebServiceReleaseFactory
         if (release.Outcome is not WebServiceReleaseOutcome.Pending ||
             deployment.Outcome is not WebServiceReleaseDeploymentOutcome.Pending ||
             deployment.ResourceDeploymentId != resourceDeploymentId ||
-            deployment.ResourceRevision != resourceRevision ||
-            deployment.DeploymentGeneration != deploymentGeneration)
+            deployment.ResourceRevision != resourceRevision || deployment.DeploymentGeneration != deploymentGeneration)
             return release;
 
         var completed = deployment with

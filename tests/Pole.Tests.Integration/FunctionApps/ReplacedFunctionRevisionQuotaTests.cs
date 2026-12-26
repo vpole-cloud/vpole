@@ -34,7 +34,9 @@ namespace Pole.Tests.Integration.FunctionApps;
 
 /// <summary>Only the cluster, the Agent and the leases are fakes. The store, quota, provisioner and scaler are real.</summary>
 [Collection(IntegrationTestCollection.Tenant2)]
-public sealed class ReplacedFunctionRevisionQuotaTests(MongoReplicaSetFixture fixture) : MediatorIntegrationTestBase(fixture)
+public sealed class ReplacedFunctionRevisionQuotaTests(
+    MongoReplicaSetFixture fixture
+) : MediatorIntegrationTestBase(fixture)
 {
     // The updates follow each other within the drain limit, so all old revisions run beside the serving one at first.
     [Theory]
@@ -42,11 +44,13 @@ public sealed class ReplacedFunctionRevisionQuotaTests(MongoReplicaSetFixture fi
     [InlineData(false)]
     public async Task Replaced_revisions_leave_only_the_counted_pods_after_the_drain_limit(bool answersStatus)
     {
-        await Fixture.Database.GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies").InsertOneAsync(
-            QuotaDomainFactory.CreatePolicy(
-                Data.TenantId,
-                QuotaDelta.Create([new QuotaValue(WorkloadInstancesQuota.QuotaKey, 1)]),
-                DateTime.UtcNow));
+        await Fixture.Database
+            .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
+            .InsertOneAsync(
+                QuotaDomainFactory.CreatePolicy(
+                    Data.TenantId,
+                    QuotaDelta.Create([new QuotaValue(WorkloadInstancesQuota.QuotaKey, 1)]),
+                    DateTime.UtcNow));
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
             new CreateFunctionAppRequest(
@@ -100,7 +104,8 @@ public sealed class ReplacedFunctionRevisionQuotaTests(MongoReplicaSetFixture fi
         Assert.Equal(1, cluster.Pods);
         Assert.Equal(3, cluster.ScaledServices.Count);
         Assert.DoesNotContain(cluster.ScaledServices, service => service == cluster.LastStartedService);
-        var usage = await Fixture.Database.GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
+        var usage = await Fixture.Database
+            .GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
             .Find(item => item.TenantId == Data.TenantId)
             .SingleAsync();
         Assert.Equal(1, QuotaValues.GetValue(usage.Values, WorkloadInstancesQuota.QuotaKey));
@@ -155,8 +160,9 @@ public sealed class ReplacedFunctionRevisionQuotaTests(MongoReplicaSetFixture fi
         ]);
 
     /// <summary>One pod for each started revision.</summary>
-    private sealed class Cluster(bool answersStatus)
-        : IFunctionRevisionActivator, IFunctionAgentClient, IFunctionEndpointRegistry, IFunctionRevisionKubernetesManager
+    private sealed class Cluster(
+        bool answersStatus
+    ) : IFunctionRevisionActivator, IFunctionAgentClient, IFunctionEndpointRegistry, IFunctionRevisionKubernetesManager
     {
         private readonly ConcurrentDictionary<string, FunctionReplicaState> _byService = new();
 
@@ -193,8 +199,10 @@ public sealed class ReplacedFunctionRevisionQuotaTests(MongoReplicaSetFixture fi
 
         public void ApplySlice(string deploymentTargetId, V1EndpointSlice slice) => throw new NotSupportedException();
 
-        public void DeleteSlice(string deploymentTargetId, string @namespace, string sliceName) =>
-            throw new NotSupportedException();
+        public void DeleteSlice(
+            string deploymentTargetId,
+            string @namespace,
+            string sliceName) => throw new NotSupportedException();
 
         public void RemoveTarget(string deploymentTargetId) => throw new NotSupportedException();
 
@@ -298,7 +306,9 @@ public sealed class ReplacedFunctionRevisionQuotaTests(MongoReplicaSetFixture fi
     }
 
     /// <summary>One owner without competition: every lease is granted.</summary>
-    private sealed class Coordinator(TimeProvider time) : IFunctionScalingCoordinator
+    private sealed class Coordinator(
+        TimeProvider time
+    ) : IFunctionScalingCoordinator
     {
         private readonly Dictionary<FunctionRevisionCoordinationKey, FunctionQuiescingIntent> _quiescing = [];
         private readonly Dictionary<FunctionRevisionCoordinationKey, int> _desired = [];
@@ -331,11 +341,7 @@ public sealed class ReplacedFunctionRevisionQuotaTests(MongoReplicaSetFixture fi
             return Task.FromResult(
                 new FunctionQuiescingDecision(
                     FunctionQuiescingDecisionKind.Granted,
-                    new FunctionQuiescingLease(
-                        intent.OperationId,
-                        intent.LeaseId,
-                        intent.Epoch,
-                        intent.ExpiresAtUtc),
+                    new FunctionQuiescingLease(intent.OperationId, intent.LeaseId, intent.Epoch, intent.ExpiresAtUtc),
                     0));
         }
 
@@ -389,12 +395,7 @@ public sealed class ReplacedFunctionRevisionQuotaTests(MongoReplicaSetFixture fi
         private Task<FunctionScalerOwnershipDecision> Grant(string operationId, string ownerId) => Task.FromResult(
             new FunctionScalerOwnershipDecision(
                 FunctionScalerOwnershipDecisionKind.Granted,
-                new FunctionScalerOwnershipToken(
-                    operationId,
-                    ownerId,
-                    "lease",
-                    "one",
-                    time.GetUtcNow().AddSeconds(10)),
+                new FunctionScalerOwnershipToken(operationId, ownerId, "lease", "one", time.GetUtcNow().AddSeconds(10)),
                 0));
     }
 }

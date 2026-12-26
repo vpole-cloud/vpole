@@ -24,16 +24,14 @@ internal sealed class RedisGroupLocator(
     public Task<string?> LocateAsync(
         TenantReadScope scope,
         string resourceId,
-        CancellationToken cancellationToken) => redisServices
-        .Find(RedisFilters.VisibleById(scope, resourceId))
+        CancellationToken cancellationToken) => redisServices.Find(RedisFilters.VisibleById(scope, resourceId))
         .Project(redis => (string?)redis.ResourceGroupId)
         .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<LocatedResource?> LocateByNameAsync(
         TenantReadScope scope,
         string name,
-        CancellationToken cancellationToken) => await redisServices
-        .Find(RedisFilters.VisibleByName(scope, name))
+        CancellationToken cancellationToken) => await redisServices.Find(RedisFilters.VisibleByName(scope, name))
         .Project(redis => new LocatedResource(redis.Id, redis.ResourceGroupId))
         .FirstOrDefaultAsync(cancellationToken);
 }

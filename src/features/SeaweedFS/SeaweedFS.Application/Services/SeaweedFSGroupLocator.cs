@@ -25,16 +25,14 @@ internal sealed class SeaweedFSGroupLocator(
     public Task<string?> LocateAsync(
         TenantReadScope scope,
         string resourceId,
-        CancellationToken cancellationToken) => services
-        .Find(SeaweedFSFilters.VisibleById(scope, resourceId))
+        CancellationToken cancellationToken) => services.Find(SeaweedFSFilters.VisibleById(scope, resourceId))
         .Project(service => (string?)service.ResourceGroupId)
         .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<LocatedResource?> LocateByNameAsync(
         TenantReadScope scope,
         string name,
-        CancellationToken cancellationToken) => await services
-        .Find(SeaweedFSFilters.VisibleByName(scope, name))
+        CancellationToken cancellationToken) => await services.Find(SeaweedFSFilters.VisibleByName(scope, name))
         .Project(service => new LocatedResource(service.Id, service.ResourceGroupId))
         .FirstOrDefaultAsync(cancellationToken);
 }

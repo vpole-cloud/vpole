@@ -179,15 +179,22 @@ public sealed class CliCommandRunner(
         return arguments switch
         {
             ["select"] => await SelectTenantAsync(null, false, cancellationToken),
-            ["select", "--id", var id] when !string.IsNullOrWhiteSpace(id) =>
-                await SelectTenantAsync(id, true, cancellationToken),
-            ["select", var name] when !string.IsNullOrWhiteSpace(name) && name != "--id" =>
-                await SelectTenantAsync(name, false, cancellationToken),
+            ["select", "--id", var id] when !string.IsNullOrWhiteSpace(id) => await SelectTenantAsync(
+                id,
+                true,
+                cancellationToken),
+            ["select", var name] when !string.IsNullOrWhiteSpace(name) && name != "--id" => await SelectTenantAsync(
+                name,
+                false,
+                cancellationToken),
             _ => Usage(),
         };
     }
 
-    private async Task<int> SelectTenantAsync(string? input, bool isId, CancellationToken cancellationToken)
+    private async Task<int> SelectTenantAsync(
+        string? input,
+        bool isId,
+        CancellationToken cancellationToken)
     {
         var (_, _, _, accountKey, tenants) = await GetAuthenticatedTenantsAsync(cancellationToken);
         if (tenants.Count == 0)
@@ -376,8 +383,7 @@ public sealed class CliCommandRunner(
         var routes = ForwardRoutes.FromOwnGrants(grants);
         if (routes is null)
         {
-            console.Error.WriteLine(
-                "This server does not list resources by name. Run 'pole forward <kind>/<name>'.");
+            console.Error.WriteLine("This server does not list resources by name. Run 'pole forward <kind>/<name>'.");
             return null;
         }
 
@@ -419,8 +425,7 @@ public sealed class CliCommandRunner(
         var label = $"{CliConsoleText.SafeValue(resource.Kind)}/{CliConsoleText.SafeValue(resource.Name)}";
         if (routes.Count == 0)
         {
-            console.Error.WriteLine(
-                $"No eligible Private Access grant was found for {label} in tenant {tenantLabel}.");
+            console.Error.WriteLine($"No eligible Private Access grant was found for {label} in tenant {tenantLabel}.");
             console.Error.WriteLine("Run 'pole forward' to see what you can reach.");
         }
 
@@ -470,8 +475,7 @@ public sealed class CliCommandRunner(
         Task<(Uri Server, PoleServerIdentity Identity, OidcAccessTokenProvider Provider, string AccountKey,
             IReadOnlyList<TenantDto> Tenants)> GetAuthenticatedTenantsAsync(CancellationToken cancellationToken)
     {
-        var profile = await LoadProfileAsync(cancellationToken) ??
-            throw new CliProfileMissingException();
+        var profile = await LoadProfileAsync(cancellationToken) ?? throw new CliProfileMissingException();
         var (server, identity) = profile;
         var provider = CreateTokenProvider(server, identity);
         var accessToken = await provider.GetAccessTokenAsync(cancellationToken, allowInteractiveLogin: false);

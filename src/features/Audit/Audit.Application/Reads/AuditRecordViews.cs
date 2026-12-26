@@ -147,8 +147,9 @@ internal static class AuditRecordViews
         result.Items.Select(record => From(record, includeRequestContext, visibleGroups)).ToArray(),
         result.NextCursor);
 
-    public static PlatformAuditRecordPage Page(PlatformAuditRecordPageResult result) =>
-        new(result.Items.Select(From).ToArray(), result.NextCursor);
+    public static PlatformAuditRecordPage Page(PlatformAuditRecordPageResult result) => new(
+        result.Items.Select(From).ToArray(),
+        result.NextCursor);
 
     private static AuditRecordDto From(
         TenantAuditRecord record,
@@ -158,7 +159,8 @@ internal static class AuditRecordViews
         record.ActionId,
         record.OccurredAtUtc,
         Actor(record.Actor),
-        record.Subjects.Select(subject => Visible(subject, visibleGroups) ? Subject(subject) : Hidden(subject))
+        record.Subjects
+            .Select(subject => Visible(subject, visibleGroups) ? Subject(subject) : Hidden(subject))
             .ToArray(),
         Changes(record.Changes),
         record.Visibility,
@@ -173,30 +175,31 @@ internal static class AuditRecordViews
         Changes(record.Changes),
         RequestContext(record.RequestContext));
 
-    private static AuditRequestContextDto? RequestContext(AuditRequestContextRecord? context) =>
-        context is null
-            ? null
-            : new AuditRequestContextDto(
-                context.ClientAddress,
-                context.UserAgent,
-                context.SessionId,
-                context.Network is null
-                    ? null
-                    : new AuditNetworkDto(
-                        context.Network.Attributes
-                            .Select(attribute => new AuditNetworkAttributeDto(
-                                attribute.Name,
-                                attribute.Value,
-                                attribute.Source))
-                            .ToArray(),
-                        context.Network.Sources
-                            .Select(source => new AuditNetworkSourceDto(
-                                source.Provider,
-                                source.Database,
-                                source.BuiltAtUtc,
-                                source.Attribution,
-                                source.AttributionUrl))
-                            .ToArray()));
+    private static AuditRequestContextDto? RequestContext(AuditRequestContextRecord? context) => context is null
+        ? null
+        : new AuditRequestContextDto(
+            context.ClientAddress,
+            context.UserAgent,
+            context.SessionId,
+            context.Network is null
+                ? null
+                : new AuditNetworkDto(
+                    context.Network
+                        .Attributes
+                        .Select(attribute => new AuditNetworkAttributeDto(
+                            attribute.Name,
+                            attribute.Value,
+                            attribute.Source))
+                        .ToArray(),
+                    context.Network
+                        .Sources
+                        .Select(source => new AuditNetworkSourceDto(
+                            source.Provider,
+                            source.Database,
+                            source.BuiltAtUtc,
+                            source.Attribution,
+                            source.AttributionUrl))
+                        .ToArray()));
 
     /// <summary>
     ///     A subject without a group belongs to the tenant, which every reader of the record may see. A subject of several
@@ -210,15 +213,18 @@ internal static class AuditRecordViews
                 (subject.AdditionalResourceGroupIds ?? []).All(selected.Ids.Contains),
         };
 
-    private static AuditSubjectDto Subject(AuditSubjectRecord subject) =>
-        new(subject.Type, subject.Id, subject.Name, subject.ResourceGroupId);
+    private static AuditSubjectDto Subject(AuditSubjectRecord subject) => new(
+        subject.Type,
+        subject.Id,
+        subject.Name,
+        subject.ResourceGroupId);
 
     private static AuditSubjectDto Hidden(AuditSubjectRecord subject) => new(subject.Type, null, null, null, true);
 
-    private static AuditChangeDto[] Changes(IEnumerable<AuditChangeRecord> changes) => changes
-        .Select(change => new AuditChangeDto(
-            change.Field,
-            change.Values is null ? null : new AuditChangeValuesDto(change.Values.Before, change.Values.After)))
+    private static AuditChangeDto[] Changes(IEnumerable<AuditChangeRecord> changes) => changes.Select(change =>
+            new AuditChangeDto(
+                change.Field,
+                change.Values is null ? null : new AuditChangeValuesDto(change.Values.Before, change.Values.After)))
         .ToArray();
 
     private static AuditActorDto Actor(AuditActorRecord actor) => actor switch

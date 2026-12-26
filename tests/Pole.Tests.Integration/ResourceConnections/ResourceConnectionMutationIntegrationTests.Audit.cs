@@ -48,16 +48,26 @@ public sealed partial class ResourceConnectionMutationIntegrationTests
                 Assert.Equal(
                     [
                         new AuditSubjectRecord("pole/web-service", source.WebServiceId, "caller", group.Id, null),
-                        new AuditSubjectRecord("pole/web-service", destination.WebServiceId, "receiver", group.Id, null),
-                        new AuditSubjectRecord("pole/resource-connection", created.ConnectionId, "audited-link", group.Id, null),
+                        new AuditSubjectRecord(
+                            "pole/web-service",
+                            destination.WebServiceId,
+                            "receiver",
+                            group.Id,
+                            null),
+                        new AuditSubjectRecord(
+                            "pole/resource-connection",
+                            created.ConnectionId,
+                            "audited-link",
+                            group.Id,
+                            null),
                     ],
                     record.Subjects);
                 Assert.Empty(record.Changes);
             });
         Assert.Equal(
             2,
-            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, destination.WebServiceId))
-            .Count(record => record.ActionId.StartsWith("pole/resource-connection.", StringComparison.Ordinal)));
+            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, destination.WebServiceId)).Count(record =>
+                record.ActionId.StartsWith("pole/resource-connection.", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -66,8 +76,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests
         var connection = await CreateWebConnectionAsync();
 
         _ = (await Mediator.Send(
-                new DeleteWebServiceRequest(connection.DestinationResourceId, Data.TenantId, Data.User)))
-            .AssertSuccess();
+            new DeleteWebServiceRequest(connection.DestinationResourceId, Data.TenantId, Data.User))).AssertSuccess();
 
         Assert.Equal(
             ["pole/resource-connection.created"],

@@ -202,12 +202,7 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
             var listFailure = await TryDeleteAsync(async () =>
             {
                 policies = policies.AddRange(
-                    await ListEgressAsync(
-                        client,
-                        tenantId,
-                        connectionId,
-                        snapshot.PolicyLocation,
-                        cancellationToken));
+                    await ListEgressAsync(client, tenantId, connectionId, snapshot.PolicyLocation, cancellationToken));
                 return null;
             });
             failure ??= listFailure;
@@ -496,8 +491,7 @@ internal sealed class KubernetesResourceConnectionPolicyTarget(
         CancellationToken cancellationToken)
     {
         var current = await loadTombstone(expected.TenantId, expected.Id, cancellationToken);
-        return current?.Generation == expected.Generation &&
-            current.Targets.Contains(snapshot);
+        return current?.Generation == expected.Generation && current.Targets.Contains(snapshot);
     }
 
     private static async Task<V1NetworkPolicy?> ReadAsync(

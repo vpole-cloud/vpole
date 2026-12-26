@@ -35,7 +35,10 @@ public sealed class SecretsReadScopeContractTests(
 
     protected override bool ListFiltersByResourceGroup => false;
 
-    protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name)
+    protected override async Task<string> SeedResourceAsync(
+        string tenantId,
+        string resourceGroupId,
+        string name)
     {
         var secret = SecretFactory.Create(
             ObjectId.GenerateNewId().ToString(),
@@ -116,7 +119,8 @@ public sealed class SecretsReadScopeContractTests(
             var body = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.OK, $"{route}: {body}");
             using var document = JsonDocument.Parse(body);
-            var ids = document.RootElement.GetProperty("items")
+            var ids = document.RootElement
+                .GetProperty("items")
                 .EnumerateArray()
                 .Select(item => item.GetProperty("id").GetString()!)
                 .ToArray();
@@ -151,16 +155,18 @@ public sealed class SecretsReadScopeContractTests(
     {
         GroupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Viewer });
+            new Dictionary<string, TenantRole>
+                { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Viewer });
         var consumer = await Fixture.DbContext.InsertWebServiceAsync(
             Data.SeedWebService(VisibleC.Id, Data.TenantId, "read-only-consumer", ObjectId.GenerateNewId().ToString()));
         var secret = IdsIn(VisibleA.Id)[0];
         var before = await StoredStateAsync(Data.TenantId, secret);
 
-        await AssertForbiddenAsync(Bind(secret, "pole/web-service", consumer.Id) with
-        {
-            Permission = WebServicesPermissions.Write,
-        });
+        await AssertForbiddenAsync(
+            Bind(secret, "pole/web-service", consumer.Id) with
+            {
+                Permission = WebServicesPermissions.Write,
+            });
 
         Assert.Equal(before, await StoredStateAsync(Data.TenantId, secret));
     }
@@ -232,7 +238,8 @@ public sealed class SecretsReadScopeContractTests(
     {
         GroupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Viewer });
+            new Dictionary<string, TenantRole>
+                { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Viewer });
         var (consumer, _) = await Fixture.Database.InsertSeaweedFSAsync(Data.TenantId, VisibleC.Id, "detach-viewer");
         var secret = IdsIn(VisibleA.Id)[0];
         var binding = await AddBindingAsync(secret, "pole/seaweedfs", consumer.Id);
@@ -340,7 +347,10 @@ public sealed class SecretsReadScopeContractTests(
 
     private IMongoCollection<Secret> Secrets => Fixture.Database.GetCollection<Secret>("Secrets");
 
-    private static GuardedAction Bind(string secretId, string consumerType, string consumerId) => new(
+    private static GuardedAction Bind(
+        string secretId,
+        string consumerType,
+        string consumerId) => new(
         "bind",
         "POST",
         $"{Route}/{secretId}/bindings",

@@ -135,6 +135,8 @@ public sealed class StorageProfileAuditTests(
     private static (string, string, string) Subject(PlatformAuditRecord record) =>
         (record.Subjects[0].Type, record.Subjects[0].Id, record.Subjects[0].Name);
 
-    private static AuditChangeRecord Value(string field, string? before, string? after) =>
-        new(field, new AuditChangeValuesRecord(before, after));
+    private static AuditChangeRecord Value(
+        string field,
+        string? before,
+        string? after) => new(field, new AuditChangeValuesRecord(before, after));
 }

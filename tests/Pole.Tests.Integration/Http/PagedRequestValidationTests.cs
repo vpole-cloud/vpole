@@ -81,8 +81,7 @@ public sealed class PagedRequestValidationTests(
         return validator is null || validator.Validate(context).IsValid ? $"{type.FullName}.{validated}" : null;
     }
 
-    private static PropertyInfo? PageProperty(Type type, string name) =>
-        type.GetProperty(name) is { } property &&
+    private static PropertyInfo? PageProperty(Type type, string name) => type.GetProperty(name) is { } property &&
         (Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType) == typeof(int)
             ? property
             : null;

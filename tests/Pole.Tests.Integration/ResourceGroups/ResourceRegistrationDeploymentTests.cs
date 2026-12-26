@@ -25,8 +25,8 @@ public sealed class ResourceRegistrationDeploymentTests(
 {
     private bool mayReadDeployments = true;
 
-    protected override void ConfigureTestServices(IServiceCollection services) =>
-        services.Replace(ServiceDescriptor.Scoped<ITenantPermissionEvaluator>(provider => new Evaluator(
+    protected override void ConfigureTestServices(IServiceCollection services) => services.Replace(
+        ServiceDescriptor.Scoped<ITenantPermissionEvaluator>(provider => new Evaluator(
             ActivatorUtilities.CreateInstance<TenantPermissionEvaluator>(provider),
             () => mayReadDeployments)));
 
@@ -100,12 +100,16 @@ public sealed class ResourceRegistrationDeploymentTests(
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
 
-        using var response = await Client.GetAsync($"/api/v1/resource-groups/{group.Id}/resources?pageNumber=1&pageSize=201");
+        using var response
+            = await Client.GetAsync($"/api/v1/resource-groups/{group.Id}/resources?pageNumber=1&pageSize=201");
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    private async Task<string> RegisterAsync(ResourceGroup group, string type, string name)
+    private async Task<string> RegisterAsync(
+        ResourceGroup group,
+        string type,
+        string name)
     {
         var id = ObjectId.GenerateNewId().ToString();
         await Fixture.DbContext.ResourceRegistrations.InsertOneAsync(
@@ -139,15 +143,18 @@ public sealed class ResourceRegistrationDeploymentTests(
 
     private async Task<(IReadOnlyDictionary<string, JsonElement> Items, string Body)> ReadAsync(string groupId)
     {
-        using var response = await Client.GetAsync($"/api/v1/resource-groups/{groupId}/resources?pageNumber=1&pageSize=200");
+        using var response
+            = await Client.GetAsync($"/api/v1/resource-groups/{groupId}/resources?pageNumber=1&pageSize=200");
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, body);
         using var document = JsonDocument.Parse(body);
-        return (document.RootElement.GetProperty("items")
-            .EnumerateArray()
-            .ToDictionary(
-                item => item.GetProperty("resourceId").GetString()!,
-                item => item.GetProperty("deployment").Clone()), body);
+        return (
+            document.RootElement
+                .GetProperty("items")
+                .EnumerateArray()
+                .ToDictionary(
+                    item => item.GetProperty("resourceId").GetString()!,
+                    item => item.GetProperty("deployment").Clone()), body);
     }
 
     /// <summary>Every built-in role reads deployments, so a role without that permission is only possible here.</summary>

@@ -69,7 +69,9 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     public async Task Delete_service_accepts_a_revision_advanced_after_its_read()
     {
         var (service, _) = await CreatePublicServiceAsync();
-        var handler = ActivatorUtilities.CreateInstance<DeleteWebServiceHandler>(Services, AdvanceAfterSetRead(times: 1));
+        var handler = ActivatorUtilities.CreateInstance<DeleteWebServiceHandler>(
+            Services,
+            AdvanceAfterSetRead(times: 1));
 
         var result = await handler.HandleAsync(new DeleteWebServiceRequest(service.Id, Data.TenantId, Data.User));
 
@@ -164,10 +166,7 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
         var (service, _) = await CreatePublicServiceAsync();
         var before = await ReadWritesAsync(service.Id);
 
-        var result = await UpdateAsync(
-            operation,
-            service,
-            AdvanceAfterSetRead(times: int.MaxValue));
+        var result = await UpdateAsync(operation, service, AdvanceAfterSetRead(times: int.MaxValue));
 
         AssertDeploymentChanged(ErrorOf(result));
         Assert.Equal(MaxAttempts, _reads);
@@ -239,7 +238,9 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
                                 service.Tags.ToImmutableHashSet(),
                                 service.Exposure.Mode,
                                 Replicas: 2,
-                                ExpectedRevision: operation == "update-expected-revision" ? service.ActiveRevision : null),
+                                ExpectedRevision: operation == "update-expected-revision"
+                                    ? service.ActiveRevision
+                                    : null),
                             Data.TenantId,
                             Data.User))).Value;
         }
@@ -289,7 +290,10 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
         };
     }
 
-    private async Task AdvanceRevisionAsync(string serviceId, int times, CancellationToken ct)
+    private async Task AdvanceRevisionAsync(
+        string serviceId,
+        int times,
+        CancellationToken ct)
     {
         if (++_reads > times)
             return;
@@ -332,8 +336,9 @@ public sealed class WebServiceDeploymentRevisionRaceTests(
     private Task<WebService> LoadServiceAsync(string id) =>
         Fixture.Database.WebServices().Find(item => item.Id == id).SingleAsync();
 
-    private Task<ResourceDeployment> LoadDeploymentAsync(string serviceId) =>
-        DbContext.ResourceDeployments.Find(item => item.ResourceId == serviceId).SingleAsync();
+    private Task<ResourceDeployment> LoadDeploymentAsync(string serviceId) => DbContext.ResourceDeployments
+        .Find(item => item.ResourceId == serviceId)
+        .SingleAsync();
 
     private async Task<HostnameBinding[]> LoadCustomBindingsAsync(string serviceId)
     {

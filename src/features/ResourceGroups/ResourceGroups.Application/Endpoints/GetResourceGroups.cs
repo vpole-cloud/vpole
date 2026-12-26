@@ -65,7 +65,9 @@ public sealed class GetResourceGroupsHandler(
         var page = await loadResourceGroupPage(
             new ResourceGroupPageQuery(
                 permissions.ReadScopeFor(request),
-                request.PageNumber, request.PageSize, request.Search),
+                request.PageNumber,
+                request.PageSize,
+                request.Search),
             cancellationToken);
 
         var statuses = await git.StatusesAsync(

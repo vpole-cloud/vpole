@@ -88,13 +88,12 @@ public sealed class PostgresClusterDeploymentManagerTests
         Assert.DoesNotContain(api.Requests, request => request.Resource == "secrets");
     }
 
-    private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi()
-        .AddNamespace(Namespace)
+    private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi().AddNamespace(Namespace)
         .RegisterCustomResource("postgresql.cnpg.io", "v1", "clusters", "Cluster");
 
     private static JsonObject Stored(FakeKubernetesApi api) =>
-        api.Get("postgresql.cnpg.io/v1", "clusters", Namespace, ResourceName)
-        ?? throw new InvalidOperationException("The CNPG Cluster was not stored.");
+        api.Get("postgresql.cnpg.io/v1", "clusters", Namespace, ResourceName) ??
+        throw new InvalidOperationException("The CNPG Cluster was not stored.");
 
     private static JsonNode Metadata(JsonObject cluster) => cluster["metadata"]!;
 
@@ -117,6 +116,10 @@ public sealed class PostgresClusterDeploymentManagerTests
         metadata,
         CancellationToken.None);
 
-    private static PostgresResourceDeploymentMetadata Metadata(long generation, string runtimeCellId = "cell") =>
-        new("deployment", "scope", runtimeCellId, TestData.DefaultDeploymentTargetId, generation);
+    private static PostgresResourceDeploymentMetadata Metadata(long generation, string runtimeCellId = "cell") => new(
+        "deployment",
+        "scope",
+        runtimeCellId,
+        TestData.DefaultDeploymentTargetId,
+        generation);
 }

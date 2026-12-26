@@ -172,8 +172,7 @@ public sealed partial class ResourceDeploymentObservationStoreTests
         var running = new RunningCoordinator(Store(), seeded);
         await ChangeAsync(running, Claim);
         await ChangeAsync(running, Finish);
-        LookupDeploymentTarget lookup = (_, _) =>
-            Task.FromResult<LookupDeploymentTargetOutcome>(running.Target);
+        LookupDeploymentTarget lookup = (_, _) => Task.FromResult<LookupDeploymentTargetOutcome>(running.Target);
         var catalog = new ResourceDeploymentObserverCatalog(
         [
             ResourceDeploymentObserverDescriptor.Create<CoordinatorObserver, CoordinatorSource>(
@@ -206,6 +205,7 @@ public sealed partial class ResourceDeploymentObservationStoreTests
 
         public IResourceDeploymentObservationStore Store => store;
         public ObservationDemandIdentity Demand => seeded.Demand.Identity;
+
         public ObservationIdentity Identity { get; } = new(
             seeded.Context.Deployment.TenantId,
             seeded.Context.Deployment.Id);
@@ -237,8 +237,7 @@ public sealed partial class ResourceDeploymentObservationStoreTests
 
         public Task StartAsync(ResourceDeploymentObserverCatalog catalog)
         {
-            services = new ServiceCollection()
-                .AddSingleton(catalog)
+            services = new ServiceCollection().AddSingleton(catalog)
                 .AddSingleton(Source)
                 .AddSingleton<CoordinatorObserver>()
                 .AddSingleton<IObservationReadBudget>(budget)

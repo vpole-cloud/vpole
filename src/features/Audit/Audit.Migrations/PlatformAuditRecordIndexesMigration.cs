@@ -26,9 +26,7 @@ public sealed class PlatformAuditRecordIndexesMigration : IMigration
                 // The platform history is read in time order; its filters are checked against that order,
                 // as in the tenant history.
                 new CreateIndexModel<BsonDocument>(
-                    Builders<BsonDocument>.IndexKeys
-                        .Descending("OccurredAtUtc")
-                        .Descending("_id"),
+                    Builders<BsonDocument>.IndexKeys.Descending("OccurredAtUtc").Descending("_id"),
                     new CreateIndexOptions<BsonDocument> { Name = HistoryIndexName }),
                 new CreateIndexModel<BsonDocument>(
                     Builders<BsonDocument>.IndexKeys.Ascending("ExpiresAtUtc"),

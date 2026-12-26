@@ -65,8 +65,7 @@ public sealed class HostnameEndpointTests(
             $"/api/v1/web-services/{current.Id}/hostnames"))!;
         var custom = Assert.Single(bindings, item => item.TechnicalName == "custom-hostname");
         Assert.Null(custom.GitOps);
-        using var deleted = await Client.DeleteAsync(
-            $"/api/v1/web-services/{current.Name}/hostnames/{custom.Id}");
+        using var deleted = await Client.DeleteAsync($"/api/v1/web-services/{current.Name}/hostnames/{custom.Id}");
         Assert.Equal(HttpStatusCode.Accepted, deleted.StatusCode);
         var removed = await placements.Find(item => item.Id == original.Id).SingleAsync();
         Assert.IsType<PreparedResourceDeploymentState>(removed.State);
@@ -75,8 +74,8 @@ public sealed class HostnameEndpointTests(
         Assert.Equal(0, await releases.CountDocumentsAsync(item => item.WebServiceId == current.Id));
 
         // Rejected attempts record nothing; the user's add and removal name the hostname.
-        var hostnameRecords = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, current.Id))
-            .Where(record => record.ActionId.StartsWith("pole/web-service.hostname-", StringComparison.Ordinal))
+        var hostnameRecords = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, current.Id)).Where(record =>
+                record.ActionId.StartsWith("pole/web-service.hostname-", StringComparison.Ordinal))
             .ToArray();
         Assert.Equal(
             ["pole/web-service.hostname-added", "pole/web-service.hostname-removed"],
@@ -132,9 +131,7 @@ public sealed class HostnameEndpointTests(
     private Task<long> RuntimeRequestsAsync() => Fixture.DbContext.OutboxMessages.CountDocumentsAsync(item =>
         item.EventType == "pole.resource-deployments/v1/resource-deployment-reconciliation-requested");
 
-    private Task<HttpResponseMessage> AddAsync(
-        string zoneId,
-        string relative) => Client.PostAsJsonAsync(
+    private Task<HttpResponseMessage> AddAsync(string zoneId, string relative) => Client.PostAsJsonAsync(
         "/api/v1/web-services/web-api/hostnames",
         new AddWebServiceHostnameBody(zoneId, relative, "custom-hostname"));
 }

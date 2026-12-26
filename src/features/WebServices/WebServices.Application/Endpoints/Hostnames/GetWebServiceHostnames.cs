@@ -76,9 +76,7 @@ public sealed record WebServiceHostnameBindingDto(
         status);
 }
 
-public union GetWebServiceHostnamesOutcome(
-    IReadOnlyList<WebServiceHostnameBindingDto>,
-    WebServiceNotFound);
+public union GetWebServiceHostnamesOutcome(IReadOnlyList<WebServiceHostnameBindingDto>, WebServiceNotFound);
 
 [RequiresTenantPermission(WebServicesPermissions.Read)]
 public sealed record GetWebServiceHostnamesRequest(
@@ -129,8 +127,7 @@ public sealed class GetWebServiceHostnamesHandler(
     }
 }
 
-public sealed class GetWebServiceHostnamesValidator
-    : AbstractValidator<GetWebServiceHostnamesRequest>
+public sealed class GetWebServiceHostnamesValidator : AbstractValidator<GetWebServiceHostnamesRequest>
 {
     public GetWebServiceHostnamesValidator()
     {

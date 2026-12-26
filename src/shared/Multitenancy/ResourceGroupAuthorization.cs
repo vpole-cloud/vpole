@@ -221,14 +221,22 @@ public sealed record ResourceTarget
     }
 
     /// <summary>A resource whose type the request names, needing the type's own permission for <paramref name="access" />.</summary>
-    public static ResourceTarget Named(string resourceTypeName, string resourceId, ResourceAccess access, string field)
+    public static ResourceTarget Named(
+        string resourceTypeName,
+        string resourceId,
+        ResourceAccess access,
+        string field)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(field);
         return new ResourceTarget(null, resourceTypeName ?? "", resourceId, null, access, field);
     }
 
     /// <summary>A resource whose type the request names, needing <paramref name="permission" /> in its group.</summary>
-    public static ResourceTarget Named(string resourceTypeName, string resourceId, string permission, string field)
+    public static ResourceTarget Named(
+        string resourceTypeName,
+        string resourceId,
+        string permission,
+        string field)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(permission);
         ArgumentException.ThrowIfNullOrWhiteSpace(field);
@@ -239,14 +247,20 @@ public sealed record ResourceTarget
     ///     A resource of a named type the server chooses, such as another feature's type from its contracts or the
     ///     stored type of a binding's consumer, needing the type's own permission for <paramref name="access" />.
     /// </summary>
-    public static ResourceTarget KnownNamed(string resourceTypeName, string resourceId, ResourceAccess access)
+    public static ResourceTarget KnownNamed(
+        string resourceTypeName,
+        string resourceId,
+        ResourceAccess access)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resourceTypeName);
         return new ResourceTarget(null, resourceTypeName, resourceId, null, access, null);
     }
 
     /// <summary>A resource of a named type the server chooses, needing <paramref name="permission" /> in its group.</summary>
-    public static ResourceTarget KnownNamed(string resourceTypeName, string resourceId, string permission)
+    public static ResourceTarget KnownNamed(
+        string resourceTypeName,
+        string resourceId,
+        string permission)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resourceTypeName);
         ArgumentException.ThrowIfNullOrWhiteSpace(permission);
@@ -257,7 +271,10 @@ public sealed record ResourceTarget
     ///     A resource of a type the server chooses, which the request names. The handler reads the ID that was authorized
     ///     from <see cref="AuthorizedNames.TargetIdOf" /> and must refuse any other resource with that name.
     /// </summary>
-    public static ResourceTarget KnownByName(string resourceTypeName, string resourceName, ResourceAccess access)
+    public static ResourceTarget KnownByName(
+        string resourceTypeName,
+        string resourceName,
+        ResourceAccess access)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resourceTypeName);
         return new ResourceTarget(null, resourceTypeName, "", null, access, null) { ResourceName = resourceName ?? "" };
@@ -268,11 +285,16 @@ public sealed record ResourceTarget
     ///     <paramref name="access" />. The handler reads the type and ID that were authorized from
     ///     <see cref="AuthorizedNames.TargetOf" />. <paramref name="kindField" /> is the request field of the kind.
     /// </summary>
-    public static ResourceTarget ByKind(ResourceReference resource, ResourceAccess access, string kindField) =>
-        ByKind(resource, null, access, kindField);
+    public static ResourceTarget ByKind(
+        ResourceReference resource,
+        ResourceAccess access,
+        string kindField) => ByKind(resource, null, access, kindField);
 
     /// <summary>A resource whose kind and name the request gives, needing <paramref name="permission" /> in its group.</summary>
-    public static ResourceTarget ByKind(ResourceReference resource, string permission, string kindField)
+    public static ResourceTarget ByKind(
+        ResourceReference resource,
+        string permission,
+        string kindField)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(permission);
         return ByKind(resource, permission, null, kindField);
@@ -393,7 +415,10 @@ public interface IResourceGroupLocator<TResource>
     where TResource : ITenantOwned
 {
     /// <summary>The resource's group, or null when it does not exist in the scope's tenant or lies outside it.</summary>
-    Task<string?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken);
+    Task<string?> LocateAsync(
+        TenantReadScope scope,
+        string resourceId,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>A resource found by name, with its group.</summary>
@@ -407,7 +432,10 @@ public interface IResourceNameLocator<TResource> : IResourceGroupLocator<TResour
     where TResource : ITenantOwned
 {
     /// <summary>The resource, or null when the name does not exist in the scope's tenant or lies outside the scope.</summary>
-    Task<LocatedResource?> LocateByNameAsync(TenantReadScope scope, string name, CancellationToken cancellationToken);
+    Task<LocatedResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>The resource that authorization found behind a kind and a name: its stable type name and its ID.</summary>
@@ -424,11 +452,11 @@ public sealed class AuthorizedNames
 {
     private readonly Dictionary<ITenantOperation, string> ids = new(ReferenceEqualityComparer.Instance);
 
-    private readonly Dictionary<ITenantOperation, AuthorizedResource> resources =
-        new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ITenantOperation, AuthorizedResource> resources = new(
+        ReferenceEqualityComparer.Instance);
 
-    private readonly Dictionary<ITenantOperation, Dictionary<NamedTargetKey, AuthorizedResource>> targets =
-        new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ITenantOperation, Dictionary<NamedTargetKey, AuthorizedResource>> targets = new(
+        ReferenceEqualityComparer.Instance);
 
     /// <summary>
     ///     The resource ID, or for a creation the group ID, that <paramref name="actor" /> was authorized for with this
@@ -458,15 +486,20 @@ public sealed class AuthorizedNames
     ///     ID that the actor's accepted plan contains and never looks the name up.
     /// </summary>
     /// <exception cref="InvalidOperationException">The same as for <see cref="IdOf" />, or another access.</exception>
-    public string? TargetIdOf(ITenantOperation operation, ResourceTarget target, Actor actor) =>
-        TargetOf(operation, target, actor)?.ResourceId;
+    public string? TargetIdOf(
+        ITenantOperation operation,
+        ResourceTarget target,
+        Actor actor) => TargetOf(operation, target, actor)?.ResourceId;
 
     /// <summary>
     ///     Like <see cref="TargetIdOf" />, with the type: the handler of a target given by kind and name learns both from
     ///     authorization. The target must state the same kind or type, name, and access or permission.
     /// </summary>
     /// <exception cref="InvalidOperationException">The same as for <see cref="TargetIdOf" />.</exception>
-    public AuthorizedResource? TargetOf(ITenantOperation operation, ResourceTarget target, Actor actor)
+    public AuthorizedResource? TargetOf(
+        ITenantOperation operation,
+        ResourceTarget target,
+        Actor actor)
     {
         var key = KeyOf(target);
         return targets.TryGetValue(operation, out var authorized) && authorized.TryGetValue(key, out var resource)
@@ -479,7 +512,10 @@ public sealed class AuthorizedNames
     internal void Record(ITenantResourceByKindOperation operation, AuthorizedResource resource) =>
         resources[operation] = resource;
 
-    internal void RecordTarget(ITenantOperation operation, ResourceTarget target, AuthorizedResource resource)
+    internal void RecordTarget(
+        ITenantOperation operation,
+        ResourceTarget target,
+        AuthorizedResource resource)
     {
         if (!targets.TryGetValue(operation, out var authorized))
             targets[operation] = authorized = [];
@@ -518,7 +554,10 @@ public interface IMultiGroupResourceLocator<TResource>
     ///     The resource's groups, primary first, or null when it does not exist in the scope's tenant or any of its groups
     ///     lies outside the scope.
     /// </summary>
-    Task<IReadOnlyList<string>?> LocateAsync(TenantReadScope scope, string resourceId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<string>?> LocateAsync(
+        TenantReadScope scope,
+        string resourceId,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>A resource of several groups found by name, with every one of its groups, primary first.</summary>
@@ -627,18 +666,17 @@ public sealed class ResourceGroupLocators
         var byKind = new Dictionary<string, ResourceGroupLocatorRegistration>(StringComparer.Ordinal);
         foreach (var registration in registrations)
         {
-            if (!byType.TryAdd(registration.ResourceType, registration) &&
-                !ReferenceEquals(byType[registration.ResourceType], registration))
+            if (!byType.TryAdd(registration.ResourceType, registration) && !ReferenceEquals(
+                    byType[registration.ResourceType],
+                    registration))
                 throw new InvalidOperationException(
                     $"Resource type '{registration.ResourceType.FullName}' has more than one resource-group locator.");
-            if (registration.Named is { } name &&
-                (string.IsNullOrWhiteSpace(name.Name) || !byName.TryAdd(name.Name, registration) &&
-                    !ReferenceEquals(byName[name.Name], registration)))
+            if (registration.Named is { } name && (string.IsNullOrWhiteSpace(name.Name) ||
+                    !byName.TryAdd(name.Name, registration) && !ReferenceEquals(byName[name.Name], registration)))
                 throw new InvalidOperationException(
                     $"Resource type name '{name.Name}' is blank or registered for more than one resource type.");
-            if (registration.Named?.Kind is { } kind &&
-                (string.IsNullOrWhiteSpace(kind) || !byKind.TryAdd(kind, registration) &&
-                    !ReferenceEquals(byKind[kind], registration)))
+            if (registration.Named?.Kind is { } kind && (string.IsNullOrWhiteSpace(kind) ||
+                    !byKind.TryAdd(kind, registration) && !ReferenceEquals(byKind[kind], registration)))
                 throw new InvalidOperationException(
                     $"Resource kind '{kind}' is blank or registered for more than one resource type.");
         }
@@ -662,8 +700,7 @@ public sealed class ResourceGroupLocators
     /// <summary>The registration that finds a resource group itself, or null when the host has none.</summary>
     public ResourceGroupLocatorRegistration? ResourceGroup { get; }
 
-    public ResourceGroupLocatorRegistration? Find(Type resourceType) =>
-        registrations.GetValueOrDefault(resourceType);
+    public ResourceGroupLocatorRegistration? Find(Type resourceType) => registrations.GetValueOrDefault(resourceType);
 
     /// <summary>The registration of a resource type named at runtime, or null for an unknown name.</summary>
     public ResourceGroupLocatorRegistration? FindNamed(string resourceTypeName) =>
@@ -746,8 +783,11 @@ public sealed class ResourceGroupAuthorizer(
         string resourceId,
         string permission,
         CancellationToken cancellationToken)
-        where TResource : ITenantOwned =>
-        AuthorizeResourceAsync(typeof(TResource), resourceId, permission, cancellationToken);
+        where TResource : ITenantOwned => AuthorizeResourceAsync(
+        typeof(TResource),
+        resourceId,
+        permission,
+        cancellationToken);
 
     public Task<ResourceGroupAccess> AuthorizeResourceAsync(
         Type resourceType,
@@ -775,8 +815,7 @@ public sealed class ResourceGroupAuthorizer(
                 multi.AdditionalTargets
                     .Where(target => target.ResourceKind is not null)
                     .Select(target => (target.ResourceKind!, target.Field!)));
-        return kinds
-            .Where(item => locators.FindKind(item.Kind) is not { FindsByName: true })
+        return kinds.Where(item => locators.FindKind(item.Kind) is not { FindsByName: true })
             .Select(item => new ResourceGroupTargetTypeUnknown(item.Kind, item.Field))
             .ToArray();
     }

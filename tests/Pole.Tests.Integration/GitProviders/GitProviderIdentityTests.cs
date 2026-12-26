@@ -29,8 +29,18 @@ public sealed class GitProviderIdentityTests(
         var attempt = Attempt("production");
         var persistence = Persistence();
         var linked = Assert.IsType<LinkedGitProviderConnection>(
-            (await persistence.UpsertConnectionAsync(attempt, Installation("42"), TestAuditActors.User, DateTime.UnixEpoch, default)).Value);
-        var repeat = await persistence.UpsertConnectionAsync(attempt, Installation("42"), TestAuditActors.User, DateTime.UnixEpoch, default);
+            (await persistence.UpsertConnectionAsync(
+                attempt,
+                Installation("42"),
+                TestAuditActors.User,
+                DateTime.UnixEpoch,
+                default)).Value);
+        var repeat = await persistence.UpsertConnectionAsync(
+            attempt,
+            Installation("42"),
+            TestAuditActors.User,
+            DateTime.UnixEpoch,
+            default);
         Assert.Equal(linked, repeat.Value);
         Assert.IsType<GitProviderConnectionNameMismatch>(
             (await persistence.UpsertConnectionAsync(
@@ -40,7 +50,12 @@ public sealed class GitProviderIdentityTests(
                 DateTime.UnixEpoch,
                 default)).Value);
         Assert.IsType<GitProviderConnectionNameConflict>(
-            (await persistence.UpsertConnectionAsync(attempt, Installation("43"), TestAuditActors.User, DateTime.UnixEpoch, default)).Value);
+            (await persistence.UpsertConnectionAsync(
+                attempt,
+                Installation("43"),
+                TestAuditActors.User,
+                DateTime.UnixEpoch,
+                default)).Value);
 
         var foreignTenant = ObjectId.GenerateNewId().ToString();
         using var provider = new ServiceCollection().AddSingleton(Fixture.Database)

@@ -94,11 +94,12 @@ public sealed partial class GitPrunePlanningTests
         Assert.DoesNotContain(payload, JsonSerializer.Serialize(view));
     }
 
-    public static TheoryData<IDeclarationFailure, string> RemovalRefusals => new()
-    {
-        { new GitLifecycleDependencyRetained(), nameof(GitLifecycleDependencyRetained) },
-        { new GitLifecycleOperationInProgress(), nameof(GitLifecycleOperationInProgress) },
-    };
+    public static TheoryData<IDeclarationFailure, string> RemovalRefusals =>
+        new()
+        {
+            { new GitLifecycleDependencyRetained(), nameof(GitLifecycleDependencyRetained) },
+            { new GitLifecycleOperationInProgress(), nameof(GitLifecycleOperationInProgress) },
+        };
 
     [Theory]
     [MemberData(nameof(RemovalRefusals))]

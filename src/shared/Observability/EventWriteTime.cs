@@ -31,13 +31,11 @@ public static class EventWriteTime
                 string.Create(CultureInfo.InvariantCulture, $"{writtenAt.ToUnixTimeMilliseconds()}/{messageId:N}"));
     }
 
-    internal static DateTimeOffset? Read(MessageContext context) =>
-        context.MessageId is { } messageId && context.Headers.TryGetHeader(Header, out var value) &&
-        value?.ToString()?.Split('/') is [var time, var owner] && owner == messageId.ToString("N") && long.TryParse(
-            time,
-            NumberStyles.None,
-            CultureInfo.InvariantCulture,
-            out var milliseconds) && milliseconds <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+    internal static DateTimeOffset? Read(MessageContext context) => context.MessageId is { } messageId &&
+        context.Headers.TryGetHeader(Header, out var value) && value?.ToString()?.Split('/') is [var time, var owner] &&
+        owner == messageId.ToString("N") &&
+        long.TryParse(time, NumberStyles.None, CultureInfo.InvariantCulture, out var milliseconds) &&
+        milliseconds <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
             ? DateTimeOffset.FromUnixTimeMilliseconds(milliseconds)
             : null;
 

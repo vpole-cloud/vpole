@@ -164,7 +164,8 @@ public sealed class HealthBrowserE2ETests(
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
             // The map of the group observes the same deployment.
             await page.GotoAsync(fixture.ConsoleUrl("resource-groups", groupId));
-            await Assertions.Expect(
+            await Assertions
+                .Expect(
                     content.GetByRole(
                         AriaRole.List,
                         new LocatorGetByRoleOptions { Name = "Not connected", Exact = true }))

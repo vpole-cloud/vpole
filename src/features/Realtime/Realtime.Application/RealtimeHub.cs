@@ -146,7 +146,9 @@ public sealed class RealtimeHub(
             // tenant stay covered. The acknowledgement cannot tell the two apart.
             var owned = requested.Where(subscription => !denials.Subscriptions.Contains(subscription.Request))
                 .ToArray();
-            var uncovered = requested.Except(owned).Select(subscription => subscription.Id).ToHashSet(StringComparer.Ordinal);
+            var uncovered = requested.Except(owned)
+                .Select(subscription => subscription.Id)
+                .ToHashSet(StringComparer.Ordinal);
             var acknowledgements = new List<RealtimeSubscriptionAcknowledgement>();
             Context.Items[OwnedSubscriptions] = owned;
             try
@@ -379,9 +381,7 @@ public sealed class RealtimeHub(
         return denials;
     }
 
-    private async Task<RealtimeSubscription[]> RetainInterestsAsync(
-        RealtimeSubscription[] owned,
-        Denials denials)
+    private async Task<RealtimeSubscription[]> RetainInterestsAsync(RealtimeSubscription[] owned, Denials denials)
     {
         var deniedScopes = denials.Scopes;
         // A scope denial on one request fences every owned interest in that tenant, including earlier checks.

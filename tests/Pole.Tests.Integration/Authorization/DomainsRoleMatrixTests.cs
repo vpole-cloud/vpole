@@ -13,21 +13,22 @@ public sealed class DomainsRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "read domain zone",
-            "GET",
-            $"/api/v1/domain-zones/{GuardedAction.NewId()}",
-            DomainsPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "delete domain zone",
-            "DELETE",
-            $"/api/v1/domain-zones/{GuardedAction.NewId()}",
-            DomainsPermissions.Delete,
-            TenantRole.Member),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "read domain zone",
+                "GET",
+                $"/api/v1/domain-zones/{GuardedAction.NewId()}",
+                DomainsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "delete domain zone",
+                "DELETE",
+                $"/api/v1/domain-zones/{GuardedAction.NewId()}",
+                DomainsPermissions.Delete,
+                TenantRole.Member),
+        };
 
     [Theory]
     [MemberData(nameof(Actions))]

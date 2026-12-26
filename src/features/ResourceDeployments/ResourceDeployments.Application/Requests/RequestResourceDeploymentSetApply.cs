@@ -114,15 +114,17 @@ internal sealed class MongoRequestResourceDeploymentSetApply(
             session,
             cancellationToken);
         if (selection is not SelectedCompute selectedCompute)
-            return new ResourceDeploymentMutationError(
-                (ResourceDeploymentComputeConfigurationChanged)selection.Value!);
+            return new ResourceDeploymentMutationError((ResourceDeploymentComputeConfigurationChanged)selection.Value!);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var updated = new List<ResourceDeployment>(request.Deployments.Count);
         foreach (var item in request.Deployments)
         {
             var deployment = byId[item.ResourceDeploymentId];
-            var placement = deployment.ResolvedPlacement with { Compute = selectedCompute.ByDeploymentId[deployment.Id] };
+            var placement = deployment.ResolvedPlacement with
+            {
+                Compute = selectedCompute.ByDeploymentId[deployment.Id]
+            };
             placement = item.IngressChange switch
             {
                 PreserveIngress => placement,

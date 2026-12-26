@@ -16,8 +16,8 @@ namespace Pole.Tests.Integration.Infrastructure;
 /// </summary>
 public sealed class TestResourceGroupAccess : IResourceGroupAccessResolver
 {
-    private readonly ConcurrentDictionary<string, ImmutableDictionary<string, TenantRole?>> selections =
-        new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ImmutableDictionary<string, TenantRole?>> selections
+        = new(StringComparer.Ordinal);
 
     private readonly MembershipResourceGroupAccessResolver production = new();
 
@@ -29,17 +29,14 @@ public sealed class TestResourceGroupAccess : IResourceGroupAccessResolver
             : production.ReadableGroups(context);
 
     public TenantRole? RoleIn(TenantContext context, string resourceGroupId) =>
-        !selections.TryGetValue(context.TenantId, out var groups)
-            ? production.RoleIn(context, resourceGroupId)
-            : groups.TryGetValue(resourceGroupId, out var role)
-                ? role ?? context.Role
-                : null;
+        !selections.TryGetValue(context.TenantId, out var groups) ? production.RoleIn(context, resourceGroupId) :
+        groups.TryGetValue(resourceGroupId, out var role) ? role ?? context.Role : null;
 
     public ResourceGroupSelection ReadableGroupsWhere(TenantContext context, Func<TenantRole, bool> roleQualifies) =>
         selections.TryGetValue(context.TenantId, out var groups)
-            ? new SelectedResourceGroups(groups
-                .Where(group => (group.Value ?? context.Role) is { } role && roleQualifies(role))
-                .Select(group => group.Key))
+            ? new SelectedResourceGroups(
+                groups.Where(group => (group.Value ?? context.Role) is { } role && roleQualifies(role))
+                    .Select(group => group.Key))
             : production.ReadableGroupsWhere(context, roleQualifies);
 
     /// <summary>Covers exactly these groups with the tenant role.</summary>
@@ -97,9 +94,10 @@ public sealed class TestResourceGroupAccess : IResourceGroupAccessResolver
         public TenantContext? Current
         {
             get => current;
-            set => current = value is not null && access.groupOnly.ContainsKey(value.TenantId)
-                ? value with { Role = null }
-                : value;
+            set =>
+                current = value is not null && access.groupOnly.ContainsKey(value.TenantId)
+                    ? value with { Role = null }
+                    : value;
         }
     }
 }

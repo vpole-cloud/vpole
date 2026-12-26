@@ -169,9 +169,9 @@ internal sealed class RedisProvisioning(
         PlacementSummaryDto placement,
         IClientSessionHandle session,
         CancellationToken cancellationToken) => await git.AllowsApplyAsync(
-            new GitOwnedResourceRequest(current.TenantId, DeclarativeRedisProvider.ResourceKind, current.Id),
-            session,
-            cancellationToken)
-            ? new PlacedRedis(current, placement, Changed: false)
-            : new RedisCommandError(new RedisGitOwnedConfiguration(current.Id));
+        new GitOwnedResourceRequest(current.TenantId, DeclarativeRedisProvider.ResourceKind, current.Id),
+        session,
+        cancellationToken)
+        ? new PlacedRedis(current, placement, Changed: false)
+        : new RedisCommandError(new RedisGitOwnedConfiguration(current.Id));
 }

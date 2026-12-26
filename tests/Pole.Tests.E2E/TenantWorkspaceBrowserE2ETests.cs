@@ -88,7 +88,10 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                     tags = new[] { "e2e" },
                     spec = new
                     {
-                        image = new { server = "docker.io", name = "nginxinc/nginx-unprivileged", tag = "1.27.5-alpine" },
+                        image = new
+                        {
+                            server = "docker.io", name = "nginxinc/nginx-unprivileged", tag = "1.27.5-alpine"
+                        },
                         config = new
                         {
                             environmentVariables = new Dictionary<string, string>(),

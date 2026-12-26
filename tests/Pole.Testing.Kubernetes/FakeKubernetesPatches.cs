@@ -62,7 +62,10 @@ internal static class FakeKubernetesPatches
         return document;
     }
 
-    private static JsonNode Add(JsonNode document, string path, JsonNode? value)
+    private static JsonNode Add(
+        JsonNode document,
+        string path,
+        JsonNode? value)
     {
         if (path.Length == 0)
             return value ?? throw new InvalidOperationException("The document root cannot be null.");

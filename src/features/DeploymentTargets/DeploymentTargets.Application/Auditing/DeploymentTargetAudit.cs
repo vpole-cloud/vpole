@@ -41,7 +41,7 @@ internal static class DeploymentTargetAudit
     public static PlatformAuditActions Actions { get; } = new(
         Namespace,
         [
-            new PlatformAuditAction(Created, [..ConfigurationFields, ConnectionKind, ConnectionVersion]),
+            new PlatformAuditAction(Created, [.. ConfigurationFields, ConnectionKind, ConnectionVersion]),
             new PlatformAuditAction(Updated, ConfigurationFields),
             new PlatformAuditAction(
                 NetworkPolicyAttested,
@@ -133,11 +133,7 @@ internal static class DeploymentTargetAudit
         var ingressBefore = before?.WorkloadConfiguration.Ingress;
         var ingressAfter = after.WorkloadConfiguration.Ingress;
         Value(changes, "ingress.ingressClassName", ingressBefore?.IngressClassName, ingressAfter?.IngressClassName);
-        Value(
-            changes,
-            "ingress.clusterIssuerName",
-            ingressBefore?.ClusterIssuerName,
-            ingressAfter?.ClusterIssuerName);
+        Value(changes, "ingress.clusterIssuerName", ingressBefore?.ClusterIssuerName, ingressAfter?.ClusterIssuerName);
         Value(changes, "ingress.publicBaseDomain", ingressBefore?.PublicBaseDomain, ingressAfter?.PublicBaseDomain);
         var sourcesBefore = before?.WorkloadConfiguration.NetworkSources ?? DeploymentTargetNetworkSources.None;
         if (!sourcesBefore.EquivalentTo(after.WorkloadConfiguration.NetworkSources))
@@ -149,7 +145,11 @@ internal static class DeploymentTargetAudit
         return changes;
     }
 
-    private static void Value(List<AuditChange> changes, string field, string? before, string? after)
+    private static void Value(
+        List<AuditChange> changes,
+        string field,
+        string? before,
+        string? after)
     {
         if (!string.Equals(before, after, StringComparison.Ordinal))
             changes.Add(AuditChange.WithValues(field, before, after));

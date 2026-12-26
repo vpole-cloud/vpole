@@ -113,10 +113,11 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
             _reads++;
             return load(request, ct);
         };
-        RequestExactResourceDeploymentApply deleting = (request, _, _) =>
-            Task.FromResult<ResourceDeploymentMutationOutcome>(
-                new ResourceDeploymentMutationError(
-                    new ResourceDeploymentPendingDeletion(request.ResourceId, request.ResourceDeploymentId)));
+        RequestExactResourceDeploymentApply deleting = (
+            request, _,
+            _) => Task.FromResult<ResourceDeploymentMutationOutcome>(
+            new ResourceDeploymentMutationError(
+                new ResourceDeploymentPendingDeletion(request.ResourceId, request.ResourceDeploymentId)));
 
         var result = await ChangeAsync(
             "delete-bucket",
@@ -150,7 +151,10 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
         await Case.LoadInstanceAsync(instanceId),
         await Case.LoadBucketAsync(bucketId));
 
-    private async Task<object?> ChangeAsync(string operation, Target target, SeaweedFSInstanceChanges changes)
+    private async Task<object?> ChangeAsync(
+        string operation,
+        Target target,
+        SeaweedFSInstanceChanges changes)
     {
         var (instance, bucket) = target;
         var buckets = Case.Create<SeaweedFSBucketMutations>(changes);
@@ -193,7 +197,8 @@ public sealed class SeaweedFSDeploymentRevisionRaceTests(
 
     private async Task<Writes> ReadWritesAsync(Target target) => new(
         (await Case.LoadInstanceAsync(target.Instance.Id)).Revision,
-        (await Case.Buckets.Find(item => item.SeaweedFSId == target.Instance.Id).ToListAsync()).Sum(item => item.Revision),
+        (await Case.Buckets.Find(item => item.SeaweedFSId == target.Instance.Id).ToListAsync()).Sum(item =>
+            item.Revision),
         await Case.CountEventsAsync(ChangedEvent),
         (await Case.AuditRecordsAsync()).Count);
 

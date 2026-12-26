@@ -243,7 +243,11 @@ public sealed class RepositorySourceJob(
         GitRunHandle handle,
         string code,
         CancellationToken ct) =>
-        await runs.CompleteAsync(handle, GitRunCompletion.Failed, [new GitRunDiagnostic(code, null, null, null, null)], ct)
+        await runs.CompleteAsync(
+            handle,
+            GitRunCompletion.Failed,
+            [new GitRunDiagnostic(code, null, null, null, null)],
+            ct)
             ? new RepositoryExecutionReport(RepositoryExecutionDisposition.Handled, null, [])
             : Lost();
 

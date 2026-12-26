@@ -25,6 +25,7 @@ public sealed class ConsumerConfigurationHashTests(
     private static readonly ResourceTypeId Consumer = ResourceTypeId.Create("pole/web-service");
 
     private readonly RotationEncryptionScope _encryption = RotationEncryptionScope.Create();
+
     private readonly Dictionary<long, Dictionary<string, string>> _versions = new()
     {
         [1] = new Dictionary<string, string> { ["token"] = "first", ["other"] = "unused" },
@@ -136,8 +137,7 @@ public sealed class ConsumerConfigurationHashTests(
     private async Task AssertUnavailableAsync(
         ConsumerConfigurationHashRequest request,
         IEnvelopeEncryptionService encryption) =>
-        Assert.IsType<ConsumerConfigurationHashUnavailable>(
-            (await ComputeAsync(request, encryption)).Value);
+        Assert.IsType<ConsumerConfigurationHashUnavailable>((await ComputeAsync(request, encryption)).Value);
 
     private async Task<string> HashAsync(
         ConsumerConfigurationHashRequest request,
@@ -150,22 +150,22 @@ public sealed class ConsumerConfigurationHashTests(
         ConsumerConfigurationHashRequest request,
         IEnvelopeEncryptionService encryption)
     {
-        LoadSecretVersion load = async (tenantId, secretId, version, ct) =>
-            _versions.TryGetValue(version, out var values)
-                ? new SecretVersion(
-                    $"{secretId}:{version}",
-                    tenantId,
-                    secretId,
-                    version,
-                    Assert.IsType<EncryptedValue>(
-                        (await encryption.EncryptAsync(
-                            JsonSerializer.SerializeToUtf8Bytes(values),
-                            EnvelopeEncryptionContext.ForTenant(tenantId, "Secret", secretId, "values", version),
-                            ct)).Value),
-                    DateTime.UtcNow)
-                : null;
-        await using var provider = new ServiceCollection()
-            .AddSecretsFeature()
+        LoadSecretVersion load = async (
+            tenantId, secretId,
+            version, ct) => _versions.TryGetValue(version, out var values)
+            ? new SecretVersion(
+                $"{secretId}:{version}",
+                tenantId,
+                secretId,
+                version,
+                Assert.IsType<EncryptedValue>(
+                    (await encryption.EncryptAsync(
+                        JsonSerializer.SerializeToUtf8Bytes(values),
+                        EnvelopeEncryptionContext.ForTenant(tenantId, "Secret", secretId, "values", version),
+                        ct)).Value),
+                DateTime.UtcNow)
+            : null;
+        await using var provider = new ServiceCollection().AddSecretsFeature()
             .AddSingleton(Keys)
             .AddSingleton(load)
             .AddSingleton(encryption)

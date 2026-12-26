@@ -26,7 +26,10 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         AriaRole.Button,
         new LocatorGetByRoleOptions { Name = name, Exact = true });
 
-    private static ILocator ConsoleField(IPage page, AriaRole role, string label) => ConsoleContent(page)
+    private static ILocator ConsoleField(
+        IPage page,
+        AriaRole role,
+        string label) => ConsoleContent(page)
         .GetByRole(role, new LocatorGetByRoleOptions { Name = label, Exact = true });
 
     private static Task ConsoleSectionAsync(IPage page, string section) => page.GetByTestId("section-links")
@@ -45,7 +48,10 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
     }
 
     /// <summary>Loads a source again, so the page shows what the API returns now.</summary>
-    private async Task OpenConsoleSourceAsync(IPage page, string source, string? section = null)
+    private async Task OpenConsoleSourceAsync(
+        IPage page,
+        string source,
+        string? section = null)
     {
         await page.GotoAsync(fixture.ConsoleUrl("gitops", source, section));
         await ExpectConsoleSourceAsync(page, source);

@@ -13,27 +13,28 @@ public sealed class FunctionsRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "list function apps",
-            "GET",
-            "/api/v1/function-apps?pageNumber=1&pageSize=10",
-            FunctionsPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "read invocations",
-            "GET",
-            $"/api/v1/function-apps/{AppPlaceholder}/invocations?take=10",
-            FunctionsPermissions.LogsRead,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "delete function app",
-            "DELETE",
-            $"/api/v1/function-apps/{AppPlaceholder}",
-            FunctionsPermissions.Delete,
-            TenantRole.Member),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "list function apps",
+                "GET",
+                "/api/v1/function-apps?pageNumber=1&pageSize=10",
+                FunctionsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "read invocations",
+                "GET",
+                $"/api/v1/function-apps/{AppPlaceholder}/invocations?take=10",
+                FunctionsPermissions.LogsRead,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "delete function app",
+                "DELETE",
+                $"/api/v1/function-apps/{AppPlaceholder}",
+                FunctionsPermissions.Delete,
+                TenantRole.Member),
+        };
 
     private const string AppPlaceholder = "{app}";
 

@@ -130,8 +130,9 @@ internal sealed class SeaweedFSKubernetesScenario : IDisposable
     public List<SeaweedFSBucket> Buckets { get; } = [];
     public TestClock Clock { get; } = new() { Now = new DateTimeOffset(Now) };
     public List<ResourceIngressPolicyRequest> IngressRequests { get; } = [];
-    public Func<ResourceIngressPolicyRequest, ReconcileResourceIngressPolicyOutcome> Ingress { get; set; } =
-        _ => new ResourceIngressPolicyApplied();
+
+    public Func<ResourceIngressPolicyRequest, ReconcileResourceIngressPolicyOutcome> Ingress { get; set; }
+        = _ => new ResourceIngressPolicyApplied();
 
     public ReadManagedSecretOutcome AdminSecret { get; set; } = new ManagedSecretValues(
         Id(),
@@ -140,54 +141,54 @@ internal sealed class SeaweedFSKubernetesScenario : IDisposable
         1,
         ImmutableDictionary<string, string>.Empty.Add("accessKey", "admin-access").Add("secretKey", "admin-secret"));
 
-    public Func<EnsurePostgresManagedDatabaseOutcome> Metadata { get; set; } =
-        () => throw new InvalidOperationException("Metadata must not be requested.");
+    public Func<EnsurePostgresManagedDatabaseOutcome> Metadata { get; set; } = () =>
+        throw new InvalidOperationException("Metadata must not be requested.");
 
     public string Name => "sw-" + Instance.Id;
     public ResourceDeploymentReconciliationContext Context => new(Deployment);
 
     public SeaweedFSClusterManifestOptions Options => SeaweedFSDeploymentAdapter.Options(Instance, Deployment);
 
-    public SeaweedFSCustomObjects Objects => new(
-        Client,
-        Namespace,
-        Options.Identity.ToDictionary(),
-        Deployment.DesiredGeneration);
+    public SeaweedFSCustomObjects Objects =>
+        new(Client, Namespace, Options.Identity.ToDictionary(), Deployment.DesiredGeneration);
 
-    public SeaweedFSIngress IngressPolicies => new((request, _) =>
-    {
-        IngressRequests.Add(request);
-        return Task.FromResult(Ingress(request));
-    });
+    public SeaweedFSIngress IngressPolicies =>
+        new((request, _) =>
+        {
+            IngressRequests.Add(request);
+            return Task.FromResult(Ingress(request));
+        });
 
-    public SeaweedFSBucketReconciler Reconciler => new(
-        (_, _) => Task.FromResult<EnsureManagedSecretProjectionOutcome>(
-            new SecretProjectionReference(Id(), "projected-secret", 1)),
-        (_, _) => Task.FromResult<ReadManagedSecretKeyOutcome>(new ManagedSecretKey("bucket-access")),
-        new SeaweedFSBucketOperations(
-            new LockOnlyStorage(),
+    public SeaweedFSBucketReconciler Reconciler =>
+        new(
+            (_, _) => Task.FromResult<EnsureManagedSecretProjectionOutcome>(
+                new SecretProjectionReference(Id(), "projected-secret", 1)),
+            (_, _) => Task.FromResult<ReadManagedSecretKeyOutcome>(new ManagedSecretKey("bucket-access")),
+            new SeaweedFSBucketOperations(
+                new LockOnlyStorage(),
+                (
+                    _, _,
+                    id, _) => Task.FromResult(Buckets.SingleOrDefault(bucket => bucket.Id == id))));
+
+    public SeaweedFSDeploymentAdapter Adapter =>
+        new(
+            LoadInstance,
             (
                 _, _,
-                id, _) => Task.FromResult(Buckets.SingleOrDefault(bucket => bucket.Id == id))));
-
-    public SeaweedFSDeploymentAdapter Adapter => new(
-        LoadInstance,
-        (
-            _, _,
-            _) => Task.FromResult<IReadOnlyList<SeaweedFSBucket>>(Buckets),
-        (
-            _, _,
-            _) => Task.FromResult(AdminSecret),
-        (_, _) => Task.FromResult(Metadata()),
-        Clients,
-        Reconciler,
-        IngressPolicies,
-        Microsoft.Extensions.Options.Options.Create(
-            new SeaweedFSSettings
-            {
-                DeletionRetention = TimeSpan.FromDays(7), NativeCleanupTimeout = TimeSpan.FromHours(1)
-            }),
-        Clock);
+                _) => Task.FromResult<IReadOnlyList<SeaweedFSBucket>>(Buckets),
+            (
+                _, _,
+                _) => Task.FromResult(AdminSecret),
+            (_, _) => Task.FromResult(Metadata()),
+            Clients,
+            Reconciler,
+            IngressPolicies,
+            Microsoft.Extensions.Options.Options.Create(
+                new SeaweedFSSettings
+                {
+                    DeletionRetention = TimeSpan.FromDays(7), NativeCleanupTimeout = TimeSpan.FromHours(1)
+                }),
+            Clock);
 
     public static string Id() => ObjectId.GenerateNewId().ToString();
 
@@ -199,14 +200,15 @@ internal sealed class SeaweedFSKubernetesScenario : IDisposable
         return api.RegisterCustomResource("postgresql.cnpg.io", "v1", "clusters", "Cluster");
     }
 
-    public void SetReclaimPolicy(string? reclaimPolicy) =>
-        Api.Modify<V1StorageClass>(null, "fast", storageClass => storageClass.ReclaimPolicy = reclaimPolicy);
+    public void SetReclaimPolicy(string? reclaimPolicy) => Api.Modify<V1StorageClass>(
+        null,
+        "fast",
+        storageClass => storageClass.ReclaimPolicy = reclaimPolicy);
 
     public Task<SeaweedFSService?> LoadInstance(
         string tenantId,
         string id,
-        CancellationToken ct) => Task.FromResult(
-        tenantId == Instance.TenantId && id == Instance.Id ? Instance : null);
+        CancellationToken ct) => Task.FromResult(tenantId == Instance.TenantId && id == Instance.Id ? Instance : null);
 
     public SeaweedFSBucket AddBucket(SeaweedFSLifecycle? lifecycle = null)
     {
@@ -265,32 +267,38 @@ internal sealed class SeaweedFSKubernetesScenario : IDisposable
                         Metadata = new V1ObjectMeta { Labels = labels },
                         Spec = new V1PodSpec
                         {
-                            Containers = [new V1Container { Name = "s3", Image = SeaweedFSClusterManifests.SeaweedImage }]
+                            Containers =
+                                [new V1Container { Name = "s3", Image = SeaweedFSClusterManifests.SeaweedImage }]
                         },
                     },
                 },
             });
     }
 
-    public JsonObject? Get(string plural, string name) =>
-        Api.Get(TypeOf(plural).ApiVersion, plural, NamespaceOf(plural), name);
+    public JsonObject? Get(string plural, string name) => Api.Get(
+        TypeOf(plural).ApiVersion,
+        plural,
+        NamespaceOf(plural),
+        name);
 
     public bool Has(string plural, string name) => Get(plural, name) is not null;
 
-    public string[] Names(string plural) => Api
-        .List(TypeOf(plural).ApiVersion, plural, NamespaceOf(plural))
+    public string[] Names(string plural) => Api.List(TypeOf(plural).ApiVersion, plural, NamespaceOf(plural))
         .Select(item => (string)item["metadata"]!["name"]!)
         .ToArray();
 
-    public JsonObject? Modify(string plural, string name, Action<JsonObject> change) =>
-        Api.Modify(TypeOf(plural).ApiVersion, plural, NamespaceOf(plural), name, change);
+    public JsonObject? Modify(
+        string plural,
+        string name,
+        Action<JsonObject> change) => Api.Modify(TypeOf(plural).ApiVersion, plural, NamespaceOf(plural), name, change);
 
     /// <summary>
     /// Repeats an adapter operation until it succeeds, letting the operators reconcile between
     /// attempts unless <paramref name="reconcile" /> is false. Every failure must be retryable.
     /// </summary>
     public async Task ConvergeAsync(
-        Func<ResourceDeploymentReconciliationContext, CancellationToken, Task<ResourceDeploymentAdapterResult>> operation,
+        Func<ResourceDeploymentReconciliationContext, CancellationToken, Task<ResourceDeploymentAdapterResult>>
+            operation,
         bool reconcile = true)
     {
         for (var attempt = 0; attempt < 20; attempt++)

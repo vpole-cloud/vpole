@@ -184,9 +184,11 @@ public sealed class PrivateAccessGrantApiTests(
         await SetViewerAsync();
         var (usable, _) = await SeedRedisAsync("orders");
         var (deleting, _) = await SeedRedisAsync("retiring");
-        await Fixture.Database.RedisServices().UpdateOneAsync(
-            redis => redis.Id == deleting.ResourceId,
-            Builders<Redis>.Update.Set(redis => redis.Lifecycle, new DeletingRedisLifecycle(DateTime.UtcNow)));
+        await Fixture.Database
+            .RedisServices()
+            .UpdateOneAsync(
+                redis => redis.Id == deleting.ResourceId,
+                Builders<Redis>.Update.Set(redis => redis.Lifecycle, new DeletingRedisLifecycle(DateTime.UtcNow)));
         var (applied, _) = await SeedRedisAsync("moved");
         var gone = applied with
         {
@@ -198,16 +200,17 @@ public sealed class PrivateAccessGrantApiTests(
         var (expired, _) = await SeedRedisAsync("expired-cache");
         var (revoked, _) = await SeedRedisAsync("revoked-cache");
         await SeedRedisAsync("cache-without-a-grant");
-        await Grants().InsertManyAsync(
-        [
-            usable,
-            deleting,
-            gone,
-            removedEndpoint,
-            foreign with { SubjectUserId = "someone-else" },
-            expired with { ExpiresAtUtc = DateTime.UtcNow.AddMinutes(-1) },
-            revoked.Revoke(Data.UserId, DateTime.UtcNow),
-        ]);
+        await Grants()
+            .InsertManyAsync(
+            [
+                usable,
+                deleting,
+                gone,
+                removedEndpoint,
+                foreign with { SubjectUserId = "someone-else" },
+                expired with { ExpiresAtUtc = DateTime.UtcNow.AddMinutes(-1) },
+                revoked.Revoke(Data.UserId, DateTime.UtcNow),
+            ]);
 
         using var response = await Client.GetAsync("/api/v1/private-access/grants");
 
@@ -216,8 +219,9 @@ public sealed class PrivateAccessGrantApiTests(
         foreach (var hidden in new[]
                      { "someone-elses-cache", "expired-cache", "revoked-cache", "cache-without-a-grant" })
             Assert.DoesNotContain(hidden, body);
-        var grants = (await response.Content.ReadFromJsonAsync<OwnPrivateAccessGrantDto[]>())!
-            .ToDictionary(grant => grant.Id, grant => (grant.ResourceName, grant.EndpointName, grant.Available));
+        var grants = (await response.Content.ReadFromJsonAsync<OwnPrivateAccessGrantDto[]>())!.ToDictionary(
+            grant => grant.Id,
+            grant => (grant.ResourceName, grant.EndpointName, grant.Available));
         Assert.Equal(4, grants.Count);
         Assert.Equal(("orders", "Redis", true), grants[usable.Id]);
         Assert.Equal(("retiring", null, false), grants[deleting.Id]);
@@ -323,13 +327,15 @@ public sealed class PrivateAccessGrantApiTests(
     {
         var named = Grant(Data.TenantId, "member-a");
         var unregistered = Grant(Data.TenantId, "member-a");
-        await Fixture.Database.GetCollection<PrivateAccessGrant>("PrivateAccessGrants").InsertManyAsync(
-        [
-            named,
-            unregistered,
-            Grant(Data.TenantId, "member-b"),
-            Grant(ObjectId.GenerateNewId().ToString(), "member-a"),
-        ]);
+        await Fixture.Database
+            .GetCollection<PrivateAccessGrant>("PrivateAccessGrants")
+            .InsertManyAsync(
+            [
+                named,
+                unregistered,
+                Grant(Data.TenantId, "member-b"),
+                Grant(ObjectId.GenerateNewId().ToString(), "member-a"),
+            ]);
         await Fixture.DbContext.ResourceRegistrations.InsertManyAsync(
         [
             ResourceRegistrationFactory.Create(
@@ -358,7 +364,9 @@ public sealed class PrivateAccessGrantApiTests(
             .OrderBy(item => item.ResourceName is null)
             .ToArray();
         Assert.Equal([named.Id, unregistered.Id], grants.Select(item => item.Id));
-        Assert.Equal([named.ResourceGroupId, unregistered.ResourceGroupId], grants.Select(item => item.ResourceGroupId));
+        Assert.Equal(
+            [named.ResourceGroupId, unregistered.ResourceGroupId],
+            grants.Select(item => item.ResourceGroupId));
         Assert.Equal(["orders-cache", null], grants.Select(item => item.ResourceName));
         using var all = await Client.GetAsync("/api/v1/private-access/grants/manage");
         Assert.Equal(3, (await all.Content.ReadFromJsonAsync<ManagedPrivateAccessGrantDto[]>())!.Length);
@@ -377,7 +385,8 @@ public sealed class PrivateAccessGrantApiTests(
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
         Assert.Contains("private-access.grant-unavailable", await response.Content.ReadAsStringAsync());
-        var denied = await Fixture.Database.GetCollection<PrivateAccessAudit>("PrivateAccessAudit")
+        var denied = await Fixture.Database
+            .GetCollection<PrivateAccessAudit>("PrivateAccessAudit")
             .Find(item => item.GrantId == other.Id)
             .SingleAsync();
         Assert.Equal(
@@ -437,16 +446,19 @@ public sealed class PrivateAccessGrantApiTests(
         return (GrantForResource(redis.Id, deployment.Id, "redis"), deployment);
     }
 
-    private Task RegisterAsync(string resourceType, string resourceId, string resourceGroupId, string name) =>
-        Fixture.DbContext.ResourceRegistrations.InsertOneAsync(
-            ResourceRegistrationFactory.Create(
-                Data.TenantId,
-                resourceGroupId,
-                ResourceTypeId.Create(resourceType),
-                resourceId,
-                name,
-                owningPluginId: null,
-                new ResourceRegistrationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow)));
+    private Task RegisterAsync(
+        string resourceType,
+        string resourceId,
+        string resourceGroupId,
+        string name) => Fixture.DbContext.ResourceRegistrations.InsertOneAsync(
+        ResourceRegistrationFactory.Create(
+            Data.TenantId,
+            resourceGroupId,
+            ResourceTypeId.Create(resourceType),
+            resourceId,
+            name,
+            owningPluginId: null,
+            new ResourceRegistrationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow)));
 
     private Task SetViewerAsync() => SetRoleAsync(TenantRole.Viewer);
 

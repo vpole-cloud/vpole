@@ -57,10 +57,7 @@ public sealed class RuntimeCellRecoveryPersistence(
                         verification,
                         cancellationToken: ct);
                     if (replacement.ModifiedCount == 1)
-                        await storeOutboxWrites(
-                            transaction.Session,
-                            [verification.ToVerificationWrite()],
-                            ct);
+                        await storeOutboxWrites(transaction.Session, [verification.ToVerificationWrite()], ct);
                     break;
 
                 case VerifyingRuntimeCellState:

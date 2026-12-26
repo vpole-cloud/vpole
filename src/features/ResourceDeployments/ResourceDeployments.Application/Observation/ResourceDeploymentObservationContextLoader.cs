@@ -38,9 +38,7 @@ public sealed class ResourceDeploymentObservationContextLoader(
         {
             Enabled: true, DeletionRequested: false, ConnectionVersion: > 0,
         } current
-            ? new ResourceDeploymentObservationContext(
-                deployment.ToReconciliationSnapshot(),
-                current.ConnectionVersion)
+            ? new ResourceDeploymentObservationContext(deployment.ToReconciliationSnapshot(), current.ConnectionVersion)
             : null;
     }
 

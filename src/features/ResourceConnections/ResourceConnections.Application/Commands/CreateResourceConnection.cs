@@ -108,11 +108,8 @@ internal sealed class CreateResourceConnectionHandler(
             resolved.Destination.ResourceId,
             command.Endpoint);
         return await transaction.RunAsync<ResourceConnectionCommandOutcome>(
-            async (session, token) => await creation.CreateAsync(
-                    resolved.ConnectionId,
-                    definition,
-                    session,
-                    token) switch
+            async (session, token) =>
+                await creation.CreateAsync(resolved.ConnectionId, definition, session, token) switch
                 {
                     ResourceConnection connection => await SavedAsync(connection, session, token),
                     ConnectionResourceMissing error => Refused(error),
@@ -142,11 +139,7 @@ internal sealed class CreateResourceConnectionHandler(
         IClientSessionHandle session,
         CancellationToken cancellationToken) => new ActorCommandWritten<ResourceConnectionCommandOutcome>(
         new ResourceConnectionSaved(connection.Id, connection.Generation),
-        await auditEntries.MutationAsync(
-            connection,
-            ResourceConnectionAudit.Created,
-            session,
-            cancellationToken));
+        await auditEntries.MutationAsync(connection, ResourceConnectionAudit.Created, session, cancellationToken));
 
     private static ActorCommandStep<ResourceConnectionCommandOutcome> Refused(ResourceConnectionCommandError error) =>
         new ActorCommandRefused<ResourceConnectionCommandOutcome>(error);

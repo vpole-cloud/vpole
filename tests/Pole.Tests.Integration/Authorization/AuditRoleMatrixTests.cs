@@ -13,21 +13,22 @@ public sealed class AuditRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "read tenant history",
-            "GET",
-            "/api/v1/audit-records",
-            AuditPermissions.TenantRead,
-            TenantRole.Admin),
-        new GuardedAction(
-            "read resource timeline",
-            "GET",
-            $"/api/v1/audit-records/resource?resourceType=pole%2Fweb-service&resourceId={GuardedAction.NewId()}",
-            AuditPermissions.ResourceRead,
-            TenantRole.Viewer),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "read tenant history",
+                "GET",
+                "/api/v1/audit-records",
+                AuditPermissions.TenantRead,
+                TenantRole.Admin),
+            new GuardedAction(
+                "read resource timeline",
+                "GET",
+                $"/api/v1/audit-records/resource?resourceType=pole%2Fweb-service&resourceId={GuardedAction.NewId()}",
+                AuditPermissions.ResourceRead,
+                TenantRole.Viewer),
+        };
 
     [Theory]
     [MemberData(nameof(Actions))]

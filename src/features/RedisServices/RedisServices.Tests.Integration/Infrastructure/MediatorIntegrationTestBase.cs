@@ -83,7 +83,8 @@ public abstract class MediatorIntegrationTestBase(
         _scope = _serviceProvider.CreateScope();
         // The handlers run as the signed-in user that the HTTP middleware would establish.
         Services.GetRequiredService<ActorContext>()
-            .Establish(new UserActor(RedisTestData.User.UserId, RedisTestData.User.Email, IsPlatformAdministrator: false));
+            .Establish(
+                new UserActor(RedisTestData.User.UserId, RedisTestData.User.Email, IsPlatformAdministrator: false));
     }
 
     protected virtual void ConfigureServices(IServiceCollection services)

@@ -159,9 +159,7 @@ public sealed class UserControlPlaneTests(
         Assert.Equal("pole/tenant.created", tenantRecord.ActionId);
         Assert.Equal(AuditRecordVisibility.Administrators, tenantRecord.Visibility);
         Assert.Equal(platformTenantRecord.Changes, tenantRecord.Changes);
-        Assert.Equal(
-            [owner.Id],
-            platformTenantRecord.Subjects.Skip(1).Select(subject => subject.Id));
+        Assert.Equal([owner.Id], platformTenantRecord.Subjects.Skip(1).Select(subject => subject.Id));
     }
 
     [Fact]
@@ -364,7 +362,8 @@ public sealed class UserControlPlaneTests(
         Assert.True(outcome is AccountSetupRequested);
         Assert.Equal(1L, await Fixture.DbContext.CountAllOutboxMessagesAsync("pole.users/v1/account-setup-requested"));
         var record = Assert.Single(await Database.PlatformAuditRecordsAsync("pole/user.account-setup-requested"));
-        Assert.Equal(("pole/user", "user-1", "user@example.com"),
+        Assert.Equal(
+            ("pole/user", "user-1", "user@example.com"),
             (record.Subjects[0].Type, record.Subjects[0].Id, record.Subjects[0].Name));
     }
 

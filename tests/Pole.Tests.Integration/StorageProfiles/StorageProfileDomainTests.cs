@@ -118,8 +118,10 @@ public sealed class StorageProfileDomainTests
 
         Assert.Equal([mapping], Remap(profile, StorageProfileTargetMapping.Create(upper, "standard")));
         Assert.Equal([target], profile.ChangedTargetMappings([StorageProfileTargetMapping.Create(upper, "fast")]));
-        Assert.Throws<ArgumentException>(() =>
-            Remap(profile, mapping, StorageProfileTargetMapping.Create(upper, "standard")));
+        Assert.Throws<ArgumentException>(() => Remap(
+            profile,
+            mapping,
+            StorageProfileTargetMapping.Create(upper, "standard")));
     }
 
     [Fact]

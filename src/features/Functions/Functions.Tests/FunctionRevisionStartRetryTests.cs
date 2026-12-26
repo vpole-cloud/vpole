@@ -49,8 +49,7 @@ public sealed class FunctionRevisionStartRetryTests
         await start.SendAsync(provider);
 
         var harness = provider.GetRequiredService<ITestHarness>();
-        Assert.True(
-            await harness.Consumed.Any<FunctionRevisionCreatedEvent>(message => message.Exception is null));
+        Assert.True(await harness.Consumed.Any<FunctionRevisionCreatedEvent>(message => message.Exception is null));
         Assert.Equal(4, start.Attempts);
         Assert.Equal(
             [new FunctionRevisionFailure("kubernetes-apply", "Kubernetes answered HTTP 503.")],
@@ -106,14 +105,22 @@ public sealed class FunctionRevisionStartRetryTests
         {
             var services = new ServiceCollection();
             services.AddLogging();
-            services.AddSingleton<LoadFunctionRevisionProvisioningSubject>((_, _, _, _) =>
-                Task.FromResult<FunctionRevisionProvisioningSubject?>(
-                    new FunctionRevisionProvisioningSubject(created.FunctionApp, created.Revision)));
-            services.AddSingleton<LoadFunctionAppById>((_, _, _) => throw new NotSupportedException());
+            services.AddSingleton<LoadFunctionRevisionProvisioningSubject>((
+                _, _,
+                _, _) => Task.FromResult<FunctionRevisionProvisioningSubject?>(
+                new FunctionRevisionProvisioningSubject(created.FunctionApp, created.Revision)));
+            services.AddSingleton<LoadFunctionAppById>((
+                _, _,
+                _) => throw new NotSupportedException());
             services.AddSingleton<LoadExactResourceDeploymentRuntimePlacement>((_, _) =>
                 throw new NotSupportedException());
-            services.AddSingleton<FailFunctionRevision>((_, _, _, _, _, _) => throw new NotSupportedException());
-            services.AddSingleton<RecordFunctionRevisionStartFailure>((_, failure, _) =>
+            services.AddSingleton<FailFunctionRevision>((
+                _, _,
+                _, _,
+                _, _) => throw new NotSupportedException());
+            services.AddSingleton<RecordFunctionRevisionStartFailure>((
+                _, failure,
+                _) =>
             {
                 StoredChecks.Add(failure);
                 return Task.FromResult<RecordFunctionRevisionStartFailureOutcome>(new FunctionRevisionStartDeferred());

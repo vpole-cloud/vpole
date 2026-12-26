@@ -170,7 +170,10 @@ public sealed class DeploymentTargetWorkloadConfigurationTests
         Assert.Equal(target.WorkloadConfiguration.Revision + 1, configured.WorkloadConfiguration.Revision);
         Assert.Equal(configured.Revision, unchanged.Revision);
 
-        static DeploymentTarget Reconfigure(DeploymentTarget target, string[] cidrs, int[] ports) => target.Reconfigure(
+        static DeploymentTarget Reconfigure(
+            DeploymentTarget target,
+            string[] cidrs,
+            int[] ports) => target.Reconfigure(
             target.DisplayName,
             target.Enabled,
             target.AcceptsWorkloads,

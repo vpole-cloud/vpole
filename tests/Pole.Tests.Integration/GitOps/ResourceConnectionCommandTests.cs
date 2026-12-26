@@ -91,9 +91,7 @@ public sealed class ResourceConnectionCommandTests(
         Saved(await SendAsync(Creation(Declared)));
         var before = await CountsAsync();
 
-        Assert.Equal(
-            new ConnectionNameAlreadyExists(Declared),
-            Refused(await SendAsync(Creation(Declared))));
+        Assert.Equal(new ConnectionNameAlreadyExists(Declared), Refused(await SendAsync(Creation(Declared))));
         await AssertBlockedAsync(await Apply(Declaration()), nameof(DeclarationAdoptionRequired));
 
         Assert.Equal(before, await CountsAsync());
@@ -125,7 +123,9 @@ public sealed class ResourceConnectionCommandTests(
                      Creation() with { Source = new ResourceReference("RedisService", "missing") },
                      Creation() with { Destination = new ResourceReference("RedisService", "missing") },
                  })
-            Assert.Equal("missing", Assert.IsType<TenantResourceNotFound>(Rejection(await SendAsync(command))).ResourceId);
+            Assert.Equal(
+                "missing",
+                Assert.IsType<TenantResourceNotFound>(Rejection(await SendAsync(command))).ResourceId);
         Assert.NotEqual(
             RepositoryPipelineStatus.ConfigurationApplied,
             (await Apply(Declaration(destination: "missing"))).Status);
@@ -169,7 +169,8 @@ public sealed class ResourceConnectionCommandTests(
                  })
             Assert.Equal(
                 field,
-                Assert.Single(Assert.IsType<RequestValidationRejected>(Rejection(await SendAsync(command))).Errors).Key);
+                Assert.Single(Assert.IsType<RequestValidationRejected>(Rejection(await SendAsync(command))).Errors)
+                    .Key);
         Assert.Equal(
             "source.kind",
             Assert.Single(
@@ -191,8 +192,7 @@ public sealed class ResourceConnectionCommandTests(
         var before = await CountsAsync();
 
         Assert.IsType<ConnectionSourceUnsupported>(
-            Refused(
-                await SendAsync(Creation() with { Source = new ResourceReference("SeaweedFSService", "files") })));
+            Refused(await SendAsync(Creation() with { Source = new ResourceReference("SeaweedFSService", "files") })));
         Assert.IsType<ConnectionEndpointUnsupported>(
             Refused(
                 await SendAsync(
@@ -237,7 +237,8 @@ public sealed class ResourceConnectionCommandTests(
     [Theory]
     [InlineData(Source)]
     [InlineData(Destination)]
-    public async Task A_user_connects_the_services_that_were_authorized_and_not_the_ones_with_their_names_now(string moved)
+    public async Task A_user_connects_the_services_that_were_authorized_and_not_the_ones_with_their_names_now(
+        string moved)
     {
         await ApplyServicesAsync();
         var (source, destination) = (await ServiceAsync(Source), await ServiceAsync(Destination));
@@ -330,8 +331,9 @@ public sealed class ResourceConnectionCommandTests(
         var before = await CountsAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(Creation(), new Automation()));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            SendAsync(new DeleteResourceConnection(Data.TenantId, Declared), new Automation()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(
+            new DeleteResourceConnection(Data.TenantId, Declared),
+            new Automation()));
 
         Assert.Equal(before, await CountsAsync());
     }
@@ -435,8 +437,7 @@ public sealed class ResourceConnectionCommandTests(
                      new ResourceConnectionPlanningVersion(current.Id, current.Revision, current.ReferenceFence),
                  })
             Assert.IsType<ResourceConnectionGitOwned>(
-                Refused(
-                    await SendAsync(new DeleteResourceConnection(Data.TenantId, Declared, Accepted: accepted))));
+                Refused(await SendAsync(new DeleteResourceConnection(Data.TenantId, Declared, Accepted: accepted))));
 
         Assert.Equal(before, await CountsAsync());
         Assert.IsType<ActiveResourceConnection>((await ConnectionAsync(Declared)).Lifecycle);
@@ -492,9 +493,7 @@ public sealed class ResourceConnectionCommandTests(
     {
         var groups = await DbContext.ResourceGroups.Find(FilterDefinition<ResourceGroup>.Empty).ToListAsync();
         return new ResourceGroupRoles(
-            groups.ToDictionary(
-                group => group.Id,
-                group => group.Name == SourceGroup ? source : destination));
+            groups.ToDictionary(group => group.Id, group => group.Name == SourceGroup ? source : destination));
     }
 
     /// <summary>The service keeps its ID under another name, and a new one gets its old name.</summary>
@@ -505,7 +504,10 @@ public sealed class ResourceConnectionCommandTests(
         await RedisResources.InsertOneAsync(service with { Id = Id() });
     }
 
-    private async Task AssertConnectsAsync(string name, string sourceId, string destinationId)
+    private async Task AssertConnectsAsync(
+        string name,
+        string sourceId,
+        string destinationId)
     {
         var connection = await ConnectionAsync(name);
         Assert.Equal((sourceId, destinationId), (connection.SourceResourceId, connection.DestinationResourceId));
@@ -541,10 +543,9 @@ public sealed class ResourceConnectionCommandTests(
         return Assert.IsType<ResourceConnectionSaved>(outcome.Value);
     }
 
-    private static object Refused(MediatorResult<ResourceConnectionCommandOutcome> result) =>
-        Assert.IsType<ResourceConnectionCommandError>(
-                Assert.IsType<ResourceConnectionCommandOutcome>(result.Value).Value)
-            .Value!;
+    private static object Refused(MediatorResult<ResourceConnectionCommandOutcome> result) => Assert
+        .IsType<ResourceConnectionCommandError>(Assert.IsType<ResourceConnectionCommandOutcome>(result.Value).Value)
+        .Value!;
 
     private static IMediatorRejection Rejection(MediatorResult<ResourceConnectionCommandOutcome> result) =>
         Assert.IsType<PipelineRejected>(result.Value).Reason;

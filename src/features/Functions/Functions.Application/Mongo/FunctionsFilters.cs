@@ -259,17 +259,20 @@ internal static class FunctionRevisionLifecycleFilters
         Status<TStatus>());
 
     /// <summary>The revision still waits for its start, and no other check has failed since it was read.</summary>
-    public static FilterDefinition<FunctionRevision> ProvisioningAfterStartFailures(
-        FunctionRevision revision,
-        FunctionRevisionStartFailures? failures) => Builders<FunctionRevision>.Filter.And(
-        RevisionInStatus<ProvisioningFunctionRevisionStatus>(revision.TenantId, revision.FunctionAppId, revision.Id),
-        failures is null
-            ? Builders<FunctionRevision>.Filter.Eq(
-                item => ((ProvisioningFunctionRevisionStatus)item.Status).StartFailures,
-                null)
-            : Builders<FunctionRevision>.Filter.Eq(
-                item => ((ProvisioningFunctionRevisionStatus)item.Status).StartFailures!.Count,
-                failures.Count));
+    public static FilterDefinition<FunctionRevision>
+        ProvisioningAfterStartFailures(FunctionRevision revision, FunctionRevisionStartFailures? failures) =>
+        Builders<FunctionRevision>.Filter.And(
+            RevisionInStatus<ProvisioningFunctionRevisionStatus>(
+                revision.TenantId,
+                revision.FunctionAppId,
+                revision.Id),
+            failures is null
+                ? Builders<FunctionRevision>.Filter.Eq(
+                    item => ((ProvisioningFunctionRevisionStatus)item.Status).StartFailures,
+                    null)
+                : Builders<FunctionRevision>.Filter.Eq(
+                    item => ((ProvisioningFunctionRevisionStatus)item.Status).StartFailures!.Count,
+                    failures.Count));
 
     public static FilterDefinition<FunctionRevision> RevisionInOneOfStatuses(
         string tenantId,
@@ -488,24 +491,23 @@ internal static class FunctionInvocationDispatchSubjectFilters
             Builders<FunctionApp>.Filter.Eq(app => app.DesiredState, FunctionAppDesiredState.Enabled));
 
     /// <remarks>A replaced revision without a stored moment has no end for its timer runs.</remarks>
-    public static FilterDefinition<FunctionRevision> DispatchableRevision(
-        FunctionInvocation invocation,
-        DateTimeOffset nowUtc) =>
+    public static FilterDefinition<FunctionRevision>
+        DispatchableRevision(FunctionInvocation invocation, DateTimeOffset nowUtc) =>
         Builders<FunctionRevision>.Filter.And(
             Builders<FunctionRevision>.Filter.Eq(revision => revision.TenantId, invocation.TenantId),
             Builders<FunctionRevision>.Filter.Eq(revision => revision.FunctionAppId, invocation.FunctionAppId),
             Builders<FunctionRevision>.Filter.Eq(revision => revision.Id, invocation.RevisionId),
             Builders<FunctionRevision>.Filter.Or(
                 Builders<FunctionRevision>.Filter
-                    .OfType<FunctionRevisionStatus, ActiveFunctionRevisionStatus>(revision => revision.Status),
-                Builders<FunctionRevision>.Filter
-                    .OfType<FunctionRevisionStatus, DrainingFunctionRevisionStatus>(
-                        new ExpressionFieldDefinition<FunctionRevision, FunctionRevisionStatus>(revision =>
-                            revision.Status),
-                        Builders<DrainingFunctionRevisionStatus>.Filter.Not(
-                            Builders<DrainingFunctionRevisionStatus>.Filter.Lte(
-                                status => status.DrainingSinceUtc,
-                                nowUtc - FunctionRevision.TimerAttemptsWhileDraining)))));
+                    .OfType<FunctionRevisionStatus, ActiveFunctionRevisionStatus>(revision =>
+                        revision.Status),
+                Builders<FunctionRevision>.Filter.OfType<FunctionRevisionStatus, DrainingFunctionRevisionStatus>(
+                    new ExpressionFieldDefinition<FunctionRevision, FunctionRevisionStatus>(revision =>
+                        revision.Status),
+                    Builders<DrainingFunctionRevisionStatus>.Filter.Not(
+                        Builders<DrainingFunctionRevisionStatus>.Filter.Lte(
+                            status => status.DrainingSinceUtc,
+                            nowUtc - FunctionRevision.TimerAttemptsWhileDraining)))));
 }
 
 internal static class FunctionTimerOccurrenceFilters

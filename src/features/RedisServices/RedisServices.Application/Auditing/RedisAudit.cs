@@ -41,8 +41,11 @@ internal static class RedisAudit
         string actionId,
         IReadOnlyList<AuditChange>? changes = null) => new(actionId, [Subject(redis)], changes ?? []);
 
-    private static AuditSubject Subject(Redis redis) =>
-        new(RedisResourceDeployment.ResourceType.Value, redis.Id, redis.Name, redis.ResourceGroupId);
+    private static AuditSubject Subject(Redis redis) => new(
+        RedisResourceDeployment.ResourceType.Value,
+        redis.Id,
+        redis.Name,
+        redis.ResourceGroupId);
 
     /// <summary>Initial storage and compute of a new Redis service, named by profile display names.</summary>
     public static IReadOnlyList<AuditChange> CreationChanges(

@@ -170,16 +170,9 @@ public static class ResourceGroupScopeTestPersistence
         string name)
     {
         var destination = TelemetryDestinationFactory.Create(
-            new TelemetryDestinationFactory.Placement(
-                tenantId,
-                resourceGroupId,
-                ObjectId.GenerateNewId().ToString()),
+            new TelemetryDestinationFactory.Placement(tenantId, resourceGroupId, ObjectId.GenerateNewId().ToString()),
             name,
-            ExternalTelemetrySettings.Create(
-                "https://otlp.example.test",
-                OtlpProtocol.Grpc,
-                [],
-                new SystemTrustTls()),
+            ExternalTelemetrySettings.Create("https://otlp.example.test", OtlpProtocol.Grpc, [], new SystemTrustTls()),
             new TelemetryDestinationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow));
         await store.Database.TelemetryDestinations().InsertOneAsync(destination);
         return destination;
@@ -317,14 +310,14 @@ public static class ResourceGroupScopeTestPersistence
             destinationGroupId,
             "redis",
             ConnectionTargetSnapshot.Create(
-                    "target",
-                    ObjectId.GenerateNewId().ToString(),
-                    "cell",
-                    "namespace",
-                    "service",
-                    6379,
-                    6379,
-                    new ConnectionSourcePlacement(ObjectId.GenerateNewId().ToString(), "cell", "namespace")));
+                "target",
+                ObjectId.GenerateNewId().ToString(),
+                "cell",
+                "namespace",
+                "service",
+                6379,
+                6379,
+                new ConnectionSourcePlacement(ObjectId.GenerateNewId().ToString(), "cell", "namespace")));
         await database.ResourceConnections().InsertOneAsync(connection);
         return connection;
     }

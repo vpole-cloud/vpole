@@ -28,17 +28,18 @@ public sealed class TenantWideViewsGroupOnlyTests(
 
     private readonly TestResourceGroupAccess groupAccess = new();
 
-    public static TheoryData<string, string> TenantWideViews => new()
-    {
-        { $"/api/v1/domain-zones/{GuardedAction.NewId()}/bindings", DomainsPermissions.Read },
-        { "/api/v1/gitops/sources", GitOpsPermissions.Read },
-        { $"/api/v1/gitops/sources/{GuardedAction.NewId()}/runs", GitOpsPermissions.Read },
-        { $"/api/v1/gitops/sources/{GuardedAction.NewId()}/resources", GitOpsPermissions.Read },
-        { "/api/v1/git-provider-connections", GitProvidersPermissions.Read },
-        { "/api/v1/tenant-quotas/usage", QuotasPermissions.Read },
-        { "/api/v1/audit-records", AuditPermissions.TenantRead },
-        { "/api/v1/private-access/grants/manage", PrivateAccessPermissions.GrantsManage },
-    };
+    public static TheoryData<string, string> TenantWideViews =>
+        new()
+        {
+            { $"/api/v1/domain-zones/{GuardedAction.NewId()}/bindings", DomainsPermissions.Read },
+            { "/api/v1/gitops/sources", GitOpsPermissions.Read },
+            { $"/api/v1/gitops/sources/{GuardedAction.NewId()}/runs", GitOpsPermissions.Read },
+            { $"/api/v1/gitops/sources/{GuardedAction.NewId()}/resources", GitOpsPermissions.Read },
+            { "/api/v1/git-provider-connections", GitProvidersPermissions.Read },
+            { "/api/v1/tenant-quotas/usage", QuotasPermissions.Read },
+            { "/api/v1/audit-records", AuditPermissions.TenantRead },
+            { "/api/v1/private-access/grants/manage", PrivateAccessPermissions.GrantsManage },
+        };
 
     protected override void ConfigureTestServices(IServiceCollection services) => groupAccess.ReplaceIn(services);
 

@@ -45,10 +45,7 @@ internal static class TenantAccessAudit
                 MemberRoleChanged,
                 AuditVisibility.Administrators,
                 [RoleField, ResourceGroupRolesField]),
-            new TenantAuditAction(
-                MemberRemoved,
-                AuditVisibility.Administrators,
-                [RoleField, ResourceGroupRolesField]),
+            new TenantAuditAction(MemberRemoved, AuditVisibility.Administrators, [RoleField, ResourceGroupRolesField]),
         ]);
 
     public static TenantAuditActions InvitationActions { get; } = new(
@@ -125,9 +122,7 @@ internal static class TenantAccessAudit
     }
 
     /// <summary>One change with the ended and the granted group roles, or none when they are equal.</summary>
-    public static IReadOnlyList<AuditChange> GroupRoleChanges(
-        TenantRoleAssignment? before,
-        TenantRoleAssignment? after)
+    public static IReadOnlyList<AuditChange> GroupRoleChanges(TenantRoleAssignment? before, TenantRoleAssignment? after)
     {
         var groupsBefore = before?.ResourceGroupRoles ?? [];
         var groupsAfter = after?.ResourceGroupRoles ?? [];
@@ -155,9 +150,8 @@ internal static class TenantAccessAudit
 
     private static AuditSubject GroupSubject(string id, string name) => new(ResourceGroupNamespace, id, name, id);
 
-    public static AppendTenantAuditRecordRequest InvitationCreatedRecord(
-        TenantInvitation invitation,
-        AuditActor actor) => new(
+    public static AppendTenantAuditRecordRequest
+        InvitationCreatedRecord(TenantInvitation invitation, AuditActor actor) => new(
         invitation.TenantId,
         InvitationCreated,
         actor,
@@ -180,9 +174,13 @@ internal static class TenantAccessAudit
             [Subject(after)],
             RoleChanges(before.Assignment(), after.Assignment()));
 
-    public static AppendTenantAuditRecordRequest InvitationRevokedRecord(
-        TenantInvitation invitation,
-        AuditActor actor) => new(invitation.TenantId, InvitationRevoked, actor, [Subject(invitation)], []);
+    public static AppendTenantAuditRecordRequest
+        InvitationRevokedRecord(TenantInvitation invitation, AuditActor actor) => new(
+        invitation.TenantId,
+        InvitationRevoked,
+        actor,
+        [Subject(invitation)],
+        []);
 
     /// <summary>A pending invitation's role in a deleted group ended; the invitation keeps its other roles.</summary>
     public static AppendTenantAuditRecordRequest InvitationGroupRoleEndedRecord(
@@ -225,6 +223,9 @@ internal static class TenantAccessAudit
 
     public static AuditSubject Subject(TenantMember member) => new(MemberNamespace, member.Id, member.Email, null);
 
-    public static AuditSubject Subject(TenantInvitation invitation) =>
-        new(InvitationNamespace, invitation.Id, invitation.Email, null);
+    public static AuditSubject Subject(TenantInvitation invitation) => new(
+        InvitationNamespace,
+        invitation.Id,
+        invitation.Email,
+        null);
 }

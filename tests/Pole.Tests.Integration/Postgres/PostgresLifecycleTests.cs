@@ -123,7 +123,8 @@ public sealed class PostgresLifecycleTests(
         var clusters = Services.GetRequiredService<IMongoCollection<PostgresCluster>>();
         await clusters.UpdateOneAsync(
             item => item.Id == resource.ResourceId,
-            Builders<PostgresCluster>.Update.Set(item => item.Spec.Instances, 3)
+            Builders<PostgresCluster>.Update
+                .Set(item => item.Spec.Instances, 3)
                 .Set(item => item.Spec.ReplicationMode, PostgresReplicationMode.SynchronousHa));
         var provider = Services.GetServices<IDeclarativeResourceLifecycleProvider>()
             .Single(item => item.Kind == "PostgresCluster");

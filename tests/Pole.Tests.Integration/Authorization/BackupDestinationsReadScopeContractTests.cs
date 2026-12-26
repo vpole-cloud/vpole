@@ -33,17 +33,21 @@ public sealed class BackupDestinationsReadScopeContractTests(
 
     protected override bool ListFiltersByResourceGroup => false;
 
-    protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name) =>
-        (await Fixture.DbContext.InsertBackupDestinationAsync(tenantId, resourceGroupId, name)).Id;
+    protected override async Task<string> SeedResourceAsync(
+        string tenantId,
+        string resourceGroupId,
+        string name) => (await Fixture.DbContext.InsertBackupDestinationAsync(tenantId, resourceGroupId, name)).Id;
 
-    protected override Task<long> CountResourcesAsync(string tenantId) =>
-        Fixture.Database.BackupDestinations().CountDocumentsAsync(destination => destination.TenantId == tenantId);
+    protected override Task<long> CountResourcesAsync(string tenantId) => Fixture.Database
+        .BackupDestinations()
+        .CountDocumentsAsync(destination => destination.TenantId == tenantId);
 
     protected override IEnumerable<string> ReadRoutes(string resourceId) => [$"{Route}/{resourceId}"];
 
     protected override async Task<string> StoredStateAsync(string tenantId, string resourceId)
     {
-        var destination = await Fixture.Database.BackupDestinations()
+        var destination = await Fixture.Database
+            .BackupDestinations()
             .Find(item => item.TenantId == tenantId && item.Id == resourceId)
             .SingleAsync();
         return $"revision={destination.Revision};fence={destination.ReferenceFence};storage={destination.Storage}";
@@ -72,8 +76,9 @@ public sealed class BackupDestinationsReadScopeContractTests(
             ExpectedRevision = StaleRevision,
         });
 
-    protected override GuardedAction Create(string resourceGroupId) =>
-        CreateWith(resourceGroupId, ObjectId.GenerateNewId().ToString());
+    protected override GuardedAction Create(string resourceGroupId) => CreateWith(
+        resourceGroupId,
+        ObjectId.GenerateNewId().ToString());
 
     /// <summary>The destination list is one array of every visible destination.</summary>
     protected override async Task<IReadOnlyList<string>> ReadAllPagesAsync(string? resourceGroupId, int expectedTotal)
@@ -107,7 +112,8 @@ public sealed class BackupDestinationsReadScopeContractTests(
     {
         GroupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Viewer });
+            new Dictionary<string, TenantRole>
+                { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Viewer });
         var credential = await SeedSecretAsync(VisibleC.Id);
         var before = await CountResourcesAsync(Data.TenantId);
 
@@ -124,7 +130,10 @@ public sealed class BackupDestinationsReadScopeContractTests(
         TenantRole.Member,
         Body("scoped-create", resourceGroupId, credentialSecretId));
 
-    private static DestinationBody Body(string name, string resourceGroupId, string credentialSecretId) => new(
+    private static DestinationBody Body(
+        string name,
+        string resourceGroupId,
+        string credentialSecretId) => new(
         name,
         resourceGroupId,
         ObjectId.GenerateNewId().ToString(),

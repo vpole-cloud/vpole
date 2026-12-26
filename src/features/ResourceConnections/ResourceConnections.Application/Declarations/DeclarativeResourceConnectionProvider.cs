@@ -265,20 +265,20 @@ internal sealed class DeclarativeResourceConnectionProvider(
             request.Resource.ResourceId,
             current.Version.Documents.ToDictionary(item => item.DocumentId, item => item.Revision))!;
         return await mediator.Send(
-            new DeleteResourceConnection(
-                request.Authority.TenantId,
-                request.Resource.Address.Name,
-                Accepted: expected),
-            cancellationToken) switch
-        {
-            ResourceConnectionCommandOutcome outcome => outcome switch
+                new DeleteResourceConnection(
+                    request.Authority.TenantId,
+                    request.Resource.Address.Name,
+                    Accepted: expected),
+                cancellationToken) switch
             {
-                ResourceConnectionSaved => new GitLifecycleRemovalRequested(),
-                ResourceConnectionCommandError error => Refused(error),
-            },
-            // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
-            PipelineRejected => new DeclarationReadBlocked(new ConnectionDeclarationUnavailable()),
-        };
+                ResourceConnectionCommandOutcome outcome => outcome switch
+                {
+                    ResourceConnectionSaved => new GitLifecycleRemovalRequested(),
+                    ResourceConnectionCommandError error => Refused(error),
+                },
+                // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+                PipelineRejected => new DeclarationReadBlocked(new ConnectionDeclarationUnavailable()),
+            };
     }
 
     private static RemoveLifecycleResourceOutcome Refused(ResourceConnectionCommandError error) => error switch
@@ -288,10 +288,9 @@ internal sealed class DeclarativeResourceConnectionProvider(
         ResourceConnectionNameNotFound or ResourceConnectionDeletionConflict or ResourceConnectionVersionChanged =>
             new DeclarationPreconditionsChanged(),
         // Only a creation has these answers.
-        ConnectionNameAlreadyExists or ConnectionSourceUnsupported or ConnectionEndpointUnsupported or
-            ConnectionResourceMissing or ConnectionSourceHasNoPlacements or ConnectionPlacementDeleting or
-            ConnectionDestinationTargetMissing =>
-            new DeclarationReadBlocked(new ConnectionDeclarationUnavailable()),
+        ConnectionNameAlreadyExists or ConnectionSourceUnsupported or ConnectionEndpointUnsupported
+            or ConnectionResourceMissing or ConnectionSourceHasNoPlacements or ConnectionPlacementDeleting
+            or ConnectionDestinationTargetMissing => new DeclarationReadBlocked(new ConnectionDeclarationUnavailable()),
     };
 
     public string Kind => ResourceKind;
@@ -299,8 +298,8 @@ internal sealed class DeclarativeResourceConnectionProvider(
     public int MaximumNameLength => ResourceConnectionName.MaximumLength;
 
     /// <summary>The type of a kind that a connection can start or end at, or null for any other kind.</summary>
-    private ResourceTypeId? TypeOf(string kind) =>
-        resourceTypes.FindKind(kind)?.Named is { } named && ResourceTypeId.Create(named.Name) is var type &&
+    private ResourceTypeId? TypeOf(string kind) => resourceTypes.FindKind(kind)?.Named is { } named &&
+        ResourceTypeId.Create(named.Name) is var type &&
         (endpoints.SupportsSource(type) || endpoints.SupportsDestination(type))
             ? type
             : null;
@@ -411,22 +410,26 @@ internal sealed class DeclarativeResourceConnectionProvider(
         };
     }
 
-    private static GitOperationResult Failed(GitOperation operation, ResourceConnectionCommandError error) => error switch
-    {
-        ActorDeclined declined => ((GitActorDeclined)declined).Result,
-        ConnectionNameAlreadyExists => new GitOperationResult(
-            operation.ResourceId,
-            new DeclarationPreconditionsChanged()),
-        ConnectionEndpointUnsupported or ConnectionSourceUnsupported => new GitOperationResult(
-            operation.ResourceId,
-            new ConnectionDeclarationEndpointUnavailable()),
-        ConnectionSourceHasNoPlacements or ConnectionDestinationTargetMissing =>
-            new GitOperationResult(operation.ResourceId, new ConnectionDeclarationTopologyUnavailable()),
-        // Only a removal has the answers after these two.
-        ConnectionResourceMissing or ConnectionPlacementDeleting or ResourceConnectionNameNotFound or
-            ResourceConnectionVersionChanged or ResourceConnectionDeletionConflict or ResourceConnectionGitOwned =>
-            new GitOperationResult(operation.ResourceId, new ConnectionDeclarationUnavailable()),
-    };
+    private static GitOperationResult Failed(GitOperation operation, ResourceConnectionCommandError error) =>
+        error switch
+        {
+            ActorDeclined declined => ((GitActorDeclined)declined).Result,
+            ConnectionNameAlreadyExists => new GitOperationResult(
+                operation.ResourceId,
+                new DeclarationPreconditionsChanged()),
+            ConnectionEndpointUnsupported or ConnectionSourceUnsupported => new GitOperationResult(
+                operation.ResourceId,
+                new ConnectionDeclarationEndpointUnavailable()),
+            ConnectionSourceHasNoPlacements or ConnectionDestinationTargetMissing => new GitOperationResult(
+                operation.ResourceId,
+                new ConnectionDeclarationTopologyUnavailable()),
+            // Only a removal has the answers after these two.
+            ConnectionResourceMissing or ConnectionPlacementDeleting or ResourceConnectionNameNotFound
+                or ResourceConnectionVersionChanged or ResourceConnectionDeletionConflict
+                or ResourceConnectionGitOwned => new GitOperationResult(
+                    operation.ResourceId,
+                    new ConnectionDeclarationUnavailable()),
+        };
 
     public async Task<ReadCurrentDeclarationOutcome> ReadCurrentAsync(
         ReadCurrentDeclarationRequest request,

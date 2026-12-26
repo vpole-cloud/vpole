@@ -61,9 +61,7 @@ public sealed class SeaweedFSRetentionTests(
         Clock.Now = Clock.Now.AddSeconds(2);
         using var scope = Case.Host.Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<SeaweedFSRetentionJob>().ProcessAsync(CancellationToken.None);
-        var stored = await Case.Buckets
-            .Find(x => x.Id == bucket.Id)
-            .SingleAsync();
+        var stored = await Case.Buckets.Find(x => x.Id == bucket.Id).SingleAsync();
         Assert.IsType<PurgingSeaweedFSLifecycle>(stored.Lifecycle);
         Assert.True(stored.ReservesName);
         // A retryable purge has not removed the bucket yet, so it records nothing.
@@ -77,9 +75,7 @@ public sealed class SeaweedFSRetentionTests(
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         purge = true;
         await scope.ServiceProvider.GetRequiredService<SeaweedFSRetentionJob>().ProcessAsync(CancellationToken.None);
-        stored = await Case.Buckets
-            .Find(x => x.Id == bucket.Id)
-            .SingleAsync();
+        stored = await Case.Buckets.Find(x => x.Id == bucket.Id).SingleAsync();
         Assert.IsType<DeletedSeaweedFSLifecycle>(stored.Lifecycle);
         Assert.False(stored.ReservesName);
         var purged = Assert.Single(
@@ -306,7 +302,8 @@ public sealed class SeaweedFSRetentionTests(
             new { name = "assets" },
             Json);
         var bucket = await SeaweedFSTestCase.ReadAsync<SeaweedFSBucketDto>(createdBucket, HttpStatusCode.OK);
-        using var deleted = await client.DeleteAsync(Route + serviceId + "/buckets/" + bucket.Id + "?expectedRevision=1");
+        using var deleted
+            = await client.DeleteAsync(Route + serviceId + "/buckets/" + bucket.Id + "?expectedRevision=1");
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
         Clock.Now = Clock.Now.AddSeconds(2);
         using var scope = Case.Host.Services.CreateScope();

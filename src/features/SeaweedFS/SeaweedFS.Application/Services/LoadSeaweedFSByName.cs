@@ -26,8 +26,8 @@ internal sealed class MongoLoadSeaweedFSByName(
     public async Task<SeaweedFSService?> InvokeAsync(
         string tenantId,
         string name,
-        CancellationToken cancellationToken) =>
-        await services.Find(SeaweedFSFilters.ByName(tenantId, name)).FirstOrDefaultAsync(cancellationToken);
+        CancellationToken cancellationToken) => await services.Find(SeaweedFSFilters.ByName(tenantId, name))
+        .FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>Git advances only the planning fence when it enters, so the fence is read again and not compared.</summary>
     public async Task<SeaweedFSService?> ReloadAsync(

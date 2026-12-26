@@ -35,11 +35,7 @@ internal sealed class MongoAppendTenantAuditRecord(
         var created = requests.Select(Create).ToArray();
         return created.Length == 0
             ? Task.CompletedTask
-            : records.InsertManyAsync(
-                session,
-                created,
-                new InsertManyOptions { IsOrdered = true },
-                cancellationToken);
+            : records.InsertManyAsync(session, created, new InsertManyOptions { IsOrdered = true }, cancellationToken);
     }
 
     private static void RequireTransaction(IClientSessionHandle session)

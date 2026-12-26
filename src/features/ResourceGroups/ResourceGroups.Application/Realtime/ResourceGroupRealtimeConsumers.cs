@@ -95,8 +95,11 @@ public sealed class NotifyResourceGroupChangedConsumer(
     public Task HandleAsync(RuntimeCellReconciliationRequestedEvent message, CancellationToken ct = default) =>
         NotifyCellAsync(message.EventCore, message.ResourceGroupId, message.Generation, ct);
 
-    public Task HandleAsync(RuntimeCellReadyEvent message, CancellationToken ct = default) =>
-        NotifyCellAsync(message.EventCore, message.ResourceGroupId, message.Generation, ct);
+    public Task HandleAsync(RuntimeCellReadyEvent message, CancellationToken ct = default) => NotifyCellAsync(
+        message.EventCore,
+        message.ResourceGroupId,
+        message.Generation,
+        ct);
 
     public Task HandleAsync(RuntimeCellReconciliationFailedEvent message, CancellationToken ct = default) =>
         NotifyCellAsync(message.EventCore, message.ResourceGroupId, message.Generation, ct);
@@ -104,8 +107,11 @@ public sealed class NotifyResourceGroupChangedConsumer(
     public Task HandleAsync(RuntimeCellDeletionRequestedEvent message, CancellationToken ct = default) =>
         NotifyCellAsync(message.EventCore, message.ResourceGroupId, message.Generation, ct);
 
-    public Task HandleAsync(RuntimeCellDeletedEvent message, CancellationToken ct = default) =>
-        NotifyCellAsync(message.EventCore, message.ResourceGroupId, message.Generation, ct);
+    public Task HandleAsync(RuntimeCellDeletedEvent message, CancellationToken ct = default) => NotifyCellAsync(
+        message.EventCore,
+        message.ResourceGroupId,
+        message.Generation,
+        ct);
 
     private async Task NotifyGroupAsync(
         EventCore core,

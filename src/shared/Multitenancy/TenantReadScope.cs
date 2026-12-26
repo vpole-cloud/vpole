@@ -128,8 +128,7 @@ public sealed class MembershipResourceGroupAccessResolver : IResourceGroupAccess
     {
         if (context.Role is { } tenantWide && roleQualifies(tenantWide))
             return AllResourceGroups.Instance;
-        return new SelectedResourceGroups(context.ResourceGroupRoles.ByGroup
-            .Where(entry => roleQualifies(entry.Value))
-            .Select(entry => entry.Key));
+        return new SelectedResourceGroups(
+            context.ResourceGroupRoles.ByGroup.Where(entry => roleQualifies(entry.Value)).Select(entry => entry.Key));
     }
 }

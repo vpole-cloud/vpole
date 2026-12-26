@@ -97,7 +97,9 @@ public sealed class SeaweedFSDeletionTests(
         Assert.IsType<ActiveSeaweedFSLifecycle>((await InstanceAsync(Requested)).Lifecycle);
         Assert.All(await ConnectionsAsync(), item => Assert.IsType<ActiveResourceConnection>(item.Lifecycle));
         Assert.Equal(["first", "second"], both.Visible.Select(item => item.Name));
-        Assert.All(both.Visible, item => Assert.Equal((service.Name, Requested), (item.Source.Name, item.Destination.Name)));
+        Assert.All(
+            both.Visible,
+            item => Assert.Equal((service.Name, Requested), (item.Source.Name, item.Destination.Name)));
         Assert.Equal(0, both.HiddenCount);
 
         Saved(await SendAsync(Deletion(both.Confirmation)));
@@ -130,8 +132,8 @@ public sealed class SeaweedFSDeletionTests(
         await ConnectAsync("only", new ResourceReference("WebService", (await CreateWebServiceAsync()).Name));
         var confirmation = (await DeletionAsync()).Confirmation;
         Saved(await SendAsync(Deletion(confirmation)));
-        var (deleting, placement, before) =
-            (await InstanceAsync(Requested), await PlacementAsync(Requested), await CountsAsync());
+        var (deleting, placement, before) = (await InstanceAsync(Requested), await PlacementAsync(Requested),
+            await CountsAsync());
 
         Saved(await SendAsync(Deletion(confirmation)));
         Saved(await SendAsync(Deletion()));
@@ -169,8 +171,10 @@ public sealed class SeaweedFSDeletionTests(
         await ConnectAsync("objects", new ResourceReference("WebService", service.Name));
     }
 
-    private static DeleteSeaweedFS Deletion(IntegrationTestData data, string? confirmation) =>
-        new(data.TenantId, Requested, ConfirmedConnections: confirmation);
+    private static DeleteSeaweedFS Deletion(IntegrationTestData data, string? confirmation) => new(
+        data.TenantId,
+        Requested,
+        ConfirmedConnections: confirmation);
 
     private DeleteSeaweedFS Deletion(string? confirmation = null) => Deletion(Data, confirmation);
 
@@ -202,8 +206,15 @@ public sealed class SeaweedFSDeletionTests(
             endpoint: s3
           """);
 
-    private Task ConnectAsync(string name, ResourceReference source, string destination = Requested) =>
-        Services.ConnectAsync(Data, name, source, new ResourceReference("SeaweedFSService", destination), "s3");
+    private Task ConnectAsync(
+        string name,
+        ResourceReference source,
+        string destination = Requested) => Services.ConnectAsync(
+        Data,
+        name,
+        source,
+        new ResourceReference("SeaweedFSService", destination),
+        "s3");
 
     private Task<List<ResourceConnection>> ConnectionsAsync() =>
         Connections.Find(FilterDefinition<ResourceConnection>.Empty).ToListAsync();
@@ -237,7 +248,12 @@ public sealed class SeaweedFSDeletionTests(
         (await SendAsync(
             new UpdateWebServiceRequest(
                 current.Id,
-                new UpdateWebServiceRequestBody(spec, current.Tags, current.Exposure.Mode, Replicas: 2, ExpectedRevision: current.ActiveRevision),
+                new UpdateWebServiceRequestBody(
+                    spec,
+                    current.Tags,
+                    current.Exposure.Mode,
+                    Replicas: 2,
+                    ExpectedRevision: current.ActiveRevision),
                 current.TenantId,
                 Data.User))).AssertSuccess();
     }

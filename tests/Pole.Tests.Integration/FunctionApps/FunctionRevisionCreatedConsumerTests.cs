@@ -62,7 +62,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId, Data.User))).RequireSuccess();
+                Data.TenantId,
+                Data.User))).RequireSuccess();
         var target = DeploymentTargetNetworkPolicyTests.Attest(
             DeploymentTargetNetworkPolicyTests.Target() with { Id = created.Placement.DeploymentTargetId },
             enforcement,
@@ -132,7 +133,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId, Data.User))).RequireSuccess();
+                Data.TenantId,
+                Data.User))).RequireSuccess();
         var manager = new RecordingKubernetesManager(
             new FunctionRevisionKubernetesOperationError(
                 new FunctionRevisionKubernetesOperationRejected("Kubernetes rejected the manifest.")));
@@ -183,7 +185,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId, Data.User))).RequireSuccess();
+                Data.TenantId,
+                Data.User))).RequireSuccess();
         var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
         var consumer = new FunctionRevisionCreatedConsumer(
             new MongoLoadFunctionRevisionProvisioningSubject(DbContext.FunctionApps, DbContext.FunctionRevisions)
@@ -228,7 +231,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId, Data.User))).RequireSuccess();
+                Data.TenantId,
+                Data.User))).RequireSuccess();
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var fail = Services.GetRequiredService<FailFunctionRevision>();
         (await markReady(Data.TenantId, created.FunctionAppId, created.RevisionId)).RequireLifecycleSuccess();
@@ -273,7 +277,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId, Data.User))).RequireSuccess();
+                Data.TenantId,
+                Data.User))).RequireSuccess();
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var fail = Services.GetRequiredService<FailFunctionRevision>();
         (await markReady(Data.TenantId, created.FunctionAppId, created.RevisionId)).RequireLifecycleSuccess();
@@ -322,7 +327,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId, Data.User))).RequireSuccess();
+                Data.TenantId,
+                Data.User))).RequireSuccess();
         FunctionRevisionKubernetesOperationError dependencyFailure = secretProjectionPending
             ? new FunctionRevisionSecretsUnavailable("Secret projection is not ready.")
             : new FunctionRevisionGatewaySourceUnavailable("The Function gateway source is not configured.");
@@ -392,7 +398,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId, Data.User))).RequireSuccess();
+                Data.TenantId,
+                Data.User))).RequireSuccess();
         var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
         var loadApp = Services.GetRequiredService<LoadFunctionAppById>();
         var consumer = new FunctionRevisionCreatedConsumer(
@@ -768,8 +775,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         var created = await CreateAsync("late-failure");
         await ChangeDeploymentAsync(created, Applied);
         await StoreFailedChecksAsync(created.RevisionId, FunctionRevision.StartChecks - 1);
-        var other = StartingConsumer(
-            new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted()));
+        var other = StartingConsumer(new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted()));
         var manager = new RecordingKubernetesManager(Unavailable())
         {
             // Another handler starts the revision while the apply of this one hangs and then fails.
@@ -973,7 +979,9 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                 stored = await StoredAsync();
             },
         };
-        var late = Consumer(lateManager, AgentProvisioner(lateManager, () => Task.CompletedTask, fails: false, cluster));
+        var late = Consumer(
+            lateManager,
+            AgentProvisioner(lateManager, () => Task.CompletedTask, fails: false, cluster));
 
         await late.HandleAsync(CreatedEvent(created));
 
@@ -1059,8 +1067,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         var app = await AppAsync(created);
         var placement = Assert.IsType<FunctionResourcePlacement>(
             (await new FunctionResourcePlacementResolver(
-                    Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>())
-                .ResolveForStartAsync(app)).Value);
+                Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>()).ResolveForStartAsync(app))
+            .Value);
         var name = new FunctionRevisionInKubernetes(app, await RevisionAsync(created), placement).DeploymentName;
         var provisioner = AgentProvisioner(
             manager,
@@ -1093,17 +1101,15 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         Assert.Null(api.Get<V1Deployment>(placement.KubernetesNamespace, name));
     }
 
-    private static FunctionRevisionKubernetesOperationError Unavailable() =>
-        new(new FunctionRevisionKubernetesUnavailable("Kubernetes answered HTTP 503."));
+    private static FunctionRevisionKubernetesOperationError Unavailable() => new(
+        new FunctionRevisionKubernetesUnavailable("Kubernetes answered HTTP 503."));
 
-    private static bool CreatesDeployment(FakeKubernetesRequest request) =>
-        request.Method == "POST" && request.Path.EndsWith("/deployments", StringComparison.Ordinal);
+    private static bool CreatesDeployment(FakeKubernetesRequest request) => request.Method == "POST" &&
+        request.Path.EndsWith("/deployments", StringComparison.Ordinal);
 
     private async Task<FakeKubernetesApi> KubernetesApiAsync(CreateFunctionAppResponse created)
     {
-        var cell = await DbContext.RuntimeCells
-            .Find(item => item.Id == created.Placement.RuntimeCellId)
-            .SingleAsync();
+        var cell = await DbContext.RuntimeCells.Find(item => item.Id == created.Placement.RuntimeCellId).SingleAsync();
         return new FakeKubernetesApi().AddNamespace(cell.KubernetesNamespace);
     }
 
@@ -1173,8 +1179,9 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                 item => item.Status,
                 new ProvisioningFunctionRevisionStatus { StartFailures = failures }));
 
-    private Task<FunctionRouteBinding> RouteAsync(CreateFunctionAppResponse created) =>
-        DbContext.FunctionRouteBindings.Find(item => item.FunctionAppId == created.FunctionAppId).SingleAsync();
+    private Task<FunctionRouteBinding> RouteAsync(CreateFunctionAppResponse created) => DbContext.FunctionRouteBindings
+        .Find(item => item.FunctionAppId == created.FunctionAppId)
+        .SingleAsync();
 
     private async Task UpdateAsync(CreateFunctionAppResponse created) => (await Mediator.Send(
         new UpdateFunctionAppRequest(
@@ -1566,8 +1573,10 @@ public sealed class FunctionRevisionCreatedConsumerTests(
 
         public void ApplySlice(string deploymentTargetId, V1EndpointSlice slice) => throw new NotSupportedException();
 
-        public void DeleteSlice(string deploymentTargetId, string @namespace, string sliceName) =>
-            throw new NotSupportedException();
+        public void DeleteSlice(
+            string deploymentTargetId,
+            string @namespace,
+            string sliceName) => throw new NotSupportedException();
 
         public void RemoveTarget(string deploymentTargetId) => throw new NotSupportedException();
     }

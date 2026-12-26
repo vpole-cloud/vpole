@@ -272,8 +272,7 @@ public sealed record WebServiceSpec(
     // Immutable collection instances change at HTTP and persistence boundaries.
     public bool HasSameConfiguration(WebServiceSpec other) => Image == other.Image &&
         Autoscaling == other.Autoscaling && Probes == other.Probes && InternetAccess == other.InternetAccess &&
-        Metrics == other.Metrics &&
-        Config.PortMappings.SequenceEqual(other.Config.PortMappings) &&
+        Metrics == other.Metrics && Config.PortMappings.SequenceEqual(other.Config.PortMappings) &&
         SameEntries(Config.EnvironmentVariables, other.Config.EnvironmentVariables) &&
         SameEntries(Config.ConnectionEnvironmentReferences, other.Config.ConnectionEnvironmentReferences) &&
         SameEntries(Config.SecretEnvironmentReferences, other.Config.SecretEnvironmentReferences);

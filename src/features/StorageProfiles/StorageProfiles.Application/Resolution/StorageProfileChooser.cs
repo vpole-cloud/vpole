@@ -22,8 +22,9 @@ internal sealed class StorageProfileChooser(
     private async Task<ChooseStorageProfileOutcome> ResolveAcceptedAsync(
         ChooseStorageProfileRequest request,
         AcceptedStorageProfile accepted,
-        CancellationToken cancellationToken) =>
-        await resolve(Resolution(request, accepted.StorageProfileId), cancellationToken) switch
+        CancellationToken cancellationToken) => await resolve(
+            Resolution(request, accepted.StorageProfileId),
+            cancellationToken) switch
         {
             ResolvedStorageProfile resolved => resolved,
             StorageProfileResolutionError error => error,

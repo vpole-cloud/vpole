@@ -38,19 +38,18 @@ internal static class ResourceConnectionAudit
         actionId,
         [
             .. new[]
-                {
-                    Resource(
-                        connection.SourceResourceTypeId,
-                        connection.SourceResourceId,
-                        connection.SourceResourceGroupId,
-                        resources),
-                    Resource(
-                        connection.DestinationResourceTypeId,
-                        connection.DestinationResourceId,
-                        connection.DestinationResourceGroupId,
-                        resources),
-                }
-                .DistinctBy(subject => (subject.Type, subject.Id)),
+            {
+                Resource(
+                    connection.SourceResourceTypeId,
+                    connection.SourceResourceId,
+                    connection.SourceResourceGroupId,
+                    resources),
+                Resource(
+                    connection.DestinationResourceTypeId,
+                    connection.DestinationResourceId,
+                    connection.DestinationResourceGroupId,
+                    resources),
+            }.DistinctBy(subject => (subject.Type, subject.Id)),
             new AuditSubject(
                 Namespace,
                 connection.Id,
@@ -66,8 +65,7 @@ internal static class ResourceConnectionAudit
         string resourceGroupId,
         IReadOnlyCollection<RegisteredResource> resources)
     {
-        var registered = resources.FirstOrDefault(item =>
-            item.ResourceTypeId.Value == type && item.ResourceId == id);
+        var registered = resources.FirstOrDefault(item => item.ResourceTypeId.Value == type && item.ResourceId == id);
         return new AuditSubject(type, id, registered?.DisplayName ?? id, resourceGroupId);
     }
 }

@@ -25,7 +25,8 @@ public sealed class PlatformAuditRecordReadApiTests(
     public async Task Platform_admin_pages_through_unexpired_records_newest_first()
     {
         var records = await SeedAsync(5);
-        await Fixture.Database.PlatformAuditRecords()
+        await Fixture.Database
+            .PlatformAuditRecords()
             .InsertOneAsync(Record(DateTime.UtcNow.AddDays(-2)) with { ExpiresAtUtc = DateTime.UtcNow.AddMinutes(-1) });
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
 
@@ -59,7 +60,8 @@ public sealed class PlatformAuditRecordReadApiTests(
     [Fact]
     public async Task Platform_admin_reads_no_tenant_records_through_the_platform_log()
     {
-        await Fixture.Database.TenantAuditRecords()
+        await Fixture.Database
+            .TenantAuditRecords()
             .InsertOneAsync(
                 new TenantAuditRecord(
                     ObjectId.GenerateNewId().ToString(),
@@ -69,7 +71,14 @@ public sealed class PlatformAuditRecordReadApiTests(
                     DateTime.UtcNow.AddDays(30),
                     "trace",
                     "correlation",
-                    [new AuditSubjectRecord("pole/web-service", ObjectId.GenerateNewId().ToString(), "orders", null, null)],
+                    [
+                        new AuditSubjectRecord(
+                            "pole/web-service",
+                            ObjectId.GenerateNewId().ToString(),
+                            "orders",
+                            null,
+                            null)
+                    ],
                     new UserAuditActorRecord("user-1", null),
                     AuditRecordVisibility.ResourceReaders,
                     [],
@@ -84,7 +93,8 @@ public sealed class PlatformAuditRecordReadApiTests(
     [Fact]
     public async Task Records_serialize_without_visibility_or_trace_and_filter_by_actor()
     {
-        await Fixture.Database.PlatformAuditRecords()
+        await Fixture.Database
+            .PlatformAuditRecords()
             .InsertManyAsync(
             [
                 Record(DateTime.UtcNow) with { Actor = new SystemAuditActorRecord("pole/tenants") },
@@ -107,7 +117,8 @@ public sealed class PlatformAuditRecordReadApiTests(
     [Fact]
     public async Task Platform_admins_see_the_request_context()
     {
-        await Fixture.Database.PlatformAuditRecords()
+        await Fixture.Database
+            .PlatformAuditRecords()
             .InsertOneAsync(
                 Record(DateTime.UtcNow, new AuditRequestContextRecord("81.2.69.7", "AuditReadTest/1.0", "s-1", null)));
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
@@ -143,9 +154,8 @@ public sealed class PlatformAuditRecordReadApiTests(
         return records;
     }
 
-    private static PlatformAuditRecord Record(
-        DateTime occurredAtUtc,
-        AuditRequestContextRecord? requestContext = null) => new(
+    private static PlatformAuditRecord
+        Record(DateTime occurredAtUtc, AuditRequestContextRecord? requestContext = null) => new(
         ObjectId.GenerateNewId().ToString(),
         "pole/deployment-target.updated",
         new DateTime(occurredAtUtc.Ticks - occurredAtUtc.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc),

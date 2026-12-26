@@ -132,7 +132,8 @@ public sealed class FunctionDriftTests(
                 new UpdateFunctionAppRequest(
                     original.Id,
                     new UpdateFunctionAppRequestBody(manualSpec, ["manual"]),
-                    original.TenantId, Data.User));
+                    original.TenantId,
+                    Data.User));
         Assert.IsType<FunctionAppGitOwnedConfiguration>(Assert.IsType<UpdateFunctionAppError>(updated.Value).Value);
         var deleted = await ActivatorUtilities.CreateInstance<DeleteFunctionAppHandler>(Services)
             .HandleAsync(new DeleteFunctionAppRequest(original.Id, original.TenantId, Data.User));
@@ -291,22 +292,24 @@ public sealed class FunctionDriftTests(
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
         var closed = await CurrentFunction();
         Assert.False(
-            (await FunctionRevisions.Find(item => item.Id == closed.PendingRevisionId).SingleAsync())
-            .Spec.InternetAccess);
+            (await FunctionRevisions.Find(item => item.Id == closed.PendingRevisionId).SingleAsync()).Spec
+            .InternetAccess);
         await FailFunctionRuntime(closed);
 
         files[1] = files[1] with
         {
-            Content = files[1].Content.Replace(
-                $"functionRoute: function-worker-{Data.TenantId}",
-                $"internetAccess: true\n  functionRoute: function-worker-{Data.TenantId}"),
+            Content = files[1]
+                .Content
+                .Replace(
+                    $"functionRoute: function-worker-{Data.TenantId}",
+                    $"internetAccess: true\n  functionRoute: function-worker-{Data.TenantId}"),
         };
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files)).Status);
 
         var opened = await CurrentFunction();
         Assert.True(
-            (await FunctionRevisions.Find(item => item.Id == opened.PendingRevisionId).SingleAsync())
-            .Spec.InternetAccess);
+            (await FunctionRevisions.Find(item => item.Id == opened.PendingRevisionId).SingleAsync()).Spec
+            .InternetAccess);
     }
 
     [Theory]
@@ -413,13 +416,15 @@ public sealed class FunctionDriftTests(
         Assert.Empty(events);
         Assert.Equal(
             ["pole/function-app.created"],
-            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, prepared.Id)).Select(record => record.ActionId));
+            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, prepared.Id))
+            .Select(record => record.ActionId));
         Assert.Equal(
             RepositoryPipelineStatus.ConfigurationApplied,
             (await Pipeline.ResumeAsync(result.Context!)).Status);
         Assert.Equal(
             ["pole/function-app.created", "pole/function-app.updated"],
-            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, prepared.Id)).Select(record => record.ActionId));
+            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, prepared.Id))
+            .Select(record => record.ActionId));
         Assert.Equal(2, (await CurrentFunction()).NextRevisionNumber);
         Assert.Equal(
             1,

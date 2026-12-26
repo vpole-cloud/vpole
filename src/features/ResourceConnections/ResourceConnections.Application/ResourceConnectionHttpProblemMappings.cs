@@ -26,7 +26,8 @@ public static class ResourceConnectionHttpProblemMappings
         PoleProblemTypeId.FromCode(ResourceConnectionGroupLocator.NotFound.Code),
         ResourceConnectionGroupLocator.NotFound.Title,
         ResourceConnectionGroupLocator.NotFound.Code,
-        extensions: new Dictionary<string, object> { [ResourceConnectionGroupLocator.NotFound.ResourceIdName] = error.Id });
+        extensions: new Dictionary<string, object>
+            { [ResourceConnectionGroupLocator.NotFound.ResourceIdName] = error.Id });
 
     public static HttpProblem MapCommandError(ResourceConnectionCommandError error) => error switch
     {

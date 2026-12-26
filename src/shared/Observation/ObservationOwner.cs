@@ -56,8 +56,7 @@ public sealed class ObservationOwner(
             {
                 await run();
             }
-            catch (Exception exception) when (exception is not OutOfMemoryException &&
-                                              lifetime.IsCancellationRequested)
+            catch (Exception exception) when (exception is not OutOfMemoryException && lifetime.IsCancellationRequested)
             {
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)

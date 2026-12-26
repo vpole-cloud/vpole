@@ -52,7 +52,8 @@ public sealed class BackupAuditTests(
         using var policyResponse = await client.PostAsJsonAsync(Route + "/policies", input);
         policyResponse.EnsureSuccessStatusCode();
         var policy = (await policyResponse.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
-        var archive = await mongo.Database.GetCollection<BackupArchive>("BackupArchives")
+        var archive = await mongo.Database
+            .GetCollection<BackupArchive>("BackupArchives")
             .Find(item => item.Id == policy.ArchiveId)
             .SingleAsync();
 
@@ -90,7 +91,8 @@ public sealed class BackupAuditTests(
             Assert.Equal(HttpStatusCode.Accepted, restore.StatusCode);
         }
 
-        var operations = await mongo.Database.GetCollection<BackupOperation>("BackupOperations")
+        var operations = await mongo.Database
+            .GetCollection<BackupOperation>("BackupOperations")
             .Find(_ => true)
             .ToListAsync();
         var target = Assert.Single(operations.Select(item => item.Work).OfType<RestoreBackupWork>()).Resource;
@@ -108,7 +110,12 @@ public sealed class BackupAuditTests(
 
         var group = storage.ResourceGroupId;
         var source = new AuditSubjectRecord(type.Value, sourceId, archive.ResourceName, group, null);
-        var destinationSubject = new AuditSubjectRecord("pole/backup-destination", destination.Id, "snapshots", group, null);
+        var destinationSubject = new AuditSubjectRecord(
+            "pole/backup-destination",
+            destination.Id,
+            "snapshots",
+            group,
+            null);
         var policySubject = new AuditSubjectRecord("pole/backup-policy", policy.Id, "daily", group, null);
         var records = await RecordsAsync();
         Assert.All(
@@ -171,7 +178,8 @@ public sealed class BackupAuditTests(
         Assert.Equal([policySubject, source, destinationSubject], records[5].Subjects);
 
         // Credential references are recorded by field name only: neither the Secret nor its keys are named.
-        var backupDocuments = await mongo.Database.GetCollection<BsonDocument>("TenantAuditRecords")
+        var backupDocuments = await mongo.Database
+            .GetCollection<BsonDocument>("TenantAuditRecords")
             .Find(Builders<BsonDocument>.Filter.Regex("ActionId", new BsonRegularExpression("^pole/backup-")))
             .ToListAsync();
         Assert.Equal(records.Count, backupDocuments.Count);
@@ -219,16 +227,15 @@ public sealed class BackupAuditTests(
             "pole/backup-destination",
             destination.Id,
             storage.Name,
-            storage.ResourceGroupId, null);
+            storage.ResourceGroupId,
+            null);
         var records = await RecordsAsync();
         Assert.Equal(
             ["pole/backup-destination.created", "pole/backup-destination.deleted"],
             records.Select(record => record.ActionId));
         Assert.All(records, record => Assert.Equal([subject], record.Subjects));
         // An empty prefix is not recorded.
-        Assert.Equal(
-            ["endpoint", "bucket", "credentials"],
-            records[0].Changes.Select(change => change.Field));
+        Assert.Equal(["endpoint", "bucket", "credentials"], records[0].Changes.Select(change => change.Field));
         Assert.Empty(records[1].Changes);
     }
 
@@ -244,9 +251,7 @@ public sealed class BackupAuditTests(
 
     // Backup records only; resource group and secret records are written by their own features.
     private async Task<List<TenantAuditRecord>> RecordsAsync() =>
-        (await mongo.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords")
-            .Find(_ => true)
-            .ToListAsync())
+        (await mongo.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords").Find(_ => true).ToListAsync())
         .Where(record => record.ActionId.StartsWith("pole/backup-", StringComparison.Ordinal))
         .OrderBy(record => record.OccurredAtUtc)
         .ThenBy(record => record.Id, StringComparer.Ordinal)

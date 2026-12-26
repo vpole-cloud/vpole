@@ -50,9 +50,7 @@ public sealed class AppendPlatformAuditRecordTests(
         Assert.Equal("corr-platform", record.CorrelationId);
         Assert.Equal(record.OccurredAtUtc.AddDays(30), record.ExpiresAtUtc);
         Assert.Equal(new UserAuditActorRecord("admin-1", "admin@example.test"), record.Actor);
-        Assert.Equal(
-            [new AuditChangeRecord("displayName", new AuditChangeValuesRecord("old", "new"))],
-            record.Changes);
+        Assert.Equal([new AuditChangeRecord("displayName", new AuditChangeValuesRecord("old", "new"))], record.Changes);
         Assert.Equal(0, await fixture.Records.CountDocumentsAsync(FilterDefinition<TenantAuditRecord>.Empty));
     }
 

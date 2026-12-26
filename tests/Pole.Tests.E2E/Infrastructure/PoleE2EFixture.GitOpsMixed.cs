@@ -296,7 +296,9 @@ public sealed partial class PoleE2EFixture
         // with UID preconditions. Successful lifecycle scenarios use the production reviewed deletion flow.
         var selector = $"{TestRunIdentity.OwnerLabel}={TestRunIdentity.Owner}," +
             $"{TestRunIdentity.WorktreeLabel}={Identity.WorktreeId},{TestRunIdentity.RunLabel}={Identity.RunId}";
-        var namespaces = await KubernetesClient.CoreV1.ListNamespaceAsync(labelSelector: selector, cancellationToken: ct);
+        var namespaces = await KubernetesClient.CoreV1.ListNamespaceAsync(
+            labelSelector: selector,
+            cancellationToken: ct);
         await using var cleanup = new TestResourceScope("GitOps fixture namespaces", timings: _timings);
         foreach (var ns in namespaces.Items)
             cleanup.Defer(

@@ -17,17 +17,13 @@ public sealed record RedisResourceDeploymentMetadata(
     DateTime RequestedAtUtc
 )
 {
-    public static RedisResourceDeploymentMetadata Create(
-        long desiredGeneration,
-        DateTime requestedAtUtc)
+    public static RedisResourceDeploymentMetadata Create(long desiredGeneration, DateTime requestedAtUtc)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(desiredGeneration, 1);
         if (requestedAtUtc == default)
             throw new ArgumentException("The request time is required.", nameof(requestedAtUtc));
 
-        return new RedisResourceDeploymentMetadata(
-            desiredGeneration,
-            requestedAtUtc);
+        return new RedisResourceDeploymentMetadata(desiredGeneration, requestedAtUtc);
     }
 }
 

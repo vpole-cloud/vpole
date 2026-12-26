@@ -84,11 +84,8 @@ public sealed class TelemetryGroupDefaultWrites(
                 var current = await LoadAsync(command.TenantId, command.ResourceGroupId, session, token);
                 if ((current?.Revision ?? 0) != command.ExpectedRevision)
                     return transaction.Abort(new TelemetryGroupDefaultRevisionConflict());
-                if (await references.FenceAsync(
-                        command.TenantId,
-                        command.Delivery.DestinationId,
-                        session,
-                        token) is not { } destination)
+                if (await references.FenceAsync(command.TenantId, command.Delivery.DestinationId, session, token) is not
+                    { } destination)
                     return transaction.Abort(new TelemetryDestinationMissing());
 
                 var now = clock.GetUtcNow().UtcDateTime;
@@ -136,8 +133,7 @@ public sealed class TelemetryGroupDefaultWrites(
 
                 if (await LoadAsync(command.TenantId, command.ResourceGroupId, session, token) is not { } current)
                     return transaction.Abort(new TelemetryGroupDefaultMissing());
-                if (current.Revision != command.ExpectedRevision ||
-                    (await groupDefaults.DeleteOneAsync(
+                if (current.Revision != command.ExpectedRevision || (await groupDefaults.DeleteOneAsync(
                         session,
                         TelemetryGroupDefaultFilters.AtRevision(current),
                         cancellationToken: token)).DeletedCount != 1)
@@ -154,16 +150,18 @@ public sealed class TelemetryGroupDefaultWrites(
             ct);
     }
 
-    private async Task<string> GroupNameAsync(string tenantId, string resourceGroupId, CancellationToken ct) =>
-        await getGroup(tenantId, resourceGroupId, ct) switch
+    private async Task<string> GroupNameAsync(
+        string tenantId,
+        string resourceGroupId,
+        CancellationToken ct) => await getGroup(tenantId, resourceGroupId, ct) switch
+    {
+        ResourceGroupOwnership group => group.Name,
+        ResourceGroupOwnershipError error => error switch
         {
-            ResourceGroupOwnership group => group.Name,
-            ResourceGroupOwnershipError error => error switch
-            {
-                ResourceGroupOwnershipDeleting deleting => deleting.Name,
-                ResourceGroupOwnershipNotFound => resourceGroupId,
-            },
-        };
+            ResourceGroupOwnershipDeleting deleting => deleting.Name,
+            ResourceGroupOwnershipNotFound => resourceGroupId,
+        },
+    };
 
     private async Task<TelemetryGroupDefault?> LoadAsync(
         string tenantId,

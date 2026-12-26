@@ -218,12 +218,12 @@ public sealed class SeaweedFSKubernetesTests(
                     [],
                     [
                         new ResourceDeploymentNodeAffinityTerm(
-                            [
-                                new ResourceDeploymentNodeAffinityExpression(
-                                    ComputePoolLabel,
-                                    ComputeNodeAffinityOperator.Exists,
-                                    [])
-                            ])
+                        [
+                            new ResourceDeploymentNodeAffinityExpression(
+                                ComputePoolLabel,
+                                ComputeNodeAffinityOperator.Exists,
+                                [])
+                        ])
                     ],
                     [],
                     [
@@ -239,23 +239,34 @@ public sealed class SeaweedFSKubernetesTests(
     }
 
     private SeaweedFSDeploymentAdapter Adapter(SeaweedFSService instance) => new(
-        (_, _, _) => Task.FromResult<SeaweedFSService?>(instance),
-        (_, _, _) => Task.FromResult<IReadOnlyList<SeaweedFSBucket>>([]),
-        (_, _, _) => Task.FromResult<ReadManagedSecretOutcome>(
-            new ManagedSecretValues(
-                Id(),
-                "admin",
-                ManagedSecretKubernetesType.Opaque,
-                1,
-                ImmutableDictionary<string, string>.Empty
-                    .Add("accessKey", "admin-access")
-                    .Add("secretKey", Guid.NewGuid().ToString("N")))),
+        (
+            _, _,
+            _) => Task.FromResult<SeaweedFSService?>(instance),
+        (
+            _, _,
+            _) => Task.FromResult<IReadOnlyList<SeaweedFSBucket>>([]),
+        (
+                _, _,
+                _) =>
+            Task.FromResult<ReadManagedSecretOutcome>(
+                new ManagedSecretValues(
+                    Id(),
+                    "admin",
+                    ManagedSecretKubernetesType.Opaque,
+                    1,
+                    ImmutableDictionary<string, string>.Empty
+                        .Add("accessKey", "admin-access")
+                        .Add("secretKey", Guid.NewGuid().ToString("N")))),
         (_, _) => throw new InvalidOperationException("The metadata cluster is dedicated."),
         new LabClientProvider(Kubernetes),
         new SeaweedFSBucketReconciler(
             (_, _) => throw new InvalidOperationException("The instance has no buckets."),
             (_, _) => throw new InvalidOperationException("The instance has no buckets."),
-            new SeaweedFSBucketOperations(null!, (_, _, _, _) => Task.FromResult<SeaweedFSBucket?>(null))),
+            new SeaweedFSBucketOperations(
+                null!,
+                (
+                    _, _,
+                    _, _) => Task.FromResult<SeaweedFSBucket?>(null))),
         new SeaweedFSIngress((_, _) =>
             Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied())),
         Options.Create(new SeaweedFSSettings()),

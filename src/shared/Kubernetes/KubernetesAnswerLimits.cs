@@ -32,7 +32,9 @@ public sealed class KubernetesAnswerLimits(
 
     /// <summary>The handlers of every production client, in their order.</summary>
     public static DelegatingHandler[] CreateHandlers() =>
-        [new KubernetesWatchHeaders(), new KubernetesAnswerLimits(HeadersLimit, BodyProgressLimit)];
+    [
+        new KubernetesWatchHeaders(), new KubernetesAnswerLimits(HeadersLimit, BodyProgressLimit)
+    ];
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -90,9 +92,9 @@ public sealed class KubernetesAnswerLimits(
     }
 
     /// <summary>An error answer to the same request is an ordinary body.</summary>
-    private static bool StaysOpen(Uri? uri, HttpResponseMessage response) =>
-        response.StatusCode == HttpStatusCode.OK && (KubernetesWatchHeaders.IsWatch(uri) || IsPodLog(uri));
+    private static bool StaysOpen(Uri? uri, HttpResponseMessage response) => response.StatusCode == HttpStatusCode.OK &&
+        (KubernetesWatchHeaders.IsWatch(uri) || IsPodLog(uri));
 
-    private static bool IsPodLog(Uri? uri) =>
-        uri?.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) is [.., "pods", _, "log"];
+    private static bool IsPodLog(Uri? uri) => uri?.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) is
+        [.., "pods", _, "log"];
 }

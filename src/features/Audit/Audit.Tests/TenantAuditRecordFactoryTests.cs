@@ -10,21 +10,20 @@ namespace Pole.Features.Audit.Tests;
 
 public sealed class TenantAuditRecordFactoryTests
 {
-    private static TenantAuditRecord Create(AppendTenantAuditRecordRequest request) =>
-        TenantAuditRecordFactory.Create(
-            request,
-            AuditTestData.Catalog().Resolve(request.ActionId),
-            AuditTestData.Stamp);
+    private static TenantAuditRecord Create(AppendTenantAuditRecordRequest request) => TenantAuditRecordFactory.Create(
+        request,
+        AuditTestData.Catalog().Resolve(request.ActionId),
+        AuditTestData.Stamp);
 
     [Fact]
     public void Allowed_fields_keep_values_and_other_fields_keep_only_their_names()
     {
         var record = Create(
             AuditTestData.Request(
-                [
-                    AuditChange.WithValues("image.tag", "1.0", "1.1"),
-                    AuditChange.Named("environmentVariables"),
-                ]));
+            [
+                AuditChange.WithValues("image.tag", "1.0", "1.1"),
+                AuditChange.Named("environmentVariables"),
+            ]));
 
         Assert.Equal(
             [
@@ -60,8 +59,7 @@ public sealed class TenantAuditRecordFactoryTests
     [Fact]
     public void Too_long_allowed_value_is_reduced_to_the_field_name()
     {
-        var record = Create(
-            AuditTestData.Request([AuditChange.WithValues("image.tag", "1.0", new string('a', 513))]));
+        var record = Create(AuditTestData.Request([AuditChange.WithValues("image.tag", "1.0", new string('a', 513))]));
 
         Assert.Equal([new AuditChangeRecord("image.tag", null)], record.Changes);
     }
@@ -105,7 +103,8 @@ public sealed class TenantAuditRecordFactoryTests
                     "pole/test-resource",
                     "507f1f77bcf86cd799439012",
                     "orders",
-                    "507f1f77bcf86cd799439013", null),
+                    "507f1f77bcf86cd799439013",
+                    null),
                 new AuditSubjectRecord("pole/other", "507f1f77bcf86cd799439014", "cache", null, null),
             ],
             record.Subjects);
@@ -133,7 +132,10 @@ public sealed class TenantAuditRecordFactoryTests
         var stored = Assert.Single(
             Create(
                     AuditTestData.Request(
-                        subjects: [subject with { AdditionalResourceGroupIds = [other, subject.ResourceGroupId!, other] }]))
+                        subjects:
+                        [
+                            subject with { AdditionalResourceGroupIds = [other, subject.ResourceGroupId!, other] }
+                        ]))
                 .Subjects);
         var sameGroup = Assert.Single(
             Create(
@@ -152,7 +154,10 @@ public sealed class TenantAuditRecordFactoryTests
 
         Assert.Throws<InvalidOperationException>(() => Create(
             AuditTestData.Request(
-                subjects: [subject with { ResourceGroupId = null, AdditionalResourceGroupIds = ["507f1f77bcf86cd799439015"] }])));
+                subjects:
+                [
+                    subject with { ResourceGroupId = null, AdditionalResourceGroupIds = ["507f1f77bcf86cd799439015"] }
+                ])));
         Assert.Throws<InvalidOperationException>(() => Create(
             AuditTestData.Request(subjects: [subject with { AdditionalResourceGroupIds = [" "] }])));
     }
@@ -162,8 +167,7 @@ public sealed class TenantAuditRecordFactoryTests
     {
         Assert.Throws<InvalidOperationException>(() => Create(
             AuditTestData.Request([AuditChange.Named("replicas"), AuditChange.Named("replicas")])));
-        Assert.Throws<InvalidOperationException>(() => Create(
-            AuditTestData.Request([AuditChange.Named("Replicas")])));
+        Assert.Throws<InvalidOperationException>(() => Create(AuditTestData.Request([AuditChange.Named("Replicas")])));
         Assert.Throws<InvalidOperationException>(() => Create(
             AuditTestData.Request(
                 Enumerable.Range(0, 65).Select(index => AuditChange.Named($"field{index}")).ToArray())));
@@ -181,7 +185,11 @@ public sealed class TenantAuditRecordFactoryTests
                         actor: new AuditCredentialActor("pole/web-service-deployment-token", "token-1", "ci")))
                 .Actor);
         Assert.Equal(
-            new AutomationAuditActorRecord("pole/gitops-source", "source-1", "run-1", new UserAuditActorRecord("user-2", null)),
+            new AutomationAuditActorRecord(
+                "pole/gitops-source",
+                "source-1",
+                "run-1",
+                new UserAuditActorRecord("user-2", null)),
             Create(
                     AuditTestData.Request(
                         actor: new AuditAutomationActor("pole/gitops-source", "source-1", "run-1", requester)))

@@ -83,8 +83,9 @@ public sealed class TelemetryBindingViews(
         string tenantId,
         string destinationId,
         CancellationToken ct) =>
-        await destinations.LoadAsync(tenantId, destinationId, ct) is { } destination &&
-        permissions.Has(TelemetryPermissions.DestinationsRead, destination.ResourceGroupId)
+        await destinations.LoadAsync(tenantId, destinationId, ct) is { } destination && permissions.Has(
+            TelemetryPermissions.DestinationsRead,
+            destination.ResourceGroupId)
             ? new TelemetryDestinationReferenceDto(true, destination.Id, destination.Name)
             : new TelemetryDestinationReferenceDto(false, null, null);
 }

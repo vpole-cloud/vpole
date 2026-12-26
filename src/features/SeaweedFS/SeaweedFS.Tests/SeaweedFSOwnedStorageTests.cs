@@ -113,8 +113,8 @@ public sealed class SeaweedFSOwnedStorageTests
         new(scenario.Client, scenario.Options);
 
     /// <summary>The claim protection controller keeps a claim until its pod no longer uses it.</summary>
-    private static void Protected(System.Text.Json.Nodes.JsonObject claim) =>
-        claim["metadata"]!["finalizers"] = new System.Text.Json.Nodes.JsonArray("kubernetes.io/pvc-protection");
+    private static void Protected(System.Text.Json.Nodes.JsonObject claim) => claim["metadata"]!["finalizers"]
+        = new System.Text.Json.Nodes.JsonArray("kubernetes.io/pvc-protection");
 
     private static V1Secret Secret(SeaweedFSKubernetesScenario scenario, string key) =>
         SeaweedFSClusterManifests.BootstrapSecret(scenario.Options, new SeaweedFSCredentials(key, "secret"));

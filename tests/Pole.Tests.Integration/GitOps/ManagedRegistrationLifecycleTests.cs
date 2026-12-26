@@ -140,7 +140,9 @@ public sealed class ManagedRegistrationLifecycleTests(
         var transitions = proofs.SelectMany(item => item.Transitions).OrderBy(item => item.Before).ToArray();
         Assert.Equal(2, transitions.Length);
         Assert.Equal(transitions[0].After, transitions[1].Before);
-        Assert.All(transitions, item => Assert.Equal($"ResourceGroupFence/{postgres.ResourceGroupId}", item.DocumentId));
+        Assert.All(
+            transitions,
+            item => Assert.Equal($"ResourceGroupFence/{postgres.ResourceGroupId}", item.DocumentId));
         Assert.False(await Secrets.Find(item => item.Id == credential.Id).AnyAsync());
         var pending = (await Services.GetRequiredService<GitRepositorySources>()
             .RunAsync(owner.TenantId, owner.Id, scheduled.RunId, default))!;
@@ -221,7 +223,10 @@ public sealed class ManagedRegistrationLifecycleTests(
         }
         else if (scenario == "user-secret")
         {
-            await InsertUnreviewedUserSecretAsync(postgres.TenantId, postgres.ResourceGroupId, credential.IsolationScopeId);
+            await InsertUnreviewedUserSecretAsync(
+                postgres.TenantId,
+                postgres.ResourceGroupId,
+                credential.IsolationScopeId);
         }
         else
         {
@@ -289,7 +294,10 @@ public sealed class ManagedRegistrationLifecycleTests(
                 item => item.ResourceId == credential.Id,
                 Builders<ResourceRegistration>.Update.Inc(item => item.ReferenceFence, 1));
         else
-            await InsertUnreviewedUserSecretAsync(postgres.TenantId, postgres.ResourceGroupId, credential.IsolationScopeId);
+            await InsertUnreviewedUserSecretAsync(
+                postgres.TenantId,
+                postgres.ResourceGroupId,
+                credential.IsolationScopeId);
 
         Assert.IsType<GitPreviewStale>(
             (await Services.GetRequiredService<GitLifecyclePreviews>()

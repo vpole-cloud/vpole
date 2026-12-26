@@ -48,9 +48,8 @@ public sealed record DeploymentTargetNetworkDestinations(
 [BsonKnownTypes(typeof(DeploymentTargetPodNetworkDestination), typeof(DeploymentTargetCidrNetworkDestination))]
 public closed record DeploymentTargetNetworkDestination
 {
-    public static bool ValidPorts(IReadOnlyCollection<int>? ports) =>
-        ports is { Count: > 0 } && ports.All(port => port is >= 1 and <= 65535) &&
-        ports.Distinct().Count() == ports.Count;
+    public static bool ValidPorts(IReadOnlyCollection<int>? ports) => ports is { Count: > 0 } &&
+        ports.All(port => port is >= 1 and <= 65535) && ports.Distinct().Count() == ports.Count;
 
     public static bool Equivalent(
         DeploymentTargetNetworkDestination first,

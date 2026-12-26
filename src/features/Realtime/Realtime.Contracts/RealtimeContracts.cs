@@ -50,12 +50,21 @@ public sealed record RealtimeTopic(
         new(name, RealtimeScope.ResourceGroup, readPermission);
 
     /// <summary>A group topic whose per-resource subscriptions name a <typeparamref name="TResource" />.</summary>
-    public static RealtimeTopic GroupScoped<TResource>(string name, string readPermission) =>
-        new(name, RealtimeScope.ResourceGroup, readPermission, typeof(TResource));
+    public static RealtimeTopic GroupScoped<TResource>(string name, string readPermission) => new(
+        name,
+        RealtimeScope.ResourceGroup,
+        readPermission,
+        typeof(TResource));
 
     /// <summary>A group topic whose per-resource subscriptions name a resource of a registered named type.</summary>
-    public static RealtimeTopic GroupScoped(string name, string readPermission, string resourceTypeName) =>
-        new(name, RealtimeScope.ResourceGroup, readPermission, ResourceTypeName: resourceTypeName);
+    public static RealtimeTopic GroupScoped(
+        string name,
+        string readPermission,
+        string resourceTypeName) => new(
+        name,
+        RealtimeScope.ResourceGroup,
+        readPermission,
+        ResourceTypeName: resourceTypeName);
 
     /// <summary>Whether a subscription's resource ID addresses one resource that must be located and visible.</summary>
     public bool LocatesResources => ResourceType is not null || ResourceTypeName is not null;

@@ -13,53 +13,54 @@ public sealed class RedisServicesRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "list Redis services",
-            "GET",
-            "/api/v1/redis-services?pageNumber=1&pageSize=10",
-            RedisServicesPermissions.Read,
-            TenantRole.Viewer),
-        // The group exists and the storage profile does not, so a permitted creation still changes nothing.
-        new GuardedAction(
-            "create Redis service",
-            "POST",
-            "/api/v1/redis-services",
-            RedisServicesPermissions.Write,
-            TenantRole.Member,
-            new
-            {
-                name = "created",
-                resourceGroup = "role-matrix",
-                storage = new { sizeGb = 1, profile = "missing" },
-                tags = Array.Empty<string>(),
-            }),
-        // The storage profile is not the one of the service, so a permitted change is refused and changes nothing.
-        new GuardedAction(
-            "update Redis service",
-            "PUT",
-            "/api/v1/redis-services/role-matrix",
-            RedisServicesPermissions.Write,
-            TenantRole.Member,
-            new
-            {
-                tags = Array.Empty<string>(),
-                storage = new { sizeGb = 1, profile = "missing" },
-            }),
-        new GuardedAction(
-            "delete Redis service",
-            "DELETE",
-            "/api/v1/redis-services/role-matrix",
-            RedisServicesPermissions.Delete,
-            TenantRole.Member),
-        new GuardedAction(
-            "read what deleting a Redis service removes",
-            "GET",
-            "/api/v1/redis-services/role-matrix/deletion",
-            RedisServicesPermissions.Delete,
-            TenantRole.Member),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "list Redis services",
+                "GET",
+                "/api/v1/redis-services?pageNumber=1&pageSize=10",
+                RedisServicesPermissions.Read,
+                TenantRole.Viewer),
+            // The group exists and the storage profile does not, so a permitted creation still changes nothing.
+            new GuardedAction(
+                "create Redis service",
+                "POST",
+                "/api/v1/redis-services",
+                RedisServicesPermissions.Write,
+                TenantRole.Member,
+                new
+                {
+                    name = "created",
+                    resourceGroup = "role-matrix",
+                    storage = new { sizeGb = 1, profile = "missing" },
+                    tags = Array.Empty<string>(),
+                }),
+            // The storage profile is not the one of the service, so a permitted change is refused and changes nothing.
+            new GuardedAction(
+                "update Redis service",
+                "PUT",
+                "/api/v1/redis-services/role-matrix",
+                RedisServicesPermissions.Write,
+                TenantRole.Member,
+                new
+                {
+                    tags = Array.Empty<string>(),
+                    storage = new { sizeGb = 1, profile = "missing" },
+                }),
+            new GuardedAction(
+                "delete Redis service",
+                "DELETE",
+                "/api/v1/redis-services/role-matrix",
+                RedisServicesPermissions.Delete,
+                TenantRole.Member),
+            new GuardedAction(
+                "read what deleting a Redis service removes",
+                "GET",
+                "/api/v1/redis-services/role-matrix/deletion",
+                RedisServicesPermissions.Delete,
+                TenantRole.Member),
+        };
 
     [Theory]
     [MemberData(nameof(Actions))]
@@ -68,11 +69,7 @@ public sealed class RedisServicesRoleMatrixTests(
     protected override async Task<GuardedAction> PrepareAsync(GuardedAction action)
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("role-matrix"));
-        await Fixture.Database.InsertRedisAsync(
-            Data.TenantId,
-            group.Id,
-            "role-matrix",
-            GuardedAction.NewId());
+        await Fixture.Database.InsertRedisAsync(Data.TenantId, group.Id, "role-matrix", GuardedAction.NewId());
         return action;
     }
 }

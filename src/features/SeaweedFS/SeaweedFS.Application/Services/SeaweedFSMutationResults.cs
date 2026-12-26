@@ -19,6 +19,7 @@ public sealed record SeaweedFSConflict(
 
     /// <summary>The placement moved after it was read. The reconciler does that too, so the change is repeated.</summary>
     public static SeaweedFSConflict DeploymentChanged { get; } = new("deployment-changed");
+
     public static SeaweedFSConflict BucketNameTaken { get; } = new("bucket-name-conflict");
 }
 

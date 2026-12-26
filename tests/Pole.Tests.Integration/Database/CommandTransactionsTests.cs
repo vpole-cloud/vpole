@@ -22,7 +22,9 @@ public sealed class CommandTransactionsTests(
     public async Task ACommandOutsideAnotherTransactionCommitsOrAbortsItsOwn()
     {
         Assert.Equal("done", await new CommandTransactions(Owner).InvokeOutcomeAsync(Write("own", commit: true)));
-        Assert.Equal("refused", await new CommandTransactions(Owner).InvokeOutcomeAsync(Write("aborted", commit: false)));
+        Assert.Equal(
+            "refused",
+            await new CommandTransactions(Owner).InvokeOutcomeAsync(Write("aborted", commit: false)));
 
         Assert.Equal(["own"], await NamesAsync());
     }

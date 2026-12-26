@@ -42,9 +42,7 @@ public sealed class WebServiceSourceDeliveryTests(
         var created = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, configuration.Id));
         Assert.Equal("pole/source-build-configuration.created", created.ActionId);
         var actor = Assert.IsType<AutomationAuditActorRecord>(created.Actor);
-        Assert.Equal(
-            new AutomationAuditActorRecord("pole/gitops-source", source, applied.Context!.RunId, null),
-            actor);
+        Assert.Equal(new AutomationAuditActorRecord("pole/gitops-source", source, applied.Context!.RunId, null), actor);
         var linked = Assert.Single(
             await Fixture.Database.AuditRecordsForAsync(Data.TenantId, configuration.SourceRepositoryId));
         Assert.Equal("pole/source-repository.linked", linked.ActionId);

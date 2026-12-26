@@ -40,8 +40,7 @@ public sealed class StorageProfileResolutionFenceTests(
             StorageProfileSizeLimits.Create(1, 100),
             new StorageProfileFactory.CreateOptions(ProfileId, DateTime.UtcNow));
         await Fixture.DbContext.StorageProfiles.InsertOneAsync(profile);
-        var result = await FenceAsync(
-            Request("fast"));
+        var result = await FenceAsync(Request("fast"));
 
         Assert.IsType<StorageProfileResolutionFenced>(result.Value);
         var saved = await Fixture.DbContext.StorageProfiles.Find(item => item.Id == ProfileId).SingleAsync();
@@ -66,8 +65,7 @@ public sealed class StorageProfileResolutionFenceTests(
             StorageProfileSizeLimits.Create(1, 100),
             new StorageProfileFactory.CreateOptions(ProfileId, DateTime.UtcNow));
         await Fixture.DbContext.StorageProfiles.InsertOneAsync(profile);
-        var result = await FenceAsync(
-            Request("replaced-since-the-read"));
+        var result = await FenceAsync(Request("replaced-since-the-read"));
 
         Assert.IsType<StorageProfileResolutionFenceRejected>(result.Value);
     }
@@ -76,7 +74,10 @@ public sealed class StorageProfileResolutionFenceTests(
     public async Task Fence_ThrowsForStructuralResolutionInput()
     {
         await Assert.ThrowsAsync<ArgumentException>(() => FenceAsync(
-            Request("fast") with { Selection = Request("fast").Selection with { DeploymentTargetId = "not-an-object-id" } }));
+            Request("fast") with
+            {
+                Selection = Request("fast").Selection with { DeploymentTargetId = "not-an-object-id" }
+            }));
     }
 
     private static StorageProfileResolutionFenceRequest Request(string storageClassName) => new(

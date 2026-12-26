@@ -33,15 +33,15 @@ public sealed record DeploymentTargetWorkloadConfiguration(
         networkDestinations.Validate();
         return Equals(Ingress, normalizedIngress) && NetworkSources.EquivalentTo(networkSources) &&
             NetworkDestinations.EquivalentTo(networkDestinations)
-            ? this
-            : new DeploymentTargetWorkloadConfiguration(
-                checked(DeploymentTargetValueGuard.Positive(Revision, nameof(Revision)) + 1),
-                normalizedIngress,
-                networkSources,
-                networkDestinations)
-            {
-                NetworkPolicy = NetworkPolicy,
-            };
+                ? this
+                : new DeploymentTargetWorkloadConfiguration(
+                    checked(DeploymentTargetValueGuard.Positive(Revision, nameof(Revision)) + 1),
+                    normalizedIngress,
+                    networkSources,
+                    networkDestinations)
+                {
+                    NetworkPolicy = NetworkPolicy,
+                };
     }
 
     private static DeploymentTargetIngressConfiguration?

@@ -31,10 +31,12 @@ public sealed class WebServicePlacementQuotaTests(
         var (_, second) = await CreateOnTwoTargetsAsync();
         await AssertUsageAsync(1250, 1280, 5, 2);
 
-        (await Mediator.Send(new DeleteWebServiceRequest(second.WebServiceId, Data.TenantId, Data.User))).AssertSuccess();
+        (await Mediator.Send(new DeleteWebServiceRequest(second.WebServiceId, Data.TenantId, Data.User)))
+            .AssertSuccess();
         await AssertUsageAsync(500, 512, 2, 1);
 
-        (await Mediator.Send(new DeleteWebServiceRequest(second.WebServiceId, Data.TenantId, Data.User))).AssertSuccess();
+        (await Mediator.Send(new DeleteWebServiceRequest(second.WebServiceId, Data.TenantId, Data.User)))
+            .AssertSuccess();
         await AssertUsageAsync(500, 512, 2, 1);
     }
 
@@ -61,7 +63,8 @@ public sealed class WebServicePlacementQuotaTests(
         // The omitted compute profile keeps the one chosen before.
         await AssertUsageAsync(3000, 4352, 7, 2);
 
-        (await Mediator.Send(new DeleteWebServiceRequest(first.WebServiceId, Data.TenantId, Data.User))).AssertSuccess();
+        (await Mediator.Send(new DeleteWebServiceRequest(first.WebServiceId, Data.TenantId, Data.User)))
+            .AssertSuccess();
         await AssertUsageAsync(2500, 3840, 5, 1);
     }
 
@@ -89,9 +92,7 @@ public sealed class WebServicePlacementQuotaTests(
         Assert.Equal(3, reads);
         await AssertUsageAsync(500, 512, 2, 1);
         Assert.Equal(2, (await LoadDeploymentAsync(created)).FixedReplicas);
-        Assert.Equal(
-            replicas > 2 ? reads : 0,
-            await CountReservationsAsync(QuotaReservationStateKinds.Cancelled));
+        Assert.Equal(replicas > 2 ? reads : 0, await CountReservationsAsync(QuotaReservationStateKinds.Cancelled));
         Assert.Equal(0, await CountReservationsAsync(QuotaReservationStateKinds.Active));
     }
 
@@ -108,8 +109,7 @@ public sealed class WebServicePlacementQuotaTests(
                 (await Mediator.Send(Scale(created, 3), token)).AssertSuccess();
             return snapshot;
         };
-        var handler
-            = ActivatorUtilities.CreateInstance<UpdateWebServiceHandler>(Services, scaleAfterFirstRead);
+        var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceHandler>(Services, scaleAfterFirstRead);
 
         var result = await handler.HandleAsync(Scale(created, 4));
 
@@ -172,8 +172,11 @@ public sealed class WebServicePlacementQuotaTests(
         {
             case "redeploy":
                 var redeployed = (await Mediator.Send(
-                        new RedeployWebServiceRequest(created.WebServiceId, Data.TenantId, ExpectedRevision: 2, User: Data.User)))
-                    .AssertSuccess();
+                    new RedeployWebServiceRequest(
+                        created.WebServiceId,
+                        Data.TenantId,
+                        ExpectedRevision: 2,
+                        User: Data.User))).AssertSuccess();
                 placement = Assert.IsType<RedeployWebServiceResponse>(redeployed.Value).Placement;
                 break;
             case "rollback":
@@ -248,8 +251,11 @@ public sealed class WebServicePlacementQuotaTests(
         using var secondScope = Services.CreateScope();
         // The handlers run without the Mediator pipeline, which would establish the caller's active tenant.
         foreach (var scope in new[] { firstScope, secondScope })
-            scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current =
-                new TenantContext(Data.TenantId, "Test", TenantRole.Member, ResourceGroupRoles.None);
+            scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current = new TenantContext(
+                Data.TenantId,
+                "Test",
+                TenantRole.Member,
+                ResourceGroupRoles.None);
         var first = ActivatorUtilities.CreateInstance<UpdateWebServiceHandler>(
             firstScope.ServiceProvider,
             synchronizedLoad);
@@ -265,9 +271,7 @@ public sealed class WebServicePlacementQuotaTests(
         Assert.Single(results, result => result.Value is UpdateWebServiceError);
         await AssertUsageAsync(1750, 1792, 7, 2);
         Assert.Equal(0, await CountReservationsAsync(QuotaReservationStateKinds.Active));
-        var persisted = await DbContext.ResourceDeployments
-            .Find(item => item.TenantId == Data.TenantId)
-            .ToListAsync();
+        var persisted = await DbContext.ResourceDeployments.Find(item => item.TenantId == Data.TenantId).ToListAsync();
         Assert.Equal(7, persisted.Sum(item => item.FixedReplicas));
     }
 
@@ -350,7 +354,10 @@ public sealed class WebServicePlacementQuotaTests(
         Data.TenantId,
         Data.User);
 
-    private UpdateWebServiceRequest Autoscale(CreateWebServiceResponse service, int replicas, int maxReplicas) => new(
+    private UpdateWebServiceRequest Autoscale(
+        CreateWebServiceResponse service,
+        int replicas,
+        int maxReplicas) => new(
         service.WebServiceId,
         new UpdateWebServiceRequestBody(
             TestData.ValidWebServiceSpec() with
@@ -363,8 +370,10 @@ public sealed class WebServicePlacementQuotaTests(
         Data.TenantId,
         Data.User);
 
-    private Task<ResourceDeployment> LoadDeploymentAsync(CreateWebServiceResponse service) =>
-        DbContext.ResourceDeployments.Find(item => item.ResourceId == service.WebServiceId).SingleAsync();
+    private Task<ResourceDeployment> LoadDeploymentAsync(CreateWebServiceResponse service) => DbContext
+        .ResourceDeployments
+        .Find(item => item.ResourceId == service.WebServiceId)
+        .SingleAsync();
 
     private Task<long> CountReservationsAsync(string state) => Fixture.Database
         .GetCollection<QuotaReservation>("QuotaReservations")

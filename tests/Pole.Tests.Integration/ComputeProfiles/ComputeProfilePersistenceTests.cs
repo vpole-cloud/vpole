@@ -164,8 +164,10 @@ public sealed class ComputeProfilePersistenceTests(
             session.StartTransaction();
             Assert.IsType<ComputeProfilesFenced>((await fence([admitted], session)).Value);
             await Deployments.InsertOneAsync(session, Placement(current.Id, firstTarget.Id));
-            var removal = Task.Run(() =>
-                update(current, Reconfigure(current, "Moved", secondTarget.Id), TestAuditActors.User));
+            var removal = Task.Run(() => update(
+                current,
+                Reconfigure(current, "Moved", secondTarget.Id),
+                TestAuditActors.User));
             await Task.WhenAny(removal, Task.Delay(TimeSpan.FromMilliseconds(200)));
             await session.CommitTransactionAsync();
             Assert.True((await removal).Value is ComputeProfileTargetsReferenced or ComputeProfileRevisionConflict);
@@ -286,7 +288,8 @@ public sealed class ComputeProfilePersistenceTests(
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
         var profileOutcome = await host.GetRequiredService<PersistCreatedComputeProfile>()(
-            ComputeProfileTestData.CreateProfile(target.Id), TestAuditActors.User);
+            ComputeProfileTestData.CreateProfile(target.Id),
+            TestAuditActors.User);
         var profile = Assert.IsType<ComputeProfile>(profileOutcome.Value);
         await Fixture.Database
             .GetCollection<BsonDocument>("ResourceDeployments")
@@ -327,7 +330,8 @@ public sealed class ComputeProfilePersistenceTests(
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
         var profileOutcome = await host.GetRequiredService<PersistCreatedComputeProfile>()(
-            ComputeProfileTestData.CreateProfile(target.Id), TestAuditActors.User);
+            ComputeProfileTestData.CreateProfile(target.Id),
+            TestAuditActors.User);
         var profile = Assert.IsType<ComputeProfile>(profileOutcome.Value);
 
         var result = await host.GetRequiredService<DeleteComputeProfile>()(
@@ -402,7 +406,8 @@ public sealed class ComputeProfilePersistenceTests(
                 _) => throw new InvalidOperationException("Injected outbox failure"));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             host.GetRequiredService<PersistCreatedComputeProfile>()(
-                ComputeProfileTestData.CreateProfile(target.Id, isDefault: true), TestAuditActors.User));
+                ComputeProfileTestData.CreateProfile(target.Id, isDefault: true),
+                TestAuditActors.User));
         var remaining = await Fixture.Database
             .GetCollection<ComputeProfile>("ComputeProfiles")
             .Find(AllComputeProfiles())

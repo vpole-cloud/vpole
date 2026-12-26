@@ -71,10 +71,7 @@ public sealed class SyncRepositorySourceHandler(
             request.Body.ExpectedRevision,
             request.Body.IdempotencyKey.ToString("D"),
             new GitRunInitiator(GitRunTrigger.Manual, request.User.UserId));
-        var outcome = await sources.RequestSyncAsync(
-            command,
-            GitOpsSourceAudit.User(request.User),
-            cancellationToken);
+        var outcome = await sources.RequestSyncAsync(command, GitOpsSourceAudit.User(request.User), cancellationToken);
         return outcome switch
         {
             GitSourceScheduled value => value,

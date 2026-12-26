@@ -137,10 +137,7 @@ internal sealed class WebServiceDeclarationLifecycle(
         }
 
         var placement = placements.Single();
-        var quota = WebServiceDeploymentWorkflow.ToQuotaInput(
-            placement.Compute,
-            placement.FixedReplicas,
-            current.Spec);
+        var quota = WebServiceDeploymentWorkflow.ToQuotaInput(placement.Compute, placement.FixedReplicas, current.Spec);
         await releaseQuota.ReleaseAsync(
             new ReleaseQuotaUsageRequest<WebServiceQuotaInput>(tenant, quota),
             session,

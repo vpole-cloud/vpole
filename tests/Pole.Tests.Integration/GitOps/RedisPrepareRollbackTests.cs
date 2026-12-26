@@ -27,7 +27,9 @@ public sealed class RedisPrepareRollbackTests(
     {
         base.ConfigureServices(services);
         var create = services.Last(item => item.ServiceType == typeof(CreateResourceDeployment)).ImplementationFactory!;
-        services.AddScoped<CreateResourceDeployment>(provider => async (request, session, ct) =>
+        services.AddScoped<CreateResourceDeployment>(provider => async (
+            request, session,
+            ct) =>
         {
             var result = await ((CreateResourceDeployment)create(provider))(request, session, ct);
             if (!rejectPlacement)
@@ -71,7 +73,8 @@ public sealed class RedisPrepareRollbackTests(
             await DbContext.OutboxMessages.CountDocumentsAsync(item =>
                 item.TenantId == Data.TenantId && item.EventType == "pole.redis/v1/redis-service-created"));
         Assert.False(
-            await Fixture.Database.TenantAuditRecords()
+            await Fixture.Database
+                .TenantAuditRecords()
                 .Find(item => item.TenantId == Data.TenantId && item.ActionId.StartsWith("pole/redis."))
                 .AnyAsync());
         var owned = await Inventory.Find(item => item.TenantId == Data.TenantId && item.Kind == "RedisService")

@@ -97,7 +97,9 @@ public sealed class TestPhaseJournalTests
     }
 
     [Theory]
-    [InlineData("""{"code":"redis-services.update.concurrent-change","detail":"canary"}""", "redis-services.update.concurrent-change")]
+    [InlineData(
+        """{"code":"redis-services.update.concurrent-change","detail":"canary"}""",
+        "redis-services.update.concurrent-change")]
     [InlineData("""{"code":"Bearer canary"}""", null)]
     [InlineData("""{"code":"canary"}""", null)]
     [InlineData("""{"code":{"value":"redis-services.update"}}""", null)]
@@ -128,13 +130,18 @@ public sealed class TestPhaseJournalTests
                 var gap = Array.IndexOf(phases, "Truncated");
                 Assert.Single(phases, "Truncated");
                 Assert.Equal("Started", phases[0]);
+
                 long Request(int index) => records[index].RootElement.GetProperty("request").GetInt64();
                 // The start and the end of the scenario stay readable, and the gap says how much is missing.
-                Assert.Equal(Enumerable.Range(1, gap - 1).Select(number => (long)number), Enumerable.Range(1, gap - 1).Select(Request));
+                Assert.Equal(
+                    Enumerable.Range(1, gap - 1).Select(number => (long)number),
+                    Enumerable.Range(1, gap - 1).Select(Request));
                 Assert.Equal(5000, Request(records.Length - 1));
                 Assert.InRange(records.Length - gap - 1, 256, 1024);
                 Assert.Equal(5001 - (records.Length - 1), records[gap].RootElement.GetProperty("omitted").GetInt64());
-                Assert.Equal(Request(gap + 1) - Request(gap - 1) - 1, records[gap].RootElement.GetProperty("omitted").GetInt64());
+                Assert.Equal(
+                    Request(gap + 1) - Request(gap - 1) - 1,
+                    records[gap].RootElement.GetProperty("omitted").GetInt64());
             }
             finally
             {

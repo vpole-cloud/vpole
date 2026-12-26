@@ -24,8 +24,7 @@ internal sealed class BackupPolicyGroupLocator(
     public Task<string?> LocateAsync(
         TenantReadScope scope,
         string resourceId,
-        CancellationToken cancellationToken) => policies
-        .Find(BackupsPolicyFilters.VisibleById(scope, resourceId))
+        CancellationToken cancellationToken) => policies.Find(BackupsPolicyFilters.VisibleById(scope, resourceId))
         .Project(policy => (string?)policy.ResourceGroupId)
         .FirstOrDefaultAsync(cancellationToken);
 }

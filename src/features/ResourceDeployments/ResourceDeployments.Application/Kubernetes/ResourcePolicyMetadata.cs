@@ -42,8 +42,8 @@ internal static class ResourcePolicyMetadata
     public static bool HasOwnName(V1NetworkPolicy policy, ResourcePolicyIdentity identity) =>
         policy.Metadata.Name == Name(identity, policy.Metadata.Labels[PolicyPurposeLabel]);
 
-    public static bool IsClosed(V1NetworkPolicy policy) =>
-        policy.Spec is { Ingress: null or { Count: 0 }, Egress: null or { Count: 0 } };
+    public static bool IsClosed(V1NetworkPolicy policy) => policy.Spec is
+        { Ingress: null or { Count: 0 }, Egress: null or { Count: 0 } };
 
     /// <summary>The same policy without rules.</summary>
     public static V1NetworkPolicy Closed(V1NetworkPolicy policy) => new()
@@ -61,12 +61,13 @@ internal static class ResourcePolicyMetadata
     private static string Name(ResourcePolicyIdentity identity, string purpose) =>
         $"pole-{purpose}-{identity.ResourceDeploymentId}";
 
-    private static Dictionary<string, string> OwnerLabels(ResourcePolicyIdentity identity) => new(StringComparer.Ordinal)
-    {
-        [PoleMetadataKeys.TenantId] = identity.TenantId,
-        [PoleMetadataKeys.RuntimeCellId] = identity.RuntimeCellId,
-        [PoleMetadataKeys.DeploymentTargetId] = identity.DeploymentTargetId,
-        [PoleMetadataKeys.ResourceId] = identity.ResourceId,
-        [PoleMetadataKeys.ResourceDeploymentId] = identity.ResourceDeploymentId,
-    };
+    private static Dictionary<string, string> OwnerLabels(ResourcePolicyIdentity identity) =>
+        new(StringComparer.Ordinal)
+        {
+            [PoleMetadataKeys.TenantId] = identity.TenantId,
+            [PoleMetadataKeys.RuntimeCellId] = identity.RuntimeCellId,
+            [PoleMetadataKeys.DeploymentTargetId] = identity.DeploymentTargetId,
+            [PoleMetadataKeys.ResourceId] = identity.ResourceId,
+            [PoleMetadataKeys.ResourceDeploymentId] = identity.ResourceDeploymentId,
+        };
 }

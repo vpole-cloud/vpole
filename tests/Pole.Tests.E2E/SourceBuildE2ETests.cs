@@ -775,7 +775,8 @@ public sealed class SourceBuildE2ETests(
                 technicalName = $"build-{Guid.NewGuid():N}",
                 sourceRepositoryId,
                 webServiceId,
-                recipe = new { dockerfile = "FROM traefik/whoami:v1.11.0\nCOPY src/Program.cs /app/revision.txt\nUSER 1000\n" },
+                recipe = new
+                    { dockerfile = "FROM traefik/whoami:v1.11.0\nCOPY src/Program.cs /app/revision.txt\nUSER 1000\n" },
             });
         using var response = await fixture.Api.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();

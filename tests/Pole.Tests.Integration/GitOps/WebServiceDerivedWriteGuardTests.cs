@@ -68,16 +68,19 @@ public sealed class WebServiceDerivedWriteGuardTests(
                 1),
         };
         var changed = new WebServiceUpdatedEvent(
-            next.Id,
-            next.Name,
-            next.ResourceGroupId,
-            next.IsolationScopeId,
-            next.ActiveRevision,
-            WebServiceLifecycleState.Active,
-            snapshot,
-            new WebServiceExposureSnapshot(next.Exposure.Mode.ToString(), next.Exposure.GeneratedHostnameLabelPrefix),
-            next.Tags,
-            new WebServiceDesiredDeploymentSnapshot("deployment", "target", next.ActiveRevision, 1, [])) { EventCore = EventCore.Create(next.TenantId) };
+                next.Id,
+                next.Name,
+                next.ResourceGroupId,
+                next.IsolationScopeId,
+                next.ActiveRevision,
+                WebServiceLifecycleState.Active,
+                snapshot,
+                new WebServiceExposureSnapshot(
+                    next.Exposure.Mode.ToString(),
+                    next.Exposure.GeneratedHostnameLabelPrefix),
+                next.Tags,
+                new WebServiceDesiredDeploymentSnapshot("deployment", "target", next.ActiveRevision, 1, []))
+            { EventCore = EventCore.Create(next.TenantId) };
         var outcome = await Services.GetRequiredService<PersistWebServiceArtifactPromotion>()(
             new WebServiceArtifactPromotionWrite(current, next, changed, promotion),
             session,

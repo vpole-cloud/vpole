@@ -35,7 +35,9 @@ public sealed class RedisDeploymentRevisionRaceTests(
     {
         var load = services.Last(item => item.ServiceType == typeof(LoadResourceDeploymentPlanningSnapshot))
             .ImplementationFactory!;
-        services.AddScoped<LoadResourceDeploymentPlanningSnapshot>(provider => async (request, session, ct) =>
+        services.AddScoped<LoadResourceDeploymentPlanningSnapshot>(provider => async (
+            request, session,
+            ct) =>
         {
             var read = await ((LoadResourceDeploymentPlanningSnapshot)load(provider))(request, session, ct);
             if (_afterRead is { } interrupt)
@@ -77,8 +79,7 @@ public sealed class RedisDeploymentRevisionRaceTests(
         var before = await ReadWritesAsync();
         _afterRead = _ => AdvanceRevisionAsync();
 
-        var error = (await Mediator.Send(
-                RedisTestData.ConfigureRedis(tags: "mine") with { ComputeProfile = larger }))
+        var error = (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "mine") with { ComputeProfile = larger }))
             .AssertRefused<ResourceDeploymentMutationError>();
 
         Assert.IsType<ResourceDeploymentChanged>(error.Value);
@@ -145,17 +146,20 @@ public sealed class RedisDeploymentRevisionRaceTests(
     private async Task<Writes> ReadWritesAsync() => new(
         (await DbContext.RedisServices.Find(FilterDefinition<Redis>.Empty).SingleAsync()).Revision,
         await DbContext.OutboxMessages.CountDocumentsAsync(FilterDefinition<OutboxMessage>.Empty),
-        await Fixture.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords")
+        await Fixture.Database
+            .GetCollection<TenantAuditRecord>("TenantAuditRecords")
             .CountDocumentsAsync(FilterDefinition<TenantAuditRecord>.Empty),
         QuotaValues.GetValue(
-            (await Fixture.Database.GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
+            (await Fixture.Database
+                .GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
                 .Find(FilterDefinition<TenantQuotaUsage>.Empty)
                 .SingleAsync()).Values,
             CpuQuota.QuotaKey));
 
     private async Task AssertReservationsAsync(int cancelled, int committed)
     {
-        var reservations = await Fixture.Database.GetCollection<QuotaReservation>("QuotaReservations")
+        var reservations = await Fixture.Database
+            .GetCollection<QuotaReservation>("QuotaReservations")
             .Find(FilterDefinition<QuotaReservation>.Empty)
             .ToListAsync();
         Assert.Equal(cancelled + committed, reservations.Count);

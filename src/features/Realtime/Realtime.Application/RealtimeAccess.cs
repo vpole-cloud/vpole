@@ -138,9 +138,10 @@ public sealed class RealtimeAccess(
         // Platform administration grants nothing here: the roles come from the live membership only.
         var evaluator = resourceGroups.For(Context(tenantId.ToString(), member));
         if (topic.Scope == RealtimeScope.Tenant)
-            return (evaluator.Has(topic.ReadPermission)
-                ? RealtimeAccessDecision.Granted
-                : RealtimeAccessDecision.SubscriptionDenied, evaluator, topic);
+            return (
+                evaluator.Has(topic.ReadPermission)
+                    ? RealtimeAccessDecision.Granted
+                    : RealtimeAccessDecision.SubscriptionDenied, evaluator, topic);
         var scope = evaluator.ReadScopeFor(topic.ReadPermission);
         if (scope.IsEmpty)
             return (RealtimeAccessDecision.SubscriptionDenied, evaluator, topic);
@@ -150,8 +151,8 @@ public sealed class RealtimeAccess(
         var located = ObjectId.TryParse(request.ResourceId, out var resourceId)
             ? await resourceGroups.LocateAsync(topic, scope, resourceId.ToString(), cancellationToken)
             : null;
-        return (located is null ? RealtimeAccessDecision.SubscriptionDenied : RealtimeAccessDecision.Granted,
-            evaluator, topic);
+        return (located is null ? RealtimeAccessDecision.SubscriptionDenied : RealtimeAccessDecision.Granted, evaluator,
+            topic);
     }
 
     private static RealtimeAccessDecision Decide(bool allowed) =>
@@ -161,7 +162,8 @@ public sealed class RealtimeAccess(
         tenantId,
         string.Empty,
         member.Role is { } role ? Role(role) : null,
-        new ResourceGroupRoles(member.ResourceGroupRoles.Select(item => KeyValuePair.Create(item.Key, Role(item.Value)))));
+        new ResourceGroupRoles(
+            member.ResourceGroupRoles.Select(item => KeyValuePair.Create(item.Key, Role(item.Value)))));
 
     private static TenantRole Role(TenantMembershipRole role) => role switch
     {

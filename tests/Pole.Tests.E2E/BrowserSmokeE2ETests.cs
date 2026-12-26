@@ -116,9 +116,7 @@ public sealed class BrowserSmokeE2ETests(
                         AriaRole.Heading,
                         new LocatorGetByRoleOptions { Name = "Resource groups", Exact = true })
                     .WaitForAsync();
-                await content.GetByRole(
-                        AriaRole.Link,
-                        new LocatorGetByRoleOptions { Name = "New group", Exact = true })
+                await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "New group", Exact = true })
                     .ClickAsync();
                 var resourceGroupName = $"{name}-{Guid.NewGuid():N}"[..20];
                 await content.GetByRole(AriaRole.Textbox, new LocatorGetByRoleOptions { Name = "Name", Exact = true })
@@ -147,18 +145,14 @@ public sealed class BrowserSmokeE2ETests(
                 Assert.Equal(resourceGroupId, ConsoleAddress.Page(page.Url));
                 await Assertions.Expect(content.GetByText("No resources yet")).ToBeVisibleAsync();
                 var groupSections = content.GetByTestId("section-links");
-                await groupSections.GetByRole(
-                        AriaRole.Link,
-                        new LocatorGetByRoleOptions { Name = "Configuration" })
+                await groupSections.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Configuration" })
                     .ClickAsync();
                 await page.GetByLabel("Description").FillAsync($"{name} metadata saved through group workspace");
                 await groupSections.GetByRole(
                         AriaRole.Link,
                         new LocatorGetByRoleOptions { Name = "Overview", Exact = true })
                     .ClickAsync();
-                await groupSections.GetByRole(
-                        AriaRole.Link,
-                        new LocatorGetByRoleOptions { Name = "Configuration" })
+                await groupSections.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Configuration" })
                     .ClickAsync();
                 Assert.Equal(
                     $"{name} metadata saved through group workspace",
@@ -273,9 +267,7 @@ public sealed class BrowserSmokeE2ETests(
                 await ExpectWorkspaceAsync(page, "overview", serviceId);
                 await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Deployments", Exact = true })
                     .ClickAsync();
-                await page.GetByRole(
-                        AriaRole.Heading,
-                        new PageGetByRoleOptions { Name = "Deployment", Exact = true })
+                await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Deployment", Exact = true })
                     .WaitForAsync();
                 Assert.Equal(
                     0,
@@ -328,9 +320,7 @@ public sealed class BrowserSmokeE2ETests(
                     "The resource read did not use renewed browser credentials.");
                 Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
                 await page.GoBackAsync();
-                await page.GetByRole(
-                        AriaRole.Heading,
-                        new PageGetByRoleOptions { Name = "Deployment", Exact = true })
+                await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Deployment", Exact = true })
                     .WaitForAsync();
                 await page.GoForwardAsync();
                 Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());

@@ -195,14 +195,14 @@ public sealed class FunctionLifecycleTests(
             "destination-group",
             "redis",
             ConnectionTargetSnapshot.Create(
-                    "target",
-                    "destination",
-                    "cell",
-                    "namespace",
-                    "redis",
-                    6379,
-                    6379,
-                    new ConnectionSourcePlacement(current.Placement.ResourceDeploymentId, "cell", "namespace")));
+                "target",
+                "destination",
+                "cell",
+                "namespace",
+                "redis",
+                6379,
+                6379,
+                new ConnectionSourcePlacement(current.Placement.ResourceDeploymentId, "cell", "namespace")));
         await Fixture.Database.GetCollection<ResourceConnection>("ResourceConnections").InsertOneAsync(connection);
         var before = await State();
         using var session = await Fixture.Client.StartSessionAsync();
@@ -445,7 +445,8 @@ public sealed class FunctionLifecycleTests(
                     Revision(),
                     [],
                     Placement: new FunctionPlacementRequest(TestData.DefaultDeploymentTargetId, null)),
-                Data.TenantId, Data.User))).RequireSuccess();
+                Data.TenantId,
+                Data.User))).RequireSuccess();
         return await Load(result.FunctionAppId);
     }
 

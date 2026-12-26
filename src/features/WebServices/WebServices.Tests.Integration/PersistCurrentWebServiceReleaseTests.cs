@@ -83,8 +83,10 @@ public sealed class PersistCurrentWebServiceReleaseTests(
     private Task<bool> PersistAsync(WebServiceRelease release, bool commit) =>
         new MongoRunTransaction(fixture.Client).InvokeOutcomeAsync<bool>(async (transaction, ct) =>
         {
-            await new MongoPersistCurrentWebServiceRelease(fixture.Releases, fixture.StoreOutboxWrites)
-                .InvokeAsync(transaction.Session, release, ct);
+            await new MongoPersistCurrentWebServiceRelease(fixture.Releases, fixture.StoreOutboxWrites).InvokeAsync(
+                transaction.Session,
+                release,
+                ct);
             return commit ? transaction.Commit(true) : transaction.Abort(false);
         });
 

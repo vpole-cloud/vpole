@@ -128,13 +128,14 @@ public sealed class RedisKubernetesTests(
                 "deployment-44"));
         var statefulSet = manifest.ToStatefulSet();
         statefulSet.Spec.Template.Spec.TerminationGracePeriodSeconds = 45;
-        statefulSet.Spec.Template.Spec.Containers.Single(container => container.Name == "redis").Lifecycle = new V1Lifecycle
-        {
-            PreStop = new V1LifecycleHandler
+        statefulSet.Spec.Template.Spec.Containers.Single(container => container.Name == "redis").Lifecycle
+            = new V1Lifecycle
             {
-                Exec = new V1ExecAction { Command = ["sh", "-c", "sleep 35"] },
-            },
-        };
+                PreStop = new V1LifecycleHandler
+                {
+                    Exec = new V1ExecAction { Command = ["sh", "-c", "sleep 35"] },
+                },
+            };
         await Kubernetes.AppsV1.CreateNamespacedStatefulSetAsync(statefulSet, NamespaceName);
         await Kubernetes.CoreV1.CreateNamespacedServiceAsync(manifest.ToService(), NamespaceName);
         await WaitForStatefulSetReadyAsync(redis.Name);
@@ -158,9 +159,7 @@ public sealed class RedisKubernetesTests(
             (await RedisKubernetesResourceManager.ApplyAsync(
                 Kubernetes,
                 manifest,
-                RedisResourceDeploymentMetadata.Create(
-                    generation,
-                    DateTime.UtcNow))).Value);
+                RedisResourceDeploymentMetadata.Create(generation, DateTime.UtcNow))).Value);
         var elapsed = Stopwatch.StartNew();
         while (elapsed.Elapsed < TimeSpan.FromSeconds(180))
         {

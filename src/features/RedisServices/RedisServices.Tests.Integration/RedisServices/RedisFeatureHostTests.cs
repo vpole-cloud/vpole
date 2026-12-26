@@ -83,6 +83,7 @@ public sealed class RedisFeatureHostTests(
             .GetCollection<ComputeProfile>("ComputeProfiles")
             .InsertOneAsync(RedisTestData.SeedComputeProfile());
         var group = await store.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+
         object Creation(string resourceGroup) => new
         {
             name = "redis-main",
@@ -90,6 +91,7 @@ public sealed class RedisFeatureHostTests(
             storage = new { sizeGb = 5, profile = RedisTestData.DefaultStorageProfileName },
             tags = Array.Empty<string>(),
         };
+
         using var hiddenGroup = await client.PostAsJsonAsync(route, Creation("missing"));
         Assert.Equal(HttpStatusCode.NotFound, hiddenGroup.StatusCode);
         using var created = await client.PostAsJsonAsync(route, Creation(group.Name));
@@ -107,13 +109,18 @@ public sealed class RedisFeatureHostTests(
         {
             using var resize = await UpdateAsync(
                 currentTag,
-                new { tags = Array.Empty<string>(), storage = new { sizeGb, profile = RedisTestData.DefaultStorageProfileName } });
+                new
+                {
+                    tags = Array.Empty<string>(),
+                    storage = new { sizeGb, profile = RedisTestData.DefaultStorageProfileName }
+                });
             Assert.Equal(HttpStatusCode.UnprocessableEntity, resize.StatusCode);
             Assert.Contains("redis-services.storage-resize-unsupported", await resize.Content.ReadAsStringAsync());
         }
 
         // The test server drops an empty header, which Kestrel passes on; ResourceETagTests covers it.
-        foreach (var stale in new[] { $"\"{redisId}.1\"", $"\"{ObjectId.GenerateNewId()}.2\"", "W/" + currentTag, "\"2\"" })
+        foreach (var stale in new[]
+                     { $"\"{redisId}.1\"", $"\"{ObjectId.GenerateNewId()}.2\"", "W/" + currentTag, "\"2\"" })
         {
             using var refused = await UpdateAsync(stale, new { tags = new[] { "stale" } });
             Assert.Equal(HttpStatusCode.PreconditionFailed, refused.StatusCode);
@@ -185,8 +192,11 @@ public sealed class RedisFeatureHostTests(
             ["pole.redis/6a700001b213917a38c38001", "pole.redis/6a700002b213917a38c38001"],
             history.Select(item => item["_id"].AsString).Order(StringComparer.Ordinal));
 
-        Task<HttpResponseMessage> UpdateAsync(string? ifMatch, object body) =>
-            SendAsync(HttpMethod.Put, ifMatch, "", JsonContent.Create(body));
+        Task<HttpResponseMessage> UpdateAsync(string? ifMatch, object body) => SendAsync(
+            HttpMethod.Put,
+            ifMatch,
+            "",
+            JsonContent.Create(body));
 
         Task<HttpResponseMessage> DeleteAsync(string? ifMatch, string query) =>
             SendAsync(HttpMethod.Delete, ifMatch, query);

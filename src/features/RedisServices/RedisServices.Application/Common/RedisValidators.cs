@@ -13,8 +13,7 @@ internal static class RedisValidationRules
         rule.InclusiveBetween(Domain.RedisStorageSize.MinimumGb, Domain.RedisStorageSize.MaximumGb);
 
     public static IRuleBuilderOptions<T, ImmutableHashSet<string>> RedisTags<T>(
-        this IRuleBuilder<T, ImmutableHashSet<string>> rule) => rule
-        .NotNull()
+        this IRuleBuilder<T, ImmutableHashSet<string>> rule) => rule.NotNull()
         .Must(tags => tags is null || tags.All(RedisTag.IsValid))
         .WithMessage("Tags must not be blank.");
 }

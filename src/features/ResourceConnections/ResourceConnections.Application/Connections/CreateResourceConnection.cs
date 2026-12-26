@@ -137,10 +137,10 @@ internal sealed class MongoCreateResourceConnection(
                 [
                     OutboxWrite.Create(
                         new ResourceConnectionCreatedEvent(
-                            connection.Id,
-                            connection.Generation,
-                            connection.SourceResourceGroupId,
-                            connection.DestinationResourceGroupId)
+                                connection.Id,
+                                connection.Generation,
+                                connection.SourceResourceGroupId,
+                                connection.DestinationResourceGroupId)
                             { EventCore = EventCore.Create(definition.TenantId) }),
                 ],
                 cancellationToken);

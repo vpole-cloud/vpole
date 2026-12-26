@@ -242,8 +242,7 @@ public sealed class RealtimePublisher(
         {
             metrics?.RecordDelivery(topic, outcome, recipientCount, Stopwatch.GetElapsedTime(started));
             // Only a change that came through the outbox has a write time; any other one is not measured.
-            if (topic is not null && outcome == RealtimeDeliveryOutcome.Sent &&
-                EventWriteTime.Current is { } writtenAt)
+            if (topic is not null && outcome == RealtimeDeliveryOutcome.Sent && EventWriteTime.Current is { } writtenAt)
                 metrics?.RecordCommitToDelivery(topic, clock.GetUtcNow() - writtenAt);
         }
     }

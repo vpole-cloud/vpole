@@ -56,13 +56,8 @@ public sealed record ActorMutation(
     public bool Changed => ChangedWithoutEntry || Entries.Count > 0;
 
     /// <summary>The audit records of these entries, all made by <paramref name="actor" />.</summary>
-    public IReadOnlyList<AppendTenantAuditRecordRequest> RecordsOf(AuditActor actor) => Entries
-        .Select(entry => new AppendTenantAuditRecordRequest(
-            TenantId,
-            entry.ActionId,
-            actor,
-            entry.Subjects,
-            entry.Changes))
+    public IReadOnlyList<AppendTenantAuditRecordRequest> RecordsOf(AuditActor actor) => Entries.Select(entry =>
+            new AppendTenantAuditRecordRequest(TenantId, entry.ActionId, actor, entry.Subjects, entry.Changes))
         .ToArray();
 }
 

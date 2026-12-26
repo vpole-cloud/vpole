@@ -84,18 +84,18 @@ internal sealed class RestoreSeaweedFSHandler(
                     return new SeaweedFSCommandError(new SeaweedFSRestoreUnavailable(current.Id));
 
                 return await provisioning.RestoreAsync(
-                    current,
-                    SeaweedFSApplyTarget.Of(placement),
-                    now,
-                    session,
-                    token) switch
-                {
-                    PlacedSeaweedFS restored => restored with
+                        current,
+                        SeaweedFSApplyTarget.Of(placement),
+                        now,
+                        session,
+                        token) switch
                     {
-                        AuditEntry = SeaweedFSAudit.Entry(restored.Instance, SeaweedFSAudit.Restored, []),
-                    },
-                    SeaweedFSCommandError error => error,
-                };
+                        PlacedSeaweedFS restored => restored with
+                        {
+                            AuditEntry = SeaweedFSAudit.Entry(restored.Instance, SeaweedFSAudit.Restored, []),
+                        },
+                        SeaweedFSCommandError error => error,
+                    };
             },
             cancellationToken);
     }

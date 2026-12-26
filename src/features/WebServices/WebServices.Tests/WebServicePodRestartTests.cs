@@ -31,8 +31,10 @@ public sealed class WebServicePodRestartTests
         kept: true);
 
     [Fact]
-    public Task Verification_after_a_release_that_only_moved_the_revision_keeps_the_pods() =>
-        AssertPodsAsync(Subject(), Metadata("release-2", generation: 1, revision: 2), kept: true);
+    public Task Verification_after_a_release_that_only_moved_the_revision_keeps_the_pods() => AssertPodsAsync(
+        Subject(),
+        Metadata("release-2", generation: 1, revision: 2),
+        kept: true);
 
     [Fact]
     public Task New_configuration_hash_replaces_the_pods() => AssertPodsAsync(

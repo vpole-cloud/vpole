@@ -59,8 +59,10 @@ internal sealed class KubernetesResourcePolicyRemover(
         var kubernetes = await kubernetesClientProvider.GetAsync(identity.DeploymentTargetId, cancellationToken);
         var policies = await ListAsync(kubernetes, identity, cancellationToken);
         // The baseline check would create a missing namespace again, so it runs only while there is something to remove.
-        if (policies.Count == 0 ||
-            await IsNamespaceGoneAsync(kubernetes, identity.KubernetesNamespace, cancellationToken))
+        if (policies.Count == 0 || await IsNamespaceGoneAsync(
+                kubernetes,
+                identity.KubernetesNamespace,
+                cancellationToken))
             return new ResourcePoliciesRemoved();
 
         for (var i = 0; i < policies.Count; i++)
@@ -115,8 +117,8 @@ internal sealed class KubernetesResourcePolicyRemover(
                 },
                 cancellationToken: cancellationToken);
         }
-        catch (HttpOperationException exception) when (exception.Response?.StatusCode is
-                                                           HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+        catch (HttpOperationException exception) when (exception.Response?.StatusCode is HttpStatusCode.Conflict
+                                                           or HttpStatusCode.NotFound)
         {
         }
     }
@@ -188,8 +190,8 @@ internal sealed class KubernetesResourcePolicyRemover(
                 policy.Metadata.NamespaceProperty,
                 cancellationToken: cancellationToken);
         }
-        catch (HttpOperationException exception) when (exception.Response?.StatusCode is
-                                                           HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+        catch (HttpOperationException exception) when (exception.Response?.StatusCode is HttpStatusCode.Conflict
+                                                           or HttpStatusCode.NotFound)
         {
             return null;
         }

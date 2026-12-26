@@ -71,13 +71,10 @@ internal sealed class CreateSeaweedFSHandler(
     SeaweedFSCommandTransaction transaction
 ) : IMediatorOutcomeHandler<CreateSeaweedFS, SeaweedFSCommandOutcome>
 {
-    public async Task<SeaweedFSCommandOutcome> HandleAsync(
-        CreateSeaweedFS command,
-        CancellationToken cancellationToken)
+    public async Task<SeaweedFSCommandOutcome> HandleAsync(CreateSeaweedFS command, CancellationToken cancellationToken)
     {
-        var groupId = authorizedNames.IdOf(command, actors.Current) ??
-            throw new InvalidOperationException(
-                $"An automation actor creates an instance through {nameof(PrepareSeaweedFS)}, with the IDs it accepted.");
+        var groupId = authorizedNames.IdOf(command, actors.Current) ?? throw new InvalidOperationException(
+            $"An automation actor creates an instance through {nameof(PrepareSeaweedFS)}, with the IDs it accepted.");
         var metadata = authorizedNames.Resolve(
             command,
             new MetadataPostgresReference(command.MetadataPostgres),

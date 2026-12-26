@@ -23,7 +23,10 @@ public sealed class SeaweedFSDeclarationTests
     [InlineData("SingleNode", "{ \"postgresCluster\": \"shared\" }", "spec.metadata")]
     [InlineData("Replicated", "{ \"postgresCluster\": \"Not_A_Name\" }", "spec.metadata.postgresCluster")]
     [InlineData("Clustered", null, "spec.mode")]
-    public void Validation_rejects_invalid_topology(string mode, string? metadata, string field)
+    public void Validation_rejects_invalid_topology(
+        string mode,
+        string? metadata,
+        string field)
     {
         var error = Assert.Throws<DeclarationSchemaException>(() =>
             SeaweedFSDeclarations.NormalizeAndValidate(Spec(mode, metadata)));
@@ -51,12 +54,8 @@ public sealed class SeaweedFSDeclarationTests
         var steps = SeaweedFSDeclarations.Steps(address, spec);
 
         Assert.False(facts.ReferencesShareScope);
-        Assert.Contains(
-            facts.References,
-            item => item.Target == new ResourceAddress("PostgresCluster", "shared"));
-        Assert.Contains(
-            facts.References,
-            item => item.Target == new ResourceAddress("IsolationScope", "private"));
+        Assert.Contains(facts.References, item => item.Target == new ResourceAddress("PostgresCluster", "shared"));
+        Assert.Contains(facts.References, item => item.Target == new ResourceAddress("IsolationScope", "private"));
         var configure = Assert.Single(steps, item => item.Phase == DeclarationPhase.Configure);
         Assert.Contains(
             new DeclarationDependency(new ResourceAddress("PostgresCluster", "shared"), DeclarationPhase.Configure),

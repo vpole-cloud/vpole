@@ -324,13 +324,13 @@ public sealed class StorageProfileIntegrationTests(
         var update = Services.GetRequiredService<PersistUpdatedStorageProfile>();
         var fence = Services.GetRequiredService<FenceStorageProfileResolution>();
         var admitted = new StorageProfileResolutionFenceRequest(
-                    new StorageProfileResolutionRequest(
-                        profile.Id,
-                        SecondDeploymentTargetId,
-                        Data.TenantId,
-                        ResourceTypeId.Create("third-party/widget"),
-                        SizeGb: 5),
-                    "second-fast");
+            new StorageProfileResolutionRequest(
+                profile.Id,
+                SecondDeploymentTargetId,
+                Data.TenantId,
+                ResourceTypeId.Create("third-party/widget"),
+                SizeGb: 5),
+            "second-fast");
 
         // The placement transaction is open while the removal starts, and commits first.
         using (var session = await Fixture.Client.StartSessionAsync())
@@ -381,7 +381,9 @@ public sealed class StorageProfileIntegrationTests(
         var unused = await delete(profile.Id, profile.Revision, TestAuditActors.User);
 
         Assert.IsType<DefaultStorageProfileCannotBeDeleted>(rejectedDefault.Value);
-        Assert.Equal(profile.Id, Assert.IsType<StorageProfileReferencedByResourceDeployment>(used.Value).StorageProfileId);
+        Assert.Equal(
+            profile.Id,
+            Assert.IsType<StorageProfileReferencedByResourceDeployment>(used.Value).StorageProfileId);
         Assert.Equal(2, kept);
         Assert.IsType<StorageProfileDeleted>(unused.Value);
         Assert.False(await DbContext.StorageProfiles.Find(item => item.Id == profile.Id).AnyAsync());
@@ -681,10 +683,12 @@ public sealed class StorageProfileIntegrationTests(
 
         Assert.IsType<StorageProfileTenantAccessDenied>(
             Assert.IsType<StorageProfileResolutionError>(
-                (await choose(Request(new AcceptedStorageProfile(closed.Id)))).Value).Value);
+                    (await choose(Request(new AcceptedStorageProfile(closed.Id)))).Value)
+                .Value);
         Assert.IsType<StorageProfileSizeNotAllowed>(
             Assert.IsType<StorageProfileResolutionError>(
-                (await choose(Request(new NamedStorageProfile(open.TechnicalName), sizeGb: 101))).Value).Value);
+                    (await choose(Request(new NamedStorageProfile(open.TechnicalName), sizeGb: 101))).Value)
+                .Value);
 
         ChooseStorageProfileRequest Request(StorageProfileChoice choice, int sizeGb = 5) => new(
             choice,
@@ -745,18 +749,17 @@ public sealed class StorageProfileIntegrationTests(
     private static bool IsDefaultTarget(StorageProfileTargetMapping mapping) =>
         mapping.DeploymentTargetId == TestData.DefaultDeploymentTargetId;
 
-    private static StorageProfile WithMappings(
-        StorageProfile profile,
-        params StorageProfileTargetMapping[] mappings) => profile.Reconfigure(
-        profile.DisplayName,
-        profile.Description,
-        profile.IsEnabled,
-        profile.IsDefault,
-        mappings,
-        profile.AllowedResourceTypes.Select(ResourceTypeId.Create),
-        profile.TenantAccess,
-        profile.SizeLimits,
-        profile.UpdatedAtUtc.AddSeconds(1));
+    private static StorageProfile WithMappings(StorageProfile profile, params StorageProfileTargetMapping[] mappings) =>
+        profile.Reconfigure(
+            profile.DisplayName,
+            profile.Description,
+            profile.IsEnabled,
+            profile.IsDefault,
+            mappings,
+            profile.AllowedResourceTypes.Select(ResourceTypeId.Create),
+            profile.TenantAccess,
+            profile.SizeLimits,
+            profile.UpdatedAtUtc.AddSeconds(1));
 
     private static CreateStorageProfileRequestBody ValidCreateBody(
         string displayName = "Fast SSD",

@@ -93,10 +93,10 @@ public abstract partial class DeclarativePipelineTestBase
     private async Task<SeaweedFSCommandOutcome> SendAsUserAsync(IMediatorRequest<SeaweedFSCommandOutcome> command)
     {
         await using var request = Services.CreateAsyncScope();
-        request.ServiceProvider.GetRequiredService<ActorContext>()
+        request.ServiceProvider
+            .GetRequiredService<ActorContext>()
             .Establish(new UserActor(TestAuditActors.UserId, null, IsPlatformAdministrator: false));
-        var sent = await request.ServiceProvider.GetRequiredService<IMediator>()
-            .Send(command, CancellationToken.None);
+        var sent = await request.ServiceProvider.GetRequiredService<IMediator>().Send(command, CancellationToken.None);
         return Assert.IsType<SeaweedFSCommandOutcome>(sent.Value);
     }
 

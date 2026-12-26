@@ -185,7 +185,8 @@ public sealed class CreateWebServiceHandler(
             .ToArray()
             : (await listEligibleWorkloads(cancellationToken))
             .Where(target => target.AcceptsWorkloads && !target.DeletionRequested && target.Enabled)
-            .Select(target => new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null))
+            .Select(target =>
+                new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null))
             .ToArray();
 
         if (!string.IsNullOrEmpty(requestedTargetId))
@@ -363,8 +364,7 @@ public sealed class CreateWebServiceHandler(
             webService.Exposure);
         await persistCurrentWebServiceRelease(transaction.Session, release, cancellationToken);
 
-        return transaction.Commit(
-            new CreateWebServiceOutcome(new CreateWebServiceResponse(webService.Id, placement)));
+        return transaction.Commit(new CreateWebServiceOutcome(new CreateWebServiceResponse(webService.Id, placement)));
     }
 
     private static CreateWebServiceOutcome Error(CreateWebServiceError error) => new(error);
@@ -489,7 +489,9 @@ public sealed class WebServiceSpecDtoValidator : AbstractValidator<WebServiceSpe
 
         RuleFor(spec => spec.Probes).NotNull().SetValidator(new WebServiceProbeSpecDtoValidator());
 
-        RuleFor(spec => spec.Metrics!).SetValidator(new WebServiceMetricsDtoValidator()).When(spec => spec.Metrics is not null);
+        RuleFor(spec => spec.Metrics!)
+            .SetValidator(new WebServiceMetricsDtoValidator())
+            .When(spec => spec.Metrics is not null);
 
         RuleFor(spec => spec.Config).NotNull();
         When(

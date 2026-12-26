@@ -120,10 +120,14 @@ public sealed class FakeKubernetesControllerTests : IDisposable
         Assert.Equal(("data", "data-cache-0"), (podVolume.Name, podVolume.PersistentVolumeClaim.ClaimName));
         Assert.All(claims, claim => Assert.Equal("Bound", claim.Status.Phase));
         Assert.All(claims, claim => Assert.Equal("local-path", claim.Spec.StorageClassName));
-        Assert.Equal(claims.Select(claim => claim.Spec.VolumeName).Order(), volumes.Select(volume => volume.Metadata.Name));
+        Assert.Equal(
+            claims.Select(claim => claim.Spec.VolumeName).Order(),
+            volumes.Select(volume => volume.Metadata.Name));
         Assert.Empty(_api.List<V1Pod>(Namespace));
         Assert.Equal(2, claimsAfterDelete.Count);
-        Assert.Equal([claims[1].Spec.VolumeName], _api.List<V1PersistentVolume>().Select(volume => volume.Metadata.Name));
+        Assert.Equal(
+            [claims[1].Spec.VolumeName],
+            _api.List<V1PersistentVolume>().Select(volume => volume.Metadata.Name));
     }
 
     [Fact]
@@ -161,8 +165,7 @@ public sealed class FakeKubernetesControllerTests : IDisposable
     [Fact]
     public async Task A_container_that_fails_its_readiness_probe_keeps_the_workload_unready_with_a_warning()
     {
-        var api = new FakeKubernetesApi()
-            .AddNamespace(Namespace)
+        var api = new FakeKubernetesApi().AddNamespace(Namespace)
             .SimulateControllers(container => container.ReadinessProbe?.HttpGet?.Path != "/not-ready");
         using var client = api.CreateClient();
         var deployment = Deployment(generation: 1, replicas: 1);
@@ -173,7 +176,13 @@ public sealed class FakeKubernetesControllerTests : IDisposable
 
         await client.AppsV1.CreateNamespacedDeploymentAsync(deployment, Namespace);
         var observed = Assert.IsType<ObservedWorkload>(
-            await KubernetesWorkloadObservation.DeploymentAsync(client, "api", Namespace, Identity, 1, CancellationToken.None));
+            await KubernetesWorkloadObservation.DeploymentAsync(
+                client,
+                "api",
+                Namespace,
+                Identity,
+                1,
+                CancellationToken.None));
 
         Assert.False(observed.Ready);
         Assert.Equal(0, observed.ReadyReplicas);
@@ -187,8 +196,7 @@ public sealed class FakeKubernetesControllerTests : IDisposable
     [Fact]
     public async Task A_new_pod_logs_what_its_containers_write_with_tail_and_timestamps_applied()
     {
-        var api = new FakeKubernetesApi()
-            .AddNamespace(Namespace)
+        var api = new FakeKubernetesApi().AddNamespace(Namespace)
             .SimulateControllers(containerLog: container => $"{container.Name} one\n{container.Name} two\n");
         using var client = api.CreateClient();
         await client.AppsV1.CreateNamespacedDeploymentAsync(Deployment(generation: 1, replicas: 1), Namespace);
@@ -235,15 +243,14 @@ public sealed class FakeKubernetesControllerTests : IDisposable
         Assert.Empty(api.List<V1Pod>(Namespace));
     }
 
-    private async Task<ObservedWorkload> ObserveDeploymentAsync(long generation) =>
-        Assert.IsType<ObservedWorkload>(
-            await KubernetesWorkloadObservation.DeploymentAsync(
-                _client,
-                "api",
-                Namespace,
-                Identity,
-                generation,
-                CancellationToken.None));
+    private async Task<ObservedWorkload> ObserveDeploymentAsync(long generation) => Assert.IsType<ObservedWorkload>(
+        await KubernetesWorkloadObservation.DeploymentAsync(
+            _client,
+            "api",
+            Namespace,
+            Identity,
+            generation,
+            CancellationToken.None));
 
     private static V1Deployment Deployment(long generation, int replicas) => new()
     {

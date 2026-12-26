@@ -14,7 +14,8 @@ public sealed partial record WebServiceMetrics(
     public const string DefaultPath = "/metrics";
     public const int MaximumPathLength = 200;
 
-    public static bool IsValidPath(string? path) => path is { Length: <= MaximumPathLength } && PathPattern().IsMatch(path);
+    public static bool IsValidPath(string? path) =>
+        path is { Length: <= MaximumPathLength } && PathPattern().IsMatch(path);
 
     /// <summary>A URL path without a query, because the whole value is used as a path.</summary>
     [GeneratedRegex(@"^/[A-Za-z0-9\-._~!$&'()*+,;=:@%/]*\z")]

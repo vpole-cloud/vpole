@@ -105,8 +105,11 @@ public sealed class DeploymentTargetNetworkDestinationsRequestBodyValidator
             .Must(entries => entries is not null && entries.All(entry =>
                 DeploymentTargetNetworkSources.IsValidName(entry.Key) && entry.Value switch
                 {
-                    DeploymentTargetPodNetworkDestinationRequestBody pod =>
-                        DeploymentTargetPodNetworkDestination.IsValid(pod.Namespace, pod.PodLabels, pod.Ports),
+                    DeploymentTargetPodNetworkDestinationRequestBody pod => DeploymentTargetPodNetworkDestination
+                        .IsValid(
+                            pod.Namespace,
+                            pod.PodLabels,
+                            pod.Ports),
                     DeploymentTargetCidrNetworkDestinationRequestBody cidr =>
                         DeploymentTargetCidrNetworkDestination.IsValid(cidr.Cidrs, cidr.Ports),
                     null => false,
@@ -171,8 +174,8 @@ internal static class DeploymentTargetWorkloadConfigurationRequestBodyExtensions
         body.NetworkSources.ToDomain(),
         body.NetworkDestinations.ToDomain());
 
-    public static DeploymentTargetNetworkDestinations ToDomain(
-        this DeploymentTargetNetworkDestinationsRequestBody body) => new(
+    public static DeploymentTargetNetworkDestinations
+        ToDomain(this DeploymentTargetNetworkDestinationsRequestBody body) => new(
         body.Entries.ToImmutableDictionary(
             entry => entry.Key,
             entry => entry.Value.ToDomain(),

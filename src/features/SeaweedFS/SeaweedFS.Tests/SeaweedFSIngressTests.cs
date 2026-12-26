@@ -20,8 +20,7 @@ public sealed class SeaweedFSIngressTests
     public async Task Policies_match_their_registered_definitions_and_the_deployment(bool dedicatedMetadata)
     {
         using var scenario = new SeaweedFSKubernetesScenario();
-        Assert.True(
-            await scenario.IngressPolicies.ApplyAsync(scenario.Deployment, dedicatedMetadata, false, default));
+        Assert.True(await scenario.IngressPolicies.ApplyAsync(scenario.Deployment, dedicatedMetadata, false, default));
 
         Assert.Equal(
             dedicatedMetadata
@@ -40,7 +39,8 @@ public sealed class SeaweedFSIngressTests
                     SeaweedFSMetrics.Endpoints,
                     metrics => request.AllowedTcpPorts.Contains(NetworkPort.Create(metrics.Port)));
                 Assert.Equal(
-                    (scenario.Deployment.Id, scenario.Deployment.DesiredGeneration, SeaweedFSKubernetesScenario.Namespace),
+                    (scenario.Deployment.Id, scenario.Deployment.DesiredGeneration,
+                        SeaweedFSKubernetesScenario.Namespace),
                     (request.ResourceDeploymentId, request.DeploymentDesiredGeneration, request.KubernetesNamespace));
             });
     }

@@ -61,20 +61,21 @@ public sealed class WebServiceSinglePlacementTests(
             Placement(created.WebServiceId, group.Id, targetId),
         };
 
-        var results = await Task.WhenAll(requests.Select(async request =>
-        {
-            using var session = await DbContext.Client.StartSessionAsync();
-            try
+        var results = await Task.WhenAll(
+            requests.Select(async request =>
             {
-                var outcome = await session.WithTransactionAsync((handle, token) =>
-                    Services.GetRequiredService<CreateResourceDeployment>()(request, handle, token));
-                return outcome.Value;
-            }
-            catch (MongoException exception)
-            {
-                return exception;
-            }
-        }));
+                using var session = await DbContext.Client.StartSessionAsync();
+                try
+                {
+                    var outcome = await session.WithTransactionAsync((handle, token) =>
+                        Services.GetRequiredService<CreateResourceDeployment>()(request, handle, token));
+                    return outcome.Value;
+                }
+                catch (MongoException exception)
+                {
+                    return exception;
+                }
+            }));
 
         var winner = Assert.Single(results.OfType<PlacementSummaryDto>());
         Assert.Contains(
@@ -82,9 +83,8 @@ public sealed class WebServiceSinglePlacementTests(
             Assert.Single(results.OfType<MongoException>()).Message);
         Assert.Equal(
             winner.DeploymentId,
-            (await DbContext.ResourceDeployments
-                .Find(item => item.ResourceId == created.WebServiceId)
-                .SingleAsync()).Id);
+            (await DbContext.ResourceDeployments.Find(item => item.ResourceId == created.WebServiceId).SingleAsync())
+            .Id);
     }
 
     [Fact]
@@ -108,19 +108,25 @@ public sealed class WebServiceSinglePlacementTests(
         await AssertInstancesAsync(2);
     }
 
-    private Task<CreateResourceDeploymentOutcome> CreateWithQuotaAsync(
-        CreateResourceDeploymentRequest request,
-        QuotaMutation<WebServiceQuotaInput> mutation) => Services.GetRequiredService<IQuotaAdmissionExecutor>()
-        .ExecuteOutcomeAsync(
-            new ExecuteQuotaAdmissionRequest<WebServiceQuotaInput, CreateResourceDeploymentOutcome>(
-                Data.TenantId,
-                WebServiceQuotaResourceKey.Create(request.ResourceId),
-                mutation,
-                error => throw new InvalidOperationException($"Unexpected quota error {error.Value}."),
-                async (transaction, token) => transaction.Commit(
-                    await Services.GetRequiredService<CreateResourceDeployment>()(request, transaction.Session, token))));
+    private Task<CreateResourceDeploymentOutcome>
+        CreateWithQuotaAsync(CreateResourceDeploymentRequest request, QuotaMutation<WebServiceQuotaInput> mutation) =>
+        Services.GetRequiredService<IQuotaAdmissionExecutor>()
+            .ExecuteOutcomeAsync(
+                new ExecuteQuotaAdmissionRequest<WebServiceQuotaInput, CreateResourceDeploymentOutcome>(
+                    Data.TenantId,
+                    WebServiceQuotaResourceKey.Create(request.ResourceId),
+                    mutation,
+                    error => throw new InvalidOperationException($"Unexpected quota error {error.Value}."),
+                    async (transaction, token) => transaction.Commit(
+                        await Services.GetRequiredService<CreateResourceDeployment>()(
+                            request,
+                            transaction.Session,
+                            token))));
 
-    private CreateResourceDeploymentRequest Placement(string serviceId, string groupId, string targetId) => new(
+    private CreateResourceDeploymentRequest Placement(
+        string serviceId,
+        string groupId,
+        string targetId) => new(
         ObjectId.GenerateNewId().ToString(),
         Data.TenantId,
         WebServiceResourceDeployment.ResourceType,

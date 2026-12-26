@@ -95,11 +95,9 @@ internal sealed class SeaweedFSProvisioning(
         var spec = new SeaweedFSSpec(
             request.Mode,
             new SeaweedFSStorage(selected.StorageSizeGb, selected.Storage.ProfileId),
-            request.MetadataPostgresId is { } postgresId
-                ? new ExistingPostgresSeaweedFSMetadata(postgresId)
-                : request.Mode == SeaweedFSMode.SingleNode
-                    ? new EmbeddedSeaweedFSMetadata()
-                    : new DedicatedPostgresSeaweedFSMetadata());
+            request.MetadataPostgresId is { } postgresId ? new ExistingPostgresSeaweedFSMetadata(postgresId) :
+            request.Mode == SeaweedFSMode.SingleNode ? new EmbeddedSeaweedFSMetadata() :
+            new DedicatedPostgresSeaweedFSMetadata());
         var usage = SeaweedFSQuotaInput.Create(
             spec,
             selected.Compute.Requests.CpuMillis,
@@ -176,29 +174,29 @@ internal sealed class SeaweedFSProvisioning(
         var placement = (PlacementSummaryDto)created.Value;
 
         return await createSecret(
-            new CreateBoundManagedSecretRequest(
-                adminKey,
-                instance.ResourceGroupId,
-                placement.IsolationScopeId,
-                placement.DeploymentId),
-            session,
-            cancellationToken) switch
-        {
-            ManagedSecretMutationSucceeded => new PlacedSeaweedFS(
-                instance,
-                placement,
-                SeaweedFSAudit.Entry(
+                new CreateBoundManagedSecretRequest(
+                    adminKey,
+                    instance.ResourceGroupId,
+                    placement.IsolationScopeId,
+                    placement.DeploymentId),
+                session,
+                cancellationToken) switch
+            {
+                ManagedSecretMutationSucceeded => new PlacedSeaweedFS(
                     instance,
-                    SeaweedFSAudit.Created,
-                    SeaweedFSAudit.CreationChanges(
+                    placement,
+                    SeaweedFSAudit.Entry(
                         instance,
-                        selected.Storage.DisplayName,
-                        selected.Compute.DisplayName))),
-            ManagedSecretUnavailable error => new SeaweedFSCommandError(error),
-            ManagedSecretChanged error => new SeaweedFSCommandError(error),
-            ManagedSecretReferenceRejected error => new SeaweedFSCommandError(error),
-            ManagedSecretEncryptionUnavailable error => new SeaweedFSCommandError(error),
-        };
+                        SeaweedFSAudit.Created,
+                        SeaweedFSAudit.CreationChanges(
+                            instance,
+                            selected.Storage.DisplayName,
+                            selected.Compute.DisplayName))),
+                ManagedSecretUnavailable error => new SeaweedFSCommandError(error),
+                ManagedSecretChanged error => new SeaweedFSCommandError(error),
+                ManagedSecretReferenceRejected error => new SeaweedFSCommandError(error),
+                ManagedSecretEncryptionUnavailable error => new SeaweedFSCommandError(error),
+            };
     }
 
     /// <summary>The instance gets its tags and metadata database, and its placement is reconciled.</summary>
@@ -232,11 +230,11 @@ internal sealed class SeaweedFSProvisioning(
         PlacementSummaryDto placement,
         IClientSessionHandle session,
         CancellationToken cancellationToken) => await git.AllowsApplyAsync(
-            new GitOwnedResourceRequest(current.TenantId, SeaweedFSResourceDeployment.GitOpsKind, current.Id),
-            session,
-            cancellationToken)
-            ? new PlacedSeaweedFS(current, placement, Changed: false)
-            : new SeaweedFSCommandError(new SeaweedFSGitOwnedConfiguration(current.Id));
+        new GitOwnedResourceRequest(current.TenantId, SeaweedFSResourceDeployment.GitOpsKind, current.Id),
+        session,
+        cancellationToken)
+        ? new PlacedSeaweedFS(current, placement, Changed: false)
+        : new SeaweedFSCommandError(new SeaweedFSGitOwnedConfiguration(current.Id));
 
     /// <summary>The placement is reconciled to this revision, so the runtime follows the lifecycle of the instance.</summary>
     public async Task<ApplySeaweedFSPlacementOutcome> ApplyPlacementAsync(
@@ -281,14 +279,14 @@ internal sealed class SeaweedFSProvisioning(
             return notClaimed;
 
         return await persistConfigured(
-            new SeaweedFSConfiguration(current, replacement, operation),
-            session,
-            cancellationToken) switch
-        {
-            SeaweedFSConfigured => new PlacedSeaweedFS(replacement, placement),
-            SeaweedFSUpdateConflict conflict => new SeaweedFSCommandError(conflict),
-            SeaweedFSGitOwnedConfiguration owned => new SeaweedFSCommandError(owned),
-        };
+                new SeaweedFSConfiguration(current, replacement, operation),
+                session,
+                cancellationToken) switch
+            {
+                SeaweedFSConfigured => new PlacedSeaweedFS(replacement, placement),
+                SeaweedFSUpdateConflict conflict => new SeaweedFSCommandError(conflict),
+                SeaweedFSGitOwnedConfiguration owned => new SeaweedFSCommandError(owned),
+            };
     }
 
     /// <summary>A repeated claim of the same instance changes nothing.</summary>

@@ -31,8 +31,8 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
 {
     private AppendPlatformAuditRecord? _platformAudit;
 
-    private AppendPlatformAuditRecord PlatformAudit => _platformAudit ??= Database.PlatformAuditWriter(
-        DeploymentTargetAudit.Actions);
+    private AppendPlatformAuditRecord PlatformAudit =>
+        _platformAudit ??= Database.PlatformAuditWriter(DeploymentTargetAudit.Actions);
 
     private const string EventType = "pole.deployment-targets/v1/deployment-target-catalog-changed";
     private static readonly DateTime Now = new(2026, 8, 8, 12, 0, 0, DateTimeKind.Utc);
@@ -217,9 +217,8 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
         await Fixture.DbContext.DeploymentTargets.UpdateOneAsync(
             candidate => candidate.Id == target.Id,
             Builders<DeploymentTarget>.Update.Set(candidate => candidate.ReferenceFence, 99));
-        var persisted
-            = Assert.IsType<DeploymentTarget>(
-                (await RotatePersistence().InvokeAsync(target, Rotated(target), TestAuditActors.User)).Value);
+        var persisted = Assert.IsType<DeploymentTarget>(
+            (await RotatePersistence().InvokeAsync(target, Rotated(target), TestAuditActors.User)).Value);
         Assert.Equal(99, persisted.ReferenceFence);
         Assert.Equal(2, persisted.Connection.Version);
         Assert.Equal(2, persisted.Revision);
@@ -236,7 +235,8 @@ public sealed class DeploymentTargetRealtimeOutboxTests(
         var deleting = DeletePersistence(references: blocked);
         Assert.IsType<DeploymentTargetHasDurableReferences>(
             Assert.IsType<DeleteDeploymentTargetError>(
-                (await deleting.InvokeAsync(target.Id, TestAuditActors.User)).Value).Value);
+                    (await deleting.InvokeAsync(target.Id, TestAuditActors.User)).Value)
+                .Value);
         var fenced = await ReadAsync(target.Id);
         Assert.False(fenced.AcceptsWorkloads);
         Assert.NotNull(fenced.DeletionRequestedAtUtc);
