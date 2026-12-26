@@ -240,7 +240,9 @@ the service declares no metrics. The console has no field for it yet, but keeps 
 The setting adds a container port with the name `metrics` (`WebServiceInKubernetes.MetricsPortName`) and opens it to the
 [telemetry collector](../../../docs/deployment-targets.md#telemetry-collector) alone. The path stands on the Service as the
 annotation `vpole.cloud/metrics-path`, because the collector reads it there. A service without port mappings gets a
-Service with only the metrics port. It is not an endpoint for resource connections.
+Service with only the metrics port. It is not an endpoint for resource connections. Without port mappings and without
+metrics, Kubernetes refuses the Service and the deployment fails; see
+[#427](https://github.com/vpole-cloud/vpole/issues/427).
 
 A port that is also in the port mappings stays as reachable as the mapping makes it, so metrics on the port of a `Public`
 service are public. The collector can then also call everything else on that port. Use a separate port for metrics.

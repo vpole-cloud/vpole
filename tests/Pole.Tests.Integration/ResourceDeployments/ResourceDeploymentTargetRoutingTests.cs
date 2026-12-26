@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Hangfire;
+using Hangfire.Storage;
 using k8s;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,6 +16,7 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.ResourceGroups.Domain;
+using Pole.Features.Telemetry.Application;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Tests.Integration.DeploymentTargets;
 using Pole.Tests.Integration.Infrastructure;
@@ -312,9 +315,15 @@ public sealed class ResourceDeploymentTargetRoutingTests(
     [Fact]
     public async Task Adapters_OpenTheDeclaredMetricsPorts()
     {
-        var resolve = Services.GetRequiredService<ResolveResourceDeploymentAdapter>();
+        await using var services = TestServiceProviderFactory.Create(
+            Fixture,
+            registrations => registrations.AddSingleton<JobStorage, UnusedJobStorage>());
+        // The startup check, with the registrations of all service kinds.
+        services.ValidateTelemetrySources();
+        await using var scope = services.CreateAsyncScope();
+        var resolve = scope.ServiceProvider.GetRequiredService<ResolveResourceDeploymentAdapter>();
         var opened = new Dictionary<string, int[]>();
-        foreach (var resource in Services.GetServices<BindableTelemetryResource>())
+        foreach (var resource in services.GetServices<BindableTelemetryResource>())
         {
             if (resource.Sources.Metrics is not FixedMetricsEndpoints)
                 continue;
@@ -382,6 +391,13 @@ public sealed class ResourceDeploymentTargetRoutingTests(
         {
             Host = $"http://{host}",
         });
+
+    /// <summary>The SeaweedFS adapter needs a storage for its locks, but does not take one here.</summary>
+    private sealed class UnusedJobStorage : JobStorage
+    {
+        public override IMonitoringApi GetMonitoringApi() => throw new NotSupportedException();
+        public override IStorageConnection GetConnection() => throw new NotSupportedException();
+    }
 
     private sealed record ReconciliationCapabilities(
         ClaimResourceDeployment Claim,

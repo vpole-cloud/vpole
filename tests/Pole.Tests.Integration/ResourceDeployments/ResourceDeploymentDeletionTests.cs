@@ -168,10 +168,13 @@ public sealed class ResourceDeploymentDeletionTests(
 
     /// <summary>A server loses its claim while its write is on its way, and another one finishes the deletion.</summary>
     [Theory]
-    [InlineData("create")]
-    [InlineData("update")]
-    [InlineData("replace-existing")]
-    public async Task WriteThatArrivesAfterTheWholeDeletion_NeitherOpensNorLeavesAPolicy(string write)
+    [InlineData("create", PolicyName)]
+    [InlineData("update", PolicyName)]
+    [InlineData("replace-existing", PolicyName)]
+    [InlineData("create", MetricsPolicyName)]
+    [InlineData("update", MetricsPolicyName)]
+    [InlineData("replace-existing", MetricsPolicyName)]
+    public async Task WriteThatArrivesAfterTheWholeDeletion_NeitherOpensNorLeavesAPolicy(string write, string policy)
     {
         if (write == "replace-existing")
         {
@@ -181,7 +184,9 @@ public sealed class ResourceDeploymentDeletionTests(
         }
 
         var applied = _adapter.Applied;
-        var gate = _api.Gate(request => request.Is(write == "create" ? "create" : "update", "networkpolicies"));
+        var gate = _api.Gate(request =>
+            request.Is(write == "create" ? "create" : "update", "networkpolicies") &&
+            (string?)request.Json!["metadata"]!["name"] == policy);
         var late = ReconcileAsync();
         await gate.Reached.WaitAsync(TimeSpan.FromSeconds(20));
         await RequestDeletionAsync();
@@ -189,11 +194,13 @@ public sealed class ResourceDeploymentDeletionTests(
         await ReconcileAsync();
         Assert.IsType<DeletedResourceDeploymentState>((await LoadAsync()).State);
         Assert.Null(Policy());
+        Assert.Null(MetricsPolicy());
 
         gate.Release();
         await late;
 
         Assert.Null(Policy());
+        Assert.Null(MetricsPolicy());
         Assert.Equal(applied, _adapter.Applied);
         Assert.IsType<DeletedResourceDeploymentState>((await LoadAsync()).State);
     }
