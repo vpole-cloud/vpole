@@ -75,7 +75,8 @@ declares it once, with the constants of its manifests:
 - CPU and memory are not declared. The kubelet reports them for every container.
 - Labels alone do not select the right containers. The PostgreSQL metadata cluster of a replicated SeaweedFS carries the
   identity labels of the SeaweedFS service, but it is an internal part: neither its logs nor its metrics port 9187 are
-  declared. The Redis exporter's logs, the backup sidecar and the setup jobs of PostgreSQL are left out too.
+  declared. The Redis exporter's logs, the backup sidecar and the setup jobs of PostgreSQL, and the repair job of a
+  replicated SeaweedFS are left out too.
 - The declaration opens nothing. NetworkPolicies still close every metrics port that a service does not publish itself.
 
 A type whose endpoints differ per resource declares `MetricsEndpointsPerResource` and registers an

@@ -121,10 +121,7 @@ public sealed class SeaweedFSKubernetesTests(
         CancellationToken ct)
     {
         var sources = SeaweedFSTelemetry.Resource.Sources;
-        var pods = (await Kubernetes.CoreV1.ListNamespacedPodAsync(
-            NamespaceName,
-            labelSelector: $"vpole.cloud/resource-deployment-id={deployment.Id}",
-            cancellationToken: ct)).Items;
+        var pods = await InstancePodsAsync();
         foreach (var endpoint in Assert.IsType<FixedMetricsEndpoints>(sources.Metrics).Endpoints)
         {
             var containers = pods.SelectMany(pod => pod.Spec.Containers)
@@ -139,13 +136,26 @@ public sealed class SeaweedFSKubernetesTests(
         }
 
         var declared = Assert.IsType<NamedContainerLogs>(sources.Logs).Containers;
-        var metadata = pods.Where(pod => pod.Metadata.Labels.ContainsKey("cnpg.io/cluster")).ToArray();
-        Assert.Equal(
-            3,
-            metadata.Count(pod => pod.Spec.Containers.Any(container => container.Name == "postgres")));
+        V1Pod[] metadata = [];
+        // The instance is ready with two of the three metadata pods; the last one can still join.
+        await WaitUntilAsync(
+            async () =>
+            {
+                metadata = (await InstancePodsAsync()).Where(pod => pod.Metadata.Labels.ContainsKey("cnpg.io/cluster"))
+                    .ToArray();
+                return metadata.Count(pod => pod.Spec.Containers.Any(container => container.Name == "postgres")) == 3;
+            },
+            "The metadata cluster did not get its three pods.",
+            TimeSpan.FromMinutes(5),
+            ct);
         Assert.DoesNotContain(
             metadata.SelectMany(pod => pod.Spec.Containers),
             container => declared.Contains(container.Name));
+
+        async Task<IList<V1Pod>> InstancePodsAsync() => (await Kubernetes.CoreV1.ListNamespacedPodAsync(
+            NamespaceName,
+            labelSelector: $"vpole.cloud/resource-deployment-id={deployment.Id}",
+            cancellationToken: ct)).Items;
     }
 
     private async Task ApplyUntilSucceededAsync(
