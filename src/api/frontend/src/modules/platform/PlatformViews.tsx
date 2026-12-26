@@ -3,14 +3,12 @@
 
 import { ResourceOperations } from '../../ui/ResourceOperations'
 import { TenantAccessGate } from '../../ui/TenantAccessGate'
-import { useEffect } from 'react'
 import { OverviewPage } from '../../components/OverviewPage'
 import { IntegrationsPage } from '../../components/IntegrationsPage'
 import { StorageSettingsPage } from '../../components/StorageSettingsPage'
 import { useOverviewData } from './useOverviewData'
 import { useGitIntegrationsManager } from './useGitIntegrationsManager'
 import { useStorageSettingsManager } from './useStorageSettingsManager'
-import { useGitHubConfirmation } from './useGitHubConfirmation'
 import { useAppServices } from '../../shell/AppContext'
 import { gitProviderPermissions } from './permissions'
 
@@ -61,29 +59,16 @@ export function IntegrationsView() {
 }
 
 function TenantIntegrations() {
-  const {
-    api,
-    tenant,
-    navigation: { search, setSearch },
-  } = useAppServices()
-  const { notice, dismiss } = useGitHubConfirmation(api)
+  const { tenant, navigation } = useAppServices()
   const manager = useGitIntegrationsManager({
     ...useTenantApiOptions(),
     canManageProviders: tenant.can(gitProviderPermissions.manage),
     canAnalyze: tenant.can(gitProviderPermissions.read),
-    preferredConnectionId: notice?.status === 'connected' ? notice.connectionId : undefined,
   })
-  useEffect(() => {
-    const params = new URLSearchParams(search)
-    if (!['github', 'reason'].some((key) => params.has(key))) return
-    for (const key of ['github', 'reason']) params.delete(key)
-    setSearch(params, { replace: true })
-  }, [search, setSearch])
   return (
     <IntegrationsPage
       manager={manager}
-      notice={notice}
-      onDismissNotice={dismiss}
+      connectHref={navigation.href('connect-github')}
       canManageProviders={tenant.can(gitProviderPermissions.manage)}
       canAnalyze={tenant.can(gitProviderPermissions.read)}
     />

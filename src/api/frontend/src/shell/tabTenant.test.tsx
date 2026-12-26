@@ -76,20 +76,21 @@ it('stores a selected tenant for the tab and for the next one', async () => {
 })
 
 it('takes the tenant from a GitHub return and removes it from the address', () => {
-  window.history.replaceState(null, '', '/integrations?github=confirm&tenant=beta#fragment')
+  window.history.replaceState(null, '', '/integrations/connect?github=choose&tenant=beta#fragment')
   takeReturnedTenant('user')
   expect(sessionStorage.getItem(tabKey)).toBe('beta')
   expect(window.location.href).toBe(
-    `${window.location.origin}/integrations?github=confirm#fragment`,
+    `${window.location.origin}/integrations/connect?github=choose#fragment`,
   )
 })
 
-it.each(['/integrations?tenant=beta', '/postgres?tenant=beta&github=confirm', '/?tenant=beta'])(
-  'does not take a tenant from %s',
-  (address) => {
-    window.history.replaceState(null, '', address)
-    storeTabTenant('user', 'alpha')
-    takeReturnedTenant('user')
-    expect(sessionStorage.getItem(tabKey)).toBe('alpha')
-  },
-)
+it.each([
+  '/integrations/connect?tenant=beta',
+  '/postgres?tenant=beta&github=choose',
+  '/?tenant=beta',
+])('does not take a tenant from %s', (address) => {
+  window.history.replaceState(null, '', address)
+  storeTabTenant('user', 'alpha')
+  takeReturnedTenant('user')
+  expect(sessionStorage.getItem(tabKey)).toBe('alpha')
+})

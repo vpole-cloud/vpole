@@ -15,6 +15,9 @@ const OverviewView = lazy(() =>
 const IntegrationsView = lazy(() =>
   import('./PlatformViews').then((module) => ({ default: module.IntegrationsView })),
 )
+const ConnectGitHubPage = lazy(() =>
+  import('./ConnectGitHubPage').then((module) => ({ default: module.ConnectGitHubPage })),
+)
 const StorageView = lazy(() =>
   import('./PlatformViews').then((module) => ({ default: module.StorageView })),
 )
@@ -96,6 +99,15 @@ export const integrationsModule: AppModule = {
       path: '/integrations',
       navigation: { group: 'Delivery', icon: PlugIcon },
       component: IntegrationsView,
+      access: 'tenant',
+      available: ({ tenant }) => !accessDenied(tenant, gitProviderPermissions.read),
+    },
+    {
+      id: 'connect-github',
+      label: 'Connect a GitHub account',
+      path: '/integrations/connect',
+      navigation: { within: 'integrations' },
+      component: ConnectGitHubPage,
       access: 'tenant',
       available: ({ tenant }) => !accessDenied(tenant, gitProviderPermissions.read),
     },

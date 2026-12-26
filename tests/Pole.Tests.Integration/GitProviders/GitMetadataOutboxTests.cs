@@ -34,23 +34,21 @@ public sealed class GitMetadataOutboxTests(
         var now = DateTime.UtcNow;
         var link = ConnectionLink(now);
         var persistence = SetupPersistence(Fixture.StoreOutboxWrites);
-        var id = await persistence.UpsertConnectionAsync(link, null, default);
+        var id = await persistence.ConnectAsync(Fixture.DbContext.GitHubSetupAttempts, link);
         Assert.IsType<LinkedGitProviderConnection>(id.Value);
-        Assert.Equal(id, await persistence.UpsertConnectionAsync(link, null, default));
+        Assert.Equal(id, await persistence.ConnectAsync(Fixture.DbContext.GitHubSetupAttempts, link));
         Assert.IsType<GitProviderConnectionOwnershipRejected>(
-            (await persistence.UpsertConnectionAsync(
-                link with { TenantId = ObjectId.GenerateNewId().ToString() },
-                null,
-                default)).Value);
+            (await persistence.ConnectAsync(
+                Fixture.DbContext.GitHubSetupAttempts,
+                link with { TenantId = ObjectId.GenerateNewId().ToString() })).Value);
         Assert.Equal(1, await DbContext.CountAllOutboxMessagesAsync(ConnectionEvent));
-        await persistence.UpsertConnectionAsync(
+        await persistence.ConnectAsync(
+            Fixture.DbContext.GitHubSetupAttempts,
             link with
             {
                 Installation = link.Installation with { AccountLogin = "private-account-name" },
                 Now = now.AddSeconds(1)
-            },
-            null,
-            default);
+            });
         Assert.Equal(2, await DbContext.CountAllOutboxMessagesAsync(ConnectionEvent));
         Assert.All(
             await DbContext.OutboxMessages.Find(row => row.EventType == ConnectionEvent).ToListAsync(),
@@ -133,8 +131,8 @@ public sealed class GitMetadataOutboxTests(
         string? connectionId = null;
         if (mutation is "connection-update" or "connection-delete")
             connectionId = Assert.IsType<LinkedGitProviderConnection>(
-                    (await SetupPersistence(Fixture.StoreOutboxWrites).UpsertConnectionAsync(link, null, default))
-                    .Value)
+                    (await SetupPersistence(Fixture.StoreOutboxWrites)
+                        .ConnectAsync(Fixture.DbContext.GitHubSetupAttempts, link)).Value)
                 .Id;
         var repository = Repository();
         if (mutation is "repository-create" or "repository-delete")
@@ -153,14 +151,13 @@ public sealed class GitMetadataOutboxTests(
         await Assert.ThrowsAsync<InvalidOperationException>(() => mutation switch
         {
             "connection-create" or "connection-update" => SetupPersistence(failing)
-                .UpsertConnectionAsync(
+                .ConnectAsync(
+                    Fixture.DbContext.GitHubSetupAttempts,
                     link with
                     {
                         Installation = link.Installation with { AccountLogin = "replacement" },
                         Now = now.AddSeconds(1)
-                    },
-                    null,
-                    default),
+                    }),
             "connection-delete" => new MongoDeleteGitProviderConnection(
                 Fixture.DbContext.GitProviderConnections,
                 Fixture.DbContext.SourceRepositories,

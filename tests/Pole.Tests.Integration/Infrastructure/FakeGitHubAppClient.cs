@@ -70,7 +70,6 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
     /// <summary>What reading a single installation throws.</summary>
     public Dictionary<string, Exception> CheckFailures { get; } = [];
 
-    public GitHubInstallationAccess InstallationAccess { get; set; } = GitHubInstallationAccess.AllRepositories;
     public GitHubApiException? RepositoryFailure { get; set; }
     public int RepositoryCalls { get; private set; }
     public string? LastCodeVerifier { get; private set; }
@@ -156,15 +155,6 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
     {
         if (CheckFailures.TryGetValue(installationId, out var failure))
             throw failure;
-    }
-
-    public Task<GitHubInstallationAccess> GetUserInstallationAccessAsync(
-        string userAccessToken,
-        string installationId,
-        CancellationToken cancellationToken = default)
-    {
-        LastUserAccessToken = userAccessToken;
-        return Task.FromResult(InstallationAccess);
     }
 
     public Task<ProviderPage<ProviderRepository>> GetRepositoriesAsync(

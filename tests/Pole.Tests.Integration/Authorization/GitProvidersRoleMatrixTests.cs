@@ -30,15 +30,7 @@ public sealed class GitProvidersRoleMatrixTests(
                 "POST",
                 $"{Connections}/github/install",
                 GitProvidersPermissions.Manage,
-                TenantRole.Admin,
-                new { technicalName = "github-matrix" }),
-            new GuardedAction(
-                "complete GitHub installation",
-                "POST",
-                $"{Connections}/github/complete",
-                GitProvidersPermissions.Manage,
-                TenantRole.Admin,
-                new { confirmationToken = new string('a', 43) }),
+                TenantRole.Admin),
             new GuardedAction(
                 "authorize GitHub",
                 "POST",

@@ -32,9 +32,9 @@ test('a fake response must be one the server could send', () => {
 })
 
 test('a described problem may carry the members the server adds to it', () => {
-  const complete = ['POST', '/api/v1/git-provider-connections/github/complete', 404] as const
-  expect(contract.checkResponse(...complete, { title: 'Not found', code: 'missing' })).toEqual([])
-  expect(contract.checkResponse(...complete, { title: 404 })).toHaveLength(1)
+  const connect = ['POST', '/api/v1/git-provider-connections/github/connect', 404] as const
+  expect(contract.checkResponse(...connect, { title: 'Not found', code: 'missing' })).toEqual([])
+  expect(contract.checkResponse(...connect, { title: 404 })).toHaveLength(1)
 })
 
 test('the console may only call operations the server has', () => {

@@ -20,17 +20,6 @@ public sealed record GitHubInstallation(
     string? WebUrl
 );
 
-/// <summary>How much of an installation a GitHub user can read.</summary>
-public enum GitHubInstallationAccess
-{
-    /// <summary>The user cannot see the installation or any of its repositories.</summary>
-    None,
-
-    /// <summary>The installation has repositories that the user cannot read.</summary>
-    SomeRepositories,
-    AllRepositories,
-}
-
 /// <param name="Title">The first line of the message, or null when the commit has none.</param>
 public sealed record GitHubBranchCommit(
     string Sha,
@@ -67,11 +56,6 @@ public interface IGitHubAppClient
 
     /// <summary>Counts all repositories of an installation, read as the app.</summary>
     Task<int> CountInstallationRepositoriesAsync(string installationId, CancellationToken cancellationToken = default);
-
-    Task<GitHubInstallationAccess> GetUserInstallationAccessAsync(
-        string userAccessToken,
-        string installationId,
-        CancellationToken cancellationToken = default);
 
     Task<ProviderPage<ProviderRepository>> GetRepositoriesAsync(
         string installationId,

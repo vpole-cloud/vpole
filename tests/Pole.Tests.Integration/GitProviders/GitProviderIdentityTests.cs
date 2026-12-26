@@ -29,14 +29,17 @@ public sealed class GitProviderIdentityTests(
         var link = Link("production");
         var persistence = Persistence();
         var linked = Assert.IsType<LinkedGitProviderConnection>(
-            (await persistence.UpsertConnectionAsync(link, null, default)).Value);
-        var repeat = await persistence.UpsertConnectionAsync(link, null, default);
+            (await persistence.ConnectAsync(Fixture.DbContext.GitHubSetupAttempts, link)).Value);
+        var repeat = await persistence.ConnectAsync(Fixture.DbContext.GitHubSetupAttempts, link);
         Assert.Equal(linked, repeat.Value);
         Assert.IsType<GitProviderConnectionNameMismatch>(
-            (await persistence.UpsertConnectionAsync(link with { TechnicalName = "renamed" }, null, default)).Value);
+            (await persistence.ConnectAsync(
+                Fixture.DbContext.GitHubSetupAttempts,
+                link with { TechnicalName = "renamed" })).Value);
         Assert.IsType<GitProviderConnectionNameConflict>(
-            (await persistence.UpsertConnectionAsync(link with { Installation = Installation("43") }, null, default))
-            .Value);
+            (await persistence.ConnectAsync(
+                Fixture.DbContext.GitHubSetupAttempts,
+                link with { Installation = Installation("43") })).Value);
 
         var foreignTenant = ObjectId.GenerateNewId().ToString();
         using var provider = new ServiceCollection().AddSingleton(Fixture.Database)
@@ -49,10 +52,9 @@ public sealed class GitProviderIdentityTests(
         Assert.IsType<NamedGitProviderConnectionNotFound>(
             (await finder(new NamedGitProviderConnectionRequest(foreignTenant, link.TechnicalName))).Value);
         Assert.IsType<LinkedGitProviderConnection>(
-            (await persistence.UpsertConnectionAsync(
-                link with { TenantId = foreignTenant, Installation = Installation("44") },
-                null,
-                default)).Value);
+            (await persistence.ConnectAsync(
+                Fixture.DbContext.GitHubSetupAttempts,
+                link with { TenantId = foreignTenant, Installation = Installation("44") })).Value);
         Assert.Equal(
             2,
             await DbContext.GitProviderConnections.CountDocumentsAsync(FilterDefinition<GitProviderConnection>.Empty));
@@ -71,13 +73,12 @@ public sealed class GitProviderIdentityTests(
         var outcomes = await Task.WhenAll(
             Enumerable.Range(0, 4)
                 .Select(index => Persistence()
-                    .UpsertConnectionAsync(
+                    .ConnectAsync(
+                        Fixture.DbContext.GitHubSetupAttempts,
                         link with
                         {
                             Installation = Installation(sameInstallation ? "42" : (42 + index).ToString())
-                        },
-                        null,
-                        default)));
+                        })));
 
         Assert.Equal(
             1,

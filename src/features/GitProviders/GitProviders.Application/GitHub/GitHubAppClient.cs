@@ -81,32 +81,6 @@ public sealed class GitHubAppClient(
         return response.AccessToken;
     }
 
-    public async Task<GitHubInstallationAccess> GetUserInstallationAccessAsync(
-        string userAccessToken,
-        string installationId,
-        CancellationToken cancellationToken = default)
-    {
-        int readable;
-        try
-        {
-            readable = await CountUserRepositoriesAsync(userAccessToken, installationId, cancellationToken);
-        }
-        catch (GitHubApiException exception) when (!exception.IsRateLimited &&
-                                                   exception.StatusCode is (HttpStatusCode.NotFound
-                                                       or HttpStatusCode.Forbidden))
-        {
-            return GitHubInstallationAccess.None;
-        }
-
-        if (readable == 0)
-            return GitHubInstallationAccess.None;
-
-        // The user's repositories are a subset of the installation's, so equal counts mean the same repositories.
-        return readable == await CountInstallationRepositoriesAsync(installationId, cancellationToken)
-            ? GitHubInstallationAccess.AllRepositories
-            : GitHubInstallationAccess.SomeRepositories;
-    }
-
     public async Task<int> CountUserRepositoriesAsync(
         string userAccessToken,
         string installationId,

@@ -758,24 +758,52 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         return request;
     }
 
+    /// <summary>Installs the app on the stub and connects it, whatever earlier scenarios left there.</summary>
+    public async Task ConnectGitHubAsync(TestUser user, CancellationToken cancellationToken)
+    {
+        using var uninstalled = await Stub.PutAsJsonAsync(
+            "/__e2e/installations",
+            new { ids = Array.Empty<long>() },
+            cancellationToken);
+        uninstalled.EnsureSuccessStatusCode();
+        using var begin = CreateAuthenticatedRequest(
+            HttpMethod.Post,
+            "/api/v1/git-provider-connections/github/install",
+            user,
+            user.DefaultTenantId);
+        using var begun = await Api.SendAsync(begin, cancellationToken);
+        begun.EnsureSuccessStatusCode();
+        using var body = JsonDocument.Parse(await begun.Content.ReadAsStreamAsync(cancellationToken));
+        using var callback = await Stub.GetAsync(
+            body.RootElement.GetProperty("installUrl").GetString(),
+            cancellationToken);
+        callback.EnsureSuccessStatusCode();
+        await ConnectNewInstallationAsync(callback, user, cancellationToken);
+    }
+
     /// <summary>
-    ///     Finishes a GitHub setup whose stub callbacks were followed to the console address, as the console does
-    ///     with the session of the user who began it.
+    ///     Connects the installation that the stub has just made. Its callbacks were followed to the console address,
+    ///     and the console finishes with the session of the user who began the setup.
     /// </summary>
-    public async Task ConfirmGitHubConnectionAsync(
+    public async Task ConnectNewInstallationAsync(
         HttpResponseMessage callback,
         TestUser user,
         CancellationToken cancellationToken = default)
     {
-        var fragment = callback.RequestMessage!.RequestUri!.Fragment.TrimStart('#');
-        using var confirm = CreateAuthenticatedRequest(
+        var returned = QueryHelpers.ParseQuery(callback.RequestMessage!.RequestUri!.Fragment.TrimStart('#'));
+        using var connect = CreateAuthenticatedRequest(
             HttpMethod.Post,
-            "/api/v1/git-provider-connections/github/complete",
+            "/api/v1/git-provider-connections/github/connect",
             user,
             user.DefaultTenantId);
-        confirm.Content = JsonContent.Create(
-            new { ConfirmationToken = QueryHelpers.ParseQuery(fragment)["github-confirmation"].Single() });
-        using var response = await Api.SendAsync(confirm, cancellationToken);
+        connect.Content = JsonContent.Create(
+            new
+            {
+                SetupToken = returned["github-setup"].Single(),
+                InstallationId = returned["installation"].Single(),
+                TechnicalName = "github-e2e",
+            });
+        using var response = await Api.SendAsync(connect, cancellationToken);
         response.EnsureSuccessStatusCode();
     }
 

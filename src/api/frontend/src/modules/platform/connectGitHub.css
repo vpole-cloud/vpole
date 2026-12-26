@@ -1,0 +1,89 @@
+/* Copyright (C) 2026 Victor Shnaider and vPole contributors */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+.github-steps {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-3) 0 0;
+  padding-left: var(--space-5);
+}
+.github-steps li::marker {
+  font-weight: 600;
+}
+.github-steps span {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-text-soft);
+}
+.github-blocked {
+  display: grid;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.github-blocked li {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding-block: var(--space-4);
+}
+.github-blocked li + li {
+  border-top: 1px solid var(--color-line);
+}
+.github-blocked li:first-child {
+  padding-top: var(--space-1);
+}
+.github-blocked li:last-child {
+  padding-bottom: 0;
+}
+.github-blocked p {
+  max-width: 68ch;
+  margin: 0;
+}
+.github-connected {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.github-connected li {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner);
+}
+.github-connected .ui-icon {
+  flex: 0 0 auto;
+}
+/* On a phone the button follows the name, and the problems come last, as in the source order. */
+.github-choice {
+  grid-template-rows: auto 1fr;
+}
+.github-choice > .create-layout__summary {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+.github-choice__rest {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+@media (max-width: 860px) {
+  .github-choice > .create-layout__summary {
+    grid-row: auto;
+    grid-column: auto;
+  }
+}
+.github-install {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-4);
+}
+.github-install p {
+  flex: 1 1 240px;
+  margin: 0;
+}

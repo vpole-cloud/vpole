@@ -23,7 +23,7 @@ public sealed record BeginGitHubInstallationResponse(
     DateTime ExpiresAtUtc
 );
 
-public sealed record CompleteGitHubInstallationResponse(
+public sealed record ConnectGitHubInstallationResponse(
     string ConnectionId
 );
 
