@@ -78,7 +78,7 @@ describe('the blockers', () => {
       'Connection api-cache, not managed by Git. Delete it first. Or adopt it into this source, so that one plan can include both.',
     ])
     expect(view.querySelector('a')?.getAttribute('href')).toBe('/pole/web-service/api')
-    expect(view.textContent).toContain('Then choose “Build lifecycle preview” again.')
+    expect(view.textContent).toContain('Then choose “Show plan” again.')
     expect(view.querySelector('[role="alert"]')).not.toBeNull()
   })
 
@@ -271,10 +271,10 @@ describe('a stored run', () => {
   const confirmed = { previewId: 'preview', authorization: 'UserConfirmed' as const }
 
   it.each([
-    [run(), 'Active', 'ended. “Sync” in the overview of the source plans again.'],
-    [run(), 'Paused', 'ended. “Resume” in the overview of the source plans again.'],
+    [run(), 'Active', 'ended. Choose “Sync now” to make a new plan.'],
+    [run(), 'Paused', 'ended. Choose “Resume syncing” to make a new plan.'],
     [run(), 'Detached', 'This was the state when the run ended.'],
-    [run({ lifecycle: confirmed }), 'Paused', 'Build a new lifecycle preview to try again.'],
+    [run({ lifecycle: confirmed }), 'Paused', 'To try again, make a new plan.'],
     [run({ status: 'WaitingRetry' }), 'Active', 'The run has not ended. vPole tries again.'],
   ] as const)('says what happens next', async (value, activity, text) => {
     const view = await render(<RunDiagnostics run={value} activity={activity} />)
@@ -301,6 +301,27 @@ describe('a stored run', () => {
       />,
     )
     expect(view.textContent).toBe('InvalidDeclaration · app.yaml · document 2 · spec')
+  })
+
+  it('explains an apiVersion that vPole does not know', async () => {
+    const view = await render(
+      <RunDiagnostics
+        activity="Active"
+        run={run({
+          diagnostics: [
+            {
+              ...reason({ code: 'UnsupportedApiVersion', resource: null }),
+              file: 'app.yaml',
+              document: 1,
+              field: 'apiVersion',
+            },
+          ],
+        })}
+      />,
+    )
+    expect(view.textContent).toBe(
+      'This manifest uses an apiVersion that vPole does not support. Use gitops.vpole.cloud/v1alpha1. · app.yaml · document 1 · apiVersion',
+    )
   })
 })
 

@@ -53,26 +53,29 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
         var page = await ConsoleLoginAsync(context, fixture.Alpha, fixture.Alpha.DefaultTenantId);
         await page.MenuEntry("GitOps").ClickAsync();
-        var content = page.Locator("#app-content");
-        await ConsoleButton(content, "New source").ClickAsync();
-        await Assertions.Expect(content.GetByLabel("Polling interval (seconds)")).ToHaveValueAsync("300");
-        await Assertions.Expect(content.GetByLabel("Prune policy")).ToHaveValueAsync("Retain");
-        await content.GetByLabel("GitHub connection").SelectOptionAsync(connection);
-        await content.GetByLabel("Manifest repository").SelectOptionAsync("9006");
-        await content.GetByLabel("Branch", new LocatorGetByLabelOptions { Exact = true }).SelectOptionAsync("main");
-        await content.GetByLabel("Manifest directory").FillAsync("console");
-        await content.GetByLabel("Polling interval (seconds)").FillAsync("86400");
+        var content = ConsoleContent(page);
+        await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "New source", Exact = true })
+            .ClickAsync();
+        const string interval = "Check interval in seconds";
+        await Assertions.Expect(ConsoleField(page, AriaRole.Spinbutton, interval)).ToHaveValueAsync("300");
+        await Assertions.Expect(content.Locator("input[type=radio][value=Retain]")).ToBeCheckedAsync();
+        await ConsoleField(page, AriaRole.Combobox, "GitHub connection").SelectOptionAsync(connection);
+        await ConsoleField(page, AriaRole.Combobox, "Repository").SelectOptionAsync("9006");
+        await ConsoleField(page, AriaRole.Combobox, "Branch").SelectOptionAsync("main");
+        await ConsoleField(page, AriaRole.Textbox, "Directory").FillAsync("console");
+        await ConsoleField(page, AriaRole.Spinbutton, interval).FillAsync("86400");
         var created = await ConsoleWriteAsync(page, ConsoleButton(content, "Create source"), Root);
         var source = created.GetProperty("id").GetString()!;
-        await ConsoleSource(page, source).WaitForAsync();
+        await ExpectConsoleSourceAsync(page, source);
         var failed = await WaitAsync(source, item => item.GetProperty("status").GetString() == "Failed", ct);
         var originalRun = LatestRunId(failed);
         Assert.Equal(invalidCommit, failed.GetProperty("synchronization").GetProperty("observedCommit").GetString());
-        await RefreshConsoleSourceAsync(page, source);
+        await OpenConsoleSourceAsync(page, source);
+        await Assertions.Expect(ConsoleStatus(page)).ToHaveTextAsync("Sync failed");
 
         // Retry retains the resolved input even after the branch has advanced; Sync reads its current head.
         await PublishConsoleAsync(validCommit, files, ct);
-        await Assertions.Expect(ConsoleButton(ConsoleSource(page, source), "Retry run")).ToBeEnabledAsync();
+        await Assertions.Expect(ConsoleButton(content, "Retry this commit")).ToBeEnabledAsync();
         var retryResponse = await ConsoleCommandAsync(page, source, "retry");
         var retryBody = JsonSerializer.Deserialize<JsonElement>(retryResponse.Request.PostData!);
         Assert.Equal(originalRun, retryBody.GetProperty("runId").GetString());
@@ -83,67 +86,50 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         var retry = await JsonAsync(HttpMethod.Get, $"{Root}/{source}/runs/{LatestRunId(retried)}", null, ct);
         Assert.Equal(invalidCommit, retry.GetProperty("commit").GetString());
         Assert.Equal(originalRun, retry.GetProperty("retryOfRunId").GetString());
-        await RefreshConsoleSourceAsync(page, source);
+        await OpenConsoleSourceAsync(page, source);
         await ConsoleCommandAsync(page, source, "sync");
         var applied = await AppliedAsync(source, validCommit, ct);
-        await RefreshConsoleSourceAsync(page, source);
-        await Assertions.Expect(ConsoleSource(page, source)).ToContainTextAsync("ConfigurationApplied");
-        var sourceTab = content.Locator($"#gitops-workspace-tab-{source}");
-        await Assertions.Expect(sourceTab).ToHaveAttributeAsync("aria-selected", "true");
-        await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "All GitOps sources", Exact = true })
+        await OpenConsoleSourceAsync(page, source);
+        await Assertions.Expect(ConsoleStatus(page)).ToHaveTextAsync("Synced");
+        await content.GetByRole(
+                AriaRole.Link,
+                new LocatorGetByRoleOptions { Name = "GitOps sources", Exact = true })
             .ClickAsync();
-        await Assertions.Expect(sourceTab).ToHaveAttributeAsync("aria-selected", "false");
-        await ConsoleButton(content, "Refresh sources").ClickAsync();
-        var catalogRow = content.GetByTestId($"resource-row-{source}");
-        await Assertions.Expect(
-                catalogRow.GetByRole(AriaRole.Cell, new LocatorGetByRoleOptions { Name = "Active", Exact = true }))
-            .ToBeVisibleAsync();
-        await Assertions.Expect(
-                catalogRow.GetByRole(
-                    AriaRole.Cell,
-                    new LocatorGetByRoleOptions { Name = "ConfigurationApplied", Exact = true }))
-            .ToBeVisibleAsync();
-        await Assertions.Expect(
-                catalogRow.GetByRole(AriaRole.Cell, new LocatorGetByRoleOptions { Name = "1 / 0", Exact = true }))
-            .ToBeVisibleAsync();
-        await Assertions.Expect(catalogRow).ToContainTextAsync(validCommit);
-        await Assertions.Expect(catalogRow.GetByRole(AriaRole.Link)).ToContainTextAsync("main/console");
-        var sourceHref = await catalogRow.GetByRole(AriaRole.Link).GetAttributeAsync("href");
-        Assert.Equal($"/gitops/{source}", sourceHref);
-        await catalogRow.GetByRole(AriaRole.Link).ClickAsync();
-        await Assertions.Expect(sourceTab).ToHaveAttributeAsync("aria-selected", "true");
-        Assert.Equal(1, await sourceTab.CountAsync());
-        await Assertions
-            .Expect(
-                ConsoleSource(page, source)
-                    .GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Overview", Exact = true }))
-            .ToHaveAttributeAsync("aria-selected", "true");
+        var row = content.GetByTestId($"resource-row-{source}");
+        await Assertions.Expect(row).ToContainTextAsync("Synced");
+        await Assertions.Expect(row).ToContainTextAsync("main · console");
+        await Assertions.Expect(row).ToContainTextAsync("1 resource");
+        await Assertions.Expect(row.Locator($"code[title='{validCommit}']")).ToBeVisibleAsync();
+        var sourceLink = row.GetByRole(AriaRole.Link).First;
+        Assert.Equal($"/gitops/{source}", await sourceLink.GetAttributeAsync("href"));
+        await sourceLink.ClickAsync();
+        await ExpectConsoleSourceAsync(page, source);
         var inventory = await JsonAsync(HttpMethod.Get, $"{Root}/{source}/resources?pageSize=50", null, ct);
         var resource = Assert.Single(inventory.GetProperty("items").EnumerateArray());
         var group = resource.GetProperty("resourceId").GetString()!;
-        await ConsoleSectionAsync(page, source, "Resources");
-        var row = ConsoleSource(page, source).GetByTestId($"gitops-resource-{group}");
-        await Assertions.Expect(row).ToContainTextAsync(name);
-        await Assertions.Expect(row).ToContainTextAsync("Previously created");
-        await Assertions.Expect(row).ToContainTextAsync("Git managed");
-        await row.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = name, Exact = true }).ClickAsync();
+        await ConsoleSectionAsync(page, "Resources");
+        var managed = content.GetByTestId($"gitops-resource-{group}");
+        await Assertions.Expect(managed).ToContainTextAsync("Declared in Git");
+        await managed.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = name, Exact = true }).ClickAsync();
         await content.GetByRole(
                 AriaRole.Link,
                 new LocatorGetByRoleOptions { Name = "Open managing source", Exact = true })
             .ClickAsync();
-        await ConsoleSource(page, source).WaitForAsync();
-        Assert.Equal(source, ConsoleAddress.Page(page.Url));
-        await ConsoleSectionAsync(page, source, "Runs");
+        await ExpectConsoleSourceAsync(page, source);
+        await ConsoleSectionAsync(page, "Runs");
         var run = LatestRunId(applied);
-        await ConsoleButton(ConsoleSource(page, source).GetByTestId($"gitops-run-{run}"), run).ClickAsync();
-        await ConsoleSource(page, source).GetByTestId($"gitops-run-detail-{run}").WaitForAsync();
-        Assert.Contains("run=" + run, page.Url, StringComparison.Ordinal);
+        await content.GetByTestId($"gitops-run-{run}").GetByRole(AriaRole.Link).First.ClickAsync();
+        var runHeading = content.GetByRole(
+            AriaRole.Heading,
+            new LocatorGetByRoleOptions { Name = "Run of commit" });
+        await Assertions.Expect(runHeading).ToBeVisibleAsync();
+        Assert.EndsWith($"/gitops/{source}/runs/{run}", page.Url, StringComparison.Ordinal);
         await page.ReloadAsync();
-        await ConsoleSource(page, source).GetByTestId($"gitops-run-detail-{run}").WaitForAsync();
+        await Assertions.Expect(runHeading).ToBeVisibleAsync();
 
-        await ConsoleSectionAsync(page, source, "Settings");
-        var settings = ConsoleSource(page, source);
-        await settings.GetByLabel("Polling interval (seconds)").FillAsync("82000");
+        await ConsoleSectionAsync(page, "Settings");
+        var seconds = ConsoleField(page, AriaRole.Spinbutton, interval);
+        await seconds.FillAsync("82000");
         var current = await JsonAsync(HttpMethod.Get, $"{Root}/{source}", null, ct);
         await JsonAsync(
             HttpMethod.Put,
@@ -155,12 +141,15 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 prune = "Retain",
             },
             ct);
-        await RefreshConsoleSourceAsync(page, source);
-        await Assertions.Expect(settings.GetByLabel("Polling interval (seconds)")).ToHaveValueAsync("82000");
-        await Assertions.Expect(ConsoleButton(settings, "Save settings")).ToBeDisabledAsync();
-        await ConsoleButton(settings, "Review and reapply").ClickAsync();
+        // The page finds the newer settings with its next read and keeps the draft.
+        var reapply = ConsoleButton(content, "Review and apply again");
+        await Assertions.Expect(reapply)
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+        await Assertions.Expect(seconds).ToHaveValueAsync("82000");
+        await Assertions.Expect(ConsoleButton(content, "Save changes")).ToBeDisabledAsync();
+        await reapply.ClickAsync();
         var saved = await page.RunAndWaitForResponseAsync(
-            () => ConsoleButton(settings, "Save settings").ClickAsync(),
+            () => ConsoleButton(content, "Save changes").ClickAsync(),
             response => response.Request.Method == "PUT" && new Uri(response.Url).AbsolutePath == Root + "/" + source);
         Assert.Equal(200, saved.Status);
         Assert.Equal(
@@ -168,22 +157,23 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             JsonSerializer.Deserialize<JsonElement>(saved.Request.PostData!)
                 .GetProperty("pollIntervalSeconds")
                 .GetInt32());
-        await RefreshConsoleSourceAsync(page, source);
-        await Assertions.Expect(settings.GetByLabel("Polling interval (seconds)")).ToHaveValueAsync("82000");
-        await Assertions.Expect(settings.GetByLabel("Prune policy")).ToHaveValueAsync("Retain");
-        await Assertions.Expect(ConsoleButton(settings, "Save settings")).ToBeDisabledAsync();
-        await ConsoleSectionAsync(page, source, "Overview");
+        await Assertions.Expect(ConsoleButton(content, "Save changes")).ToBeDisabledAsync();
+        await OpenConsoleSourceAsync(page, source, "settings");
+        await Assertions.Expect(seconds).ToHaveValueAsync("82000");
+        await Assertions.Expect(content.Locator("input[type=radio][value=Retain]")).ToBeCheckedAsync();
+        await OpenConsoleSourceAsync(page, source);
         await ConsoleCommandAsync(page, source, "pause");
         await WaitAsync(source, item => item.GetProperty("activity").GetString() == "Paused", ct);
-        await RefreshConsoleSourceAsync(page, source);
-        await Assertions.Expect(ConsoleButton(ConsoleSource(page, source), "Sync")).ToBeDisabledAsync();
+        await OpenConsoleSourceAsync(page, source);
+        await Assertions.Expect(ConsoleStatus(page)).ToHaveTextAsync("Paused");
+        await Assertions.Expect(ConsoleButton(content, "Sync now")).ToHaveCountAsync(0);
         await ConsoleCommandAsync(page, source, "resume");
         await WaitAsync(
             source,
             item => item.GetProperty("activity").GetString() == "Active" &&
                 item.GetProperty("status").GetString() == "AlreadyCurrent",
             ct);
-        await RefreshConsoleSourceAsync(page, source);
+        await OpenConsoleSourceAsync(page, source);
         await ConsoleCommandAsync(page, source, "pause");
 
         var member = await fixture.InviteAndJoinAsync(
@@ -198,16 +188,15 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                 = await browser.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true });
             var viewer = await ConsoleLoginAsync(viewerContext, fixture.Beta, fixture.Alpha.DefaultTenantId);
             await OpenConsoleSourceAsync(viewer, source);
-            await Assertions.Expect(ConsoleSource(viewer, source))
-                .ToContainTextAsync("Your access to GitOps sources is read-only.");
-            await Assertions.Expect(ConsoleButton(ConsoleSource(viewer, source), "Resume")).ToBeDisabledAsync();
-            await ConsoleSectionAsync(viewer, source, "Previews");
-            await Assertions.Expect(ConsoleButton(ConsoleSource(viewer, source), "Build lifecycle preview"))
-                .ToBeDisabledAsync();
+            await Assertions.Expect(ConsoleStatus(viewer)).ToHaveTextAsync("Paused");
+            await Assertions.Expect(ConsoleButton(ConsoleContent(viewer), "Resume syncing")).ToHaveCountAsync(0);
+            await viewer.GotoAsync(fixture.ConsoleUrl("gitops", source, "plans/new") + "?task=apply");
+            await Assertions.Expect(ConsoleContent(viewer))
+                .ToContainTextAsync("Your tenant access cannot plan changes.");
+            await Assertions.Expect(ConsoleButton(ConsoleContent(viewer), "Show plan")).ToHaveCountAsync(0);
             await viewer.SelectTenantAsync(fixture.Beta.DefaultTenantId);
             await viewer.GotoAsync(fixture.ConsoleUrl("gitops", source));
-            await Assertions.Expect(viewer.Locator("#app-content"))
-                .ToContainTextAsync("Source unavailable in this tenant.");
+            await Assertions.Expect(ConsoleContent(viewer)).ToContainTextAsync("This GitOps source was not found in");
             using var foreign = fixture.CreateAuthenticatedRequest(
                 HttpMethod.Get,
                 $"{Root}/{source}/resources",

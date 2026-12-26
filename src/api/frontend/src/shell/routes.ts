@@ -8,7 +8,14 @@ import { catalogId, createId, validResourceId } from './workspaceState'
 export type PageRoute =
   | { kind: 'list'; viewId: string }
   | { kind: 'new'; viewId: string }
-  | { kind: 'resource'; viewId: string; resourceId: string; section?: string }
+  | {
+      kind: 'resource'
+      viewId: string
+      resourceId: string
+      section?: string
+      /** One entry of the section, such as a run. Only a section with `items` has them. */
+      item?: string
+    }
   /** A link to a resource whose type no module registers. */
   | { kind: 'unknown-type'; resourceTypeId: string }
   | { kind: 'not-found' }
@@ -64,9 +71,15 @@ export function matchRoute(views: readonly AppView[], pathname: string, search =
     .sort((a, b) => segmentsOf(b.path).length - segmentsOf(a.path).length)[0]
   if (!view) return { kind: 'not-found' }
   const viewId = view.id
-  const [resourceId, section, ...rest] = segments.slice(segmentsOf(view.path).length)
+  const [resourceId, section, item, ...rest] = segments.slice(segmentsOf(view.path).length)
   if (resourceId === undefined) return { kind: 'list', viewId }
-  if (resourceId === null || section === null || rest.length || !validResourceId(resourceId))
+  if (
+    resourceId === null ||
+    section === null ||
+    item === null ||
+    rest.length ||
+    !validResourceId(resourceId)
+  )
     return { kind: 'not-found' }
   if (resourceId === newSegment)
     return section === undefined ? { kind: 'new', viewId } : { kind: 'not-found' }
@@ -76,7 +89,18 @@ export function matchRoute(views: readonly AppView[], pathname: string, search =
     !view.pages.resource.sections.some(({ id }) => id === section)
   )
     return { kind: 'not-found' }
-  return { kind: 'resource', viewId, resourceId, ...(section === undefined ? {} : { section }) }
+  if (
+    item !== undefined &&
+    !view.pages?.resource.sections.some(({ id, items }) => id === section && items)
+  )
+    return { kind: 'not-found' }
+  return {
+    kind: 'resource',
+    viewId,
+    resourceId,
+    ...(section === undefined ? {} : { section }),
+    ...(item === undefined ? {} : { item }),
+  }
 }
 
 const defaultSection = (view: AppView) =>
@@ -94,22 +118,30 @@ export function routePath(views: readonly AppView[], route: PageRoute): string {
     route.section && route.section !== defaultSection(view)
       ? `/${encodeURIComponent(route.section)}`
       : ''
-  return `${view.path}/${encodeURIComponent(route.resourceId)}${section}`
+  const item = section && route.item ? `/${encodeURIComponent(route.item)}` : ''
+  return `${view.path}/${encodeURIComponent(route.resourceId)}${section}${item}`
 }
 
 /** The page a resource link leads to. The IDs `catalog` and `create` name the list and the form. */
 export function resourceRoute(
   resourceTypes: AppRegistry['resourceTypes'],
-  { resourceTypeId, resourceId, section }: ResourceIdentity,
+  { resourceTypeId, resourceId, section, item }: ResourceIdentity,
 ): PageRoute {
   const viewId = resourceTypes.find((type) => type.id === resourceTypeId)?.viewId
-  return viewId ? viewRoute(viewId, resourceId, section) : { kind: 'unknown-type', resourceTypeId }
+  return viewId
+    ? viewRoute(viewId, resourceId, section, item)
+    : { kind: 'unknown-type', resourceTypeId }
 }
 
-export function viewRoute(viewId: string, resourceId = catalogId, section?: string): PageRoute {
+export function viewRoute(
+  viewId: string,
+  resourceId = catalogId,
+  section?: string,
+  item?: string,
+): PageRoute {
   if (resourceId === catalogId) return { kind: 'list', viewId }
   if (resourceId === createId) return { kind: 'new', viewId }
-  return { kind: 'resource', viewId, resourceId, section }
+  return { kind: 'resource', viewId, resourceId, section, ...(item === undefined ? {} : { item }) }
 }
 
 export const viewIdOf = (route: PageRoute) => ('viewId' in route ? route.viewId : '')

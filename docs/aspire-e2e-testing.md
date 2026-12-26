@@ -193,14 +193,14 @@ Repository `9006` (`pole-e2e/gitops-console`) isolates the browser journeys. Its
 access only to that disposable repository, without revoking the shared GitHub connection.
 `BrowserGitOpsSourceRunsSettingsAndTenantAccess` creates a source through the real pickers, proves
 Retry keeps a failed run's resolved SHA while Sync reads the new branch head, follows inventory and
-ownership links, reloads a selected run, resolves a settings revision conflict, and checks pause/resume,
+ownership links, reloads the page of a run, resolves a settings revision conflict, and checks pause/resume,
 Viewer commands and foreign-tenant reads. The source is paused before another console snapshot is
 published, so later input cannot race its polling.
 
 `BrowserGitOpsLifecycleReviewsExactPlansAndRestoresManualControl` adopts genuine manual resources,
 including an unnamed SecretBinding selected by Secret/consumer metadata. It changes only the owned
 Secret's reference fence in the disposable Mongo database to force a server-side stale-confirmation
-conflict, then requires a fresh preview and unchecked data-loss acknowledgment. It exercises explicit
+conflict, then requires a new plan and an unchecked data-loss acknowledgment. It exercises explicit
 rename, directory relocation, guarded source deletion and inventory-only detach while Git is denied;
 manual configuration writes work again after detach. Confirm requests contain only the preview
 revision. Runtime cleanup/PVC guarantees remain covered by the existing owner/native lifecycle tests.

@@ -6,6 +6,7 @@ import {
   loadReviewedPreview,
   validatePreviewPages,
   approvalMatchesSource,
+  dataLossActions,
   needsDataLossAcknowledgment,
 } from './previewModel'
 import { previewFixture, previewPages } from './previewFixtures'
@@ -17,7 +18,7 @@ it('requires the complete plan and exposes warnings from every page', () => {
   const reviewed = validatePreviewPages(pages)
   expect(reviewed.actions).toHaveLength(2)
   expect(needsDataLossAcknowledgment(reviewed.preview)).toBe(true)
-  expect(() => validatePreviewPages([pages[0]])).toThrow('complete preview')
+  expect(() => validatePreviewPages([pages[0]])).toThrow('The whole plan could not be loaded')
 })
 it.each([
   'id',
@@ -42,7 +43,7 @@ it.each([
     summary: { ...second.summary, warnings: [] },
   }[field]
   pages[1] = { ...second, [field]: change } as GitOpsPreview
-  expect(() => validatePreviewPages(pages)).toThrow('complete preview')
+  expect(() => validatePreviewPages(pages)).toThrow('The whole plan could not be loaded')
 })
 it.each([
   'duplicate',
@@ -62,7 +63,7 @@ it.each([
   if (fault === 'page-order') second.actions.page = 3
   if (fault === 'total') second.actions.total = 3
   if (fault === 'truncated') second.actions.items = []
-  expect(() => validatePreviewPages(pages)).toThrow('complete preview')
+  expect(() => validatePreviewPages(pages)).toThrow('The whole plan could not be loaded')
 })
 it('checks both source and inventory revision even when resource count is unchanged', () => {
   const preview = previewFixture()
@@ -110,4 +111,9 @@ it('does not fetch another page after its scope is canceled', async () => {
     ),
   ).rejects.toMatchObject({ name: 'AbortError' })
   expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('finds the changes that can lose data', () => {
+  const { items } = previewFixture(3).actions
+  expect(dataLossActions(items).map(({ id }) => id)).toEqual(['action-2'])
 })

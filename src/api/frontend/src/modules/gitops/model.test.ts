@@ -2,8 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from 'vitest'
-import { sourceExecuting, sourceInterval, phaseLabel, retryAvailable, settingsEqual } from './model'
-import { selectedReference, referenceParams } from './navigation'
+import {
+  sourceDeletable,
+  sourceExecuting,
+  sourceInterval,
+  phaseLabel,
+  retryAvailable,
+  settingsEqual,
+} from './model'
 import { gitOpsSourceFixture as source, gitOpsRunFixture as run } from './testFixtures'
 describe('GitOps execution and command guards', () => {
   it('polls idle source at20s and pending generation or active cleanup at5s', () => {
@@ -41,30 +47,16 @@ describe('GitOps execution and command guards', () => {
     expect(settingsEqual(source, { pollIntervalSeconds: 300, prune: 'Prune' })).toBe(false)
   })
 })
-describe('source-bound URL references', () => {
-  it('does not reuse a previous source run or preview', () => {
-    const search = referenceParams('?view=gitops&tenant=tenant', 'first', 'run', 'run').toString()
-    expect(selectedReference(search, 'first', 'run')).toBe('run')
-    expect(
-      selectedReference(search.replace('resource=first', 'resource=second'), 'second', 'run'),
-    ).toBeNull()
-  })
-  it('replaces the selection while preserving tenant and view', () => {
-    const params = referenceParams(
-      '?view=gitops&tenant=tenant&run=old',
-      'source',
-      'preview',
-      'preview',
-    )
-    expect(params.get('tenant')).toBe('tenant')
-    expect(params.has('run')).toBe(false)
-    expect(selectedReference(params.toString(), 'source', 'preview')).toBe('preview')
-  })
-})
-
 it('renders named declaration phases and the nullable lifecycle phase', () => {
   expect(phaseLabel('Prepare')).toBe('Prepare')
   expect(phaseLabel('Bind')).toBe('Bind')
   expect(phaseLabel('Configure')).toBe('Configure')
   expect(phaseLabel(null)).toBe('Lifecycle')
+})
+
+it('lets only an empty source without work be deleted', () => {
+  expect(sourceDeletable(source)).toBe(true)
+  expect(sourceDeletable({ ...source, inventory: { ...source.inventory, owned: 1 } })).toBe(false)
+  expect(sourceDeletable({ ...source, activity: 'Detaching' })).toBe(false)
+  expect(sourceDeletable({ ...source, latestRun: { ...run, status: 'Applying' } })).toBe(false)
 })

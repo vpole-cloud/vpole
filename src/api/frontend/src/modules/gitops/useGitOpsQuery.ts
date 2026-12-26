@@ -31,7 +31,12 @@ export function useGitOpsQuery<T>(
     load: (signal) =>
       load({ baseUrl: api.baseUrl, tenantId: api.tenantId, credential: origin.credential }, signal),
   })
-  return { ...query, origin }
+  return {
+    ...query,
+    // A hidden tab only stops reading. What it shows stays, with its drafts and open confirmations.
+    resource: query.resource ?? (tenant.active && active && !visible ? cached : null),
+    origin,
+  }
 }
 export function useGitOpsMutation(id: string, allowed: boolean) {
   const { api } = useAppServices()

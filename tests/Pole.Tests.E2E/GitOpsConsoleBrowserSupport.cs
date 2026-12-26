@@ -12,17 +12,25 @@ namespace Pole.Tests.E2E;
 
 public sealed partial class GitOpsRepositoryFlowE2ETests
 {
-    private static ILocator ConsoleSource(IPage page, string id) => page.GetByTestId($"gitops-source-{id}");
+    private static ILocator ConsoleContent(IPage page) => page.Locator("#app-content");
+
+    private static ILocator ConsoleStatus(IPage page) => page.GetByTestId("source-status");
+
+    private static async Task ExpectConsoleSourceAsync(IPage page, string source)
+    {
+        await Assertions.Expect(ConsoleStatus(page)).ToBeVisibleAsync();
+        Assert.Equal(source, ConsoleAddress.Page(page.Url));
+    }
 
     private static ILocator ConsoleButton(ILocator owner, string name) => owner.GetByRole(
         AriaRole.Button,
         new LocatorGetByRoleOptions { Name = name, Exact = true });
 
-    private static Task ConsoleSectionAsync(
-        IPage page,
-        string id,
-        string section) => ConsoleSource(page, id)
-        .GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = section, Exact = true })
+    private static ILocator ConsoleField(IPage page, AriaRole role, string label) => ConsoleContent(page)
+        .GetByRole(role, new LocatorGetByRoleOptions { Name = label, Exact = true });
+
+    private static Task ConsoleSectionAsync(IPage page, string section) => page.GetByTestId("section-links")
+        .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = section, Exact = true })
         .ClickAsync();
 
     private async Task<IPage> ConsoleLoginAsync(
@@ -36,20 +44,11 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         return page;
     }
 
-    private Task OpenConsoleSourceAsync(IPage page, string source) => page.GotoAsync(fixture.ConsoleUrl("gitops", source));
-
-    private static async Task RefreshConsoleSourceAsync(IPage page, string source)
+    /// <summary>Loads a source again, so the page shows what the API returns now.</summary>
+    private async Task OpenConsoleSourceAsync(IPage page, string source, string? section = null)
     {
-        // The page aborts an in-flight read when a newer one starts, even after its headers arrived, and
-        // an aborted response never finishes. Wait for a read that completed instead.
-        var request = await page.RunAndWaitForRequestFinishedAsync(
-            () => ConsoleButton(ConsoleSource(page, source), "Refresh source").ClickAsync(),
-            new PageRunAndWaitForRequestFinishedOptions
-            {
-                Predicate = item => item.Method == "GET" &&
-                    new Uri(item.Url).AbsolutePath.TrimEnd('/') == $"{Root}/{source}",
-            });
-        Assert.Equal(200, (await request.ResponseAsync())?.Status);
+        await page.GotoAsync(fixture.ConsoleUrl("gitops", source, section));
+        await ExpectConsoleSourceAsync(page, source);
     }
 
     private static async Task<IResponse> ConsoleCommandAsync(
@@ -57,16 +56,27 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         string source,
         string action)
     {
-        var label = action switch
+        var (label, confirm) = action switch
         {
-            "retry" => "Retry run",
-            "delete" => "Delete source",
-            _ => char.ToUpperInvariant(action[0]) + action[1..],
+            "sync" => ("Sync now", "Sync now"),
+            "retry" => ("Retry this commit", "Retry"),
+            "pause" => ("Pause syncing", "Pause"),
+            "resume" => ("Resume syncing", "Resume"),
+            "delete" => ("Delete source", "Delete source"),
+            _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
         };
-        await ConsoleButton(ConsoleSource(page, source), label).ClickAsync();
+        if (action is "pause" or "delete")
+        {
+            await ConsoleButton(ConsoleContent(page), "More actions").ClickAsync();
+            await page.GetByRole(AriaRole.Menuitem, new PageGetByRoleOptions { Name = label, Exact = true })
+                .ClickAsync();
+        }
+        else
+            await ConsoleButton(ConsoleContent(page), label).ClickAsync();
+
         var dialog = page.GetByRole(AriaRole.Dialog);
         var response = await page.RunAndWaitForResponseAsync(
-            () => ConsoleButton(dialog, "Confirm " + action).ClickAsync(),
+            () => ConsoleButton(dialog, confirm).ClickAsync(),
             item => item.Request.Method == (action == "delete" ? "DELETE" : "POST") &&
                 new Uri(item.Url).AbsolutePath.TrimEnd('/') ==
                 Root + "/" + source + (action == "delete" ? "" : "/" + action));

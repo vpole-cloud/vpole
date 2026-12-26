@@ -81,5 +81,5 @@ it('keeps arbitrary response text out of displayed errors', () => {
   expect(error.fieldErrors.Name).toEqual(['Invalid value.'])
   expect(
     safeGitOpsError(new ApiError('private', 409, {}, 'gitops.preview-stale')).message,
-  ).toContain('new preview')
+  ).toContain('Make a new plan.')
 })

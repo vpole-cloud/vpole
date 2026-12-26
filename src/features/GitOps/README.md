@@ -210,17 +210,31 @@ preview is exempt. See [the audit README](../Audit/README.md#recording-a-mutatio
 
 ## Console workflow
 
-The tenant-scoped **GitOps** workspace owns source catalog/create and source tabs for Overview,
-Resources, Runs, Previews and Settings. GitHub connections remain in Integrations. Source creation
-selects a connection, repository and branch directly, without analyzer or SourceRepository creation.
-Settings changes polling/prune with expected revision; relocation uses a reviewed destination.
+The **GitOps** pages of the console follow [pages and addresses](../../api/frontend/README.md#pages-and-addresses):
+
+| Address below `/gitops`             | Page                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------- |
+| (none), `/new`                      | The sources, and the creation of one                                   |
+| `/<source ID>`                      | Which commit the branch has, which one vPole applied, and the last run |
+| `/<source ID>/resources`            | The managed resources; a row starts its removal or replacement         |
+| `/<source ID>/runs`, `/runs/<ID>`   | The runs, and one run with its resources                               |
+| `/<source ID>/plans`, `/plans/<ID>` | The plans, and one plan with its approval                              |
+| `/<source ID>/plans/new?task=…`     | The form of a task that ends in a plan                                 |
+| `/<source ID>/activity`             | The audit records of the source                                        |
+| `/<source ID>/settings`             | The prune policy and the check interval, moving and detaching          |
+
+The console says **plan** for what the API calls a preview, and names each intent as a task: apply the branch, adopt,
+remove, rename or replace, move, and detach. `pages.ts` holds the tasks and `texts.ts` the words for every state.
+"Synced" appears only when the commit seen last on the branch is fully applied and the source was read successfully;
+after a failed read the page and the list say "State unknown". GitHub connections remain in Integrations.
+Settings change the policy and the interval with the expected revision; a move needs an approved plan.
 
 Visible active execution polls every five seconds; idle sources poll every twenty seconds. Hidden
-pages and inactive tabs do not poll, and slow reads coalesce. The query scope includes authenticated
-session, API, tenant and complete route/page parameters. Drafts and confirmations remain local;
-workspace persistence contains only references. Current credentials are acquired for every request.
+pages and inactive forms do not poll, and slow reads coalesce. The query scope includes authenticated
+session, API, tenant and complete route/page parameters. Drafts and confirmations stay in memory, and a draft
+survives a look at another section of its source. Current credentials are acquired for every request.
 
-The preview form, the overview and the run details show why a plan was refused with one component, `BlockedPlanMessage`:
+The form of a task, the overview and the page of a run show why a plan was refused with one component, `BlockedPlanMessage`:
 the reason, a link to each blocker's page and the next step. Its sentences are in `blockedPlan.ts`; a new code needs one there.
 
 Resources exposes reserved/previously-created identities, pending removal, last run and sanitized
@@ -231,7 +245,7 @@ usage/target metadata and provide the desired declaration name from Git.
 Preview input identifies inventory-only detach or the immutable repository input, including a saved
 relocation destination. Its summary includes counts and warnings for the whole plan. Preview counts
 are actions; run summaries count phase operations. The console loads every preview action page and
-checks consistent preview identity, revision and total before enabling Confirm. Plans with possible
+checks consistent preview identity, revision and total before it offers the approval. Plans with possible
 data loss require an acknowledgment tied to that exact preview revision. A known source/inventory
 revision change or stale confirmation requires a new reviewed preview.
 

@@ -523,26 +523,13 @@ export const tenantReads = (
   const sources = `${v1}/gitops/sources`
   api.on('GET', sources, (request) => ({ body: gitOpsListing(request, listed.sources) }))
   byId(api, sources, known.sources)
+  const example = (id: string) => known.gitOps.find(({ source }) => source.id === id)
   byId(
     api,
     sources,
     known.sources,
     (source, request) => ({
-      ...gitOpsListing(
-        request,
-        known.services
-          .filter((service) => service.gitOps?.sourceId === source.id)
-          .map((service) => ({
-            kind: 'WebService',
-            name: service.name,
-            resourceId: service.id,
-            resourceTypeId: 'pole/web-service',
-            materialization: 'Created',
-            pendingRemoval: false,
-            blocker: null,
-            lastRunId: known.runs[0].id,
-          })),
-      ),
+      ...gitOpsListing(request, example(source.id)?.resources ?? []),
       inventoryRevision: source.inventory.revision,
     }),
     '/resources',
@@ -551,35 +538,32 @@ export const tenantReads = (
     api,
     sources,
     known.sources,
-    (source, request) =>
-      gitOpsListing(
-        request,
-        known.runs.map((run) => ({ ...run, sourceId: source.id })),
-      ),
+    (source, request) => gitOpsListing(request, example(source.id)?.runs ?? []),
     '/runs',
   )
-  api.on('GET', new RegExp(`^${sources}/[^/]+/runs/[^/]+$`), (request) => {
-    const run = known.runs.find((item) => item.id === idAt(request, 7))
-    return run ? { body: { ...run, sourceId: idAt(request, 5) } } : notFound
-  })
   byId(
     api,
     sources,
     known.sources,
-    (_, request) => gitOpsListing(request, []),
+    (source, request) =>
+      gitOpsListing(request, example(source.id)?.operations[idAt(request, 7)] ?? []),
     '/runs/[^/]+/operations',
   )
   byId(
     api,
     sources,
     known.sources,
-    (_, request) => gitOpsListing(request, known.previews),
+    (source, request) => gitOpsListing(request, example(source.id)?.plans ?? []),
     '/previews',
   )
-  api.on('GET', new RegExp(`^${sources}/[^/]+/previews/[^/]+$`), (request) => {
-    const preview = known.previews.find((item) => item.id === idAt(request, 7))
-    return preview ? { body: preview } : notFound
-  })
+  for (const [kind, items] of [
+    ['runs', 'runs'],
+    ['previews', 'plans'],
+  ] as const)
+    api.on('GET', new RegExp(`^${sources}/[^/]+/${kind}/[^/]+$`), (request) => {
+      const found = example(idAt(request, 5))?.[items].find(({ id }) => id === idAt(request, 7))
+      return found ? { body: found } : notFound
+    })
   byId(
     api,
     sources,
@@ -588,7 +572,10 @@ export const tenantReads = (
       gitOpsListing(
         request,
         known.services
-          .filter(() => parameter(request, 'kind') === 'WebService')
+          .filter(
+            ({ name }) =>
+              parameter(request, 'kind') === 'WebService' && parameter(request, 'name') === name,
+          )
           .map((service) => ({
             kind: 'WebService',
             name: service.name,

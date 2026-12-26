@@ -59,10 +59,9 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             });
         await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
         var page = await ConsoleLoginAsync(context, fixture.Alpha, fixture.Alpha.DefaultTenantId);
-        await OpenConsoleSourceAsync(page, source);
-        await ConsoleSectionAsync(page, source, "Previews");
-        var workspace = ConsoleSource(page, source);
-        await workspace.GetByLabel("Lifecycle intent").SelectOptionAsync("Adoption");
+        var content = ConsoleContent(page);
+        await OpenConsoleTaskAsync(page, source, "Adopt existing resources");
+        var find = ConsoleButton(content, "Find");
         foreach (var (kind, name, id) in new[]
                  {
                      ("ResourceGroup", ConsoleAdoptedGroup, identities.Group),
@@ -70,22 +69,19 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                      ("Secret", ConsoleAdoptedSecret, identities.Secret),
                  })
         {
-            await workspace.GetByLabel("Resource kind", new LocatorGetByLabelOptions { Exact = true })
-                .SelectOptionAsync(kind);
-            await workspace.GetByLabel("Existing technical name").FillAsync(name);
-            await ConsoleButton(workspace, "Find adoption candidates").ClickAsync();
-            await ConsoleButton(workspace.GetByTestId($"gitops-candidate-{id}"), "Select candidate").ClickAsync();
+            await ConsoleField(page, AriaRole.Combobox, "Kind").SelectOptionAsync(kind);
+            await ConsoleField(page, AriaRole.Textbox, "Name").FillAsync(name);
+            await find.ClickAsync();
+            await ConsoleButton(content.GetByTestId($"gitops-candidate-{id}"), "Add").ClickAsync();
         }
 
-        await workspace.GetByLabel("Resource kind", new LocatorGetByLabelOptions { Exact = true })
-            .SelectOptionAsync("SecretBinding");
-        await workspace.GetByLabel("Secret technical name").FillAsync(ConsoleAdoptedSecret);
-        await workspace.GetByLabel("Consumer kind", new LocatorGetByLabelOptions { Exact = true })
-            .SelectOptionAsync("WebService");
-        await workspace.GetByLabel("Consumer technical name").FillAsync(ConsoleAdoptedWeb);
-        await workspace.GetByLabel("Binding declaration name in Git").FillAsync(ConsoleAdoptedBinding);
+        await ConsoleField(page, AriaRole.Combobox, "Kind").SelectOptionAsync("SecretBinding");
+        await ConsoleField(page, AriaRole.Textbox, "Secret").FillAsync(ConsoleAdoptedSecret);
+        await ConsoleField(page, AriaRole.Combobox, "Kind of its user").SelectOptionAsync("WebService");
+        await ConsoleField(page, AriaRole.Textbox, "Name of its user").FillAsync(ConsoleAdoptedWeb);
+        await ConsoleField(page, AriaRole.Textbox, "Name in Git").FillAsync(ConsoleAdoptedBinding);
         var candidates = await page.RunAndWaitForResponseAsync(
-            () => ConsoleButton(workspace, "Find adoption candidates").ClickAsync(),
+            () => find.ClickAsync(),
             response => response.Request.Method == "GET" &&
                 new Uri(response.Url).AbsolutePath == $"{Root}/{source}/adoption-candidates" &&
                 response.Url.Contains("relatedName=", StringComparison.Ordinal));
@@ -95,8 +91,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         Assert.Equal(JsonValueKind.Null, bindingCandidate.GetProperty("name").ValueKind);
         Assert.Equal(identities.Binding, bindingCandidate.GetProperty("resourceId").GetString());
         AssertConsoleSafePayload(bindingCandidate, value);
-        await ConsoleButton(workspace.GetByTestId($"gitops-candidate-{identities.Binding}"), "Select candidate")
-            .ClickAsync();
+        await ConsoleButton(content.GetByTestId($"gitops-candidate-{identities.Binding}"), "Add").ClickAsync();
         var adoptedPreview = await BuildConsolePreviewAsync(page, source);
         AssertConsoleSafePayload(adoptedPreview, value);
         var adoptionActions = adoptedPreview.GetProperty("actions")
@@ -127,29 +122,30 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         // Confirmation authority expires on an owner fence change even if source/inventory metadata is unchanged.
         var removalCommit = new string('b', 39) + "2";
         await PublishConsoleAsync(removalCommit, ConsoleGroupFiles(ConsoleAdoptedGroup), ct);
-        await OpenNewConsolePreviewAsync(page, source, "ResourceChanges");
-        await workspace.GetByLabel("Declarations absent from the snapshot").SelectOptionAsync("Remove");
+        await OpenConsoleTaskAsync(page, source, "Apply the branch");
+        var removeAbsent = content.Locator("input[type=radio][value=Remove]");
+        await removeAbsent.CheckAsync();
         var stale = await BuildConsolePreviewAsync(page, source);
         var previewId = stale.GetProperty("id").GetString()!;
-        var review = workspace.GetByTestId($"gitops-preview-{previewId}");
-        await ConsoleButton(review, "Review confirmation").ClickAsync();
+        await ConsoleButton(content, "Approve plan…").ClickAsync();
         var dialog = page.GetByRole(AriaRole.Dialog);
-        var acknowledgment = dialog.GetByLabel("I understand this plan may permanently delete data.");
-        await Assertions.Expect(ConsoleButton(dialog, "Confirm lifecycle plan")).ToBeDisabledAsync();
-        await acknowledgment.CheckAsync();
+        await Assertions.Expect(dialog).ToContainTextAsync("Data of these resources can be lost:");
+        await Assertions.Expect(dialog).ToContainTextAsync(ConsoleAdoptedSecret);
+        await Assertions.Expect(ConsoleButton(dialog, "Approve and run")).ToBeDisabledAsync();
+        await dialog.GetByRole(AriaRole.Checkbox).CheckAsync();
         await fixture.AdvanceConsoleSecretReferenceFenceAsync(identities.Secret, ct);
         var rejected = await page.RunAndWaitForResponseAsync(
-            () => ConsoleButton(dialog, "Confirm lifecycle plan").ClickAsync(),
+            () => ConsoleButton(dialog, "Approve and run").ClickAsync(),
             response => response.Request.Method == "POST" &&
                 new Uri(response.Url).AbsolutePath == $"{Root}/{source}/previews/{previewId}/confirm");
         Assert.Equal(409, rejected.Status);
-        await Assertions.Expect(ConsoleButton(review, "Review confirmation")).ToBeDisabledAsync();
-        await Assertions.Expect(review).ToContainTextAsync("Build and review a new preview");
-        await ConsoleButton(review, "Build a new preview").ClickAsync();
-        await workspace.GetByLabel("Declarations absent from the snapshot").SelectOptionAsync("Remove");
+        await Assertions.Expect(dialog).ToHaveCountAsync(0);
+        await Assertions.Expect(ConsoleButton(content, "Approve plan…")).ToHaveCountAsync(0);
+        await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Make a new plan", Exact = true })
+            .ClickAsync();
+        await removeAbsent.CheckAsync();
         var removal = await BuildConsolePreviewAsync(page, source);
         Assert.NotEqual(previewId, removal.GetProperty("id").GetString());
-        await workspace.GetByTestId($"gitops-preview-{removal.GetProperty("id").GetString()}").WaitForAsync();
         await ConfirmConsolePreviewAsync(page, source, removal, assertAcknowledgmentReset: true);
         var removed = await LifecycleAppliedAsync(source, removalCommit, ct);
         Assert.Equal(1, removed.GetProperty("inventory").GetProperty("owned").GetInt64());
@@ -157,9 +153,10 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         const string renamed = GitOpsConsoleFixtureNames.RenamedGroup;
         var renameCommit = new string('b', 39) + "3";
         await PublishConsoleAsync(renameCommit, ConsoleGroupFiles(renamed), ct);
-        await OpenNewConsolePreviewAsync(page, source, "Replacement");
-        await workspace.GetByLabel($"Select ResourceGroup/{ConsoleAdoptedGroup}").CheckAsync();
-        await workspace.GetByLabel($"Desired name for ResourceGroup/{ConsoleAdoptedGroup}").FillAsync(renamed);
+        await OpenConsoleTaskAsync(page, source, "Rename or replace a resource");
+        await ConsoleField(page, AriaRole.Combobox, "Resource")
+            .First.SelectOptionAsync($"ResourceGroup/{identities.Group}");
+        await ConsoleField(page, AriaRole.Textbox, $"Name in Git for {ConsoleAdoptedGroup}").FillAsync(renamed);
         var rename = await BuildConsolePreviewAsync(page, source);
         var replacement = Assert.Single(
             rename.GetProperty("actions").GetProperty("items").EnumerateArray(),
@@ -180,11 +177,11 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             relocationCommit,
             ConsoleGroupFiles(renamed).Concat(ConsoleGroupFiles(renamed, "moved")).ToArray(),
             ct);
-        await OpenNewConsolePreviewAsync(page, source, "Relocation");
-        await workspace.GetByLabel("GitHub connection").SelectOptionAsync(connection);
-        await workspace.GetByLabel("Manifest repository").SelectOptionAsync("9006");
-        await workspace.GetByLabel("Branch", new LocatorGetByLabelOptions { Exact = true }).SelectOptionAsync("main");
-        await workspace.GetByLabel("Manifest directory").FillAsync("moved");
+        await OpenConsoleTaskAsync(page, source, "Move to another repository");
+        await ConsoleField(page, AriaRole.Combobox, "GitHub connection").SelectOptionAsync(connection);
+        await ConsoleField(page, AriaRole.Combobox, "Repository").SelectOptionAsync("9006");
+        await ConsoleField(page, AriaRole.Combobox, "Branch").SelectOptionAsync("main");
+        await ConsoleField(page, AriaRole.Textbox, "Directory").FillAsync("moved");
         var relocation = await BuildConsolePreviewAsync(page, source);
         Assert.Equal(
             "moved",
@@ -192,9 +189,16 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         await ConfirmConsolePreviewAsync(page, source, relocation);
         var relocated = await LifecycleAppliedAsync(source, relocationCommit, ct);
         Assert.Equal("moved", relocated.GetProperty("repository").GetProperty("manifestDirectory").GetString());
-        await ConsoleSectionAsync(page, source, "Overview");
-        await RefreshConsoleSourceAsync(page, source);
-        await Assertions.Expect(ConsoleButton(workspace, "Delete source")).ToBeDisabledAsync();
+        await OpenConsoleSourceAsync(page, source);
+
+        // A source that still manages resources offers no deletion.
+        var more = ConsoleButton(content, "More actions");
+        if (await more.CountAsync() > 0)
+            await more.ClickAsync();
+        await Assertions
+            .Expect(
+                page.GetByRole(AriaRole.Menuitem, new PageGetByRoleOptions { Name = "Delete source", Exact = true }))
+            .ToHaveCountAsync(0);
         await ExpectLifecycleStatusAsync(
             HttpMethod.Delete,
             $"{Root}/{source}?expectedRevision={relocated.GetProperty("revision").GetInt64()}",
@@ -213,8 +217,8 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         try
         {
             // Inventory-only detach remains available with the repository inaccessible.
-            await OpenNewConsolePreviewAsync(page, source, "Detach");
-            Assert.Equal(0, await workspace.GetByLabel("Manifest repository").CountAsync());
+            await OpenConsoleTaskAsync(page, source, "Detach from Git");
+            await Assertions.Expect(content.GetByRole(AriaRole.Combobox)).ToHaveCountAsync(0);
             var detach = await BuildConsolePreviewAsync(page, source);
             Assert.Equal("Inventory", detach.GetProperty("input").GetProperty("kind").GetString());
             Assert.Equal(JsonValueKind.Null, detach.GetProperty("commit").ValueKind);
@@ -230,9 +234,8 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
                     tags = new[] { "detached" },
                 },
                 ct);
-            await ConsoleSectionAsync(page, source, "Overview");
-            await RefreshConsoleSourceAsync(page, source);
-            await Assertions.Expect(workspace).ToContainTextAsync("Source is detached");
+            await OpenConsoleSourceAsync(page, source);
+            await Assertions.Expect(ConsoleStatus(page)).ToHaveTextAsync("Detached");
             await ConsoleCommandAsync(page, source, "delete");
             await ExpectLifecycleStatusAsync(HttpMethod.Get, $"{Root}/{source}", null, HttpStatusCode.NotFound, ct);
         }
@@ -246,29 +249,31 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         }
     }
 
-    private static async Task OpenNewConsolePreviewAsync(
+    /// <summary>Opens the form of a task from the plans of the source, with the inventory of now.</summary>
+    private async Task OpenConsoleTaskAsync(
         IPage page,
         string source,
-        string intent)
+        string task)
     {
-        await ConsoleSectionAsync(page, source, "Previews");
-        var workspace = ConsoleSource(page, source);
-        var reset = ConsoleButton(workspace, "Build a new preview");
-        if (await reset.CountAsync() > 0)
-            await reset.ClickAsync();
-
-        // Refresh metadata before selecting concrete inventory IDs for another command.
-        await RefreshConsoleSourceAsync(page, source);
-        await workspace.GetByLabel("Lifecycle intent").SelectOptionAsync(intent);
-        var reviewedRevision = ConsoleButton(workspace, "Use reviewed source revision");
-        if (await reviewedRevision.CountAsync() > 0)
-            await reviewedRevision.ClickAsync();
+        await OpenConsoleSourceAsync(page, source, "plans");
+        await ConsoleContent(page)
+            .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = task, Exact = true })
+            .ClickAsync();
     }
 
-    private static Task<JsonElement> BuildConsolePreviewAsync(IPage page, string source) => ConsoleWriteAsync(
-        page,
-        ConsoleButton(ConsoleSource(page, source), "Build lifecycle preview"),
-        $"{Root}/{source}/previews");
+    private static async Task<JsonElement> BuildConsolePreviewAsync(IPage page, string source)
+    {
+        var plan = await ConsoleWriteAsync(
+            page,
+            ConsoleButton(ConsoleContent(page), "Show plan"),
+            $"{Root}/{source}/previews");
+        await Assertions.Expect(ConsoleButton(ConsoleContent(page), "Approve plan…")).ToBeVisibleAsync();
+        Assert.EndsWith(
+            $"/gitops/{source}/plans/{plan.GetProperty("id").GetString()}",
+            page.Url,
+            StringComparison.Ordinal);
+        return plan;
+    }
 
     private static async Task ConfirmConsolePreviewAsync(
         IPage page,
@@ -277,10 +282,9 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         bool assertAcknowledgmentReset = false)
     {
         var id = preview.GetProperty("id").GetString()!;
-        var review = ConsoleSource(page, source).GetByTestId($"gitops-preview-{id}");
-        await ConsoleButton(review, "Review confirmation").ClickAsync();
+        await ConsoleButton(ConsoleContent(page), "Approve plan…").ClickAsync();
         var dialog = page.GetByRole(AriaRole.Dialog);
-        var acknowledgment = dialog.GetByLabel("I understand this plan may permanently delete data.");
+        var acknowledgment = dialog.GetByRole(AriaRole.Checkbox);
         if (await acknowledgment.CountAsync() > 0)
         {
             if (assertAcknowledgmentReset)
@@ -294,12 +298,14 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         }
 
         var response = await page.RunAndWaitForResponseAsync(
-            () => ConsoleButton(dialog, "Confirm lifecycle plan").ClickAsync(),
+            () => ConsoleButton(dialog, "Approve and run").ClickAsync(),
             item => item.Request.Method == "POST" &&
                 new Uri(item.Url).AbsolutePath == $"{Root}/{source}/previews/{id}/confirm");
         Assert.Equal(202, response.Status);
         var body = JsonSerializer.Deserialize<JsonElement>(response.Request.PostData!);
         Assert.Equal(["expectedRevision"], body.EnumerateObject().Select(property => property.Name));
         Assert.Equal(preview.GetProperty("revision").GetInt64(), body.GetProperty("expectedRevision").GetInt64());
+        var run = (await response.JsonAsync())!.Value.GetProperty("runId").GetString();
+        await page.WaitForURLAsync($"**/gitops/{source}/runs/{run}");
     }
 }

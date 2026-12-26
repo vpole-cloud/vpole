@@ -374,7 +374,8 @@ form:not([class]) > * + * {
   border-radius: var(--corner);
   background: var(--color-surface);
 }
-.panel > :last-child {
+/* A dialog keeps the margins that centre it. */
+.panel > :last-child:where(:not(dialog)) {
   margin-bottom: 0;
 }
 .panel__header {

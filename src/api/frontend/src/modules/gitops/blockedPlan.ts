@@ -63,7 +63,7 @@ const sentences: Record<string, string> = {
     '{resource} no longer exists, although this source manages it.',
   DeclarationAdoptionRequired: '{resource} already exists outside this source. Adopt it first.',
   DeclarationReplacementRequired:
-    'This change needs a replacement of {resource}. Request a replacement plan.',
+    'This change needs a replacement of {resource}. Use the task “Rename or replace a resource”.',
   DeclarationPreconditionsChanged: changedMeanwhile,
   StaleExecution: changedMeanwhile,
   DeclarationReferenceUnavailable: '{resource} uses {missing}, which is unavailable.',
@@ -72,7 +72,7 @@ const sentences: Record<string, string> = {
   DeclarationPostconditionFailed: '{resource} did not reach the declared state.',
   DeclarationPlanningUnsupported: 'GitOps cannot plan this change of {resource}.',
   OwnershipConflict: 'Another source manages {resource}.',
-  AwaitingConfirmation: 'When the run ended, its plan waited for a confirmation.',
+  AwaitingConfirmation: 'When the run ended, its plan waited for approval.',
   RepositoryProviderUnavailable: repositoryUnreadable,
   RepositoryAccessUnavailable: repositoryUnreadable,
   RepositoryTemporarilyUnavailable: repositoryUnreadable,
@@ -88,8 +88,16 @@ const sentences: Record<string, string> = {
   UnsafeArchive:
     'The repository has content that vPole does not accept, such as a link or an unsafe path.',
   StoredSnapshotInvalid: 'vPole can no longer use the manifests that it stored for this run.',
-  ExecutionInfrastructureFailure: 'The run stopped because of an internal error of vPole.',
+  ExecutionInfrastructureFailure: 'An attempt failed because of an internal error of vPole.',
 }
+
+/** Codes of the manifest reader. The others are shown as they are, with their file and field. */
+const manifestSentences: Record<string, string> = {
+  UnsupportedApiVersion:
+    'This manifest uses an apiVersion that vPole does not support. Use gitops.vpole.cloud/v1alpha1.',
+}
+export const manifestSentence = (code: string) =>
+  Object.hasOwn(manifestSentences, code) ? manifestSentences[code] : undefined
 
 /** Codes of the resource kinds. The first match counts, so the narrow patterns come first. */
 const kindSentences: readonly [RegExp, string][] = [
@@ -158,13 +166,13 @@ export function blockedPlanNextStep(code: string, context: BlockedPlanContext): 
   if (nothingToSolve.has(code)) return null
   switch (context) {
     case 'preview':
-      return 'Then choose “Build lifecycle preview” again.'
+      return 'Then choose “Show plan” again.'
     case 'run':
-      return 'This was the state when the run ended. “Sync” in the overview of the source plans again.'
+      return 'This was the state when the run ended. Choose “Sync now” to make a new plan.'
     case 'confirmed-run':
-      return 'This was the state when the run ended. Build a new lifecycle preview to try again.'
+      return 'This was the state when the run ended. To try again, make a new plan.'
     case 'paused-run':
-      return 'This was the state when the run ended. “Resume” in the overview of the source plans again.'
+      return 'This was the state when the run ended. Choose “Resume syncing” to make a new plan.'
     case 'closed-run':
       return 'This was the state when the run ended.'
     case 'unfinished-run':

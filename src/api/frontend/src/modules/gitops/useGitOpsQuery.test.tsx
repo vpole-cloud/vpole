@@ -162,3 +162,28 @@ it('fences a previous tenant response and obtains credentials at request time', 
   expect(state?.resource).toBe('beta')
   expect(tokens).toEqual(['first', 'renewed'])
 })
+it('keeps showing the value in a hidden browser tab', async () => {
+  let state: ReturnType<typeof useGitOpsQuery<string>> | undefined
+  function Probe() {
+    const query = useGitOpsQuery(['kept'], true, false, async () => 'value')
+    useLayoutEffect(() => {
+      state = query
+    })
+    return null
+  }
+  await act(async () =>
+    app.root.render(
+      <AppContext.Provider value={gitOpsTestServices()}>
+        <Probe />
+      </AppContext.Provider>,
+    ),
+  )
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  await act(async () => {
+    hidden = true
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  expect(state?.resource).toBe('value')
+})
