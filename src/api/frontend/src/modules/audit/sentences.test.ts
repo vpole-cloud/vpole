@@ -146,11 +146,11 @@ it('names the person of a private access grant only when a member has the record
   const grant = (user: string) =>
     record(
       'pole/private-access-grant.created',
-      [subject('pole/private-access-grant', 'orders:5432')],
+      [subject('pole/postgresql', 'orders'), subject('pole/private-access-grant', 'orders:5432')],
       [change('user', null, user)],
     )
-  expect(text(grant('u-vera'))).toBe('ada gave vera@example.com private access to orders:5432')
-  expect(text(grant('u-gone'))).toBe('ada gave private access to orders:5432')
+  expect(text(grant('u-vera'))).toBe('ada gave vera@example.com private access to orders')
+  expect(text(grant('u-gone'))).toBe('ada gave private access to orders')
 })
 
 it.each([

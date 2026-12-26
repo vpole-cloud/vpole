@@ -148,6 +148,7 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     'postgres activity': {
       url: workspace('postgres', postgres.id, 'activity'),
       heading: postgres.name,
+      open: (page) => expect(page.getByTestId(/^audit-record-/)).toBeVisible(),
     },
     'postgres credentials': {
       url: workspace('postgres', postgres.id, 'credentials'),
@@ -167,7 +168,11 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       url: workspace('redis', redis.id, 'configuration'),
       heading: 'Redis configuration',
     },
-    'redis activity': { url: workspace('redis', redis.id, 'activity'), heading: redis.name },
+    'redis activity': {
+      url: workspace('redis', redis.id, 'activity'),
+      heading: redis.name,
+      open: (page) => expect(page.getByTestId(/^audit-record-/)).toBeVisible(),
+    },
     'redis deletion': {
       url: workspace('redis', redis.id, 'overview'),
       heading: `Delete ${redis.name}?`,

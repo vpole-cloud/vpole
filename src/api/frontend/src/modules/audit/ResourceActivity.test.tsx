@@ -53,7 +53,10 @@ const registry = createAppRegistry([
         access: 'tenant',
       },
     ],
-    resourceTypes: [{ id: 'pole/web-service', label: 'Web service', viewId: 'activity-test' }],
+    resourceTypes: [
+      { id: 'pole/web-service', label: 'Web service', viewId: 'activity-test' },
+      { id: 'pole/gitops-source', label: 'GitOps source', viewId: 'activity-test' },
+    ],
   },
 ])
 
@@ -92,6 +95,10 @@ beforeEach(() => {
   fetchMock.mockReset().mockImplementation((input, init) => {
     const url = new URL(String(input))
     if (url.pathname.endsWith('/members')) return members()
+    if (url.pathname.startsWith('/api/v1/gitops/'))
+      return url.pathname.endsWith('/runs/run-1')
+        ? jsonResponse({ id: 'run-1', trigger: 'Manual', requestedByUserId: 'user-1' })
+        : jsonResponse({ id: 'src-1', repository: { displayUrl: 'https://git.example/team/shop' } })
     if (url.pathname !== '/api/v1/audit-records/resource') return requests.unhandled(input, init)
     const tenant = (init?.headers as Record<string, string>)['X-Pole-Tenant-ID']
     const page = pages[`${tenant}:${url.searchParams.get('after') ?? 'first'}`]
@@ -314,6 +321,26 @@ it('reads the members once for the pages of several resources', async () => {
   expect(historyReads()).toHaveLength(2)
   expect(text()).toContain('dev changed the image of orders to 1.1')
   expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/members'))).toHaveLength(1)
+})
+
+it('names who started a run when every record of the resource is by GitOps', async () => {
+  const actor: AuditRecord['actor'] = {
+    kind: 'Automation',
+    sourceType: 'pole/gitops-source',
+    sourceId: 'src-1',
+    runId: 'run-1',
+    requestedBy: null,
+  }
+  pages['active:first'] = {
+    items: [record('r1', { actor })],
+    nextCursor: null,
+    retentionDays: 90,
+  }
+  await render('active', 'Owner')
+  await act(async () =>
+    container.querySelector<HTMLElement>('[data-testid="audit-record-r1"] button')!.click(),
+  )
+  expect(text()).toContain('Started bydev@example.test')
 })
 
 it('does not read the members when no record names a person', async () => {

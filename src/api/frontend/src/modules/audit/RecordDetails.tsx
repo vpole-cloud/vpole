@@ -14,7 +14,7 @@ import { networkOwnerLabel, networkPlaceLabel, typeHeading } from './labels'
 import { useSubjectLinks } from './links'
 import { isOwn, subjectName, type Words } from './sentences'
 import type { AuditActor, AuditChange, AuditNetworkSource, AuditSubject } from './types'
-import type { ListedRecord } from './useActivity'
+import { useTenantPeople, type ListedRecord } from './useActivity'
 
 const gitOpsSource = 'pole/gitops-source'
 
@@ -55,7 +55,7 @@ export function RecordDetails({
       {record.changes.length > 0 && <Changes changes={record.changes} words={words} />}
       <dl className="activity-facts">
         {actor.kind === 'Automation' && actor.sourceType === gitOpsSource ? (
-          <GitOpsFacts sourceId={actor.sourceId} runId={actor.runId} words={words} />
+          <GitOpsFacts sourceId={actor.sourceId} runId={actor.runId} />
         ) : (
           <ActorFacts actor={actor} words={words} />
         )}
@@ -235,15 +235,7 @@ function ActorFacts({ actor, words }: { actor: AuditActor; words: Words }) {
 }
 
 /** The record names a source and a run only by ID, so their names are read when it is opened. */
-function GitOpsFacts({
-  sourceId,
-  runId,
-  words,
-}: {
-  sourceId: string
-  runId: string | null
-  words: Words
-}) {
+function GitOpsFacts({ sourceId, runId }: { sourceId: string; runId: string | null }) {
   const { navigation, resourceTypes, tenant } = useAppServices()
   const readable =
     tenant.can(gitOpsPermissions.read) && resourceTypes.some(({ id }) => id === gitOpsSource)
@@ -259,6 +251,12 @@ function GitOpsFacts({
   const href = (section?: string, item?: string) =>
     navigation.resourceHref({ resourceTypeId: gitOpsSource, resourceId: sourceId, section, item })
   const starter = run?.requestedByUserId
+  // The sentence of a GitOps record names nobody, so the page may not have read the members.
+  const people = useTenantPeople(starter ? undefined : [])
+  const startedBy = starter
+    ? (people.items.find(({ userId }) => userId === starter)?.email ??
+      (people.complete ? 'A person who is not a member' : 'A person'))
+    : run && triggerText(run.trigger)
   return (
     <>
       <Fact label="Source">
@@ -273,12 +271,7 @@ function GitOpsFacts({
           {readable ? <a href={href('runs', runId)}>Open the run</a> : <code>{runId}</code>}
         </Fact>
       )}
-      {run && (
-        <Fact label="Started by">
-          {(starter && words.emailOf(starter)) ??
-            (starter ? 'A person who is not a member' : triggerText(run.trigger))}
-        </Fact>
-      )}
+      {startedBy && <Fact label="Started by">{startedBy}</Fact>}
     </>
   )
 }

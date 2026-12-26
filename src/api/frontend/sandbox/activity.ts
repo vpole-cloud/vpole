@@ -112,10 +112,14 @@ export function tenantActivity(resources: SandboxResources): AuditRecord[] {
       75,
       'pole/private-access-grant.created',
       ada,
-      [subject('pole/private-access-grant', { id: 'grant-1', name: 'orders-primary:5432' })],
+      [database, subject('pole/private-access-grant', { id: 'grant-1', name: 'postgresql' })],
       {
         visibility: 'Administrators',
-        changes: [set('user', null, 'user-vera'), set('expiresAt', null, minutesAgo(-day))],
+        changes: [
+          set('user', null, 'user-vera'),
+          set('endpoint', null, 'postgresql'),
+          set('expiresAt', null, minutesAgo(-day)),
+        ],
       },
     ),
     record(

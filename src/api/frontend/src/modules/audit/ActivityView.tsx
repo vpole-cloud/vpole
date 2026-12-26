@@ -47,7 +47,8 @@ function TenantActivity({ administratorRecords }: { administratorRecords: boolea
       people={people}
       actors={['automation', 'credential', 'system']}
       resourceTypes={tenantSubjectTypes}
-      stranger="A person who is not a member"
+      // Only the whole list of members says that somebody is not one of them.
+      stranger={people.complete ? 'A person who is not a member' : 'A person'}
       deniedMessage={deniedMessage}
     />
   )

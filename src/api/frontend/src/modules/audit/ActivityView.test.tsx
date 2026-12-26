@@ -299,6 +299,15 @@ it('names a person of the address who is not a member without showing an ID', as
   expect(text()).not.toContain('u-left')
 })
 
+it('does not call a person a former member while the members are unknown', async () => {
+  records = []
+  members = () => Promise.resolve(new Response('raw-secret-canary', { status: 503 }))
+  goTo('/activity?who=user:vera')
+  await render('Admin')
+  expect(text()).toContain('A person has not changed anything.')
+  expect(text()).not.toContain('not a member')
+})
+
 it('reads the source and the run of a GitOps record only when it is opened', async () => {
   gitOps = (path) =>
     path.endsWith('/runs/run-1')
@@ -313,6 +322,23 @@ it('reads the source and the run of a GitOps record only when it is opened', asy
   expect(row('r1').textContent).toContain('team/shop')
   expect(row('r1').textContent).toContain('Started byvera@example.test')
   expect(row('r1').textContent).toContain('Only changes by this source')
+})
+
+it.each([
+  ['a former member', 'u-left', 200, 'A person who is not a member'],
+  ['somebody while the members are unknown', 'vera', 503, 'A person'],
+])('says who started a run: %s', async (_, requestedByUserId, status, starter) => {
+  gitOps = (path) =>
+    path.endsWith('/runs/run-1')
+      ? jsonResponse({ id: 'run-1', trigger: 'Manual', requestedByUserId })
+      : jsonResponse({ id: 'src-1', repository: { displayUrl: 'https://git.example/team/shop' } })
+  if (status !== 200) members = () => Promise.resolve(new Response('raw-secret-canary', { status }))
+  await render('Admin')
+  await open('r1')
+  const facts = [...row('r1').querySelectorAll('dl > div')].map((fact) =>
+    [...fact.children].map((part) => part.textContent),
+  )
+  expect(facts).toContainEqual(['Started by', starter])
 })
 
 it('keeps the recorded source when it cannot be read', async () => {
