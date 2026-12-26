@@ -40,6 +40,27 @@ export const reservedSegments = [
 const newSegment = 'new'
 const unknownTypePath = '/unavailable-resource'
 
+/** The address that took the place of an earlier section of a resource; null for every other address. */
+export function movedPath(views: readonly AppView[], pathname: string, fragment: string) {
+  const segments = segmentsOf(pathname).map(decode)
+  for (const view of views) {
+    const own = segmentsOf(view.path)
+    const [resourceId, section, ...rest] = segments.slice(own.length)
+    if (
+      !own.length ||
+      !own.every((segment, index) => segments[index] === segment) ||
+      !resourceId ||
+      !section ||
+      rest.length ||
+      !validResourceId(resourceId)
+    )
+      continue
+    const place = view.pages?.resource.moved?.(section, fragment.replace(/^#/, ''))
+    if (place) return routePath(views, viewRoute(view.id, resourceId, place.section, place.item))
+  }
+  return null
+}
+
 const segmentsOf = (path: string) => path.split('/').filter(Boolean)
 const decode = (segment: string) => {
   try {

@@ -7,6 +7,7 @@ import type { AppView } from './contracts'
 import { createAppRegistry } from './moduleRegistry'
 import {
   matchRoute,
+  movedPath,
   pageKey,
   readWorkspaceSearch,
   reservedSegments,
@@ -164,5 +165,39 @@ describe('registered paths', () => {
     expect(() => register(view('a', '/same'), view('b', '/same'))).toThrow(
       'Duplicate app view path',
     )
+  })
+})
+
+describe('movedPath', () => {
+  const moving = [
+    view('home', '/'),
+    view('services', '/services', {
+      pages: {
+        ...pages,
+        resource: {
+          ...pages.resource,
+          moved: (section, fragment) =>
+            section === 'history'
+              ? { section: 'runs', ...(fragment && { item: fragment }) }
+              : section === 'start'
+                ? { section: 'overview' }
+                : undefined,
+        },
+      },
+    }),
+    databases,
+  ]
+
+  it.each([
+    ['/services/a/history', '', '/services/a/runs'],
+    ['/services/a/history', '#run-1', '/services/a/runs/run-1'],
+    ['/services/a/start', '', '/services/a'],
+    ['/services/a/runs', '', null],
+    ['/services/a', '', null],
+    ['/services/a/history/more', '', null],
+    ['/databases/a/history', '', null],
+    ['/', '#history', null],
+  ])('of %s%s is %s', (path, fragment, expected) => {
+    expect(movedPath(moving, path, fragment)).toBe(expected)
   })
 })
