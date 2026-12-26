@@ -48,6 +48,12 @@ export function canAdoptManual(kind: string) {
   return known !== undefined && known.adoptable !== false
 }
 
+/** The registered type of a kind, for a link to a resource that the API names only by its kind. */
+export function kindResourceType(kind: string): string | undefined {
+  const label = find(manifestKinds, kind)?.label
+  return typeof label === 'object' ? label.type : undefined
+}
+
 export function kindLabel(kind: string, resourceTypes: readonly ResourceTypeRegistration[]) {
   const label = find(manifestKinds, kind)?.label ?? find(otherLabels, kind) ?? kind
   return typeof label === 'string'

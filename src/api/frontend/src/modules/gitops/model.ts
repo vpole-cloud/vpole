@@ -24,6 +24,8 @@ export const sourceExecuting = (source: GitOpsSource) =>
   Boolean(source.synchronization.currentRunId) ||
   source.synchronization.requestedGeneration > source.synchronization.completedGeneration ||
   runExecuting(source.latestRun)
+export const sourceDeletable = (source: GitOpsSource) =>
+  source.inventory.owned === 0 && !sourceExecuting(source) && source.activity !== 'Detaching'
 export const sourceInterval = (source: GitOpsSource | null) =>
   source && sourceExecuting(source) ? 5000 : 20000
 export const sourceLabel = (source: GitOpsSource) =>

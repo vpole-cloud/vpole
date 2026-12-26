@@ -1,6 +1,12 @@
 /* Copyright (C) 2026 Victor Shnaider and vPole contributors */
 /* SPDX-License-Identifier: AGPL-3.0-only */
 
+/* Branches and directories have no place to break. */
+.commit-track__end,
+.gitops-task-fields {
+  overflow-wrap: anywhere;
+}
+
 .gitops-source {
   overflow-wrap: anywhere;
 }
@@ -16,4 +22,121 @@
 .gitops-blockers {
   margin: 0 0 var(--space-2);
   padding-left: var(--space-5);
+}
+
+.gitops-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+/* The branch on one side and vPole on the other. The line is whole only when both have the same commit. */
+.commit-track {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.commit-track__end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--corner);
+  background: var(--color-page);
+}
+.commit-track__end .field__hint {
+  display: block;
+}
+.commit-track__end code {
+  font-size: var(--text-heading);
+}
+.commit-track__line {
+  flex: 1;
+  min-width: var(--space-6);
+  border-top: 2px dashed var(--color-control);
+}
+.commit-track--same .commit-track__line {
+  border-top: 2px solid var(--color-ready);
+}
+.commit-track + .field__hint {
+  margin-top: var(--space-3);
+}
+
+.gitops-source-name {
+  min-width: 15rem;
+}
+.gitops-policy {
+  margin: var(--space-4) 0 var(--space-2);
+}
+.gitops-back {
+  margin: 0 0 var(--space-3);
+}
+.gitops-section-actions {
+  justify-content: flex-end;
+  margin-bottom: var(--space-3);
+}
+.name-with-status + .ui-notice,
+.gitops-form-actions,
+.gitops-task-fields {
+  margin-top: var(--space-4);
+}
+
+.gitops-form-actions:empty {
+  display: none;
+}
+
+.gitops-tasks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-6);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.gitops-tasks a {
+  font-weight: 600;
+}
+.gitops-tasks p {
+  margin: 2px 0 0;
+}
+
+.gitops-choices {
+  display: grid;
+  gap: var(--space-2);
+}
+.gitops-selected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.gitops-warnings {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-5);
+  color: var(--color-attention);
+}
+
+@media (max-width: 860px) {
+  .commit-track {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .commit-track__line {
+    flex: none;
+    width: 0;
+    min-width: 0;
+    height: var(--space-5);
+    margin-left: var(--space-6);
+    border-top: 0;
+    border-left: 2px dashed var(--color-control);
+  }
+  .commit-track--same .commit-track__line {
+    border-top: 0;
+    border-left: 2px solid var(--color-ready);
+  }
+  .gitops-tasks {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
