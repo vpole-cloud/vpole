@@ -295,9 +295,7 @@ public sealed class RealtimeBrowserE2ETests(
             await WaitForInitialBootstrapAsync(journal, ct);
             await page.GotoAsync(ResourceUrl(owned.Id, "configuration"));
             await Assertions.Expect(
-                    page.GetByRole(
-                        AriaRole.Heading,
-                        new PageGetByRoleOptions { Name = "Service configuration", Exact = true }))
+                    page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Size", Exact = true }))
                 .ToBeVisibleAsync();
             await WaitUntilAsync(
                 () => journal.Bootstraps.Count > 0 && journal.HasCoverage(owned.Id),
@@ -307,8 +305,8 @@ public sealed class RealtimeBrowserE2ETests(
             var originalBootstrap = journal.Bootstraps.Last();
             var originalConnection = journal.LatestCoveredConnection(owned.Id);
             var refreshesBeforeDraft = journal.RefreshResponses;
-            var draft = "REALTIME_REFRESH_DRAFT=unsaved";
-            await page.GetByLabel("Environment variables").FillAsync(draft);
+            const string draft = "REALTIME_REFRESH_DRAFT";
+            await page.AddServiceVariableAsync(draft, "unsaved");
             await page.ExpectServiceDraftAsync("Configuration");
             await AssertNoReadableCredentialsAsync(page, journal);
 
@@ -334,7 +332,7 @@ public sealed class RealtimeBrowserE2ETests(
             await page.ExpectTenantAsync(fixture.Alpha.DefaultTenantId);
             await page.ExpectServiceSectionAsync("Configuration");
             await page.ExpectServiceDraftAsync("Configuration");
-            Assert.Equal(draft, await page.GetByLabel("Environment variables").InputValueAsync());
+            Assert.Equal("unsaved", await page.ServiceVariable(draft).InputValueAsync());
             await AssertNoReadableCredentialsAsync(page, journal);
             Assert.True(
                 journal.HandshakeHeadersSafe,
@@ -386,9 +384,7 @@ public sealed class RealtimeBrowserE2ETests(
             await WaitForInitialBootstrapAsync(journal, ct);
             await page.GotoAsync(ResourceUrl(owned.Id, "configuration"));
             await Assertions.Expect(
-                    page.GetByRole(
-                        AriaRole.Heading,
-                        new PageGetByRoleOptions { Name = "Service configuration", Exact = true }))
+                    page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Size", Exact = true }))
                 .ToBeVisibleAsync();
             await WaitUntilAsync(
                 () => journal.HasCoverage(owned.Id),
@@ -397,9 +393,9 @@ public sealed class RealtimeBrowserE2ETests(
                 ct);
             var originalConnection = journal.LatestCoveredConnection(owned.Id);
             var navigationCount = journal.DocumentNavigations;
-            const string draft = "REALTIME_REDIS_OUTAGE_DRAFT=unsaved";
-            var environment = page.GetByLabel("Environment variables");
-            await environment.FillAsync(draft);
+            const string draft = "unsaved";
+            await page.AddServiceVariableAsync("REALTIME_REDIS_OUTAGE_DRAFT", draft);
+            var environment = page.ServiceVariable("REALTIME_REDIS_OUTAGE_DRAFT");
             var originalEditor = await environment.ElementHandleAsync() ??
                 throw new InvalidOperationException("The dirty configuration editor is unavailable.");
             await page.ExpectServiceDraftAsync("Configuration");

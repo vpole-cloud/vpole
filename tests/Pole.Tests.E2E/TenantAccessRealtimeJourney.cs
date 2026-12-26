@@ -75,15 +75,15 @@ public sealed class TenantAccessRealtimeJourney(
             await WaitForInitialBootstrapAsync(alphaJournal, ct);
             await fixture.UseTenantAsync(alphaPage, fixture.Beta, alphaTenant);
             await alphaPage.GotoAsync(ResourceUrl(alpha.Id, "configuration"));
-            await Assertions.Expect(alphaPage.GetByLabel("Environment variables")).ToBeVisibleAsync();
+            await Assertions.Expect(alphaPage.AddServiceVariableButton()).ToBeVisibleAsync();
             await WaitUntilAsync(
                 () => alphaJournal.HasCoverage(alpha.Id),
                 TimeSpan.FromSeconds(30),
                 "The shared account did not acknowledge its Alpha resource.",
                 ct);
-            const string alphaDraft = "REALTIME_ALPHA_TAB_DRAFT=unsaved";
-            await alphaPage.GetByLabel("Environment variables").FillAsync(alphaDraft);
-            var alphaEditor = await alphaPage.GetByLabel("Environment variables").ElementHandleAsync() ??
+            const string alphaDraft = "REALTIME_ALPHA_TAB_DRAFT";
+            await alphaPage.AddServiceVariableAsync(alphaDraft, "unsaved");
+            var alphaEditor = await alphaPage.ServiceVariable(alphaDraft).ElementHandleAsync() ??
                 throw new InvalidOperationException("The Alpha dirty editor is unavailable.");
             alphaJournal.TrackTenantReads();
             var betaPage = await BrowserEvidence.NewPageAsync(context);
@@ -91,16 +91,16 @@ public sealed class TenantAccessRealtimeJourney(
             // Same browser context: the real Keycloak SSO and HttpOnly realtime cookie are shared.
             await fixture.UseTenantAsync(betaPage, fixture.Beta, betaTenant);
             await betaPage.GotoAsync(ResourceUrl(beta.Id, "configuration"));
-            await Assertions.Expect(betaPage.GetByLabel("Environment variables"))
+            await Assertions.Expect(betaPage.AddServiceVariableButton())
                 .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30000 });
             await WaitUntilAsync(
                 () => betaJournal.HasCoverage(beta.Id),
                 TimeSpan.FromSeconds(30),
                 "The shared account did not acknowledge its Beta resource.",
                 ct);
-            const string betaDraft = "REALTIME_BETA_TAB_DRAFT=unsaved";
-            await betaPage.GetByLabel("Environment variables").FillAsync(betaDraft);
-            var betaEditor = await betaPage.GetByLabel("Environment variables").ElementHandleAsync() ??
+            const string betaDraft = "REALTIME_BETA_TAB_DRAFT";
+            await betaPage.AddServiceVariableAsync(betaDraft, "unsaved");
+            var betaEditor = await betaPage.ServiceVariable(betaDraft).ElementHandleAsync() ??
                 throw new InvalidOperationException("The Beta dirty editor is unavailable.");
             betaJournal.TrackTenantReads();
             var alphaNavigation = alphaJournal.DocumentNavigations;
@@ -151,9 +151,9 @@ public sealed class TenantAccessRealtimeJourney(
                 await page.BringToFrontAsync();
                 await page.OpenServiceSectionAsync("Configuration");
                 await page.ExpectTenantAsync(tenantId);
-                Assert.Equal(draft, await page.GetByLabel("Environment variables").InputValueAsync());
+                Assert.Equal("unsaved", await page.ServiceVariable(draft).InputValueAsync());
                 Assert.True(
-                    await page.GetByLabel("Environment variables")
+                    await page.ServiceVariable(draft)
                         .EvaluateAsync<bool>("(element, original) => element === original", editor));
                 var foreign = owned == alpha ? beta : alpha;
                 Assert.Equal(
@@ -188,11 +188,9 @@ public sealed class TenantAccessRealtimeJourney(
                 var tenantId = alphaTenant;
                 var owned = alpha;
                 // The tab phase leaves this same Alpha page in Configuration. Retain its
-                // session and replace the already-verified draft without another navigation.
+                // session and extend the already-verified draft without another navigation.
                 await Assertions.Expect(
-                        page.GetByRole(
-                            AriaRole.Heading,
-                            new PageGetByRoleOptions { Name = "Service configuration", Exact = true }))
+                        page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Size", Exact = true }))
                     .ToBeVisibleAsync();
                 await WaitUntilAsync(
                     () => journal.HasOwnCoverage(),
@@ -200,13 +198,9 @@ public sealed class TenantAccessRealtimeJourney(
                     "The real browser did not acknowledge its own-user tenant-access subscription.",
                     ct);
                 await page.ExpectTenantAsync(tenantId);
-                const string draft = "REALTIME_MEMBERSHIP_DRAFT=unsaved";
-                await page.GetByLabel("Environment variables").FillAsync(draft);
-                await Assertions.Expect(
-                        page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = "Save changes", Exact = true }))
-                    .ToBeEnabledAsync();
+                const string draft = "REALTIME_MEMBERSHIP_DRAFT";
+                await page.AddServiceVariableAsync(draft, "unsaved");
+                await Assertions.Expect(page.SaveServiceButton()).ToBeEnabledAsync();
                 var content = page.Locator("#app-content");
                 await page.ExpectServiceSectionAsync("Configuration");
                 var navigationCount = journal.DocumentNavigations;
@@ -305,13 +299,12 @@ public sealed class TenantAccessRealtimeJourney(
                         "A post-hint authoritative discovery read did not confirm Viewer access.",
                         ct);
                     await Assertions.Expect(
-                            // The form and the domains below it each say it.
                             content.GetByText(
-                                    "Your access does not allow changing this.",
-                                    new LocatorGetByTextOptions { Exact = true })
-                                .First)
+                                "Your access does not allow changing these settings.",
+                                new LocatorGetByTextOptions { Exact = true }))
                         .ToBeVisibleAsync();
-                    Assert.Equal(0, await page.GetByLabel("Environment variables").CountAsync());
+                    Assert.Equal(0, await page.AddServiceVariableButton().CountAsync());
+                    Assert.Equal(0, await page.ServiceVariable(draft).CountAsync());
                     await page.ExpectTenantAsync(tenantId);
                     await page.ExpectServiceSectionAsync("Configuration");
                     // Without the write permission the page offers neither a new deployment nor the deletion.
@@ -418,10 +411,8 @@ public sealed class TenantAccessRealtimeJourney(
                     .ToBeVisibleAsync();
                 await page.ServiceLink(owned.Id).ClickAsync();
                 await page.OpenServiceSectionAsync("Configuration");
-                await Assertions.Expect(page.GetByLabel("Environment variables")).ToBeEnabledAsync();
-                Assert.DoesNotContain(
-                    "REALTIME_MEMBERSHIP_DRAFT",
-                    await page.GetByLabel("Environment variables").InputValueAsync());
+                await Assertions.Expect(page.AddServiceVariableButton()).ToBeEnabledAsync();
+                Assert.Equal(0, await page.ServiceVariable(draft).CountAsync());
                 await page.ExpectTenantAsync(tenantId);
                 Assert.Equal(navigationCount, journal.DocumentNavigations);
                 Assert.Equal(refreshCount, journal.RefreshGrants);

@@ -269,7 +269,7 @@ public sealed class BrowserSmokeE2ETests(
                             new PageGetByRoleOptions { Name = "Running now", Exact = true })
                         .CountAsync());
                 await page.OpenServiceSectionAsync("Configuration");
-                await page.GetByLabel("Environment variables").FillAsync("UI_REVIEW=true");
+                await page.AddServiceVariableAsync("UI_REVIEW", "true");
                 var configurationUrl = page.Url;
                 Assert.Equal(fixture.ConsoleUrl("web-services", serviceId, "configuration"), configurationUrl);
                 await page.ExpectTenantAsync(tenantId);
@@ -288,18 +288,18 @@ public sealed class BrowserSmokeE2ETests(
                             "grant_type=refresh_token",
                             StringComparison.Ordinal) == true);
                 Assert.True(refreshResponse.Ok, "Browser token renewal failed.");
-                Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
+                Assert.Equal("true", await page.ServiceVariable("UI_REVIEW").InputValueAsync());
                 Assert.Equal(configurationUrl, page.Url);
                 var renewedAuthorization = await ReadDeploymentsAuthorizationAsync(page, serviceId);
                 Assert.True(
                     !string.IsNullOrWhiteSpace(renewedAuthorization) && renewedAuthorization != priorAuthorization,
                     "The resource read did not use renewed browser credentials.");
                 await page.OpenServiceSectionAsync("Configuration");
-                Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
+                Assert.Equal("true", await page.ServiceVariable("UI_REVIEW").InputValueAsync());
                 await page.GoBackAsync();
                 await ExpectWorkspaceAsync(page, "deployments", serviceId);
                 await page.GoForwardAsync();
-                Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
+                Assert.Equal("true", await page.ServiceVariable("UI_REVIEW").InputValueAsync());
                 Assert.Equal(configurationUrl, page.Url);
                 await ExpectWorkspaceAsync(page, "configuration", serviceId);
                 // Leaving the service, unlike opening another section, would lose the draft.
@@ -315,12 +315,9 @@ public sealed class BrowserSmokeE2ETests(
                 await page.Keyboard.PressAsync("Escape");
                 await dirtyDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
                 Assert.Equal(configurationUrl, page.Url);
-                Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
+                Assert.Equal("true", await page.ServiceVariable("UI_REVIEW").InputValueAsync());
                 var updateResponse = await page.RunAndWaitForResponseAsync(
-                    () => page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = "Save changes", Exact = true })
-                        .ClickAsync(),
+                    () => page.SaveServiceButton().ClickAsync(),
                     response => response.Request.Method == HttpMethod.Put.Method &&
                         new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{serviceId}");
                 Assert.True(updateResponse.Ok, $"Browser configuration update returned HTTP {updateResponse.Status}.");
@@ -334,14 +331,11 @@ public sealed class BrowserSmokeE2ETests(
                     cancellation.Token,
                     acceptedUpdate.GetProperty("resourceRevision").GetInt64(),
                     new Dictionary<string, string> { ["UI_REVIEW"] = "true" });
-                await page.GetByRole(
-                        AriaRole.Heading,
-                        new PageGetByRoleOptions { Name = "Source builds", Exact = true })
-                    .WaitForAsync();
+                await Assertions.Expect(page.SaveServiceButton()).ToHaveCountAsync(0);
                 // The address alone opens this section of this service.
                 await page.ReloadAsync();
                 await ExpectWorkspaceAsync(page, "configuration", serviceId);
-                Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
+                Assert.Equal("true", await page.ServiceVariable("UI_REVIEW").InputValueAsync());
                 await page.OpenServiceListAsync();
                 await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
                     .WaitForAsync();
@@ -503,8 +497,7 @@ public sealed class BrowserSmokeE2ETests(
             "create" => "Create a web service",
             "overview" => "Running now",
             "deployments" => "Create the service",
-            "configuration" => "Service configuration",
-            "builds" => "Source builds",
+            "configuration" => "Size",
             _ => "Web services",
         };
         await Assertions.Expect(

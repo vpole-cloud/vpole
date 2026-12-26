@@ -31,6 +31,31 @@ internal static class WebServicePages
         .Expect(page.ServiceSection(name))
         .ToContainTextAsync("unsaved changes");
 
+    /// <summary>The value of a variable on the Configuration page.</summary>
+    public static ILocator ServiceVariable(this IPage page, string name) => page.GetByLabel(
+        $"Value of {name}",
+        new PageGetByLabelOptions { Exact = true });
+
+    /// <summary>Adds a variable to the draft of the Configuration page.</summary>
+    public static async Task AddServiceVariableAsync(
+        this IPage page,
+        string name,
+        string value)
+    {
+        await page.AddServiceVariableButton().ClickAsync();
+        await page.GetByLabel("Name of the new variable", new PageGetByLabelOptions { Exact = true }).FillAsync(name);
+        await page.ServiceVariable(name).FillAsync(value);
+    }
+
+    public static ILocator AddServiceVariableButton(this IPage page) => page.GetByRole(
+        AriaRole.Button,
+        new PageGetByRoleOptions { Name = "Add variable", Exact = true });
+
+    /// <summary>The button of the save bar, which is there only while the settings have changes.</summary>
+    public static ILocator SaveServiceButton(this IPage page) => page.GetByRole(
+        AriaRole.Button,
+        new PageGetByRoleOptions { Name = "Save and roll out", Exact = true });
+
     /// <summary>The link to a service in the open list. Its group can have the same name, so the row decides.</summary>
     public static ILocator ServiceLink(this IPage page, string id) =>
         page.GetByTestId($"resource-row-{id}").GetByRole(AriaRole.Link).First;
