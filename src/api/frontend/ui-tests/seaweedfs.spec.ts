@@ -479,3 +479,46 @@ for (const [action, item, method, address, button, confirm] of [
       reason: 'Another change of the store still runs.',
     })
   })
+
+test('a question does not repeat why an earlier action was refused', async ({ page, api }) => {
+  world(api, [media], { [media.id]: [assets] })
+  api.on('POST', path(media, '/buckets'), refused('This bucket name is taken.'))
+  await page.goto(workspace(media))
+  await page.getByLabel('Bucket name').fill('another')
+  await page.getByRole('button', { name: 'Create bucket' }).click()
+  const failure = page.getByText('The request failed. Refresh the instance before retrying.')
+  await expect(failure).toBeVisible()
+  await page.getByRole('button', { name: 'Rotate key' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveCount(0)
+  await expect(failure).toHaveCount(0)
+})
+
+test('a bucket that somebody else changed is loaded again before the next attempt', async ({
+  page,
+  api,
+}) => {
+  world(api, [media], { [media.id]: [assets] })
+  const address = path(media, `/buckets/${assets.id}/rotate-credentials`)
+  api.on('POST', address, () => {
+    api.json('GET', path(media, '/buckets'), [{ ...assets, revision: assets.revision + 1 }])
+    return {
+      status: 409,
+      body: { title: 'Changed', status: 409, code: 'seaweedfs.revision-conflict' },
+    }
+  })
+  await page.goto(workspace(media))
+  const rotate = async () => {
+    await page.getByRole('button', { name: 'Rotate key' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Rotate key' }).click()
+  }
+  await rotate()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('The bucket changed after this page loaded it')).toBeVisible()
+  await rotate()
+  await expect.poll(() => api.requestsTo('POST', address).length).toBe(2)
+  expect(api.requestsTo('POST', address).map((request) => request.body)).toEqual([
+    { expectedRevision: assets.revision },
+    { expectedRevision: assets.revision + 1 },
+  ])
+})

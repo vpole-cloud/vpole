@@ -243,4 +243,16 @@ test('a refused password rotation is explained in the question and keeps the pas
   })
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(password).toHaveValue('abcdefghijklmnop12345678')
+
+  // Leaving the window closes the question and forgets the password, so the page has the reason.
+  await page.getByRole('button', { name: 'Rotate password' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Rotate password' }).click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('Another rotation still runs.')).toHaveCount(1)
+  await password.fill('abcdefghijklmnop12345678')
+  await page.getByRole('button', { name: 'Rotate password' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByText('Another rotation still runs.')).toHaveCount(0)
 })

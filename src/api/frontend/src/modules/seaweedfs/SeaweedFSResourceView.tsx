@@ -39,7 +39,10 @@ type PendingAction =
   | { operation: 'restore'; name: string; bucketId: string | null; revision: number }
   | { operation: 'delete' | 'rotate'; name: string; bucketId: string; revision: number }
 
-const isOutdated = (error: unknown) => error instanceof ApiError && error.status === 412
+const isOutdatedBucket = (error: unknown) =>
+  error instanceof ApiError && error.code === 'seaweedfs.revision-conflict'
+const isOutdated = (error: unknown) =>
+  (error instanceof ApiError && error.status === 412) || isOutdatedBucket(error)
 
 function Credentials({ id, bucketId }: { id: string; bucketId: string | null }) {
   const { api } = useAppServices()
@@ -201,10 +204,10 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
         void refresh()
       })
       .catch(async (failure: unknown) => {
-        // Somebody else changed the instance: load their version, so the user decides against it.
+        // Somebody else changed the instance or the bucket: load their version, so the user decides against it.
         if (!isOutdated(failure)) return
         setPending(null)
-        await detail.refresh()
+        await Promise.all([detail.refresh(), buckets.refresh()])
       })
   }
   const confirm = (action: PendingAction, signal: AbortSignal) => {
@@ -529,7 +532,7 @@ function InstanceDetails({ id, active, section, onSection, actions }: InstancePr
       {Boolean(mutation.error) && !question && (
         <Notice tone="error">
           {isOutdated(mutation.error)
-            ? 'The instance changed after this page loaded it, so nothing was done. Check it and try again.'
+            ? `The ${isOutdatedBucket(mutation.error) ? 'bucket' : 'instance'} changed after this page loaded it, so nothing was done. Check it and try again.`
             : 'The request failed. Refresh the instance before retrying.'}
         </Notice>
       )}

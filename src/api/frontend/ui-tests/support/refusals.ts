@@ -23,6 +23,8 @@ export async function expectReasonInQuestion(
   await question.getByRole('button', { name: confirm, exact: true }).click()
   await expect(question.getByRole('alert')).toContainText(reason)
   await expect(page.getByText(reason)).toHaveCount(1)
+  // The keyboard stays in the question.
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await question.getByRole('button', { name: 'Cancel' }).click()
   await expect(question).toHaveCount(0)
   await expect(page.getByText(reason)).toHaveCount(0)

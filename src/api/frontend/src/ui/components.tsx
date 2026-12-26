@@ -290,6 +290,10 @@ export function ConfirmationDialog({
       previousFocus?.focus()
     }
   }, [])
+  useEffect(() => {
+    // A button that is disabled while the action runs loses the focus, and the next Tab would leave the page.
+    if (!busy && !dialog.current!.contains(document.activeElement)) cancel.current?.focus()
+  }, [busy])
   return (
     <dialog
       className="ui-dialog"

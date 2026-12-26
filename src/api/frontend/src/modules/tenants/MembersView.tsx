@@ -120,6 +120,7 @@ function MembersContent({
     if (strandedFor) strandedHeading.current?.focus()
   }, [strandedFor])
   const openEditor = (next: Editing | null) => {
+    mutation.clearError()
     setEditFailure(null)
     setEditing(next)
   }
@@ -364,7 +365,7 @@ function MembersContent({
     <section>
       <h1>Members</h1>
       {members.error && <Notice tone="error">{members.error}</Notice>}
-      {Boolean(mutation.error) && !removal && (
+      {Boolean(mutation.error) && !removal && !editing && (
         <Notice tone="error">{failureText(mutation.error)}</Notice>
       )}
       {stranded && (
