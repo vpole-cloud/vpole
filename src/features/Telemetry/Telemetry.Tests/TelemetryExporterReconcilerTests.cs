@@ -1,0 +1,509 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Net;
+using System.Text;
+using k8s;
+using k8s.Autorest;
+using k8s.Models;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.Telemetry.Contracts;
+using Pole.Features.Telemetry.Runtime;
+using Pole.Testing.Kubernetes;
+using Xunit;
+
+namespace Pole.Features.Telemetry.Tests;
+
+public sealed class TelemetryExporterReconcilerTests
+{
+    private const string Exporter = "vpole-telemetry-export";
+    private const string Collector = "vpole-telemetry";
+    private const string Name = TelemetryExporterManifest.Name;
+
+    private readonly Clock clock = new();
+    private readonly FakeKubernetesApi cluster;
+    private List<TelemetryRoute> routes = [];
+    private NetworkPolicyReadiness readiness = NetworkPolicyReadiness.EnforcementAttested;
+    private bool installed = true;
+
+    public TelemetryExporterReconcilerTests() =>
+        cluster = new FakeKubernetesApi(clock).AddNamespace(Collector);
+
+    [Fact]
+    public async Task The_first_turn_closes_the_network_before_it_starts_the_exporter()
+    {
+        routes = [Route(1, "one")];
+
+        Assert.Equal(new TelemetryExporterPassResult(true, false), await RunAsync());
+
+        var writes = cluster.Requests
+            .Where(request => request.Verb == "create")
+            .Select(request => request.Resource)
+            .ToList();
+        Assert.True(writes.IndexOf("networkpolicies") < writes.IndexOf("statefulsets"));
+        Assert.Equal(
+            "restricted",
+            cluster.Get<V1Namespace>(null, Exporter)!.Metadata.Labels["pod-security.kubernetes.io/enforce"]);
+        var statefulSet = StatefulSet();
+        Assert.Equal(2, statefulSet.Spec.Replicas);
+        Assert.Equal("Delete", statefulSet.Spec.PersistentVolumeClaimRetentionPolicy.WhenDeleted);
+        Assert.All(
+            Mounted(statefulSet).Append(TelemetryExporterManifest.TlsSecretName),
+            secret => Assert.NotNull(cluster.Get<V1Secret>(Exporter, secret)));
+        foreach (var name in (string[])["vpole-telemetry-agent-tls", "vpole-telemetry-receiver-tls"])
+            Assert.Equal(
+                ["ca.crt", "tls.crt", "tls.key"],
+                cluster.Get<V1Secret>(Collector, name)!.Data.Keys.Order());
+    }
+
+    [Fact]
+    public async Task Equal_routes_change_nothing()
+    {
+        routes = [Route(1, "one"), Route(2, "two")];
+        await RollOutAsync();
+        await RunAsync();
+        var writes = Writes();
+
+        routes.Reverse();
+        Assert.Equal(new TelemetryExporterPassResult(false, true), await RunAsync());
+
+        Assert.Equal(writes, Writes());
+    }
+
+    [Fact]
+    public async Task A_change_waits_while_the_turn_may_only_observe()
+    {
+        routes = [Route(1, "one")];
+        await RollOutAsync();
+
+        routes = [Route(1, "changed")];
+        Assert.Equal(new TelemetryExporterPassResult(false, true), await RunAsync(mayReplace: false));
+        Assert.Equal(1, Revision());
+        await RunAsync();
+        Assert.Equal(2, Revision());
+    }
+
+    [Fact]
+    public async Task Old_configuration_stays_until_the_last_pod_is_replaced()
+    {
+        routes = [Route(1, "one")];
+        await RollOutAsync();
+        routes = [Route(1, "two")];
+        await RunAsync();
+        Assert.Equal([1L, 2], ConfigurationRevisions());
+
+        Assert.False((await RunAsync(mayReplace: false)).Settled);
+        Assert.Equal([1L, 2], ConfigurationRevisions());
+
+        CompleteRollout();
+        Assert.True((await RunAsync(mayReplace: false)).Settled);
+        Assert.Equal([2L], ConfigurationRevisions());
+        Assert.False(Knows("one"));
+    }
+
+    [Fact]
+    public async Task A_revoked_credential_leaves_the_cluster_at_once_with_its_queue()
+    {
+        routes = [Route(1, "revoked-value"), Route(2, "two")];
+        await RollOutAsync();
+        Assert.True(Knows("revoked-value"));
+        foreach (var pod in (string[])["old", "new"])
+            SeedPod(pod, pod);
+
+        routes = [Route(1, new TelemetryDestinationCredentialsDenied()), Route(2, "two")];
+        await RunAsync();
+
+        Assert.False(Knows("revoked-value"));
+        Assert.DoesNotContain(Id(1), Queues(), StringComparison.Ordinal);
+        Assert.Contains(Id(2), Queues(), StringComparison.Ordinal);
+
+        // An old pod that cannot be replaced still has the value in its memory.
+        cluster.Modify<V1StatefulSet>(Exporter, Name, item => item.Status = new V1StatefulSetStatus
+        {
+            Replicas = 2, UpdateRevision = "new",
+        });
+        clock.Advance(TimeSpan.FromMinutes(4));
+        await RunAsync(mayReplace: false);
+        Assert.NotNull(cluster.Get<V1Pod>(Exporter, "old"));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await RunAsync(mayReplace: false);
+        Assert.Null(cluster.Get<V1Pod>(Exporter, "old"));
+        Assert.NotNull(cluster.Get<V1Pod>(Exporter, "new"));
+    }
+
+    [Fact]
+    public async Task Values_stay_while_encryption_is_unavailable_unless_the_destination_has_changed()
+    {
+        routes = [Route(1, "one"), Route(2, "two")];
+        await RollOutAsync();
+
+        routes =
+        [
+            Route(1, new TelemetryDestinationCredentialsUnavailable()),
+            Route(2, new TelemetryDestinationCredentialsUnavailable(), revision: 2),
+            Route(3, "three"),
+        ];
+        await RollOutAsync();
+
+        Assert.True(Knows("one"));
+        Assert.False(Knows("two"));
+        Assert.True(Knows("three"));
+        // Its data waits for the credentials.
+        Assert.Contains(Id(2), Queues(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_destination_that_stops_the_exporter_is_left_out_and_others_get_their_change()
+    {
+        routes = [Route(1, "one"), Route(2, "two")];
+        await RollOutAsync();
+        routes = [Route(1, "one"), Route(2, "changed"), Route(3, "broken"), Route(4, "four")];
+        await RunAsync();
+        // The name of destination 1 comes from the address of a tenant. Its settings have worked before.
+        SeedPod("pod", "new", $"error otlp_http/{Id(3)} at https://example.com/otlp_http/{Id(1)}");
+        cluster.Modify<V1StatefulSet>(Exporter, Name, item => item.Status = new V1StatefulSetStatus
+        {
+            Replicas = 2, UpdateRevision = "new",
+        });
+
+        await RunAsync(mayReplace: false);
+        Assert.Equal(2, Revision());
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.True((await RunAsync(mayReplace: false)).RolledOut);
+
+        Assert.Equal(3, Revision());
+        Assert.Equal([1L, 2, 3], ConfigurationRevisions());
+        CompleteRollout();
+        await RunAsync();
+        Assert.True(Knows("one"));
+        Assert.True(Knows("changed"));
+        Assert.True(Knows("four"));
+        Assert.False(Knows("broken"));
+
+        routes[2] = Route(3, "repaired");
+        await RunAsync();
+        Assert.True(Knows("repaired"));
+    }
+
+    [Theory]
+    [InlineData("OOMKilled", 5)]
+    [InlineData("Error", 1)]
+    public async Task Too_little_memory_or_one_restart_accuses_no_destination(string reason, int restarts)
+    {
+        routes = [Route(1, "one")];
+        await RunAsync();
+        SeedPod("pod", "new", $"otlp_http/{Id(1)}", reason, restarts);
+        cluster.Modify<V1StatefulSet>(Exporter, Name, item => item.Status = new V1StatefulSetStatus
+        {
+            Replicas = 2, UpdateRevision = "new",
+        });
+        clock.Advance(TimeSpan.FromMinutes(10));
+
+        await RunAsync();
+
+        Assert.Equal(1, Revision());
+        Assert.True(Knows("one"));
+    }
+
+    [Theory]
+    [InlineData(NetworkPolicyReadiness.EnforcementRequired, true)]
+    [InlineData(NetworkPolicyReadiness.IsolationNotEnforced, true)]
+    [InlineData(NetworkPolicyReadiness.EnforcementAttested, false)]
+    public async Task The_exporter_runs_only_with_enforced_policies_and_an_installed_collector(
+        NetworkPolicyReadiness current,
+        bool source)
+    {
+        routes = [Route(1, "one")];
+        (readiness, installed) = (current, source);
+        await RunAsync();
+        Assert.Null(cluster.Get<V1Namespace>(null, Exporter));
+
+        (readiness, installed) = (NetworkPolicyReadiness.EnforcementAttested, true);
+        await RollOutAsync();
+        Assert.True(Knows("one"));
+
+        (readiness, installed) = (current, source);
+        await RunAsync();
+        Assert.Equal(0, StatefulSet().Spec.Replicas);
+        Assert.False(Knows("one"));
+
+        (readiness, installed) = (NetworkPolicyReadiness.EnforcementAttested, true);
+        await RunAsync();
+        Assert.Equal(2, StatefulSet().Spec.Replicas);
+        Assert.Equal(2, Revision());
+        Assert.True(Knows("one"));
+    }
+
+    [Fact]
+    public async Task A_namespace_of_somebody_else_is_not_used()
+    {
+        cluster.AddNamespace(Exporter);
+        routes = [Route(1, "one")];
+
+        await Assert.ThrowsAsync<TelemetryExporterOwnershipException>(() => RunAsync());
+
+        Assert.Empty(cluster.List<V1Secret>());
+        Assert.Empty(cluster.List<V1StatefulSet>());
+    }
+
+    [Fact]
+    public async Task Only_one_of_two_servers_can_start_a_revision()
+    {
+        routes = [Route(1, "one")];
+        await RollOutAsync();
+        routes = [Route(1, "two")];
+        var gate = cluster.Gate(request => request.Verb == "update" && request.Name == $"{Name}-state");
+        var slow = RunAsync();
+        await gate.Reached.WaitAsync(TimeSpan.FromSeconds(10));
+        await RunAsync();
+        gate.Release();
+
+        var conflict = await Assert.ThrowsAsync<HttpOperationException>(() => slow);
+
+        Assert.Equal(HttpStatusCode.Conflict, conflict.Response.StatusCode);
+        Assert.Equal(2, Revision());
+    }
+
+    [Fact]
+    public async Task An_interrupted_turn_is_completed_with_the_same_revision()
+    {
+        routes = [Route(1, "one")];
+        cluster.Fail(
+            request => request is { Verb: "create", Resource: "statefulsets" },
+            HttpStatusCode.InternalServerError);
+        await Assert.ThrowsAsync<HttpOperationException>(() => RunAsync());
+
+        await RunAsync();
+        Assert.Equal(1, Revision());
+
+        // Somebody deletes the state: the number of a revision is not used again.
+        cluster.Delete<V1Secret>(Exporter, $"{Name}-state");
+        routes = [Route(1, "two")];
+        await RunAsync();
+        Assert.Equal(2, Revision());
+    }
+
+    [Fact]
+    public async Task Certificates_are_renewed_before_they_expire_and_the_authority_stays()
+    {
+        await RollOutAsync();
+        var before = Certificate();
+        clock.Advance(TimeSpan.FromDays(59));
+        await RunAsync(mayReplace: false);
+        Assert.Equal(before, Certificate());
+
+        clock.Advance(TimeSpan.FromDays(2));
+        await RunAsync(mayReplace: false);
+
+        var after = Certificate();
+        Assert.NotEqual(before.Certificate, after.Certificate);
+        Assert.Equal(before.Authority, after.Authority);
+        Assert.Equal(1, Revision());
+
+        (string Certificate, string Authority) Certificate()
+        {
+            var data = cluster.Get<V1Secret>(Collector, "vpole-telemetry-agent-tls")!.Data;
+            return (Encoding.ASCII.GetString(data["tls.crt"]), Encoding.ASCII.GetString(data["ca.crt"]));
+        }
+    }
+
+    [Fact]
+    public async Task A_certificate_of_somebody_else_stays()
+    {
+        cluster.Seed(
+            new V1Secret
+            {
+                Metadata = new V1ObjectMeta { Name = "vpole-telemetry-agent-tls", NamespaceProperty = Collector },
+                Data = new Dictionary<string, byte[]> { ["tls.crt"] = [1] },
+            });
+
+        await RunAsync();
+
+        Assert.Equal([1], cluster.Get<V1Secret>(Collector, "vpole-telemetry-agent-tls")!.Data["tls.crt"]);
+        Assert.NotNull(cluster.Get<V1StatefulSet>(Exporter, Name));
+    }
+
+    private async Task<TelemetryExporterPassResult> RunAsync(bool mayReplace = true)
+    {
+        using var client = cluster.CreateClient();
+        var reconciler = new TelemetryExporterReconciler(
+            _ => Task.FromResult<LookupDefaultDeploymentTargetOutcome>(Target()),
+            new Clients(client),
+            _ => Task.FromResult<IReadOnlyList<TelemetryRoute>>([.. routes]),
+            Options.Create(new TelemetryExporterOptions()),
+            clock,
+            NullLogger<TelemetryExporterReconciler>.Instance);
+        return await reconciler.RunAsync(new TelemetryExporterPass(mayReplace), default);
+    }
+
+    private async Task RollOutAsync()
+    {
+        await RunAsync();
+        CompleteRollout();
+        Assert.True((await RunAsync(mayReplace: false)).Settled);
+    }
+
+    private void CompleteRollout() => cluster.Modify<V1StatefulSet>(
+        Exporter,
+        Name,
+        item => item.Status = new V1StatefulSetStatus
+        {
+            ObservedGeneration = item.Metadata.Generation, Replicas = 2, UpdatedReplicas = 2, ReadyReplicas = 2,
+        });
+
+    private void SeedPod(
+        string name,
+        string revision,
+        string? message = null,
+        string reason = "Error",
+        int restarts = 3) => cluster.Seed(
+        new V1Pod
+        {
+            Metadata = new V1ObjectMeta
+            {
+                Name = name,
+                NamespaceProperty = Exporter,
+                Labels = new Dictionary<string, string>(TelemetryExporterManifest.Labels)
+                {
+                    ["controller-revision-hash"] = revision,
+                },
+            },
+            Spec = new V1PodSpec { Containers = [new V1Container { Name = "collector" }] },
+            Status = message is null
+                ? null
+                : new V1PodStatus
+                {
+                    ContainerStatuses =
+                    [
+                        new V1ContainerStatus
+                        {
+                            Name = "collector",
+                            Image = "",
+                            ImageID = "",
+                            RestartCount = restarts,
+                            LastState = new V1ContainerState
+                            {
+                                Terminated = new V1ContainerStateTerminated
+                                {
+                                    ExitCode = 1, Reason = reason, Message = message,
+                                },
+                            },
+                        },
+                    ],
+                },
+        });
+
+    private V1StatefulSet StatefulSet() => cluster.Get<V1StatefulSet>(Exporter, Name)!;
+
+    private long Revision() => long.Parse(
+        StatefulSet().Metadata.Annotations[TelemetryExporterManifest.RevisionKey],
+        CultureInfo.InvariantCulture);
+
+    private long[] ConfigurationRevisions() =>
+    [
+        .. cluster.List<V1Secret>(Exporter)
+            .Select(secret => secret.Metadata.Labels.TryGetValue(TelemetryExporterManifest.RevisionKey, out var value)
+                ? long.Parse(value, CultureInfo.InvariantCulture)
+                : 0)
+            .Where(revision => revision > 0)
+            .Distinct()
+            .Order(),
+    ];
+
+    /// <summary>Whether the value is anywhere in the cluster.</summary>
+    private bool Knows(string value) => cluster.List<V1Secret>()
+        .SelectMany(secret => secret.Data.Values)
+        .Any(data => Encoding.UTF8.GetString(data).Contains($"\"{value}\"", StringComparison.Ordinal));
+
+    private string Queues()
+    {
+        var name = StatefulSet().Spec.Template.Spec.Volumes.Single(volume => volume.Name == "queue-list").Secret.SecretName;
+        return Encoding.UTF8.GetString(cluster.Get<V1Secret>(Exporter, name)!.Data["queues.txt"]);
+    }
+
+    private static IEnumerable<string> Mounted(V1StatefulSet statefulSet) =>
+        statefulSet.Spec.Template.Spec.Volumes.Single(volume => volume.Name == "config")
+            .Projected.Sources.Select(source => source.Secret.Name);
+
+    private int Writes() => cluster.Requests.Count(request => request.Verb is not ("get" or "list"));
+
+    private static TelemetryRoute Route(int id, string token) => Route(
+        id,
+        new TelemetryDestinationCredentials(
+            1,
+            ImmutableDictionary<string, string>.Empty.Add("authorization", token),
+            null));
+
+    private static TelemetryRoute Route(
+        int id,
+        ReadTelemetryDestinationCredentialsOutcome credentials,
+        long revision = 1) => new(
+        Id(1_000),
+        new TelemetryDestinationDescription(
+            Id(id),
+            Id(2_000),
+            revision,
+            new ExternalTelemetryConnection(
+                "https://otlp.example.com",
+                TelemetryDestinationProtocol.HttpProtobuf,
+                TelemetryDestinationTlsMode.SystemTrust,
+                ["authorization"])),
+        credentials,
+        [Id(10_000 + id)],
+        [],
+        []);
+
+    private DeploymentTargetLookupDto Target() => new(
+        Id(3_000),
+        "Cluster",
+        "cluster",
+        "InCluster",
+        1,
+        new DeploymentTargetWorkloadConfigurationLookupDto(
+            1,
+            null,
+            new DeploymentTargetNetworkSourcesDto(
+                installed
+                    ? ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty.Add(
+                        "telemetry/collector",
+                        new DeploymentTargetPodNetworkSourceDto(
+                            Collector,
+                            ImmutableDictionary<string, string>.Empty.Add("app", "agent")))
+                    : ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
+            DeploymentTargetNetworkDestinationsDto.None),
+        1,
+        true,
+        true,
+        false,
+        "Healthy",
+        "cluster",
+        DeploymentTargetNetworkPolicyDto.Unknown with { Readiness = readiness });
+
+    private static string Id(int value) => value.ToString("x24", CultureInfo.InvariantCulture);
+
+    private sealed class Clients(IKubernetes client) : IKubernetesClientProvider
+    {
+        public Task<IKubernetes> GetAsync(string deploymentTargetId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(client);
+
+        public Task<IKubernetes> GetForCleanupAsync(
+            string deploymentTargetId,
+            CancellationToken cancellationToken = default) => Task.FromResult(client);
+
+        public Task<IKubernetes> GetDefaultAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(client);
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        private DateTimeOffset now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => now;
+
+        public void Advance(TimeSpan time) => now += time;
+    }
+}

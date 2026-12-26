@@ -7,8 +7,10 @@
         <RootNamespace>Pole.Features.Telemetry.Runtime</RootNamespace>
     </PropertyGroup>
     <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App"/>
         <PackageReference Include="KubernetesClient"/>
         <ProjectReference Include="../Telemetry.Contracts/Telemetry.Contracts.csproj"/>
+        <ProjectReference Include="../../DeploymentTargets/DeploymentTargets.Contracts/DeploymentTargets.Contracts.csproj"/>
         <ProjectReference Include="../../../shared/Kubernetes/Kubernetes.csproj"/>
     </ItemGroup>
     <ItemGroup>
