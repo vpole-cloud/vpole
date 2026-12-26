@@ -132,7 +132,7 @@ public sealed class DomainZoneApiTests(
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(
-            "tag:pole.dev,2026:problem:domains.zone.not-found",
+            "tag:vpole.cloud,2026:problem:domains.zone.not-found",
             problem.RootElement.GetProperty("type").GetString());
         Assert.Equal("domains.zone.not-found", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal(foreignZone.Id, problem.RootElement.GetProperty("domainZoneId").GetString());
@@ -182,7 +182,7 @@ public sealed class DomainZoneApiTests(
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         await AssertDomainProblemAsync(
             response,
-            "tag:pole.dev,2026:problem:domains.zone.delete.generated",
+            "tag:vpole.cloud,2026:problem:domains.zone.delete.generated",
             "domains.zone.delete.generated",
             problem => Assert.Equal(zone.Id, problem.GetProperty("domainZoneId").GetString()));
         Assert.True(await ZoneExistsAsync(zone.Id));
@@ -210,7 +210,7 @@ public sealed class DomainZoneApiTests(
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         await AssertDomainProblemAsync(
             response,
-            "tag:pole.dev,2026:problem:domains.zone.delete.has-hostname-bindings",
+            "tag:vpole.cloud,2026:problem:domains.zone.delete.has-hostname-bindings",
             "domains.zone.delete.has-hostname-bindings",
             problem =>
             {
@@ -231,7 +231,7 @@ public sealed class DomainZoneApiTests(
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         await AssertDomainProblemAsync(
             response,
-            "tag:pole.dev,2026:problem:domains.zone.delete.reference-removal-rejected",
+            "tag:vpole.cloud,2026:problem:domains.zone.delete.reference-removal-rejected",
             "domains.zone.delete.reference-removal-rejected",
             problem =>
             {
@@ -258,7 +258,7 @@ public sealed class DomainZoneApiTests(
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         await AssertDomainProblemAsync(
             response,
-            "tag:pole.dev,2026:problem:domains.zone.not-found",
+            "tag:vpole.cloud,2026:problem:domains.zone.not-found",
             "domains.zone.not-found",
             problem => Assert.Equal(foreignZone.Id, problem.GetProperty("domainZoneId").GetString()));
         Assert.True(await ZoneExistsAsync(foreignZone.Id));
@@ -300,7 +300,7 @@ public sealed class DomainZoneApiTests(
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         await AssertProblemAsync(
             response,
-            "tag:pole.dev,2026:problem:deployment-targets.not-found",
+            "tag:vpole.cloud,2026:problem:deployment-targets.not-found",
             "deployment-targets.not-found",
             deploymentTargetId);
         Assert.Equal(0L, await ZoneCountAsync());
@@ -316,7 +316,7 @@ public sealed class DomainZoneApiTests(
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         await AssertProblemAsync(
             response,
-            "tag:pole.dev,2026:problem:deployment-targets.new-workloads-disabled",
+            "tag:vpole.cloud,2026:problem:deployment-targets.new-workloads-disabled",
             "deployment-targets.new-workloads-disabled",
             TestData.DefaultDeploymentTargetId);
         Assert.Equal(0L, await ZoneCountAsync());
@@ -333,7 +333,7 @@ public sealed class DomainZoneApiTests(
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         using var problem = JsonDocument.Parse(await duplicate.Content.ReadAsStringAsync());
         Assert.Equal(
-            "tag:pole.dev,2026:problem:domains.zone.already-reserved",
+            "tag:vpole.cloud,2026:problem:domains.zone.already-reserved",
             problem.RootElement.GetProperty("type").GetString());
         Assert.Equal("domains.zone.already-reserved", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal("company.apps.test.local", problem.RootElement.GetProperty("domain").GetString());
@@ -381,7 +381,7 @@ public sealed class DomainZoneApiTests(
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(
-            "tag:pole.dev,2026:problem:request.validation.failed",
+            "tag:vpole.cloud,2026:problem:request.validation.failed",
             problem.RootElement.GetProperty("type").GetString());
         Assert.Equal("request.validation.failed", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal((int)HttpStatusCode.BadRequest, problem.RootElement.GetProperty("status").GetInt32());
@@ -402,7 +402,7 @@ public sealed class DomainZoneApiTests(
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(
-            "tag:pole.dev,2026:problem:tenant.authorization.permission-required",
+            "tag:vpole.cloud,2026:problem:tenant.authorization.permission-required",
             problem.RootElement.GetProperty("type").GetString());
         Assert.Equal("tenant.authorization.permission-required", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal((int)HttpStatusCode.Forbidden, problem.RootElement.GetProperty("status").GetInt32());

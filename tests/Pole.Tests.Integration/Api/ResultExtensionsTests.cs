@@ -19,7 +19,7 @@ public sealed class ResultExtensionsTests
     {
         var problem = new HttpProblem(
             StatusCodes.Status409Conflict,
-            "tag:pole.dev,2026:problem:users.email.already-exists",
+            "tag:vpole.cloud,2026:problem:users.email.already-exists",
             "User email already exists",
             "users.email.already-exists",
             "Choose another email.",

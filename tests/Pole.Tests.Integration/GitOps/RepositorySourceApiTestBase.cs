@@ -99,7 +99,7 @@ public abstract partial class RepositorySourceApiTestBase(
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal((int)status, body.GetProperty("status").GetInt32());
         Assert.Equal(code, body.GetProperty("code").GetString());
-        Assert.Equal($"tag:pole.dev,2026:problem:{code}", body.GetProperty("type").GetString());
+        Assert.Equal($"tag:vpole.cloud,2026:problem:{code}", body.GetProperty("type").GetString());
         Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("title").GetString()));
         return body;
     }

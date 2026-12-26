@@ -9,7 +9,7 @@ namespace Pole.ASP.Helpers;
 /// </summary>
 public static class PoleProblemTypeId
 {
-    private const string Prefix = "tag:pole.dev,2026:problem:";
+    private const string Prefix = "tag:vpole.cloud,2026:problem:";
 
     public static string FromCode(string code)
     {
