@@ -167,10 +167,7 @@ internal sealed class WebServiceDeclarationReferences(
         if (targetId is null)
         {
             if (await resolveTarget(
-                    new OnlyDeploymentTargetRequest(
-                        request.TenantId,
-                        ResourceType,
-                        AlreadyRuns(spec, placement)),
+                    new OnlyDeploymentTargetRequest(request.TenantId, ResourceType, AlreadyRuns(spec, placement)),
                     cancellationToken) is not DeploymentTargetLookupDto found)
                 return PlanningBlocked(WebServiceDeclarationError.DeploymentTargetUnavailable);
             targetId = found.Id;

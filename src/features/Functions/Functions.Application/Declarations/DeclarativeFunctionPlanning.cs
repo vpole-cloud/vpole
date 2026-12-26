@@ -287,8 +287,7 @@ internal sealed class FunctionDeclarationPlanning(
             return Blocked(FunctionDeclarationError.FunctionRouteUnavailable);
         }
 
-        var targetId = await input.Reference(
-            ClusterReference.Address);
+        var targetId = await input.Reference(ClusterReference.Address);
         if (targetId is null || await loadTarget(
                 new DeploymentTargetPlanningRequest(
                     input.TenantId,

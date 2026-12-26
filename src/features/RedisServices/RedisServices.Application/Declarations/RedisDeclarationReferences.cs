@@ -145,10 +145,7 @@ internal sealed class RedisDeclarationReferences(
         var storageAddress = new ResourceAddress("StorageProfile", spec.Storage.Profile);
         var current = await LoadCurrentPlacementAsync(request.TenantId, request.Consumer.Address.Name, session, ct);
         var target = await resolveTarget(
-            new OnlyDeploymentTargetRequest(
-                request.TenantId,
-                ResourceType,
-                current is { Runs: true }),
+            new OnlyDeploymentTargetRequest(request.TenantId, ResourceType, current is { Runs: true }),
             ct);
         if (target is not DeploymentTargetLookupDto foundTarget ||
             !Matches(request.References, targetAddress, foundTarget.Id))

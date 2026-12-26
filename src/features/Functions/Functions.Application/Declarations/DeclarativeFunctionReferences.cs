@@ -162,10 +162,7 @@ internal sealed class FunctionDeclarationReferences(
         if (targetId is null)
         {
             if (await resolveTarget(
-                    new OnlyDeploymentTargetRequest(
-                        request.TenantId,
-                        ResourceType,
-                        current is { Runs: true }),
+                    new OnlyDeploymentTargetRequest(request.TenantId, ResourceType, current is { Runs: true }),
                     cancellationToken) is not DeploymentTargetLookupDto found)
                 return Blocked(FunctionDeclarationError.DeploymentTargetUnavailable);
             targetId = found.Id;

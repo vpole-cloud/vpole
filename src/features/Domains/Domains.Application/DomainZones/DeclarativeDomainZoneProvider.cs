@@ -58,8 +58,7 @@ internal sealed class DeclarativeDomainZoneProvider(
 
         var references = ((GitPreviewReferencesSnapshot)read.Value).References;
         var spec = DeclarationJson.Read<DomainZoneDeclaration>(request.Declaration.Spec);
-        var target = references.Single(item =>
-            item.Address == ClusterReference.Address);
+        var target = references.Single(item => item.Address == ClusterReference.Address);
         return new GitLifecycleAdoptionPreview(
             found,
             Project(target.ResourceId, spec.Label) with

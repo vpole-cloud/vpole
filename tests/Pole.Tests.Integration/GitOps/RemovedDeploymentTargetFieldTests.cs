@@ -115,8 +115,7 @@ public sealed class RemovedDeploymentTargetFieldTests(
     public async Task Web_services_with_a_zone_and_a_hostname()
     {
         await EnablePublicWebTargetAsync();
-        ManifestFile[] files =
-            [.. StageFiveWebSnapshot(spec => spec["exposure"] = "Public"), .. HostnameSnapshot()];
+        ManifestFile[] files = [.. StageFiveWebSnapshot(spec => spec["exposure"] = "Public"), .. HostnameSnapshot()];
         await AssertAppliedAsync(files);
         await AssertUpgradeChangesNothingAsync(files);
     }
@@ -152,7 +151,8 @@ public sealed class RemovedDeploymentTargetFieldTests(
     {
         await AssertAppliedAsync(RedisSnapshot());
         var identity = new GitSourceIdentity(Data.TenantId, source);
-        var stored = await Fixture.Database.GetCollection<RepositorySource>("GitRepositorySources")
+        var stored = await Fixture.Database
+            .GetCollection<RepositorySource>("GitRepositorySources")
             .Find(item => item.Id == source)
             .SingleAsync();
         repository.Publish(
@@ -173,7 +173,8 @@ public sealed class RemovedDeploymentTargetFieldTests(
                     new GitPreviewResourceChanges(GitPreviewRemovalDisposition.Retain)),
                 default)).Value);
         if (!confirmed)
-            await Fixture.Database.GetCollection<GitOperationPreview>("GitOperationPreviews")
+            await Fixture.Database
+                .GetCollection<GitOperationPreview>("GitOperationPreviews")
                 .UpdateOneAsync(
                     item => item.Id == preview.Id,
                     Builders<GitOperationPreview>.Update.Set(item => item.Source, WithField(preview.Source)));
@@ -267,12 +268,12 @@ public sealed class RemovedDeploymentTargetFieldTests(
     ///     raise it.
     /// </summary>
     private async Task<string> StateAsync() => new BsonArray(
-            await Fixture.Database.GetCollection<BsonDocument>("ResourceDeployments")
+            await Fixture.Database
+                .GetCollection<BsonDocument>("ResourceDeployments")
                 .Find(FilterDefinition<BsonDocument>.Empty)
                 .Project<BsonDocument>(Builders<BsonDocument>.Projection.Exclude("ReferenceFence"))
                 .Sort(Builders<BsonDocument>.Sort.Ascending("_id"))
-                .ToListAsync())
-        .Add(await BusinessEvents())
+                .ToListAsync()).Add(await BusinessEvents())
         .Add(await Releases())
         .ToJson();
 
@@ -295,22 +296,24 @@ public sealed class RemovedDeploymentTargetFieldTests(
     {
         Content = string.Join(
             "\n---\n",
-            file.Content.Split("\n---\n")
+            file.Content
+                .Split("\n---\n")
                 .Select(document => Fields.Keys.SingleOrDefault(kind =>
-                    document.Contains($"kind: {kind}\n", StringComparison.Ordinal) ||
-                    document.Contains($"\"kind\":\"{kind}\",\"metadata\"", StringComparison.Ordinal)) switch
-                {
-                    null => document,
-                    _ when document.StartsWith('{') => WithFieldInJson(document),
-                    _ when document.Contains("placement:\n", StringComparison.Ordinal) => document.Replace(
-                        "placement:\n",
-                        "placement:\n    deploymentTarget: lab\n",
-                        StringComparison.Ordinal),
-                    _ => document.Replace(
-                        "\nspec:\n",
-                        "\nspec:\n  deploymentTarget: lab\n",
-                        StringComparison.Ordinal),
-                })),
+                        document.Contains($"kind: {kind}\n", StringComparison.Ordinal) || document.Contains(
+                            $"\"kind\":\"{kind}\",\"metadata\"",
+                            StringComparison.Ordinal)) switch
+                    {
+                        null => document,
+                        _ when document.StartsWith('{') => WithFieldInJson(document),
+                        _ when document.Contains("placement:\n", StringComparison.Ordinal) => document.Replace(
+                            "placement:\n",
+                            "placement:\n    deploymentTarget: lab\n",
+                            StringComparison.Ordinal),
+                        _ => document.Replace(
+                            "\nspec:\n",
+                            "\nspec:\n  deploymentTarget: lab\n",
+                            StringComparison.Ordinal),
+                    })),
     };
 
     private static string WithFieldInJson(string document)

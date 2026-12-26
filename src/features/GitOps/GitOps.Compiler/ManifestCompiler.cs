@@ -82,8 +82,7 @@ public sealed class ManifestCompiler(
                     }
                     catch (DeclarationSchemaException ex)
                     {
-                        diagnostics.Add(
-                            new DeclarationDiagnostic(file.Path, index + 1, ex.Field, ex.Code));
+                        diagnostics.Add(new DeclarationDiagnostic(file.Path, index + 1, ex.Field, ex.Code));
                     }
                     catch (ArgumentException)
                     {

@@ -258,8 +258,7 @@ public sealed class WebServiceLifecycleTests(
         await WebServices.ReplaceOneAsync(item => item.Id == current.Id, current);
         var declaration = Declaration(current);
         authority.References[new ResourceAddress("ResourceGroup", "alpha")] = current.ResourceGroupId;
-        authority.References[ClusterReference.Address]
-            = TestData.DefaultDeploymentTargetId;
+        authority.References[ClusterReference.Address] = TestData.DefaultDeploymentTargetId;
         authority.References[new ResourceAddress("ComputeProfile", NamedCatalogTestData.ProfileName)]
             = TestData.DefaultComputeProfileId;
         var before = await State();

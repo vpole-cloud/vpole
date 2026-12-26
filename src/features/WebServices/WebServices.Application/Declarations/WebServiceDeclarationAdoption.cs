@@ -69,9 +69,7 @@ internal sealed class WebServiceDeclarationAdoption(
             spec.Placement.IsolationScope is { } scopeName
                 ? new ResourceAddress("IsolationScope", scopeName)
                 : new ResourceAddress("DefaultIsolationScope", spec.ResourceGroup))!.ResourceId;
-        var targetId = PreviewReference(
-            references,
-            ClusterReference.Address)!.ResourceId;
+        var targetId = PreviewReference(references, ClusterReference.Address)!.ResourceId;
         var computeId = PreviewReference(
             references,
             new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile))!.ResourceId;

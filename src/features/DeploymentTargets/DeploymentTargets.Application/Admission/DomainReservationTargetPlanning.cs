@@ -19,8 +19,7 @@ internal sealed class MongoDomainReservationTargetPlanning(
     {
         // The target is platform-shared. Reservation admission has no workload type or isolation scope.
         // Tenant authorization remains with the request boundary and GitOps execution authority.
-        if (await targets.FindOnlyAsync(cancellationToken) is not { } target ||
-            (!request.AlreadyReserved &&
+        if (await targets.FindOnlyAsync(cancellationToken) is not { } target || (!request.AlreadyReserved &&
                 DeploymentTargetAdmissionSupport.AdmitForWorkload(target) is not DeploymentTargetLookupDto))
             return null;
 

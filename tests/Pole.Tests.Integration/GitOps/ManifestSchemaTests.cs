@@ -57,24 +57,24 @@ public sealed class ManifestSchemaTests(
 
         Assert.Equal(
             """
-            {"environment":{"APP_MODE":"production"},
-            "functionRoute":"function-worker-demo",
-            "handlers":[
-            {"maxConcurrencyPerInstance":1,"name":"clock",
-            "trigger":{"concurrencyPolicy":"Forbid","cron":"*/5 * * * *",
-            "misfirePolicy":"Skip","retry":{"backoffSeconds":[5],"maxAttempts":2},"type":"timer"}},
-            {"maxConcurrencyPerInstance":10,"name":"hello",
-            "trigger":{"exposure":"Internal","methods":["GET"],"route":"hello","type":"http"}}],
-            "image":{"name":"function","server":"example.test","tag":"one"},
-            "internetAccess":false,
-            "placement":{"computeProfile":"small","isolationScope":"function-scope"},
-            "resourceGroup":"function-group",
-            "resources":{"limits":{"cpuMillis":500,"memoryMi":512},"requests":{"cpuMillis":100,"memoryMi":256}},
-            "scaling":{"activationTimeoutSeconds":120,"maxConcurrencyPerInstance":10,
-            "maxInstances":2,"minInstances":0,"scaleDownDelaySeconds":60,"targetConcurrencyPerInstance":1},
-            "secretEnvironment":{},
-            "tags":["functions"]}
-            """.ReplaceLineEndings(""),
+                {"environment":{"APP_MODE":"production"},
+                "functionRoute":"function-worker-demo",
+                "handlers":[
+                {"maxConcurrencyPerInstance":1,"name":"clock",
+                "trigger":{"concurrencyPolicy":"Forbid","cron":"*/5 * * * *",
+                "misfirePolicy":"Skip","retry":{"backoffSeconds":[5],"maxAttempts":2},"type":"timer"}},
+                {"maxConcurrencyPerInstance":10,"name":"hello",
+                "trigger":{"exposure":"Internal","methods":["GET"],"route":"hello","type":"http"}}],
+                "image":{"name":"function","server":"example.test","tag":"one"},
+                "internetAccess":false,
+                "placement":{"computeProfile":"small","isolationScope":"function-scope"},
+                "resourceGroup":"function-group",
+                "resources":{"limits":{"cpuMillis":500,"memoryMi":512},"requests":{"cpuMillis":100,"memoryMi":256}},
+                "scaling":{"activationTimeoutSeconds":120,"maxConcurrencyPerInstance":10,
+                "maxInstances":2,"minInstances":0,"scaleDownDelaySeconds":60,"targetConcurrencyPerInstance":1},
+                "secretEnvironment":{},
+                "tags":["functions"]}
+                """.ReplaceLineEndings(""),
             function.Spec.GetRawText());
         Assert.Equal("D4C80B1049486E17DFE1E1C4CF52F99726DDA28EC1B6A21530395D726D2712F9", function.Hash);
     }

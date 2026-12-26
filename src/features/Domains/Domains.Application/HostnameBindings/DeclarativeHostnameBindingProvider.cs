@@ -80,8 +80,7 @@ internal sealed class DeclarativeHostnameBindingProvider(
             session,
             cancellationToken);
         if (zone is null || references is not GitPreviewReferencesSnapshot resolved || !resolved.References.Any(item =>
-                item.Address == ClusterReference.Address &&
-                item.ResourceId == zone.DeploymentTargetId))
+                item.Address == ClusterReference.Address && item.ResourceId == zone.DeploymentTargetId))
             return new DeclarationReadBlocked(new HostnameDeclarationDependencyUnavailable());
         var hostname = RelativeDnsName.Create(spec.RelativeName).Under(DnsName.Create(zone.Domain)).Value;
         if (await capability.ReadAsync(
@@ -89,8 +88,7 @@ internal sealed class DeclarativeHostnameBindingProvider(
                 session,
                 cancellationToken) is not HostnameAttachmentSnapshot workload)
             return new DeclarationReadBlocked(new HostnameDeclarationDependencyUnavailable());
-        var target = resolved.References.Single(item => item.Address ==
-            ClusterReference.Address);
+        var target = resolved.References.Single(item => item.Address == ClusterReference.Address);
         if (target.Version is not { } targetVersion)
             return new DeclarationReadBlocked(new HostnameDeclarationDependencyUnavailable());
 
