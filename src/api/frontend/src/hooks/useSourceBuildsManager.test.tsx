@@ -113,6 +113,24 @@ it('does not replace an accepted queued job with an earlier history response', a
   expect(state.hasActiveBuild).toBe(true)
   expect(state.jobsStatus).toBe('success')
 })
+it('allows the next build once the image of the last one is stored, but not its removal', async () => {
+  const jobs = (status: SourceBuildJob['state']['status']) =>
+    vi.mocked(buildApi.fetchSourceBuildJobs).mockResolvedValue({
+      items: [{ ...job, state: { ...job.state, status } }],
+      totalCount: 1,
+      pageNumber: 1,
+      pageSize: 20,
+    })
+  jobs('pushing')
+  await act(async () => root.render(<Probe />))
+  expect([state.buildInProgress, state.hasActiveBuild]).toEqual([true, true])
+  jobs('deploying')
+  await act(async () => void (await state.refresh()))
+  expect([state.buildInProgress, state.hasActiveBuild]).toEqual([false, true])
+  jobs('succeeded')
+  await act(async () => void (await state.refresh()))
+  expect([state.buildInProgress, state.hasActiveBuild]).toEqual([false, false])
+})
 it('ignores an accepted old mutation after tenant changes away and back', async () => {
   const old = deferred<SourceBuildJob>()
   vi.mocked(buildApi.startSourceBuild).mockReturnValueOnce(old.promise)

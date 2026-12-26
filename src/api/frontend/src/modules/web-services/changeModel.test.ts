@@ -169,6 +169,17 @@ describe('the steps of a change', () => {
     )
   })
 
+  it('end as replaced when a newer build took over a deployment that kept failing', () => {
+    // The server closes the build with its image, and the release as superseded.
+    const replaced = change({ release: release({ outcome: 'Superseded' }) })
+    const retrying = placement({ status: 'Pending', failedAttempts: 3 })
+    expect(words(replaced, { revision: 14, placement: retrying, observed: null })).toEqual([
+      'done: 1 min 12 s',
+      'done: image 4f1c9ab',
+      'none: replaced by a newer release',
+    ])
+  })
+
   it('do not count the instances of an earlier release for the current one', () => {
     const current = change({ release: release({ isCurrent: true }) })
     const earlier = pod({ currentGeneration: false, releaseId: 'release-12' })

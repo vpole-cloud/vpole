@@ -573,10 +573,21 @@ it('does not start a build that would make the running one fail', async () => {
   const reason = document.getElementById(button().getAttribute('aria-describedby')!)!
   expect(reason.textContent).toBe('A build is running.')
   expect(reason.getAttribute('href')).toBe(`${deployments()}/${buildId}`)
-  server.jobs = [{ id: buildId, state: { status: 'failed' } }]
+  // Its image is stored: a newer build may replace it, also when its deployment keeps failing.
+  server.jobs = [{ id: buildId, state: { status: 'deploying' } }]
   await reread()
   expect(button().disabled).toBe(false)
   expect(main()).not.toContain('A build is running.')
+  // The build that waits still counts when an older one deploys.
+  server.jobs = [
+    { id: 'newer', state: { status: 'queued' } },
+    { id: buildId, state: { status: 'deploying' } },
+  ]
+  await reread()
+  expect(button().disabled).toBe(true)
+  server.jobs = [{ id: buildId, state: { status: 'failed' } }]
+  await reread()
+  expect(button().disabled).toBe(false)
 })
 
 it('builds the latest commit and opens the new build', async () => {

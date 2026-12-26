@@ -33,7 +33,11 @@ interface Options {
 }
 const terminal = new Set(['succeeded', 'failed'])
 
-/** The newest builds of a service, and the one that runs now. Every part of the page shares one read. */
+/**
+ * The newest builds of a service. Every part of the page shares one read. `running` has not ended yet.
+ * `building` has no stored image, so another build would make it fail. After that a newer build only
+ * replaces its deployment, and that is the way out of a deployment that keeps failing.
+ */
 export function useSourceBuildJobs(
   api: { baseUrl: string; token?: string; tenantId?: string },
   webServiceId: string | null | undefined,
@@ -59,7 +63,10 @@ export function useSourceBuildJobs(
   })
   const running = read.resource?.items.find((job) => !terminal.has(job.state.status))
   useVisibleRefresh(active && Boolean(running), read.refresh, 2500, realtime)
-  return { ...read, running }
+  const building = read.resource?.items.find(
+    ({ state: { status } }) => !terminal.has(status) && status !== 'deploying',
+  )
+  return { ...read, running, building }
 }
 
 export function useSourceBuildsManager({
@@ -158,6 +165,7 @@ export function useSourceBuildsManager({
     jobsError: jobs.error,
     actionError: mutation.error instanceof Error ? mutation.error.message : '',
     hasActiveBuild,
+    buildInProgress: Boolean(jobs.building),
     refresh: () =>
       Promise.all([
         configurations.refresh(),

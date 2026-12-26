@@ -256,19 +256,19 @@ function Service({
         <>
           {canBuild && (
             <>
-              {builds.running && (
+              {builds.building && (
                 <a
                   id="running-build"
-                  href={navigation.href('web-services', id, 'deployments', builds.running.id)}
+                  href={navigation.href('web-services', id, 'deployments', builds.building.id)}
                 >
                   A build is running.
                 </a>
               )}
-              {/* Another build would make the running one fail. */}
+              {/* Another build would make this one fail. */}
               <Button
                 variant="primary"
-                disabled={mutation.busy || builds.isInitialLoading || Boolean(builds.running)}
-                aria-describedby={builds.running && 'running-build'}
+                disabled={mutation.busy || builds.isInitialLoading || Boolean(builds.building)}
+                aria-describedby={builds.building && 'running-build'}
                 onClick={build}
               >
                 Deploy latest commit
