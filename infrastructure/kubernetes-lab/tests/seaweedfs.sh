@@ -57,14 +57,14 @@ agents=0
 [[ "${nodes}" != 3 ]] || agents=3
 args=(cluster create "${cluster}" --image "${K3S_IMAGE}" --servers 1 --agents "${agents}"
     --api-port 127.0.0.1:0 --kubeconfig-update-default=false --kubeconfig-switch-context=false
-    --runtime-label 'pole.dev/owned-by=kubernetes-lab@server:*;agent:*;loadbalancer:*'
-    --runtime-label "pole.dev/lab-instance-id=${run_id}@server:*;agent:*;loadbalancer:*" --wait)
+    --runtime-label 'vpole.cloud/owned-by=kubernetes-lab@server:*;agent:*;loadbalancer:*'
+    --runtime-label "test.vpole.cloud/lab-instance-id=${run_id}@server:*;agent:*;loadbalancer:*" --wait)
 if [[ "${CONTAINER_RUNTIME}" == podman && "${CONTAINER_RUNTIME_ROOTLESS}" == true ]]; then
     args+=(--k3s-arg '--kubelet-arg=feature-gates=KubeletInUserNamespace=true@server:*;agent:*'
         --k3s-arg '--kube-proxy-arg=conntrack-max-per-core=0@server:*;agent:*')
 fi
 if [[ "${nodes}" == 3 ]]; then
-    args+=(--k3s-arg '--node-taint=pole.dev/control-plane=true:NoSchedule@server:*')
+    args+=(--k3s-arg '--node-taint=vpole.cloud/control-plane=true:NoSchedule@server:*')
 fi
 # The unique cluster/network and API-assigned port are independent of shared state and ports.
 cluster_created=true
@@ -84,7 +84,7 @@ if [[ "${nodes}" == 3 ]]; then
     install_cnpg_overlay 0
 fi
 k create namespace "${namespace}" >/dev/null
-k label namespace "${namespace}" "pole.dev/owned-by=pole-tests" "pole.dev/worktree-id=${worktree_id}" "pole.dev/test-run-id=${run_id}" "pod-security.kubernetes.io/enforce=restricted" >/dev/null
+k label namespace "${namespace}" "vpole.cloud/owned-by=pole-tests" "test.vpole.cloud/worktree-id=${worktree_id}" "test.vpole.cloud/test-run-id=${run_id}" "pod-security.kubernetes.io/enforce=restricted" >/dev/null
 python3 - "${work}/s3.json" <<'PY'
 import json, secrets, sys
 json.dump({"identities": [{"name": "bootstrap-admin", "credentials": [{"accessKey": secrets.token_hex(12), "secretKey": secrets.token_hex(24)}], "actions": ["Admin"]}]}, open(sys.argv[1], "w"))
@@ -110,7 +110,7 @@ fi
 render cluster
 k wait --for=condition=Ready seaweed/store --timeout=8m
 # Check labels on actual generated gateway pods, not merely the CR.
-k get deployment store-s3 -o json | jq -e '.spec.template.metadata.labels["pole.io/resource-deployment-id"] == "seaweedfs-acceptance"' >/dev/null
+k get deployment store-s3 -o json | jq -e '.spec.template.metadata.labels["vpole.cloud/resource-deployment-id"] == "seaweedfs-acceptance"' >/dev/null
 # First object placement is pinned to the metadata primary worker, then the hint is removed.
 # This makes the lost-data-replica assertion deterministic while retaining ordinary surviving writes.
 data_node=''
@@ -127,7 +127,7 @@ project_owner() {
     existing="$(k get secret owner --ignore-not-found -o json)"
     printf '%s' "${existing}" | python3 -c '
 import base64,json,secrets,sys
-raw=sys.stdin.read(); d=json.loads(raw) if raw.strip() else {"apiVersion":"v1","kind":"Secret","metadata":{"name":"owner","labels":{"pole.io/resource-deployment-id":"seaweedfs-acceptance"}},"type":"Opaque"}
+raw=sys.stdin.read(); d=json.loads(raw) if raw.strip() else {"apiVersion":"v1","kind":"Secret","metadata":{"name":"owner","labels":{"vpole.cloud/resource-deployment-id":"seaweedfs-acceptance"}},"type":"Opaque"}
 d["data"]={k:base64.b64encode(secrets.token_hex(n).encode()).decode() for k,n in (("accessKey",12),("secretKey",24))}
 print(json.dumps(d))' >"${work}/owner-secret.json"
     if [[ -n "${existing}" ]]; then k replace -f "${work}/owner-secret.json" >/dev/null

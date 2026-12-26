@@ -101,7 +101,7 @@ public sealed class ComputeProfileTargetMappingValidatorTests
         var required = ComputeProfileNodeAffinityTerm.Create(
         [
             ComputeProfileNodeAffinityExpression.Create(
-                "pole.io/node-pool",
+                "vpole.cloud/node-pool",
                 ComputeNodeAffinityOperator.In,
                 ["accelerated"]),
         ]);
@@ -231,7 +231,7 @@ public sealed class ComputeProfileTargetMappingValidatorTests
                       "metadata": { "name": "kata" },
                       "handler": "kata",
                       "scheduling": {
-                        "nodeSelector": { "pole.io/runtime": "kata" }
+                        "nodeSelector": { "vpole.cloud/runtime": "kata" }
                       }
                     }
                     """),
@@ -261,8 +261,8 @@ public sealed class ComputeProfileTargetMappingValidatorTests
                               "name": "worker-1",
                               "labels": {
                                 "kubernetes.io/arch": "amd64",
-                                "pole.io/node-pool": "{{nodePool}}",
-                                "pole.io/runtime": "kata"
+                                "vpole.cloud/node-pool": "{{nodePool}}",
+                                "vpole.cloud/runtime": "kata"
                               }
                             },
                             "spec": { "unschedulable": false },

@@ -53,7 +53,7 @@ public sealed class PostgresObservationTests
             Name = PostgresClusterKubernetesBuilder.buildResourceName(cluster.Id), NamespaceProperty = "owned",
             Uid = "controller", Generation = 3, Labels = identity.ToDictionary(),
         };
-        controllerMetadata.Labels["pole.io/deployment-generation"] = "2";
+        controllerMetadata.Labels["vpole.cloud/deployment-generation"] = "2";
         var pod = new V1Pod
         {
             Metadata = new V1ObjectMeta

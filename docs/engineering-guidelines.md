@@ -302,6 +302,12 @@ Name resource identity and address construction rules explicitly: hostname label
 object names, and Service addresses belong to their semantic owner rather than repeated string
 interpolation in handlers or DTO mapping. This does not require wrapping ordinary display text.
 
+Kubernetes labels and annotations of vPole start with `vpole.cloud/`, and keys that only tests write with
+`test.vpole.cloud/`. A key that several features write or select is a constant in `PoleMetadataKeys`; a key of one
+feature is a constant of that feature, built from `PoleMetadataKeys.Prefix`. `KubernetesMetadataKeyTests` refuses plain
+strings. When you add a network policy, add its selectors to `PolicySelectorWriterTests`: a selector that no writer
+matches opens or closes access without an error.
+
 Give each document/version-key format a named builder owned by the feature that defines it, even
 when that format currently has one caller. Reuse existing kind constants. Shared YAML field paths
 belong in the declaration field-path catalog; one-off diagnostic paths can remain local. Preserve

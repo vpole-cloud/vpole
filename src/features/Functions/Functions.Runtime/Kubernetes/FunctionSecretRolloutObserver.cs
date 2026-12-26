@@ -110,7 +110,7 @@ public sealed class FunctionSecretRolloutObserver(
     }
 
     private static bool HasRevision(V1ObjectMeta metadata, string revisionId) => metadata.Labels is not null &&
-        metadata.Labels.TryGetValue("pole.io/function-revision-id", out var value) && value == revisionId;
+        metadata.Labels.TryGetValue(FunctionRevisionInKubernetes.RevisionIdLabel, out var value) && value == revisionId;
 
     public static bool ConfirmsRetirement(
         V1Deployment deployment,

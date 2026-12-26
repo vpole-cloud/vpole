@@ -157,9 +157,9 @@ public sealed class ResourceConnectionPolicyKubernetesTests : KubernetesIntegrat
 
     private static Dictionary<string, string> Labels(string cellId, string deploymentId) => new()
     {
-        ["pole.io/tenant-id"] = TenantId,
-        ["pole.io/runtime-cell-id"] = cellId,
-        ["pole.io/resource-deployment-id"] = deploymentId,
+        ["vpole.cloud/tenant-id"] = TenantId,
+        ["vpole.cloud/runtime-cell-id"] = cellId,
+        ["vpole.cloud/resource-deployment-id"] = deploymentId,
     };
 
     private async Task<string> CreatePodAsync(

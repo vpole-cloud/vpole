@@ -7,6 +7,9 @@
         <RootNamespace>Pole.Features.Functions.Runtime</RootNamespace>
     </PropertyGroup>
     <ItemGroup>
+        <InternalsVisibleTo Include="Pole.Tests.Integration"/>
+    </ItemGroup>
+    <ItemGroup>
         <PackageReference Include="KubernetesClient"/>
         <PackageReference Include="MassTransit"/>
         <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens"/>

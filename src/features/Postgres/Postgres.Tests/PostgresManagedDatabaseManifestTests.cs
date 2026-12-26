@@ -55,8 +55,8 @@ public sealed class PostgresManagedDatabaseManifestTests
         Assert.Equal(
             claim.Target.KubernetesNamespace,
             peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"]);
-        Assert.Equal(claim.TenantId, peer.NamespaceSelector.MatchLabels["pole.io/tenant-id"]);
-        Assert.Equal(claim.Target.RuntimeCellId, peer.NamespaceSelector.MatchLabels["pole.io/runtime-cell-id"]);
+        Assert.Equal(claim.TenantId, peer.NamespaceSelector.MatchLabels["vpole.cloud/tenant-id"]);
+        Assert.Equal(claim.Target.RuntimeCellId, peer.NamespaceSelector.MatchLabels["vpole.cloud/runtime-cell-id"]);
         Assert.Equal(claim.Id, peer.PodSelector.MatchLabels[PostgresManagedDatabaseProbeManifests.ProbeLabel]);
     }
 
@@ -84,7 +84,7 @@ public sealed class PostgresManagedDatabaseManifestTests
         document["status"]!["secretResourceVersion"] = "40";
         Assert.False(native.Ready(claim, document, desired, version));
         document["status"]!["secretResourceVersion"] = "41";
-        document["metadata"]!["labels"]!["pole.io/tenant-id"] = Id();
+        document["metadata"]!["labels"]!["vpole.cloud/tenant-id"] = Id();
         Assert.False(native.Ready(claim, document, desired, version));
     }
 

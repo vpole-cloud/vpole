@@ -32,12 +32,12 @@ public abstract partial class DeclarativePipelineTestBase
         new(
             "group.yaml",
             """
-            apiVersion: pole.io/v1alpha1
+            apiVersion: gitops.vpole.cloud/v1alpha1
             kind: ResourceGroup
             metadata: {name: function-group}
             spec: {description: Functions}
             ---
-            apiVersion: pole.io/v1alpha1
+            apiVersion: gitops.vpole.cloud/v1alpha1
             kind: IsolationScope
             metadata: {name: function-scope}
             spec: {resourceGroup: function-group}
@@ -45,7 +45,7 @@ public abstract partial class DeclarativePipelineTestBase
         new(
             "function.yaml",
             $$"""
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: FunctionApp
               metadata: {name: function-worker}
               spec:
@@ -88,7 +88,7 @@ public abstract partial class DeclarativePipelineTestBase
                 new ManifestFile(
                     "secret.yaml",
                     $$"""
-                      apiVersion: pole.io/v1alpha1
+                      apiVersion: gitops.vpole.cloud/v1alpha1
                       kind: Secret
                       metadata: {name: function-secret}
                       spec:
@@ -96,7 +96,7 @@ public abstract partial class DeclarativePipelineTestBase
                         {{(scope is null ? "" : $"isolationScope: {scope}")}}
                         keys: [password]
                       ---
-                      apiVersion: pole.io/v1alpha1
+                      apiVersion: gitops.vpole.cloud/v1alpha1
                       kind: SecretBinding
                       metadata: {name: function-access}
                       spec:

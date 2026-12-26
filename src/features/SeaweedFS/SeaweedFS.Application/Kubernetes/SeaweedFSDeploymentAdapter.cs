@@ -148,7 +148,7 @@ internal sealed class SeaweedFSDeploymentAdapter(
 
         var pods = await client.CoreV1.ListNamespacedPodAsync(
             options.Namespace,
-            labelSelector: $"pole.io/resource-deployment-id={deployment.Id},app.kubernetes.io/component=s3",
+            labelSelector: $"{PoleMetadataKeys.ResourceDeploymentId}={deployment.Id},app.kubernetes.io/component=s3",
             cancellationToken: ct);
         return pods.Items.Count == 0
             ? ResourceDeploymentAdapterResult.Succeeded.Create()

@@ -1,4 +1,4 @@
-apiVersion: pole.io/v1alpha1
+apiVersion: gitops.vpole.cloud/v1alpha1
 kind: SourceRepository
 metadata:
   name: mixed-repository

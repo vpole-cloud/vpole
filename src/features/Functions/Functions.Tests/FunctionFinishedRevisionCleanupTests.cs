@@ -66,10 +66,10 @@ public sealed class FunctionFinishedRevisionCleanupTests
     }
 
     [Theory]
-    [InlineData("pole.io/tenant-id")]
-    [InlineData("pole.io/resource-deployment-id")]
-    [InlineData("pole.io/isolation-scope-id")]
-    [InlineData("pole.io/function-revision-id")]
+    [InlineData("vpole.cloud/tenant-id")]
+    [InlineData("vpole.cloud/resource-deployment-id")]
+    [InlineData("vpole.cloud/isolation-scope-id")]
+    [InlineData("vpole.cloud/function-revision-id")]
     public async Task Object_that_the_finished_revision_does_not_own_is_not_deleted(string label)
     {
         var api = CreateApi(Retired, Active);

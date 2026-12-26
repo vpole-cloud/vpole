@@ -23,8 +23,6 @@ public sealed class FunctionFinishedRevisionCleanup(
     ILogger<FunctionFinishedRevisionCleanup> logger
 )
 {
-    private const string RevisionIdLabel = "pole.io/function-revision-id";
-
     public async Task RunAsync(
         FunctionApp app,
         FunctionResourcePlacement placement,
@@ -139,7 +137,9 @@ public sealed class FunctionFinishedRevisionCleanup(
         string.Equals(item.RevisionId, app.PendingRevisionId, StringComparison.Ordinal);
 
     private static string? RevisionId(V1ObjectMeta metadata) =>
-        metadata.Labels.TryGetValue(RevisionIdLabel, out var revisionId) ? revisionId : null;
+        metadata.Labels.TryGetValue(FunctionRevisionInKubernetes.RevisionIdLabel, out var revisionId)
+            ? revisionId
+            : null;
 
     private static V1DeleteOptions OnlyThisObject(V1ObjectMeta metadata) => new()
     {

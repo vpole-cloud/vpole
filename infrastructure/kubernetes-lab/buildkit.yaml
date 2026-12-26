@@ -3,7 +3,7 @@ kind: Namespace
 metadata:
   name: pole-lab-build
   labels:
-    pole.dev/owned-by: kubernetes-lab
+    vpole.cloud/owned-by: kubernetes-lab
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -11,7 +11,7 @@ metadata:
   name: buildkit-config
   namespace: pole-lab-build
   labels:
-    pole.dev/owned-by: kubernetes-lab
+    vpole.cloud/owned-by: kubernetes-lab
 data:
   buildkitd.toml: |
     [registry."POLE_LAB_HARBOR_REGISTRY"]
@@ -24,7 +24,7 @@ metadata:
   namespace: pole-lab-build
   labels:
     app.kubernetes.io/name: buildkit
-    pole.dev/owned-by: kubernetes-lab
+    vpole.cloud/owned-by: kubernetes-lab
 spec:
   replicas: 1
   selector:
@@ -34,7 +34,7 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: buildkit
-        pole.dev/owned-by: kubernetes-lab
+        vpole.cloud/owned-by: kubernetes-lab
     spec:
       hostAliases:
         - ip: "POLE_LAB_HARBOR_IP"
@@ -80,7 +80,7 @@ metadata:
   name: buildkit
   namespace: pole-lab-build
   labels:
-    pole.dev/owned-by: kubernetes-lab
+    vpole.cloud/owned-by: kubernetes-lab
 spec:
   selector:
     app.kubernetes.io/name: buildkit

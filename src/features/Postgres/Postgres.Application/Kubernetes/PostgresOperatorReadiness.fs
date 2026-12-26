@@ -146,7 +146,7 @@ module internal PostgresOperatorReadiness =
                     && controller.Name = PostgresClusterKubernetesBuilder.buildResourceName cluster.Id
                     && controller.NamespaceProperty = ns
                     && KubernetesWorkloadObservation.Owns(controller, identity)
-                    && KubernetesWorkloadObservation.Generation(controller, "pole.io/deployment-generation", true) = deployment.DesiredGeneration
+                    && KubernetesWorkloadObservation.Generation(controller, PoleMetadataKeys.DeploymentGeneration, true) = deployment.DesiredGeneration
 
                 if not intentCurrent then
                     return false
@@ -206,7 +206,7 @@ module internal PostgresOperatorReadiness =
                                 && tolerations desiredTolerations pod.Spec.Tolerations
                                 && KubernetesWorkloadObservation.Generation(
                                     pod.Metadata,
-                                    "pole.io/deployment-generation",
+                                    PoleMetadataKeys.DeploymentGeneration,
                                     true
                                 ) = deployment.DesiredGeneration
                                 && KubernetesWorkloadObservation.SummarizePod(pod, true).Ready

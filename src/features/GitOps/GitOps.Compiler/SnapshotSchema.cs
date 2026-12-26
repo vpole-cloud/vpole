@@ -7,7 +7,7 @@ namespace Pole.Features.GitOps.Compiler;
 
 public static class SnapshotSchema
 {
-    public const string ApiVersion = "pole.io/v1alpha1";
+    public const string ApiVersion = "gitops.vpole.cloud/v1alpha1";
 
     public const int MaximumFiles = SnapshotInputLimits.MaximumFiles;
 

@@ -135,7 +135,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                 .ApplyAsync(CreateContext(includeIngress: true)));
 
         Assert.DoesNotContain(
-            "pole.server/configurationHash",
+            "vpole.cloud/configuration-hash",
             Assert.Single(api.List<V1Deployment>(KubernetesNamespace)).Spec.Template.Metadata.Annotations.Keys);
     }
 
@@ -159,7 +159,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                 .ApplyAsync(CreateContext(includeIngress: true)));
 
         var template = Assert.Single(api.List<V1Deployment>(KubernetesNamespace)).Spec.Template;
-        Assert.Equal("hash", template.Metadata.Annotations["pole.server/configurationHash"]);
+        Assert.Equal("hash", template.Metadata.Annotations["vpole.cloud/configuration-hash"]);
         Assert.Equal(names, Assert.Single(template.Spec.Containers).Env.Select(item => item.Name));
         Assert.NotNull(hashed);
         Assert.Equal((TenantId, ResourceId), (hashed.TenantId, hashed.ConsumerId));
@@ -342,10 +342,11 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         var annotations = deployment.RootElement
             .GetProperty("metadata")
             .GetProperty("annotations");
-        Assert.Equal(DeploymentId, annotations.GetProperty("pole.server/resourceDeploymentId").GetString());
-        Assert.Equal(RuntimeCellId, annotations.GetProperty("pole.server/runtimeCellId").GetString());
-        Assert.Equal(TargetId, annotations.GetProperty("pole.server/deploymentTargetId").GetString());
-        Assert.Equal("1", annotations.GetProperty("pole.server/deploymentGeneration").GetString());
+        var labels = deployment.RootElement.GetProperty("metadata").GetProperty("labels");
+        Assert.Equal(DeploymentId, labels.GetProperty("vpole.cloud/resource-deployment-id").GetString());
+        Assert.Equal(RuntimeCellId, labels.GetProperty("vpole.cloud/runtime-cell-id").GetString());
+        Assert.Equal(TargetId, labels.GetProperty("vpole.cloud/deployment-target-id").GetString());
+        Assert.Equal("1", annotations.GetProperty("vpole.cloud/deployment-generation").GetString());
         var resources = deployment.RootElement
             .GetProperty("spec")
             .GetProperty("template")
@@ -582,7 +583,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             api.Modify<V1Ingress>(
                 KubernetesNamespace,
                 "api-ing",
-                ingress => ingress.Metadata.Annotations["pole.server/deploymentGeneration"] = "2");
+                ingress => ingress.Metadata.Annotations["vpole.cloud/deployment-generation"] = "2");
         write.Release();
         var result = await applyTask;
 
@@ -918,7 +919,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                         "WebService",
                         ResourceId,
                         DeploymentId).ToDictionary()),
-                Annotations = new Dictionary<string, string> { ["pole.server/deploymentGeneration"] = "1" },
+                Annotations = new Dictionary<string, string> { ["vpole.cloud/deployment-generation"] = "1" },
             },
         });
 

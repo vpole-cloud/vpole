@@ -49,7 +49,7 @@ public sealed class KubernetesWorkloadObservationTests
         };
         controller.Metadata.Annotations["deployment.kubernetes.io/revision"] = "7";
         if (scenario == "previous-generation")
-            controller.Metadata.Annotations[KubernetesWorkloadObservation.GenerationAnnotation] = "1";
+            controller.Metadata.Annotations[PoleMetadataKeys.DeploymentGeneration] = "1";
         if (scenario == "counters-behind")
             controller.Status.UpdatedReplicas = 0;
         var replica = ReplicaSet("replica", controller, "7");
@@ -60,7 +60,7 @@ public sealed class KubernetesWorkloadObservationTests
             replicas.Add(ReplicaSet("new-replica", controller, "6"));
         var pod = Pod("current", "pod", "replica", 2);
         var foreign = Pod("foreign-secret-canary", "foreign", "replica", 2);
-        foreign.Metadata.Labels["pole.io/tenant-id"] = "other-tenant";
+        foreign.Metadata.Labels["vpole.cloud/tenant-id"] = "other-tenant";
         var unrelated = Pod("unrelated-secret-canary", "unrelated", "other-controller", 2);
         using var handler = new ReadHandler(request =>
             request.RequestUri!.AbsolutePath.EndsWith("/application", StringComparison.Ordinal)
@@ -138,7 +138,7 @@ public sealed class KubernetesWorkloadObservationTests
     public async Task Ownership_mismatch_stops_before_pod_or_event_reads()
     {
         var controller = new V1StatefulSet { Metadata = Metadata("database", "controller") };
-        controller.Metadata.Labels["pole.io/resource-deployment-id"] = "other";
+        controller.Metadata.Labels["vpole.cloud/resource-deployment-id"] = "other";
         using var handler = new ReadHandler(_ => KubernetesJson.Serialize(controller));
         using var client = new Kubernetes(
             new KubernetesClientConfiguration { Host = "http://observation.test" },
@@ -218,7 +218,7 @@ public sealed class KubernetesWorkloadObservationTests
         switch (scenario)
         {
             case "previous-generation":
-                controller.Metadata.Annotations[KubernetesWorkloadObservation.GenerationAnnotation] = "1";
+                controller.Metadata.Annotations[PoleMetadataKeys.DeploymentGeneration] = "1";
                 break;
             case "previous-revision":
                 pod.Metadata.Labels["controller-revision-hash"] = "previous";
@@ -282,7 +282,7 @@ public sealed class KubernetesWorkloadObservationTests
         Generation = 3,
         Labels = Identity.ToDictionary(),
         Annotations = new Dictionary<string, string>
-            { [KubernetesWorkloadObservation.GenerationAnnotation] = generation.ToString() },
+            { [PoleMetadataKeys.DeploymentGeneration] = generation.ToString() },
         OwnerReferences = parent is null
             ? []
             :

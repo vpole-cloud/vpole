@@ -32,7 +32,7 @@ public sealed class SeaweedFSClusterManifestsTests
                 "deployment",
                 spec.GetProperty(component)
                     .GetProperty("labels")
-                    .GetProperty("pole.io/resource-deployment-id")
+                    .GetProperty("vpole.cloud/resource-deployment-id")
                     .GetString());
         }
 
@@ -45,7 +45,7 @@ public sealed class SeaweedFSClusterManifestsTests
             Assert.Equal("fast", persistence.GetProperty("storageClassName").GetString());
             Assert.Equal(
                 "deployment",
-                persistence.GetProperty("labels").GetProperty("pole.io/resource-deployment-id").GetString());
+                persistence.GetProperty("labels").GetProperty("vpole.cloud/resource-deployment-id").GetString());
         }
 
         Assert.Equal("10Gi", spec.GetProperty("volume").GetProperty("requests").GetProperty("storage").GetString());
@@ -71,7 +71,7 @@ public sealed class SeaweedFSClusterManifestsTests
                 "deployment",
                 term.GetProperty("labelSelector")
                     .GetProperty("matchLabels")
-                    .GetProperty("pole.io/resource-deployment-id")
+                    .GetProperty("vpole.cloud/resource-deployment-id")
                     .GetString());
             Assert.Equal(
                 component,
@@ -101,7 +101,7 @@ public sealed class SeaweedFSClusterManifestsTests
             "deployment",
             metadata.GetProperty("inheritedMetadata")
                 .GetProperty("labels")
-                .GetProperty("pole.io/resource-deployment-id")
+                .GetProperty("vpole.cloud/resource-deployment-id")
                 .GetString());
         var repair = Json(manifests.RepairScript!).GetProperty("spec");
         Assert.Contains("volume.fix.replication -apply", repair.GetProperty("script").GetString());
@@ -109,7 +109,7 @@ public sealed class SeaweedFSClusterManifestsTests
         Assert.Equal("Forbid", repair.GetProperty("concurrencyPolicy").GetString());
         Assert.Equal(
             "deployment",
-            repair.GetProperty("clusterPodLabels").GetProperty("pole.io/resource-deployment-id").GetString());
+            repair.GetProperty("clusterPodLabels").GetProperty("vpole.cloud/resource-deployment-id").GetString());
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class SeaweedFSClusterManifestsTests
         var bundle = SeaweedFSClusterManifests.Build(options);
         Assert.DoesNotContain("private-secret", KubernetesJson.Serialize(bundle));
         Assert.DoesNotContain("metadata-secret", KubernetesJson.Serialize(bundle));
-        Assert.Equal("deployment", filer.Metadata.Labels["pole.io/resource-deployment-id"]);
+        Assert.Equal("deployment", filer.Metadata.Labels["vpole.cloud/resource-deployment-id"]);
     }
 
     [Fact]

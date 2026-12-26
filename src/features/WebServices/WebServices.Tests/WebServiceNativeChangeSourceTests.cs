@@ -130,7 +130,7 @@ public sealed class WebServiceNativeChangeSourceTests
         await NextAsync(changes, ResourceDeploymentObservationChangeKind.SourceReady);
         var oldWarning = api.Stream("events", "pod-00");
         var removed = api.Pod("pod-00");
-        removed.Metadata.Labels["pole.io/resource-id"] = "foreign-native-canary";
+        removed.Metadata.Labels["vpole.cloud/resource-id"] = "foreign-native-canary";
         removed.Metadata.ResourceVersion = "pod-delete";
         api.Stream("pods").Write(NativeObservationTestApi.Frame("DELETED", removed));
         await NextAsync(changes, ResourceDeploymentObservationChangeKind.Invalidated);
@@ -158,7 +158,7 @@ public sealed class WebServiceNativeChangeSourceTests
         var podWarning = api.Stream("events", "pod-00");
         var replicaWarning = api.Stream("events", "replica");
         var removed = api.Replica("replica", "controller");
-        removed.Metadata.Labels["pole.io/tenant-id"] = "foreign";
+        removed.Metadata.Labels["vpole.cloud/tenant-id"] = "foreign";
         removed.Metadata.ResourceVersion = "replica-deleted";
         api.Stream("replicasets").Write(NativeObservationTestApi.Frame("DELETED", removed));
         await NextAsync(changes, ResourceDeploymentObservationChangeKind.Invalidated);

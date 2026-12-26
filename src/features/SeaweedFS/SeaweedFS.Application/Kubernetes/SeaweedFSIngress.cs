@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
 
@@ -13,9 +14,9 @@ internal sealed class SeaweedFSIngress(
 {
     private static ImmutableDictionary<string, string> Labels(ResourceIngressPolicyRequest request) =>
         ImmutableDictionary<string, string>.Empty
-            .Add("pole.io/tenant-id", request.TenantId)
-            .Add("pole.io/runtime-cell-id", request.RuntimeCellId)
-            .Add("pole.io/resource-deployment-id", request.ResourceDeploymentId);
+            .Add(PoleMetadataKeys.TenantId, request.TenantId)
+            .Add(PoleMetadataKeys.RuntimeCellId, request.RuntimeCellId)
+            .Add(PoleMetadataKeys.ResourceDeploymentId, request.ResourceDeploymentId);
 
     internal static readonly int[] InternalPorts = [5432, 8333, 8444, 8888, 9333, 18444, 18888, 19333];
     private static readonly int[] OperatorPorts = [9333, 8888, 19333, 18888, 18444];

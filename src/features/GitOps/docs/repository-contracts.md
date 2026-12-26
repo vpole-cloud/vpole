@@ -59,7 +59,8 @@ this phase-aware planning on every poll and Sync, including the same commit.
 
 ## YAML identity and coverage
 
-Envelope: `apiVersion: pole.io/v1alpha1`, `kind`, `metadata.name`, `spec`. Unknown properties are rejected.
+Envelope: `apiVersion: gitops.vpole.cloud/v1alpha1`, `kind`, `metadata.name`, `spec`. Unknown properties are rejected.
+Another `apiVersion` is refused with the code `UnsupportedApiVersion`, and nothing of the snapshot is applied.
 Names are immutable technical names, unique by `(tenant, kind, name)`; group and isolation are admission
 constraints, not address qualifiers. References are tenant-local, may cross source ownership, and never
 transfer it. Accepted IDs remain pinned; name reuse cannot silently rebind an accepted declaration.

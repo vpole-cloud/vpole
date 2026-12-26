@@ -17,7 +17,7 @@ public abstract partial class DeclarativePipelineTestBase
         new(
             "zone.yaml",
             $$"""
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: DomainZone
               metadata:
                 name: company-zone

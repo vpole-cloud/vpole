@@ -116,7 +116,7 @@ public sealed class BackupPolicyDeclarationTests(
         new(
             "policy.yaml",
             $$"""
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: BackupPolicy
               metadata: { name: nightly }
               spec:
@@ -128,7 +128,7 @@ public sealed class BackupPolicyDeclarationTests(
         new(
             "storage-keys.yaml",
             """
-            apiVersion: pole.io/v1alpha1
+            apiVersion: gitops.vpole.cloud/v1alpha1
             kind: Secret
             metadata: { name: storage-keys }
             spec:
@@ -143,7 +143,7 @@ public sealed class BackupPolicyDeclarationTests(
     private static ManifestFile Destination(string name) => new(
         name + ".yaml",
         $$"""
-          apiVersion: pole.io/v1alpha1
+          apiVersion: gitops.vpole.cloud/v1alpha1
           kind: BackupDestination
           metadata: { name: {{name}} }
           spec:
@@ -154,7 +154,7 @@ public sealed class BackupPolicyDeclarationTests(
             prefix: {{name}}
             credentials: { secret: storage-keys, accessKeyIdKey: access, secretAccessKeyKey: secret }
           ---
-          apiVersion: pole.io/v1alpha1
+          apiVersion: gitops.vpole.cloud/v1alpha1
           kind: SecretBinding
           metadata: { name: {{name}}-access }
           spec:

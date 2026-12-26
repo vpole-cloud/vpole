@@ -65,9 +65,9 @@ public sealed class PostgresClusterDeploymentManagerTests
         Assert.Equal(ProjectionName, replaced["spec"]!["superuserSecret"]!["name"]!.GetValue<string>());
         Assert.Equal(Metadata(created)["uid"]!.GetValue<string>(), Metadata(replaced)["uid"]!.GetValue<string>());
         var labels = Metadata(replaced)["labels"]!;
-        Assert.Equal("cell-b", labels["pole.io/runtime-cell-id"]!.GetValue<string>());
-        Assert.Equal("scope", labels["pole.io/isolation-scope-id"]!.GetValue<string>());
-        Assert.Equal("deployment", labels["pole.io/resource-deployment-id"]!.GetValue<string>());
+        Assert.Equal("cell-b", labels["vpole.cloud/runtime-cell-id"]!.GetValue<string>());
+        Assert.Equal("scope", labels["vpole.cloud/isolation-scope-id"]!.GetValue<string>());
+        Assert.Equal("deployment", labels["vpole.cloud/resource-deployment-id"]!.GetValue<string>());
         Assert.Equal(1, replaced["status"]!["readyInstances"]!.GetValue<int>());
         Assert.DoesNotContain(api.Requests, request => request.Resource == "secrets");
     }

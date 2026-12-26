@@ -31,7 +31,7 @@ public sealed class PostgresCustomResourceWatchTests
         Assert.Equal("/apis/postgresql.cnpg.io/v1/namespaces/owned/clusters", uri.AbsolutePath);
         var query = Uri.UnescapeDataString(uri.Query);
         Assert.Contains("fieldSelector=metadata.name=pg-owned", query);
-        Assert.Contains("labelSelector=pole.io/tenant-id=tenant", query);
+        Assert.Contains("labelSelector=vpole.cloud/tenant-id=tenant", query);
         Assert.Contains("resourceVersion=collection/opaque", query);
         Assert.Contains("allowWatchBookmarks=true", query);
         stream.Write(
@@ -115,7 +115,7 @@ public sealed class PostgresCustomResourceWatchTests
                 "clusters",
                 continueParameter: continuation,
                 fieldSelector: "metadata.name=pg-owned",
-                labelSelector: "pole.io/tenant-id=tenant",
+                labelSelector: "vpole.cloud/tenant-id=tenant",
                 limit: 100,
                 cancellationToken: token);
             var metadata = page.GetProperty("metadata");
@@ -144,7 +144,7 @@ public sealed class PostgresCustomResourceWatchTests
                            "clusters",
                            allowWatchBookmarks: true,
                            fieldSelector: "metadata.name=pg-owned",
-                           labelSelector: "pole.io/tenant-id=tenant",
+                           labelSelector: "vpole.cloud/tenant-id=tenant",
                            resourceVersion: version,
                            timeoutSeconds: 300,
                            onError: error,

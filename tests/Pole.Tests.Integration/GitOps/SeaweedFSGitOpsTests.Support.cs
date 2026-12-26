@@ -108,7 +108,7 @@ public abstract partial class DeclarativePipelineTestBase
         new(
             "seaweedfs.yaml",
             $$"""
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: SeaweedFSService
               metadata:
                 name: media
@@ -124,7 +124,7 @@ public abstract partial class DeclarativePipelineTestBase
                 {{(metadata is null ? "" : $"metadata: {{ postgresCluster: {metadata} }}")}}
                 tags: [production, media]
               ---
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: ResourceGroup
               metadata:
                 name: objects

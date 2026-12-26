@@ -89,14 +89,19 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         Assert.False(await _native.ApplyCustomAsync(_client, _claim, "databases", desired, Current, default));
         Assert.Null(Database());
 
-        SeedDatabase(_claim, item => item["metadata"]!["labels"]!["pole.io/tenant-id"] = Id());
+        SeedDatabase(_claim, item => item["metadata"]!["labels"]!["vpole.cloud/tenant-id"] = Id());
         await AssertRefusedAsync();
 
-        _api.Modify(Cnpg, "databases", Namespace, Name(_claim), item =>
-        {
-            item["metadata"]!["labels"]!["pole.io/tenant-id"] = _claim.TenantId;
-            item["metadata"]!["annotations"]![PostgresManagedDatabaseManifests.RevisionAnnotation] = "5";
-        });
+        _api.Modify(
+            Cnpg,
+            "databases",
+            Namespace,
+            Name(_claim),
+            item =>
+            {
+                item["metadata"]!["labels"]!["vpole.cloud/tenant-id"] = _claim.TenantId;
+                item["metadata"]!["annotations"]![PostgresManagedDatabaseManifests.RevisionAnnotation] = "5";
+            });
         await AssertRefusedAsync();
 
         _api.Modify(Cnpg, "databases", Namespace, Name(_claim), item =>
@@ -163,18 +168,21 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
 
         var policy = _api.Get<V1NetworkPolicy>("source-cell", name)!;
         Assert.Equal(["Egress"], policy.Spec.PolicyTypes);
-        Assert.Equal(source.DeploymentId, policy.Spec.PodSelector.MatchLabels["pole.io/resource-deployment-id"]);
+        Assert.Equal(source.DeploymentId, policy.Spec.PodSelector.MatchLabels["vpole.cloud/resource-deployment-id"]);
         var rule = Assert.Single(policy.Spec.Egress);
         Assert.Equal("5432", Assert.Single(rule.Ports).Port.Value);
         var cluster = Assert.Single(rule.To);
         Assert.Equal(Namespace, cluster.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"]);
-        Assert.Equal(_claim.Target.DeploymentId, cluster.PodSelector.MatchLabels["pole.io/resource-deployment-id"]);
+        Assert.Equal(_claim.Target.DeploymentId, cluster.PodSelector.MatchLabels["vpole.cloud/resource-deployment-id"]);
 
         Assert.True(await _native.DeleteEgressPoliciesAsync(_client, _claim, default));
         Assert.Empty(_api.List<V1NetworkPolicy>());
 
-        var foreign = PostgresManagedDatabaseManifests.egressPolicy(_claim, source with { KubernetesNamespace = "foreign" });
-        foreign.Metadata.Labels = new Dictionary<string, string>(foreign.Metadata.Labels) { ["pole.io/tenant-id"] = Id() };
+        var foreign = PostgresManagedDatabaseManifests.egressPolicy(
+            _claim,
+            source with { KubernetesNamespace = "foreign" });
+        foreign.Metadata.Labels = new Dictionary<string, string>(foreign.Metadata.Labels)
+            { ["vpole.cloud/tenant-id"] = Id() };
         _api.Seed(foreign);
         Assert.False(await _native.DeleteEgressPoliciesAsync(_client, _claim, default));
         Assert.NotNull(_api.Get<V1NetworkPolicy>("foreign", name));
@@ -219,9 +227,12 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         var projection = new SecretProjectionReference(Id(), "managed-login", 4);
 
         Assert.False(await Verify(probe, cluster, projection, "41"));
-        Assert.NotNull(_api.Get<V1NetworkPolicy>(Namespace, PostgresManagedDatabaseProbeManifests.policyName(_claim)));
+        var policy = _api.Get<V1NetworkPolicy>(Namespace, PostgresManagedDatabaseProbeManifests.policyName(_claim))!;
         var job = _api.Get<V1Job>(Namespace, PostgresManagedDatabaseProbeManifests.name(_claim))!;
         Assert.EndsWith(":4:41", job.Metadata.Annotations[PostgresManagedDatabaseProbeManifests.TokenAnnotation]);
+        Assert.All(
+            Assert.Single(Assert.Single(policy.Spec.Ingress).FromProperty).PodSelector.MatchLabels,
+            pair => Assert.Equal(pair.Value, job.Spec.Template.Metadata.Labels[pair.Key]));
         Assert.Equal("OnFailure", job.Spec.Template.Spec.RestartPolicy);
         Assert.Equal(3, job.Spec.BackoffLimit);
         Assert.Equal(180, job.Spec.ActiveDeadlineSeconds);
@@ -309,10 +320,10 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
                 ["uid"] = ClusterUid,
                 ["labels"] = new JsonObject
                 {
-                    ["pole.io/tenant-id"] = claim.TenantId,
-                    ["pole.io/runtime-cell-id"] = claim.Target.RuntimeCellId,
-                    ["pole.io/resource-deployment-id"] = claim.Target.DeploymentId,
-                    ["pole.io/resource-id"] = claim.ClusterId,
+                    ["vpole.cloud/tenant-id"] = claim.TenantId,
+                    ["vpole.cloud/runtime-cell-id"] = claim.Target.RuntimeCellId,
+                    ["vpole.cloud/resource-deployment-id"] = claim.Target.DeploymentId,
+                    ["vpole.cloud/resource-id"] = claim.ClusterId,
                 },
             },
             ["spec"] = new JsonObject

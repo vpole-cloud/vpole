@@ -1,4 +1,4 @@
-apiVersion: pole.io/v1alpha1
+apiVersion: gitops.vpole.cloud/v1alpha1
 kind: WebService
 metadata:
   name: lifecycle-renamed-api

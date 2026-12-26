@@ -14,7 +14,7 @@ namespace Pole.Features.GitOps.Compiler.Tests;
 public sealed class ManifestCompilerTests
 {
     private const string Valid = """
-                                 apiVersion: pole.io/v1alpha1
+                                 apiVersion: gitops.vpole.cloud/v1alpha1
                                  kind: Widget
                                  metadata:
                                    name: demo
@@ -26,7 +26,7 @@ public sealed class ManifestCompilerTests
         new(new DeclarativeProviderRegistry([new TestProvider(normalize)]));
 
     private static string Manifest(string spec) =>
-        $"{{apiVersion: pole.io/v1alpha1, kind: Widget, metadata: {{name: demo}}, spec: {spec}}}";
+        $"{{apiVersion: gitops.vpole.cloud/v1alpha1, kind: Widget, metadata: {{name: demo}}, spec: {spec}}}";
 
     private static JsonElement ReadAndWrite<T>(JsonElement spec)
         where T : class => DeclarationJson.Write(DeclarationJson.Read<T>(spec));
@@ -50,11 +50,27 @@ public sealed class ManifestCompilerTests
                 ]);
         Assert.True(restored.Valid);
         Assert.Equal(declaration.Hash, Assert.Single(restored.Declarations).Hash);
-        Assert.False(Compiler().Restore("pole.io/v999", []).Valid);
+        Assert.False(Compiler().Restore("gitops.vpole.cloud/v999", []).Valid);
         Assert.False(
             Compiler()
                 .Restore(SnapshotSchema.ApiVersion, [new AcceptedManifestDeclaration("Unknown", "demo", "{}")])
                 .Valid);
+    }
+
+    [Theory]
+    // The API group before the project moved to its own domain.
+    [InlineData("pole.io/v1alpha1")]
+    [InlineData("gitops.vpole.cloud/v2")]
+    [InlineData("")]
+    public void Another_api_version_is_named_as_the_reason(string apiVersion)
+    {
+        var result = Compiler()
+            .Compile([new ManifestFile("old.yaml", Valid.Replace(SnapshotSchema.ApiVersion, apiVersion))]);
+
+        Assert.Equal(
+            new DeclarationDiagnostic("old.yaml", 1, "apiVersion", "UnsupportedApiVersion"),
+            Assert.Single(result.Diagnostics));
+        Assert.Empty(result.Declarations);
     }
 
     [Fact]
@@ -76,7 +92,7 @@ public sealed class ManifestCompilerTests
     }
 
     [Theory]
-    [InlineData("apiVersion: pole.io/v1alpha1", "apiVersion: pole.io/v2")]
+    [InlineData("apiVersion: gitops.vpole.cloud/v1alpha1", "apiVersion: gitops.vpole.cloud/v2")]
     [InlineData("kind: Widget", "kind: Unknown")]
     [InlineData("name: demo", "name: Demo")]
     [InlineData("name: demo", "name: demo-")]

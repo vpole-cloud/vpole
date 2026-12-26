@@ -88,7 +88,7 @@ public sealed class RedisNativeObservationKubernetesTests(
             (await RedisKubernetesResourceManager.ApplyAsync(
                 client,
                 manifest,
-                RedisResourceDeploymentMetadata.Create(deploymentId, cellId, targetId, 1, DateTime.UtcNow),
+                RedisResourceDeploymentMetadata.Create(1, DateTime.UtcNow),
                 deadline.Token)).Value);
         var controller = await client.AppsV1.ReadNamespacedStatefulSetAsync(
             resource.Name,
@@ -208,7 +208,7 @@ public sealed class RedisNativeObservationKubernetesTests(
                                 uid = binding,
                                 labels = new Dictionary<string, string>
                                 {
-                                    ["pole.io/resource-id"] = "observation-test-foreign",
+                                    ["vpole.cloud/resource-id"] = "observation-test-foreign",
                                 },
                             },
                         }),

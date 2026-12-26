@@ -100,7 +100,7 @@ public sealed class SeaweedFSDeploymentAdapterTests
         Assert.Equal(
             "3",
             (string?)scenario.Get("seaweeds", scenario.Name)!["metadata"]!["annotations"]![
-                "pole.io/desired-generation"]);
+                "vpole.cloud/desired-generation"]);
     }
 
     [Fact]
@@ -421,7 +421,7 @@ public sealed class SeaweedFSDeploymentAdapterTests
     public async Task Apply_and_delete_refuse_an_object_owned_by_another_deployment()
     {
         using var scenario = new SeaweedFSKubernetesScenario();
-        scenario.AddOwned("seaweeds", scenario.Name, "pole.io/resource-deployment-id");
+        scenario.AddOwned("seaweeds", scenario.Name, "vpole.cloud/resource-deployment-id");
         await Assert.ThrowsAsync<InvalidOperationException>(() => scenario.Adapter.ApplyAsync(scenario.Context));
         scenario.StartPurge(Now);
         await Assert.ThrowsAsync<InvalidOperationException>(() => scenario.Adapter.DeleteAsync(scenario.Context));
@@ -441,7 +441,7 @@ public sealed class SeaweedFSDeploymentAdapterTests
         Assert.Equal(
             "4",
             (string?)scenario.Get("seaweeds", scenario.Name)!["metadata"]!["annotations"]![
-                "pole.io/desired-generation"]);
+                "vpole.cloud/desired-generation"]);
     }
 
     private static void AddPod(

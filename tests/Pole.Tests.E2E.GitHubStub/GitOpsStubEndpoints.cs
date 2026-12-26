@@ -37,7 +37,7 @@ public sealed class GitOpsStubState
     {
         var version = Version(commit) ?? throw new ArgumentException("Unknown fixture commit.", nameof(commit));
         var yaml = $"""
-                    apiVersion: pole.io/v1alpha1
+                    apiVersion: gitops.vpole.cloud/v1alpha1
                     kind: ResourceGroup
                     metadata:
                       name: gitops-e2e

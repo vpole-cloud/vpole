@@ -137,9 +137,6 @@ public sealed class WebServiceKubernetesTests(
                 manifest,
                 WebServiceResourceDeploymentMetadata.Create(
                     $"release-{generation}",
-                    "deployment-44",
-                    "cell-44",
-                    "target-44",
                     generation,
                     generation,
                     DateTime.UtcNow))).Value);

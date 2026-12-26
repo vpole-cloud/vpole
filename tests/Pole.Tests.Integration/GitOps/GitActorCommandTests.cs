@@ -276,7 +276,7 @@ public sealed class GitActorCommandTests(
             new ManifestFile(
                 "gadget.yaml",
                 """
-                apiVersion: pole.io/v1alpha1
+                apiVersion: gitops.vpole.cloud/v1alpha1
                 kind: CommandGadget
                 metadata:
                   name: gadget

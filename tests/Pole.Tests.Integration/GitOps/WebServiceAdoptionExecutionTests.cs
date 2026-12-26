@@ -200,7 +200,7 @@ public sealed class WebServiceAdoptionExecutionTests(
         JsonSerializer.Serialize(
             new
             {
-                apiVersion = "pole.io/v1alpha1",
+                apiVersion = "gitops.vpole.cloud/v1alpha1",
                 kind,
                 metadata = new { name },
                 spec,

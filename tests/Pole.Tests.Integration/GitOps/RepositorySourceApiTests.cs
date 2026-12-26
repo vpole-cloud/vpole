@@ -180,7 +180,7 @@ public sealed class RepositorySourceApiCoreTests(
             [
                 new ManifestFile(
                     "group.yaml",
-                    "apiVersion: pole.io/v1alpha1\nkind: ResourceGroup\nmetadata: {name: demo}\nspec: {}"),
+                    "apiVersion: gitops.vpole.cloud/v1alpha1\nkind: ResourceGroup\nmetadata: {name: demo}\nspec: {}"),
             ]);
         Assert.Equal(RepositoryRunStatus.Queued, source.Status);
         Assert.Equal(1, source.Synchronization.RequestedGeneration);
@@ -284,7 +284,7 @@ public sealed class RepositorySourceApiCoreTests(
         {
             new ManifestFile(
                 "group.yaml",
-                "apiVersion: pole.io/v1alpha1\nkind: ResourceGroup\nmetadata: {name: demo}\nspec: {}"),
+                "apiVersion: gitops.vpole.cloud/v1alpha1\nkind: ResourceGroup\nmetadata: {name: demo}\nspec: {}"),
         };
         var source = await Create(files: files);
         await Run(source.Id);
@@ -348,7 +348,7 @@ public sealed class RepositorySourceApiCoreTests(
             [
                 new ManifestFile(
                     "group.yaml",
-                    "apiVersion: pole.io/v1alpha1\nkind: ResourceGroup\nmetadata: {name: owned}\nspec: {}"),
+                    "apiVersion: gitops.vpole.cloud/v1alpha1\nkind: ResourceGroup\nmetadata: {name: owned}\nspec: {}"),
             ]);
         await Run(owned.Id);
         using var ownedDeletion = await Client.DeleteAsync($"{Root}/{owned.Id}?expectedRevision=1");

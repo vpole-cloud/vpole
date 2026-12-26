@@ -17,12 +17,6 @@ public static class KubernetesWorkloadObservation
     private const string PodTemplateHashLabel = "pod-template-hash";
     private const string ControllerRevisionLabel = "controller-revision-hash";
 
-    /// <summary>
-    ///     The placement generation that was applied. The controller carries it on itself, so a release that leaves the pod
-    ///     template alone keeps its pods.
-    /// </summary>
-    public const string GenerationAnnotation = "pole.server/deploymentGeneration";
-
     /// <summary>The image would run as root, which runtime cells do not allow.</summary>
     public const string ImageRunsAsRoot = "ImageRunsAsRoot";
 
@@ -93,7 +87,7 @@ public static class KubernetesWorkloadObservation
         IEnumerable<V1ReplicaSet> owned,
         bool truncated,
         long generation) =>
-        !truncated && Generation(deployment.Metadata, GenerationAnnotation) == generation &&
+        !truncated && Generation(deployment.Metadata, PoleMetadataKeys.DeploymentGeneration) == generation &&
         CurrentReplicaSet(deployment, owned)?.Metadata.Uid is { } current
             ? pod => ControlledBy(pod.Metadata, new HashSet<string>([current], StringComparer.Ordinal))
             : _ => false;
@@ -103,7 +97,7 @@ public static class KubernetesWorkloadObservation
     ///     controller computed for the current template. No pod is current until the controller has seen that template.
     /// </summary>
     internal static Func<V1Pod, bool> CurrentPods(V1StatefulSet controller, long generation) =>
-        Generation(controller.Metadata, GenerationAnnotation) == generation &&
+        Generation(controller.Metadata, PoleMetadataKeys.DeploymentGeneration) == generation &&
         controller.Status is { UpdateRevision: { Length: > 0 } revision } status &&
         status.ObservedGeneration >= controller.Metadata.Generation
             ? pod => pod.Metadata.Labels?.TryGetValue(ControllerRevisionLabel, out var actual) == true &&
@@ -148,7 +142,7 @@ public static class KubernetesWorkloadObservation
             controller.Metadata,
             owned.Select(replica => replica.Metadata.Uid).ToHashSet(StringComparer.Ordinal),
             CurrentPods(controller, owned, !string.IsNullOrEmpty(replicas.Metadata.ContinueProperty), generation),
-            Generation(controller.Metadata, GenerationAnnotation) == generation &&
+            Generation(controller.Metadata, PoleMetadataKeys.DeploymentGeneration) == generation &&
             status?.ObservedGeneration >= controller.Metadata.Generation &&
             string.IsNullOrEmpty(replicas.Metadata.ContinueProperty),
             controller.Spec.Replicas ?? 1,
@@ -214,7 +208,7 @@ public static class KubernetesWorkloadObservation
             controller.Metadata,
             new HashSet<string>([controller.Metadata.Uid], StringComparer.Ordinal),
             CurrentPods(controller, generation),
-            Generation(controller.Metadata, GenerationAnnotation) == generation &&
+            Generation(controller.Metadata, PoleMetadataKeys.DeploymentGeneration) == generation &&
             status?.ObservedGeneration >= controller.Metadata.Generation &&
             !string.IsNullOrEmpty(status.UpdateRevision) && status.CurrentRevision == status.UpdateRevision,
             controller.Spec.Replicas ?? 1,

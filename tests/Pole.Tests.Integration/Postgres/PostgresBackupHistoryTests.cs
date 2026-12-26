@@ -172,8 +172,8 @@ public sealed class PostgresBackupHistoryTests
             native["metadata"]!["resourceVersion"] = "native-version";
             native["metadata"]!["annotations"] = new JsonObject
             {
-                ["backups.pole.io/policy-id"] = "policy", ["backups.pole.io/policy-revision"] = "2",
-                ["backups.pole.io/retired"] = suspended ? "true" : "false"
+                ["backups.vpole.cloud/policy-id"] = "policy", ["backups.vpole.cloud/policy-revision"] = "2",
+                ["backups.vpole.cloud/retired"] = suspended ? "true" : "false"
             };
             return native.ToJsonString();
         },

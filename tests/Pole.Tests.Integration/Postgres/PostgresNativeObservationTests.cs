@@ -67,14 +67,14 @@ public sealed class PostgresNativeObservationTests
     }
 
     [Theory]
-    [InlineData("pole.io/tenant-id")]
-    [InlineData("pole.io/resource-group-id")]
-    [InlineData("pole.io/isolation-scope-id")]
-    [InlineData("pole.io/runtime-cell-id")]
-    [InlineData("pole.io/deployment-target-id")]
-    [InlineData("pole.io/resource-type")]
-    [InlineData("pole.io/resource-id")]
-    [InlineData("pole.io/resource-deployment-id")]
+    [InlineData("vpole.cloud/tenant-id")]
+    [InlineData("vpole.cloud/resource-group-id")]
+    [InlineData("vpole.cloud/isolation-scope-id")]
+    [InlineData("vpole.cloud/runtime-cell-id")]
+    [InlineData("vpole.cloud/deployment-target-id")]
+    [InlineData("vpole.cloud/resource-type")]
+    [InlineData("vpole.cloud/resource-id")]
+    [InlineData("vpole.cloud/resource-deployment-id")]
     [InlineData("namespace")]
     [InlineData("uid")]
     public async Task CNPG_foreign_controller_cannot_be_adopted_from_name_or_inherited_child_labels(string mismatch)
@@ -98,7 +98,7 @@ public sealed class PostgresNativeObservationTests
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var changes = Source(api, client).WatchAsync(api.Context, cancellation.Token).GetAsyncEnumerator();
         await NextAsync(changes, ResourceDeploymentObservationChangeKind.SourceReady);
-        api.ControllerMismatch = "pole.io/tenant-id";
+        api.ControllerMismatch = "vpole.cloud/tenant-id";
         api.Stream(api.ControllerKind).Write(api.ControllerFrame("DELETED"));
         Assert.True(await changes.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)));
         Assert.Equal(ResourceDeploymentObservationChangeKind.BindingChanged, changes.Current.Kind);
@@ -664,7 +664,8 @@ internal sealed class PostgresNativeTestApi : DelegatingHandler
         NamespaceProperty = "owned",
         Generation = 2,
         ResourceVersion = "opaque-" + uid,
-        Labels = new Dictionary<string, string>(Identity.ToDictionary()) { ["pole.io/deployment-generation"] = "2" },
+        Labels = new Dictionary<string, string>(Identity.ToDictionary())
+            { ["vpole.cloud/deployment-generation"] = "2" },
         Annotations = new Dictionary<string, string> { ["raw-native-canary"] = "native-canary-secret" },
         OwnerReferences = parent is null
             ? []
@@ -810,7 +811,7 @@ internal sealed class PostgresNativeTestApi : DelegatingHandler
     {
         var meta = Metadata(uid, uid, parent);
         if (IntentMismatch == "generation")
-            meta.Labels["pole.io/deployment-generation"] = "1";
+            meta.Labels["vpole.cloud/deployment-generation"] = "1";
         return new V1Pod
         {
             ApiVersion = "v1",

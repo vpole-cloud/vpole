@@ -12,6 +12,7 @@
     <ItemGroup>
         <InternalsVisibleTo Include="Pole.Features.WebServices.Tests.Integration"/>
         <InternalsVisibleTo Include="Pole.Features.WebServices.Tests"/>
+        <InternalsVisibleTo Include="Pole.Tests.Integration"/>
     </ItemGroup>
 
     <ItemGroup>

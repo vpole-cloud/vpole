@@ -11,7 +11,7 @@ namespace Pole.Features.SeaweedFS.Tests;
 
 public sealed class SeaweedFSForcedCleanupTests
 {
-    private static readonly Dictionary<string, string> Ownership = new() { ["pole.io/resource-id"] = "instance" };
+    private static readonly Dictionary<string, string> Ownership = new() { ["vpole.cloud/resource-id"] = "instance" };
 
     [Fact]
     public async Task Forced_delete_clears_finalizers_that_the_operator_cannot_complete()
@@ -26,7 +26,7 @@ public sealed class SeaweedFSForcedCleanupTests
                 {
                     ["name"] = "bucket",
                     ["namespace"] = Namespace,
-                    ["labels"] = new JsonObject { ["pole.io/resource-id"] = "instance" },
+                    ["labels"] = new JsonObject { ["vpole.cloud/resource-id"] = "instance" },
                     ["finalizers"] = new JsonArray(OperatorFinalizer),
                 },
             });

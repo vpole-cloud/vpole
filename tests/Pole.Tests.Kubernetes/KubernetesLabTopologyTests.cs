@@ -22,13 +22,16 @@ public sealed class KubernetesLabTopologyTests(
     {
         var nodes = await fixture.Client.CoreV1.ListNodeAsync();
         var pools = nodes.Items
-            .Where(node => node.Metadata.Labels.ContainsKey("pole.dev/compute-pool"))
-            .ToDictionary(node => node.Metadata.Labels["pole.dev/compute-pool"], node => node, StringComparer.Ordinal);
+            .Where(node => node.Metadata.Labels.ContainsKey("vpole.cloud/compute-pool"))
+            .ToDictionary(
+                node => node.Metadata.Labels["vpole.cloud/compute-pool"],
+                node => node,
+                StringComparer.Ordinal);
 
         Assert.Equal(["general", "isolated", "memory"], pools.Keys.Order(StringComparer.Ordinal).ToArray());
         Assert.Contains(
             pools["isolated"].Spec.Taints,
-            taint => taint.Key == "pole.dev/dedicated" && taint.Value == "isolated" && taint.Effect == "NoSchedule");
+            taint => taint.Key == "vpole.cloud/dedicated" && taint.Value == "isolated" && taint.Effect == "NoSchedule");
     }
 
     [KubernetesFact("topology")]
@@ -59,8 +62,8 @@ public sealed class KubernetesLabTopologyTests(
         var generalNode = await fixture.Client.CoreV1.ReadNodeAsync(general.Spec.NodeName);
         var isolatedNode = await fixture.Client.CoreV1.ReadNodeAsync(isolated.Spec.NodeName);
 
-        Assert.Equal("general", generalNode.Metadata.Labels["pole.dev/compute-pool"]);
-        Assert.Equal("isolated", isolatedNode.Metadata.Labels["pole.dev/compute-pool"]);
+        Assert.Equal("general", generalNode.Metadata.Labels["vpole.cloud/compute-pool"]);
+        Assert.Equal("isolated", isolatedNode.Metadata.Labels["vpole.cloud/compute-pool"]);
     }
 
     private static V1Pod BuildPod(
@@ -84,7 +87,7 @@ public sealed class KubernetesLabTopologyTests(
             NodeSelector = new Dictionary<string, string>
             {
                 ["kubernetes.io/arch"] = architecture,
-                ["pole.dev/compute-pool"] = useAffinity ? "isolated" : pool,
+                ["vpole.cloud/compute-pool"] = useAffinity ? "isolated" : pool,
             },
             Affinity = useAffinity
                 ? new V1Affinity
@@ -101,7 +104,7 @@ public sealed class KubernetesLabTopologyTests(
                                     [
                                         new V1NodeSelectorRequirement
                                         {
-                                            Key = "pole.dev/compute-pool",
+                                            Key = "vpole.cloud/compute-pool",
                                             OperatorProperty = "In",
                                             Values = [pool],
                                         },
@@ -117,7 +120,7 @@ public sealed class KubernetesLabTopologyTests(
                 [
                     new V1Toleration
                     {
-                        Key = "pole.dev/dedicated",
+                        Key = "vpole.cloud/dedicated",
                         OperatorProperty = "Equal",
                         Value = "isolated",
                         Effect = "NoSchedule",

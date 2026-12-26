@@ -7,6 +7,7 @@ using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceConnections.Application;
 using Pole.Features.ResourceConnections.Application.Connections;
@@ -144,7 +145,7 @@ public sealed class ResourceConnectionPolicyTargetTests
             fixture.Api.List<V1NetworkPolicy>().Where(policy => policy.Spec.Egress is not null),
             policy => Assert.Equal(
                 "new-destination-cell",
-                policy.Spec.Egress[0].To[0].NamespaceSelector.MatchLabels["pole.io/runtime-cell-id"]));
+                policy.Spec.Egress[0].To[0].NamespaceSelector.MatchLabels["vpole.cloud/runtime-cell-id"]));
     }
 
     [Fact]
@@ -569,7 +570,7 @@ public sealed class ResourceConnectionPolicyTargetTests
                 .Ingress
                 .Single()
                 .FromProperty
-                .Select(peer => peer.PodSelector.MatchLabels[ResourceConnectionPolicyManifestBuilder.DeploymentLabel]);
+                .Select(peer => peer.PodSelector.MatchLabels[PoleMetadataKeys.ResourceDeploymentId]);
 
         public string EgressKey(string sourceNamespace, string sourceDeployment) =>
             $"{sourceNamespace}/{ResourceConnectionPolicyManifestBuilder.EgressPolicyName(Connection.Id, sourceDeployment)}";

@@ -13,7 +13,7 @@ public abstract partial class DeclarativePipelineTestBase
         new(
             "group.yaml",
             """
-            apiVersion: pole.io/v1alpha1
+            apiVersion: gitops.vpole.cloud/v1alpha1
             kind: ResourceGroup
             metadata:
               name: drift-group

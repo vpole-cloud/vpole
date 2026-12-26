@@ -15,7 +15,7 @@ public sealed partial class PoleE2EFixture
     {
         var placement = await GitOpsPlacementAsync(webServiceId, ct);
         var ns = await GitOpsNamespaceAsync(placement, ct);
-        var selector = $"pole.io/resource-deployment-id={placement["_id"].AsObjectId}";
+        var selector = $"vpole.cloud/resource-deployment-id={placement["_id"].AsObjectId}";
         Assert.Empty(
             (await KubernetesClient.AppsV1.ListNamespacedDeploymentAsync(ns, labelSelector: selector, cancellationToken: ct))
             .Items);
@@ -84,7 +84,7 @@ public sealed partial class PoleE2EFixture
                 })
             .SingleAsync(ct);
         var hostname = binding["Hostname"].AsString;
-        var selector = $"pole.io/resource-deployment-id={placement["_id"].AsObjectId}";
+        var selector = $"vpole.cloud/resource-deployment-id={placement["_id"].AsObjectId}";
         await TestWait.UntilAsync(
             async token =>
             {

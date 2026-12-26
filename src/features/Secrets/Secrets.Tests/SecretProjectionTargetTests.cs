@@ -37,12 +37,12 @@ public sealed class SecretProjectionTargetTests
         Assert.Equal("new", Encoding.UTF8.GetString(fixture.Current!.Data["password"]));
         Assert.IsType<SecretProjectionDesiredStateChanged>(
             (await fixture.Target.ApplyAsync(old, fixture.Manifest("stale"), default)).Value);
-        fixture.Modify(secret => secret.Metadata.Annotations["pole.io/secret-revision"] = "999999999");
+        fixture.Modify(secret => secret.Metadata.Annotations["vpole.cloud/secret-revision"] = "999999999");
         Assert.IsType<SecretProjectionTargetSucceeded>(
             (await fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest("repaired"), default)).Value);
         Assert.Equal(
             fixture.Secret.Revision.ToString(),
-            fixture.Current!.Metadata.Annotations["pole.io/secret-revision"]);
+            fixture.Current!.Metadata.Annotations["vpole.cloud/secret-revision"]);
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class SecretProjectionTargetTests
         fixture.Modify(secret => secret.Data["password"] = "drifted"u8.ToArray());
         await Apply("rotated");
         var dataRepaired = fixture.Current!;
-        fixture.Modify(secret => secret.Metadata.Annotations["pole.io/secret-revision"] = "999999999");
+        fixture.Modify(secret => secret.Metadata.Annotations["vpole.cloud/secret-revision"] = "999999999");
         await Apply("rotated");
         var repaired = fixture.Current!;
         fixture.Api.Delete<V1Secret>(repaired.Metadata.NamespaceProperty, repaired.Metadata.Name);
@@ -98,7 +98,7 @@ public sealed class SecretProjectionTargetTests
         Assert.Equal("rotated", Encoding.UTF8.GetString(rotated.Data["password"]));
         Assert.Equal("rotated", Encoding.UTF8.GetString(dataRepaired.Data["password"]));
         Assert.Equal("rotated", Encoding.UTF8.GetString(repaired.Data["password"]));
-        Assert.Equal(revision, repaired.Metadata.Annotations["pole.io/secret-revision"]);
+        Assert.Equal(revision, repaired.Metadata.Annotations["vpole.cloud/secret-revision"]);
         Assert.NotEqual(initial.Metadata.Uid, recreated.Metadata.Uid);
         Assert.Equal("rotated", Encoding.UTF8.GetString(recreated.Data["password"]));
         Assert.IsType<SecretProjectionTargetSucceeded>(revoked.Value);
@@ -191,7 +191,7 @@ public sealed class SecretProjectionTargetTests
         using var fixture = new Fixture();
         var initial = await fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest("initial"), default);
         Assert.IsType<SecretProjectionTargetSucceeded>(initial.Value);
-        fixture.Modify(secret => secret.Metadata.Labels["pole.io/tenant-id"] = "other-tenant");
+        fixture.Modify(secret => secret.Metadata.Labels["vpole.cloud/tenant-id"] = "other-tenant");
         var prepared = false;
 
         Task<SecretProjectionManifestOutcome> Decrypt(CancellationToken ct)
@@ -203,7 +203,8 @@ public sealed class SecretProjectionTargetTests
         var rejected = await fixture.Target.ApplyAsync(fixture.Projection, Decrypt, default);
         Assert.IsType<SecretProjectionOwnershipConflict>(rejected.Value);
         Assert.False(prepared);
-        var restored = fixture.Modify(secret => secret.Metadata.Labels["pole.io/tenant-id"] = fixture.Secret.TenantId);
+        var restored = fixture.Modify(secret =>
+            secret.Metadata.Labels["vpole.cloud/tenant-id"] = fixture.Secret.TenantId);
         var failed = await fixture.Target.ApplyAsync(fixture.Projection, Decrypt, default);
         Assert.IsType<SecretProjectionDecryptionUnavailable>(failed.Value);
         Assert.True(prepared);

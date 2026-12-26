@@ -120,7 +120,7 @@ public sealed class ResourceGroupAdoptionConcurrencyTests(
                     JsonSerializer.Serialize(
                         new
                         {
-                            apiVersion = "pole.io/v1alpha1",
+                            apiVersion = "gitops.vpole.cloud/v1alpha1",
                             kind = "ResourceGroup",
                             metadata = new { name = group.Name },
                             spec = new { description = group.Description, tags = group.Tags },

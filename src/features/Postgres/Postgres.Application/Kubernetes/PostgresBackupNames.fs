@@ -3,6 +3,8 @@
 
 namespace Pole.Features.Postgres.Application.Kubernetes
 
+open Pole.Features.Core.Kubernetes
+
 [<RequireQualifiedAccess>]
 module PostgresBackupNames =
     [<Literal>]
@@ -15,7 +17,7 @@ module PostgresBackupNames =
     let StorageGroup = "barmancloud.cnpg.io"
 
     [<Literal>]
-    let ArchiveLabel = "pole.io/backup-archive-id"
+    let ArchiveLabel = PoleMetadataKeys.Prefix + "backup-archive-id"
 
     [<Literal>]
     let ArchivePrefix = "archive-"

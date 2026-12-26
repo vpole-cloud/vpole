@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Workloads;
@@ -18,8 +19,8 @@ internal static class FunctionIngressPolicyDefinition
         RequiresIngressPlacement: false,
         ports => ports.SequenceEqual([NetworkPort.Create(FunctionRevisionInKubernetes.AgentPort)]),
         request => ImmutableDictionary<string, string>.Empty
-            .Add("pole.io/tenant-id", request.TenantId)
-            .Add("pole.io/runtime-cell-id", request.RuntimeCellId)
-            .Add("pole.io/resource-deployment-id", request.ResourceDeploymentId),
+            .Add(PoleMetadataKeys.TenantId, request.TenantId)
+            .Add(PoleMetadataKeys.RuntimeCellId, request.RuntimeCellId)
+            .Add(PoleMetadataKeys.ResourceDeploymentId, request.ResourceDeploymentId),
         (_, sources) => sources.Get(FunctionResourceDeployment.GatewaySourceName));
 }

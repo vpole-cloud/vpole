@@ -55,9 +55,6 @@ public sealed class RedisResourceDeploymentAdapter(
                 context.Deployment.ResourceId,
                 context.Deployment.Id));
         var metadata = RedisResourceDeploymentMetadata.Create(
-            context.Deployment.Id,
-            context.Deployment.RuntimeCellId,
-            context.Deployment.Placement.DeploymentTargetId,
             context.Deployment.DesiredGeneration,
             context.Deployment.UpdatedAtUtc);
         var applyResult = await RedisKubernetesResourceManager.ApplyAsync(

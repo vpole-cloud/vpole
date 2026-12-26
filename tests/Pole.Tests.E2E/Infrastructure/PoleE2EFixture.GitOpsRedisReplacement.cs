@@ -30,23 +30,23 @@ public sealed partial class PoleE2EFixture
     {
         var placement = await GitOpsPlacementAsync(redisId, ct);
         var ns = await GitOpsNamespaceAsync(placement, ct);
-        var selector = $"pole.io/resource-id={redisId}," +
-            $"pole.io/resource-deployment-id={placement["_id"].AsObjectId}";
+        var selector = $"vpole.cloud/resource-id={redisId}," +
+            $"vpole.cloud/resource-deployment-id={placement["_id"].AsObjectId}";
         var namespaceLabels = new Dictionary<string, string>
         {
-            ["pole.io/tenant-id"] = Alpha.DefaultTenantId,
-            ["pole.io/resource-group-id"] = placement["ResourceGroupId"].AsObjectId.ToString(),
-            ["pole.io/isolation-scope-id"] = placement["IsolationScopeId"].AsObjectId.ToString(),
-            ["pole.io/runtime-cell-id"] = placement["RuntimeCellId"].AsObjectId.ToString(),
-            ["pole.io/deployment-target-id"] = placement["ResolvedPlacement"]["DeploymentTargetId"]
+            ["vpole.cloud/tenant-id"] = Alpha.DefaultTenantId,
+            ["vpole.cloud/resource-group-id"] = placement["ResourceGroupId"].AsObjectId.ToString(),
+            ["vpole.cloud/isolation-scope-id"] = placement["IsolationScopeId"].AsObjectId.ToString(),
+            ["vpole.cloud/runtime-cell-id"] = placement["RuntimeCellId"].AsObjectId.ToString(),
+            ["vpole.cloud/deployment-target-id"] = placement["ResolvedPlacement"]["DeploymentTargetId"]
                 .AsObjectId
                 .ToString(),
         };
         var workloadLabels = new Dictionary<string, string>(namespaceLabels)
         {
-            ["pole.io/resource-type"] = "Redis",
-            ["pole.io/resource-id"] = redisId,
-            ["pole.io/resource-deployment-id"] = placement["_id"].AsObjectId.ToString(),
+            ["vpole.cloud/resource-type"] = "Redis",
+            ["vpole.cloud/resource-id"] = redisId,
+            ["vpole.cloud/resource-deployment-id"] = placement["_id"].AsObjectId.ToString(),
         };
         GitOpsRedisNativeSnapshot? observed = null;
         await TestWait.UntilAsync(

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Net;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.PrivateAccess.Contracts;
 using Pole.Features.PrivateAccess.Runtime;
 using Pole.Workloads;
@@ -37,10 +38,10 @@ public sealed class PrivateAccessGatewayManifestTests
     {
         var gatewayNamespace = PrivateAccessGatewayManifest.BuildNamespace(Identity);
         Assert.Equal("pole-access-0123456789abcdef01234567-89abcdef0123456701234567", gatewayNamespace.Metadata.Name);
-        Assert.Equal(Identity.TenantId, gatewayNamespace.Metadata.Labels[PrivateAccessGatewayManifest.TenantLabel]);
+        Assert.Equal(Identity.TenantId, gatewayNamespace.Metadata.Labels[PoleMetadataKeys.TenantId]);
         Assert.Equal(
             Identity.DeploymentTargetId,
-            gatewayNamespace.Metadata.Labels[PrivateAccessGatewayManifest.TargetLabel]);
+            gatewayNamespace.Metadata.Labels[PoleMetadataKeys.DeploymentTargetId]);
         Assert.Equal("restricted", gatewayNamespace.Metadata.Labels["pod-security.kubernetes.io/enforce"]);
 
         var baseline = PrivateAccessGatewayManifest.BuildBaseline(Identity);
@@ -114,12 +115,10 @@ public sealed class PrivateAccessGatewayManifestTests
         Assert.Equal(
             Endpoint.KubernetesNamespace,
             destination.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"]);
-        Assert.Equal(
-            Identity.TenantId,
-            destination.NamespaceSelector.MatchLabels[PrivateAccessGatewayManifest.TenantLabel]);
+        Assert.Equal(Identity.TenantId, destination.NamespaceSelector.MatchLabels[PoleMetadataKeys.TenantId]);
         Assert.Equal(
             Endpoint.ResourceDeploymentId,
-            destination.PodSelector.MatchLabels[PrivateAccessGatewayManifest.DeploymentLabel]);
+            destination.PodSelector.MatchLabels[PoleMetadataKeys.ResourceDeploymentId]);
         Assert.Equal("5432", Assert.Single(policy.Spec.Egress[0].Ports).Port.ToString());
         Assert.Equal("192.0.2.8/32", Assert.Single(policy.Spec.Egress[1].To).IpBlock.Cidr);
         Assert.Equal("9444", Assert.Single(policy.Spec.Egress[1].Ports).Port.ToString());
@@ -144,7 +143,7 @@ public sealed class PrivateAccessGatewayManifestTests
         Assert.Equal(Endpoint.KubernetesNamespace, policy.Metadata.NamespaceProperty);
         Assert.Equal(
             Endpoint.ResourceDeploymentId,
-            policy.Spec.PodSelector.MatchLabels[PrivateAccessGatewayManifest.DeploymentLabel]);
+            policy.Spec.PodSelector.MatchLabels[PoleMetadataKeys.ResourceDeploymentId]);
         var rule = Assert.Single(policy.Spec.Ingress);
         Assert.Equal("5432", Assert.Single(rule.Ports).Port.ToString());
         var peer = Assert.Single(rule.FromProperty);

@@ -50,7 +50,7 @@ public sealed class RedisKubernetesTests(
         var outcome = await RedisKubernetesResourceManager.ApplyAsync(
             Kubernetes,
             redisInKubernetes,
-            RedisResourceDeploymentMetadata.Create("deployment-44", "cell-44", "target-44", 1, DateTime.UtcNow));
+            RedisResourceDeploymentMetadata.Create(1, DateTime.UtcNow));
         Assert.IsType<RedisKubernetesApplied>(outcome.Value);
         await WaitForStatefulSetReadyAsync(redis.Name);
 
@@ -159,9 +159,6 @@ public sealed class RedisKubernetesTests(
                 Kubernetes,
                 manifest,
                 RedisResourceDeploymentMetadata.Create(
-                    "deployment-44",
-                    "cell-44",
-                    "target-44",
                     generation,
                     DateTime.UtcNow))).Value);
         var elapsed = Stopwatch.StartNew();

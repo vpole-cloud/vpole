@@ -204,9 +204,6 @@ public sealed class WebServiceResourceDeploymentAdapter(
             };
         var metadata = WebServiceResourceDeploymentMetadata.Create(
             desired.ReleaseId,
-            context.Deployment.Id,
-            context.Deployment.RuntimeCellId,
-            context.Deployment.Placement.DeploymentTargetId,
             context.Deployment.DesiredGeneration,
             desired.ResourceRevision,
             desired.RequestedAtUtc);

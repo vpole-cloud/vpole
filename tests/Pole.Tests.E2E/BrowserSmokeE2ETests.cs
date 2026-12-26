@@ -500,12 +500,15 @@ public sealed class BrowserSmokeE2ETests(
                     cancellation.Token);
                 Assert.Equal(
                     tenantId,
-                    native.GetProperty("metadata").GetProperty("labels").GetProperty("pole.io/tenant-id").GetString());
+                    native.GetProperty("metadata")
+                        .GetProperty("labels")
+                        .GetProperty("vpole.cloud/tenant-id")
+                        .GetString());
                 Assert.Equal(
                     serviceId,
                     native.GetProperty("metadata")
                         .GetProperty("labels")
-                        .GetProperty("pole.io/resource-id")
+                        .GetProperty("vpole.cloud/resource-id")
                         .GetString());
                 services.Add(
                     new JourneyService(
@@ -852,12 +855,15 @@ public sealed class BrowserSmokeE2ETests(
             Assert.NotEqual(mobile.NativeUid, replacementUid);
             Assert.Equal(
                 tenantId,
-                deployment.GetProperty("metadata").GetProperty("labels").GetProperty("pole.io/tenant-id").GetString());
+                deployment.GetProperty("metadata")
+                    .GetProperty("labels")
+                    .GetProperty("vpole.cloud/tenant-id")
+                    .GetString());
             Assert.Equal(
                 replacementId,
                 deployment.GetProperty("metadata")
                     .GetProperty("labels")
-                    .GetProperty("pole.io/resource-id")
+                    .GetProperty("vpole.cloud/resource-id")
                     .GetString());
             replacement = new JourneyService(replacementId, mobile.GroupId, mobile.Name, replacementUid);
             await AssertGroupRegistrationAsync(tenantId, mobile.GroupId, replacement.Id, present: true, ct);

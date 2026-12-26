@@ -191,7 +191,9 @@ public sealed class RepositorySourceDomainTests
     [Fact]
     public void Claim_expiry_and_attempt_fence_reject_stale_completion()
     {
-        var run = NewRun().Pin(Commit).Accept(new GitAcceptedSnapshot(Commit, "hash", "pole.io/v1alpha1", [], []));
+        var run = NewRun()
+            .Pin(Commit)
+            .Accept(new GitAcceptedSnapshot(Commit, "hash", "gitops.vpole.cloud/v1alpha1", [], []));
         RoundTrip(run);
         var first = new GitRunLease("worker-a", 1, Now.AddMinutes(1));
         run = run.Claim(first, Now);

@@ -299,14 +299,14 @@ public sealed class PostgresBackupReconciliationTests
                 api.Remove("clusters", "pg-service");
                 break;
             case "source-ownership":
-                source["metadata"]!["labels"]!["pole.io/tenant-id"] = "another-tenant";
+                source["metadata"]!["labels"]!["vpole.cloud/tenant-id"] = "another-tenant";
                 break;
             case "source-identity":
                 source["metadata"]!["resourceVersion"] = null;
                 break;
             case "policy-revision":
                 source["metadata"]!["annotations"] = JsonNode.Parse(
-                    """{"backups.pole.io/policy-id":"policy","backups.pole.io/policy-revision":"invalid"}""");
+                    """{"backups.vpole.cloud/policy-id":"policy","backups.vpole.cloud/policy-revision":"invalid"}""");
                 break;
         }
 
@@ -336,7 +336,8 @@ public sealed class PostgresBackupReconciliationTests
             1,
             new UnconfirmedBackupArchiveDrain());
         Assert.IsType<BackupPolicyApplied>((await provider.ApplyScheduleAsync(desired, default)).Value);
-        api.Get("objectstores", "archive-archive-a")["metadata"]!["labels"]!["pole.io/tenant-id"] = "another-tenant";
+        api.Get("objectstores", "archive-archive-a")["metadata"]!["labels"]!["vpole.cloud/tenant-id"]
+            = "another-tenant";
         var writes = api.Writes;
         Assert.IsType<BackupNativeOwnershipConflict>(
             (await provider.ApplyScheduleAsync(desired with { Revision = 2 }, default)).Value);
@@ -624,7 +625,7 @@ public sealed class PostgresBackupReconciliationTests
         var native = api.Get("clusters", "pg-service");
         if (fault == "identity")
             native["metadata"]!["uid"] = null;
-        native["metadata"]!["labels"]!["pole.io/resource-deployment-id"]
+        native["metadata"]!["labels"]!["vpole.cloud/resource-deployment-id"]
             = fault == "ownership" ? "foreign-deployment" : deployment.DeploymentId;
         var target = byTime
             ? new JsonObject { ["targetTime"] = time.ToString("O") }

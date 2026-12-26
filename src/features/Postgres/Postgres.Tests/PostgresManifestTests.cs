@@ -68,17 +68,19 @@ public sealed class PostgresManifestTests
             PostgresClusterKubernetesBuilder.buildResourceName(cluster.Id),
             metadata["name"]!.GetValue<string>());
         Assert.Equal("pole-data", metadata["namespace"]!.GetValue<string>());
-        Assert.Equal("Postgres", metadata["labels"]!["pole.io/resource-type"]!.GetValue<string>());
-        Assert.Equal("pole/postgresql", metadata["annotations"]!["pole.io/resource-type"]!.GetValue<string>());
-        Assert.Equal("Postgres", inheritedMetadata["labels"]!["pole.io/resource-type"]!.GetValue<string>());
-        Assert.Equal(TestData.TenantId, inheritedMetadata["labels"]!["pole.io/tenant-id"]!.GetValue<string>());
+        Assert.Equal("Postgres", metadata["labels"]!["vpole.cloud/resource-type"]!.GetValue<string>());
+        Assert.Equal("pole/postgresql", metadata["annotations"]!["vpole.cloud/resource-type"]!.GetValue<string>());
+        Assert.Equal("Postgres", inheritedMetadata["labels"]!["vpole.cloud/resource-type"]!.GetValue<string>());
+        Assert.Equal(TestData.TenantId, inheritedMetadata["labels"]!["vpole.cloud/tenant-id"]!.GetValue<string>());
         Assert.Equal(
             placementMetadata.RuntimeCellId,
-            inheritedMetadata["labels"]!["pole.io/runtime-cell-id"]!.GetValue<string>());
+            inheritedMetadata["labels"]!["vpole.cloud/runtime-cell-id"]!.GetValue<string>());
         Assert.Equal(
             placementMetadata.DeploymentId,
-            inheritedMetadata["labels"]!["pole.io/resource-deployment-id"]!.GetValue<string>());
-        Assert.Equal("pole/postgresql", inheritedMetadata["annotations"]!["pole.io/resource-type"]!.GetValue<string>());
+            inheritedMetadata["labels"]!["vpole.cloud/resource-deployment-id"]!.GetValue<string>());
+        Assert.Equal(
+            "pole/postgresql",
+            inheritedMetadata["annotations"]!["vpole.cloud/resource-type"]!.GetValue<string>());
         Assert.Equal(2, spec["instances"]!.GetValue<int>());
 
         Assert.Equal("20Gi", storage["size"]!.GetValue<string>());
@@ -102,7 +104,7 @@ public sealed class PostgresManifestTests
         Assert.Equal("ghcr.io/cloudnative-pg/postgresql:17", spec["imageName"]!.GetValue<string>());
         Assert.Equal(
             TestData.DefaultDeploymentTargetId,
-            metadata["labels"]!["pole.io/deployment-target-id"]!.GetValue<string>());
+            metadata["labels"]!["vpole.cloud/deployment-target-id"]!.GetValue<string>());
     }
 
     [Fact]

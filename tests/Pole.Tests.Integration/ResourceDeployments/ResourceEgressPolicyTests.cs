@@ -47,14 +47,14 @@ public sealed class ResourceEgressPolicyTests
         var spec = Policy().Spec;
         Assert.Equal(["Egress"], spec.PolicyTypes);
         Assert.Null(spec.Ingress);
-        Assert.Equal(DeploymentId, spec.PodSelector.MatchLabels["pole.io/resource-deployment-id"]);
+        Assert.Equal(DeploymentId, spec.PodSelector.MatchLabels["vpole.cloud/resource-deployment-id"]);
         Assert.Equal(2, spec.Egress.Count);
         var peers = spec.Egress[0];
         Assert.Equal("5432", Assert.Single(peers.Ports).Port.Value);
         var peer = Assert.Single(peers.To);
         Assert.Null(peer.NamespaceSelector);
-        Assert.Equal(DeploymentId, peer.PodSelector.MatchLabels["pole.io/resource-deployment-id"]);
-        Assert.Equal(TenantId, peer.PodSelector.MatchLabels["pole.io/tenant-id"]);
+        Assert.Equal(DeploymentId, peer.PodSelector.MatchLabels["vpole.cloud/resource-deployment-id"]);
+        Assert.Equal(TenantId, peer.PodSelector.MatchLabels["vpole.cloud/tenant-id"]);
         var kubernetesApi = spec.Egress[1];
         Assert.Equal("6443", Assert.Single(kubernetesApi.Ports).Port.Value);
         Assert.Equal(["192.0.2.10/32", "192.0.2.11/32"], kubernetesApi.To.Select(item => item.IpBlock.Cidr));

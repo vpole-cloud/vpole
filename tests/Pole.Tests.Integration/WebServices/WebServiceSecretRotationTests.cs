@@ -35,7 +35,7 @@ public sealed class WebServiceSecretRotationTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
-    private const string HashAnnotation = "pole.server/configurationHash";
+    private const string HashAnnotation = "vpole.cloud/configuration-hash";
     private const string PlainValue = "plain-value-of-the-service";
     private const string FirstToken = "first-token-of-the-service";
     private const string SecondToken = "second-token-of-the-service";
@@ -73,8 +73,8 @@ public sealed class WebServiceSecretRotationTests(
             first.Spec.Template.Metadata.Annotations[HashAnnotation],
             rotated.Spec.Template.Metadata.Annotations[HashAnnotation]);
         Assert.Equal(
-            first.Metadata.Annotations[KubernetesWorkloadObservation.GenerationAnnotation],
-            rotated.Metadata.Annotations[KubernetesWorkloadObservation.GenerationAnnotation]);
+            first.Metadata.Annotations[PoleMetadataKeys.DeploymentGeneration],
+            rotated.Metadata.Annotations[PoleMetadataKeys.DeploymentGeneration]);
         Assert.All(
             [first, rotated],
             applied =>

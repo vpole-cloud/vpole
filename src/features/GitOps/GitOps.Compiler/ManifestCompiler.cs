@@ -52,7 +52,13 @@ public sealed class ManifestCompiler(
                     {
                         var root = Convert(stream.Documents[index].RootNode, 0, new HashSet<YamlNode>());
                         var envelope = DeclarationJson.Read<Envelope>(JsonSerializer.SerializeToElement(root));
-                        DeclarationJson.Require(envelope.ApiVersion == ApiVersion, "apiVersion");
+                        if (envelope.ApiVersion != ApiVersion)
+                        {
+                            diagnostics.Add(
+                                new DeclarationDiagnostic(file.Path, index + 1, "apiVersion", "UnsupportedApiVersion"));
+                            continue;
+                        }
+
                         DeclarationJson.Require(
                             DeclarationNames.Valid(envelope.Metadata?.Name),
                             DeclarationFieldPaths.MetadataName);

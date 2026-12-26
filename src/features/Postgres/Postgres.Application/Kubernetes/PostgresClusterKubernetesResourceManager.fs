@@ -40,8 +40,7 @@ module private PostgresKubernetesApply =
     let private isOwnedMetadataKey (key: string) =
         key = "app"
         || key = "component"
-        || key.StartsWith("pole.io/", System.StringComparison.Ordinal)
-        || key.StartsWith("pole.server/", System.StringComparison.Ordinal)
+        || key.StartsWith(PoleMetadataKeys.Prefix, System.StringComparison.Ordinal)
 
     let private nativeIdentity (document: JsonObject) =
         let metadata = document["metadata"].AsObject()

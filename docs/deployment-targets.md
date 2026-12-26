@@ -131,9 +131,9 @@ metadata:
 spec:
     endpointSelector:
         matchExpressions:
-            - key: io.cilium.k8s.namespace.labels.pole.io/tenant-id
+            - key: io.cilium.k8s.namespace.labels.vpole.cloud/tenant-id
               operator: Exists
-            - key: pole.io/resource-type
+            - key: vpole.cloud/resource-type
               operator: In
               values: [Postgres, SeaweedFS]
     enableDefaultDeny:
@@ -148,6 +148,14 @@ spec:
 
 `kubernetes-api` is still required, because vPole checks it. `policyCIDRMatchMode: nodes` is an alternative that vPole
 has not been tested with. It also makes public node addresses part of internet access, unless you list them.
+
+vPole does not know the policies that you write against its labels. If a release changes a label key, change these
+policies at the same moment as the upgrade. A selector with an old key matches no pods and reports no error, so an allow
+policy stops opening traffic and a deny policy stops closing it.
+
+All keys moved to `vpole.cloud/` and `test.vpole.cloud/` without a migration. An installation that ran an earlier version
+must remove the namespaces that vPole created and its database before the upgrade. Otherwise vPole treats the existing
+policies as foreign objects, and old egress policies stay open.
 
 Every PostgreSQL cluster can reach `kubernetes-api` and `backup-storage`, whether or not it has backups. Tenants are
 superusers in their databases and can run programs in these pods, so list only the addresses you need, and make

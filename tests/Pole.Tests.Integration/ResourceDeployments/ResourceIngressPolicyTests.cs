@@ -76,9 +76,9 @@ public sealed class ResourceIngressPolicyTests
 
         Assert.Equal($"pole-web-public-{DeploymentId}", policy.Metadata.Name);
         Assert.Equal(Namespace, policy.Metadata.NamespaceProperty);
-        Assert.Equal(TenantId, policy.Spec.PodSelector.MatchLabels["pole.io/tenant-id"]);
-        Assert.Equal(RuntimeCellId, policy.Spec.PodSelector.MatchLabels["pole.io/runtime-cell-id"]);
-        Assert.Equal(DeploymentId, policy.Spec.PodSelector.MatchLabels["pole.io/resource-deployment-id"]);
+        Assert.Equal(TenantId, policy.Spec.PodSelector.MatchLabels["vpole.cloud/tenant-id"]);
+        Assert.Equal(RuntimeCellId, policy.Spec.PodSelector.MatchLabels["vpole.cloud/runtime-cell-id"]);
+        Assert.Equal(DeploymentId, policy.Spec.PodSelector.MatchLabels["vpole.cloud/resource-deployment-id"]);
         Assert.Equal(["Ingress"], policy.Spec.PolicyTypes);
         Assert.Null(policy.Spec.Egress);
         var rule = Assert.Single(policy.Spec.Ingress);
@@ -192,7 +192,7 @@ public sealed class ResourceIngressPolicyTests
         var request = Request("web-public", [8080]);
         var foreign = Manifest(request, PodSource());
         foreign.Metadata.ResourceVersion = "7";
-        foreign.Metadata.Labels["pole.io/resource-deployment-id"] = "another-deployment";
+        foreign.Metadata.Labels["vpole.cloud/resource-deployment-id"] = "another-deployment";
         using var handler = new PolicyApiHandler(foreign);
         using var kubernetes = new Kubernetes(
             new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
@@ -248,7 +248,7 @@ public sealed class ResourceIngressPolicyTests
             RequiresIngressPlacement: false,
             ports => ports.SequenceEqual([NetworkPort.Create(9000)]),
             value => ImmutableDictionary<string, string>.Empty
-                .Add("pole.io/resource-deployment-id", value.ResourceDeploymentId)
+                .Add("vpole.cloud/resource-deployment-id", value.ResourceDeploymentId)
                 .Add("metrics.example/role", "collector"),
             (_, sources) => sources.Get("vendor/metrics"));
         var existing = ResourceIngressPolicyManifestBuilder.Build(
@@ -302,9 +302,9 @@ public sealed class ResourceIngressPolicyTests
         request => purpose == "web-http01"
             ? ImmutableDictionary<string, string>.Empty.Add("acme.cert-manager.io/http01-solver", "true")
             : ImmutableDictionary<string, string>.Empty
-                .Add("pole.io/tenant-id", request.TenantId)
-                .Add("pole.io/runtime-cell-id", request.RuntimeCellId)
-                .Add("pole.io/resource-deployment-id", request.ResourceDeploymentId),
+                .Add("vpole.cloud/tenant-id", request.TenantId)
+                .Add("vpole.cloud/runtime-cell-id", request.RuntimeCellId)
+                .Add("vpole.cloud/resource-deployment-id", request.ResourceDeploymentId),
         (_, sources) => sources.Get("public-ingress"));
 
     private static ResourceIngressPolicyRequest Request(string purpose, ImmutableList<int> ports) => new(

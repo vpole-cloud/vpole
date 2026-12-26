@@ -20,7 +20,7 @@ LAB_BIN_DIR="${LAB_STATE_ROOT}/bin"
 LAB_REGISTRY_NAME="pole-lab-registry"
 LAB_REGISTRY_CONTAINER="k3d-${LAB_REGISTRY_NAME}"
 LAB_NETWORK_NAME="pole-lab"
-LAB_INSTANCE_LABEL="pole.dev/lab-instance-id"
+LAB_INSTANCE_LABEL="test.vpole.cloud/lab-instance-id"
 LAB_K3D_KUBECONFIG_SINK="${LAB_STATE_ROOT}/k3d-kubeconfig-sink.yaml"
 LAB_REGISTRIES_CONFIG="${LAB_STATE_ROOT}/registries.yaml"
 LAB_STATE_SCHEMA_VERSION=2
@@ -644,8 +644,8 @@ validate_cluster_container_ownership() {
         local actual_owner
         local actual_instance_id
         actual_cluster="$(run_container inspect "${container_id}" --format '{{index .Config.Labels "k3d.cluster"}}')"
-        actual_owner="$(run_container inspect "${container_id}" --format '{{index .Config.Labels "pole.dev/owned-by"}}')"
-        actual_instance_id="$(run_container inspect "${container_id}" --format '{{index .Config.Labels "pole.dev/lab-instance-id"}}')"
+        actual_owner="$(run_container inspect "${container_id}" --format '{{index .Config.Labels "vpole.cloud/owned-by"}}')"
+        actual_instance_id="$(run_container inspect "${container_id}" --format '{{index .Config.Labels "test.vpole.cloud/lab-instance-id"}}')"
         [[ "${actual_cluster}" == "${cluster_name}" ]] \
             || die "Container '${container_id}' does not belong to expected cluster '${cluster_name}'."
         [[ "${actual_owner}" == kubernetes-lab && "${actual_instance_id}" == "${LAB_INSTANCE_ID}" ]] \
@@ -987,15 +987,15 @@ ensure_network() {
     if network_exists; then
         local owner
         local instance_id
-        owner="$(run_container network inspect "${LAB_NETWORK_NAME}" --format '{{index .Labels "pole.dev/owned-by"}}')"
-        instance_id="$(run_container network inspect "${LAB_NETWORK_NAME}" --format '{{index .Labels "pole.dev/lab-instance-id"}}')"
+        owner="$(run_container network inspect "${LAB_NETWORK_NAME}" --format '{{index .Labels "vpole.cloud/owned-by"}}')"
+        instance_id="$(run_container network inspect "${LAB_NETWORK_NAME}" --format '{{index .Labels "test.vpole.cloud/lab-instance-id"}}')"
         [[ "${owner}" == kubernetes-lab && "${instance_id}" == "${LAB_INSTANCE_ID}" ]] \
             || die "Container network '${LAB_NETWORK_NAME}' is not owned by Pole lab instance '${LAB_INSTANCE_ID}'."
         return
     fi
     info "Creating owned container network '${LAB_NETWORK_NAME}'"
     run_container network create \
-        --label pole.dev/owned-by=kubernetes-lab \
+        --label vpole.cloud/owned-by=kubernetes-lab \
         --label "${LAB_INSTANCE_LABEL}=${LAB_INSTANCE_ID}" \
         "${LAB_NETWORK_NAME}" >/dev/null
 }
@@ -1135,7 +1135,7 @@ ensure_cluster() {
             --port "127.0.0.1:${PROFILE_HTTPS_PORTS[index]}:443@loadbalancer" \
             --network "${LAB_NETWORK_NAME}" \
             --registry-use "${LAB_REGISTRY_CONTAINER}:${REGISTRY_PORT}" \
-            --runtime-label 'pole.dev/owned-by=kubernetes-lab@server:*;agent:*;loadbalancer:*' \
+            --runtime-label 'vpole.cloud/owned-by=kubernetes-lab@server:*;agent:*;loadbalancer:*' \
             --runtime-label "${LAB_INSTANCE_LABEL}=${LAB_INSTANCE_ID}@server:*;agent:*;loadbalancer:*" \
             --kubeconfig-update-default=false \
             --kubeconfig-switch-context=false \
@@ -1185,13 +1185,13 @@ configure_topology() {
 
     info "Applying deterministic topology labels and taints"
     "${KUBECTL_BIN}" --kubeconfig "${kubeconfig_path}" --context "${context}" \
-        label node "k3d-${cluster_name}-agent-0" pole.dev/compute-pool=general --overwrite
+        label node "k3d-${cluster_name}-agent-0" vpole.cloud/compute-pool=general --overwrite
     "${KUBECTL_BIN}" --kubeconfig "${kubeconfig_path}" --context "${context}" \
-        label node "k3d-${cluster_name}-agent-1" pole.dev/compute-pool=memory --overwrite
+        label node "k3d-${cluster_name}-agent-1" vpole.cloud/compute-pool=memory --overwrite
     "${KUBECTL_BIN}" --kubeconfig "${kubeconfig_path}" --context "${context}" \
-        label node "k3d-${cluster_name}-agent-2" pole.dev/compute-pool=isolated --overwrite
+        label node "k3d-${cluster_name}-agent-2" vpole.cloud/compute-pool=isolated --overwrite
     "${KUBECTL_BIN}" --kubeconfig "${kubeconfig_path}" --context "${context}" \
-        taint node "k3d-${cluster_name}-agent-2" pole.dev/dedicated=isolated:NoSchedule --overwrite
+        taint node "k3d-${cluster_name}-agent-2" vpole.cloud/dedicated=isolated:NoSchedule --overwrite
 }
 
 run_helm_for_target() {
@@ -1453,10 +1453,10 @@ verify_registry_pull() {
         VERIFY_TARGET_INDEXES+=("${index}")
         VERIFY_NAMESPACE_NAMES+=("${namespace_name}")
         "${KUBECTL_BIN}" --kubeconfig "${kubeconfig_path}" --context "${context}" \
-            label namespace "${namespace_name}" pole.dev/owned-by=kubernetes-lab --overwrite >/dev/null
+            label namespace "${namespace_name}" vpole.cloud/owned-by=kubernetes-lab --overwrite >/dev/null
         "${KUBECTL_BIN}" --kubeconfig "${kubeconfig_path}" --context "${context}" --namespace "${namespace_name}" \
             run registry-pull --image "${cluster_image}" --image-pull-policy Always \
-            --labels pole.dev/owned-by=kubernetes-lab --restart Never >/dev/null
+            --labels vpole.cloud/owned-by=kubernetes-lab --restart Never >/dev/null
         "${KUBECTL_BIN}" --kubeconfig "${kubeconfig_path}" --context "${context}" --namespace "${namespace_name}" \
             wait --for=condition=Ready pod/registry-pull --timeout=90s >/dev/null
 
@@ -1507,7 +1507,7 @@ verify_registry_pull() {
                 metadata: {
                     name: "storage-smoke",
                     namespace: $namespace,
-                    labels: { "pole.dev/owned-by": "kubernetes-lab" }
+                    labels: { "vpole.cloud/owned-by": "kubernetes-lab" }
                 },
                 spec: {
                     restartPolicy: "Never",
@@ -1655,7 +1655,7 @@ verify_harbor_buildkit_path() {
     start_verification_buildkit_forward "${verify_directory}"
     local forward_port="${VERIFY_BUILDKIT_FORWARD_PORT}"
 
-    printf '%s\n' 'FROM scratch' 'LABEL pole.dev/lab-verification=true' >"${context_directory}/Dockerfile"
+    printf '%s\n' 'FROM scratch' 'LABEL test.vpole.cloud/lab-verification=true' >"${context_directory}/Dockerfile"
     local registry_authority
     registry_authority="$(harbor_registry_authority)"
     local registry_auth
@@ -1765,7 +1765,7 @@ require_no_test_namespaces() {
     local namespaces
     namespaces="$("${KUBECTL_BIN}" --kubeconfig "$(kubeconfig_path_for "${cluster_name}")" \
         --context "$(expected_context_for "${cluster_name}")" --request-timeout=15s \
-        get namespaces --selector pole.dev/owned-by=pole-tests --output name)" \
+        get namespaces --selector vpole.cloud/owned-by=pole-tests --output name)" \
         || die "Cannot check cluster '${cluster_name}' for running tests. Use 'lab.sh stop --force' only when no session uses the lab."
     [[ -z "${namespaces}" ]] \
         || die "Cluster '${cluster_name}' has test namespaces: ${namespaces//$'\n'/, }. Wait for those tests; for leftovers, run 'lab.sh clean-tests' in their worktree or use 'lab.sh stop --force'."
@@ -1849,8 +1849,8 @@ down_lab() {
     if network_exists; then
         local owner
         local instance_id
-        owner="$(run_container network inspect "${LAB_NETWORK_NAME}" --format '{{index .Labels "pole.dev/owned-by"}}')"
-        instance_id="$(run_container network inspect "${LAB_NETWORK_NAME}" --format '{{index .Labels "pole.dev/lab-instance-id"}}')"
+        owner="$(run_container network inspect "${LAB_NETWORK_NAME}" --format '{{index .Labels "vpole.cloud/owned-by"}}')"
+        instance_id="$(run_container network inspect "${LAB_NETWORK_NAME}" --format '{{index .Labels "test.vpole.cloud/lab-instance-id"}}')"
         [[ "${owner}" == kubernetes-lab && "${instance_id}" == "${LAB_INSTANCE_ID}" ]] \
             || die "Refusing to delete container network '${LAB_NETWORK_NAME}' without the exact Pole lab instance labels."
         info "Deleting owned container network '${LAB_NETWORK_NAME}'"
@@ -1903,7 +1903,7 @@ audit_test_resources() {
     local report="${1:-true}"
     local worktree_id
     worktree_id="$(resolve_worktree_id)"
-    local selector="pole.dev/owned-by=pole-tests,pole.dev/worktree-id=${worktree_id}"
+    local selector="vpole.cloud/owned-by=pole-tests,test.vpole.cloud/worktree-id=${worktree_id}"
     local namespace_prefix="pole-${worktree_id}-"
     local leaks_found=false
     local index
@@ -1936,8 +1936,8 @@ audit_test_resources() {
     done
     local test_containers
     test_containers="$(run_container ps --all \
-        --filter "label=pole.dev/owned-by=pole-tests" \
-        --filter "label=pole.dev/worktree-id=${worktree_id}" \
+        --filter "label=vpole.cloud/owned-by=pole-tests" \
+        --filter "label=test.vpole.cloud/worktree-id=${worktree_id}" \
         --format '{{.Names}}')"
     if [[ -n "${test_containers}" ]]; then
         if [[ "${report}" == true ]]; then
@@ -1978,7 +1978,7 @@ clean_tests() {
         || die "Lab is not ready; clean-tests requires a ready lab."
     local worktree_id
     worktree_id="$(resolve_worktree_id)"
-    local selector="pole.dev/owned-by=pole-tests,pole.dev/worktree-id=${worktree_id}"
+    local selector="vpole.cloud/owned-by=pole-tests,test.vpole.cloud/worktree-id=${worktree_id}"
     local index
     for ((index = 0; index < ${#PROFILE_CLUSTER_NAMES[@]}; index++)); do
         local kubeconfig_path
@@ -2011,16 +2011,16 @@ clean_tests() {
     done
     local -a container_ids=()
     mapfile -t container_ids < <(run_container ps --all \
-        --filter "label=pole.dev/owned-by=pole-tests" \
-        --filter "label=pole.dev/worktree-id=${worktree_id}" \
+        --filter "label=vpole.cloud/owned-by=pole-tests" \
+        --filter "label=test.vpole.cloud/worktree-id=${worktree_id}" \
         --format '{{.ID}}')
     local container_id
     for container_id in "${container_ids[@]}"; do
         [[ -n "${container_id}" ]] || continue
         local owner
-        owner="$(run_container inspect "${container_id}" --format '{{index .Config.Labels "pole.dev/owned-by"}}')"
+        owner="$(run_container inspect "${container_id}" --format '{{index .Config.Labels "vpole.cloud/owned-by"}}')"
         local container_worktree_id
-        container_worktree_id="$(run_container inspect "${container_id}" --format '{{index .Config.Labels "pole.dev/worktree-id"}}')"
+        container_worktree_id="$(run_container inspect "${container_id}" --format '{{index .Config.Labels "test.vpole.cloud/worktree-id"}}')"
         [[ "${owner}" == pole-tests && "${container_worktree_id}" == "${worktree_id}" ]] \
             || die "Refusing to delete container '${container_id}' without the exact Pole test ownership labels."
         info "Deleting owned test container '${container_id}' for worktree '${worktree_id}'"

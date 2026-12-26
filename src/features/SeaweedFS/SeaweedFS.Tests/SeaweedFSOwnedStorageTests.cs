@@ -12,7 +12,7 @@ namespace Pole.Features.SeaweedFS.Tests;
 
 public sealed class SeaweedFSOwnedStorageTests
 {
-    private const string DeploymentLabel = "pole.io/resource-deployment-id";
+    private const string DeploymentLabel = "vpole.cloud/resource-deployment-id";
 
     [Theory]
     [InlineData("Delete", true)]

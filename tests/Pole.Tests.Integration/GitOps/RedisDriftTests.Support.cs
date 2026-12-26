@@ -21,7 +21,7 @@ public abstract partial class DeclarativePipelineTestBase
         new(
             "redis.yaml",
             $$"""
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: RedisService
               metadata:
                 name: cache
@@ -36,14 +36,14 @@ public abstract partial class DeclarativePipelineTestBase
                   profile: {{storageProfile}}
                 tags: [production, cache]
               ---
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: IsolationScope
               metadata:
                 name: private-cache
               spec:
                 resourceGroup: redis-group
               ---
-              apiVersion: pole.io/v1alpha1
+              apiVersion: gitops.vpole.cloud/v1alpha1
               kind: ResourceGroup
               metadata:
                 name: redis-group

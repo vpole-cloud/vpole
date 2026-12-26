@@ -588,11 +588,11 @@ deployment target.
 
 Runtime-cell namespaces are labeled with:
 
-- `pole.io/tenant-id`
-- `pole.io/resource-group-id`
-- `pole.io/isolation-scope-id`
-- `pole.io/runtime-cell-id`
-- `pole.io/deployment-target-id`
+- `vpole.cloud/tenant-id`
+- `vpole.cloud/resource-group-id`
+- `vpole.cloud/isolation-scope-id`
+- `vpole.cloud/runtime-cell-id`
+- `vpole.cloud/deployment-target-id`
 
 All scope and runtime-cell queries combine tenant, resource-group, and object identity.
 Events carry `EventCore.TenantId`; consumers never depend on ambient HTTP tenant context.

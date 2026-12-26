@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using k8s.Models;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.PrivateAccess.Contracts;
 using Pole.Workloads;
 
@@ -31,16 +32,12 @@ public sealed record PrivateAccessGatewaySettings(
 /// <summary>One gateway owns one tenant's access to one deployment target.</summary>
 public static class PrivateAccessGatewayManifest
 {
-    public const string TenantLabel = "pole.io/tenant-id";
-    public const string TargetLabel = "pole.io/deployment-target-id";
-    public const string RuntimeCellLabel = "pole.io/runtime-cell-id";
-    public const string DeploymentLabel = "pole.io/resource-deployment-id";
-    public const string GatewayLabel = "pole.io/private-access-gateway-id";
-    public const string NamespaceLabel = "pole.io/private-access-gateway";
+    public const string GatewayLabel = PoleMetadataKeys.Prefix + "private-access-gateway-id";
+    public const string NamespaceLabel = PoleMetadataKeys.Prefix + "private-access-gateway";
     public const string BaselineName = "pole-private-access-default-deny";
     public const string GatewayName = "pole-access-gateway";
     public const string IdentityFile = "/run/pole-access/identity.pfx";
-    public const string GenerationAnnotation = "pole.io/private-access-gateway-generation";
+    public const string GenerationAnnotation = PoleMetadataKeys.Prefix + "private-access-gateway-generation";
 
     public static string Namespace(PrivateAccessGatewayIdentity identity) =>
         PrivateAccessGatewayIds.IsCanonicalObjectId(identity.TenantId) &&
@@ -51,8 +48,8 @@ public static class PrivateAccessGatewayManifest
 
     public static Dictionary<string, string> Labels(PrivateAccessGatewayIdentity identity) => new()
     {
-        [TenantLabel] = identity.TenantId,
-        [TargetLabel] = identity.DeploymentTargetId,
+        [PoleMetadataKeys.TenantId] = identity.TenantId,
+        [PoleMetadataKeys.DeploymentTargetId] = identity.DeploymentTargetId,
         [GatewayLabel] = identity.GatewayId,
         [NamespaceLabel] = "true",
     };
@@ -66,8 +63,8 @@ public static class PrivateAccessGatewayManifest
             Name = Namespace(identity),
             Labels = new Dictionary<string, string>
             {
-                [TenantLabel] = identity.TenantId,
-                [TargetLabel] = identity.DeploymentTargetId,
+                [PoleMetadataKeys.TenantId] = identity.TenantId,
+                [PoleMetadataKeys.DeploymentTargetId] = identity.DeploymentTargetId,
                 [NamespaceLabel] = "true",
                 ["pod-security.kubernetes.io/enforce"] = "restricted",
             },
@@ -310,8 +307,8 @@ public static class PrivateAccessGatewayManifest
                                 new Dictionary<string, string>
                                 {
                                     ["kubernetes.io/metadata.name"] = Namespace(identity),
-                                    [TenantLabel] = identity.TenantId,
-                                    [TargetLabel] = identity.DeploymentTargetId,
+                                    [PoleMetadataKeys.TenantId] = identity.TenantId,
+                                    [PoleMetadataKeys.DeploymentTargetId] = identity.DeploymentTargetId,
                                     [NamespaceLabel] = "true",
                                 }),
                             PodSelector = Selector(Labels(identity)),
@@ -330,11 +327,11 @@ public static class PrivateAccessGatewayManifest
         PrivateAccessGatewayIdentity identity,
         PrivateAccessGatewayEndpoint endpoint) => new()
     {
-        [TenantLabel] = identity.TenantId,
-        [TargetLabel] = identity.DeploymentTargetId,
+        [PoleMetadataKeys.TenantId] = identity.TenantId,
+        [PoleMetadataKeys.DeploymentTargetId] = identity.DeploymentTargetId,
         [GatewayLabel] = identity.GatewayId,
-        [RuntimeCellLabel] = endpoint.RuntimeCellId,
-        [DeploymentLabel] = endpoint.ResourceDeploymentId,
+        [PoleMetadataKeys.RuntimeCellId] = endpoint.RuntimeCellId,
+        [PoleMetadataKeys.ResourceDeploymentId] = endpoint.ResourceDeploymentId,
     };
 
     private static V1NetworkPolicyPeer DestinationPeer(
@@ -345,9 +342,9 @@ public static class PrivateAccessGatewayManifest
             new Dictionary<string, string>
             {
                 ["kubernetes.io/metadata.name"] = endpoint.KubernetesNamespace,
-                [TenantLabel] = identity.TenantId,
-                [TargetLabel] = identity.DeploymentTargetId,
-                [RuntimeCellLabel] = endpoint.RuntimeCellId,
+                [PoleMetadataKeys.TenantId] = identity.TenantId,
+                [PoleMetadataKeys.DeploymentTargetId] = identity.DeploymentTargetId,
+                [PoleMetadataKeys.RuntimeCellId] = endpoint.RuntimeCellId,
             }),
         PodSelector = DestinationSelector(identity, endpoint),
     };
@@ -357,9 +354,9 @@ public static class PrivateAccessGatewayManifest
         PrivateAccessGatewayEndpoint endpoint) => Selector(
         new Dictionary<string, string>
         {
-            [TenantLabel] = identity.TenantId,
-            [RuntimeCellLabel] = endpoint.RuntimeCellId,
-            [DeploymentLabel] = endpoint.ResourceDeploymentId,
+            [PoleMetadataKeys.TenantId] = identity.TenantId,
+            [PoleMetadataKeys.RuntimeCellId] = endpoint.RuntimeCellId,
+            [PoleMetadataKeys.ResourceDeploymentId] = endpoint.ResourceDeploymentId,
         });
 
     private static V1LabelSelector Selector(Dictionary<string, string> labels) => new() { MatchLabels = labels };

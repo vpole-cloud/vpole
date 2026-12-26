@@ -33,7 +33,7 @@ cleanup() {
         local observed
         observed="$("${lab_kube[@]}" get namespace "${namespace}" --ignore-not-found -o json)"
         if jq -e --arg uid "${namespace_uid}" --arg run "${run_id}" --arg tree "${worktree_id}" \
-            '.metadata.uid == $uid and .metadata.labels["pole.dev/test-run-id"] == $run and .metadata.labels["pole.dev/worktree-id"] == $tree and .metadata.labels["pole.dev/owned-by"] == "pole-tests"' <<<"${observed}" >/dev/null; then
+            '.metadata.uid == $uid and .metadata.labels["test.vpole.cloud/test-run-id"] == $run and .metadata.labels["test.vpole.cloud/worktree-id"] == $tree and .metadata.labels["vpole.cloud/owned-by"] == "pole-tests"' <<<"${observed}" >/dev/null; then
             k delete clusters.postgresql.cnpg.io --all --cascade=foreground --wait --timeout=5m >/dev/null
             "${lab_kube[@]}" delete namespace "${namespace}" --wait --timeout=180s >/dev/null
         fi
@@ -42,7 +42,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 namespace_uid="$(jq -n --arg name "${namespace}" --arg tree "${worktree_id}" --arg run "${run_id}" \
-    '{apiVersion:"v1",kind:"Namespace",metadata:{name:$name,labels:{"pole.dev/owned-by":"pole-tests","pole.dev/worktree-id":$tree,"pole.dev/test-run-id":$run,"pod-security.kubernetes.io/enforce":"restricted"}}}' \
+    '{apiVersion:"v1",kind:"Namespace",metadata:{name:$name,labels:{"vpole.cloud/owned-by":"pole-tests","test.vpole.cloud/worktree-id":$tree,"test.vpole.cloud/test-run-id":$run,"pod-security.kubernetes.io/enforce":"restricted"}}}' \
     | k create -f - -o jsonpath='{.metadata.uid}')"
 info "Testing backups in ${namespace}"
 

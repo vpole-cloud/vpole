@@ -62,9 +62,9 @@ public sealed class ResourceEgressPolicyKubernetesTests : KubernetesIntegrationT
 
         var deploymentLabels = new Dictionary<string, string>
         {
-            ["pole.io/tenant-id"] = TenantId,
-            ["pole.io/runtime-cell-id"] = CellId,
-            ["pole.io/resource-deployment-id"] = DeploymentId,
+            ["vpole.cloud/tenant-id"] = TenantId,
+            ["vpole.cloud/runtime-cell-id"] = CellId,
+            ["vpole.cloud/resource-deployment-id"] = DeploymentId,
         };
         var storageLabels = new Dictionary<string, string> { ["app"] = "storage" };
         await CreatePodAsync("client", deploymentLabels, null, NamespaceName, ct);

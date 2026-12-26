@@ -114,7 +114,7 @@ public sealed class SeaweedFSDeploymentObserverTests
         scenario.Name,
         configure: cluster =>
         {
-            cluster["metadata"]!["annotations"] = new JsonObject { ["pole.io/desired-generation"] = "3" };
+            cluster["metadata"]!["annotations"] = new JsonObject { ["vpole.cloud/desired-generation"] = "3" };
             var status = new JsonObject
             {
                 ["observedGeneration"] = 1,
