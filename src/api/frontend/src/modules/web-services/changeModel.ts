@@ -5,7 +5,7 @@ import { fieldName, fromTo } from '../audit/fields'
 import type { ResourcePlacement, WorkloadObservation } from '../operations/types'
 import { deploymentStatus, podErrors } from '../operations/deploymentStatus'
 import { workloadReason } from '../../ui/workloadReasons'
-import type { ChangeStep, WebServiceChange } from './changeTypes'
+import type { ChangeStep, RollbackAvailability, WebServiceChange } from './changeTypes'
 
 type Observed = Extract<WorkloadObservation, { kind: 'Observed' }>
 
@@ -150,3 +150,24 @@ export const instanceProblems = (observed: Observed | null) => [
       .map(workloadReason),
   ),
 ]
+
+/** The path and port on which a running instance has not answered yet; null when that is not the reason. */
+export function unansweredProbe(observed: Observed | null, probe: { path: string; port: string }) {
+  const waiting = observed?.pods.some(
+    (pod) =>
+      pod.currentGeneration && !pod.ready && pod.phase === 'Running' && !podErrors(pod).length,
+  )
+  return waiting
+    ? `The application has not answered on ${probe.path} at port ${probe.port} yet.`
+    : null
+}
+
+/** Why the reader cannot return to a release, where the page says it. */
+export const rollbackRefusals: Partial<Record<RollbackAvailability, string>> = {
+  ManagedByGit: 'This service changes in its Git repository. Revert the change there.',
+  BuiltFromSource:
+    'vPole builds this service from source, so it cannot return to an earlier image. Revert the commit and deploy again.',
+  ReleaseNotSucceeded: 'This release was never applied, so there is nothing to return to.',
+  NoPublicPort: 'This release has no port for the public address that the service has now.',
+  ServiceNotActive: 'The service cannot change now.',
+}
