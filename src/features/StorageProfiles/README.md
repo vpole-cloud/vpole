@@ -76,7 +76,9 @@ X-Pole-Tenant-ID: <tenant-id>
 
 This needs `pole/storage-profiles.read`, which every tenant member has. The list contains enabled profiles
 that allow the tenant and the resource type and whose storage class exists on the cluster now. It hides storage
-class names and the other tenants that have access. A pause of new applications does not empty it.
+class names and the other tenants that have access. A pause of new applications does not
+empty it. The cluster must be enabled and reachable, because its storage classes are read for each request.
+Otherwise the answer is `503 storage-profiles.discovery-unavailable`.
 
 The feature stores no tenant-owned documents. A profile only lists the IDs of its selected tenants. Inventory
 rows can show the owning tenant and resource, read from Pole metadata, and only administrators see them.

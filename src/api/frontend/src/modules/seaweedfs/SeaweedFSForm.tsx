@@ -161,7 +161,7 @@ export function NewSeaweedFSView({
           <h1>Create SeaweedFS instance</h1>
         </div>
       </header>
-      <ClusterPauseNotice cluster={cluster} />
+      <ClusterPauseNotice cluster={cluster} onCheck={refresh} />
       <form
         className="database-form"
         onSubmit={(event) => {

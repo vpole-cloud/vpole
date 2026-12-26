@@ -201,7 +201,13 @@ export function RestoreForm({
         review()
       }}
     >
-      <ClusterPauseNotice cluster={cluster} />
+      <ClusterPauseNotice
+        cluster={cluster}
+        onCheck={() => {
+          void cluster.refresh()
+          profiles.refresh()
+        }}
+      />
       <fieldset className="create-layout__fields" disabled={writes.busy || cluster.paused}>
         <section className="panel" aria-label="What to restore">
           <h2 className="panel__title">What to restore</h2>

@@ -739,15 +739,20 @@ it('selects the copy whose restore link was used, also over an open draft', asyn
 })
 
 it('restores nothing while new applications are paused, and can check again', async () => {
+  // A disabled cluster cannot be asked for its storage classes.
   answers['GET /api/v1/cluster'] = () => jsonResponse(pausedCluster)
+  answers['GET /api/v1/storage-profiles'] = () => problem('Storage unavailable')
   await open('/backups/orders-id/restore')
   await vi.waitFor(() => expect(text()).toContain('New applications are paused'))
   expect(field('Name').matches(':disabled')).toBe(true)
   await submit()
   expect(dialog()).toBeNull()
+  await vi.waitFor(() => expect(text()).toContain('Storage unavailable'))
   delete answers['GET /api/v1/cluster']
+  delete answers['GET /api/v1/storage-profiles']
   await click('Check again')
   await vi.waitFor(() => expect(text()).not.toContain('New applications are paused'))
+  await vi.waitFor(() => expect(text()).not.toContain('Storage unavailable'))
   expect(field('Name').matches(':disabled')).toBe(false)
 })
 

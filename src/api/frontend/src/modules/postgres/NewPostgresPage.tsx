@@ -267,7 +267,7 @@ function NewPostgresForm() {
           })
       }}
     >
-      <ClusterPauseNotice cluster={cluster} />
+      <ClusterPauseNotice cluster={cluster} onCheck={refresh} />
       <fieldset className="create-layout__fields" disabled={mutation.busy || cluster.paused}>
         <section className="panel" aria-label="Database">
           <h2 className="panel__title">Database</h2>

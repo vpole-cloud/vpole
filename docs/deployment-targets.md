@@ -16,7 +16,7 @@ Each target has a stable ID, display name, stable cluster identity, connection v
 
 The stable identity is derived from the `kube-system` namespace UID. Validation also records the Kubernetes server version and self-subject access results for get/create/update/patch/delete on namespaces and NetworkPolicies, list on NetworkPolicies, and create/patch on ServiceAccounts.
 
-The only target is also the default one, stored in the singleton `DeploymentTargetSettings` document. RuntimeCell placement persists the target for each isolation scope, and ResourceDeployment persists it for each adopted workload. No API changes the default. Tenant requests and manifests do not name a target, and a refusal does not name it either.
+The only target is also the default one, stored in the singleton `DeploymentTargetSettings` document. RuntimeCell placement persists the target for each isolation scope, and ResourceDeployment persists it for each adopted workload. No API changes the default. Tenant requests and manifests do not name a target, and a refusal to admit a new workload or domain zone does not name it either.
 
 ## Pause of new applications
 

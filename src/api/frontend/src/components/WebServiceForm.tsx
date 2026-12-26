@@ -476,7 +476,7 @@ export function WebServiceForm({
                   administrator to configure it.
                 </p>
               )}
-              {exposure === 'Public' && cluster?.publicBaseDomain && (
+              {exposure === 'Public' && !noPublicAccess && cluster?.publicBaseDomain && (
                 <p className="field__hint">Generated hostname: ….{cluster.publicBaseDomain}</p>
               )}
               {profileBlocked && (

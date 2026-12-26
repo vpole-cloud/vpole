@@ -102,7 +102,7 @@ export function NewRedisView({
           <p>One persistent Redis instance.</p>
         </div>
       </header>
-      <ClusterPauseNotice cluster={cluster} />
+      <ClusterPauseNotice cluster={cluster} onCheck={refresh} />
       <form
         className="database-form"
         onSubmit={(event) => {

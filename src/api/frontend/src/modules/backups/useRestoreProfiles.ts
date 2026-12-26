@@ -56,6 +56,10 @@ export function useRestoreProfiles(
       ),
   })
   return {
+    refresh: () => {
+      void compute.refresh()
+      void storage.refresh()
+    },
     compute: restoreProfileChoice(
       archive && {
         id: archive.computeProfile.id,

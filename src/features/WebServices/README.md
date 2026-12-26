@@ -2,10 +2,9 @@
 
 The WebServices feature owns the logical desired state, release history, deployment tokens, and
 lifecycle of tenant-scoped web services. A WebService has exactly one physical `ResourceDeployment`,
-bound at creation to one deployment target, with its replica count, resolved compute snapshot,
-runtime cell, generation, operational status, and optional hostnames. To run an application on
-another target, create another service there. A response carries it as `placement`; releases and
-events still carry a list with one item.
+placed on the cluster at creation, with its replica count, resolved compute snapshot, runtime cell,
+generation, operational status, and optional hostnames. A response carries it as `placement`;
+releases and events still carry a list with one item.
 
 `POST /web-services` takes the placement choices in `placement` (`isolationScopeId`,
 `computeProfileId`) and `replicas` beside it.

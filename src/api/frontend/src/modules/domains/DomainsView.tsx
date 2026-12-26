@@ -230,7 +230,7 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
           </p>
         </div>
       </header>
-      <ClusterPauseNotice cluster={cluster} />
+      <ClusterPauseNotice cluster={cluster} onCheck={() => void cluster.refresh()} />
       <form
         className="database-form"
         onSubmit={(event) => {
@@ -300,7 +300,7 @@ function ZoneCreate({ actions, active }: { actions: Actions; active: boolean }) 
             </Field>
           </div>
         </fieldset>
-        {settings?.publicBaseDomain && (
+        {!noPublicAccess && settings?.publicBaseDomain && (
           <p className="form-message">
             Reservation:{' '}
             <strong>

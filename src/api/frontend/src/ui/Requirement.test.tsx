@@ -253,6 +253,22 @@ describe.each(forms)('$resource form', ({ path, resource, create }) => {
     await vi.waitFor(() => expect(button(create).disabled).toBe(false))
   })
 
+  // The storage list needs the connection of the cluster, so it fails while the cluster is disabled.
+  it('reads the choices again when a disabled cluster is back', async () => {
+    let disabled = true
+    const profiles = answers['/storage-profiles']
+    answers['/cluster'] = () => jsonResponse(disabled ? pausedCluster : openCluster)
+    answers['/storage-profiles'] = (query) => (disabled ? refused() : profiles(query))
+    await open(path)
+    await vi.waitFor(() => expect(button('Check again')).toBeTruthy())
+    expect(button(create).disabled).toBe(true)
+
+    disabled = false
+    await act(async () => button('Check again').click())
+    await vi.waitFor(() => expect(button(create).disabled).toBe(false))
+    expect(notes()).toEqual({})
+  })
+
   it('stays usable when the state of the cluster cannot be read', async () => {
     answers['/cluster'] = refused
     await open(path)
