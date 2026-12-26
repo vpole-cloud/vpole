@@ -26,7 +26,16 @@ public sealed record ObservedWorkload(
     IReadOnlyList<ObservedWorkloadPod> Pods,
     IReadOnlyList<ObservedWorkloadEvent> Events,
     string? EventsUnavailableReason
-) : WorkloadObservation;
+) : WorkloadObservation
+{
+    /// <summary>The caller did not ask for events, so their absence says nothing about the workload.</summary>
+    public const string EventsNotRequested = "NotRequested";
+
+    public ObservedWorkload WithoutEvents() => this with
+    {
+        Events = [], EventsUnavailableReason = EventsNotRequested,
+    };
+}
 
 public sealed record ObservedWorkloadPod(
     string Name,

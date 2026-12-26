@@ -74,6 +74,8 @@ public static class ResourceDeploymentFeature
             ServiceDescriptor.Scoped<IRealtimeTopicLifecycle, ResourceDeploymentObservationLifecycle>());
         services.AddHostedService<ResourceDeploymentObservationCoordinator>();
         services.TryAddScoped<ObserveResourceDeployment>();
+        services.TryAddSingleton<ObservationBatchPlaces>();
+        services.TryAddScoped<ObserveResourceDeployments>();
         services.AddOptions<RuntimeDiagnosticsOptions>()
             .Bind(configuration.GetSection(RuntimeDiagnosticsOptions.SectionName))
             .Validate(options => options.Valid, "RuntimeDiagnostics limits are outside the supported bounds.")

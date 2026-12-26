@@ -117,7 +117,8 @@ public static class KubernetesWorkloadObservation
         string namespaceName,
         WorkloadIdentityLabels identity,
         long generation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool withEvents = true)
     {
         var controller = await client.AppsV1.ReadNamespacedDeploymentAsync(
             name,
@@ -150,7 +151,8 @@ public static class KubernetesWorkloadObservation
             status?.UpdatedReplicas ?? 0,
             status?.ReadyReplicas ?? 0,
             status?.AvailableReplicas ?? 0,
-            cancellationToken);
+            cancellationToken,
+            withEvents);
     }
 
     /// <summary>Checks the source binding before reads; callers must revalidate again after diagnostics.</summary>
@@ -192,7 +194,8 @@ public static class KubernetesWorkloadObservation
         string namespaceName,
         WorkloadIdentityLabels identity,
         long generation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool withEvents = true)
     {
         var controller = await client.AppsV1.ReadNamespacedStatefulSetAsync(
             name,
@@ -216,7 +219,8 @@ public static class KubernetesWorkloadObservation
             status?.UpdatedReplicas ?? 0,
             status?.ReadyReplicas ?? 0,
             status?.AvailableReplicas ?? 0,
-            cancellationToken);
+            cancellationToken,
+            withEvents);
     }
 
     public static async Task<WorkloadObservation> PodsAsync(
@@ -232,7 +236,8 @@ public static class KubernetesWorkloadObservation
         int updated,
         int ready,
         int available,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool withEvents = true)
     {
         if (!Owns(controller, identity))
             return new UnavailableWorkloadObservation("OwnershipMismatch");
@@ -254,14 +259,14 @@ public static class KubernetesWorkloadObservation
         var isReady = desired > 0 && rolloutCurrent && ready >= desired && available >= desired &&
             currentPods.All(pod => SummarizePod(pod, isCurrent(pod)).Ready);
         var events = new List<ObservedWorkloadEvent>();
-        string? eventsUnavailable = null;
+        string? eventsUnavailable = withEvents ? null : ObservedWorkload.EventsNotRequested;
         try
         {
             // Eight verified UIDs, four events each: never scan or return another resource's namespace events.
             foreach (var uid in new[] { controller.Uid }.Concat(controllerUids.Order(StringComparer.Ordinal))
                          .Concat(pods.Select(pod => pod.Metadata.Uid).Order(StringComparer.Ordinal))
                          .Distinct(StringComparer.Ordinal)
-                         .Take(8))
+                         .Take(withEvents ? 8 : 0))
             {
                 var recent = await client.CoreV1.ListNamespacedEventAsync(
                     namespaceName,

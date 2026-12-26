@@ -249,6 +249,23 @@ public sealed class PostgresNativeObservationTests
     }
 
     [Fact]
+    public async Task Only_the_observation_with_events_requests_them()
+    {
+        using var api = new PostgresNativeTestApi();
+        using var client = NativeWatchTestClient.Create(api);
+        IResourceDeploymentObserver observer = Observer(api, client);
+
+        var brief = Assert.IsType<ObservedWorkload>(await observer.ObserveWithoutEventsAsync(api.Context.Deployment));
+        Assert.DoesNotContain(api.Requests, IsEvents);
+        var complete = Assert.IsType<ObservedWorkload>(await observer.ObserveAsync(api.Context.Deployment));
+
+        Assert.Contains(api.Requests, IsEvents);
+        Assert.Equal(JsonSerializer.Serialize(complete.WithoutEvents()), JsonSerializer.Serialize(brief));
+
+        static bool IsEvents(Uri uri) => uri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Service_UID_replacement_retires_slice_interest_and_foreign_slice_never_invalidates()
     {
         using var api = new PostgresNativeTestApi();

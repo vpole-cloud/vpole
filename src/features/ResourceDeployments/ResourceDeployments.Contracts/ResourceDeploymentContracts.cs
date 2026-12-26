@@ -96,6 +96,24 @@ public sealed record PlacementSummaryDto(
     DateTime? RetryNotBeforeUtc
 );
 
+/// <summary>
+///     How far the configuration of a resource reached its cluster, without where it runs. The fields mean the same as in
+///     <see cref="PlacementSummaryDto" />.
+/// </summary>
+public sealed record ResourceDeploymentStateDto(
+    string DeploymentId,
+    long DeploymentRevision,
+    string IsolationScopeId,
+    ResourceDeploymentDesiredOperation DesiredOperation,
+    ResourceDeploymentStatus Status,
+    string? FailureCode,
+    long DesiredGeneration,
+    long ObservedGeneration,
+    int FailedAttempts,
+    bool Retryable,
+    DateTime? RetryNotBeforeUtc
+);
+
 public sealed record ResourceDeploymentIsolationDto(
     string Enforcement,
     string Readiness,
@@ -270,6 +288,14 @@ public delegate Task<PlacementSummaryDto?> LoadResourceDeployment(
     CancellationToken cancellationToken = default);
 
 public delegate Task<IReadOnlyDictionary<string, PlacementSummaryDto>> LoadResourceDeployments(
+    LoadResourceDeploymentsRequest request,
+    CancellationToken cancellationToken = default);
+
+/// <summary>
+///     The deployment states of resources of one type, by resource ID, in one query. A resource with no deployment or
+///     with several is left out. The caller checks <see cref="ResourceDeploymentReadPermission" />.
+/// </summary>
+public delegate Task<IReadOnlyDictionary<string, ResourceDeploymentStateDto>> LoadResourceDeploymentStates(
     LoadResourceDeploymentsRequest request,
     CancellationToken cancellationToken = default);
 

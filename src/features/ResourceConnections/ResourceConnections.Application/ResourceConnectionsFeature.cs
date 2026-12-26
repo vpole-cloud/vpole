@@ -103,6 +103,9 @@ public static class ResourceConnectionsFeature
         services.TryAddScoped<LoadResourceConnectionsPage>(provider => provider
             .GetRequiredService<MongoResourceConnectionReads>()
             .LoadPageAsync);
+        services.TryAddScoped<LoadResourceGroupConnectionsPage>(provider => provider
+            .GetRequiredService<MongoResourceConnectionReads>()
+            .LoadGroupPageAsync);
         services.TryAddScoped<MongoBeginResourceConnectionDeletion>();
         services.TryAddScoped<MongoRecordResourceConnectionTarget>();
         services.TryAddScoped<MongoResourceConnectionTombstonePersistence>();
@@ -158,6 +161,9 @@ public static class ResourceConnectionsFeature
             .MapGetResourceConnectionEndpoint()
             .MapGetResourceConnectionsEndpoint()
             .MapDeleteResourceConnectionEndpoint();
+        app.MapGroup("/resource-groups")
+            .WithTags("ResourceConnections")
+            .MapGetResourceGroupConnectionsEndpoint();
         return app;
     }
 }

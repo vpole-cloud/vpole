@@ -26,6 +26,7 @@ provider selectors or serialized integration events. It is not a monitoring/hist
   connection versions and the complete StorageClass/PV/PVC inventory. Adapters also own metrics.
 - `ObservationReadBudget` is one process-wide budget used by native HTTP reads and initial LISTs.
   It checks cancellation after noncooperating reads and includes queue time in the deadline.
+  A read of many resources first takes one of its own two places, so it never holds the whole budget.
 - `ObservationWakeup` is a local optimization. Durable demand remains authoritative after restart
   or when the request and the owner execute on different API replicas.
 

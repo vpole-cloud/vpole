@@ -53,6 +53,14 @@ internal static class ResourceConnectionFilters
         Builders<ResourceConnection>.Filter.Eq(item => item.SourceResourceId, sourceId)
         : InReadScope(scope);
 
+    /// <summary>The connections a caller may list that start or end in one group.</summary>
+    public static FilterDefinition<ResourceConnection> VisibleForGroup(
+        TenantReadScope scope,
+        string resourceGroupId) => InReadScope(scope) &
+        Builders<ResourceConnection>.Filter.Or(
+            Builders<ResourceConnection>.Filter.Eq(item => item.SourceResourceGroupId, resourceGroupId),
+            Builders<ResourceConnection>.Filter.Eq(item => item.DestinationResourceGroupId, resourceGroupId));
+
     public static FilterDefinition<ResourceConnection> ByName(string tenantId, string name) =>
         ByTenant(tenantId) & Builders<ResourceConnection>.Filter.Eq(item => item.Name, name);
 

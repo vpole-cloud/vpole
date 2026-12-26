@@ -193,6 +193,8 @@ internal sealed class ObservationTestStore : IResourceDeploymentObservationStore
 
     public int Snapshots { get; private set; }
 
+    public ResourceDeploymentSharedObservation? FreshSnapshot { get; set; }
+
     public TaskCompletionSource Withdrawn { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public TaskCompletionSource TwoSnapshots { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -245,7 +247,7 @@ internal sealed class ObservationTestStore : IResourceDeploymentObservationStore
 
     public Task<ResourceDeploymentSharedObservation?> LoadFreshSnapshotAsync(
         ResourceDeploymentObservationContext context,
-        CancellationToken ct = default) => Task.FromResult<ResourceDeploymentSharedObservation?>(null);
+        CancellationToken ct = default) => Task.FromResult(FreshSnapshot);
 
     public Task<ObservationMutationOutcome> RenewLeaseAsync(
         ObservationLease lease,

@@ -118,6 +118,61 @@ public sealed class KubernetesWorkloadObservationTests
     }
 
     [Fact]
+    public async Task Without_events_the_same_workload_is_read_and_no_event_is_requested()
+    {
+        var controller = new V1Deployment
+        {
+            Metadata = Metadata("application", "controller"),
+            Spec = new V1DeploymentSpec
+                { Replicas = 1, Template = new V1PodTemplateSpec { Metadata = Metadata("template", "template") } },
+            Status = new V1DeploymentStatus
+                { ObservedGeneration = 3, Replicas = 1, UpdatedReplicas = 1, ReadyReplicas = 1, AvailableReplicas = 1 },
+        };
+        var warning = new Corev1Event
+        {
+            Metadata = Metadata("warning", "warning"),
+            InvolvedObject = new V1ObjectReference { Uid = "controller" },
+            Type = "Warning",
+            Reason = "BackOff",
+        };
+        using var handler = new ReadHandler(request => KubernetesJson.Serialize(
+            request.RequestUri!.AbsolutePath.Split('/')[^1] switch
+            {
+                "application" => (object)controller,
+                "replicasets" => new V1ReplicaSetList
+                    { Metadata = new V1ListMeta(), Items = [ReplicaSet("replica", controller, "7")] },
+                "pods" => new V1PodList
+                    { Metadata = new V1ListMeta(), Items = [Pod("current", "pod", "replica", 2)] },
+                _ => new Corev1EventList { Metadata = new V1ListMeta(), Items = [warning] },
+            }));
+        using var client = new Kubernetes(
+            new KubernetesClientConfiguration { Host = "http://observation.test" },
+            handler);
+
+        var complete = await ObserveAsync(withEvents: true);
+        var requests = handler.Requests.Count;
+        var brief = await ObserveAsync(withEvents: false);
+
+        Assert.Equal("BackOff", Assert.Single(complete.Events).Reason);
+        Assert.Null(complete.EventsUnavailableReason);
+        Assert.Equal(3, handler.Requests.Count - requests);
+        Assert.DoesNotContain(
+            handler.Requests.Skip(requests),
+            uri => uri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal));
+        Assert.Equal(JsonSerializer.Serialize(complete.WithoutEvents()), JsonSerializer.Serialize(brief));
+
+        async Task<ObservedWorkload> ObserveAsync(bool withEvents) => Assert.IsType<ObservedWorkload>(
+            await KubernetesWorkloadObservation.DeploymentAsync(
+                client,
+                "application",
+                "owned",
+                Identity,
+                2,
+                CancellationToken.None,
+                withEvents));
+    }
+
+    [Fact]
     public void Current_replica_set_is_the_oldest_with_the_same_template()
     {
         var controller = new V1Deployment

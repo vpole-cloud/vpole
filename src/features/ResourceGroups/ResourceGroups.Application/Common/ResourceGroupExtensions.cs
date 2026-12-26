@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Domain;
 
 namespace Pole.Features.ResourceGroups.Application.Common;
@@ -25,7 +26,10 @@ public static class ResourceGroupExtensions
         ResourceCount: resourceCount,
         Tags: rg.Tags);
 
-    public static ResourceRegistrationDto ToDto(this ResourceRegistration registration, string? kind) => new(
+    public static ResourceRegistrationDto ToDto(
+        this ResourceRegistration registration,
+        string? kind,
+        ResourceDeploymentStateDto? deployment) => new(
         registration.Id,
         registration.ResourceId,
         registration.ResourceTypeId,
@@ -33,5 +37,6 @@ public static class ResourceGroupExtensions
         registration.DisplayName,
         registration.OwningPluginId,
         registration.CreatedAtUtc,
-        registration.UpdatedAtUtc);
+        registration.UpdatedAtUtc,
+        deployment);
 }
