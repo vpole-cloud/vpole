@@ -41,12 +41,14 @@ export function personNames({ items, complete }: People, records: readonly Platf
     const email = userOf(actor)?.email
     if (email) add(email)
   }
-  for (const { email } of items) add(email)
+  // An empty address names nobody.
+  const named = items.filter(({ email }) => email)
+  for (const { email } of named) add(email)
   function add(email: string) {
     const local = localPart(email)
     addresses.set(local, (addresses.get(local) ?? new Set()).add(email.toLowerCase()))
   }
-  const emails = new Map(items.map((person) => [person.userId, person.email]))
+  const emails = new Map(named.map((person) => [person.userId, person.email]))
   const name = (email: string) => {
     const at = email.lastIndexOf('@')
     return complete && at > 0 && addresses.get(localPart(email))?.size === 1
@@ -56,7 +58,7 @@ export function personNames({ items, complete }: People, records: readonly Platf
   return {
     emailOf: (userId: string) => emails.get(userId),
     person: (user: { userId: string; email: string | null }) => {
-      const email = user.email ?? emails.get(user.userId)
+      const email = user.email || emails.get(user.userId)
       return email ? name(email) : 'A person without a recorded name'
     },
   }

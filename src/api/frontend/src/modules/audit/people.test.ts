@@ -36,6 +36,12 @@ it('keeps addresses whole while the list of people is loading, failed or cut', (
   expect(personNames({ items: [ada], complete: false }, []).person(ada)).toBe(ada.email)
 })
 
+it('treats an empty address as unknown', () => {
+  const names = personNames({ items: [{ userId: 'x', email: '' }], complete: false }, [])
+  expect(names.emailOf('x')).toBeUndefined()
+  expect(names.person({ userId: 'x', email: null })).toBe('A person without a recorded name')
+})
+
 it('does not invent a name for a person whom nothing names', () => {
   expect(personNames(nobodyKnown, []).person({ userId: 'x', email: null })).toBe(
     'A person without a recorded name',

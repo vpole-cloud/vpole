@@ -87,7 +87,10 @@ export function usePlatformPeople(): People {
     () =>
       resource
         ? {
-            items: resource.items.map(({ userId, email }) => ({ userId, email: email ?? '' })),
+            // Without an address nothing tells two people apart, so they are no choice of the filter.
+            items: resource.items.flatMap(({ userId, email }) =>
+              email ? [{ userId, email }] : [],
+            ),
             // Without every address a short name could mean two people.
             complete:
               !failure && !resource.isTruncated && resource.items.every(({ email }) => email),

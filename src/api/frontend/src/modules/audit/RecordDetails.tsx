@@ -103,7 +103,7 @@ export function RecordDetails({
           {actorHref && (
             <a href={actorHref}>
               {actor.kind === 'User'
-                ? `Only changes by ${words.person(actor)}`
+                ? `Only changes by ${actor.email || words.emailOf(actor.userId) ? words.person(actor) : 'this person'}`
                 : actor.kind === 'Credential'
                   ? 'Only changes by this token'
                   : 'Only changes by this source'}
@@ -200,7 +200,7 @@ function ActorFacts({ actor, words }: { actor: AuditActor; words: Words }) {
     case 'User':
       return (
         <Fact label="Who">
-          {actor.email ?? words.emailOf(actor.userId) ?? <code>{actor.userId}</code>}
+          {actor.email || words.emailOf(actor.userId) || <code>{actor.userId}</code>}
         </Fact>
       )
     case 'Credential':

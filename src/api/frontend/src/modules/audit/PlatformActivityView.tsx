@@ -40,7 +40,7 @@ function PlatformActivity() {
       people={people}
       actors={['system']}
       resourceTypes={platformSubjectTypes}
-      stranger="A person without recent records"
+      stranger="Another person"
       deniedMessage={deniedMessage}
     />
   )

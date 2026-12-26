@@ -45,6 +45,7 @@ const registry = createAppRegistry([
 let root: Root
 let container: HTMLDivElement
 let denied: boolean
+let email: string | null
 let people: () => Promise<Response>
 const requests = strictFetch()
 const fetchMock = requests.fetch
@@ -58,6 +59,7 @@ beforeEach(() => {
   document.body.append(container)
   root = createRoot(container)
   denied = false
+  email = 'admin@example.test'
   people = () =>
     jsonResponse({
       items: [
@@ -77,7 +79,7 @@ beforeEach(() => {
           id: 'p1',
           actionId: 'pole/tenant-quota.updated',
           occurredAtUtc: '2026-12-09T10:00:00Z',
-          actor: { kind: 'User', userId: 'admin-1', email: 'admin@example.test' },
+          actor: { kind: 'User', userId: 'admin-1', email },
           subjects: [{ type: 'pole/tenant', id: 't1', name: 'Alpha', resourceGroupId: null }],
           changes: [
             { field: 'limits.webServiceCount', values: { before: 'unlimited', after: '3' } },
@@ -178,6 +180,29 @@ it('keeps the records and the other choices when the people cannot be read', asy
   expect(text()).toContain('admin@example.test changed the limits of Alpha')
   expect(choices('Who')).toEqual(['Everyone', 'admin@example.test', 'vPole'])
   expect(text()).not.toContain('raw-secret-canary')
+})
+
+it('shows the ID of a person without a recorded address and offers no empty choice', async () => {
+  email = null
+  people = () =>
+    jsonResponse({
+      items: [
+        { userId: 'admin-1', email: null },
+        { userId: 'admin-3', email: null },
+        { userId: 'admin-2', email: 'grace@example.test' },
+      ],
+      isTruncated: false,
+    })
+  await render(true)
+  expect(choices('Who')).toEqual(['Everyone', 'grace@example.test', 'vPole'])
+
+  const entry = container.querySelector('[data-testid="audit-record-p1"]')!
+  await act(async () => entry.querySelector('button')!.click())
+  const facts = [...entry.querySelectorAll('dl > div')].map((fact) =>
+    [...fact.children].map((part) => part.textContent),
+  )
+  expect(facts).toContainEqual(['Who', 'admin-1'])
+  expect(entry.textContent).toContain('Only changes by this person')
 })
 
 it('shows whole addresses when the list of people was cut', async () => {
