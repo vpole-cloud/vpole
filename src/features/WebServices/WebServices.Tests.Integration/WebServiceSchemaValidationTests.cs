@@ -176,10 +176,37 @@ public sealed class WebServiceSchemaValidationTests(
             document => document["Deployment"].AsBsonDocument["Outcome"] = "Removed");
     }
 
+    [Fact]
+    public async Task ReleaseMigration_accepts_changes_with_and_without_values_and_nothing_else_in_them()
+    {
+        await MigrateReleasesAsync();
+        var contract = ReleaseContract();
+        var release = CreateRelease() with
+        {
+            Changes =
+            [
+                new WebServiceReleaseChange("environmentVariables", null),
+                new WebServiceReleaseChange("image.tag", new WebServiceReleaseChangeValues(null, "1.28")),
+            ],
+        };
+
+        await contract.AssertAcceptsAsync(
+        [
+            release,
+            release with { Id = ObjectId.GenerateNewId().ToString(), Changes = [] },
+            // Every release that was stored before.
+            release with { Id = ObjectId.GenerateNewId().ToString(), Changes = null },
+        ]);
+        await contract.AssertRejectsAsync(
+            release with { Id = ObjectId.GenerateNewId().ToString() },
+            document => document["Changes"][0]["Value"] = "secret");
+    }
+
     private async Task MigrateReleasesAsync()
     {
         await new WebServiceReleaseSchemaValidationMigration().Up(fixture.Database);
         await new WebServiceSingleDeploymentReleaseSchemaMigration().Up(fixture.Database);
+        await new WebServiceReleaseChangesMigration().Up(fixture.Database);
     }
 
     private MongoDocumentContractTester<WebServiceRelease> ReleaseContract() =>

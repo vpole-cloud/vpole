@@ -119,6 +119,13 @@ public sealed class WebServiceSourceBuildDeploymentService(
                 return transaction.Abort(
                     new SourceBuildWebServiceDeploymentError(new SourceBuildWebServiceUpdateConflict(service.Id)));
 
+            IReadOnlyList<AuditChange> changes =
+            [
+                AuditChange.WithValues(
+                    WebServiceAudit.ImageTagField,
+                    service.Spec.Image.ResolvedImage?.Tag,
+                    request.Image.Tag),
+            ];
             await appendAuditRecord(
                 WebServiceAudit.Record(
                     next,
@@ -128,12 +135,7 @@ public sealed class WebServiceSourceBuildDeploymentService(
                         request.BuildJobId,
                         request.ActorUserId,
                         request.ActorEmail),
-                    [
-                        AuditChange.WithValues(
-                            WebServiceAudit.ImageTagField,
-                            service.Spec.Image.ResolvedImage?.Tag,
-                            request.Image.Tag),
-                    ]),
+                    changes),
                 session,
                 ct);
 
@@ -158,7 +160,8 @@ public sealed class WebServiceSourceBuildDeploymentService(
                     request.CommitSha,
                     request.Image.Digest,
                     service.Spec.Image.ResolvedImageReference,
-                    artifact.ResolvedImageReference!));
+                    artifact.ResolvedImageReference!),
+                WebServiceAudit.ReleaseChanges(changes));
             await persistRelease(session, release, ct);
             await completePromotion(
                 new CompleteSourceBuildPromotionRequest(promotion, release.Id, next.ActiveRevision),

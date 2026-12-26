@@ -40,6 +40,62 @@ public sealed class SourceBuildDomainTests
     }
 
     [Fact]
+    public void BuildTimesCoverTheBuildAndNotItsDeployment()
+    {
+        var now = new DateTime(2026, 12, 26, 8, 0, 0, DateTimeKind.Utc);
+        var artifact = SourceBuildArtifactFactory.Create("registry/application:build-1", "sha256:digest");
+        var building = Job(now)
+            .StartCloning(now.AddSeconds(5))
+            .StartAnalyzing(now.AddSeconds(6))
+            .StartBuilding(now.AddSeconds(7));
+        Assert.Null(Job(now).BuildStartedAtUtc);
+        Assert.Equal(now.AddSeconds(5), building.BuildStartedAtUtc);
+        Assert.Null(building.BuildFinishedAtUtc);
+
+        var failedBuild = building.Fail(SourceBuildPhase.Building, "Failed", "No.", now.AddSeconds(8));
+        Assert.Equal(now.AddSeconds(8), failedBuild.BuildFinishedAtUtc);
+
+        var deployed = building.StartPushing(artifact, now.AddSeconds(9))
+            .StartDeploying(artifact, "release-1", now.AddSeconds(10));
+        Assert.Equal(now.AddSeconds(9), deployed.BuildFinishedAtUtc);
+        Assert.Equal(
+            now.AddSeconds(9),
+            deployed.Fail(SourceBuildPhase.Deploying, "Failed", "No.", now.AddSeconds(90)).BuildFinishedAtUtc);
+    }
+
+    [Fact]
+    public void BuildStoredWithoutTimesOrTitleStaysReadable()
+    {
+        var document = Job(DateTime.UnixEpoch).ToBsonDocument();
+
+        Assert.DoesNotContain("CommitTitle", document.Names);
+        Assert.DoesNotContain("BuildStartedAtUtc", document.Names);
+        Assert.DoesNotContain("BuildFinishedAtUtc", document.Names);
+        Assert.Null(BsonSerializer.Deserialize<SourceBuildJob>(document).CommitTitle);
+    }
+
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData("  ", 0)]
+    [InlineData("Fix the header", 14)]
+    [InlineData("long", 200)]
+    [InlineData("pair", 199)]
+    public void CommitTitleIsBoundedAndStaysValidText(string? title, int length)
+    {
+        var value = title switch
+        {
+            "long" => new string('a', 201),
+            "pair" => new string('a', 199) + "\U0001F600",
+            _ => title,
+        };
+
+        var job = Job(DateTime.UnixEpoch, value);
+
+        Assert.Equal(length, job.CommitTitle?.Length ?? 0);
+        Assert.Equal(job, BsonSerializer.Deserialize<SourceBuildJob>(job.ToBson()));
+    }
+
+    [Fact]
     public void BuildStatesPinArtifactAcrossBsonAndRejectDifferentPromotion()
     {
         var now = new DateTime(2026, 10, 31, 8, 0, 0, DateTimeKind.Utc);
@@ -163,7 +219,7 @@ public sealed class SourceBuildDomainTests
         Assert.Equal(receipt, BsonSerializer.Deserialize<SourceBuildPromotionReceipt>(receipt.ToBson()));
     }
 
-    private static SourceBuildJob Job(DateTime now) => SourceBuildJobFactory.CreateManual(
+    private static SourceBuildJob Job(DateTime now, string? commitTitle = null) => SourceBuildJobFactory.CreateManual(
         "tenant-1",
         "resource-group",
         "configuration-1",
@@ -175,5 +231,6 @@ public sealed class SourceBuildDomainTests
         new SourceBuildRecipe("FROM scratch"),
         "user-1",
         "user@example.com",
-        new SourceBuildJobFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now));
+        new SourceBuildJobFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now),
+        commitTitle);
 }

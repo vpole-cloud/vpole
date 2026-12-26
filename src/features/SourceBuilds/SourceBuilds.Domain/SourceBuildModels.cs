@@ -120,6 +120,14 @@ public static class SourceBuildConfigurationFactory
 ///     the WebService it builds for; it never changes, so build history stays readable there after the WebService is
 ///     deleted.
 /// </summary>
+/// <param name="CommitTitle">The first line of the commit message, or null when the provider gave none.</param>
+/// <param name="BuildStartedAtUtc">
+///     When the latest attempt left the queue. Null while the build waits, and for builds stored without it.
+/// </param>
+/// <param name="BuildFinishedAtUtc">
+///     When the build itself ended, with an image or with a failure. The deployment of that image comes later and does not
+///     change it.
+/// </param>
 public sealed record SourceBuildJob(
     [property: BsonId]
     [property: BsonRepresentation(BsonType.ObjectId)]
@@ -138,8 +146,14 @@ public sealed record SourceBuildJob(
     SourceBuildTrigger Trigger,
     SourceBuildJobState State,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc
-) : IResourceGroupOwned;
+    DateTime UpdatedAtUtc,
+    [property: BsonIgnoreIfNull] string? CommitTitle,
+    [property: BsonIgnoreIfNull] DateTime? BuildStartedAtUtc,
+    [property: BsonIgnoreIfNull] DateTime? BuildFinishedAtUtc
+) : IResourceGroupOwned
+{
+    public const int MaximumCommitTitleLength = 200;
+}
 
 public sealed record SourceBuildInputVersion(
     long ConfigurationRevision,
@@ -235,7 +249,8 @@ public static class SourceBuildJobFactory
         SourceBuildRecipe recipe,
         string userId,
         string? email,
-        CreateOptions options) => new(
+        CreateOptions options,
+        string? commitTitle = null) => new(
         options.Id,
         tenantId,
         string.IsNullOrWhiteSpace(resourceGroupId)
@@ -253,7 +268,22 @@ public static class SourceBuildJobFactory
         new ManualSourceBuildTrigger(userId, email),
         new QueuedSourceBuild(options.CreatedAtUtc),
         options.CreatedAtUtc,
-        options.CreatedAtUtc);
+        options.CreatedAtUtc,
+        Bounded(commitTitle),
+        null,
+        null);
+
+    private static string? Bounded(string? commitTitle)
+    {
+        if (string.IsNullOrWhiteSpace(commitTitle))
+            return null;
+        if (commitTitle.Length <= SourceBuildJob.MaximumCommitTitleLength)
+            return commitTitle;
+
+        // Half of a surrogate pair is not valid text, and MongoDB refuses it.
+        var end = SourceBuildJob.MaximumCommitTitleLength;
+        return commitTitle[..(char.IsHighSurrogate(commitTitle[end - 1]) ? end - 1 : end)];
+    }
 
     public sealed record CreateOptions(
         string Id,
@@ -264,7 +294,10 @@ public static class SourceBuildJobFactory
 public static class SourceBuildJobTransitions
 {
     public static SourceBuildJob StartCloning(this SourceBuildJob job, DateTime occurredAtUtc) =>
-        Transition<QueuedSourceBuild>(job, new CloningSourceBuild(occurredAtUtc), occurredAtUtc);
+        Transition<QueuedSourceBuild>(job, new CloningSourceBuild(occurredAtUtc), occurredAtUtc) with
+        {
+            BuildStartedAtUtc = occurredAtUtc, BuildFinishedAtUtc = null,
+        };
 
     public static SourceBuildJob StartAnalyzing(this SourceBuildJob job, DateTime occurredAtUtc) =>
         Transition<CloningSourceBuild>(job, new AnalyzingSourceBuild(occurredAtUtc), occurredAtUtc);
@@ -279,11 +312,14 @@ public static class SourceBuildJobTransitions
     {
         ArgumentNullException.ThrowIfNull(artifact);
         return Transition<BuildingSourceBuild>(
-            job,
-            new PushingSourceBuild(
-                occurredAtUtc,
-                SourceBuildArtifactFactory.Create(artifact.Reference, artifact.Digest)),
-            occurredAtUtc);
+                job,
+                new PushingSourceBuild(
+                    occurredAtUtc,
+                    SourceBuildArtifactFactory.Create(artifact.Reference, artifact.Digest)),
+                occurredAtUtc) with
+            {
+                BuildFinishedAtUtc = occurredAtUtc,
+            };
     }
 
     public static SourceBuildJob StartDeploying(
@@ -333,6 +369,8 @@ public static class SourceBuildJobTransitions
         {
             State = new FailedSourceBuild(occurredAtUtc, phase, code, message),
             UpdatedAtUtc = occurredAtUtc,
+            // A failed deployment comes after the image was built, so it keeps the time when the build ended.
+            BuildFinishedAtUtc = job.BuildFinishedAtUtc ?? (phase is SourceBuildPhase.Deploying ? null : occurredAtUtc),
         };
     }
 

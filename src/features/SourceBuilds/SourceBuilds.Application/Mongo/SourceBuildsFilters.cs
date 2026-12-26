@@ -126,6 +126,31 @@ internal static class SourceBuildJobFilters
         return filter;
     }
 
+    /// <summary>The builds of one WebService after a position in its history, which runs from new to old.</summary>
+    public static FilterDefinition<SourceBuildJob> OlderThan(
+        WebServiceSourceBuildsRequest request,
+        SourceBuildPosition? position)
+    {
+        var filter = ForWebService(request);
+        if (position is null)
+            return filter;
+
+        // The first condition bounds the index scan; the second one separates builds of the same moment.
+        return filter & Builders<SourceBuildJob>.Filter.Lte(item => item.CreatedAtUtc, position.CreatedAtUtc) &
+            (Builders<SourceBuildJob>.Filter.Lt(item => item.CreatedAtUtc, position.CreatedAtUtc) |
+                Builders<SourceBuildJob>.Filter.Lt(item => item.Id, position.Id));
+    }
+
+    public static FilterDefinition<SourceBuildJob> ByIds(
+        WebServiceSourceBuildsRequest request,
+        IReadOnlyCollection<string> buildIds) =>
+        ForWebService(request) & Builders<SourceBuildJob>.Filter.In(item => item.Id, buildIds);
+
+    private static FilterDefinition<SourceBuildJob> ForWebService(WebServiceSourceBuildsRequest request) =>
+        Builders<SourceBuildJob>.Filter.ForTenant(request.TenantId) &
+        Builders<SourceBuildJob>.Filter.Eq(item => item.ResourceGroupId, request.ResourceGroupId) &
+        Builders<SourceBuildJob>.Filter.Eq(item => item.WebServiceId, request.WebServiceId);
+
     public static FilterDefinition<SourceBuildJob> ActiveForWebService(string tenantId, string webServiceId) =>
         Builders<SourceBuildJob>.Filter.And(
             Builders<SourceBuildJob>.Filter.ForTenant(tenantId),

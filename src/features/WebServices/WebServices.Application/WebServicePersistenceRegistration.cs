@@ -7,6 +7,7 @@ using MongoDB.Driver;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.SourceBuilds.Contracts;
+using Pole.Features.WebServices.Application.Changes;
 using Pole.Features.WebServices.Application.Configuration;
 using Pole.Features.WebServices.Application.Connections;
 using Pole.Features.WebServices.Application.Declarations;
@@ -40,6 +41,9 @@ public static class WebServicePersistenceRegistration
         services.AddCapability<MongoAdmitSourceBuildWebService, LoadWebServiceForSourceBuild>(x => x.LoadAsync);
         services.AddCapability<MongoLoadWebServicePage, LoadWebServicePage>(x => x.InvokeAsync);
         services.AddCapability<MongoLoadWebServiceReleaseHistory, LoadWebServiceReleaseHistory>(x => x.InvokeAsync);
+        services.AddCapability<MongoWebServiceChangeReleases, ReadWebServiceReleases>(x => x.ReadAsync);
+        services.AddCapability<MongoWebServiceChangeReleases, FindReleasedSourceBuilds>(x => x.FindBuildsAsync);
+        services.AddCapability<MongoWebServiceChangeReleases, FindWebServiceChangeRelease>(x => x.FindAsync);
         services.AddCapability<MongoLoadSucceededWebServiceRelease, LoadSucceededWebServiceRelease>(x => x.InvokeAsync);
         services.AddCapability<MongoLoadWebServiceDeploymentSnapshot, LoadWebServiceDeploymentSnapshot>(x =>
             x.InvokeAsync);

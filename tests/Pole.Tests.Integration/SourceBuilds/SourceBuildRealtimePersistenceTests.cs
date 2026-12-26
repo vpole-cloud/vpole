@@ -66,7 +66,9 @@ public sealed class SourceBuildRealtimePersistenceTests(
         var results = await Task.WhenAll(
             claim(new ClaimSourceBuildJobRequest(job.Id, Guid.NewGuid().ToString("N"))),
             claim(new ClaimSourceBuildJobRequest(job.Id, Guid.NewGuid().ToString("N"))));
-        Assert.Single(results, result => result is not null);
+        var claimed = Assert.Single(results, result => result is not null);
+        Assert.NotNull(claimed!.BuildStartedAtUtc);
+        Assert.Null(claimed.BuildFinishedAtUtc);
         Assert.Null(await claim(new ClaimSourceBuildJobRequest(job.Id, "second")));
         var envelopes = await DbContext.OutboxMessages
             .Find(x => x.TenantId == Data.TenantId && x.EventType == EventName)

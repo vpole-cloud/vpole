@@ -31,7 +31,8 @@ internal sealed class SourceRepositoryCommitResolver(
         {
             ResolvedProviderRepository resolved => new SourceRepositoryCommitResolved(
                 repository.ToBuildSnapshot(),
-                resolved.CommitSha),
+                resolved.CommitSha,
+                resolved.CommitTitle),
             GitProviderConnectionNotFound missing => new SourceRepositoryBuildConnectionNotFound(
                 repository.Id,
                 missing.ConnectionId),

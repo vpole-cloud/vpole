@@ -53,6 +53,16 @@ Git-owned recipe changes go through the managing source. WebServices explicitly 
 ownership at creation: accepted configuration waits in `AwaitingFirstArtifact` until a verified artifact
 is promoted; no starter image or premature workload activation is used.
 
+## Builds of one WebService
+
+`ReadWebServiceSourceBuilds` and `FindWebServiceSourceBuilds` give WebServices the builds of one service, newest first
+from any position or by ID. Both check `pole/source-builds.read` in the service's group for the current caller and
+return `SourceBuildsNotReadable` without it.
+
+A job stores the first line of its commit message, at most 200 characters, and when the build itself began and ended.
+`BuildFinishedAtUtc` does not include the deployment of the image. All three are optional: jobs stored without them stay
+readable.
+
 ## Application layout
 
 Execution groups queue admission and claims in `Execution/Queueing`, repository preparation in

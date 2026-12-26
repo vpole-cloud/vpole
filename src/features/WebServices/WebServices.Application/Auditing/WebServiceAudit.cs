@@ -197,6 +197,14 @@ internal static class WebServiceAudit
         return changes;
     }
 
+    /// <summary>The same changes for the release, so it never shows more than the audit record.</summary>
+    public static ImmutableList<WebServiceReleaseChange> ReleaseChanges(IReadOnlyList<AuditChange> changes) =>
+    [
+        .. changes.Select(change => new WebServiceReleaseChange(
+            change.Field,
+            change.Values is { } values ? new WebServiceReleaseChangeValues(values.Before, values.After) : null)),
+    ];
+
     public static (int Replicas, string ComputeProfile) Placement(PlacementSummaryDto placement) =>
         (placement.FixedReplicas, placement.Compute.DisplayName);
 

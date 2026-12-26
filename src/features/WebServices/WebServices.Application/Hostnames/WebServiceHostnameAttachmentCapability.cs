@@ -301,26 +301,26 @@ internal sealed class WebServiceHostnameAttachmentCapability(
         // Same records as the hostname API, made by the GitOps run. The write reconciles every binding of
         // the deployment, so each hostname that actually changed is recorded, not only this binding's.
         var actor = WebServiceAudit.GitOps(request.Provenance.SourceId, request.Provenance.RunId);
+        var changes = new List<AuditChange>();
         foreach (var added in hostnames.Except(snapshot.CurrentHostnames, StringComparer.Ordinal))
+        {
+            var change = AuditChange.WithValues(WebServiceAudit.HostnameField, null, added);
+            changes.Add(change);
             await appendAuditRecord(
-                WebServiceAudit.DeploymentRecord(
-                    next,
-                    WebServiceAudit.HostnameAdded,
-                    actor,
-                    deployment,
-                    [AuditChange.WithValues(WebServiceAudit.HostnameField, null, added)]),
+                WebServiceAudit.DeploymentRecord(next, WebServiceAudit.HostnameAdded, actor, deployment, [change]),
                 session,
                 cancellationToken);
+        }
+
         foreach (var removed in snapshot.CurrentHostnames.Except(hostnames, StringComparer.Ordinal))
+        {
+            var change = AuditChange.WithValues(WebServiceAudit.HostnameField, removed, null);
+            changes.Add(change);
             await appendAuditRecord(
-                WebServiceAudit.DeploymentRecord(
-                    next,
-                    WebServiceAudit.HostnameRemoved,
-                    actor,
-                    deployment,
-                    [AuditChange.WithValues(WebServiceAudit.HostnameField, removed, null)]),
+                WebServiceAudit.DeploymentRecord(next, WebServiceAudit.HostnameRemoved, actor, deployment, [change]),
                 session,
                 cancellationToken);
+        }
 
         if (next.Lifecycle is ActiveWebServiceLifecycle)
         {
@@ -344,7 +344,8 @@ internal sealed class WebServiceHostnameAttachmentCapability(
                     request.Provenance.RunId,
                     request.Provenance.Commit,
                     service.Spec.Image.ResolvedImage?.Tag,
-                    next.Spec.Image.ResolvedImage!.Tag));
+                    next.Spec.Image.ResolvedImage!.Tag),
+                WebServiceAudit.ReleaseChanges(changes));
             await persistRelease(session, release, cancellationToken);
         }
 

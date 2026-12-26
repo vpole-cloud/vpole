@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Pole.Features.WebServices.Application.Endpoints;
+using Pole.Features.WebServices.Application.Endpoints.Changes;
 using Pole.Features.WebServices.Application.Endpoints.Hostnames;
 using Pole.Features.WebServices.Application.Endpoints.DeploymentTokens;
 using Pole.Features.WebServices.Application.Endpoints.Releases;
@@ -27,6 +28,8 @@ public static class WebServiceEndpoints
                 .MapGetWebServiceByIdEndpoint()
                 .MapGetWebServicesEndpoint()
                 .MapGetWebServiceReleasesEndpoint()
+                .MapGetWebServiceChangesEndpoint()
+                .MapGetWebServiceChangeEndpoint()
                 .MapGetWebServiceHostnamesEndpoint()
                 .MapAddWebServiceHostnameEndpoint()
                 .MapDeleteWebServiceHostnameEndpoint()

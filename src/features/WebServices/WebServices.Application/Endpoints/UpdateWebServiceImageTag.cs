@@ -161,12 +161,14 @@ public sealed class UpdateWebServiceImageTagHandler(
                 if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
                     return transaction.Abort(Error(new UpdateWebServiceImageTagError(dependencyUnavailable)));
 
+                IReadOnlyList<AuditChange> changes =
+                    [AuditChange.WithValues(WebServiceAudit.ImageTagField, directImage.Tag, request.Body.Tag)];
                 await appendAuditRecord(
                     WebServiceAudit.Record(
                         updatedWebService,
                         WebServiceAudit.ImageTagChanged,
                         authorization.Actor,
-                        [AuditChange.WithValues(WebServiceAudit.ImageTagField, directImage.Tag, request.Body.Tag)]),
+                        changes),
                     transaction.Session,
                     ct);
 
@@ -204,7 +206,8 @@ public sealed class UpdateWebServiceImageTagHandler(
                         request.Body.Tag,
                         authorization.ActorType,
                         authorization.DeploymentTokenId,
-                        authorization.DeploymentTokenName));
+                        authorization.DeploymentTokenName),
+                    WebServiceAudit.ReleaseChanges(changes));
                 await persistCurrentWebServiceRelease(transaction.Session, release, ct);
                 return transaction.Commit(
                     new UpdateWebServiceImageTagOutcome(

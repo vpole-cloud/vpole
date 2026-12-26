@@ -70,7 +70,13 @@ internal sealed class MongoClaimQueuedSourceBuildJob(
         new PipelineUpdateDefinition<SourceBuildJob>(
             new[]
             {
-                new BsonDocument("$unset", MongoFields.Field<SourceBuildJob, SourceBuildJobState>(job => job.State)),
+                new BsonDocument(
+                    "$unset",
+                    new BsonArray
+                    {
+                        MongoFields.Field<SourceBuildJob, SourceBuildJobState>(job => job.State),
+                        MongoFields.Field<SourceBuildJob, DateTime?>(job => job.BuildFinishedAtUtc),
+                    }),
                 new BsonDocument(
                     "$set",
                     new BsonDocument
@@ -101,6 +107,7 @@ internal sealed class MongoClaimQueuedSourceBuildJob(
                             ["_t"] = new BsonArray { nameof(SourceBuildJobState), nameof(CloningSourceBuild) },
                             [MongoFields.Field<CloningSourceBuild, DateTime>(state => state.StartedAtUtc)] = "$$NOW",
                         },
+                        [MongoFields.Field<SourceBuildJob, DateTime?>(job => job.BuildStartedAtUtc)] = "$$NOW",
                         [MongoFields.Field<SourceBuildJob, DateTime>(job => job.UpdatedAtUtc)] = "$$NOW",
                     }),
             });

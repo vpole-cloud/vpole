@@ -20,7 +20,8 @@ public sealed record ResolveProviderRepositoryRequest(
 
 public sealed record ResolvedProviderRepository(
     ProviderRepository Repository,
-    string CommitSha
+    string CommitSha,
+    string? CommitTitle = null
 );
 
 public union ResolveProviderRepositoryOutcome(
@@ -83,8 +84,8 @@ internal sealed class GitHubResolveProviderRepository(
                     new GitHubRepositoryAccess(connection.ExternalInstallationId, repository),
                     request.Branch),
                 cancellationToken);
-            return commit is { Length: 40 } && commit.All(char.IsAsciiHexDigit)
-                ? new ResolvedProviderRepository(repository, commit.ToLowerInvariant())
+            return commit.Sha is { Length: 40 } && commit.Sha.All(char.IsAsciiHexDigit)
+                ? new ResolvedProviderRepository(repository, commit.Sha.ToLowerInvariant(), commit.Title)
                 : new SourceRepositoryUnavailable();
         }
         catch (GitHubApiException exception) when (AccessDenied(exception))

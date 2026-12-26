@@ -41,7 +41,8 @@ internal sealed class MongoTryPersistSourceBuildJob(
                     SourceBuildJobFilters.AtUpdatedAt(current) & SourceBuildJobFilters.LiveLease(current),
                     Builders<SourceBuildJob>.Update
                         .Set(item => item.State, next.State)
-                        .Set(item => item.UpdatedAtUtc, next.UpdatedAtUtc),
+                        .Set(item => item.UpdatedAtUtc, next.UpdatedAtUtc)
+                        .Set(item => item.BuildFinishedAtUtc, next.BuildFinishedAtUtc),
                     cancellationToken: ct);
                 if (updated.ModifiedCount != 1)
                     return transaction.Commit(false);

@@ -334,12 +334,9 @@ public sealed class CreateWebServiceHandler(
         if (persisted.Value is WebServiceNameAlreadyExists duplicate)
             return Abort(transaction, new CreateWebServiceError(duplicate));
 
+        var changes = WebServiceAudit.CreationChanges(webService, [WebServiceAudit.Placement(placement)]);
         await appendAuditRecord(
-            WebServiceAudit.Record(
-                webService,
-                WebServiceAudit.Created,
-                WebServiceAudit.User(request.User),
-                WebServiceAudit.CreationChanges(webService, [WebServiceAudit.Placement(placement)])),
+            WebServiceAudit.Record(webService, WebServiceAudit.Created, WebServiceAudit.User(request.User), changes),
             transaction.Session,
             cancellationToken);
 
@@ -361,7 +358,8 @@ public sealed class CreateWebServiceHandler(
             new WebServiceReleaseFactory.CreateOptions(
                 ObjectId.GenerateNewId().ToString(),
                 timeProvider.GetUtcNow().UtcDateTime),
-            webService.Exposure);
+            webService.Exposure,
+            changes: WebServiceAudit.ReleaseChanges(changes));
         await persistCurrentWebServiceRelease(transaction.Session, release, cancellationToken);
 
         return transaction.Commit(new CreateWebServiceOutcome(new CreateWebServiceResponse(webService.Id, placement)));

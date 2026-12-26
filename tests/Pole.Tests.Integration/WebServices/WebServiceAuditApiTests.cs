@@ -138,6 +138,46 @@ public sealed class WebServiceAuditApiTests(
         Assert.DoesNotContain(MarkerValue, stored, StringComparison.Ordinal);
         Assert.DoesNotContain(ChangedMarkerValue, stored, StringComparison.Ordinal);
         Assert.DoesNotContain(rawToken, stored, StringComparison.Ordinal);
+
+        // The changes of the service repeat the records and reveal no more than they do.
+        var changesBody = await Client.GetStringAsync($"/api/v1/web-services/{serviceId}/changes");
+        foreach (var hiddenText in new[] { MarkerName, MarkerValue, ChangedMarkerValue, rawToken, "deploymentTarget" })
+            Assert.DoesNotContain(hiddenText, changesBody, StringComparison.OrdinalIgnoreCase);
+        using var changes = JsonDocument.Parse(changesBody);
+        var rows = changes.RootElement.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(
+            ["Redeploy", "ImageTagUpdate", "ImageTagUpdate", "Update", "Create"],
+            rows.Select(row => row.GetProperty("action").GetString()));
+        Assert.Equal(
+            [null, "image.tag", "image.tag", "environmentVariables,tags"],
+            rows[..4]
+                .Select(row => string.Join(
+                    ',',
+                    row.GetProperty("release")
+                        .GetProperty("changes")
+                        .EnumerateArray()
+                        .Select(change => change.GetProperty("field").GetString())))
+                .Select(fields => fields.Length == 0 ? null : fields));
+        Assert.Equal(
+            "1.28",
+            rows[2].GetProperty("release").GetProperty("changes")[0]
+                .GetProperty("values")
+                .GetProperty("after")
+                .GetString());
+        Assert.Equal("Credential", rows[2].GetProperty("actor").GetProperty("kind").GetString());
+        Assert.Equal("ci-pipeline", rows[2].GetProperty("actor").GetProperty("name").GetString());
+        Assert.Equal("User", rows[1].GetProperty("actor").GetProperty("kind").GetString());
+        Assert.Equal(
+            [true, false, false, false, false],
+            rows.Select(row => row.GetProperty("release").GetProperty("isCurrent").GetBoolean()));
+
+        foreach (var row in rows)
+        {
+            var details = await Client.GetStringAsync(
+                $"/api/v1/web-services/{serviceId}/changes/{row.GetProperty("id").GetString()}");
+            foreach (var hiddenText in new[] { MarkerName, MarkerValue, ChangedMarkerValue, rawToken })
+                Assert.DoesNotContain(hiddenText, details, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

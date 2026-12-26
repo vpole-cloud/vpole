@@ -407,17 +407,15 @@ internal sealed class WebServiceDeclarationExecution(
                 current.Id,
                 new WebServiceDeclarationRejected(WebServiceDeclarationError.PlacementChanged));
 
+        IReadOnlyList<AuditChange> changes =
+        [
+            .. WebServiceAudit.ConfigurationChanges(current, next),
+            .. WebServiceAudit.PlacementChanges(
+                placements.Select(item => (item.FixedReplicas, item.Compute.DisplayName)).ToArray(),
+                [WebServiceAudit.Placement(updatedPlacement)]),
+        ];
         await appendAuditRecord(
-            WebServiceAudit.Record(
-                next,
-                WebServiceAudit.Updated,
-                GitOpsActor(operation),
-                [
-                    .. WebServiceAudit.ConfigurationChanges(current, next),
-                    .. WebServiceAudit.PlacementChanges(
-                        placements.Select(item => (item.FixedReplicas, item.Compute.DisplayName)).ToArray(),
-                        [WebServiceAudit.Placement(updatedPlacement)]),
-                ]),
+            WebServiceAudit.Record(next, WebServiceAudit.Updated, GitOpsActor(operation), changes),
             session,
             ct);
 
@@ -447,7 +445,8 @@ internal sealed class WebServiceDeclarationExecution(
                 operation.Context.RunId,
                 operation.Context.Authority.Commit,
                 current.Spec.Image.ResolvedImage?.Tag,
-                next.Spec.Image.ResolvedImage!.Tag));
+                next.Spec.Image.ResolvedImage!.Tag),
+            WebServiceAudit.ReleaseChanges(changes));
         await persistRelease(session, release, ct);
 
         return new GitOperationResult(current.Id, Changed: true);

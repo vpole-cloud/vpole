@@ -201,15 +201,16 @@ internal sealed class DeleteWebServiceHostnameHandler(
         if (persisted is WebServiceDependencyUnavailable dependencyUnavailable)
             return Abort(transaction, new WebServiceHostnameError(dependencyUnavailable));
 
+        IReadOnlyList<AuditChange> changes = removedHostname is null
+            ? [AuditChange.Named(WebServiceAudit.HostnameField)]
+            : [AuditChange.WithValues(WebServiceAudit.HostnameField, removedHostname, null)];
         await appendAuditRecord(
             WebServiceAudit.DeploymentRecord(
                 updated,
                 WebServiceAudit.HostnameRemoved,
                 WebServiceAudit.User(request.User),
                 changed,
-                removedHostname is null
-                    ? [AuditChange.Named(WebServiceAudit.HostnameField)]
-                    : [AuditChange.WithValues(WebServiceAudit.HostnameField, removedHostname, null)]),
+                changes),
             transaction.Session,
             cancellationToken);
 
@@ -229,7 +230,8 @@ internal sealed class DeleteWebServiceHostnameHandler(
                 new WebServiceReleaseFactory.CreateOptions(
                     ObjectId.GenerateNewId().ToString(),
                     timeProvider.GetUtcNow().UtcDateTime),
-                updated.Exposure);
+                updated.Exposure,
+                changes: WebServiceAudit.ReleaseChanges(changes));
             await persistRelease(transaction.Session, release, cancellationToken);
         }
 
