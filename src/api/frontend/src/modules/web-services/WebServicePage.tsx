@@ -173,13 +173,23 @@ function Service({
   })
   // A permission change fences pending writes.
   const mutation = useScopedMutation(`${scope.identity}:${id}:${JSON.stringify(can)}`)
-  const [confirming, setConfirming] = useState<'deploy' | 'delete' | null>(null)
+  const [confirming, setConfirming] = useState<'build' | 'deploy' | 'delete' | null>(null)
   const mayDeploy = useMayDeploy(service)
   const [visited, setVisited] = useState<readonly string[]>([section])
   if (!visited.includes(section)) setVisited([...visited, section])
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [connectionsDirty, setConnectionsDirty] = useState(false)
   useUnsavedChanges(settingsDirty || connectionsDirty, service.name)
+  const dirtySections = [
+    ...(settingsDirty ? ['Configuration'] : []),
+    ...(connectionsDirty ? ['Connections'] : []),
+  ]
+  const unsaved = dirtySections.length > 0 && (
+    <p>
+      It uses the saved settings. The unsaved changes on {dirtySections.join(' and ')} are not part
+      of it and stay there.
+    </p>
+  )
   const afterWrite = async () => {
     await onRefreshAfterWrite()
     await invalidateWebServiceState(scope)
@@ -267,7 +277,7 @@ function Service({
                 variant="primary"
                 disabled={mutation.busy || builds.isInitialLoading || Boolean(builds.building)}
                 aria-describedby={builds.building && 'running-build'}
-                onClick={build}
+                onClick={unsaved ? () => setConfirming('build') : build}
               >
                 Deploy latest commit
               </Button>
@@ -436,9 +446,24 @@ function Service({
       {confirming === 'deploy' && mayDeploy && (
         <DeployAgainQuestion
           service={service}
+          unsaved={unsaved}
           onClose={() => setConfirming(null)}
           onAccepted={afterWrite}
         />
+      )}
+      {confirming === 'build' && canBuild && (
+        <ConfirmationDialog
+          title="Deploy without the unsaved changes?"
+          confirmLabel="Deploy latest commit"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            setConfirming(null)
+            build()
+          }}
+        >
+          <p>This builds the latest commit and deploys it.</p>
+          {unsaved}
+        </ConfirmationDialog>
       )}
       {confirming === 'delete' && canDelete && (
         <ConfirmationDialog

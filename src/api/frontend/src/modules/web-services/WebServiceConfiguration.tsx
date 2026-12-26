@@ -106,6 +106,7 @@ export function WebServiceConfiguration({
   })
   const mutation = useScopedMutation(`${origin.identity}:${service.id}:${canConfigure}`)
   const formId = useId()
+  const domainsId = useId()
   const form = useRef<HTMLDivElement>(null)
 
   const [draft, setDraft] = useState<ConfigurationDraft>(emptyDraft)
@@ -582,15 +583,19 @@ export function WebServiceConfiguration({
           <div className="settings__form">{sections}</div>
         )}
       </div>
-      <WebServiceDomains
-        key={`${origin.identity}:${service.id}`}
-        service={service}
-        active={active}
-        onDirtyChange={setDomainsDirty}
-        onChanged={async () => {
-          await onChanged()
-        }}
-      />
+      <section className="web-service-configuration__domains" aria-labelledby={domainsId}>
+        <h2 id={domainsId}>Domains</h2>
+        <p>A hostname saves on its own, with its button below, and not with the settings above.</p>
+        <WebServiceDomains
+          key={`${origin.identity}:${service.id}`}
+          service={service}
+          active={active}
+          onDirtyChange={setDomainsDirty}
+          onChanged={async () => {
+            await onChanged()
+          }}
+        />
+      </section>
       {failure && <Notice tone="error">{failure}</Notice>}
       {dirty && (
         <SaveBar

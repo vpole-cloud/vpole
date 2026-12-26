@@ -11,7 +11,7 @@ import {
   serviceWorkspace,
   webService,
 } from './support/resources'
-import { buildConfiguration, sourceRepository } from './support/sourceBuilds'
+import { buildConfiguration, buildJob, sourceRepository } from './support/sourceBuilds'
 import { ada, alpha, memberOf } from './support/world'
 
 test.beforeEach(async ({ signIn }) => {
@@ -267,7 +267,8 @@ test('autoscaling decides the number of instances', async ({ page, api }) => {
   expect(api.requestsTo('PUT', address)[0].body).toMatchObject({ spec: { autoscaling } })
 })
 
-test('the Dockerfile saves on its own and starts no rollout', async ({ page, api }) => {
+/** The service is built from a repository. */
+const builtFromSource = (api: FakePoleApi) => {
   const repository = sourceRepository({
     repositoryFullName: 'example-org/checkout',
     branch: 'main',
@@ -290,6 +291,11 @@ test('the Dockerfile saves on its own and starts no rollout', async ({ page, api
   })
   api.json('GET', '/api/v1/source-repositories', [repository])
   api.json('GET', '/api/v1/source-build-configurations', [configuration])
+  return configuration
+}
+
+test('the Dockerfile saves on its own and starts no rollout', async ({ page, api }) => {
+  const configuration = builtFromSource(api)
   const recipe = `/api/v1/source-build-configurations/${configuration.id}`
   api.on('PUT', recipe, ({ body }) => {
     const saved = { ...configuration, revision: 2, recipe: (body as typeof configuration).recipe }
@@ -307,4 +313,86 @@ test('the Dockerfile saves on its own and starts no rollout', async ({ page, api
   await page.getByRole('button', { name: 'Save Dockerfile' }).click()
   await expect(page.locator('.settings')).toContainText('revision 2')
   expect(api.requestsTo('PUT', address)).toEqual([])
+})
+
+test('a deployment asks first while changes are not saved, and keeps them', async ({
+  page,
+  api,
+}) => {
+  const configuration = builtFromSource(api)
+  const builds = `/api/v1/source-build-configurations/${configuration.id}/builds`
+  const job = buildJob('c'.repeat(24), configuration, sourceRepository())
+  api.on('POST', builds, () => ({ status: 202, body: job }))
+  // The page of the new deployment opens; what it shows is the subject of deployments.spec.ts.
+  api.on('GET', `${address}/changes/${job.id}`, () => ({
+    status: 404,
+    body: { title: 'Not found', status: 404 },
+  }))
+  await page.goto(settingsPage)
+  await page.getByLabel('Instances').fill('3')
+  await page.getByRole('button', { name: 'Deploy latest commit' }).click()
+  const question = page.getByRole('dialog', { name: 'Deploy without the unsaved changes?' })
+  await expect(question).toContainText('The unsaved changes on Configuration are not part of it')
+  expect(api.requestsTo('POST', builds)).toEqual([])
+  await question.getByRole('button', { name: 'Deploy latest commit' }).click()
+  await expect.poll(() => api.requestsTo('POST', builds).length).toBe(1)
+
+  await page.getByTestId('section-links').getByRole('link', { name: 'Configuration' }).click()
+  await expect(page.getByLabel('Instances')).toHaveValue('3')
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Deploy again' }).click()
+  await expect(page.getByRole('dialog')).toContainText('The unsaved changes on Configuration')
+})
+
+test('a hostname that is not attached yet survives the save of the settings', async ({
+  page,
+  api,
+}) => {
+  const open = { ...checkout, exposure: { ...checkout.exposure, mode: 'Public' } }
+  world(api, open)
+  api.on('PUT', address, () => {
+    api.json('GET', address, { ...open, activeRevision: 2 })
+    return { status: 202, body: { id: open.id, resourceRevision: 2, placement: open.placement } }
+  })
+  await page.goto(settingsPage)
+  await page.getByLabel('Hostname label').fill('shop')
+  // The bar names only what its button saves.
+  await expect(page.locator('.save-bar')).toHaveCount(0)
+  await page.getByLabel('Tag').fill('next')
+  await expect(page.locator('.save-bar')).toContainText('1 change Tag from')
+  await saveButton(page).click()
+  await expect(page.getByText('The changes of checkout are saved and roll out now.')).toBeVisible()
+  await expect(page.getByLabel('Hostname label')).toHaveValue('shop')
+  await expect(
+    page.getByTestId('section-links').getByRole('link', { name: 'Configuration' }),
+  ).toContainText('unsaved changes')
+})
+
+test('the save bar never covers the field with the focus', async ({ page, api }) => {
+  world(api)
+  await page.setViewportSize(mobile)
+  await page.goto(settingsPage)
+  await page.getByText('Advanced: health check, ports').click()
+  const covered = () =>
+    page.evaluate(() => {
+      const field = document.activeElement!.getBoundingClientRect()
+      const bar = document.querySelector('.save-bar')?.getBoundingClientRect()
+      return Boolean(bar) && field.bottom > bar!.top && field.top < bar!.bottom
+    })
+  // The bar appears while the reader types at the very end of the window.
+  const instances = page.getByLabel('Instances')
+  await instances.evaluate((field) => field.scrollIntoView({ block: 'end' }))
+  await instances.focus()
+  await page.keyboard.type('1')
+  await expect(saveButton(page)).toBeVisible()
+  expect(await covered()).toBe(false)
+
+  const fields = page.locator('.settings__form').locator('input, select, textarea')
+  const last = page.getByLabel('Port name')
+  for (let step = await fields.count(); step > 0; step--) {
+    await page.keyboard.press('Tab')
+    expect(await covered()).toBe(false)
+    if (await last.evaluate((field) => field === document.activeElement)) break
+  }
+  expect(await covered()).toBe(false)
 })

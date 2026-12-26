@@ -131,6 +131,14 @@ summary + .web-service-facts {
 .web-service-configuration > p {
   margin: 0;
 }
+.web-service-configuration__domains {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.web-service-configuration__domains > :is(h2, p) {
+  margin: 0;
+}
 .source-setup {
   display: grid;
   gap: var(--space-4);
