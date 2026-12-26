@@ -8,6 +8,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Audit.Domain;
 using Pole.Features.GitProviders.Application.Common;
 using Pole.Features.GitProviders.Application.GitHub;
 using Pole.Features.GitProviders.Domain;
@@ -60,9 +61,11 @@ public sealed class GitHubInstallationChoiceTests(
         Assert.DoesNotContain(GitHubClient.LastUserAccessToken!, stored, StringComparison.Ordinal);
         Assert.DoesNotContain(GitHubClient.LastCodeVerifier!, stored, StringComparison.Ordinal);
         Assert.Equal(0, await ConnectionCountAsync());
+        Assert.Empty(
+            await Fixture.Database.TenantAuditRecords().Find(FilterDefinition<TenantAuditRecord>.Empty).ToListAsync());
 
         using var replay = await AuthorizeAsync(State(authorizeUrl));
-        AssertError(replay, "/integrations", "expired-or-invalid-state");
+        AssertError(replay, "/integrations/connect", "expired-or-invalid-state");
     }
 
     [Fact]
@@ -407,28 +410,47 @@ public sealed class GitHubInstallationChoiceTests(
         Assert.Equal(0, await ConnectionCountAsync());
     }
 
-    [Fact]
-    public async Task Setup_of_one_order_cannot_finish_through_the_routes_of_the_other()
+    [Theory]
+    [InlineData("42", "42")]
+    // Anyone can change the address of the callback, so an ID that is not in the checked list goes nowhere.
+    [InlineData("99", null)]
+    public async Task New_installation_leads_to_the_same_list_and_is_only_selected_there(
+        string returnedId,
+        string? selectedId)
     {
-        var choiceToken = await StartAsync();
-        using var asConfirmation = await PostAsync("complete", new { confirmationToken = choiceToken });
-        await AssertProblemAsync(asConfirmation, HttpStatusCode.NotFound, NotFound);
+        GitHubClient.UserInstallations = [Installation("41", "other"), GitHubClient.Installation];
+        var installState = await InstallAsync();
 
-        using var begin = await PostAsync("install", new { technicalName = "github-test" });
-        using var body = JsonDocument.Parse(await begin.Content.ReadAsStringAsync());
-        using var setup = await GetWithoutSessionAsync(
-            "/api/v1/integrations/github/setup-complete?installation_id=42&setup_action=install&state=" +
-            Uri.EscapeDataString(State(new Uri(body.RootElement.GetProperty("installUrl").GetString()!))));
-        using var finished = await AuthorizeAsync(State(setup.Headers.Location!));
-        var confirmationToken = Fragment(finished, "github-confirmation");
-        using var asList = await PostAsync("installations", new { setupToken = confirmationToken });
-        await AssertProblemAsync(asList, HttpStatusCode.NotFound, NotFound);
-        using var asChoice = await ConnectAsync(confirmationToken, "42", "github-test");
-        await AssertProblemAsync(asChoice, HttpStatusCode.NotFound, NotFound);
-        Assert.Equal(0, await ConnectionCountAsync());
+        using var installed = await ReturnFromInstallationAsync(installState, returnedId);
 
-        using var confirmed = await PostAsync("complete", new { confirmationToken });
-        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        Assert.Equal("/login/oauth/authorize", installed.Headers.Location!.AbsolutePath);
+        Assert.Equal("S256", QueryHelpers.ParseQuery(installed.Headers.Location.Query)["code_challenge_method"]);
+        using var repeated = await ReturnFromInstallationAsync(installState, returnedId);
+        AssertError(repeated, "/integrations/connect", "expired-or-invalid-state");
+        using var callback = await AuthorizeAsync(State(installed.Headers.Location));
+        var fragment = QueryHelpers.ParseQuery(callback.Headers.Location!.Fragment.TrimStart('#'));
+        Assert.Equal(selectedId, fragment.TryGetValue("installation", out var selected) ? selected.Single() : null);
+        var token = SetupToken(callback);
+        using var unlisted = await ConnectAsync(token, "99", "github-test");
+        await AssertProblemAsync(unlisted, HttpStatusCode.Conflict, NotAvailable);
+        using var connected = await ConnectAsync(token, "41", "github-test");
+        Assert.Equal(HttpStatusCode.OK, connected.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("42&x=1")]
+    [InlineData("-1")]
+    public async Task Return_without_a_usable_installation_ID_is_an_error_and_does_not_spend_the_setup(
+        string returnedId)
+    {
+        var state = await InstallAsync();
+
+        using var refused = await ReturnFromInstallationAsync(state, returnedId);
+
+        AssertError(refused, "/integrations/connect", "invalid-installation-callback");
+        using var accepted = await ReturnFromInstallationAsync(state, "42");
+        Assert.Equal("/login/oauth/authorize", accepted.Headers.Location!.AbsolutePath);
     }
 
     [Fact]
@@ -443,7 +465,7 @@ public sealed class GitHubInstallationChoiceTests(
 
         AssertError(failed, "/integrations/connect", "oauth-verification-failed");
         using var replay = await AuthorizeAsync(state);
-        AssertError(replay, "/integrations", "expired-or-invalid-state");
+        AssertError(replay, "/integrations/connect", "expired-or-invalid-state");
     }
 
     [Theory]
@@ -467,6 +489,20 @@ public sealed class GitHubInstallationChoiceTests(
             State(new Uri(body.RootElement.GetProperty("authorizeUrl").GetString()!)));
         return SetupToken(callback);
     }
+
+    /// <summary>Starts a setup on the installation page of GitHub and returns its state.</summary>
+    private async Task<string> InstallAsync()
+    {
+        using var started = await PostAsync("install", null);
+        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+        using var body = JsonDocument.Parse(await started.Content.ReadAsStringAsync());
+        return State(new Uri(body.RootElement.GetProperty("installUrl").GetString()!));
+    }
+
+    private Task<HttpResponseMessage> ReturnFromInstallationAsync(string state, string installationId) =>
+        GetWithoutSessionAsync(
+            $"/api/v1/integrations/github/setup-complete?installation_id={Uri.EscapeDataString(installationId)}" +
+            $"&setup_action=install&state={Uri.EscapeDataString(state)}");
 
     private Task<HttpResponseMessage> AuthorizeAsync(string state) => GetWithoutSessionAsync(
         "/api/v1/integrations/github/oauth-callback?code=test-code&state=" + Uri.EscapeDataString(state));

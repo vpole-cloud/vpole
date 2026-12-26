@@ -73,8 +73,6 @@ const manager = {
     },
   ],
   busySourceRepositoryId: null,
-  technicalName: '',
-  connectionNameValid: false,
   sourceTechnicalName: 'app-source',
   sourceNameValid: true,
   analyze: vi.fn(),
@@ -82,7 +80,6 @@ const manager = {
   link: vi.fn(),
   unlink: vi.fn(),
   disconnect: vi.fn(),
-  connectGitHub: vi.fn(),
   refresh: vi.fn(),
   selectConnection: vi.fn(),
   selectRepository: vi.fn(),
@@ -90,7 +87,6 @@ const manager = {
   selectRepositoryPage: vi.fn(),
   selectBranchPage: vi.fn(),
   selectCandidate: vi.fn(),
-  setTechnicalName: vi.fn(),
   setSourceTechnicalName: vi.fn(),
 } as unknown as GitIntegrationsManager
 
@@ -111,8 +107,7 @@ async function render(role: TenantRole) {
       <AppContext.Provider value={{ tenant: { can } } as unknown as AppServices}>
         <IntegrationsPage
           manager={manager}
-          notice={null}
-          onDismissNotice={() => {}}
+          connectHref="/integrations/connect"
           canManageProviders={can(gitProviderPermissions.manage)}
           canAnalyze={can(gitProviderPermissions.read)}
         />

@@ -92,34 +92,19 @@ internal static class GitProviderFilters
             Builders<GitHubSetupAttempt>.Filter
                 .OfType<GitHubSetupState, AwaitingGitHubInstallation>(item => item.State));
 
-    /// <summary>Matches a setup of either order: with a known installation, or before the user chooses one.</summary>
-    internal static FilterDefinition<GitHubSetupAttempt> AwaitingGitHubOAuth(string stateHash, DateTime now) =>
+    internal static FilterDefinition<GitHubSetupAttempt> AwaitingGitHubAuthorization(string stateHash, DateTime now) =>
         Builders<GitHubSetupAttempt>.Filter.And(
-            Builders<GitHubSetupAttempt>.Filter.Eq(item => ((AwaitingGitHubOAuth)item.State).OAuthStateHash, stateHash),
-            Builders<GitHubSetupAttempt>.Filter.Or(
-                Builders<GitHubSetupAttempt>.Filter.OfType<GitHubSetupState, AwaitingGitHubOAuth>(item => item.State),
-                Builders<GitHubSetupAttempt>.Filter.OfType<GitHubSetupState, AwaitingGitHubAuthorization>(item =>
-                    item.State)),
+            Builders<GitHubSetupAttempt>.Filter.Eq(
+                item => ((AwaitingGitHubAuthorization)item.State).OAuthStateHash,
+                stateHash),
+            Builders<GitHubSetupAttempt>.Filter
+                .OfType<GitHubSetupState, AwaitingGitHubAuthorization>(item => item.State),
             Builders<GitHubSetupAttempt>.Filter.Gt(item => item.ExpiresAtUtc, now));
 
     internal static FilterDefinition<GitHubSetupAttempt> ConsumedGitHubSetupById(string attemptId) =>
         Builders<GitHubSetupAttempt>.Filter.And(
             Builders<GitHubSetupAttempt>.Filter.Eq(item => item.Id, attemptId),
             Builders<GitHubSetupAttempt>.Filter.OfType<GitHubSetupState, ConsumedGitHubSetup>(item => item.State));
-
-    /// <summary>Matches only for the tenant and the user that started the setup.</summary>
-    internal static FilterDefinition<GitHubSetupAttempt>
-        AwaitingGitHubConfirmation(
-            ConfirmGitHubSetupRequest request,
-            string tokenHash,
-            DateTime now) => Builders<GitHubSetupAttempt>.Filter.And(
-        Builders<GitHubSetupAttempt>.Filter.ForTenant(request.TenantId),
-        Builders<GitHubSetupAttempt>.Filter.Eq(item => item.InitiatedByUserId, request.User.UserId),
-        Builders<GitHubSetupAttempt>.Filter.Eq(
-            item => ((AwaitingGitHubConfirmation)item.State).ConfirmationTokenHash,
-            tokenHash),
-        Builders<GitHubSetupAttempt>.Filter.OfType<GitHubSetupState, AwaitingGitHubConfirmation>(item => item.State),
-        Builders<GitHubSetupAttempt>.Filter.Gt(item => item.ExpiresAtUtc, now));
 
     /// <summary>Matches only for the tenant and the user that started the setup.</summary>
     internal static FilterDefinition<GitHubSetupAttempt>

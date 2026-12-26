@@ -29,23 +29,23 @@ internal sealed class GitHubSetupPersistence(
         .Find(GitProviderFilters.AwaitingGitHubInstallation(stateHash, now))
         .FirstOrDefaultAsync(cancellationToken);
 
-    internal async Task<GitHubSetupAttempt?> PromoteToOAuthAsync(
+    internal async Task<GitHubSetupAttempt?> PromoteToAuthorizationAsync(
         string attemptId,
-        AwaitingGitHubOAuth oauthSetup,
+        AwaitingGitHubAuthorization authorization,
         CancellationToken cancellationToken) => await _attempts.FindOneAndUpdateAsync(
         GitProviderFilters.AwaitingGitHubInstallationById(attemptId),
-        Builders<GitHubSetupAttempt>.Update.Set(item => item.State, oauthSetup),
+        Builders<GitHubSetupAttempt>.Update.Set(item => item.State, authorization),
         new FindOneAndUpdateOptions<GitHubSetupAttempt>
         {
             ReturnDocument = ReturnDocument.After,
         },
         cancellationToken);
 
-    internal async Task<GitHubSetupAttempt?> ConsumeOAuthAsync(
+    internal async Task<GitHubSetupAttempt?> ConsumeAuthorizationAsync(
         string stateHash,
         DateTime now,
         CancellationToken cancellationToken) => await _attempts.FindOneAndUpdateAsync(
-        GitProviderFilters.AwaitingGitHubOAuth(stateHash, now),
+        GitProviderFilters.AwaitingGitHubAuthorization(stateHash, now),
         Builders<GitHubSetupAttempt>.Update.Set(item => item.State, new ConsumedGitHubSetup(now)),
         new FindOneAndUpdateOptions<GitHubSetupAttempt>
         {
@@ -53,12 +53,12 @@ internal sealed class GitHubSetupPersistence(
         },
         cancellationToken);
 
-    internal async Task<GitHubSetupAttempt?> AwaitUserAsync(
+    internal async Task<GitHubSetupAttempt?> AwaitChoiceAsync(
         string attemptId,
-        GitHubSetupState awaiting,
+        AwaitingGitHubInstallationChoice choice,
         CancellationToken cancellationToken) => await _attempts.FindOneAndUpdateAsync(
         GitProviderFilters.ConsumedGitHubSetupById(attemptId),
-        Builders<GitHubSetupAttempt>.Update.Set(item => item.State, awaiting),
+        Builders<GitHubSetupAttempt>.Update.Set(item => item.State, choice),
         new FindOneAndUpdateOptions<GitHubSetupAttempt>
         {
             ReturnDocument = ReturnDocument.After,
@@ -76,22 +76,9 @@ internal sealed class GitHubSetupPersistence(
         return attempt?.State as AwaitingGitHubInstallationChoice;
     }
 
-    internal async Task<GitHubSetupAttempt?> ConsumeConfirmationAsync(
-        ConfirmGitHubSetupRequest request,
-        string tokenHash,
-        DateTime now,
-        CancellationToken cancellationToken) => await _attempts.FindOneAndUpdateAsync(
-        GitProviderFilters.AwaitingGitHubConfirmation(request, tokenHash, now),
-        Builders<GitHubSetupAttempt>.Update.Set(item => item.State, new ConsumedGitHubSetup(now)),
-        new FindOneAndUpdateOptions<GitHubSetupAttempt>
-        {
-            ReturnDocument = ReturnDocument.Before,
-        },
-        cancellationToken);
-
     internal async Task<UpsertGitProviderConnectionOutcome> UpsertConnectionAsync(
         GitProviderConnectionLink link,
-        GitHubSetupToSpend? setup,
+        GitHubSetupToSpend setup,
         CancellationToken cancellationToken)
     {
         try
@@ -124,23 +111,20 @@ internal sealed class GitHubSetupPersistence(
 
     private async Task<UpsertGitProviderConnectionOutcome> UpsertAsync(
         GitProviderConnectionLink link,
-        GitHubSetupToSpend? setup,
+        GitHubSetupToSpend setup,
         CancellationToken cancellationToken)
     {
         var (installation, actor, now) = (link.Installation, link.Actor, link.Now);
         return await transactions.InvokeOutcomeAsync<UpsertGitProviderConnectionOutcome>(
             async (tx, ct) =>
             {
-                if (setup is not null)
-                {
-                    var spent = await _attempts.UpdateOneAsync(
-                        tx.Session,
-                        GitProviderFilters.AwaitingGitHubInstallationChoice(setup.Setup, setup.TokenHash, now),
-                        Builders<GitHubSetupAttempt>.Update.Set(item => item.State, new ConsumedGitHubSetup(now)),
-                        cancellationToken: ct);
-                    if (spent.ModifiedCount == 0)
-                        return tx.Abort(new GitHubSetupNotFound());
-                }
+                var spent = await _attempts.UpdateOneAsync(
+                    tx.Session,
+                    GitProviderFilters.AwaitingGitHubInstallationChoice(setup.Setup, setup.TokenHash, now),
+                    Builders<GitHubSetupAttempt>.Update.Set(item => item.State, new ConsumedGitHubSetup(now)),
+                    cancellationToken: ct);
+                if (spent.ModifiedCount == 0)
+                    return tx.Abort(new GitHubSetupNotFound());
 
                 var globalFilter = GitProviderFilters.ConnectionByInstallation(installation.ExternalInstallationId);
                 var existing = await _connections.Find(tx.Session, globalFilter).FirstOrDefaultAsync(ct);

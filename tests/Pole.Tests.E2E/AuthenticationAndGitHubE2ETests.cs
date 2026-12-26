@@ -31,7 +31,6 @@ public sealed class AuthenticationAndGitHubE2ETests(
             "/api/v1/git-provider-connections/github/install",
             fixture.Alpha,
             fixture.Beta.DefaultTenantId);
-        request.Content = JsonContent.Create(new { TechnicalName = "github-e2e" });
         using var response = await fixture.Api.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -56,7 +55,6 @@ public sealed class AuthenticationAndGitHubE2ETests(
             "/api/v1/git-provider-connections/github/install",
             fixture.Alpha,
             fixture.Alpha.DefaultTenantId);
-        begin.Content = JsonContent.Create(new { TechnicalName = "github-e2e" });
         using var beginResponse = await fixture.Api.SendAsync(begin);
         beginResponse.EnsureSuccessStatusCode();
         using var beginJson = JsonDocument.Parse(await beginResponse.Content.ReadAsStreamAsync());
@@ -65,7 +63,7 @@ public sealed class AuthenticationAndGitHubE2ETests(
 
         using var callbackResponse = await fixture.Stub.GetAsync(installationUrl!);
         callbackResponse.EnsureSuccessStatusCode();
-        await fixture.ConfirmGitHubConnectionAsync(callbackResponse, fixture.Alpha);
+        await fixture.ConnectNewInstallationAsync(callbackResponse, fixture.Alpha);
 
         using var connectionsRequest = fixture.CreateAuthenticatedRequest(
             HttpMethod.Get,
@@ -102,7 +100,7 @@ public sealed class AuthenticationAndGitHubE2ETests(
         try
         {
             // GitHub shows the settings of an installed app and never calls back, so this setup cannot finish.
-            using var begun = await PostAsync("github/install", new { TechnicalName = "never-finished" });
+            using var begun = await PostAsync("github/install", body: null);
             using var installationPage
                 = await fixture.Stub.GetAsync(begun.RootElement.GetProperty("installUrl").GetString());
             Assert.Equal(HttpStatusCode.OK, installationPage.StatusCode);

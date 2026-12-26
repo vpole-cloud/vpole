@@ -114,12 +114,17 @@ const openViews = async (page: Page, access: 'tenant' | 'platform', hidden: stri
     const link = page
       .getByRole('navigation', { name: 'Primary' })
       .getByRole('link', { name: entry.label, exact: true })
+    const inner = page.getByRole('main').locator(`a[href="${view.path}"]`)
     if (hidden.includes(view.id)) {
-      await expect(link).toHaveCount(0)
+      if (view.within) {
+        await link.click()
+        await expectLoaded(page, entry.label)
+        await expect(inner).toHaveCount(0)
+      } else await expect(link).toHaveCount(0)
       continue
     }
     await link.click()
-    if (view.within) await page.getByRole('main').locator(`a[href="${view.path}"]`).click()
+    if (view.within) await inner.click()
     await expect(page).toHaveURL(view.path)
     await expect(link).toHaveAttribute('aria-current', 'page')
     await expectLoaded(page, view.label)
@@ -135,8 +140,8 @@ test('every registered tenant view opens for the owner, also in the empty second
   await openViews(page, 'tenant')
   await selectTenant(page, 'tenant-b')
   await expectTenant(page, 'tenant-b')
-  // The owner of Alpha is a Viewer in Beta, and the tenant's activity needs a higher role.
-  await openViews(page, 'tenant', ['activity'])
+  // The owner of Alpha is a Viewer in Beta, who can neither see activity nor connect accounts.
+  await openViews(page, 'tenant', ['activity', 'connect-github'])
 })
 
 test('every registered platform view opens for the administrator', async ({ page }) => {

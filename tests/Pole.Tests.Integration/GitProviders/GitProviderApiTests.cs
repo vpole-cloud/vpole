@@ -33,34 +33,17 @@ public sealed class GitProviderApiTests(
         var installAttempt = GitHubSetupAttemptFactory.Create(
             Data.TenantId,
             Data.UserId,
-            "github-test",
-            sharedStateHash,
+            new AwaitingGitHubInstallation(sharedStateHash),
             new GitHubSetupAttemptFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now, now.AddMinutes(10)));
         var oauthAttempt = GitHubSetupAttemptFactory.Create(
-                Data.TenantId,
-                Data.UserId,
-                "github-test",
-                "superseded-install-state-hash",
-                new GitHubSetupAttemptFactory.CreateOptions(
-                    ObjectId.GenerateNewId().ToString(),
-                    now,
-                    now.AddMinutes(10))) with
-            {
-                State = new AwaitingGitHubOAuth(
-                    sharedStateHash,
-                    "protected-code-verifier",
-                    "github-test",
-                    new GitHubInstallationMetadata(
-                        "42",
-                        "account-1",
-                        "lsbV",
-                        GitProviderAccountType.User,
-                        GitProviderRepositorySelection.Selected)),
-            };
+            Data.TenantId,
+            Data.UserId,
+            new AwaitingGitHubAuthorization(sharedStateHash, "protected-code-verifier", InstalledId: null),
+            new GitHubSetupAttemptFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now, now.AddMinutes(10)));
         var otherOAuthAttempt = oauthAttempt with
         {
             Id = ObjectId.GenerateNewId().ToString(),
-            State = (AwaitingGitHubOAuth)oauthAttempt.State with
+            State = (AwaitingGitHubAuthorization)oauthAttempt.State with
             {
                 OAuthStateHash = "other-state-hash",
             },
@@ -76,10 +59,10 @@ public sealed class GitProviderApiTests(
                 attempt.State));
         var oauthFilter = Builders<GitHubSetupAttempt>.Filter.And(
             Builders<GitHubSetupAttempt>.Filter.Eq(
-                attempt => ((AwaitingGitHubOAuth)attempt.State).OAuthStateHash,
+                attempt => ((AwaitingGitHubAuthorization)attempt.State).OAuthStateHash,
                 sharedStateHash),
-            Builders<GitHubSetupAttempt>.Filter
-                .OfType<GitHubSetupState, AwaitingGitHubOAuth>(attempt => attempt.State));
+            Builders<GitHubSetupAttempt>.Filter.OfType<GitHubSetupState, AwaitingGitHubAuthorization>(attempt =>
+                attempt.State));
 
         var matchingInstallAttempt = await Fixture.DbContext.GitHubSetupAttempts.Find(installFilter).SingleAsync();
         var matchingOAuthAttempt = await Fixture.DbContext.GitHubSetupAttempts.Find(oauthFilter).SingleAsync();
@@ -150,16 +133,16 @@ public sealed class GitProviderApiTests(
     {
         var setup = await BeginOAuthAsync();
         var pendingAttempt = await Fixture.DbContext.GitHubSetupAttempts.Find(_ => true).SingleAsync();
-        var pendingOAuth = Assert.IsType<AwaitingGitHubOAuth>(pendingAttempt.State);
+        var pendingOAuth = Assert.IsType<AwaitingGitHubAuthorization>(pendingAttempt.State);
         Assert.NotEmpty(pendingOAuth.ProtectedCodeVerifier);
-        Assert.Equal("42", pendingOAuth.Installation.ExternalInstallationId);
+        Assert.Equal("42", pendingOAuth.InstalledId);
 
         var setupReplay = await Client.GetAsync(SetupCallbackUrl(setup.InstallState));
         AssertRedirect(setupReplay, "github", "error");
         AssertRedirect(setupReplay, "reason", "expired-or-invalid-state");
 
         var callback = await Client.GetAsync(OAuthCallbackUrl(setup.OAuthState));
-        var connectionId = await ConfirmAsync(callback);
+        var connectionId = await ConnectAsync(callback);
         Assert.False(string.IsNullOrWhiteSpace(connectionId));
 
         Assert.NotNull(GitHubClient.LastCodeVerifier);
@@ -217,12 +200,8 @@ public sealed class GitProviderApiTests(
             record.Changes);
     }
 
-    [Theory]
-    [InlineData(GitHubInstallationAccess.None, "installation-access-denied")]
-    [InlineData(GitHubInstallationAccess.SomeRepositories, "installation-access-incomplete")]
-    public async Task GitHubSetup_RejectsExpiredStateAndSpendsOAuthStateWhenAccessIsInsufficient(
-        GitHubInstallationAccess access,
-        string reason)
+    [Fact]
+    public async Task GitHubSetup_RejectsAnExpiredInstallationState()
     {
         var install = await BeginInstallationAsync();
         await Fixture.DbContext.GitHubSetupAttempts.UpdateOneAsync(
@@ -230,17 +209,8 @@ public sealed class GitProviderApiTests(
             Builders<GitHubSetupAttempt>.Update.Set(attempt => attempt.ExpiresAtUtc, DateTime.UtcNow.AddMinutes(-1)));
 
         var expired = await Client.GetAsync(SetupCallbackUrl(install.State));
+
         AssertRedirect(expired, "reason", "expired-or-invalid-state");
-
-        await Fixture.DbContext.GitHubSetupAttempts.DeleteManyAsync(_ => true);
-        var oauth = await BeginOAuthAsync();
-        GitHubClient.InstallationAccess = access;
-
-        var denied = await Client.GetAsync(OAuthCallbackUrl(oauth.OAuthState));
-        AssertRedirect(denied, "reason", reason);
-        var replay = await Client.GetAsync(OAuthCallbackUrl(oauth.OAuthState));
-        AssertRedirect(replay, "reason", "expired-or-invalid-state");
-        Assert.False(await Fixture.DbContext.GitProviderConnections.Find(_ => true).AnyAsync());
     }
 
     [Fact]
@@ -248,16 +218,12 @@ public sealed class GitProviderApiTests(
     {
         await SetCurrentUserRoleAsync(TenantRole.Member);
 
-        var forbidden = await Client.PostAsJsonAsync(
-            "/api/v1/git-provider-connections/github/install",
-            new { TechnicalName = "github-test" });
+        var forbidden = await Client.PostAsync("/api/v1/git-provider-connections/github/install", content: null);
 
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
 
         await SetCurrentUserRoleAsync(TenantRole.Admin);
-        var allowed = await Client.PostAsJsonAsync(
-            "/api/v1/git-provider-connections/github/install",
-            new { TechnicalName = "github-test" });
+        var allowed = await Client.PostAsync("/api/v1/git-provider-connections/github/install", content: null);
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
     }
 
@@ -273,7 +239,7 @@ public sealed class GitProviderApiTests(
 
         var callback = await Client.GetAsync(OAuthCallbackUrl(setup.OAuthState));
 
-        Assert.Equal(existing.Id, await ConfirmAsync(callback));
+        Assert.Equal(existing.Id, await ConnectAsync(callback));
         var connections = await Fixture.DbContext.GitProviderConnections.Find(_ => true).ToListAsync();
         var updated = Assert.Single(connections);
         Assert.Equal(existing.Id, updated.Id);
@@ -281,7 +247,7 @@ public sealed class GitProviderApiTests(
 
         // Repeating setup with unchanged account metadata only refreshes the connection timestamp.
         var repeated = await BeginOAuthAsync();
-        Assert.Equal(existing.Id, await ConfirmAsync(await Client.GetAsync(OAuthCallbackUrl(repeated.OAuthState))));
+        Assert.Equal(existing.Id, await ConnectAsync(await Client.GetAsync(OAuthCallbackUrl(repeated.OAuthState))));
         var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, existing.Id));
         Assert.Equal("pole/git-provider-connection.connected", record.ActionId);
         Assert.Contains(
@@ -298,7 +264,7 @@ public sealed class GitProviderApiTests(
 
         var callback = await Client.GetAsync(OAuthCallbackUrl(setup.OAuthState));
 
-        await AssertConfirmationConflictAsync(callback, "git-providers.github.installation-already-linked");
+        await AssertConnectConflictAsync(callback, "git-providers.github.installation-already-linked");
         var retained = await Fixture.DbContext
             .GitProviderConnections
             .Find(item => item.ExternalInstallationId == "42")
@@ -514,10 +480,9 @@ public sealed class GitProviderApiTests(
     public async Task SetupRejectsInvalidTechnicalNameBeforeProviderAccess(string name)
     {
         var response = await Client.PostAsJsonAsync(
-            "/api/v1/git-provider-connections/github/install",
-            new { TechnicalName = name });
+            "/api/v1/git-provider-connections/github/connect",
+            new { SetupToken = new string('a', 43), InstallationId = "42", TechnicalName = name });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(0, await Fixture.DbContext.GitHubSetupAttempts.CountDocumentsAsync(_ => true));
     }
 
     [Theory]
@@ -532,7 +497,7 @@ public sealed class GitProviderApiTests(
         await Fixture.DbContext.GitProviderConnections.InsertOneAsync(existing);
         var setup = await BeginOAuthAsync();
         var callback = await Client.GetAsync(OAuthCallbackUrl(setup.OAuthState));
-        await AssertConfirmationConflictAsync(callback, code);
+        await AssertConnectConflictAsync(callback, code);
         Assert.Equal(
             name,
             (await Fixture.DbContext.GitProviderConnections.Find(item => item.Id == existing.Id).SingleAsync())
@@ -546,9 +511,7 @@ public sealed class GitProviderApiTests(
 
     private async Task<InstallationStart> BeginInstallationAsync()
     {
-        var response = await Client.PostAsJsonAsync(
-            "/api/v1/git-provider-connections/github/install",
-            new { TechnicalName = "github-test" });
+        var response = await Client.PostAsync("/api/v1/git-provider-connections/github/install", content: null);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var payload = await response.Content.ReadFromJsonAsync<BeginGitHubInstallationResponse>();
         Assert.NotNull(payload);
@@ -564,28 +527,33 @@ public sealed class GitProviderApiTests(
         return new OAuthStart(installation.State, QueryValue(query, "state"), QueryValue(query, "code_challenge"));
     }
 
-    private async Task<string> ConfirmAsync(HttpResponseMessage callback)
+    private async Task<string> ConnectAsync(HttpResponseMessage callback)
     {
-        using var response = await SendConfirmationAsync(callback);
+        using var response = await SendChoiceAsync(callback);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<CompleteGitHubInstallationResponse>())!.ConnectionId;
+        return (await response.Content.ReadFromJsonAsync<ConnectGitHubInstallationResponse>())!.ConnectionId;
     }
 
-    private async Task AssertConfirmationConflictAsync(HttpResponseMessage callback, string code)
+    private async Task AssertConnectConflictAsync(HttpResponseMessage callback, string code)
     {
-        using var response = await SendConfirmationAsync(callback);
+        using var response = await SendChoiceAsync(callback);
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(code, problem.RootElement.GetProperty("code").GetString());
     }
 
-    private Task<HttpResponseMessage> SendConfirmationAsync(HttpResponseMessage callback)
+    private Task<HttpResponseMessage> SendChoiceAsync(HttpResponseMessage callback)
     {
-        AssertRedirect(callback, "github", "confirm");
+        AssertRedirect(callback, "github", "choose");
         var fragment = QueryHelpers.ParseQuery(callback.Headers.Location!.Fragment.TrimStart('#'));
         return Client.PostAsJsonAsync(
-            "/api/v1/git-provider-connections/github/complete",
-            new { ConfirmationToken = QueryValue(fragment, "github-confirmation") });
+            "/api/v1/git-provider-connections/github/connect",
+            new
+            {
+                SetupToken = QueryValue(fragment, "github-setup"),
+                InstallationId = "42",
+                TechnicalName = "github-test",
+            });
     }
 
     private static string SetupCallbackUrl(string state) =>

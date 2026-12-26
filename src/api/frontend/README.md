@@ -216,7 +216,7 @@ which makes a link opened with Ctrl+click appear in the tenant it was clicked in
 tenant, the default tenant of the account is used. A tab whose own tenant was lost says so and asks for another one.
 Because a link names no tenant, a page that the active tenant does not have shows "not found" and never whether
 another tenant has it. The one exception is the GitHub App setup: the server returns to
-`/integrations?github=…&tenant=<id>`, possibly in another tab, and the console moves that ID into the tab's
+`/integrations/connect?github=…&tenant=<id>`, possibly in another tab, and the console moves that ID into the tab's
 storage at once. A tenant in any other address is ignored.
 
 The console's server must answer every other path with `index.html`, as `container/nginx.conf`, the
