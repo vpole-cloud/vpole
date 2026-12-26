@@ -31,14 +31,26 @@ public sealed class GitHubAppClient(
             ApiUrl($"/app/installations/{Escape(installationId)}"),
             createJwt());
         var response = await SendAsync<InstallationResponse>(request, cancellationToken);
+        return MapInstallation(response) ??
+            throw new GitHubApiException("GitHub returned an installation without a user or organization account.");
+    }
 
-        return new GitHubInstallation(
-            response.Id.ToString(),
-            response.Account.Id.ToString(),
-            response.Account.Login,
-            response.Account.Type,
-            response.RepositorySelection,
-            response.Permissions);
+    public async Task<ProviderPage<GitHubInstallation>> GetUserInstallationsAsync(
+        string userAccessToken,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        using var request = CreateRequest(
+            HttpMethod.Get,
+            ApiUrl($"/user/installations?page={page}&per_page={pageSize}"),
+            userAccessToken);
+        var response = await SendAsync<InstallationsResponse>(request, cancellationToken);
+        return new ProviderPage<GitHubInstallation>(
+            response.Installations.Select(MapInstallation).OfType<GitHubInstallation>().ToArray(),
+            page,
+            pageSize,
+            page * pageSize < response.TotalCount);
     }
 
     public async Task<string> ExchangeOAuthCodeAsync(
@@ -72,14 +84,10 @@ public sealed class GitHubAppClient(
         string installationId,
         CancellationToken cancellationToken = default)
     {
-        using var request = CreateRequest(
-            HttpMethod.Get,
-            ApiUrl($"/user/installations/{Escape(installationId)}/repositories?per_page=1"),
-            userAccessToken);
         int readable;
         try
         {
-            readable = (await SendAsync<RepositoriesResponse>(request, cancellationToken)).TotalCount;
+            readable = await CountUserRepositoriesAsync(userAccessToken, installationId, cancellationToken);
         }
         catch (GitHubApiException exception) when (!exception.IsRateLimited &&
                                                    exception.StatusCode is (HttpStatusCode.NotFound
@@ -92,11 +100,27 @@ public sealed class GitHubAppClient(
             return GitHubInstallationAccess.None;
 
         // The user's repositories are a subset of the installation's, so equal counts mean the same repositories.
-        var installation = await GetRepositoryPageAsync(installationId, 1, 1, cancellationToken);
-        return readable == installation.TotalCount
+        return readable == await CountInstallationRepositoriesAsync(installationId, cancellationToken)
             ? GitHubInstallationAccess.AllRepositories
             : GitHubInstallationAccess.SomeRepositories;
     }
+
+    public async Task<int> CountUserRepositoriesAsync(
+        string userAccessToken,
+        string installationId,
+        CancellationToken cancellationToken = default)
+    {
+        using var request = CreateRequest(
+            HttpMethod.Get,
+            ApiUrl($"/user/installations/{Escape(installationId)}/repositories?per_page=1"),
+            userAccessToken);
+        return (await SendAsync<RepositoriesResponse>(request, cancellationToken)).TotalCount;
+    }
+
+    public async Task<int> CountInstallationRepositoriesAsync(
+        string installationId,
+        CancellationToken cancellationToken = default) =>
+        (await GetRepositoryPageAsync(installationId, 1, 1, cancellationToken)).TotalCount;
 
     public async Task<ProviderPage<ProviderRepository>> GetRepositoriesAsync(
         string installationId,
@@ -426,6 +450,26 @@ public sealed class GitHubAppClient(
         };
     }
 
+    private GitHubInstallation? MapInstallation(InstallationResponse installation) =>
+        installation.Account is { Login: { } login, Type: { } type } account
+            ? new GitHubInstallation(
+                installation.Id.ToString(),
+                account.Id.ToString(),
+                login,
+                type,
+                installation.RepositorySelection,
+                installation.Permissions ?? [],
+                installation.SuspendedAt is not null,
+                GitHubWebUrl(installation.HtmlUrl))
+            : null;
+
+    // The console shows this address as a link, so only an address on the configured GitHub may pass.
+    private string? GitHubWebUrl(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var url) && string.IsNullOrEmpty(url.UserInfo) &&
+        new Uri(WebUrl("/")).IsBaseOf(url)
+            ? url.AbsoluteUri
+            : null;
+
     private static ProviderRepository MapRepository(RepositoryResponse repository) => new(
         repository.Id.ToString(),
         repository.Name,
@@ -461,18 +505,28 @@ public sealed class GitHubAppClient(
         DateTimeOffset ExpiresAtUtc
     );
 
+    private sealed record InstallationsResponse(
+        [property: JsonPropertyName("total_count")]
+        int TotalCount,
+        InstallationResponse[] Installations
+    );
+
     private sealed record InstallationResponse(
         long Id,
-        AccountResponse Account,
+        AccountResponse? Account,
         [property: JsonPropertyName("repository_selection")]
         string RepositorySelection,
-        Dictionary<string, string> Permissions
+        Dictionary<string, string>? Permissions,
+        [property: JsonPropertyName("suspended_at")]
+        DateTimeOffset? SuspendedAt,
+        [property: JsonPropertyName("html_url")]
+        string? HtmlUrl
     );
 
     private sealed record AccountResponse(
         long Id,
-        string Login,
-        string Type
+        string? Login,
+        string? Type
     );
 
     private sealed record OAuthTokenResponse(

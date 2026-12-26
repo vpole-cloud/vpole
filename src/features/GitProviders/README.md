@@ -115,8 +115,8 @@ Keep secrets and the private key out of tracked files.
 
 ## Tests and related documentation
 
-- `GitProviders.Tests` covers the GitHub client, setup security, archive reading, analysis and declarations. It needs no
-  infrastructure.
+- `GitProviders.Tests` covers the GitHub client, setup security, archive reading, analysis and declarations. It also
+  runs the client against the installations of the E2E GitHub stub. It needs no infrastructure.
 - `tests/Pole.Tests.Integration/GitProviders` covers the API, webhook, outbox, references and GitOps lifecycle.
 - `tests/Pole.Tests.E2E` runs the setup flow against a local GitHub stub.
 - [GitHub source build E2E](../../../docs/github-source-build-e2e.md) describes a manual check with real GitHub.

@@ -149,6 +149,13 @@ Performance comparisons distinguish shared transport, lifecycle changes, merges 
 quota/recreation work. Compare merges only after browser transport reuse so the same startup and
 teardown saving is not counted twice. Nested phase durations are not additive wall time.
 
+## GitHub App installations
+
+By default the stub acts as if the app were not installed, so its installation page calls back every time. A scenario
+that needs an installed app first sends `PUT /__e2e/installations` with the IDs, for example `{ "ids": [42, 43] }`.
+Those installations are then in the user's list, and the installation page no longer calls back when `42` is one of
+them. The user can read every repository of `42` and only some of `43`; `44` is suspended. `/__e2e/reset` removes them.
+
 ## GitOps repository scenarios
 
 The GitHub stub serves deterministic source archives and isolated YAML-only repositories.

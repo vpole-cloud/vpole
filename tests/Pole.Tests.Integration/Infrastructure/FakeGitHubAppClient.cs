@@ -40,7 +40,9 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["contents"] = "read",
-        });
+        },
+        false,
+        "https://github.com/settings/installations/42");
 
     public ProviderRepository Repository { get; set; } = new(
         "9001",
@@ -91,6 +93,29 @@ public sealed class FakeGitHubAppClient : IGitHubAppClient
         LastCodeVerifier = codeVerifier;
         return Task.FromResult("discarded-user-access-token");
     }
+
+    public Task<ProviderPage<GitHubInstallation>> GetUserInstallationsAsync(
+        string userAccessToken,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        LastUserAccessToken = userAccessToken;
+        return Task.FromResult(new ProviderPage<GitHubInstallation>([Installation], page, pageSize, false));
+    }
+
+    public Task<int> CountUserRepositoriesAsync(
+        string userAccessToken,
+        string installationId,
+        CancellationToken cancellationToken = default)
+    {
+        LastUserAccessToken = userAccessToken;
+        return Task.FromResult(1);
+    }
+
+    public Task<int> CountInstallationRepositoriesAsync(
+        string installationId,
+        CancellationToken cancellationToken = default) => Task.FromResult(1);
 
     public Task<GitHubInstallationAccess> GetUserInstallationAccessAsync(
         string userAccessToken,

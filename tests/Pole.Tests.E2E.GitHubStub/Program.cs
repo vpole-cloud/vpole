@@ -48,26 +48,6 @@ app.MapGet(
         !IsAuthorized(request, configuration) ? Results.Unauthorized() : Results.Ok(state.Requests));
 
 app.MapGet(
-    "/apps/{slug}/installations/new",
-    (
-        string slug, HttpRequest request,
-        IConfiguration configuration, GitHubStubState state) =>
-    {
-        state.Record(request);
-        var callbackBaseUrl = configuration["GitHubStub:CallbackBaseUrl"] ??
-            throw new InvalidOperationException("GitHubStub:CallbackBaseUrl is required.");
-        var callbackUrl = QueryHelpers.AddQueryString(
-            $"{callbackBaseUrl.TrimEnd('/')}/api/v1/integrations/github/setup-complete",
-            new Dictionary<string, string?>
-            {
-                ["installation_id"] = "42",
-                ["setup_action"] = "install",
-                ["state"] = request.Query["state"],
-            });
-        return Results.Redirect(callbackUrl);
-    });
-
-app.MapGet(
     "/login/oauth/authorize",
     (HttpRequest request, GitHubStubState state) =>
     {
@@ -91,56 +71,7 @@ app.MapPost(
     (HttpRequest request, GitHubStubState state) =>
     {
         state.Record(request);
-        return Results.Ok(new { access_token = "e2e-user-token" });
-    });
-
-app.MapGet(
-    "/app/installations/42",
-    (HttpRequest request, GitHubStubState state) =>
-    {
-        state.Record(request);
-        return Results.Ok(
-            new
-            {
-                id = 42,
-                account = new { id = 42, login = "pole-e2e", type = "Organization" },
-                repository_selection = "selected",
-                permissions = new { contents = "read" },
-            });
-    });
-
-app.MapPost(
-    "/app/installations/42/access_tokens",
-    (HttpRequest request, GitHubStubState state) =>
-    {
-        state.Record(request);
-        return Results.Json(
-            new { token = "e2e-installation-token", expires_at = "2099-01-01T00:00:00Z" },
-            statusCode: StatusCodes.Status201Created);
-    });
-
-app.MapGet(
-    "/user/installations/42/repositories",
-    (HttpRequest request, GitHubStubState state) =>
-    {
-        state.Record(request);
-        return Results.Ok(new { total_count = 2, repositories = Array.Empty<object>() });
-    });
-
-app.MapGet(
-    "/installation/repositories",
-    (HttpRequest request, GitHubStubState state) =>
-    {
-        state.Record(request);
-        return Results.Ok(
-            new
-            {
-                total_count = 2,
-                repositories = new[]
-                {
-                    state.Repository(BaseUrl(request)), GitOpsMixedStubEndpoints.ConsoleRepository(BaseUrl(request)),
-                },
-            });
+        return Results.Ok(new { access_token = InstallationStubEndpoints.UserToken });
     });
 
 app.MapGet(
@@ -241,6 +172,7 @@ app.MapGet(
             : Results.NotFound();
     });
 
+app.MapInstallationStub(IsAuthorized);
 app.MapGitOpsStub(IsAuthorized);
 app.MapGitOpsMixedStub(IsAuthorized);
 
