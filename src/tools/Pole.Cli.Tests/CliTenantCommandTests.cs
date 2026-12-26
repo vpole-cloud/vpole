@@ -126,6 +126,21 @@ public sealed class CliTenantCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("Bob\u00b4s", "Bob \u0301s")]
+    [InlineData("Ren\u00e9", "Rene\u034f\u0301")]
+    public async Task Accents_that_are_encoded_differently_look_the_same(string first, string second)
+    {
+        cli.Tenants = [Acme with { Name = first }, Beta with { Name = second }];
+        await cli.SignInAsync();
+
+        Assert.Equal(0, await cli.RunAsync(null, ["tenant", "list"]));
+
+        Assert.Equal(
+            Lines($"  {first} (ID tenant-1)\tOwner", $"  {second} (ID tenant-2)\tViewer"),
+            cli.Output.ToString());
+    }
+
+    [Theory]
     [InlineData("\u3164", "  \u3164 (ID tenant-1)\tOwner")]
     [InlineData("Heart \u2764\ufe0f", "  Heart \u2764\ufe0f\tOwner")]
     public async Task Only_a_name_without_any_visible_character_needs_its_id(string name, string expected)

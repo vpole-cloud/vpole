@@ -43,9 +43,9 @@ credentials remain the responsibility of the database client.
 
 ## Names, IDs and scripts
 
-The CLI prints names. An ID follows a name only when the name is not enough: another name looks the same, the name
-contains characters that cannot be printed, or it is the ID of another tenant. Characters that control the terminal,
-its text direction or its lines are printed as `?`.
+The CLI prints names. An ID follows a name only when the name is not enough: another name looks the same
+(ignoring case, spaces and invisible characters), the name contains characters that cannot be printed, or it is the ID
+of another tenant. Characters that control the terminal, its text direction or its lines are printed as `?`.
 
 | Situation                          | In a terminal                        | Without a terminal                               |
 | ---------------------------------- | ------------------------------------ | ------------------------------------------------ |

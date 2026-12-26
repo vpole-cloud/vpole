@@ -43,7 +43,9 @@ internal sealed class NameLabels<T>(
     private static string Appearance(string shown)
     {
         var visible = new StringBuilder();
-        foreach (var rune in shown.EnumerateRunes())
+        // Normalized before, because that can produce a space, and after, because a removed character can separate a
+        // letter from its accent.
+        foreach (var rune in shown.Normalize(NormalizationForm.FormKC).EnumerateRunes())
             if (!Rune.IsWhiteSpace(rune) && !IsInvisible(rune.Value))
                 visible.Append(rune.ToString());
         return visible.ToString().Normalize(NormalizationForm.FormKC);
