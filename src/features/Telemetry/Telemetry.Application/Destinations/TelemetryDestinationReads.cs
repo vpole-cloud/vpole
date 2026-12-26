@@ -27,8 +27,9 @@ public sealed class TelemetryDestinationReads(
         string tenantId,
         string resourceGroupId,
         string secretId,
-        CancellationToken ct) =>
-        destinations.Find(TelemetryDestinationFilters.UsingSecret(tenantId, resourceGroupId, secretId)).AnyAsync(ct);
+        CancellationToken ct) => destinations
+        .Find(TelemetryDestinationFilters.UsingSecret(tenantId, resourceGroupId, secretId))
+        .AnyAsync(ct);
 
     /// <summary>A page of the destinations in <paramref name="scope" />, the read scope of the caller's permission.</summary>
     public async Task<TelemetryDestinationPage> LoadPageAsync(

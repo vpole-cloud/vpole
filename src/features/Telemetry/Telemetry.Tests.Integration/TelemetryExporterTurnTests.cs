@@ -102,9 +102,7 @@ public sealed class TelemetryExporterTurnTests(
         await using var host = await setup.StartAsync();
         using var client = Client(host);
         var placement = await PlacementAsync(client);
-        using var created = await client.PostAsJsonAsync(
-            Route,
-            Body(placement, Settings(placement.SecretId)));
+        using var created = await client.PostAsJsonAsync(Route, Body(placement, Settings(placement.SecretId)));
         created.EnsureSuccessStatusCode();
         await using var scope = host.Services.CreateAsyncScope();
         var consumer = ActivatorUtilities.CreateInstance<ScheduleExporterOnSecretAccessRevoked>(scope.ServiceProvider);

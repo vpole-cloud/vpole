@@ -42,8 +42,9 @@ public sealed class TelemetryExporterReconciler(
         if ((await lookupTarget(ct)).Value is not DeploymentTargetLookupDto target)
             return new TelemetryExporterPassResult(false, true);
 
-        var collector = target.WorkloadConfiguration.NetworkSources.Get(CollectorSourceName) as
-            DeploymentTargetPodNetworkSourceDto;
+        var collector
+            = target.WorkloadConfiguration.NetworkSources.Get(CollectorSourceName) as
+                DeploymentTargetPodNetworkSourceDto;
         if (collector is null || !target.Enabled || target.DeletionRequested ||
             target.NetworkPolicy.Readiness != NetworkPolicyReadiness.EnforcementAttested)
         {
@@ -239,7 +240,8 @@ public sealed class TelemetryExporterReconciler(
                         .Where(item => item.Problem == TelemetryDestinationProblem.StopsExporter)
                         .Select(item => item.DestinationId))),
         };
-        if (!configuration.Rejected.Select(item => KeyValuePair.Create(item.DestinationId, item.Problem))
+        if (!configuration.Rejected
+                .Select(item => KeyValuePair.Create(item.DestinationId, item.Problem))
                 .SequenceEqual(state.Rejected))
             state = state with
             {
@@ -343,18 +345,22 @@ public sealed class TelemetryExporterReconciler(
             ? revision
             : 0;
 
-    private static bool IsRolledOut(V1StatefulSet statefulSet) =>
-        statefulSet.Status is { } status && status.ObservedGeneration >= statefulSet.Metadata.Generation &&
+    private static bool IsRolledOut(V1StatefulSet statefulSet) => statefulSet.Status is { } status &&
+        status.ObservedGeneration >= statefulSet.Metadata.Generation &&
         status.UpdatedReplicas == statefulSet.Spec.Replicas && status.ReadyReplicas == statefulSet.Spec.Replicas &&
         status.Replicas == statefulSet.Spec.Replicas;
 
     /// <summary>The size of the volumes that exist. A larger setting applies only to a new exporter.</summary>
-    private static long StorageBytes(V1StatefulSet? statefulSet, TelemetryExporterSettings settings) =>
-        statefulSet?.Spec
-            .VolumeClaimTemplates?.FirstOrDefault(claim => claim.Metadata.Name == TelemetryExporterManifest.QueueVolume)
-            ?.Spec.Resources?.Requests?.TryGetValue("storage", out var size) == true
-            ? (long)size.ToDecimal()
-            : (long)settings.StorageGib << 30;
+    private static long StorageBytes(V1StatefulSet? statefulSet, TelemetryExporterSettings settings) => statefulSet
+        ?.Spec
+        .VolumeClaimTemplates
+        ?.FirstOrDefault(claim => claim.Metadata.Name == TelemetryExporterManifest.QueueVolume)
+        ?.Spec
+        .Resources
+        ?.Requests
+        ?.TryGetValue("storage", out var size) == true
+        ? (long)size.ToDecimal()
+        : (long)settings.StorageGib << 30;
 
     private static string Content(TelemetryExporterSettings settings, TelemetryExporterConfiguration configuration)
     {

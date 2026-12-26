@@ -72,8 +72,8 @@ internal static class TelemetryCertificates
     {
         using var issued = Read(certificate);
         using var issuer = Read(authority);
-        if (issued is null || issuer is null || Expires(issued) <= now + RenewBefore ||
-            dnsNames.Any(name => !issued.MatchesHostname(name, allowWildcards: false, allowCommonName: false)))
+        if (issued is null || issuer is null || Expires(issued) <= now + RenewBefore || dnsNames.Any(name =>
+                !issued.MatchesHostname(name, allowWildcards: false, allowCommonName: false)))
             return false;
         using var chain = new X509Chain();
         chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;

@@ -33,13 +33,21 @@ public sealed class TelemetryCollectorInspection(
     /// <summary>The <see cref="InspectTelemetryCollector" /> contract.</summary>
     public async Task<TelemetryCollectorStatus> InspectAsync(CancellationToken ct)
     {
-        var status = new TelemetryCollectorStatus([], ChartVersion, null, null, null, null, time.GetUtcNow().UtcDateTime);
+        var status = new TelemetryCollectorStatus(
+            [],
+            ChartVersion,
+            null,
+            null,
+            null,
+            null,
+            time.GetUtcNow().UtcDateTime);
         if ((await lookupTarget(ct)).Value is not DeploymentTargetLookupDto target)
             return status with { Problems = [TelemetryCollectorProblem.ClusterNotConfigured] };
 
         var problems = new List<TelemetryCollectorProblem>();
-        var collector = target.WorkloadConfiguration.NetworkSources.Get(TelemetryExporterReconciler.CollectorSourceName)
-            as DeploymentTargetPodNetworkSourceDto;
+        var collector
+            = target.WorkloadConfiguration.NetworkSources.Get(TelemetryExporterReconciler.CollectorSourceName) as
+                DeploymentTargetPodNetworkSourceDto;
         if (collector is null)
             problems.Add(TelemetryCollectorProblem.NetworkSourceMissing);
         if (target.NetworkPolicy.Readiness != NetworkPolicyReadiness.EnforcementAttested)
@@ -134,7 +142,8 @@ public sealed class TelemetryCollectorInspection(
                 pods,
                 state.Applied.Count,
                 [
-                    .. state.Rejected.Values
+                    .. state.Rejected
+                        .Values
                         .GroupBy(problem => problem)
                         .OrderBy(group => group.Key)
                         .Select(group => new TelemetryDestinationsLeftOut(group.Key, group.Count())),

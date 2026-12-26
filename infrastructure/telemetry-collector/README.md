@@ -3,8 +3,8 @@
 This chart installs the two parts of the telemetry collector that need to know the pods of the cluster. vPole runs the
 third part, the exporter, in its own namespace.
 
-> vPole does not run the exporter yet, so there is no reason to install this chart outside of tests. Follow
-> [#197](https://github.com/vpole-cloud/vpole/issues/197).
+> Logs, managed metrics and container CPU and memory are delivered. OTLP of web services and functions is not: their
+> NetworkPolicies do not open the way to the receiver yet. Follow [#197](https://github.com/vpole-cloud/vpole/issues/197).
 
 | Part     | Runs as                | Does                                                                          | Cluster rights                                                                                   |
 | -------- | ---------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -34,12 +34,69 @@ helm install vpole-telemetry infrastructure/telemetry-collector --namespace vpol
 `namespacePrefix` must equal the setting `kubernetes:NamespaceNamePrefix` of vPole. With another value the agent finds no
 logs. It never opens log files of namespaces that are not runtime cells of this prefix.
 
-The pods start when the Secrets `vpole-telemetry-agent-tls` and `vpole-telemetry-receiver-tls` exist. Each one holds
-`tls.crt`, `tls.key` and `ca.crt` for the connection to the exporter.
+Then add the agent to the cluster settings of vPole as the network source `telemetry/collector`, as
+[deployment targets](../../docs/deployment-targets.md#telemetry-collector) describes. The label
+`app.kubernetes.io/instance` is the name of the Helm release. With this source, vPole opens the metrics ports of the
+workloads to the agent, starts the exporter in the namespace `vpole-telemetry-export`, and writes the client certificates of
+the agent and the receiver into the namespace of the chart. Their pods wait for these Secrets, so do not use `helm --wait`
+before the source is set.
 
-The NetworkPolicies of vPole close every metrics port. Add the agent to the cluster settings of vPole as the network
-source `telemetry/collector`, as [deployment targets](../../docs/deployment-targets.md#telemetry-collector) describes. The
-label `app.kubernetes.io/instance` is the name of the Helm release.
+vPole starts the exporter only when the cluster settings attest that the cluster enforces NetworkPolicies. Tenants choose
+the addresses that the exporter calls, and only a NetworkPolicy keeps it away from the inside of the cluster.
+
+Ask vPole what is still missing, as a platform administrator:
+
+```http
+GET /api/v1/platform/telemetry/collector
+```
+
+`problems` is empty when everything works. Otherwise it lists what to do, in the order of the installation:
+
+| Problem                    | What to do                                                                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `ClusterNotConfigured`     | Connect a cluster                                                                                                                        |
+| `NetworkSourceMissing`     | Add the network source `telemetry/collector`                                                                                             |
+| `NetworkPolicyNotEnforced` | Attest NetworkPolicy enforcement in the cluster settings, after you have checked it                                                      |
+| `ClusterUnavailable`       | Check the connection, and whether vPole may read the namespaces of the collector                                                         |
+| `ChartNotInstalled`        | Install this chart in the namespace that the network source names                                                                        |
+| `ChartVersionDiffers`      | Upgrade the chart to `expectedChartVersion`                                                                                              |
+| `NamespacePrefixDiffers`   | Set `namespacePrefix` to the prefix of vPole                                                                                             |
+| `CertificatesMissing`      | Wait a minute. If it stays, delete a Secret of the same name that vPole did not write                                                    |
+| `AgentNotReady`            | Look at the pods of the DaemonSet                                                                                                        |
+| `ReceiverNotReady`         | Look at the pods of the receiver                                                                                                         |
+| `ExporterNotReady`         | Wait for a rollout to end, then look at the pods in `vpole-telemetry-export` and at the log of vPole                                     |
+| `DestinationsLeftOut`      | `exporter.leftOut` counts destinations without data by reason. For `NoCapacity`, see [storage](#exporter), the rest is up to the tenants |
+
+## Exporter
+
+vPole creates everything in the namespace of the exporter. Its settings are in the section `Telemetry:Exporter` of vPole:
+
+| Setting                 | Default                  | Meaning                                                         |
+| ----------------------- | ------------------------ | --------------------------------------------------------------- |
+| `Image`, `CleanupImage` | Pinned by digest         | The collector and the image of its init container, for a mirror |
+| `Namespace`             | `vpole-telemetry-export` | With another one, set `exporter.host` of this chart too         |
+| `StorageClassName`      | Default of the cluster   | Storage class of the queues                                     |
+| `StorageGib`            | `20`                     | Volume of each of the two pods                                  |
+
+- **Storage.** Every signal of a destination needs 24 MiB on each volume, so 20 GiB hold about 280 destinations with all three
+  signals. When there is no room, the newest destinations are left out and the others go on. The storage settings apply only
+  when vPole creates the exporter: Kubernetes does not change the volumes of an existing one. For another size, delete the
+  StatefulSet `vpole-telemetry-exporter`. Its volumes and the data that waits there go with it, and vPole creates it again.
+- **Changes** of destinations, bindings and credentials reach the exporter together, after ten quiet seconds and at most a
+  minute after the first one. Its pods are replaced one at a time, at most every two minutes.
+- **Revoked access** to a Secret or a destination does not wait for the two minutes. The old configuration is deleted at once,
+  and old pods that still run after five minutes are deleted too.
+- **Wrong settings.** When the collector does not start with a destination, vPole leaves that destination out and tries it
+  again every ten minutes. The old pod keeps working meanwhile.
+- **Internal addresses.** The exporter reaches public IPv4 addresses and nothing in private ranges. The network destinations
+  `telemetry-endpoint/<name>` in the cluster settings [open an address](../../docs/deployment-targets.md#network-destinations)
+  to it, and so to the telemetry destinations of every tenant.
+- **Certificates** are renewed 30 days before they end, and the collector reads them again by itself. The authority is valid
+  for ten years. To replace it, delete the Secret `vpole-telemetry-exporter-authority` and restart the pods of all three parts
+  when vPole has written the new Secrets.
+- **Stop.** Without the network source, vPole stops the exporter and deletes the credentials there. Its volumes stay. To
+  remove the collector, delete the source, wait until the exporter has no pods, then uninstall this chart and delete both
+  namespaces.
 
 ## Values
 

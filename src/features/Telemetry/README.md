@@ -4,8 +4,8 @@ Telemetry owns the places that tenants send OpenTelemetry data to. A telemetry d
 resource group and isolation scope. Its settings are a closed set of kinds; `External` is an OTLP endpoint
 outside vPole. A resource is bound to a destination, opts out, or follows the default of its group.
 
-vPole does not send anything yet: nothing starts the [exporter](#exporter) so far. The rest follows in
-[#197](https://github.com/vpole-cloud/vpole/issues/197).
+vPole sends logs, metrics of managed services and web services, and CPU and memory of containers. OTLP that applications
+send themselves follows in [#197](https://github.com/vpole-cloud/vpole/issues/197).
 
 ## Settings of an external destination
 
@@ -123,6 +123,23 @@ objects.
 - **Size:** each file is one Secret of at most 1 MiB. Destinations are split over several files. The routes of one signal are
   not, which allows about 19,000 resources.
 - The same input gives the same files. A new revision gets new Secrets, and the pods are replaced one by one.
+
+`TelemetryExporterReconciler` keeps the exporter equal to the routes that `LoadTelemetryRoutes` returns, on one server at a
+time:
+
+- **When.** Consumers only note a change in `TelemetryExporterSchedules`. The schedule joins changes, keeps two minutes
+  between rollouts and gives one server a lease for each turn. A full turn every five minutes finds what no event announced.
+- **State.** The Secret `vpole-telemetry-exporter-state` has the number of the revision and the destinations in it. It is
+  written before the revision: the write fails when another server was faster.
+- **A revision that does not start.** The last output of the collector names the exporter that stopped it. Only destinations
+  that changed since the last working revision can be left out. Without a name, all of these are left out and tried again one
+  by one. Nothing of this output is logged, because it can contain credentials.
+- **Unreadable credentials** are not revoked ones: a destination that did not change keeps the settings that the exporter has.
+- **Deny by default.** The NetworkPolicy is written before anything else in the namespace. Without the network source or the
+  attested enforcement, the exporter is stopped and its configuration deleted.
+
+`GET /api/v1/platform/telemetry/collector` tells a platform administrator what the installation lacks. It counts the
+destinations that are left out, and does not name them.
 
 An upgrade of the collector changes `TelemetryExporterSettings.DefaultImage` and the values of the chart together.
 

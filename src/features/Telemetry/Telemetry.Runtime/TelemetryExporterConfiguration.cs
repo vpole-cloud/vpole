@@ -115,13 +115,13 @@ public sealed record TelemetryExporterConfiguration(
     {
         var entries = new Dictionary<string, TelemetryExporterEntry>(StringComparer.Ordinal);
         foreach (var file in files.Where(file => file.Key.StartsWith(DestinationsFile, StringComparison.Ordinal)))
-            foreach (var (name, value) in Parse(file.Value)["exporters"]!.AsObject())
-            {
-                var settings = value!.DeepClone().AsObject();
-                settings.Remove(Queue);
-                var parts = name.Split('/');
-                entries.Add(parts[1], new TelemetryExporterEntry(parts[0], settings));
-            }
+        foreach (var (name, value) in Parse(file.Value)["exporters"]!.AsObject())
+        {
+            var settings = value!.DeepClone().AsObject();
+            settings.Remove(Queue);
+            var parts = name.Split('/');
+            entries.Add(parts[1], new TelemetryExporterEntry(parts[0], settings));
+        }
 
         return entries;
     }

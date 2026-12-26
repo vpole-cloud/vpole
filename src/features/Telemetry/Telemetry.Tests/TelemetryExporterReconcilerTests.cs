@@ -31,8 +31,7 @@ public sealed class TelemetryExporterReconcilerTests
     private NetworkPolicyReadiness readiness = NetworkPolicyReadiness.EnforcementAttested;
     private bool installed = true;
 
-    public TelemetryExporterReconcilerTests() =>
-        cluster = new FakeKubernetesApi(clock).AddNamespace(Collector);
+    public TelemetryExporterReconcilerTests() => cluster = new FakeKubernetesApi(clock).AddNamespace(Collector);
 
     [Fact]
     public async Task The_first_turn_closes_the_network_before_it_starts_the_exporter()
@@ -56,9 +55,7 @@ public sealed class TelemetryExporterReconcilerTests
             Mounted(statefulSet).Append(TelemetryExporterManifest.TlsSecretName),
             secret => Assert.NotNull(cluster.Get<V1Secret>(Exporter, secret)));
         foreach (var name in (string[])["vpole-telemetry-agent-tls", "vpole-telemetry-receiver-tls"])
-            Assert.Equal(
-                ["ca.crt", "tls.crt", "tls.key"],
-                cluster.Get<V1Secret>(Collector, name)!.Data.Keys.Order());
+            Assert.Equal(["ca.crt", "tls.crt", "tls.key"], cluster.Get<V1Secret>(Collector, name)!.Data.Keys.Order());
     }
 
     [Fact]
@@ -123,10 +120,13 @@ public sealed class TelemetryExporterReconcilerTests
         Assert.Contains(Id(2), Queues(), StringComparison.Ordinal);
 
         // An old pod that cannot be replaced still has the value in its memory.
-        cluster.Modify<V1StatefulSet>(Exporter, Name, item => item.Status = new V1StatefulSetStatus
-        {
-            Replicas = 2, UpdateRevision = "new",
-        });
+        cluster.Modify<V1StatefulSet>(
+            Exporter,
+            Name,
+            item => item.Status = new V1StatefulSetStatus
+            {
+                Replicas = 2, UpdateRevision = "new",
+            });
         clock.Advance(TimeSpan.FromMinutes(4));
         await RunAsync(mayReplace: false);
         Assert.NotNull(cluster.Get<V1Pod>(Exporter, "old"));
@@ -166,10 +166,13 @@ public sealed class TelemetryExporterReconcilerTests
         await RunAsync();
         // The name of destination 1 comes from the address of a tenant. Its settings have worked before.
         SeedPod("pod", "new", $"Error: otlp_http/{Id(3)} at https://example.com/otlp_http/{Id(1)}");
-        cluster.Modify<V1StatefulSet>(Exporter, Name, item => item.Status = new V1StatefulSetStatus
-        {
-            Replicas = 2, UpdateRevision = "new",
-        });
+        cluster.Modify<V1StatefulSet>(
+            Exporter,
+            Name,
+            item => item.Status = new V1StatefulSetStatus
+            {
+                Replicas = 2, UpdateRevision = "new",
+            });
 
         await RunAsync(mayReplace: false);
         Assert.Equal(2, Revision());
@@ -198,10 +201,13 @@ public sealed class TelemetryExporterReconcilerTests
         routes = [Route(1, "one")];
         await RunAsync();
         SeedPod("pod", "new", $"Error: otlp_http/{Id(1)}", reason, restarts);
-        cluster.Modify<V1StatefulSet>(Exporter, Name, item => item.Status = new V1StatefulSetStatus
-        {
-            Replicas = 2, UpdateRevision = "new",
-        });
+        cluster.Modify<V1StatefulSet>(
+            Exporter,
+            Name,
+            item => item.Status = new V1StatefulSetStatus
+            {
+                Replicas = 2, UpdateRevision = "new",
+            });
         clock.Advance(TimeSpan.FromMinutes(10));
 
         await RunAsync();
@@ -390,7 +396,10 @@ public sealed class TelemetryExporterReconcilerTests
             clock).InspectAsync(default);
     }
 
-    private void SeedChart(string version, string prefix, int ready)
+    private void SeedChart(
+        string version,
+        string prefix,
+        int ready)
     {
         var labels = new Dictionary<string, string> { ["app.kubernetes.io/name"] = "vpole-telemetry" };
         cluster.Seed(
@@ -521,13 +530,25 @@ public sealed class TelemetryExporterReconcilerTests
 
     private string Queues()
     {
-        var name = StatefulSet().Spec.Template.Spec.Volumes.Single(volume => volume.Name == "queue-list").Secret.SecretName;
+        var name = StatefulSet()
+            .Spec
+            .Template
+            .Spec
+            .Volumes
+            .Single(volume => volume.Name == "queue-list")
+            .Secret
+            .SecretName;
         return Encoding.UTF8.GetString(cluster.Get<V1Secret>(Exporter, name)!.Data["queues.txt"]);
     }
 
-    private static IEnumerable<string> Mounted(V1StatefulSet statefulSet) =>
-        statefulSet.Spec.Template.Spec.Volumes.Single(volume => volume.Name == "config")
-            .Projected.Sources.Select(source => source.Secret.Name);
+    private static IEnumerable<string> Mounted(V1StatefulSet statefulSet) => statefulSet.Spec
+        .Template
+        .Spec
+        .Volumes
+        .Single(volume => volume.Name == "config")
+        .Projected
+        .Sources
+        .Select(source => source.Secret.Name);
 
     private int Writes() => cluster.Requests.Count(request => request.Verb is not ("get" or "list"));
 
@@ -585,7 +606,9 @@ public sealed class TelemetryExporterReconcilerTests
 
     private static string Id(int value) => value.ToString("x24", CultureInfo.InvariantCulture);
 
-    private sealed class Clients(IKubernetes client) : IKubernetesClientProvider
+    private sealed class Clients(
+        IKubernetes client
+    ) : IKubernetesClientProvider
     {
         public Task<IKubernetes> GetAsync(string deploymentTargetId, CancellationToken cancellationToken = default) =>
             Task.FromResult(client);

@@ -137,8 +137,8 @@ public sealed partial class TelemetryCollectorKubernetesTests
 
     private string Address(string name, int port) => $"http://{name}-{port}.{NamespaceName}.svc:{port}";
 
-    private TelemetryExporterOptions ExporterOptions(string export) =>
-        new() { Namespace = export, StorageClassName = Target.StorageClassName, StorageGib = 1 };
+    private TelemetryExporterOptions ExporterOptions(string export) => new()
+        { Namespace = export, StorageClassName = Target.StorageClassName, StorageGib = 1 };
 
     private static TelemetryRoute Route(string endpoint, string token)
     {
@@ -244,8 +244,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
                 ],
                 SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
                 Resources = Resources("10m", "64Mi", "256Mi"),
-                VolumeMounts =
-                    [new V1VolumeMount { Name = "tls", MountPath = certificates, ReadOnlyProperty = true }],
+                VolumeMounts = [new V1VolumeMount { Name = "tls", MountPath = certificates, ReadOnlyProperty = true }],
             });
         pod.Spec.Volumes.Add(
             new V1Volume
@@ -290,7 +289,8 @@ public sealed partial class TelemetryCollectorKubernetesTests
         string namespaceName,
         string value,
         CancellationToken ct) =>
-        (await Kubernetes.CoreV1.ListNamespacedSecretAsync(namespaceName, cancellationToken: ct)).Items
+        (await Kubernetes.CoreV1.ListNamespacedSecretAsync(namespaceName, cancellationToken: ct))
+        .Items
         .SelectMany(secret => secret.Data?.Values ?? [])
         .Any(data => Encoding.UTF8.GetString(data).Contains(value, StringComparison.Ordinal));
 
@@ -323,8 +323,9 @@ public sealed partial class TelemetryCollectorKubernetesTests
         return new Endpoints(
             pods[0].Now,
             [
-                .. pods.Zip(["open", "closed"]).SelectMany(pod => pod.First.Requests.Select(requests =>
-                    new EndpointRequests(Address(pod.Second, requests.Port), requests))),
+                .. pods.Zip(["open", "closed"])
+                    .SelectMany(pod => pod.First.Requests.Select(requests =>
+                        new EndpointRequests(Address(pod.Second, requests.Port), requests))),
             ]);
     }
 
@@ -362,7 +363,9 @@ public sealed partial class TelemetryCollectorKubernetesTests
         IReadOnlyList<PortRequests> Requests
     );
 
-    private sealed class Clients(IKubernetes client) : IKubernetesClientProvider
+    private sealed class Clients(
+        IKubernetes client
+    ) : IKubernetesClientProvider
     {
         public Task<IKubernetes> GetAsync(string deploymentTargetId, CancellationToken cancellationToken = default) =>
             Task.FromResult(client);

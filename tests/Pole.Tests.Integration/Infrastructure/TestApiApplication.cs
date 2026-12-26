@@ -5,6 +5,7 @@ using Pole.Features.Audit.Application;
 using Pole.Features.Backups.Migrations;
 using Pole.Features.Backups.Application;
 using Pole.Features.Telemetry.Application;
+using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Migrations;
 using System.Net;
 using System.Reflection;
@@ -243,6 +244,8 @@ public sealed class TestApiApplication : IAsyncDisposable
         builder.Services.AddPostgresFeature(builder.Configuration);
         builder.Services.AddBackupsFeature();
         builder.Services.AddTelemetryFeature();
+        builder.Services.AddScoped<InspectTelemetryCollector>(_ =>
+            _ => throw new NotSupportedException("The API tests have no telemetry collector."));
         builder.Services.AddSecretsFeature();
         builder.Services.AddPrivateAccessFeature();
         builder.Services.AddTenantsFeature();

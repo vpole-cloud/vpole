@@ -13,8 +13,10 @@ using Pole.Features.Core.Kubernetes;
 namespace Pole.Features.Telemetry.Runtime;
 
 /// <summary>An object with the name of an exporter object belongs to somebody else.</summary>
-internal sealed class TelemetryExporterOwnershipException(string kind, string name)
-    : Exception($"The {kind} '{name}' exists and does not belong to the telemetry exporter.");
+internal sealed class TelemetryExporterOwnershipException(
+    string kind,
+    string name
+) : Exception($"The {kind} '{name}' exists and does not belong to the telemetry exporter.");
 
 internal sealed record StoredTelemetryExporterState(
     TelemetryExporterState State,
@@ -49,8 +51,8 @@ internal sealed class TelemetryExporterCluster(
 
     public async Task EnsureNetworkPolicyAsync(V1NetworkPolicy desired, CancellationToken ct)
     {
-        var existing = await FindAsync(() =>
-            StoredNetworkPolicy.ReadAsync(client, desired.Metadata.Name, Namespace, ct));
+        var existing
+            = await FindAsync(() => StoredNetworkPolicy.ReadAsync(client, desired.Metadata.Name, Namespace, ct));
         if (existing is null)
         {
             await client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(desired, Namespace, cancellationToken: ct);
@@ -324,24 +326,28 @@ internal sealed class TelemetryExporterCluster(
             ? new TelemetryCertificate(certificate, key)
             : null;
 
-    private static string? Text(V1Secret secret, string key) =>
-        secret.Data?.TryGetValue(key, out var value) == true ? Encoding.UTF8.GetString(value) : null;
+    private static string? Text(V1Secret secret, string key) => secret.Data?.TryGetValue(key, out var value) == true
+        ? Encoding.UTF8.GetString(value)
+        : null;
 
     private static long Revision(V1Secret secret) => long.Parse(
         secret.Metadata.Labels[TelemetryExporterManifest.RevisionKey],
         CultureInfo.InvariantCulture);
 
-    private static void RequireOwned<T>(T existing) where T : IKubernetesObject<V1ObjectMeta>
+    private static void RequireOwned<T>(T existing)
+        where T : IKubernetesObject<V1ObjectMeta>
     {
         if (!IsOwned(existing))
             throw new TelemetryExporterOwnershipException(typeof(T).Name[2..], existing.Metadata.Name);
     }
 
-    private static bool IsOwned<T>(T existing) where T : IKubernetesObject<V1ObjectMeta> =>
-        existing.Metadata.Labels is { } labels && TelemetryExporterManifest.Labels.All(label =>
+    private static bool IsOwned<T>(T existing)
+        where T : IKubernetesObject<V1ObjectMeta> => existing.Metadata.Labels is { } labels &&
+        TelemetryExporterManifest.Labels.All(label =>
             labels.TryGetValue(label.Key, out var value) && value == label.Value);
 
-    private static async Task<T?> FindAsync<T>(Func<Task<T>> read) where T : class
+    private static async Task<T?> FindAsync<T>(Func<Task<T>> read)
+        where T : class
     {
         try
         {

@@ -29,9 +29,11 @@ public sealed class TelemetryRouteReads(
             .Project(binding => new { binding.TenantId, binding.ResourceType, binding.ResourceId })
             .ToListAsync(ct)).ToLookup(binding => binding.TenantId, StringComparer.Ordinal);
         var groups = (await groupDefaults.Find(TelemetryGroupDefaultFilters.OfAllTenants())
-                .Project(groupDefault => new { groupDefault.TenantId, groupDefault.ResourceGroupId })
-                .ToListAsync(ct))
-            .ToLookup(groupDefault => groupDefault.TenantId, item => item.ResourceGroupId, StringComparer.Ordinal);
+            .Project(groupDefault => new { groupDefault.TenantId, groupDefault.ResourceGroupId })
+            .ToListAsync(ct)).ToLookup(
+            groupDefault => groupDefault.TenantId,
+            item => item.ResourceGroupId,
+            StringComparer.Ordinal);
 
         var routes = new List<TelemetryRoute>();
         foreach (var tenantId in bound.Select(tenant => tenant.Key)
@@ -42,9 +44,10 @@ public sealed class TelemetryRouteReads(
                 new LoadRegisteredResourcesRequest(
                     tenantId,
                     [
-                        .. bound[tenantId].Select(binding => new RegisteredResourceIdentity(
-                            ResourceTypeId.Create(binding.ResourceType),
-                            binding.ResourceId)),
+                        .. bound[tenantId]
+                            .Select(binding => new RegisteredResourceIdentity(
+                                ResourceTypeId.Create(binding.ResourceType),
+                                binding.ResourceId)),
                     ]),
                 ct);
             var inherited = await loadGroups(

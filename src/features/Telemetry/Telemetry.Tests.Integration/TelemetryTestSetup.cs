@@ -210,10 +210,7 @@ internal sealed class TelemetryTestSetup(
                 var outcome = await scope.ServiceProvider
                     .GetRequiredService<IResourceRegistrar>()
                     .RegisterAsync(
-                        new(
-                            tenantId,
-                            groupId,
-                            new(ResourceTypeId.Create(type), id, "service-" + id)),
+                        new(tenantId, groupId, new(ResourceTypeId.Create(type), id, "service-" + id)),
                         transaction.Session,
                         ct);
                 Assert.IsType<RegisteredResource>(outcome.Value);

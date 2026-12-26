@@ -78,8 +78,8 @@ public static class TelemetryExporterManifest
         $"{Name}.{settings.Namespace}.svc", $"{Name}.{settings.Namespace}.svc.cluster.local",
     ];
 
-    internal static V1ObjectMeta Metadata(TelemetryExporterSettings settings, string name) =>
-        new() { Name = name, NamespaceProperty = settings.Namespace, Labels = Labels };
+    internal static V1ObjectMeta Metadata(TelemetryExporterSettings settings, string name) => new()
+        { Name = name, NamespaceProperty = settings.Namespace, Labels = Labels };
 
     internal static V1Namespace BuildNamespace(TelemetryExporterSettings settings) => new()
     {

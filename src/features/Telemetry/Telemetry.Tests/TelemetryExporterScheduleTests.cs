@@ -11,8 +11,9 @@ public sealed class TelemetryExporterScheduleTests
     private static readonly DateTime Start = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>A full turn has just ended, and the last rollout is long ago.</summary>
-    private static readonly TelemetryExporterSchedule Idle =
-        TelemetryExporterSchedule.Initial.Claim(Start).CompleteFull(null, false, true, Start);
+    private static readonly TelemetryExporterSchedule Idle = TelemetryExporterSchedule.Initial
+        .Claim(Start)
+        .CompleteFull(null, false, true, Start);
 
     [Fact]
     public void A_new_installation_is_compared_at_once_and_then_every_five_minutes()
@@ -35,8 +36,7 @@ public sealed class TelemetryExporterScheduleTests
     [Fact]
     public void Changes_that_never_pause_wait_for_a_minute_at_most()
     {
-        var changed = Enumerable.Range(0, 60)
-            .Aggregate(Idle, (schedule, second) => schedule.Change(false, At(second)));
+        var changed = Enumerable.Range(0, 60).Aggregate(Idle, (schedule, second) => schedule.Change(false, At(second)));
 
         Assert.Equal(TelemetryExporterTurn.None, changed.DueAt(At(59)));
         Assert.Equal(TelemetryExporterTurn.Full, changed.DueAt(At(60)));
@@ -71,9 +71,7 @@ public sealed class TelemetryExporterScheduleTests
         var during = begun.Claim(At(1)).Change(true, At(2));
 
         Assert.Null(begun.Claim(At(1)).CompleteFull(begun.Changes, true, true, At(3)).Changes);
-        Assert.Equal(
-            TelemetryExporterTurn.Full,
-            during.CompleteFull(begun.Changes, true, true, At(3)).DueAt(At(3)));
+        Assert.Equal(TelemetryExporterTurn.Full, during.CompleteFull(begun.Changes, true, true, At(3)).DueAt(At(3)));
     }
 
     [Fact]

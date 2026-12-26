@@ -79,8 +79,7 @@ public sealed class TelemetryExporterStateTests
         Assert.True(TelemetryCertificates.IsCurrent(server, authority, ["exporter.ns.svc"], Now));
         Assert.False(TelemetryCertificates.IsCurrent(server, authority, ["exporter.other.svc"], Now));
         Assert.False(TelemetryCertificates.IsCurrent(server, authority, [], Now.AddDays(60)));
-        Assert.False(
-            TelemetryCertificates.IsCurrent(server, TelemetryCertificates.CreateAuthority(Now), [], Now));
+        Assert.False(TelemetryCertificates.IsCurrent(server, TelemetryCertificates.CreateAuthority(Now), [], Now));
         Assert.False(TelemetryCertificates.IsCurrent(new TelemetryCertificate("", ""), authority, [], Now));
         Assert.True(TelemetryCertificates.IsUsableAuthority(authority, Now.AddYears(9)));
         Assert.False(TelemetryCertificates.IsUsableAuthority(authority, Now.AddYears(10).AddDays(-89)));
@@ -100,10 +99,12 @@ public sealed class TelemetryExporterStateTests
         var configured = new DeploymentTargetNetworkDestinationsDto(
             ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto>.Empty
                 .Add("kubernetes-api", new DeploymentTargetCidrNetworkDestinationDto(["198.0.0.7/32"], [6443]))
-                .Add("telemetry-endpoint/lab", new DeploymentTargetPodNetworkDestinationDto(
-                    "monitoring",
-                    ImmutableDictionary<string, string>.Empty.Add("app", "otlp"),
-                    [4318])));
+                .Add(
+                    "telemetry-endpoint/lab",
+                    new DeploymentTargetPodNetworkDestinationDto(
+                        "monitoring",
+                        ImmutableDictionary<string, string>.Empty.Add("app", "otlp"),
+                        [4318])));
 
         var policy = TelemetryExporterNetworkPolicy.Build(settings, "vpole-telemetry", configured).Spec;
 

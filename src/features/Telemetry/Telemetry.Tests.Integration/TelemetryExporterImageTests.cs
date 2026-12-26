@@ -92,7 +92,10 @@ public sealed class TelemetryExporterImageTests
             Destinations(),
             10L << 30,
             TelemetryExporterHistory.None);
-        var guilty = configuration.Entries.Keys.Order(StringComparer.Ordinal).ElementAt(configuration.Entries.Count / 2);
+        var guilty = configuration.Entries
+            .Keys
+            .Order(StringComparer.Ordinal)
+            .ElementAt(configuration.Entries.Count / 2);
         var file = JsonNode.Parse(configuration.Files["destinations-0.json"])!;
         var name = $"{configuration.Entries[guilty].Type}/{guilty}";
         file["exporters"]![name]!["tls"] = new JsonObject { ["ca_pem"] = "not a certificate" };
@@ -120,7 +123,9 @@ public sealed class TelemetryExporterImageTests
     }
 
     private static string[] Arguments(TelemetryExporterConfiguration configuration) =>
-        [.. configuration.Files.Keys.Order().Select(file => $"--config={ConfigurationDirectory}/{file}")];
+    [
+        .. configuration.Files.Keys.Order().Select(file => $"--config={ConfigurationDirectory}/{file}")
+    ];
 
     private static ContainerBuilder Collector(
         TelemetryExporterConfiguration configuration,
@@ -145,7 +150,9 @@ public sealed class TelemetryExporterImageTests
                 Encoding.ASCII.GetBytes(key.ExportPkcs8PrivateKeyPem()),
                 FilePath.Of(TelemetryExporterConfiguration.TlsDirectory + "/tls.key"));
         foreach (var (file, content) in configuration.Files)
-            builder = builder.WithResourceMapping(Encoding.UTF8.GetBytes(content), FilePath.Of($"{ConfigurationDirectory}/{file}"));
+            builder = builder.WithResourceMapping(
+                Encoding.UTF8.GetBytes(content),
+                FilePath.Of($"{ConfigurationDirectory}/{file}"));
         return builder;
     }
 

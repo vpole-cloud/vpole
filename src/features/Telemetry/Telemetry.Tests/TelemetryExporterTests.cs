@@ -151,7 +151,9 @@ public sealed class TelemetryExporterTests
 
         Assert.Equal(
             Create(destinations).Files.OrderBy(file => file.Key),
-            TelemetryExporterConfiguration.Create(reversed, Storage, TelemetryExporterHistory.None).Files.OrderBy(file => file.Key));
+            TelemetryExporterConfiguration.Create(reversed, Storage, TelemetryExporterHistory.None)
+                .Files
+                .OrderBy(file => file.Key));
     }
 
     [Fact]
