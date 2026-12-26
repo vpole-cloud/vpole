@@ -65,21 +65,22 @@ internal sealed class SeaweedFSDeclarationAdoption(
         if (current is not CurrentDeclaration found || found.ResourceId != request.ResourceId)
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
 
-        if (await loadTarget(
-                new DeploymentTargetAdmissionRequest(
-                    request.TenantId,
-                    ResourceType,
-                    scope.IsolationScopeId,
-                    Reference(new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget))!,
-                    DeploymentTargetRequiredCapabilities.None),
-                session,
-                ct) is not DeploymentTargetPlanningSnapshot target)
-            return Blocked(SeaweedFSDeclarationError.DeploymentTargetUnavailable);
         var placement = await referencePreparation.LoadCurrentPlacementAsync(
             request.TenantId,
             request.Declaration.Address.Name,
             session,
             ct);
+        if (await loadTarget(
+                new DeploymentTargetPlanningRequest(
+                    request.TenantId,
+                    ResourceType,
+                    scope.IsolationScopeId,
+                    Reference(new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget))!,
+                    DeploymentTargetRequiredCapabilities.None,
+                    placement is { Runs: true }),
+                session,
+                ct) is not DeploymentTargetPlanningSnapshot target)
+            return Blocked(SeaweedFSDeclarationError.DeploymentTargetUnavailable);
         if (await selectCompute(
                 new PlacementProfileSelection(
                     request.TenantId,

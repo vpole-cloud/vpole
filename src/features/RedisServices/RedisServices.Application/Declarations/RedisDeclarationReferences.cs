@@ -50,7 +50,7 @@ internal sealed class RedisDeclarationReferences(
                     new ResolveAcceptedGitReferenceRequest(operation.Context, operation.ResourceId, storageAddress),
                     tx.Session,
                     token);
-                var placement = compute is null || storage is null
+                var placement = target is null || compute is null || storage is null
                     ? await LoadCurrentPlacementAsync(
                         operation.Context.TenantId,
                         operation.Declaration.Address.Name,
@@ -68,7 +68,8 @@ internal sealed class RedisDeclarationReferences(
                 new NamedDeploymentTargetRequest(
                     operation.Context.TenantId,
                     RedisResourceDeployment.ResourceType,
-                    targetAddress.Name),
+                    targetAddress.Name,
+                    pinned.Placement is { Runs: true }),
                 ct);
             if (found is not DeploymentTargetLookupDto target)
                 return Blocked(RedisDeclarationError.DeploymentTargetUnavailable);
@@ -143,13 +144,17 @@ internal sealed class RedisDeclarationReferences(
         var targetAddress = new ResourceAddress("DeploymentTarget", spec.Placement.DeploymentTarget);
         var computeAddress = new ResourceAddress("ComputeProfile", spec.Placement.ComputeProfile);
         var storageAddress = new ResourceAddress("StorageProfile", spec.Storage.Profile);
+        var current = await LoadCurrentPlacementAsync(request.TenantId, request.Consumer.Address.Name, session, ct);
         var target = await resolveTargetName(
-            new NamedDeploymentTargetRequest(request.TenantId, ResourceType, targetAddress.Name),
+            new NamedDeploymentTargetRequest(
+                request.TenantId,
+                ResourceType,
+                targetAddress.Name,
+                current is { Runs: true }),
             ct);
         if (target is not DeploymentTargetLookupDto foundTarget ||
             !Matches(request.References, targetAddress, foundTarget.Id))
             return Blocked(RedisDeclarationError.DeploymentTargetUnavailable);
-        var current = await LoadCurrentPlacementAsync(request.TenantId, request.Consumer.Address.Name, session, ct);
         if (await findComputeId(computeAddress.Name, ct) is not { } computeId ||
             !Matches(request.References, computeAddress, computeId) || await selectCompute(
                 new PlacementProfileSelection(request.TenantId, ResourceType, computeId, foundTarget.Id, current),

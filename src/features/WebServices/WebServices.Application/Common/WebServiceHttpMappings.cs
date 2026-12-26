@@ -286,10 +286,7 @@ public static class WebServiceHttpMappings
 
     private static HttpProblem MapCreatePlacementError(CreateWebServicePlacementError error) => error switch
     {
-        NoDeploymentTargetAcceptsWorkloads => Problem(
-            HttpStatusCode.Conflict,
-            "deployment-targets.no-workload-target",
-            "No deployment target accepts web-service workloads"),
+        NoDeploymentTargetAcceptsWorkloads => DeploymentTargetContractHttpMappings.NewWorkloadsUnavailable(),
         NoDeploymentTargetAcceptsPublicWorkloads => Problem(
             HttpStatusCode.Conflict,
             "deployment-targets.no-public-workload-target",

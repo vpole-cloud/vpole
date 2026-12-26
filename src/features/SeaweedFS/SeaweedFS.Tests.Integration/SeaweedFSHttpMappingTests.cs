@@ -271,7 +271,7 @@ public sealed class SeaweedFSHttpMappingTests(
             Refused(
                 new DeploymentTargetNewWorkloadAdmissionError(new NoDeploymentTargetAcceptsWorkloads()),
                 409,
-                "deployment-targets.no-workload-target"),
+                "deployment-targets.new-workloads-unavailable"),
             Refused(
                 new ComputeProfileResolutionError(new ComputeProfileNotFound(Instance)),
                 404,

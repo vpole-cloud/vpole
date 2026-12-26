@@ -261,6 +261,30 @@ public sealed class PostgresIntegrationTests(
     }
 
     [Fact]
+    public async Task An_existing_cluster_is_changed_and_deleted_while_the_target_takes_nothing_new()
+    {
+        var (cluster, _) = await CreateClusterAsync();
+        Services.GetRequiredService<TestDeploymentTargetLookup>().RejectNewWorkloads = true;
+
+        _ = (await Mediator.Send(
+            new UpdatePostgresClusterRequest(
+                cluster.Id,
+                new UpdatePostgresClusterRequestBody(
+                    cluster.Revision,
+                    FSharpOption<int>.Some(3),
+                    FSharpOption<int>.Some(25),
+                    FSharpOption<string>.None,
+                    null),
+                PostgresTestData.TenantId, user: PostgresTestData.User))).AssertUpdated();
+        var updated = await DbContext.Postgres.Find(item => item.Id == cluster.Id).SingleAsync();
+        Assert.Equal(3, updated.Spec.Instances);
+
+        var deleted = await Mediator.Send(
+            new DeletePostgresClusterRequest(cluster.Id, PostgresTestData.TenantId, user: PostgresTestData.User));
+        Assert.True(Assert.IsAssignableFrom<DeletePostgresClusterOutcome>(deleted.Value).IsPostgresClusterDeletionAccepted);
+    }
+
+    [Fact]
     public async Task Create_and_update_synchronous_ha_preserve_replica_and_resource_revision_metadata()
     {
         var group = await DbContext.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());

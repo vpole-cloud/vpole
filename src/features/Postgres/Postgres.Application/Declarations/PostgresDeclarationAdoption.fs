@@ -46,21 +46,22 @@ type PostgresDeclarationAdoption
                 request.References
                 |> Seq.forall (fun item -> item.Address <> address || item.ResourceId = id)
 
+            let! current =
+                reader.LoadCurrentPlacementAsync(request.TenantId, request.Consumer.Address.Name, session, ct)
+
             let! target =
                 resolveTarget.Invoke(
                     NamedDeploymentTargetRequest(
                         request.TenantId,
                         PostgresResourceDeployment.ResourceType,
-                        targetAddress.Name
+                        targetAddress.Name,
+                        not (isNull current) && current.Runs
                     ),
                     ct
                 )
 
             match target.Value with
             | :? DeploymentTargetLookupDto as target when matches targetAddress target.Id ->
-                let! current =
-                    reader.LoadCurrentPlacementAsync(request.TenantId, request.Consumer.Address.Name, session, ct)
-
                 let selection profileId =
                     PlacementProfileSelection(
                         request.TenantId,

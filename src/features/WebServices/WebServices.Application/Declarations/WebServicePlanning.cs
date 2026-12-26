@@ -71,6 +71,10 @@ internal static class WebServicePlanning
     internal static DeclarationReadBlocked PlanningBlocked(WebServiceDeclarationError reason) =>
         new(new WebServiceDeclarationRejected(reason));
 
+    /// <summary>A service that becomes public starts something new, so it is checked like a new workload.</summary>
+    internal static bool AlreadyRuns(WebServiceDeclaration spec, ResourceDeploymentPlanningItem? placement) =>
+        placement is { Runs: true } && (spec.Exposure != PublicExposure || placement.Ingress is not null);
+
     internal static DeploymentTargetRequiredCapabilities RequiredCapabilities(WebServiceDeclaration spec) =>
         spec.Exposure == PublicExposure
             ? DeploymentTargetRequiredCapabilities.PublicIngress

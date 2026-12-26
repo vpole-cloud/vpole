@@ -18,6 +18,19 @@ The stable identity is derived from the `kube-system` namespace UID. Validation 
 
 The only target is also the default one, stored in the singleton `DeploymentTargetSettings` document. RuntimeCell placement persists the target for each isolation scope, and ResourceDeployment persists it for each adopted workload. No API changes the default.
 
+## Pause of new applications
+
+New applications are paused when a platform administrator turns them off or disables the target, when the target is being deleted, or when the [NetworkPolicy evidence](#networkpolicy-enforcement-readiness) is missing. Requests are refused with `409 deployment-targets.new-workloads-unavailable`. The answer is the same for every cause and does not name it; platform administrators see the cause on the target.
+
+| Refused during a pause                       | Continues                                                                   |
+| -------------------------------------------- | --------------------------------------------------------------------------- |
+| A new resource, through the API or from Git  | Changes and deletion of existing resources, through the API or from Git     |
+| A restore, because it creates a new database | Existing backup policies and a first backup                                 |
+| A new domain zone                            | A custom hostname in an existing zone, for a service that is already public |
+| A private web service that becomes public    | More replicas or another size of an existing resource                       |
+
+Accepting a change is not the same as applying it. While the target is disabled or its isolation is not proven, the reconcilers do not open traffic or start a changed workload there. The accepted change waits and is applied after the cause is gone. A first backup is refused when the target is disabled or being deleted, because it needs the cluster at once.
+
 ## Connection kinds and security
 
 Supported connection kinds are:

@@ -49,6 +49,9 @@ public static class DeploymentTargetEndpoints
             app.MapGroup("/deployment-targets")
                 .WithTags("DeploymentTargets")
                 .MapGetAvailableDeploymentTargetsEndpoint();
+            app.MapGroup("/cluster")
+                .WithTags("Cluster")
+                .MapGetClusterEndpoint();
 
             return app;
         }

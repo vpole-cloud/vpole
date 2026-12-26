@@ -43,17 +43,22 @@ POST   /api/v1/platform/deployment-targets/{id}/validate
 POST   /api/v1/platform/encryption/deployment-target-credentials/rewrap
 ```
 
-Tenants have one read-only route, which lists the targets that accept new workloads now:
+Tenants have two read-only routes: the state of the cluster, and the list of targets that the creation forms still use:
 
 ```http
+GET /api/v1/cluster
 GET /api/v1/deployment-targets/available?resourceType=...&requiresPublicIngress=...
 X-Pole-Tenant-ID: <tenant-id>
 ```
 
-It requires `pole/deployment-targets.read`, which every tenant member has, including members of selected resource
-groups only. The response contains names, public ingress availability, the public base domain and NetworkPolicy
-readiness. It never contains the cluster identity, connection, health details or network sources. `resourceType` and
-the optional `isolationScopeId` are validated, but they do not narrow the list today.
+Both require `pole/deployment-targets.read`, which every tenant member has, including members of selected resource
+groups only. They never contain the cluster identity, connection, health details or network sources.
+
+- `/cluster` returns `acceptsWorkloads`, `publicAccess`, `publicBaseDomain` and `networkPolicy`. During a pause it still
+  returns public access, because existing services keep their hostnames, but not the cause. `networkPolicy` is then
+  `null`, which means unknown: its value would reveal the cause.
+- `/deployment-targets/available` is empty during a pause. `resourceType` and the optional `isolationScopeId` are
+  validated, but they do not narrow the list today.
 
 ## Contracts for other features
 
@@ -61,7 +66,8 @@ the optional `isolationScopeId` are validated, but they do not narrow the list t
 
 - **Lookup** returns a target by ID, or the default target. It also returns disabled targets, so that existing
   placements stay addressable.
-- **Admission** decides if a new workload may use a target. Without an explicit target ID it succeeds only when exactly
+- **Admission** decides if a new workload may use a target. It does not apply to a workload that already runs there; see
+  [the pause](../../../docs/deployment-targets.md#pause-of-new-applications). Without an explicit target ID it succeeds only when exactly
   one target is eligible; otherwise the caller must ask for a choice. Separate operations cover public ingress and
   domain reservations.
 - **Planning and fences** let a caller read a target and confirm inside its own Mongo transaction that the target has

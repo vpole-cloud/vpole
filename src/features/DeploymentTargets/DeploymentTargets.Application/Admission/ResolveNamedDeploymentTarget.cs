@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Mongo;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.DeploymentTargets.Domain;
@@ -26,6 +27,9 @@ internal sealed class MongoResolveNamedDeploymentTarget(
             return new NamedDeploymentTargetUnavailable(request.Name);
         if (candidates.Count != 1)
             return new NamedDeploymentTargetAmbiguous(request.Name);
+        if (request.AlreadyRuns)
+            return candidates[0].ToLookupDto();
+
         var outcome = await admit(
             new DeploymentTargetAdmissionRequest(
                 request.TenantId,
@@ -37,7 +41,7 @@ internal sealed class MongoResolveNamedDeploymentTarget(
         return outcome switch
         {
             DeploymentTargetLookupDto target => target,
-            DeploymentTargetNewWorkloadAdmissionError => new NamedDeploymentTargetUnavailable(request.Name),
+            DeploymentTargetNewWorkloadAdmissionError error => error,
         };
     }
 }

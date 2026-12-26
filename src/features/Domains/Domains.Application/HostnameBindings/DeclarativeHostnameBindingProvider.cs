@@ -32,6 +32,7 @@ internal sealed class DeclarativeHostnameBindingProvider(
     IMongoCollection<HostnameBinding> bindings,
     IGitOpsMutations git,
     MongoRunTransaction transactions,
+    // A hostname belongs to an existing zone and workload, so its target is never checked as one for new workloads.
     ResolveNamedDomainReservationTarget resolveTargetName,
     ResolveDomainReservationTargetPlanningSnapshot readTarget,
     FenceDomainReservationTargetPlanningSnapshot fenceTarget,
@@ -128,12 +129,12 @@ internal sealed class DeclarativeHostnameBindingProvider(
         var targetId = request.References.SingleOrDefault(item => item.Address == address)?.ResourceId;
         if (targetId is null)
             targetId = await resolveTargetName(
-                new NamedDomainReservationTargetRequest(request.TenantId, spec.DeploymentTarget),
+                new NamedDomainReservationTargetRequest(request.TenantId, spec.DeploymentTarget, AlreadyReserved: true),
                 cancellationToken) is DeploymentTargetLookupDto found
                 ? found.Id
                 : null;
         if (targetId is null || await readTarget(
-                new DomainReservationTargetPlanningRequest(request.TenantId, targetId),
+                new DomainReservationTargetPlanningRequest(request.TenantId, targetId, AlreadyReserved: true),
                 session,
                 cancellationToken) is not DomainReservationTargetPlanningSnapshot target)
             return new DeclarationReadBlocked(new HostnameDeclarationDependencyUnavailable());
@@ -166,7 +167,7 @@ internal sealed class DeclarativeHostnameBindingProvider(
             return new DeclarationReferencesPrepared();
 
         var found = await resolveTargetName(
-            new NamedDomainReservationTargetRequest(operation.Context.TenantId, address.Name),
+            new NamedDomainReservationTargetRequest(operation.Context.TenantId, address.Name, AlreadyReserved: true),
             cancellationToken);
         if (found is not DeploymentTargetLookupDto target)
             return new DeclarationReadBlocked(new HostnameDeclarationDependencyUnavailable());
@@ -633,12 +634,12 @@ internal sealed class DeclarativeHostnameBindingProvider(
                 cancellationToken);
         else
             targetId = await resolveTargetName(
-                new NamedDomainReservationTargetRequest(tenantId, spec.DeploymentTarget),
+                new NamedDomainReservationTargetRequest(tenantId, spec.DeploymentTarget, AlreadyReserved: true),
                 cancellationToken) is DeploymentTargetLookupDto target
                 ? target.Id
                 : null;
         if (targetId != zone.DeploymentTargetId || await readTarget(
-                new DomainReservationTargetPlanningRequest(tenantId, zone.DeploymentTargetId),
+                new DomainReservationTargetPlanningRequest(tenantId, zone.DeploymentTargetId, AlreadyReserved: true),
                 session,
                 cancellationToken) is not DomainReservationTargetPlanningSnapshot targetSnapshot)
             return null;

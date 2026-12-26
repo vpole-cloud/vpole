@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Features.DeploymentTargets.Application.Common;
 using Pole.Features.DeploymentTargets.Application.Mongo;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.DeploymentTargets.Domain;
@@ -27,8 +28,9 @@ internal sealed class MongoDomainReservationTargetPlanning(
         if (candidates.Count != 1)
             return new NamedDeploymentTargetAmbiguous(request.TechnicalName);
 
-        var admission = DeploymentTargetAdmissionSupport.AdmitForWorkload(candidates[0]);
-        return admission is DeploymentTargetLookupDto target &&
+        var target = candidates[0].ToLookupDto();
+        return (request.AlreadyReserved ||
+                DeploymentTargetAdmissionSupport.AdmitForWorkload(candidates[0]) is DeploymentTargetLookupDto) &&
             DeploymentTargetAdmissionSupport.HasRequiredCapabilities(
                 target,
                 DeploymentTargetRequiredCapabilities.PublicIngress)
@@ -47,8 +49,8 @@ internal sealed class MongoDomainReservationTargetPlanning(
         if (target is null)
             return Unavailable(new DeploymentTargetNotFound(request.DeploymentTargetId));
 
-        var admission = DeploymentTargetAdmissionSupport.AdmitForWorkload(target);
-        if (admission is DeploymentTargetWorkloadAdmissionError error)
+        if (!request.AlreadyReserved && DeploymentTargetAdmissionSupport.AdmitForWorkload(target) is
+                DeploymentTargetWorkloadAdmissionError error)
             return error switch
             {
                 DeploymentTargetNotFound missing => Unavailable(missing),
@@ -57,7 +59,7 @@ internal sealed class MongoDomainReservationTargetPlanning(
                 DeploymentTargetNewWorkloadsDisabled disabled => Unavailable(disabled),
             };
 
-        var lookup = (DeploymentTargetLookupDto)admission.Value;
+        var lookup = target.ToLookupDto();
         return DeploymentTargetAdmissionSupport.HasRequiredCapabilities(
             lookup,
             DeploymentTargetRequiredCapabilities.PublicIngress)

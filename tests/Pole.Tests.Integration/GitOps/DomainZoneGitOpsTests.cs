@@ -93,7 +93,7 @@ public sealed class DomainZoneGitOpsGlobalTests(
         var targets = Fixture.Database.GetCollection<DeploymentTarget>("DeploymentTargets");
         var target = await targets.Find(item => item.Id == TestData.DefaultDeploymentTargetId).SingleAsync();
         await targets.ReplaceOneAsync(item => item.Id == target.Id, target.SetEnabled(false, DateTime.UtcNow));
-        Assert.Equal(RepositoryPipelineStatus.Blocked, (await Apply(DomainZoneSnapshot())).Status);
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(DomainZoneSnapshot())).Status);
         await targets.DeleteOneAsync(item => item.Id == target.Id);
         await targets.InsertOneAsync(target with { Id = Id() });
         Assert.Equal(RepositoryPipelineStatus.Blocked, (await Apply(DomainZoneSnapshot())).Status);

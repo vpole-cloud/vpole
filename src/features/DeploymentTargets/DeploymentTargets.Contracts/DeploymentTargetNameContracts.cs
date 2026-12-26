@@ -5,10 +5,14 @@ using Pole.Workloads;
 
 namespace Pole.Features.DeploymentTargets.Contracts;
 
+/// <summary>
+///     <see cref="AlreadyRuns" /> has the meaning of <see cref="DeploymentTargetPlanningRequest.AlreadyRuns" />.
+/// </summary>
 public sealed record NamedDeploymentTargetRequest(
     string TenantId,
     ResourceTypeId ResourceType,
-    string Name
+    string Name,
+    bool AlreadyRuns = false
 );
 
 public sealed record NamedDeploymentTargetUnavailable(
@@ -22,7 +26,8 @@ public sealed record NamedDeploymentTargetAmbiguous(
 public union ResolveNamedDeploymentTargetOutcome(
     DeploymentTargetLookupDto,
     NamedDeploymentTargetUnavailable,
-    NamedDeploymentTargetAmbiguous);
+    NamedDeploymentTargetAmbiguous,
+    DeploymentTargetNewWorkloadAdmissionError);
 
 public delegate Task<ResolveNamedDeploymentTargetOutcome> ResolveNamedDeploymentTarget(
     NamedDeploymentTargetRequest request,

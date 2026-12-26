@@ -208,6 +208,55 @@ public sealed class PlanningDependencyGuardsTests(
     }
 
     [Theory]
+    [InlineData("turned-off")]
+    [InlineData("evidence-missing")]
+    [InlineData("disabled")]
+    [InlineData("deleting")]
+    public async Task TargetGuard_DuringAPause_AcceptsOnlyWorkloadsThatAlreadyRun(string cause)
+    {
+        await Targets.UpdateOneAsync(
+            item => item.Id == TestData.DefaultDeploymentTargetId,
+            cause switch
+            {
+                "turned-off" => Builders<DeploymentTarget>.Update.Set(item => item.AcceptsWorkloads, false),
+                "evidence-missing" => Builders<DeploymentTarget>.Update.Set(
+                    item => item.Capabilities,
+                    DeploymentTargetCapabilities.Unknown(1)),
+                "disabled" => Builders<DeploymentTarget>.Update.Set(item => item.Enabled, false),
+                _ => Builders<DeploymentTarget>.Update
+                    .Set(item => item.DeletionRequestedAtUtc, DateTime.UtcNow)
+                    .Set(item => item.AcceptsWorkloads, false),
+            });
+        await InTransaction(async session =>
+        {
+            Assert.IsType<DeploymentTargetPlanningUnavailable>(
+                (await TargetRead(TargetRequest(), session, default)).Value);
+            var snapshot = Assert.IsType<DeploymentTargetPlanningSnapshot>(
+                (await TargetRead(TargetRequest(alreadyRuns: true), session, default)).Value);
+            Assert.IsType<DeploymentTargetPlanningFenced>((await TargetFence(snapshot, session, default)).Value);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData("configuration")]
+    [InlineData("revision")]
+    public async Task TargetGuard_RejectsChangedVersionsOfAWorkloadThatAlreadyRuns(string changed)
+    {
+        var snapshot = await InTransaction(async session => Assert.IsType<DeploymentTargetPlanningSnapshot>(
+            (await TargetRead(TargetRequest(alreadyRuns: true), session, default)).Value));
+        await Targets.UpdateOneAsync(
+            item => item.Id == snapshot.Target.Id,
+            changed == "configuration"
+                ? Builders<DeploymentTarget>.Update.Inc(item => item.WorkloadConfiguration.Revision, 1)
+                : Builders<DeploymentTarget>.Update.Inc(item => item.Revision, 1));
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+        Assert.IsType<DeploymentTargetPlanningFenceRejected>((await TargetFence(snapshot, session, default)).Value);
+        await session.AbortTransactionAsync();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task PlacementGuard_RejectsChangedVersionOrExactSet(bool insertPlacement)
@@ -286,12 +335,13 @@ public sealed class PlanningDependencyGuardsTests(
 
     private static string Id() => ObjectId.GenerateNewId().ToString();
 
-    private DeploymentTargetAdmissionRequest TargetRequest() => new(
+    private DeploymentTargetPlanningRequest TargetRequest(bool alreadyRuns = false) => new(
         Data.TenantId,
         ResourceType,
         null,
         TestData.DefaultDeploymentTargetId,
-        DeploymentTargetRequiredCapabilities.None);
+        DeploymentTargetRequiredCapabilities.None,
+        alreadyRuns);
 
     private Task<ResourceDeploymentPlanningSnapshot> ReadPlacements(string resourceId) => InTransaction(async session =>
         Assert.IsType<ResourceDeploymentPlanningSnapshot>(

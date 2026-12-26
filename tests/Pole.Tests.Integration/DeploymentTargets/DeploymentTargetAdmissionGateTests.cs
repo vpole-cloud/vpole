@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using System.Text.Json;
 using MongoDB.Driver;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Domain;
@@ -57,6 +58,10 @@ public sealed class DeploymentTargetAdmissionGateTests(
     {
         var response = await Client.PostAsJsonAsync(path, body);
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(
+            "deployment-targets.new-workloads-unavailable",
+            problem.RootElement.GetProperty("code").GetString());
     }
 
     private async Task<DurableCounts> CaptureDurableCountsAsync() => new(

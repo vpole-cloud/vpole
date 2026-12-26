@@ -58,6 +58,7 @@ public sealed class ResourceGroupMembershipHttpTests(
     [InlineData(
         "/api/v1/storage-profiles?resourceType=pole/redis&deploymentTargetId=" + TestData.DefaultDeploymentTargetId)]
     [InlineData("/api/v1/deployment-targets/available?resourceType=pole/web-service&requiresPublicIngress=false")]
+    [InlineData("/api/v1/cluster")]
     [InlineData("/api/v1/search?query=group&pageNumber=1&pageSize=10")]
     [InlineData("/api/v1/private-access/grants")]
     public async Task A_member_of_one_group_uses_what_every_member_needs(string route)

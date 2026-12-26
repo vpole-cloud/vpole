@@ -56,7 +56,8 @@ and the first outbox event can share one transaction. A missing scope ID selects
 scope; a missing target ID selects the default eligible target.
 
 New placement requires an active resource group and scope and a target that accepts new
-workloads. An existing cell remains usable when its target stops accepting new workloads;
+workloads. An existing cell remains usable when its target
+[stops accepting new workloads](deployment-targets.md#pause-of-new-applications);
 this allows reconciliation and cleanup without silently moving the workload to another
 cluster. Parent revision writes fence placement against concurrent scope or resource-group
 deletion.

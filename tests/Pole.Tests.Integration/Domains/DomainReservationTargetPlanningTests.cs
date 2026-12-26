@@ -32,7 +32,7 @@ public sealed class DomainReservationTargetPlanningTests(
         session.StartTransaction();
         var snapshot = Assert.IsType<DomainReservationTargetPlanningSnapshot>(
             (await provider.ReadAsync(
-                new DomainReservationTargetPlanningRequest(Data.TenantId, target.Id),
+                new DomainReservationTargetPlanningRequest(Data.TenantId, target.Id, AlreadyReserved: false),
                 session,
                 default)).Value);
         Assert.IsType<DomainReservationTargetPlanningFenced>(
@@ -51,6 +51,12 @@ public sealed class DomainReservationTargetPlanningTests(
             (await provider.FenceAsync(snapshot, session, default)).Value);
         Assert.IsType<DomainReservationTargetPlanningUnavailable>(
             (await provider.ReadAsync(snapshot.Request, session, default)).Value);
+
+        // The zone keeps working while the target takes nothing new.
+        var reserved = Assert.IsType<DomainReservationTargetPlanningSnapshot>(
+            (await provider.ReadAsync(snapshot.Request with { AlreadyReserved = true }, session, default)).Value);
+        Assert.IsType<DomainReservationTargetPlanningFenced>(
+            (await provider.FenceAsync(reserved, session, default)).Value);
         await session.AbortTransactionAsync();
     }
 
@@ -64,7 +70,7 @@ public sealed class DomainReservationTargetPlanningTests(
         session.StartTransaction();
         var snapshot = Assert.IsType<DomainReservationTargetPlanningSnapshot>(
             (await provider.ReadAsync(
-                new DomainReservationTargetPlanningRequest(Data.TenantId, target.Id),
+                new DomainReservationTargetPlanningRequest(Data.TenantId, target.Id, AlreadyReserved: false),
                 session,
                 default)).Value);
         await provider.FenceAsync(snapshot, session, default);

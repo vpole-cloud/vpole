@@ -179,7 +179,22 @@ public sealed class ResourceDeploymentTargetRoutingTests(
             Assert.Equal(
                 targetEnabled && readiness != NetworkPolicyReadiness.EnforcementRequired ? 1 : 0,
                 baselineCalls);
-            return;
+            if (targetEnabled && readiness != NetworkPolicyReadiness.EnforcementRequired)
+                return;
+
+            // Nothing reached the cluster. The retry applies the same change once the target allows it again.
+            Assert.Empty(egress);
+            readiness = NetworkPolicyReadiness.EnforcementAttested;
+            targetEnabled = true;
+            await Fixture.DbContext.ResourceDeployments.ReplaceOneAsync(
+                item => item.Id == DeploymentId,
+                blocked.Retry(DateTime.UtcNow));
+            await reconciler.HandleAsync(
+                TenantId,
+                DeploymentId,
+                RuntimeCellId,
+                generation: 1,
+                ResourceDeploymentOperation.Apply);
         }
 
         Assert.Equal(1, baselineCalls);

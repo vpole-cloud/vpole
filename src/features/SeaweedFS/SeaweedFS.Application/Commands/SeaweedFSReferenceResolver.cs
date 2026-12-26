@@ -90,12 +90,17 @@ internal sealed class SeaweedFSReferenceResolver(
         string? targetId = null;
         if (names.Placement.DeploymentTarget is { } targetName)
         {
-            if (!ResourceTechnicalName.IsValid(targetName) || await resolveTarget(
-                    new NamedDeploymentTargetRequest(
-                        names.TenantId,
-                        SeaweedFSResourceDeployment.ResourceType,
-                        targetName),
-                    cancellationToken) is not DeploymentTargetLookupDto target)
+            if (!ResourceTechnicalName.IsValid(targetName))
+                return Unavailable(SeaweedFSReference.DeploymentTarget, targetName);
+            var found = await resolveTarget(
+                new NamedDeploymentTargetRequest(
+                    names.TenantId,
+                    SeaweedFSResourceDeployment.ResourceType,
+                    targetName),
+                cancellationToken);
+            if (found is DeploymentTargetNewWorkloadAdmissionError paused)
+                return new SeaweedFSCommandError(paused);
+            if (found is not DeploymentTargetLookupDto target)
                 return Unavailable(SeaweedFSReference.DeploymentTarget, targetName);
             targetId = target.Id;
         }

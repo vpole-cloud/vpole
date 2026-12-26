@@ -288,10 +288,9 @@ public sealed class WebServiceIntegrationTests(
 
         var error = Assert.IsType<CreateWebServiceError>(result.AssertHandlerOutcome().Value);
         var placement = Assert.IsType<CreateWebServicePlacementError>(error.Value);
-        Assert.Equal(
-            secondTargetId,
-            Assert.IsType<CreateWebServiceTargetUnavailable>(placement.Value).DeploymentTargetId);
-        Assert.Empty(await DbContext.ResourceDeployments.Find(item => item.TenantId == Data.TenantId).ToListAsync());
+        Assert.IsType<NoDeploymentTargetAcceptsWorkloads>(placement.Value);
+        Assert.Empty(
+            await DbContext.ResourceDeployments.Find(item => item.TenantId == Data.TenantId).ToListAsync());
         Assert.Empty(
             await Fixture.Database.WebServiceReleases().Find(item => item.TenantId == Data.TenantId).ToListAsync());
     }

@@ -165,6 +165,12 @@ public sealed class CreateWebServiceHandler(
         WebServiceExposureMode exposureMode,
         CancellationToken cancellationToken)
     {
+        var workloadTargets = (await listEligibleWorkloads(cancellationToken))
+            .Where(target => target.AcceptsWorkloads && !target.DeletionRequested && target.Enabled)
+            .ToArray();
+        if (workloadTargets.Length == 0)
+            return new CreateWebServicePlacementError(new NoDeploymentTargetAcceptsWorkloads());
+
         var eligible = exposureMode is WebServiceExposureMode.Public
             ? (await listEligibleTargets(
                 new DeploymentTargetAdmissionRequest(
@@ -183,10 +189,8 @@ public sealed class CreateWebServiceHandler(
                     target.PublicBaseDomain,
                     [])))
             .ToArray()
-            : (await listEligibleWorkloads(cancellationToken))
-            .Where(target => target.AcceptsWorkloads && !target.DeletionRequested && target.Enabled)
-            .Select(target =>
-                new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null))
+            : workloadTargets
+            .Select(target => new ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null))
             .ToArray();
 
         if (!string.IsNullOrEmpty(requestedTargetId))
@@ -197,9 +201,7 @@ public sealed class CreateWebServiceHandler(
         return eligible switch
         {
             [var only] => only,
-            [] when exposureMode is WebServiceExposureMode.Public => new CreateWebServicePlacementError(
-                new NoDeploymentTargetAcceptsPublicWorkloads()),
-            [] => new CreateWebServicePlacementError(new NoDeploymentTargetAcceptsWorkloads()),
+            [] => new CreateWebServicePlacementError(new NoDeploymentTargetAcceptsPublicWorkloads()),
             _ => new CreateWebServicePlacementError(
                 new DeploymentTargetSelectionRequired(eligible.Select(target => target.DeploymentTargetId).ToArray())),
         };
