@@ -8,6 +8,7 @@ using Pole.Features.GitOps.Application.Mongo;
 using Pole.Features.GitOps.Application.Runs;
 using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
 using Pole.Tests.Integration.Infrastructure;
@@ -26,6 +27,9 @@ public sealed class GitRunLeaseTests(
 
     private IMongoCollection<GitReconciliationRun> Runs =>
         Services.GetRequiredService<IMongoCollection<GitReconciliationRun>>();
+
+    protected override void ConfigureServices(IServiceCollection services) =>
+        services.AddSingleton<IRepositorySnapshotProvider>(new TestRepositorySnapshots("Example"));
 
     [Fact]
     public async Task LiveClaimRequiresStoredIdentityFenceAndAnUnexpiredMongoLease()

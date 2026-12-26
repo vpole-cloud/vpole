@@ -23,6 +23,7 @@ import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import type { LoadStatus } from '../../types'
+import { gitActionError } from './gitErrors'
 import { gitInterests, staleGitAnalysis } from './gitRealtime'
 
 interface UseGitIntegrationsManagerOptions {
@@ -306,7 +307,7 @@ export function useGitIntegrationsManager({
           : 'idle') as LoadStatus,
     error,
     analysisStale,
-    actionError: actionError instanceof Error ? actionError.message : '',
+    actionError: gitActionError(actionError),
     busySourceRepositoryId: busySource?.identity === identity ? busySource.id : null,
     repositoryPage,
     branchPage,

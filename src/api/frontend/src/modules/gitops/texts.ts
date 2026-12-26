@@ -24,7 +24,10 @@ export interface StateWords {
 export const shortCommit = (commit: string) => commit.slice(0, 7)
 
 /** "owner/repository" of the address, or the ID that the provider gave when there is no address. */
-export function repositoryName({ displayUrl, externalRepositoryId }: GitOpsSource['repository']) {
+export function repositoryName({
+  displayUrl,
+  externalRepositoryId,
+}: Pick<GitOpsSource['repository'], 'displayUrl' | 'externalRepositoryId'>) {
   const path = displayUrl.replace(/^https?:\/\/[^/]+\//, '').replace(/\.git$/, '')
   return path || externalRepositoryId
 }

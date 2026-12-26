@@ -4,13 +4,16 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json;
+using MongoDB.Driver;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 
 namespace Pole.Tests.Integration.GitOps;
 
 // Test-only immutable repository: changing content always creates a different full commit, even with the same label.
-internal sealed class TestRepositorySnapshots : IRepositorySnapshotProvider
+internal sealed class TestRepositorySnapshots(
+    string provider = "TestRepository"
+) : IRepositorySnapshotProvider
 {
     public const string ConnectionId = "6b700099b213917a38c38001";
     public const string DisplayUrl = "https://example.test/repository";
@@ -32,7 +35,7 @@ internal sealed class TestRepositorySnapshots : IRepositorySnapshotProvider
         set;
     }
 
-    public string Provider => "TestRepository";
+    public string Provider => provider;
 
     public async Task<CheckRepositoryAccessOutcome> CheckAccessAsync(
         RepositorySourceReference repository,
@@ -64,6 +67,12 @@ internal sealed class TestRepositorySnapshots : IRepositorySnapshotProvider
                     ? new RepositorySnapshotRead(request.Commit, files)
                     : new RepositoryRefNotFound(request.Commit));
     }
+
+    public Task<FenceRepositoryConnectionOutcome> FenceConnectionAsync(
+        RepositorySourceReference repository,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<FenceRepositoryConnectionOutcome>(new RepositoryConnectionFenced());
 
     public string Publish(
         string repository,

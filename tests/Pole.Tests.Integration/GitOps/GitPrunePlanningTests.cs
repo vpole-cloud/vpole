@@ -402,6 +402,12 @@ public sealed partial class GitPrunePlanningTests(
             return Task.FromResult<ReadRepositorySnapshotOutcome>(
                 Missing ? new RepositoryNotFound() : new RepositorySnapshotRead(request.Commit, Files));
         }
+
+        public Task<FenceRepositoryConnectionOutcome> FenceConnectionAsync(
+            RepositorySourceReference repository,
+            IClientSessionHandle session,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<FenceRepositoryConnectionOutcome>(new RepositoryConnectionFenced());
     }
 
     private sealed record WidgetSpec(

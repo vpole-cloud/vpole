@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Text.Json;
+using MongoDB.Driver;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitProviders.Application.Common;
 using Pole.Features.GitProviders.Application.Connections;
@@ -14,6 +15,7 @@ namespace Pole.Features.GitProviders.Application.Snapshots;
 internal sealed class GitHubRepositorySnapshotProvider(
     LoadTenantIdentity loadTenant,
     LoadGitProviderConnection loadConnection,
+    FenceGitSourceConnection fenceConnection,
     IGitHubAppClient client,
     RepositoryManifestArchiveReader reader,
     RepositoryArchiveOptions options
@@ -145,6 +147,14 @@ internal sealed class GitHubRepositorySnapshotProvider(
             return new RepositoryTemporarilyUnavailable();
         }
     }
+
+    public async Task<FenceRepositoryConnectionOutcome> FenceConnectionAsync(
+        RepositorySourceReference repository,
+        IClientSessionHandle session,
+        CancellationToken cancellationToken) =>
+        await fenceConnection(repository.TenantId, repository.ConnectionId, session, cancellationToken)
+            ? new RepositoryConnectionFenced()
+            : new RepositoryAccessDenied();
 
     private async Task<RepositoryAccessOutcome> LoadAccessAsync(
         RepositorySourceReference reference,

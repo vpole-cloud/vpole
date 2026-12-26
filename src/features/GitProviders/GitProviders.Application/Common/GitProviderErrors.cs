@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.GitOps.Contracts;
+
 namespace Pole.Features.GitProviders.Application.Common;
 
 public sealed record GitHubIntegrationNotConfigured;
@@ -20,6 +22,12 @@ public sealed record GitProviderConnectionNotFound(
 
 public sealed record GitProviderConnectionHasSourceRepositories(
     string ConnectionId
+);
+
+/// <param name="Known">The sources, or null when the caller may not read them.</param>
+public sealed record GitProviderConnectionHasGitOpsSources(
+    string ConnectionId,
+    GitConnectionSources? Known
 );
 
 public sealed record SourceRepositoryNotFound(

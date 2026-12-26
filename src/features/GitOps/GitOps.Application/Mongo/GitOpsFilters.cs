@@ -21,6 +21,18 @@ internal static class GitRepositoryFilters
     public static FilterDefinition<RepositorySource> VisibleSource(string tenant, string source) =>
         Source(tenant, source) & Builders<RepositorySource>.Filter.Ne(item => item.Activity, GitSourceActivity.Deleted);
 
+    /// <summary>
+    ///     Sources that can still read through the connection. A detaching source counts, because it can be paused and
+    ///     resumed; a detached or deleted one never reads again.
+    /// </summary>
+    public static FilterDefinition<RepositorySource> UsingConnection(GitConnectionUseRequest request) =>
+        Tenant(request.TenantId) &
+        Builders<RepositorySource>.Filter.Eq(item => item.Repository.Provider, request.Provider) &
+        Builders<RepositorySource>.Filter.Eq(item => item.Repository.ConnectionId, request.ConnectionId) &
+        Builders<RepositorySource>.Filter.In(
+            item => item.Activity,
+            [GitSourceActivity.Active, GitSourceActivity.Paused, GitSourceActivity.Detaching]);
+
     public static FilterDefinition<GitSynchronizationState> States(string tenant, IReadOnlyCollection<string> ids) =>
         Builders<GitSynchronizationState>.Filter.Eq(item => item.Source.TenantId, tenant) &
         Builders<GitSynchronizationState>.Filter.In(item => item.Source.SourceId, ids);

@@ -236,6 +236,13 @@ public sealed class GitLifecyclePreviews(
                     runId);
                 if (currentPreview.Evaluate(context) != GitPreviewValidity.Current)
                     return tx.Abort(new GitPreviewStale());
+                if (currentPreview.Intent is GitPreviewRelocateSource destination &&
+                    await repositories.FenceConnectionAsync(
+                        source.TenantId,
+                        destination.Destination,
+                        tx.Session,
+                        token) is RepositoryAccessDenied)
+                    return tx.Abort(new GitPreviewReadFailed(nameof(RepositoryAccessDenied)));
                 var nextPreview = currentPreview.Confirm(context);
                 var nextSource = currentPreview.Intent switch
                 {

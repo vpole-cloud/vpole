@@ -43,7 +43,7 @@ public sealed class GitLifecycleExecutionTests(
     [Fact]
     public async Task Offline_empty_detach_completes_without_any_commit_or_repository_provider()
     {
-        var source = await Create("UnavailableProvider");
+        var source = await CreateWithoutProvider();
         var preview = await Preview(source, new GitPreviewDetachSource());
         var scheduled = await Confirm(source, preview);
         await Worker.ProcessAsync(new GitSourceIdentity(source.TenantId, source.Id), default);
@@ -58,7 +58,7 @@ public sealed class GitLifecycleExecutionTests(
     [Fact]
     public async Task Detach_releases_pending_ownership_preserves_resource_and_returns_manual_control()
     {
-        var source = await Create("UnavailableProvider");
+        var source = await CreateWithoutProvider();
         await Own(source);
         var before = await provider.Documents.Find(_ => true).SingleAsync();
         var preview = await Preview(source, new GitPreviewDetachSource());
@@ -112,7 +112,7 @@ public sealed class GitLifecycleExecutionTests(
     [Fact]
     public async Task Confirmation_is_idempotent_and_isolated_from_other_tenants()
     {
-        var source = await Create("UnavailableProvider");
+        var source = await CreateWithoutProvider();
         var preview = await Preview(source, new GitPreviewDetachSource());
         var first = await Confirm(source, preview);
         var second = await Confirm(source, preview);
@@ -300,18 +300,27 @@ public sealed class GitLifecycleExecutionTests(
         Assert.Equal(0, provider.DeletionRequests);
     }
 
-    private async Task<RepositorySource> Create(string repositoryProvider = "Example") =>
-        Assert.IsType<RepositorySource>(
-            (await Sources.CreateAsync(
-                new CreateGitRepositorySource(
-                    Data.TenantId,
-                    Guid.NewGuid().ToString("D"),
-                    new GitRepositoryLocation(repositoryProvider, "connection", "repository", "main", ""),
-                    new GitSyncPolicy(TimeSpan.FromMinutes(5)),
-                    new GitSourceAudit(Data.UserId, DateTime.UtcNow),
-                    "https://example.test/repository"),
-                TestAuditActors.User,
-                default)).Value);
+    private async Task<RepositorySource> Create() => Assert.IsType<RepositorySource>(
+        (await Sources.CreateAsync(
+            new CreateGitRepositorySource(
+                Data.TenantId,
+                Guid.NewGuid().ToString("D"),
+                new GitRepositoryLocation("Example", "connection", "repository", "main", ""),
+                new GitSyncPolicy(TimeSpan.FromMinutes(5)),
+                new GitSourceAudit(Data.UserId, DateTime.UtcNow),
+                "https://example.test/repository"),
+            TestAuditActors.User,
+            default)).Value);
+
+    /// <summary>A source whose provider is no longer registered. A new source cannot name such a provider.</summary>
+    private async Task<RepositorySource> CreateWithoutProvider()
+    {
+        var source = await Create();
+        var orphan = source with { Repository = source.Repository with { Provider = "UnavailableProvider" } };
+        await Services.GetRequiredService<IMongoCollection<RepositorySource>>()
+            .ReplaceOneAsync(item => item.Id == source.Id, orphan);
+        return orphan;
+    }
 
     private async Task Own(
         RepositorySource source,
@@ -384,6 +393,12 @@ public sealed class GitLifecycleExecutionTests(
             ReadRepositorySnapshotRequest request,
             CancellationToken cancellationToken) => Task.FromResult<ReadRepositorySnapshotOutcome>(
             new RepositorySnapshotRead(request.Commit, []));
+
+        public Task<FenceRepositoryConnectionOutcome> FenceConnectionAsync(
+            RepositorySourceReference repository,
+            IClientSessionHandle session,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<FenceRepositoryConnectionOutcome>(new RepositoryConnectionFenced());
     }
 
     private sealed class WidgetProvider(

@@ -303,6 +303,9 @@ public sealed class GitHubRepositorySnapshotProviderTests
                 (
                     tenant, _,
                     _) => Task.FromResult(tenant == "tenant" ? Connection : null),
+                (
+                    _, _,
+                    _, _) => throw new NotSupportedException("A read never fences the connection."),
                 client,
                 new RepositoryManifestArchiveReader(settings),
                 settings);

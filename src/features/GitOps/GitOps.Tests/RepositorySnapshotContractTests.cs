@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using MongoDB.Driver;
 using Pole.Features.GitOps.Contracts;
 using Xunit;
 
@@ -62,5 +63,11 @@ public sealed class RepositorySnapshotContractTests
                     ? new RepositorySnapshotRead(request.Commit, [])
                     : new RepositoryDirectoryNotFound(request.ManifestDirectory));
         }
+
+        public Task<FenceRepositoryConnectionOutcome> FenceConnectionAsync(
+            RepositorySourceReference repository,
+            IClientSessionHandle session,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<FenceRepositoryConnectionOutcome>(new RepositoryConnectionFenced());
     }
 }

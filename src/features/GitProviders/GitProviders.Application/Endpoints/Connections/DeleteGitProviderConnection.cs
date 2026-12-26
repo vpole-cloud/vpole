@@ -26,7 +26,8 @@ public sealed record DeleteGitProviderConnectionRequest(
 public union DeleteGitProviderConnectionOutcome(
     string,
     GitProviderConnectionNotFound,
-    GitProviderConnectionHasSourceRepositories);
+    GitProviderConnectionHasSourceRepositories,
+    GitProviderConnectionHasGitOpsSources);
 
 public sealed class DeleteGitProviderConnectionRequestValidator : AbstractValidator<DeleteGitProviderConnectionRequest>
 {
@@ -52,6 +53,7 @@ public sealed class DeleteGitProviderConnectionHandler(
             GitProviderConnectionDeleted => request.ConnectionId,
             GitProviderConnectionNotFound error => error,
             GitProviderConnectionHasSourceRepositories error => error,
+            GitProviderConnectionHasGitOpsSources error => error,
         };
     }
 }
@@ -72,6 +74,7 @@ public static class DeleteGitProviderConnectionEndpoint
                         string _ => Results.NoContent(),
                         GitProviderConnectionNotFound error => MapConnectionNotFound(error),
                         GitProviderConnectionHasSourceRepositories error => MapConnectionHasSourceRepositories(error),
+                        GitProviderConnectionHasGitOpsSources error => MapConnectionHasGitOpsSources(error),
                     });
                 })
             .WithName("DeleteGitProviderConnection")

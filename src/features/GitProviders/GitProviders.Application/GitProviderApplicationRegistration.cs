@@ -117,6 +117,8 @@ public static class GitProviderApplicationRegistration
             persistence.InvokeAsync);
         services.AddCapability<MongoLoadGitProviderConnections, LoadGitProviderConnections>(persistence =>
             persistence.InvokeAsync);
+        services.AddCapability<MongoFenceGitSourceConnection, FenceGitSourceConnection>(persistence =>
+            persistence.InvokeAsync);
         services.AddCapability<MongoDeleteGitProviderConnection, DeleteGitProviderConnection>(persistence =>
             persistence.InvokeAsync);
         services.AddCapability<MongoLoadSourceRepository, LoadSourceRepository>(persistence => persistence.InvokeAsync);

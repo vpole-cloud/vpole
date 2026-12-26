@@ -75,6 +75,21 @@ public static class GitProviderHttpMappings
             "Unlink source repositories before deleting this provider connection",
             ("connectionId", conflict.ConnectionId));
 
+    public static HttpProblem MapConnectionHasGitOpsSources(GitProviderConnectionHasGitOpsSources conflict)
+    {
+        const string code = "git-providers.connections.has-gitops-sources";
+        const string title = "Move or detach the GitOps sources that use this provider connection before deleting it";
+        return conflict.Known is { } known
+            ? Problem(
+                HttpStatusCode.Conflict,
+                code,
+                title,
+                ("connectionId", conflict.ConnectionId),
+                ("sources", known.Sources),
+                ("sourceCount", known.Total))
+            : Problem(HttpStatusCode.Conflict, code, title, ("connectionId", conflict.ConnectionId));
+    }
+
     public static HttpProblem MapSourceRepositoryNotFound(SourceRepositoryNotFound notFound) => Problem(
         HttpStatusCode.NotFound,
         "git-providers.source-repositories.not-found",

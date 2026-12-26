@@ -124,6 +124,7 @@ public sealed class CreateRepositorySourceHandler(
                 : new GitSourceCreationDeleted(),
             GitSourceIdempotencyConflict conflict => conflict,
             GitSourceCreationDeleted deleted => deleted,
+            RepositoryAccessDenied denied => denied,
         };
     }
 }
