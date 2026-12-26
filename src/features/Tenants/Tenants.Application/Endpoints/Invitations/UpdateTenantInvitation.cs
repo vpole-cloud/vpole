@@ -100,8 +100,8 @@ public static class UpdateTenantInvitationEndpoint
                         InvitationRevisionConflict error => InvitationHttpProblems.RevisionConflict(error),
                         InvitationForbidden error => InvitationHttpProblems.Forbidden(error),
                         InvitationUnavailable error => InvitationHttpProblems.Unavailable(error),
-                        ResourceGroupsUnavailable error =>
-                            TenantMemberAuthorizationHttpProblemMappings.MapResourceGroupsUnavailable(error),
+                        ResourceGroupsUnavailable error => TenantMemberAuthorizationHttpProblemMappings
+                            .MapResourceGroupsUnavailable(error),
                         InvitationEncryptionUnavailable error => InvitationHttpProblems.EncryptionUnavailable(error),
                     });
                 })

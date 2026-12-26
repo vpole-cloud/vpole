@@ -218,11 +218,7 @@ internal sealed class SecretBindingPlanning(
         var placements = await loadPlanningPlacements(request, session, ct);
         return placements is ResourceDeploymentPlanningUnavailable &&
             consumers.AllowsBeforePlacement(request.ResourceType)
-                ? new ResourceDeploymentPlanningSnapshot(
-                    request.TenantId,
-                    request.ResourceType,
-                    request.ResourceId,
-                    [])
+                ? new ResourceDeploymentPlanningSnapshot(request.TenantId, request.ResourceType, request.ResourceId, [])
                 : placements;
     }
 

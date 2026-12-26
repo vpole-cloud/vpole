@@ -85,9 +85,7 @@ public sealed class FunctionFinishedRevisionCleanupTests
     public async Task Failed_deletion_does_not_fail_the_deployment_and_is_repeated_by_the_next_apply()
     {
         var api = CreateApi(Retired, Failed, Active);
-        api.Fail(
-            request => request.Is("delete", "deployments", Name(Retired)),
-            HttpStatusCode.InternalServerError);
+        api.Fail(request => request.Is("delete", "deployments", Name(Retired)), HttpStatusCode.InternalServerError);
 
         await ApplyAsync(api, Retired, Failed, Active);
 
@@ -145,18 +143,20 @@ public sealed class FunctionFinishedRevisionCleanupTests
         Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(
             await Adapter(api, () => stored).ApplyAsync(Context()));
 
-    private static IResourceDeploymentAdapter Adapter(
-        FakeKubernetesApi api,
-        Func<IReadOnlyList<FunctionRevision>> loadRevisions) => new FunctionResourceDeploymentAdapter(
-        (_, _, _) => Task.FromResult<FunctionApp?>(App),
-        (_, _) => throw new XunitException("Only deletion loads every revision in the adapter."),
-        (_, _) => throw new XunitException("Only egress needs the revision references."),
-        null!,
-        new FunctionFinishedRevisionCleanup(
-            (_, _) => Task.FromResult(loadRevisions()),
-            new FixedKubernetesClientProvider(api.CreateClient()),
-            NullLogger<FunctionFinishedRevisionCleanup>.Instance),
-        (_, _) => Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied()));
+    private static IResourceDeploymentAdapter
+        Adapter(FakeKubernetesApi api, Func<IReadOnlyList<FunctionRevision>> loadRevisions) =>
+        new FunctionResourceDeploymentAdapter(
+            (
+                _, _,
+                _) => Task.FromResult<FunctionApp?>(App),
+            (_, _) => throw new XunitException("Only deletion loads every revision in the adapter."),
+            (_, _) => throw new XunitException("Only egress needs the revision references."),
+            null!,
+            new FunctionFinishedRevisionCleanup(
+                (_, _) => Task.FromResult(loadRevisions()),
+                new FixedKubernetesClientProvider(api.CreateClient()),
+                NullLogger<FunctionFinishedRevisionCleanup>.Instance),
+            (_, _) => Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied()));
 
     private static void AssertObjects(FakeKubernetesApi api, params FunctionRevision[] revisions)
     {
@@ -194,33 +194,34 @@ public sealed class FunctionFinishedRevisionCleanupTests
 
     private static FunctionRevision Revision(int number, FunctionRevisionStatus status) =>
         FunctionRevision.CreateProvisioning(
-            $"507f1f77bcf86cd79943900{number}",
-            "tenant-1",
-            AppId,
-            number,
-            Spec().ToRevisionSpec(),
-            Now) with
-        {
-            Status = status,
-        };
+                $"507f1f77bcf86cd79943900{number}",
+                "tenant-1",
+                AppId,
+                number,
+                Spec().ToRevisionSpec(),
+                Now) with
+            {
+                Status = status,
+            };
 
     private static FunctionApp CreateApp() => FunctionAppFactory.Create(
-        "tenant-1",
-        "507f1f77bcf86cd799439013",
-        new FunctionPlacementIdentity(
-            "507f1f77bcf86cd799439091",
-            "507f1f77bcf86cd799439092",
-            "507f1f77bcf86cd799439093"),
-        "orders",
-        "orders",
-        Spec(),
-        [],
-        Now).FunctionApp with
-    {
-        Id = AppId,
-        ActiveRevisionId = "507f1f77bcf86cd799439004",
-        PendingRevisionId = "507f1f77bcf86cd799439005",
-    };
+                "tenant-1",
+                "507f1f77bcf86cd799439013",
+                new FunctionPlacementIdentity(
+                    "507f1f77bcf86cd799439091",
+                    "507f1f77bcf86cd799439092",
+                    "507f1f77bcf86cd799439093"),
+                "orders",
+                "orders",
+                Spec(),
+                [],
+                Now)
+            .FunctionApp with
+        {
+            Id = AppId,
+            ActiveRevisionId = "507f1f77bcf86cd799439004",
+            PendingRevisionId = "507f1f77bcf86cd799439005",
+        };
 
     private static FunctionRevisionSpecInput Spec() => new(
         new FunctionImage("registry.example", "team/functions", "v1", Digest: null, PullSecretName: null),

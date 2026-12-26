@@ -60,7 +60,8 @@ public sealed class SourceBuildRealtimePersistenceTests(
             (await Services.GetRequiredService<CreateSourceBuildConfiguration>()(
                 new CreateSourceBuildConfigurationCommand(configuration.ToNew(), 1, TestAuditActors.User))).Value);
         var requested = new SourceBuildRequestedEvent(job.Id) { EventCore = EventCore.Create(job.TenantId) };
-        Assert.IsType<SourceBuildJob>((await Services.GetRequiredService<QueueSourceBuildJob>()(job, requested, TestAuditActors.User)).Value);
+        Assert.IsType<SourceBuildJob>(
+            (await Services.GetRequiredService<QueueSourceBuildJob>()(job, requested, TestAuditActors.User)).Value);
         var claim = Services.GetRequiredService<ClaimQueuedSourceBuildJob>();
         var results = await Task.WhenAll(
             claim(new ClaimSourceBuildJobRequest(job.Id, Guid.NewGuid().ToString("N"))),

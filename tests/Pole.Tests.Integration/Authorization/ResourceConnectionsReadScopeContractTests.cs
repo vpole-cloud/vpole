@@ -112,7 +112,11 @@ public sealed class ResourceConnectionsReadScopeContractTests(
         Assert.Equal(expected.Length, all.TotalCount);
         var across = all.Items.Single(item => item.Id == Between(visibleA, visibleC).Single());
         Assert.Equal(
-            new ConnectedResourceDto("pole/web-service", resources[visibleA.Id].WebServiceId, "source-visible-a", visibleA.Id),
+            new ConnectedResourceDto(
+                "pole/web-service",
+                resources[visibleA.Id].WebServiceId,
+                "source-visible-a",
+                visibleA.Id),
             across.Source);
         Assert.Equal(
             new ConnectedResourceDto("pole/redis", resources[visibleC.Id].RedisId, "cache-visible-c", visibleC.Id),
@@ -130,6 +134,7 @@ public sealed class ResourceConnectionsReadScopeContractTests(
             Assert.Equal(expected.Length, part.TotalCount);
             paged.AddRange(part.Items.Select(item => item.Id));
         }
+
         Assert.Equal(expected.Order(), paged.Order());
 
         // A reader of one group does not learn that it is connected to others, not even from the total.
@@ -152,7 +157,11 @@ public sealed class ResourceConnectionsReadScopeContractTests(
         Assert.Empty(missing.Items);
 
         groupAccess.Select(Data.TenantId);
-        await AssertForbiddenAsync(HttpMethod.Get, GroupRoute(visibleA.Id, 1, 20), null, ResourceConnectionsPermissions.Read);
+        await AssertForbiddenAsync(
+            HttpMethod.Get,
+            GroupRoute(visibleA.Id, 1, 20),
+            null,
+            ResourceConnectionsPermissions.Read);
     }
 
     [Theory]
@@ -238,7 +247,9 @@ public sealed class ResourceConnectionsReadScopeContractTests(
             var delete = await AssertNotFoundAsync(HttpMethod.Delete, $"{Route}/{await NameAsync(id)}");
             Assert.Contains(NotFound, read);
             // A hidden and a missing connection answer alike, and the answer names no group.
-            Assert.Equal(Problem(read), Problem(await AssertNotFoundAsync(HttpMethod.Get, $"{Route}/{GuardedAction.NewId()}")));
+            Assert.Equal(
+                Problem(read),
+                Problem(await AssertNotFoundAsync(HttpMethod.Get, $"{Route}/{GuardedAction.NewId()}")));
             Assert.Equal(Problem(delete), Problem(await AssertNotFoundAsync(HttpMethod.Delete, $"{Route}/missing")));
             Assert.DoesNotContain(hidden.Id, read + delete);
             Assert.Equal(before, await StoredStateAsync(id));
@@ -250,7 +261,8 @@ public sealed class ResourceConnectionsReadScopeContractTests(
     {
         groupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Member, [visibleC.Id] = TenantRole.Viewer });
+            new Dictionary<string, TenantRole>
+                { [visibleA.Id] = TenantRole.Member, [visibleC.Id] = TenantRole.Viewer });
 
         foreach (var id in Between(visibleA, visibleC).Concat(Between(visibleC, visibleA)))
         {
@@ -267,7 +279,8 @@ public sealed class ResourceConnectionsReadScopeContractTests(
 
         groupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Member, [visibleC.Id] = TenantRole.Member });
+            new Dictionary<string, TenantRole>
+                { [visibleA.Id] = TenantRole.Member, [visibleC.Id] = TenantRole.Member });
         var granted = Between(visibleA, visibleC).Single();
         using var accepted = await Client.DeleteAsync($"{Route}/{await NameAsync(granted)}");
         Assert.True(accepted.StatusCode == HttpStatusCode.Accepted, await accepted.Content.ReadAsStringAsync());
@@ -276,13 +289,24 @@ public sealed class ResourceConnectionsReadScopeContractTests(
     [Fact]
     public async Task Creating_needs_write_in_the_source_and_destination_groups()
     {
-        var before = await Fixture.Database.ResourceConnections().CountDocumentsAsync(item => item.TenantId == Data.TenantId);
+        var before = await Fixture.Database
+            .ResourceConnections()
+            .CountDocumentsAsync(item => item.TenantId == Data.TenantId);
 
         groupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Member, [visibleC.Id] = TenantRole.Viewer });
-        await AssertForbiddenAsync(HttpMethod.Post, Route, CreateBody(visibleA, visibleC), ResourceConnectionsPermissions.Write);
-        await AssertForbiddenAsync(HttpMethod.Post, Route, CreateBody(visibleC, visibleA), ResourceConnectionsPermissions.Write);
+            new Dictionary<string, TenantRole>
+                { [visibleA.Id] = TenantRole.Member, [visibleC.Id] = TenantRole.Viewer });
+        await AssertForbiddenAsync(
+            HttpMethod.Post,
+            Route,
+            CreateBody(visibleA, visibleC),
+            ResourceConnectionsPermissions.Write);
+        await AssertForbiddenAsync(
+            HttpMethod.Post,
+            Route,
+            CreateBody(visibleC, visibleA),
+            ResourceConnectionsPermissions.Write);
 
         // A resource in a hidden group is its owner's own 404, like a missing one, and names no group.
         groupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Member });
@@ -304,8 +328,12 @@ public sealed class ResourceConnectionsReadScopeContractTests(
 
         using (var visible = await Client.GetAsync(Discovery(visibleA, visibleA)))
             Assert.True(visible.StatusCode == HttpStatusCode.OK, await visible.Content.ReadAsStringAsync());
-        Assert.Contains("redis-services.not-found", await AssertNotFoundAsync(HttpMethod.Get, Discovery(hidden, visibleA)));
-        Assert.Contains("web-services.not-found", await AssertNotFoundAsync(HttpMethod.Get, Discovery(visibleA, hidden)));
+        Assert.Contains(
+            "redis-services.not-found",
+            await AssertNotFoundAsync(HttpMethod.Get, Discovery(hidden, visibleA)));
+        Assert.Contains(
+            "web-services.not-found",
+            await AssertNotFoundAsync(HttpMethod.Get, Discovery(visibleA, hidden)));
 
         groupAccess.Select(Data.TenantId);
         using var none = await Client.GetAsync(Discovery(visibleA, visibleA));
@@ -339,7 +367,10 @@ public sealed class ResourceConnectionsReadScopeContractTests(
         return new Resources(tenantId, service.Id, redis.Id);
     }
 
-    private async Task ConnectAsync(ResourceGroup source, ResourceGroup destination, int count)
+    private async Task ConnectAsync(
+        ResourceGroup source,
+        ResourceGroup destination,
+        int count)
     {
         var ids = connections.TryGetValue((source.Id, destination.Id), out var existing) ? existing : [];
         connections[(source.Id, destination.Id)] = ids;
@@ -376,7 +407,8 @@ public sealed class ResourceConnectionsReadScopeContractTests(
 
     private async Task<string> StoredStateAsync(string id)
     {
-        var connection = await Fixture.Database.ResourceConnections().Find(item => item.Id == id).SingleOrDefaultAsync();
+        var connection
+            = await Fixture.Database.ResourceConnections().Find(item => item.Id == id).SingleOrDefaultAsync();
         return $"revision={connection?.Revision};generation={connection?.Generation};" +
             $"lifecycle={connection?.Lifecycle.GetType().Name}";
     }
@@ -393,7 +425,8 @@ public sealed class ResourceConnectionsReadScopeContractTests(
             var body = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.OK, $"{route}: {body}");
             using var document = JsonDocument.Parse(body);
-            var ids = document.RootElement.GetProperty("items")
+            var ids = document.RootElement
+                .GetProperty("items")
                 .EnumerateArray()
                 .Select(item => item.GetProperty("id").GetString()!)
                 .ToArray();
@@ -406,7 +439,10 @@ public sealed class ResourceConnectionsReadScopeContractTests(
         return seen;
     }
 
-    private static string GroupRoute(string resourceGroupId, int pageNumber, int pageSize) =>
+    private static string GroupRoute(
+        string resourceGroupId,
+        int pageNumber,
+        int pageSize) =>
         $"/api/v1/resource-groups/{resourceGroupId}/connections?pageNumber={pageNumber}&pageSize={pageSize}";
 
     private async Task<(PaginatedResponse<ResourceGroupConnectionDto> Page, string Body)> GroupPageAsync(
@@ -417,9 +453,9 @@ public sealed class ResourceConnectionsReadScopeContractTests(
         using var response = await Client.GetAsync(GroupRoute(resourceGroupId, pageNumber, pageSize));
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode} {body}");
-        return (JsonSerializer.Deserialize<PaginatedResponse<ResourceGroupConnectionDto>>(
-            body,
-            JsonSerializerOptions.Web)!, body);
+        return (
+            JsonSerializer.Deserialize<PaginatedResponse<ResourceGroupConnectionDto>>(body, JsonSerializerOptions.Web)!,
+            body);
     }
 
     private static string Problem(string body)
@@ -429,7 +465,10 @@ public sealed class ResourceConnectionsReadScopeContractTests(
             document.RootElement.GetProperty("title").GetString();
     }
 
-    private async Task<string> AssertNotFoundAsync(HttpMethod method, string route, object? body = null)
+    private async Task<string> AssertNotFoundAsync(
+        HttpMethod method,
+        string route,
+        object? body = null)
     {
         using var response = await SendAsync(method, route, body);
         var content = await response.Content.ReadAsStringAsync();
@@ -439,16 +478,25 @@ public sealed class ResourceConnectionsReadScopeContractTests(
         return content;
     }
 
-    private async Task AssertForbiddenAsync(HttpMethod method, string route, object? body, string permission)
+    private async Task AssertForbiddenAsync(
+        HttpMethod method,
+        string route,
+        object? body,
+        string permission)
     {
         using var response = await SendAsync(method, route, body);
         var content = await response.Content.ReadAsStringAsync();
-        Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{method} {route}: {response.StatusCode} {content}");
+        Assert.True(
+            response.StatusCode == HttpStatusCode.Forbidden,
+            $"{method} {route}: {response.StatusCode} {content}");
         Assert.Contains(PermissionRequired, content);
         Assert.Contains(permission, content);
     }
 
-    private Task<HttpResponseMessage> SendAsync(HttpMethod method, string route, object? body)
+    private Task<HttpResponseMessage> SendAsync(
+        HttpMethod method,
+        string route,
+        object? body)
     {
         var request = new HttpRequestMessage(method, route);
         if (body is not null)

@@ -20,7 +20,9 @@ internal static class EffectiveTelemetryNotifications
         groupDefault.ResourceGroupId,
         new ResourceGroupTelemetryScope());
 
-    private static OutboxWrite Changed(string tenantId, string resourceGroupId, EffectiveTelemetryScope scope) =>
-        OutboxWrite.Create(
-            new EffectiveTelemetryDestinationChangedEvent(resourceGroupId, scope, EventCore.Create(tenantId)));
+    private static OutboxWrite Changed(
+        string tenantId,
+        string resourceGroupId,
+        EffectiveTelemetryScope scope) => OutboxWrite.Create(
+        new EffectiveTelemetryDestinationChangedEvent(resourceGroupId, scope, EventCore.Create(tenantId)));
 }

@@ -13,27 +13,28 @@ public sealed class ResourceGroupsRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "list resource groups",
-            "GET",
-            "/api/v1/resource-groups?pageNumber=1&pageSize=10",
-            ResourceGroupsPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "delete resource group",
-            "DELETE",
-            $"/api/v1/resource-groups/{GroupPlaceholder}",
-            ResourceGroupsPermissions.Delete,
-            TenantRole.Admin),
-        new GuardedAction(
-            "delete isolation scope",
-            "DELETE",
-            $"/api/v1/resource-groups/{GroupPlaceholder}/isolation-scopes/{GuardedAction.NewId()}",
-            ResourceGroupsPermissions.DeleteIsolationScope,
-            TenantRole.Member),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "list resource groups",
+                "GET",
+                "/api/v1/resource-groups?pageNumber=1&pageSize=10",
+                ResourceGroupsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "delete resource group",
+                "DELETE",
+                $"/api/v1/resource-groups/{GroupPlaceholder}",
+                ResourceGroupsPermissions.Delete,
+                TenantRole.Admin),
+            new GuardedAction(
+                "delete isolation scope",
+                "DELETE",
+                $"/api/v1/resource-groups/{GroupPlaceholder}/isolation-scopes/{GuardedAction.NewId()}",
+                ResourceGroupsPermissions.DeleteIsolationScope,
+                TenantRole.Member),
+        };
 
     private const string GroupPlaceholder = "{group}";
 

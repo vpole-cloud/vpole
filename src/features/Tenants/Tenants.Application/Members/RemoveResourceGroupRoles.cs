@@ -35,30 +35,34 @@ internal sealed class MongoRemoveResourceGroupRoles(
     RunMongoOutcomeTransaction<Unit> runTransaction
 )
 {
-    public Task InvokeAsync(
-        RemoveResourceGroupRolesRequest request,
-        CancellationToken cancellationToken = default) => runTransaction(
-        async (transaction, ct) =>
-        {
-            var session = transaction.Session;
-            var tenant = await tenants.Find(session, TenantFilters.ById(request.TenantId)).FirstOrDefaultAsync(ct);
-            foreach (var member in tenant?.Members ?? [])
+    public Task InvokeAsync(RemoveResourceGroupRolesRequest request, CancellationToken cancellationToken = default) =>
+        runTransaction(
+            async (transaction, ct) =>
             {
-                var remaining = member.ResourceGroupRoles.RemoveAll(role =>
-                    role.ResourceGroupId == request.ResourceGroupId);
-                if (remaining.Count == member.ResourceGroupRoles.Count)
-                    continue;
+                var session = transaction.Session;
+                var tenant = await tenants.Find(session, TenantFilters.ById(request.TenantId)).FirstOrDefaultAsync(ct);
+                foreach (var member in tenant?.Members ?? [])
+                {
+                    var remaining = member.ResourceGroupRoles.RemoveAll(role =>
+                        role.ResourceGroupId == request.ResourceGroupId);
+                    if (remaining.Count == member.ResourceGroupRoles.Count)
+                        continue;
 
-                if (member.Role is null && remaining.IsEmpty)
-                    await RemoveMemberAsync(member, request, session, ct);
-                else
-                    await RemoveRoleAsync(member, member with { ResourceGroupRoles = remaining }, request, session, ct);
-            }
+                    if (member.Role is null && remaining.IsEmpty)
+                        await RemoveMemberAsync(member, request, session, ct);
+                    else
+                        await RemoveRoleAsync(
+                            member,
+                            member with { ResourceGroupRoles = remaining },
+                            request,
+                            session,
+                            ct);
+                }
 
-            await removeInvitedRoles(request, session, ct);
-            return transaction.Commit(Unit.Value);
-        },
-        cancellationToken);
+                await removeInvitedRoles(request, session, ct);
+                return transaction.Commit(Unit.Value);
+            },
+            cancellationToken);
 
     private async Task RemoveMemberAsync(
         TenantMember member,
@@ -95,11 +99,7 @@ internal sealed class MongoRemoveResourceGroupRoles(
             [TenantAccessEventExtensions.MembershipChanged(request.TenantId, before.UserId)],
             ct);
         await appendAuditRecord(
-            TenantAccessAudit.GroupRoleEndedRecord(
-                before,
-                after,
-                request.ResourceGroupId,
-                request.ResourceGroupName),
+            TenantAccessAudit.GroupRoleEndedRecord(before, after, request.ResourceGroupId, request.ResourceGroupName),
             session,
             ct);
     }

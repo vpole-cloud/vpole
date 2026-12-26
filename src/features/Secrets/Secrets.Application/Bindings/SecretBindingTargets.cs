@@ -48,8 +48,7 @@ internal sealed class DetachSecretBindingTargets(
         DetachSecretBindingRequest operation,
         CancellationToken cancellationToken)
     {
-        var secret = await secrets
-            .Find(SecretFilters.Identity(operation.TenantId, operation.Id))
+        var secret = await secrets.Find(SecretFilters.Identity(operation.TenantId, operation.Id))
             .FirstOrDefaultAsync(cancellationToken);
         var bindingId = SecretIdentity.ObjectId(operation.BindingId);
         if (secret?.Bindings.FirstOrDefault(binding => binding.Id == bindingId) is not { } binding)

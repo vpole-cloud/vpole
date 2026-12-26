@@ -67,8 +67,8 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         }
     }
 
-    private static (string, long?, string) Version(StoredNetworkPolicy stored) => (
-        stored.Policy.Metadata.Uid, stored.Policy.Metadata.Generation, stored.Policy.Metadata.ResourceVersion);
+    private static (string, long?, string) Version(StoredNetworkPolicy stored) => (stored.Policy.Metadata.Uid,
+        stored.Policy.Metadata.Generation, stored.Policy.Metadata.ResourceVersion);
 
     [KubernetesFact]
     public async Task BaselineAndPublicPolicies_EnforceSelectedSourcesAndPorts_AndRevokeTraffic()
@@ -101,8 +101,18 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
             existing.Metadata.Labels[label.Key] = label.Value;
         await Kubernetes.CoreV1.ReplaceNamespaceAsync(existing, NamespaceName, cancellationToken: ct);
 
-        await CreatePodAsync("selected", new Dictionary<string, string> { ["test-source"] = "selected" }, null, ct, clients.Name);
-        await CreatePodAsync("unmatched", new Dictionary<string, string> { ["test-source"] = "unmatched" }, null, ct, clients.Name);
+        await CreatePodAsync(
+            "selected",
+            new Dictionary<string, string> { ["test-source"] = "selected" },
+            null,
+            ct,
+            clients.Name);
+        await CreatePodAsync(
+            "unmatched",
+            new Dictionary<string, string> { ["test-source"] = "unmatched" },
+            null,
+            ct,
+            clients.Name);
         var app = await CreatePodAsync(
             "application",
             new Dictionary<string, string>
@@ -192,7 +202,8 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
                 KubernetesResourceIngressPolicyManager.Identity(appRequest),
                 ResourcePlacementState.Ready,
                 ct)).Value);
-        var remaining = await Kubernetes.NetworkingV1.ListNamespacedNetworkPolicyAsync(NamespaceName, cancellationToken: ct);
+        var remaining
+            = await Kubernetes.NetworkingV1.ListNamespacedNetworkPolicyAsync(NamespaceName, cancellationToken: ct);
         Assert.Equal(
             ["pole-default-deny-egress", "pole-default-deny-ingress"],
             remaining.Items.Select(policy => policy.Metadata.Name).Order(StringComparer.Ordinal));

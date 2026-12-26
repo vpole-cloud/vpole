@@ -101,7 +101,8 @@ internal sealed class MongoAdmitSourceBuildWebService(
             if (applied is not MutatedResourceDeployments changed)
                 return new SourceBuildWebServiceNotFound(request.WebServiceId);
 
-            var updatedEvent = next.ToUpdatedEvent(WebServiceDeploymentWorkflow.ToEventDeployment(changed.Placements.Single()));
+            var updatedEvent = next.ToUpdatedEvent(
+                WebServiceDeploymentWorkflow.ToEventDeployment(changed.Placements.Single()));
             var updated = await persist(session, service, next, updatedEvent, cancellationToken);
             return updated is WebServiceUpdateAccepted
                 ? new SourceBuildWebServiceAdmitted(service.ResourceGroupId)

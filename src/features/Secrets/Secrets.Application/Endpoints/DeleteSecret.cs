@@ -47,8 +47,11 @@ public sealed class DeleteSecretHandler(
 {
     public async Task<DeleteSecretOutcome> HandleAsync(
         DeleteSecretRequest request,
-        CancellationToken cancellationToken = default) =>
-        await persist(request.TenantId, request.Id, SecretAudit.User(request.User), cancellationToken) switch
+        CancellationToken cancellationToken = default) => await persist(
+            request.TenantId,
+            request.Id,
+            SecretAudit.User(request.User),
+            cancellationToken) switch
         {
             Unit => new SecretDeleted(),
             SecretMissing error => error,

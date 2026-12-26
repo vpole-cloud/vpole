@@ -51,11 +51,14 @@ public class BackupDeclarationTests
     [Fact]
     public void Startup_accepts_a_backup_source_type_with_a_named_resource_group_locator()
     {
-        var services = ProviderServices([
+        var services = ProviderServices(
+        [
             new ResourceGroupLocatorRegistration(
                 typeof(SampleProvider),
                 new ResourceNotFoundProblem("example.not-found", "Not found", "id"),
-                (_, _, _, _) => Task.FromResult<string?>(null),
+                (
+                    _, _,
+                    _, _) => Task.FromResult<string?>(null),
                 new NamedResourceType("example/other", "example/read", "example/write")),
         ]);
 
@@ -63,8 +66,7 @@ public class BackupDeclarationTests
     }
 
     private static ServiceProvider ProviderServices(ResourceGroupLocatorRegistration[] locators) =>
-        new ServiceCollection()
-            .AddSingleton<IBackupProvider>(new SampleProvider())
+        new ServiceCollection().AddSingleton<IBackupProvider>(new SampleProvider())
             .AddSingleton<BackupProviderCatalog>()
             .AddSingleton(new ResourceGroupLocators(locators))
             .BuildServiceProvider();

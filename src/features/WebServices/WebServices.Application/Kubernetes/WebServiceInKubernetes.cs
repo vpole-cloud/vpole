@@ -93,12 +93,13 @@ public readonly record struct WebServiceInKubernetes(
 
     public ImmutableList<V1EnvVar> ResolvedEnvironment { get; init; } = [];
 
-    private WorkloadTelemetryIdentity TelemetryIdentity => new(
-        WebService.Name,
-        PlacementIdentity.TenantId,
-        PlacementIdentity.ResourceGroupId,
-        PlacementIdentity.ResourceId,
-        PlacementIdentity.ResourceDeploymentId);
+    private WorkloadTelemetryIdentity TelemetryIdentity =>
+        new(
+            WebService.Name,
+            PlacementIdentity.TenantId,
+            PlacementIdentity.ResourceGroupId,
+            PlacementIdentity.ResourceId,
+            PlacementIdentity.ResourceDeploymentId);
 
     public string ConfigMapName => BuildConfigMapName(WebService.Name);
     public string IngressName => BuildIngressName(WebService.Name);
@@ -223,9 +224,11 @@ public readonly record struct WebServiceInKubernetes(
                         },
                     ],
                     // These entries win over the ConfigMap, so they must leave out what the user has set there.
-                    Env = [.. ResolvedEnvironment, .. TelemetryIdentity.ToEnvironment(
-                        WebService.Spec.Config.EnvironmentVariables,
-                        expectedNames)],
+                    Env =
+                    [
+                        .. ResolvedEnvironment,
+                        .. TelemetryIdentity.ToEnvironment(WebService.Spec.Config.EnvironmentVariables, expectedNames)
+                    ],
                     StartupProbe = WebService.Spec.Probes.Startup.ToV1Probe(),
                     LivenessProbe = WebService.Spec.Probes.Liveness.ToV1Probe(),
                     ReadinessProbe = WebService.Spec.Probes.Readiness.ToV1Probe(),
@@ -244,8 +247,7 @@ public readonly record struct WebServiceInKubernetes(
     /// </summary>
     private List<V1ContainerPort> BuildContainerPorts() => MetricsPort()
         .Concat(
-            WebService.Spec.Config.PortMappings.Select((mapping, index) => (
-                Name: PortName(index, mapping),
+            WebService.Spec.Config.PortMappings.Select((mapping, index) => (Name: PortName(index, mapping),
                 Port: NetworkPort.TryParse(mapping.TargetPort, out var port) ? port.Value : (int?)null,
                 mapping.Protocol)))
         .Where(item => item.Port is not null)

@@ -65,10 +65,7 @@ internal sealed class SeaweedFSDeclarationReferences(
         if (targetId is null)
         {
             var found = await resolveTargetName(
-                new NamedDeploymentTargetRequest(
-                    operation.Context.TenantId,
-                    ResourceType,
-                    targetAddress.Name),
+                new NamedDeploymentTargetRequest(operation.Context.TenantId, ResourceType, targetAddress.Name),
                 ct);
             if (found is not DeploymentTargetLookupDto target)
                 return Blocked(SeaweedFSDeclarationError.DeploymentTargetUnavailable);

@@ -113,7 +113,8 @@ public sealed class ComputeProfileChoiceTests(
                          technicalName: OtherType),
                  })
             ids[profile.TechnicalName] = Assert.IsType<ComputeProfile>(
-                    (await host.GetRequiredService<PersistCreatedComputeProfile>()(profile, TestAuditActors.User)).Value)
+                    (await host.GetRequiredService<PersistCreatedComputeProfile>()(profile, TestAuditActors.User))
+                    .Value)
                 .Id;
         return (target.Id, ids);
     }
@@ -124,10 +125,10 @@ public sealed class ComputeProfileChoiceTests(
         ComputeProfileTestData.TenantId,
         ResourceTypeId.Create("pole/web-service"));
 
-    private static void AssertUnavailable(
-        ComputeProfileUnavailableReason expected,
-        ChooseComputeProfileOutcome outcome) => Assert.Equal(
-        expected,
-        Assert.IsType<ComputeProfileUnavailable>(Assert.IsType<ComputeProfileResolutionError>(outcome.Value).Value)
-            .Reason);
+    private static void
+        AssertUnavailable(ComputeProfileUnavailableReason expected, ChooseComputeProfileOutcome outcome) =>
+        Assert.Equal(
+            expected,
+            Assert.IsType<ComputeProfileUnavailable>(Assert.IsType<ComputeProfileResolutionError>(outcome.Value).Value)
+                .Reason);
 }

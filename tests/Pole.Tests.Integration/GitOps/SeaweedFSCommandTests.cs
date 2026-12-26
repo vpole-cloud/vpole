@@ -42,7 +42,9 @@ public sealed class SeaweedFSCommandTests(
 
         var load = services.Last(item => item.ServiceType == typeof(LoadResourceDeploymentPlanningSnapshot))
             .ImplementationFactory!;
-        services.AddScoped<LoadResourceDeploymentPlanningSnapshot>(provider => async (request, session, ct) =>
+        services.AddScoped<LoadResourceDeploymentPlanningSnapshot>(provider => async (
+            request, session,
+            ct) =>
         {
             var read = await ((LoadResourceDeploymentPlanningSnapshot)load(provider))(request, session, ct);
             if (_interruption.AfterPlacementRead is { } interrupt)
@@ -232,8 +234,7 @@ public sealed class SeaweedFSCommandTests(
                          command with { Placement = new SeaweedFSPlacementSpec(DeploymentTarget: name) }),
                      (SeaweedFSReference.ComputeProfile,
                          command with { Placement = new SeaweedFSPlacementSpec(ComputeProfile: name) }),
-                     (SeaweedFSReference.StorageProfile,
-                         command with { Storage = new SeaweedFSStorageSpec(10, name) }),
+                     (SeaweedFSReference.StorageProfile, command with { Storage = new SeaweedFSStorageSpec(10, name) }),
                  })
             Assert.Equal(new SeaweedFSReferenceUnavailable(reference, name), Refused(await SendAsync(refused)));
 
@@ -260,8 +261,7 @@ public sealed class SeaweedFSCommandTests(
                 Builders<ResourceDeployment>.Update.Set(item => item.ResourceId, successor.Id));
         };
 
-        Assert.IsType<SeaweedFSNameNotFound>(
-            Refused(await SendAsync(Command(command))));
+        Assert.IsType<SeaweedFSNameNotFound>(Refused(await SendAsync(Command(command))));
 
         var current = await InstanceAsync(Requested);
         Assert.Equal((successor.Id, original.Revision), (current.Id, current.Revision));
@@ -396,7 +396,9 @@ public sealed class SeaweedFSCommandTests(
     [InlineData(typeof(RestoreSeaweedFS), true)]
     [InlineData(typeof(DeleteSeaweedFS), false)]
     [InlineData(typeof(DeleteSeaweedFS), true)]
-    public async Task A_restore_or_a_deletion_that_keeps_losing_the_race_writes_nothing(Type command, bool changedByUser)
+    public async Task A_restore_or_a_deletion_that_keeps_losing_the_race_writes_nothing(
+        Type command,
+        bool changedByUser)
     {
         await ApplyGroupsAsync();
         Saved(await SendAsync(Creation()));
@@ -547,7 +549,8 @@ public sealed class SeaweedFSCommandTests(
         Assert.Empty(await ClaimedClustersAsync());
     }
 
-    private Task<ResourceGroup> GroupAsync() => DbContext.ResourceGroups.Find(item => item.Name == "objects").SingleAsync();
+    private Task<ResourceGroup> GroupAsync() =>
+        DbContext.ResourceGroups.Find(item => item.Name == "objects").SingleAsync();
 
     private async Task<PrepareSeaweedFS> PreparationAsync(string clusterId)
     {
@@ -570,17 +573,24 @@ public sealed class SeaweedFSCommandTests(
             Metadata);
     }
 
-    private ConfigureSeaweedFS Configuration(AcceptedSeaweedFSConfiguration? accepted = null) =>
-        new(Data.TenantId, Requested, ["production"], Metadata, Accepted: accepted);
+    private ConfigureSeaweedFS Configuration(AcceptedSeaweedFSConfiguration? accepted = null) => new(
+        Data.TenantId,
+        Requested,
+        ["production"],
+        Metadata,
+        Accepted: accepted);
 
     private IMediatorRequest<SeaweedFSCommandOutcome> Command(Type command, SeaweedFSService? expected = null)
     {
-        ImmutableHashSet<ResourceVersion>? versions =
-            expected is null ? null : [new ResourceVersion(expected.Id, expected.Revision)];
+        ImmutableHashSet<ResourceVersion>? versions
+            = expected is null ? null : [new ResourceVersion(expected.Id, expected.Revision)];
         return command.Name switch
         {
-            nameof(ConfigureSeaweedFS) =>
-                new ConfigureSeaweedFS(Data.TenantId, Requested, ["changed"], ExpectedVersions: versions),
+            nameof(ConfigureSeaweedFS) => new ConfigureSeaweedFS(
+                Data.TenantId,
+                Requested,
+                ["changed"],
+                ExpectedVersions: versions),
             nameof(RestoreSeaweedFS) => new RestoreSeaweedFS(Data.TenantId, Requested, versions),
             nameof(DeleteSeaweedFS) => new DeleteSeaweedFS(Data.TenantId, Requested, versions),
             _ => throw new ArgumentOutOfRangeException(nameof(command)),

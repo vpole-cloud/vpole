@@ -71,10 +71,7 @@ internal sealed class MongoRecordResourceConnectionTarget(
             connectionId,
             expectedRevision,
             current => ApplyChange(
-                current.RecordVerificationFailure(
-                    expectedGeneration,
-                    reason,
-                    timeProvider.GetUtcNow().UtcDateTime)),
+                current.RecordVerificationFailure(expectedGeneration, reason, timeProvider.GetUtcNow().UtcDateTime)),
             cancellationToken);
     }
 
@@ -111,10 +108,7 @@ internal sealed class MongoRecordResourceConnectionTarget(
         current => ApplyChange(
             failureReason is null
                 ? current.RecordApplied(expectedGeneration, timeProvider.GetUtcNow().UtcDateTime)
-                : current.RecordApplyFailure(
-                    expectedGeneration,
-                    failureReason,
-                    timeProvider.GetUtcNow().UtcDateTime)),
+                : current.RecordApplyFailure(expectedGeneration, failureReason, timeProvider.GetUtcNow().UtcDateTime)),
         cancellationToken);
 
     public Task RecordCleanupAsync(

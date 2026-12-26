@@ -201,9 +201,7 @@ internal sealed class DeclarativeTelemetryDestinationProvider(
                 placement.IsolationScopeId),
             change.Name,
             settings,
-            new TelemetryDestinationFactory.CreateOptions(
-                change.Operation.ResourceId,
-                clock.GetUtcNow().UtcDateTime));
+            new TelemetryDestinationFactory.CreateOptions(change.Operation.ResourceId, clock.GetUtcNow().UtcDateTime));
         return await writes.CreateAsync(destination, TelemetrySecretGrants.DeclaredSeparately, ct) switch
         {
             TelemetryDestination => change.Changed(),

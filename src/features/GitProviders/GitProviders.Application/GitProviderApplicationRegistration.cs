@@ -35,12 +35,14 @@ public static class GitProviderApplicationRegistration
         services.AddSingleton(RealtimeTopic.TenantScoped("git", GitProvidersPermissions.Read));
         // The rest of this registration tolerates repeated calls; the audit catalog rejects duplicate actions.
         if (!services.Any(descriptor => descriptor.ServiceType == typeof(TenantAuditActions) &&
-                !descriptor.IsKeyedService &&
-                ReferenceEquals(descriptor.ImplementationInstance, GitProviderAudit.ConnectionActions)))
+                !descriptor.IsKeyedService && ReferenceEquals(
+                    descriptor.ImplementationInstance,
+                    GitProviderAudit.ConnectionActions)))
         {
             services.AddSingleton(GitProviderAudit.ConnectionActions);
             services.AddSingleton(GitProviderAudit.RepositoryActions);
         }
+
         services.Configure<GitHubAppOptions>(configuration.GetSection(GitHubAppOptions.SectionName));
         services.TryAddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IOptions<GitHubAppOptions>>().Value);

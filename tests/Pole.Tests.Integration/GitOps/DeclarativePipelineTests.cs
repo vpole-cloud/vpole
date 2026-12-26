@@ -544,11 +544,8 @@ public sealed class DeclarativePipelineCoreTests(
                 Builders<OutboxMessage>.Filter.Ne(item => item.EventType, "pole.gitops/v1/source-work-requested")));
         var secret = await Secrets.Find(Builders<Secret>.Filter.Eq(item => item.TenantId, Data.TenantId)).SingleAsync();
         Assert.IsType<SecretGitOwned>(
-            (await Services.GetRequiredService<DeleteStoredSecret>()(
-                current.TenantId,
-                secret.Id,
-                Data.Actor,
-                default)).Value);
+            (await Services.GetRequiredService<DeleteStoredSecret>()(current.TenantId, secret.Id, Data.Actor, default))
+            .Value);
         Assert.IsType<SecretGitOwned>(
             (await Services.GetRequiredService<RemoveSecretBinding>()(
                 current.TenantId,
@@ -1152,9 +1149,7 @@ public sealed class DeclarativePipelineCoreGlobalTests(
             })
             .ToArray();
         var blocked = await Apply(files: files);
-        Assert.Contains(
-            blocked.Operations,
-            IsUnavailableProfile);
+        Assert.Contains(blocked.Operations, IsUnavailableProfile);
         Assert.Equal(0, await WebServices.CountDocumentsAsync(Builders<WebService>.Filter.Empty));
         var profile = TestData.SeedComputeProfile(Id(), isDefault: false, technicalName: "later");
         Assert.IsType<ComputeProfile>(
@@ -1204,8 +1199,10 @@ public sealed class DeclarativePipelineCoreGlobalTests(
     private IMongoCollection<ComputeProfile> Profiles =>
         Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles");
 
-    private static bool IsUnavailableProfile(GitOperationResult item) => item.Failure is
-        WebServiceDeclarationRejected { Reason: WebServiceDeclarationError.ComputeProfileUnavailable };
+    private static bool IsUnavailableProfile(GitOperationResult item) => item.Failure is WebServiceDeclarationRejected
+    {
+        Reason: WebServiceDeclarationError.ComputeProfileUnavailable
+    };
 
     private async Task ApplyConfiguredAsync()
     {

@@ -42,20 +42,27 @@ public static class TenantPermissionServiceCollectionExtensions
             ArgumentNullException.ThrowIfNull(notFound);
             services.TryAddScoped<IResourceGroupLocator<TResource>, TLocator>();
             if (services.ExistingLocator(typeof(TResource), multiGroup: false) is null)
-                services.AddSingleton(new ResourceGroupLocatorRegistration(
-                    typeof(TResource),
-                    notFound,
-                    static (provider, scope, resourceId, cancellationToken) => provider
-                        .GetRequiredService<IResourceGroupLocator<TResource>>()
-                        .LocateAsync(scope, resourceId, cancellationToken),
-                    named,
-                    LocateByName: typeof(IResourceNameLocator<TResource>).IsAssignableFrom(typeof(TLocator))
-                        ? static (provider, scope, name, cancellationToken) =>
-                            ((IResourceNameLocator<TResource>)provider
-                                .GetRequiredService<IResourceGroupLocator<TResource>>())
-                            .LocateByNameAsync(scope, name, cancellationToken)
-                        : null,
-                    IsResourceGroup: isResourceGroup));
+                services.AddSingleton(
+                    new ResourceGroupLocatorRegistration(
+                        typeof(TResource),
+                        notFound,
+                        static (
+                                provider, scope,
+                                resourceId, cancellationToken) =>
+                            provider.GetRequiredService<IResourceGroupLocator<TResource>>()
+                                .LocateAsync(scope, resourceId, cancellationToken),
+                        named,
+                        LocateByName: typeof(IResourceNameLocator<TResource>).IsAssignableFrom(typeof(TLocator))
+                            ? static (
+                                    provider, scope,
+                                    name, cancellationToken) =>
+                                ((IResourceNameLocator<TResource>)provider
+                                    .GetRequiredService<IResourceGroupLocator<TResource>>()).LocateByNameAsync(
+                                    scope,
+                                    name,
+                                    cancellationToken)
+                            : null,
+                        IsResourceGroup: isResourceGroup));
             return services.AddTenantPermissionCatalog();
         }
 
@@ -75,24 +82,34 @@ public static class TenantPermissionServiceCollectionExtensions
             ArgumentNullException.ThrowIfNull(notFound);
             services.TryAddScoped<IMultiGroupResourceLocator<TResource>, TLocator>();
             if (services.ExistingLocator(typeof(TResource), multiGroup: true) is null)
-                services.AddSingleton(new ResourceGroupLocatorRegistration(
-                    typeof(TResource),
-                    notFound,
-                    static async (provider, scope, resourceId, cancellationToken) => (await provider
-                            .GetRequiredService<IMultiGroupResourceLocator<TResource>>()
-                            .LocateAsync(scope, resourceId, cancellationToken)) is [var primary, ..]
-                        ? primary
-                        : null,
-                    named,
-                    LocateAll: static (provider, scope, resourceId, cancellationToken) => provider
-                        .GetRequiredService<IMultiGroupResourceLocator<TResource>>()
-                        .LocateAsync(scope, resourceId, cancellationToken),
-                    LocateAllByName: typeof(IMultiGroupResourceNameLocator<TResource>).IsAssignableFrom(typeof(TLocator))
-                        ? static (provider, scope, name, cancellationToken) =>
-                            ((IMultiGroupResourceNameLocator<TResource>)provider
-                                .GetRequiredService<IMultiGroupResourceLocator<TResource>>())
-                            .LocateByNameAsync(scope, name, cancellationToken)
-                        : null));
+                services.AddSingleton(
+                    new ResourceGroupLocatorRegistration(
+                        typeof(TResource),
+                        notFound,
+                        static async (
+                                provider, scope,
+                                resourceId, cancellationToken) =>
+                            (await provider.GetRequiredService<IMultiGroupResourceLocator<TResource>>()
+                                .LocateAsync(scope, resourceId, cancellationToken)) is [var primary, ..]
+                                ? primary
+                                : null,
+                        named,
+                        LocateAll: static (
+                                provider, scope,
+                                resourceId, cancellationToken) =>
+                            provider.GetRequiredService<IMultiGroupResourceLocator<TResource>>()
+                                .LocateAsync(scope, resourceId, cancellationToken),
+                        LocateAllByName:
+                        typeof(IMultiGroupResourceNameLocator<TResource>).IsAssignableFrom(typeof(TLocator))
+                            ? static (
+                                    provider, scope,
+                                    name, cancellationToken) =>
+                                ((IMultiGroupResourceNameLocator<TResource>)provider
+                                    .GetRequiredService<IMultiGroupResourceLocator<TResource>>()).LocateByNameAsync(
+                                    scope,
+                                    name,
+                                    cancellationToken)
+                            : null));
             return services.AddTenantPermissionCatalog();
         }
 
@@ -127,11 +144,13 @@ public static class TenantPermissionServiceCollectionExtensions
             if (!services.Any(descriptor => descriptor.ServiceType == typeof(StoredResourceTargetsRegistration) &&
                     descriptor.ImplementationInstance is StoredResourceTargetsRegistration { } existing &&
                     existing.OperationType == typeof(TOperation)))
-                services.AddSingleton(new StoredResourceTargetsRegistration(
-                    typeof(TOperation),
-                    static (provider, operation, cancellationToken) => provider
-                        .GetRequiredService<IStoredResourceTargets<TOperation>>()
-                        .ResolveAsync((TOperation)operation, cancellationToken)));
+                services.AddSingleton(
+                    new StoredResourceTargetsRegistration(
+                        typeof(TOperation),
+                        static (
+                            provider, operation,
+                            cancellationToken) => provider.GetRequiredService<IStoredResourceTargets<TOperation>>()
+                            .ResolveAsync((TOperation)operation, cancellationToken)));
             return services.AddTenantPermissionCatalog();
         }
 

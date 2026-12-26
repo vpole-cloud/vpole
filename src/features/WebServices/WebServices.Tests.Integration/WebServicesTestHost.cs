@@ -30,7 +30,11 @@ internal static class WebServicesTestHost
         services.AddSingleton<ITenantContextAccessor>(
             new TenantContextAccessor
             {
-                Current = new TenantContext(TestPlatformDefaults.TenantId, "Test tenant", TenantRole.Member, ResourceGroupRoles.None),
+                Current = new TenantContext(
+                    TestPlatformDefaults.TenantId,
+                    "Test tenant",
+                    TenantRole.Member,
+                    ResourceGroupRoles.None),
             });
         services.AddScoped<IActorContext>(_ =>
         {

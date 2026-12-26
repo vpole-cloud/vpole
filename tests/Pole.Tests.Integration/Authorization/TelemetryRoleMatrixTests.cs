@@ -18,8 +18,9 @@ public sealed class TelemetryRoleMatrixTests(
     private const string DestinationPlaceholder = "{destination}";
     private const string GroupPlaceholder = "{group}";
     private const string ServicePlaceholder = "{service}";
-    private const string BindingRoute =
-        $"/api/v1/telemetry/bindings?resourceType=pole%2Fweb-service&resourceId={ServicePlaceholder}";
+
+    private const string BindingRoute
+        = $"/api/v1/telemetry/bindings?resourceType=pole%2Fweb-service&resourceId={ServicePlaceholder}";
 
     private const string DefaultRoute = $"/api/v1/telemetry/group-defaults/{GroupPlaceholder}";
 
@@ -32,71 +33,72 @@ public sealed class TelemetryRoleMatrixTests(
         tls = new { mode = "SystemTrust" },
     };
 
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "list destinations",
-            "GET",
-            Route,
-            TelemetryPermissions.DestinationsRead,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "read destination",
-            "GET",
-            $"{Route}/{DestinationPlaceholder}",
-            TelemetryPermissions.DestinationsRead,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "create destination",
-            "POST",
-            Route,
-            TelemetryPermissions.DestinationsWrite,
-            TenantRole.Member,
-            new
-            {
-                name = "role-matrix",
-                resourceGroupId = ObjectId.GenerateNewId().ToString(),
-                isolationScopeId = ObjectId.GenerateNewId().ToString(),
-                settings = Settings,
-            }),
-        new GuardedAction(
-            "update destination",
-            "PUT",
-            $"{Route}/{DestinationPlaceholder}",
-            TelemetryPermissions.DestinationsWrite,
-            TenantRole.Member,
-            new { expectedRevision = 999, settings = Settings }),
-        new GuardedAction(
-            "delete destination",
-            "DELETE",
-            $"{Route}/{DestinationPlaceholder}?expectedRevision=999",
-            TelemetryPermissions.DestinationsDelete,
-            TenantRole.Member),
-        new GuardedAction(
-            "read binding",
-            "GET",
-            BindingRoute,
-            TelemetryPermissions.BindingsRead,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "remove binding",
-            "DELETE",
-            $"{BindingRoute}&expectedRevision=999",
-            TelemetryPermissions.BindingsWrite,
-            TenantRole.Member),
-        new GuardedAction(
-            "read group default",
-            "GET",
-            DefaultRoute,
-            TelemetryPermissions.BindingsRead,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "remove group default",
-            "DELETE",
-            $"{DefaultRoute}?expectedRevision=999",
-            TelemetryPermissions.BindingsWrite,
-            TenantRole.Member),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "list destinations",
+                "GET",
+                Route,
+                TelemetryPermissions.DestinationsRead,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "read destination",
+                "GET",
+                $"{Route}/{DestinationPlaceholder}",
+                TelemetryPermissions.DestinationsRead,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "create destination",
+                "POST",
+                Route,
+                TelemetryPermissions.DestinationsWrite,
+                TenantRole.Member,
+                new
+                {
+                    name = "role-matrix",
+                    resourceGroupId = ObjectId.GenerateNewId().ToString(),
+                    isolationScopeId = ObjectId.GenerateNewId().ToString(),
+                    settings = Settings,
+                }),
+            new GuardedAction(
+                "update destination",
+                "PUT",
+                $"{Route}/{DestinationPlaceholder}",
+                TelemetryPermissions.DestinationsWrite,
+                TenantRole.Member,
+                new { expectedRevision = 999, settings = Settings }),
+            new GuardedAction(
+                "delete destination",
+                "DELETE",
+                $"{Route}/{DestinationPlaceholder}?expectedRevision=999",
+                TelemetryPermissions.DestinationsDelete,
+                TenantRole.Member),
+            new GuardedAction(
+                "read binding",
+                "GET",
+                BindingRoute,
+                TelemetryPermissions.BindingsRead,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "remove binding",
+                "DELETE",
+                $"{BindingRoute}&expectedRevision=999",
+                TelemetryPermissions.BindingsWrite,
+                TenantRole.Member),
+            new GuardedAction(
+                "read group default",
+                "GET",
+                DefaultRoute,
+                TelemetryPermissions.BindingsRead,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "remove group default",
+                "DELETE",
+                $"{DefaultRoute}?expectedRevision=999",
+                TelemetryPermissions.BindingsWrite,
+                TenantRole.Member),
+        };
 
     [Theory]
     [MemberData(nameof(Actions))]
@@ -114,7 +116,8 @@ public sealed class TelemetryRoleMatrixTests(
         var service = await Fixture.DbContext.InsertWebServiceAsync(Data.SeedWebService(group.Id));
         return action with
         {
-            Route = action.Route.Replace(DestinationPlaceholder, destination.Id, StringComparison.Ordinal)
+            Route = action.Route
+                .Replace(DestinationPlaceholder, destination.Id, StringComparison.Ordinal)
                 .Replace(GroupPlaceholder, group.Id, StringComparison.Ordinal)
                 .Replace(ServicePlaceholder, service.Id, StringComparison.Ordinal),
         };

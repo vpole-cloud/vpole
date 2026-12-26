@@ -11,7 +11,9 @@ using Xunit;
 namespace Pole.Tests.E2E;
 
 [Collection(PoleE2ECollection.Name)]
-public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
+public sealed class PublicServiceBindingsJourney(
+    PoleE2EFixture fixture
+)
 {
     private readonly TestTimings _timings = new(typeof(PublicServiceBindingsJourney));
 
@@ -50,7 +52,10 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
                         tags = new[] { "e2e" },
                         spec = new
                         {
-                            image = new { server = "docker.io", name = "nginxinc/nginx-unprivileged", tag = "1.27.5-alpine" },
+                            image = new
+                            {
+                                server = "docker.io", name = "nginxinc/nginx-unprivileged", tag = "1.27.5-alpine"
+                            },
                             config = new
                             {
                                 environmentVariables = new Dictionary<string, string>(),
@@ -150,7 +155,9 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
             await content.GetByTestId("section-links")
                 .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Used by", Exact = true })
                 .ClickAsync();
-            await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Add resource", Exact = true })
+            await content.GetByRole(
+                    AriaRole.Button,
+                    new LocatorGetByRoleOptions { Name = "Add resource", Exact = true })
                 .ClickAsync();
             var groupInventory = await SendAsync(
                 HttpMethod.Get,
@@ -213,9 +220,7 @@ public sealed class PublicServiceBindingsJourney(PoleE2EFixture fixture)
                     AriaRole.Button,
                     new LocatorGetByRoleOptions { Name = "More actions", Exact = true })
                 .ClickAsync();
-            await page.GetByRole(
-                    AriaRole.Menuitem,
-                    new PageGetByRoleOptions { Name = "Delete secret", Exact = true })
+            await page.GetByRole(AriaRole.Menuitem, new PageGetByRoleOptions { Name = "Delete secret", Exact = true })
                 .ClickAsync();
             await page.GetByRole(AriaRole.Dialog)
                 .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Delete secret", Exact = true })

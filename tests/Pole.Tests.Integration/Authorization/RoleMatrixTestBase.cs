@@ -67,7 +67,9 @@ public abstract class RoleMatrixTestBase(
             }
         }
 
-        using (var unauthenticated = await SendAsync(action, request => request.Headers.Add("X-Test-Unauthenticated", "true")))
+        using (var unauthenticated = await SendAsync(
+                   action,
+                   request => request.Headers.Add("X-Test-Unauthenticated", "true")))
             Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
 
         var otherTenant = await InsertTenantWithoutCallerAsync();

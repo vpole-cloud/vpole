@@ -168,7 +168,8 @@ public sealed class PostgresCredentialSecurityTests
         var request = new UpdatePostgresClusterPasswordRequest(
             ClusterId,
             new UpdatePostgresClusterPasswordRequestBody(password),
-            TestData.TenantId, user: TestData.User);
+            TestData.TenantId,
+            user: TestData.User);
         Assert.True(new UpdatePostgresClusterPasswordRequestValidator().Validate(request).IsValid);
         var result = await rotator.InvokeAsync(TestData.TenantId, ClusterId, Values(), password, default);
         var rejected = Assert

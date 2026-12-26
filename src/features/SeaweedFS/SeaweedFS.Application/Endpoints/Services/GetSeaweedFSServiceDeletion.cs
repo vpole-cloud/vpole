@@ -59,13 +59,12 @@ internal sealed class GetSeaweedFSServiceDeletionHandler(
 {
     public async Task<GetSeaweedFSServiceDeletionOutcome> HandleAsync(
         GetSeaweedFSServiceDeletionRequest request,
-        CancellationToken cancellationToken) =>
-        authorizedNames.IdOf(request, actors.Current) is { } instanceId
-            ? await loadConnections(
-                new ResourceDeletionConnectionsRequest(
-                    request.TenantId,
-                    SeaweedFSResourceDeployment.ResourceType,
-                    instanceId),
-                cancellationToken)
-            : new SeaweedFSNameNotFound(request.Name);
+        CancellationToken cancellationToken) => authorizedNames.IdOf(request, actors.Current) is { } instanceId
+        ? await loadConnections(
+            new ResourceDeletionConnectionsRequest(
+                request.TenantId,
+                SeaweedFSResourceDeployment.ResourceType,
+                instanceId),
+            cancellationToken)
+        : new SeaweedFSNameNotFound(request.Name);
 }

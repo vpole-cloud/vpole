@@ -49,8 +49,12 @@ internal static class TenantAudit
     public static AppendPlatformAuditRecordRequest PlatformCreatedRecord(Tenant tenant, AuditActor actor) =>
         new(Created, actor, Subjects(tenant), Changes(tenant));
 
-    public static AppendTenantAuditRecordRequest TenantCreatedRecord(Tenant tenant, AuditActor actor) =>
-        new(tenant.Id, Created, actor, Subjects(tenant), Changes(tenant));
+    public static AppendTenantAuditRecordRequest TenantCreatedRecord(Tenant tenant, AuditActor actor) => new(
+        tenant.Id,
+        Created,
+        actor,
+        Subjects(tenant),
+        Changes(tenant));
 
     /// <summary>
     ///     A platform administrator's Owner recovery: the tenant first, then the promoted member or the Owner

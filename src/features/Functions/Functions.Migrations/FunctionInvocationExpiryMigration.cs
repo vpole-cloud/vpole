@@ -17,12 +17,12 @@ public sealed class FunctionInvocationExpiryMigration : IMigration
     public string Name => "Function invocation expiry";
     public string Description => "Expires finished timer invocations at their ExpiresAtUtc.";
 
-    public Task Up(IMongoDatabase context, CancellationToken cancellationToken = default) =>
-        context.GetCollection<BsonDocument>(CollectionName)
-            .Indexes
-            .CreateOneAsync(
-                new CreateIndexModel<BsonDocument>(
-                    Builders<BsonDocument>.IndexKeys.Ascending("ExpiresAtUtc"),
-                    new CreateIndexOptions { Name = ExpiryIndexName, ExpireAfter = TimeSpan.Zero }),
-                cancellationToken: cancellationToken);
+    public Task Up(IMongoDatabase context, CancellationToken cancellationToken = default) => context
+        .GetCollection<BsonDocument>(CollectionName)
+        .Indexes
+        .CreateOneAsync(
+            new CreateIndexModel<BsonDocument>(
+                Builders<BsonDocument>.IndexKeys.Ascending("ExpiresAtUtc"),
+                new CreateIndexOptions { Name = ExpiryIndexName, ExpireAfter = TimeSpan.Zero }),
+            cancellationToken: cancellationToken);
 }

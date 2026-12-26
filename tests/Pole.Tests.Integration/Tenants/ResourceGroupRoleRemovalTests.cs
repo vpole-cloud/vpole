@@ -51,8 +51,8 @@ public sealed class ResourceGroupRoleRemovalTests(
         Assert.Equal([new TenantMemberGroupRole(Kept, TenantRole.Member)], stored.Members[2].ResourceGroupRoles);
 
         // The removed member's default moves to a tenant they still belong to.
-        Assert.True(Assert.Single(
-            (await DbContext.Tenants.Find(item => item.Id == other.Id).SingleAsync()).Members).IsDefault);
+        Assert.True(
+            Assert.Single((await DbContext.Tenants.Find(item => item.Id == other.Id).SingleAsync()).Members).IsDefault);
         Assert.Equal(3, await DbContext.CountAllOutboxMessagesAsync(EventType));
         Assert.Equal(1, await DbContext.CountAllOutboxMessagesAsync("pole.tenants/v1/membership-ended"));
 
@@ -78,6 +78,7 @@ public sealed class ResourceGroupRoleRemovalTests(
                 record.Subjects);
             Assert.Equal([change], record.Changes);
         }
+
         Assert.Empty(await Fixture.Database.AuditRecordsForAsync(tenant.Id, unrelated.Id));
     }
 
@@ -101,13 +102,18 @@ public sealed class ResourceGroupRoleRemovalTests(
         using var scope = Services.CreateScope();
         var consumer = new RemoveRolesOnResourceGroupDeletedConsumer(
             scope.ServiceProvider.GetRequiredService<RemoveResourceGroupRoles>());
-        await consumer.Handle(new ResourceGroupDeletedEvent(Deleted, "deleted", "", [], 2)
-        {
-            EventCore = EventCore.Create(tenantId),
-        });
+        await consumer.Handle(
+            new ResourceGroupDeletedEvent(Deleted, "deleted", "", [], 2)
+            {
+                EventCore = EventCore.Create(tenantId),
+            });
     }
 
-    private static TenantMember Member(string tenantId, string userId, TenantRole? role, params string[] groups) =>
+    private static TenantMember Member(
+        string tenantId,
+        string userId,
+        TenantRole? role,
+        params string[] groups) =>
         TenantFactory.CreateMember(tenantId, userId, $"{userId}@example.test", TenantRole.Viewer) with
         {
             Role = role,

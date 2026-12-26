@@ -64,7 +64,9 @@ public sealed class StorageProfileTargetReferenceTests(
         services.AddStorageProfilePersistence();
 
         // The real capabilities, with a point where a race test can hold them.
-        services.AddScoped<ApplyDeploymentTargetReferenceChanges>(provider => async (request, session, ct) =>
+        services.AddScoped<ApplyDeploymentTargetReferenceChanges>(provider => async (
+            request, session,
+            ct) =>
         {
             var outcome = await provider.GetRequiredService<MongoApplyDeploymentTargetReferenceChanges>()
                 .InvokeAsync(request, session, ct);
@@ -164,12 +166,12 @@ public sealed class StorageProfileTargetReferenceTests(
         var profile = await CreateAsync(disabled.Id, deleting.Id);
         await DbContext.DeploymentTargets.UpdateOneAsync(
             target => target.Id == disabled.Id,
-            Builders<DeploymentTarget>.Update.Set(target => target.Enabled, false)
+            Builders<DeploymentTarget>.Update
+                .Set(target => target.Enabled, false)
                 .Set(target => target.AcceptsWorkloads, false));
         Assert.IsType<DeploymentTargetHasDurableReferences>(await DeletionErrorAsync(deleting.Id));
 
-        profile = Assert.IsType<StorageProfile>(
-            (await UpdateAsync(profile, disabled.Id, deleting.Id, added.Id)).Value);
+        profile = Assert.IsType<StorageProfile>((await UpdateAsync(profile, disabled.Id, deleting.Id, added.Id)).Value);
 
         await AssertReferencesAsync(profile.Id, disabled.Id, deleting.Id, added.Id);
     }
@@ -346,11 +348,14 @@ public sealed class StorageProfileTargetReferenceTests(
     {
         await AssertReferencesAsync(profileId);
         Assert.False(await DbContext.StorageProfiles.Find(profile => profile.Id == profileId).AnyAsync());
-        Assert.False(await DbContext.OutboxMessages.Find(message => message.PayloadJson.Contains(profileId)).AnyAsync());
+        Assert.False(
+            await DbContext.OutboxMessages.Find(message => message.PayloadJson.Contains(profileId)).AnyAsync());
     }
 
     private static StorageProfileTargetMapping[] Mappings(string[] targetIds) =>
-        [.. targetIds.Select(targetId => StorageProfileTargetMapping.Create(targetId, "standard"))];
+    [
+        .. targetIds.Select(targetId => StorageProfileTargetMapping.Create(targetId, "standard"))
+    ];
 
     private static StorageProfile Profile(params string[] targetIds)
     {

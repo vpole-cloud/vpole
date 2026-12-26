@@ -202,12 +202,12 @@ public sealed class ResourceDeploymentMutationCapabilityTests(
         var fence = new RecordingComputeProfileFence();
         var mutations = CreateMutations(fence);
         var requested = ResourceDeploymentTestData.ContractCompute(
-            TargetId,
-            requestsCpuMillis: 500,
-            requestsMemoryMi: 512) with
-        {
-            DisplayName = "Renamed since the placement was created",
-        };
+                TargetId,
+                requestsCpuMillis: 500,
+                requestsMemoryMi: 512) with
+            {
+                DisplayName = "Renamed since the placement was created",
+            };
 
         var result = await RunMutationAsync((session, cancellationToken) => mutations.Apply(
             CreateCommand() with { ReplacementCompute = requested },
@@ -217,9 +217,7 @@ public sealed class ResourceDeploymentMutationCapabilityTests(
         _ = Assert.IsType<PlacementSummaryDto>(result.Value);
         var updated = await LoadDeploymentAsync();
         Assert.Equal(0, fence.CallCount);
-        Assert.Equal(
-            deployment.ResolvedPlacement.Compute.DisplayName,
-            updated.ResolvedPlacement.Compute.DisplayName);
+        Assert.Equal(deployment.ResolvedPlacement.Compute.DisplayName, updated.ResolvedPlacement.Compute.DisplayName);
         Assert.Equal(500, updated.ResolvedPlacement.Compute.Requests.CpuMillis);
         Assert.Equal(512, updated.ResolvedPlacement.Compute.Requests.MemoryMi);
     }
@@ -237,8 +235,8 @@ public sealed class ResourceDeploymentMutationCapabilityTests(
             {
                 ExpectedCompute = new ComputeProfileReference(ReplacementComputeProfileId),
                 ReplacementCompute = ResourceDeploymentTestData.ContractCompute(
-                            TargetId,
-                            computeProfileId: ReplacementComputeProfileId),
+                    TargetId,
+                    computeProfileId: ReplacementComputeProfileId),
             },
             session,
             cancellationToken));
@@ -248,9 +246,7 @@ public sealed class ResourceDeploymentMutationCapabilityTests(
         Assert.Equal(0, fence.CallCount);
         var saved = await Fixture.DbContext.ResourceDeployments.Find(item => item.Id == DeploymentId).SingleAsync();
         Assert.Equal(1, saved.DesiredGeneration);
-        Assert.Equal(
-            ResourceDeploymentTestData.ComputeProfileId,
-            saved.ResolvedPlacement.Compute.ComputeProfileId);
+        Assert.Equal(ResourceDeploymentTestData.ComputeProfileId, saved.ResolvedPlacement.Compute.ComputeProfileId);
     }
 
     [Fact]
@@ -643,7 +639,8 @@ public sealed class ResourceDeploymentMutationCapabilityTests(
             else
                 CallCount++;
             LastBatchCount = requests.Count;
-            return Task.FromResult<FenceResolvedComputeProfilesOutcome>(new ComputeProfilesFenced(
+            return Task.FromResult<FenceResolvedComputeProfilesOutcome>(
+                new ComputeProfilesFenced(
                     requests.Select(request => new ResolvedComputeProfile(
                             request.ComputeProfileId,
                             request.DeploymentTargetId,

@@ -115,8 +115,7 @@ internal sealed class ResourceConnectionReferenceProvider(
                 current.Lifecycle is not ActiveResourceConnection active)
                 return Unavailable(group.Key, "ConnectionUnavailable");
             var snapshot = active.Target.Snapshot;
-            if (snapshot.TargetId != placement.DeploymentTargetId || snapshot.Source !=
-                new ConnectionSourcePlacement(
+            if (snapshot.TargetId != placement.DeploymentTargetId || snapshot.Source != new ConnectionSourcePlacement(
                     request.DeploymentId,
                     placement.RuntimeCellId,
                     placement.KubernetesNamespace))

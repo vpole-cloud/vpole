@@ -81,11 +81,13 @@ public sealed class CheckBackupRestoreProfiles(
         {
             (ComputeProfileResolutionError error, _) => error,
             (_, StorageProfileResolutionError error) => error,
-            (ResolvedComputeProfile { RuntimeClassName: { Length: > 0 } } profile, _)
-                when providers.Find(archive.ResourceType)?.SupportsComputeRuntimeClass != true =>
-                new BackupRestoreComputeRuntimeClassUnsupported(profile.ComputeProfileId),
-            (ResolvedComputeProfile profile, ResolvedStorageProfile storageProfile) =>
-                new BackupRestoreProfiles(profile, storageProfile),
+            (ResolvedComputeProfile { RuntimeClassName: { Length: > 0 } } profile, _) when providers
+                    .Find(archive.ResourceType)
+                    ?.SupportsComputeRuntimeClass !=
+                true => new BackupRestoreComputeRuntimeClassUnsupported(profile.ComputeProfileId),
+            (ResolvedComputeProfile profile, ResolvedStorageProfile storageProfile) => new BackupRestoreProfiles(
+                profile,
+                storageProfile),
         };
     }
 

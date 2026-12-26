@@ -60,19 +60,24 @@ public sealed class SeaweedFSAuditTests(
             ],
             records.Select(record => record.ActionId));
         var service = new AuditSubjectRecord("pole/seaweedfs", id, "seaweedfs-main", Case.Group.Id, null);
-        Assert.All(records, record =>
-        {
-            Assert.Equal(new UserAuditActorRecord(Case.User.UserId, Case.User.Email), record.Actor);
-            if (record.ActionId.StartsWith("pole/seaweedfs-bucket.", StringComparison.Ordinal))
-                Assert.Equal(
-                    [new AuditSubjectRecord("pole/seaweedfs-bucket", bucket.Id, "assets", Case.Group.Id, null), service],
-                    record.Subjects);
-            else
-                Assert.Equal([service], record.Subjects);
-            var stored = record.ToBsonDocument().ToJson();
-            Assert.DoesNotContain(credentials.AccessKey, stored, StringComparison.Ordinal);
-            Assert.DoesNotContain(credentials.SecretKey, stored, StringComparison.Ordinal);
-        });
+        Assert.All(
+            records,
+            record =>
+            {
+                Assert.Equal(new UserAuditActorRecord(Case.User.UserId, Case.User.Email), record.Actor);
+                if (record.ActionId.StartsWith("pole/seaweedfs-bucket.", StringComparison.Ordinal))
+                    Assert.Equal(
+                        [
+                            new AuditSubjectRecord("pole/seaweedfs-bucket", bucket.Id, "assets", Case.Group.Id, null),
+                            service
+                        ],
+                        record.Subjects);
+                else
+                    Assert.Equal([service], record.Subjects);
+                var stored = record.ToBsonDocument().ToJson();
+                Assert.DoesNotContain(credentials.AccessKey, stored, StringComparison.Ordinal);
+                Assert.DoesNotContain(credentials.SecretKey, stored, StringComparison.Ordinal);
+            });
         Assert.Equal(
             [
                 new AuditChangeRecord("mode", new AuditChangeValuesRecord(null, "SingleNode")),
@@ -83,9 +88,7 @@ public sealed class SeaweedFSAuditTests(
             ],
             records[0].Changes);
         Assert.Equal([new AuditChangeRecord("tags", null)], records[1].Changes);
-        Assert.Equal(
-            [new AuditChangeRecord("version", new AuditChangeValuesRecord("1", "2"))],
-            records[3].Changes);
+        Assert.Equal([new AuditChangeRecord("version", new AuditChangeValuesRecord("1", "2"))], records[3].Changes);
         Assert.Equal(
             [AuditRecordVisibility.Administrators, AuditRecordVisibility.Administrators],
             records.Where(record => record.ActionId.Contains("credentials", StringComparison.Ordinal))

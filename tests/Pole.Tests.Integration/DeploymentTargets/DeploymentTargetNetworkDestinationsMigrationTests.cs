@@ -46,8 +46,7 @@ public sealed class DeploymentTargetNetworkDestinationsMigrationTests(
             });
 
         await new DeploymentTargetNetworkDestinationsMigration().Up(Fixture.Database);
-        Assert.True(
-            (await LoadAsync(target.Id)).WorkloadConfiguration.NetworkDestinations.EquivalentTo(destinations));
+        Assert.True((await LoadAsync(target.Id)).WorkloadConfiguration.NetworkDestinations.EquivalentTo(destinations));
     }
 
     private Task<DeploymentTarget> LoadAsync(string id) =>

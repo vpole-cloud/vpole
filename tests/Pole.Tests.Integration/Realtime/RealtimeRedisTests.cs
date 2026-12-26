@@ -64,12 +64,12 @@ public sealed class RealtimeRedisFixture : IAsyncLifetime
             File.SetUnixFileMode(CertificatePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         // Docker may assign a different ephemeral host port when a stopped container restarts.
         // Existing application multiplexers must reconnect to the same endpoint.
-        (Container, _) = await FixedPortContainer.StartAsync(hostPort =>
-            new ContainerBuilder("redis:7.4-alpine").WithTestOwnership(TestRunIdentity.Create())
-                .WithPortBinding(hostPort, 6379)
-                .WithCommand("--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction")
-                .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(6379))
-                .Build());
+        (Container, _) = await FixedPortContainer.StartAsync(hostPort => new ContainerBuilder("redis:7.4-alpine")
+            .WithTestOwnership(TestRunIdentity.Create())
+            .WithPortBinding(hostPort, 6379)
+            .WithCommand("--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction")
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(6379))
+            .Build());
     }
 
     public async Task DisposeAsync()
@@ -546,16 +546,25 @@ public sealed class RealtimeRedisTests(
         var locator = new ResourceGroupLocatorRegistration(
             typeof(ReplicaResource),
             new ResourceNotFoundProblem("replica.not-found", "Not found", "replicaId"),
-            (_, scope, id, _) => Task.FromResult(id == visible && scope.Includes(groupA) ? groupA : null));
+            (
+                _, scope,
+                id, _) => Task.FromResult(id == visible && scope.Includes(groupA) ? groupA : null));
+
         void Configure(IServiceCollection services)
         {
             services.AddSingleton(RealtimeTopic.GroupScoped<ReplicaResource>(topic, "test/replica.read"));
             services.AddTenantPermissions(permissions);
             services.AddSingleton(locator);
             access.ReplaceIn(services);
-            services.AddScoped<LoadTenantMember>(_ => (request, _, _) => Task.FromResult<LoadTenantMemberOutcome>(
+            services.AddScoped<LoadTenantMember>(_ => (
+                request, _,
+                _) => Task.FromResult<LoadTenantMemberOutcome>(
                 request.TenantId == tenant
-                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, new Dictionary<string, TenantMembershipRole>())
+                    ? new TenantMemberSnapshot(
+                        request.TenantId,
+                        request.UserId,
+                        TenantMembershipRole.Viewer,
+                        new Dictionary<string, TenantMembershipRole>())
                     : new TenantMemberMissing(request.TenantId, request.UserId)));
         }
 
@@ -612,7 +621,8 @@ public sealed class RealtimeRedisTests(
         {
             Assert.Equal([resource], revocations);
             Assert.Equal([3L, 5L], changes.Select(change => change.Revision!.Value));
-            var registered = await second.Services.GetRequiredService<IRealtimeSubscriptions>()
+            var registered = await second.Services
+                .GetRequiredService<IRealtimeSubscriptions>()
                 .FindAsync(topic, tenant, CancellationToken.None);
             Assert.Equal([listing], registered.Select(value => value.Request));
         });

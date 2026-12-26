@@ -41,8 +41,8 @@ internal sealed class ResourceDeploymentComputeSelection(
                 ? item.Current.ResolvedPlacement.Compute.WithResourcesOf(requested)
                 : item.Current.ResolvedPlacement.Compute,
             StringComparer.Ordinal);
-        var changes = replacements
-            .Where(item => item.Requested is { } requested &&
+        var changes = replacements.Where(item =>
+                item.Requested is { } requested &&
                 !item.Current.ResolvedPlacement.Compute.Uses(requested.ComputeProfileId))
             .ToArray();
         if (changes.Length == 0)

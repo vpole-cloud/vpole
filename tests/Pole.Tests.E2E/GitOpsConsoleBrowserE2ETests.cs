@@ -91,9 +91,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         var applied = await AppliedAsync(source, validCommit, ct);
         await OpenConsoleSourceAsync(page, source);
         await Assertions.Expect(ConsoleStatus(page)).ToHaveTextAsync("Synced");
-        await content.GetByRole(
-                AriaRole.Link,
-                new LocatorGetByRoleOptions { Name = "GitOps sources", Exact = true })
+        await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "GitOps sources", Exact = true })
             .ClickAsync();
         var row = content.GetByTestId($"resource-row-{source}");
         await Assertions.Expect(row).ToContainTextAsync("Synced");
@@ -119,9 +117,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         await ConsoleSectionAsync(page, "Runs");
         var run = LatestRunId(applied);
         await content.GetByTestId($"gitops-run-{run}").GetByRole(AriaRole.Link).First.ClickAsync();
-        var runHeading = content.GetByRole(
-            AriaRole.Heading,
-            new LocatorGetByRoleOptions { Name = "Run of commit" });
+        var runHeading = content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = "Run of commit" });
         await Assertions.Expect(runHeading).ToBeVisibleAsync();
         Assert.EndsWith($"/gitops/{source}/runs/{run}", page.Url, StringComparison.Ordinal);
         await page.ReloadAsync();
@@ -143,8 +139,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             ct);
         // The page finds the newer settings with its next read and keeps the draft.
         var reapply = ConsoleButton(content, "Review and apply again");
-        await Assertions.Expect(reapply)
-            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
+        await Assertions.Expect(reapply).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 60_000 });
         await Assertions.Expect(seconds).ToHaveValueAsync("82000");
         await Assertions.Expect(ConsoleButton(content, "Save changes")).ToBeDisabledAsync();
         await reapply.ClickAsync();

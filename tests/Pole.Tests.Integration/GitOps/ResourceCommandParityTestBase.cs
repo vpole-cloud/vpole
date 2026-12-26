@@ -93,10 +93,12 @@ public abstract class ResourceCommandParityTestBase(
     {
         var (eventNamespace, auditNamespace) = (Resource.EventNamespace, Resource.AuditNamespace);
         var resources = await Resources.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty);
-        var placements = await DbContext.ResourceDeployments.CountDocumentsAsync(FilterDefinition<ResourceDeployment>.Empty);
+        var placements
+            = await DbContext.ResourceDeployments.CountDocumentsAsync(FilterDefinition<ResourceDeployment>.Empty);
         var events = await DbContext.OutboxMessages.CountDocumentsAsync(item =>
             item.EventType.StartsWith(eventNamespace) || item.EventType.StartsWith("pole.resource-deployments/"));
-        var records = await Fixture.Database.TenantAuditRecords()
+        var records = await Fixture.Database
+            .TenantAuditRecords()
             .CountDocumentsAsync(item => item.ActionId.StartsWith(auditNamespace));
         return [resources, placements, events, records];
     }
@@ -110,7 +112,8 @@ public abstract class ResourceCommandParityTestBase(
 
     private protected async Task<Dictionary<string, long>> UsageAsync()
     {
-        var usage = await Fixture.Database.GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
+        var usage = await Fixture.Database
+            .GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
             .Find(item => item.TenantId == Data.TenantId)
             .SingleOrDefaultAsync();
         return usage?.Values.ToDictionary(item => item.Key.Value, item => item.Value) ?? [];
@@ -175,7 +178,9 @@ public abstract class ResourceCommandParityTestBase(
         Func<Task>? afterApproval = null) => RunRemovalAsync(KeptManifests(files, keptKinds), afterApproval);
 
     private ManifestFile[] KeptManifests(ManifestFile[] files, string[] kinds) =>
-        [.. kinds.Select(kind => AdoptionManifest(kind, files) with { Path = $"{kind}.yaml" })];
+    [
+        .. kinds.Select(kind => AdoptionManifest(kind, files) with { Path = $"{kind}.yaml" })
+    ];
 
     private protected async Task<GitReconciliationRun> RunRemovalAsync(
         ManifestFile[] kept,
@@ -184,10 +189,7 @@ public abstract class ResourceCommandParityTestBase(
         var sources = Services.GetRequiredService<GitRepositorySources>();
         var owner = (await sources.LoadAsync(Data.TenantId, source, default))!;
         var identity = new GitSourceIdentity(owner.TenantId, owner.Id);
-        repository.Publish(
-            owner.Repository.ExternalRepositoryId,
-            kept,
-            "removed");
+        repository.Publish(owner.Repository.ExternalRepositoryId, kept, "removed");
         var previews = Services.GetRequiredService<GitLifecyclePreviews>();
         var reviewed = (await previews.CreateAsync(
             new CreateLifecyclePreview(
@@ -259,7 +261,8 @@ public abstract class ResourceCommandParityTestBase(
             state.Add(label, Normalized(document));
         }
 
-        var messages = await DbContext.OutboxMessages.Find(FilterDefinition<OutboxMessage>.Empty)
+        var messages = await DbContext.OutboxMessages
+            .Find(FilterDefinition<OutboxMessage>.Empty)
             .SortBy(item => item.Id)
             .ToListAsync();
         state.Add(
@@ -267,17 +270,16 @@ public abstract class ResourceCommandParityTestBase(
             string.Join(
                 "\n",
                 messages.Where(item => item.PayloadJson.Contains(id, StringComparison.Ordinal) &&
-                        (!Resource.IsWorkload ||
-                            !item.EventType.StartsWith("pole.resource-connections/", StringComparison.Ordinal)))
+                        (!Resource.IsWorkload || !item.EventType.StartsWith(
+                            "pole.resource-connections/",
+                            StringComparison.Ordinal)))
                     .Select(item => $"{item.TenantId} {item.EventType} {NormalizedJson(item.PayloadJson)}")));
         // The records and events of a connection differ: Git removes it by an operation of its own.
-        var records = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, id))
-            .Where(item => item.ActionId.StartsWith(Resource.AuditNamespace, StringComparison.Ordinal));
+        var records = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, id)).Where(item =>
+            item.ActionId.StartsWith(Resource.AuditNamespace, StringComparison.Ordinal));
         state.Add(
             "Audit",
-            string.Join(
-                "\n",
-                records.Select(item => $"{item.ActionId} {string.Join(", ", item.Changes)}")));
+            string.Join("\n", records.Select(item => $"{item.ActionId} {string.Join(", ", item.Changes)}")));
         return state;
 
         string Normalized(BsonDocument document)

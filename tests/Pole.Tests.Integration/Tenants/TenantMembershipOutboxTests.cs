@@ -39,11 +39,12 @@ public sealed class TenantMembershipOutboxTests(
         tenant = tenant with
         {
             Members = tenant.Members.AddRange(
-                Enumerable.Range(1, 9).Select(index => TenantFactory.CreateMember(
-                    tenant.Id,
-                    $"member-{index}",
-                    $"member-{index}@example.test",
-                    TenantRole.Member))),
+                Enumerable.Range(1, 9)
+                    .Select(index => TenantFactory.CreateMember(
+                        tenant.Id,
+                        $"member-{index}",
+                        $"member-{index}@example.test",
+                        TenantRole.Member))),
         };
 
         await Services.GetRequiredService<PersistCreatedTenant>()(tenant, TestAuditActors.User);
@@ -153,7 +154,10 @@ public sealed class TenantMembershipOutboxTests(
         var tenant = CreateTenant();
         var member = TenantFactory.CreateMember(tenant.Id, "new-subject", "private@example.test", TenantRole.Member);
         if (operation == "end-group-roles")
-            member = member with { Role = null, ResourceGroupRoles = [new TenantMemberGroupRole(GroupId, TenantRole.Viewer)] };
+            member = member with
+            {
+                Role = null, ResourceGroupRoles = [new TenantMemberGroupRole(GroupId, TenantRole.Viewer)]
+            };
         if (operation != "create")
         {
             tenant = tenant with
@@ -200,7 +204,11 @@ public sealed class TenantMembershipOutboxTests(
             "remove" => async () =>
             {
                 await scope.ServiceProvider.GetRequiredService<PersistRemovedTenantMember>()(
-                    new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor("owner-subject"), TestAuditActors.User));
+                    new RemoveTenantMember(
+                        tenant.Id,
+                        member.Id,
+                        new TenantMemberActor("owner-subject"),
+                        TestAuditActors.User));
             },
             "end-group-roles" => () => scope.ServiceProvider.GetRequiredService<RemoveResourceGroupRoles>()(
                 new RemoveResourceGroupRolesRequest(tenant.Id, GroupId, "deleted group")),

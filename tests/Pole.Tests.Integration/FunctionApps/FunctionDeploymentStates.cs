@@ -14,21 +14,11 @@ internal static class FunctionDeploymentStates
     {
         var now = DateTime.UtcNow;
         return deployment.MarkRuntimeCellReady(now)
-            .Start(
-                deployment.DesiredGeneration,
-                ResourceDeploymentOperation.Apply,
-                ClaimId,
-                now,
-                now.AddMinutes(5));
+            .Start(deployment.DesiredGeneration, ResourceDeploymentOperation.Apply, ClaimId, now, now.AddMinutes(5));
     }
 
     public static ResourceDeployment Applied(ResourceDeployment deployment) => Claimed(deployment)
-        .Complete(
-            deployment.DesiredGeneration,
-            ResourceDeploymentOperation.Apply,
-            ClaimId,
-            [],
-            DateTime.UtcNow);
+        .Complete(deployment.DesiredGeneration, ResourceDeploymentOperation.Apply, ClaimId, [], DateTime.UtcNow);
 
     public static ResourceDeployment Failed(ResourceDeployment deployment, bool retryable)
     {

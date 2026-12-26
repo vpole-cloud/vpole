@@ -71,9 +71,7 @@ internal sealed class BrowserPhaseJournal : IDisposable
     {
         try
         {
-            if (!PhaseRequestEvidence.IsProblem(
-                    response.Status,
-                    response.Headers.GetValueOrDefault("content-type")))
+            if (!PhaseRequestEvidence.IsProblem(response.Status, response.Headers.GetValueOrDefault("content-type")))
                 return;
             var code = PhaseRequestEvidence.ProblemCode(await response.TextAsync());
             PhaseRequestEvidence.Record(

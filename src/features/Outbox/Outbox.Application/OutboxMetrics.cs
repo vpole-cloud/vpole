@@ -68,7 +68,10 @@ public sealed class OutboxMetrics : IDisposable
 
     public void Dispose() => _meter.Dispose();
 
-    public void RecordPublished(string eventType, TimeSpan duration, TimeSpan delay)
+    public void RecordPublished(
+        string eventType,
+        TimeSpan duration,
+        TimeSpan delay)
     {
         var tags = new TagList { { "event.type", eventType } };
         _published.Add(1, tags);

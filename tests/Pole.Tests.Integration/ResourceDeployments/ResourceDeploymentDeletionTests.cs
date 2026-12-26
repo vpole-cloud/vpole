@@ -224,12 +224,8 @@ public sealed class ResourceDeploymentDeletionTests(
     private async Task ReconcileAsync()
     {
         var current = await LoadAsync();
-        await Reconciler().HandleAsync(
-            TenantId,
-            DeploymentId,
-            CellId,
-            current.DesiredGeneration,
-            current.DesiredOperation);
+        await Reconciler()
+            .HandleAsync(TenantId, DeploymentId, CellId, current.DesiredGeneration, current.DesiredOperation);
     }
 
     private ResourceDeploymentReconciler Reconciler()
@@ -238,7 +234,9 @@ public sealed class ResourceDeploymentDeletionTests(
         var completion = new ResourceDeploymentCompletionPersistence(
             Fixture.DbContext.ResourceDeployments,
             (operation, ct) => Fixture.DbContext.RunOutcomeInTransactionAsync(operation, cancellationToken: ct),
-            (session, writes, ct) => Fixture.StoreOutboxWrites(session, writes, ct));
+            (
+                session, writes,
+                ct) => Fixture.StoreOutboxWrites(session, writes, ct));
         EnsureRuntimeCellIngressBaseline baseline = (_, _) => Task.FromResult(_baseline);
         return new ResourceDeploymentReconciler(
             new ClaimResourceDeploymentOperation(
@@ -298,15 +296,15 @@ public sealed class ResourceDeploymentDeletionTests(
 
         public Task<ResourceEgressRules> ResolveEgressAsync(
             ResourceDeploymentReconciliationContext context,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(ResourceEgressRules.None with { PeerTcpPorts = [NetworkPort.Create(5432)] });
+            CancellationToken cancellationToken = default) => Task.FromResult(
+            ResourceEgressRules.None with { PeerTcpPorts = [NetworkPort.Create(5432)] });
 
         public Task<ResourceDeploymentAdapterResult> ApplyAsync(
             ResourceDeploymentReconciliationContext context,
             CancellationToken cancellationToken = default)
         {
             Applied++;
-            return Task.FromResult<ResourceDeploymentAdapterResult>( ResourceDeploymentAdapterResult.Succeeded.Create());
+            return Task.FromResult<ResourceDeploymentAdapterResult>(ResourceDeploymentAdapterResult.Succeeded.Create());
         }
 
         public Task<ResourceDeploymentAdapterResult> DeleteAsync(

@@ -40,9 +40,12 @@ internal static class SourceBuildAudit
         SourceBuildConfiguration configuration,
         AuditActor actor) => Record(Created, configuration, actor, []);
 
-    public static AppendTenantAuditRecordRequest UpdatedRecord(
-        SourceBuildConfiguration configuration,
-        AuditActor actor) => Record(Updated, configuration, actor, [AuditChange.Named(DockerfileField)]);
+    public static AppendTenantAuditRecordRequest
+        UpdatedRecord(SourceBuildConfiguration configuration, AuditActor actor) => Record(
+        Updated,
+        configuration,
+        actor,
+        [AuditChange.Named(DockerfileField)]);
 
     public static AppendTenantAuditRecordRequest DeletedRecord(
         SourceBuildConfiguration configuration,

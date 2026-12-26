@@ -120,7 +120,8 @@ public sealed class BackupHistoryReadScopeContractTests(
 
         foreach (var item in In(visibleA.Id))
         {
-            foreach (var route in ReadRoutes(item).Where(route => !route.EndsWith("/backups", StringComparison.Ordinal)))
+            foreach (var route in ReadRoutes(item)
+                         .Where(route => !route.EndsWith("/backups", StringComparison.Ordinal)))
             {
                 using var response = await Client.GetAsync(route);
                 Assert.True(
@@ -151,7 +152,8 @@ public sealed class BackupHistoryReadScopeContractTests(
     {
         var item = In(visibleA.Id)[0];
         await Fixture.Database.BackupPolicies().DeleteOneAsync(policy => policy.Id == item.PolicyId);
-        await Fixture.Database.BackupArchives()
+        await Fixture.Database
+            .BackupArchives()
             .UpdateOneAsync(
                 archive => archive.Id == item.ArchiveId,
                 Builders<BackupArchive>.Update.Set(archive => archive.Active, false));
@@ -192,9 +194,10 @@ public sealed class BackupHistoryReadScopeContractTests(
             visibleA.Id,
             "visible-source",
             ObjectId.GenerateNewId().ToString());
-        var hiddenDestination = await Fixture.DbContext.InsertBackupDestinationAsync(Data.TenantId, hidden.Id, "hidden");
-        var visibleDestination =
-            await Fixture.DbContext.InsertBackupDestinationAsync(Data.TenantId, visibleA.Id, "visible");
+        var hiddenDestination
+            = await Fixture.DbContext.InsertBackupDestinationAsync(Data.TenantId, hidden.Id, "hidden");
+        var visibleDestination
+            = await Fixture.DbContext.InsertBackupDestinationAsync(Data.TenantId, visibleA.Id, "visible");
         var before = await Fixture.Database.BackupPolicies().CountDocumentsAsync(FilterDefinition<BackupPolicy>.Empty);
         groupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Member });
 
@@ -238,8 +241,10 @@ public sealed class BackupHistoryReadScopeContractTests(
             await Fixture.Database.BackupPolicies().CountDocumentsAsync(FilterDefinition<BackupPolicy>.Empty));
     }
 
-    private IReadOnlyList<Seeded> In(params string[] groups) =>
-        seeded.Values.Where(item => groups.Contains(item.GroupId)).OrderBy(item => item.PolicyId).ToArray();
+    private IReadOnlyList<Seeded> In(params string[] groups) => seeded.Values
+        .Where(item => groups.Contains(item.GroupId))
+        .OrderBy(item => item.PolicyId)
+        .ToArray();
 
     private static IEnumerable<string> ReadRoutes(Seeded item) =>
     [
@@ -301,7 +306,10 @@ public sealed class BackupHistoryReadScopeContractTests(
             TenantRole.Admin),
     ];
 
-    private static object PolicyBody(string resourceType, string resourceId, string destinationId) => new
+    private static object PolicyBody(
+        string resourceType,
+        string resourceId,
+        string destinationId) => new
     {
         name = "scoped-" + ObjectId.GenerateNewId().ToString()[^8..],
         resourceType,
@@ -316,7 +324,8 @@ public sealed class BackupHistoryReadScopeContractTests(
     {
         var policy = await Fixture.Database.BackupPolicies().Find(p => p.Id == item.PolicyId).SingleOrDefaultAsync();
         var archive = await Fixture.Database.BackupArchives().Find(a => a.Id == item.ArchiveId).SingleOrDefaultAsync();
-        var operations = await Fixture.Database.BackupOperations()
+        var operations = await Fixture.Database
+            .BackupOperations()
             .CountDocumentsAsync(o => o.TenantId == Data.TenantId && o.ArchiveId == item.ArchiveId);
         return $"policy={policy?.Revision}/{policy?.Lifecycle};archive={archive?.ReferenceFence}/{archive?.Active};" +
             $"operations={operations}";
@@ -353,7 +362,10 @@ public sealed class BackupHistoryReadScopeContractTests(
         return ids;
     }
 
-    private async Task<string> AssertNotFoundAsync(HttpMethod method, string route, object? body)
+    private async Task<string> AssertNotFoundAsync(
+        HttpMethod method,
+        string route,
+        object? body)
     {
         using var response = await SendAsync(method, route, body);
         var content = await response.Content.ReadAsStringAsync();
@@ -372,7 +384,10 @@ public sealed class BackupHistoryReadScopeContractTests(
         Assert.Contains(action.Permission, body);
     }
 
-    private Task<HttpResponseMessage> SendAsync(HttpMethod method, string route, object? body)
+    private Task<HttpResponseMessage> SendAsync(
+        HttpMethod method,
+        string route,
+        object? body)
     {
         var request = new HttpRequestMessage(method, route);
         if (body is not null)

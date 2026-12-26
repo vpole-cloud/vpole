@@ -52,7 +52,8 @@ public sealed class GitHubConnectionConfirmationTests(
         Assert.Equal(Data.TenantId, query["tenant"].Single());
         var token = ConfirmationToken(location);
         Assert.DoesNotContain(token, location.Query, StringComparison.Ordinal);
-        var attempt = await Fixture.Database.GetCollection<BsonDocument>("GitHubSetupAttempts")
+        var attempt = await Fixture.Database
+            .GetCollection<BsonDocument>("GitHubSetupAttempts")
             .Find(FilterDefinition<BsonDocument>.Empty)
             .SingleAsync();
         Assert.DoesNotContain(token, attempt.ToJson(), StringComparison.Ordinal);
@@ -75,9 +76,8 @@ public sealed class GitHubConnectionConfirmationTests(
     public async Task Another_administrator_or_another_tenant_cannot_confirm_and_does_not_spend_the_setup()
     {
         var otherAdministrator = ObjectId.GenerateNewId().ToString();
-        await UpdateMembersAsync(tenant =>
-            tenant.Members.Add(
-                TenantFactory.CreateMember(tenant.Id, otherAdministrator, "other@example.test", TenantRole.Admin)));
+        await UpdateMembersAsync(tenant => tenant.Members.Add(
+            TenantFactory.CreateMember(tenant.Id, otherAdministrator, "other@example.test", TenantRole.Admin)));
         var otherTenant = TenantFactory.Create("Other", ObjectId.GenerateNewId().ToString());
         await Fixture.DbContext.Tenants.InsertOneAsync(
             otherTenant with
@@ -153,7 +153,10 @@ public sealed class GitHubConnectionConfirmationTests(
         return await Client.SendAsync(request);
     }
 
-    private async Task<HttpResponseMessage> ConfirmAsync(string token, string userId, string tenantId)
+    private async Task<HttpResponseMessage> ConfirmAsync(
+        string token,
+        string userId,
+        string tenantId)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, Complete);
         request.Headers.Add(TenantHeaders.TenantId, tenantId);

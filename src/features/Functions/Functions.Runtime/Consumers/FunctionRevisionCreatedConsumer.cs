@@ -152,10 +152,7 @@ public sealed class FunctionRevisionCreatedConsumer(
         if (deployment is null || deployment.DesiredOperation != ResourceDeploymentDesiredOperation.Apply ||
             deployment.DesiredGeneration != identity.Generation ||
             !string.Equals(deployment.RuntimeCellId, identity.RuntimeCellId, StringComparison.Ordinal) ||
-            !string.Equals(
-                deployment.DeploymentTargetId,
-                app.Placement.DeploymentTargetId,
-                StringComparison.Ordinal))
+            !string.Equals(deployment.DeploymentTargetId, app.Placement.DeploymentTargetId, StringComparison.Ordinal))
             return null;
 
         return new PendingRevision(app, pendingRevisionId, deployment);

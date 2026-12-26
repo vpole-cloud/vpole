@@ -110,9 +110,7 @@ public sealed class QuotaUsageReservationTests(
     {
         await SeedUsageAsync();
 
-        await using (var usage = await ReserveAsync(
-            Services,
-            new UpdateQuotaMutation<RedisQuotaInput>(Small, Large)))
+        await using (var usage = await ReserveAsync(Services, new UpdateQuotaMutation<RedisQuotaInput>(Small, Large)))
         {
             Assert.Equal([new QuotaValue(CpuQuota.QuotaKey, 200)], (await ReservationAsync()).Delta);
             await Transactions.InvokeOutcomeAsync<bool>(async (tx, ct) =>
@@ -131,7 +129,10 @@ public sealed class QuotaUsageReservationTests(
     [InlineData(0, 4096, "MemoryMi")]
     [InlineData(50, 0, "CpuMillis")]
     [InlineData(50, 512, "CpuMillis")]
-    public async Task An_exceeded_quota_refuses_only_its_own_increases(long cpu, long memory, string? refusedBy)
+    public async Task An_exceeded_quota_refuses_only_its_own_increases(
+        long cpu,
+        long memory,
+        string? refusedBy)
     {
         await SeedUsageAsync();
         await SeedLimitsAsync(cpu: 500, memory: 4096);

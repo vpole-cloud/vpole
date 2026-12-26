@@ -35,8 +35,8 @@ public sealed record ConfigureSeaweedFS(
     string? ComputeProfile = null,
     ImmutableHashSet<ResourceVersion>? ExpectedVersions = null,
     AcceptedSeaweedFSConfiguration? Accepted = null
-) : IMediatorRequest<SeaweedFSCommandOutcome>, ITenantResourceCommand,
-    ITenantResourceByNameOperation<SeaweedFSService>, ITenantMultiResourceOperation
+) : IMediatorRequest<SeaweedFSCommandOutcome>, ITenantResourceCommand, ITenantResourceByNameOperation<SeaweedFSService>,
+    ITenantMultiResourceOperation
 {
     string ITenantResourceCommand.ResourceKind => SeaweedFSResourceDeployment.GitOpsKind;
     string ITenantResourceCommand.ResourceName => Name;

@@ -69,8 +69,8 @@ internal sealed class SeaweedFSReferenceResolver(
 
         return given.ComputeProfile is { } compute && (!ResourceTechnicalName.IsValid(compute) ||
             await findCompute(compute, cancellationToken) != computeProfileId)
-                ? SeaweedFSFixedField.ComputeProfile
-                : null;
+            ? SeaweedFSFixedField.ComputeProfile
+            : null;
     }
 
     public async Task<ResolveSeaweedFSReferencesOutcome> ResolveAsync(

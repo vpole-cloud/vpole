@@ -38,15 +38,16 @@ public sealed class OutboxMetricsTests
         listener.Start();
         using var metrics = new OutboxMetrics();
 
-        metrics.RecordPublished("pole.resource-groups/v1/runtime-cell-ready", TimeSpan.FromMilliseconds(5), TimeSpan.FromSeconds(1));
+        metrics.RecordPublished(
+            "pole.resource-groups/v1/runtime-cell-ready",
+            TimeSpan.FromMilliseconds(5),
+            TimeSpan.FromSeconds(1));
         metrics.RecordRetry("pole.resource-groups/v1/runtime-cell-ready", TimeSpan.FromSeconds(15));
         metrics.RecordAbandoned("unknown", "UnknownEventType");
         metrics.RecordCleaned("published", 3);
 
         Assert.Contains(measurements, measurement => measurement.Name == "pole.outbox.messages.published");
-        Assert.Contains(
-            measurements,
-            measurement => measurement is { Name: "pole.outbox.publish.delay", Value: 1 });
+        Assert.Contains(measurements, measurement => measurement is { Name: "pole.outbox.publish.delay", Value: 1 });
         Assert.Contains(measurements, measurement => measurement.Name == "pole.outbox.messages.retries");
         Assert.Contains(measurements, measurement => measurement.Name == "pole.outbox.messages.abandoned");
         Assert.Contains(

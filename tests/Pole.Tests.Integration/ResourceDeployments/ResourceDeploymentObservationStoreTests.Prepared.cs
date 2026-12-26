@@ -35,25 +35,26 @@ public sealed partial class ResourceDeploymentObservationStoreTests
         LookupDeploymentTarget lookup = (id, _) =>
         {
             Interlocked.Increment(ref lookups);
-            return Task.FromResult<LookupDeploymentTargetOutcome>(new DeploymentTargetLookupDto(
-                id,
-                "Target",
-                "cluster",
-                "Kubeconfig",
-                1,
-                new DeploymentTargetWorkloadConfigurationLookupDto(
+            return Task.FromResult<LookupDeploymentTargetOutcome>(
+                new DeploymentTargetLookupDto(
+                    id,
+                    "Target",
+                    "cluster",
+                    "Kubeconfig",
                     1,
-                    null,
-                    new DeploymentTargetNetworkSourcesDto(
-                        ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
-                    DeploymentTargetNetworkDestinationsDto.None),
-                1,
-                true,
-                true,
-                false,
-                "Healthy",
-                TechnicalName: "target",
-                NetworkPolicy: DeploymentTargetNetworkPolicyDto.Unknown));
+                    new DeploymentTargetWorkloadConfigurationLookupDto(
+                        1,
+                        null,
+                        new DeploymentTargetNetworkSourcesDto(
+                            ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
+                        DeploymentTargetNetworkDestinationsDto.None),
+                    1,
+                    true,
+                    true,
+                    false,
+                    "Healthy",
+                    TechnicalName: "target",
+                    NetworkPolicy: DeploymentTargetNetworkPolicyDto.Unknown));
         };
         var cluster = PostgresCluster.CreatePrepared(
             identity.TenantId,
@@ -87,7 +88,9 @@ public sealed partial class ResourceDeploymentObservationStoreTests
         using var clients = new FakeKubernetesClientProvider(); // Knows no target, so every read fails.
         var started = 0;
         var source = new PostgresResourceDeploymentChangeSource(
-            (_, _, _) =>
+            (
+                _, _,
+                _) =>
             {
                 Interlocked.Increment(ref started);
                 return Task.FromResult(FSharpOption<PostgresCluster>.Some(cluster));
@@ -96,8 +99,7 @@ public sealed partial class ResourceDeploymentObservationStoreTests
             lookup,
             budget,
             TimeProvider.System);
-        await using var services = new ServiceCollection()
-            .AddSingleton(catalog)
+        await using var services = new ServiceCollection().AddSingleton(catalog)
             .AddSingleton(source)
             .AddSingleton<UnusedObserver>()
             .AddSingleton<IObservationReadBudget>(budget)

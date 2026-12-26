@@ -21,14 +21,15 @@ public static class PostgresTestSeedExtensions
         store.OutboxMessages.CountDocumentsAsync(message => message.EventType == eventType);
 
     /// <summary>Completes the placement's current apply with a PostgreSQL endpoint, dated just after its last update.</summary>
-    public static async Task MarkAppliedAsync(this PostgresTestStore store, ResourceDeployment deployment, string host)
+    public static async Task MarkAppliedAsync(
+        this PostgresTestStore store,
+        ResourceDeployment deployment,
+        string host)
     {
         var startedAt = deployment.UpdatedAtUtc.AddSeconds(1);
         if (deployment.State is WaitingForRuntimeCellResourceDeploymentState)
         {
-            var runtimeCell = await store.RuntimeCells
-                .Find(item => item.Id == deployment.RuntimeCellId)
-                .SingleAsync();
+            var runtimeCell = await store.RuntimeCells.Find(item => item.Id == deployment.RuntimeCellId).SingleAsync();
             var readyCell = runtimeCell.MarkReady(runtimeCell.DesiredGeneration, startedAt);
             await store.RuntimeCells.ReplaceOneAsync(item => item.Id == runtimeCell.Id, readyCell);
             deployment = deployment.MarkRuntimeCellReady(startedAt);

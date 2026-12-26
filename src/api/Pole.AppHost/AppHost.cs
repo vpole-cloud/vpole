@@ -71,7 +71,8 @@ var keycloak = builder.AddKeycloak("pole-keycloak", e2eEnabled ? null : 8080, ke
 #pragma warning restore ASPIRECERTIFICATES001
 if (!e2eEnabled)
 {
-    keycloak.WithDataVolume(WorktreeVolumes.DataVolumeName(builder, "pole-keycloak")).WithLifetime(ContainerLifetime.Persistent);
+    keycloak.WithDataVolume(WorktreeVolumes.DataVolumeName(builder, "pole-keycloak"))
+        .WithLifetime(ContainerLifetime.Persistent);
 }
 else
 {
@@ -108,7 +109,8 @@ if (retainedEnvelopeKeyParametersPresent is > 0 and < 3)
 
 var rabbitMq = builder.AddRabbitMQ("pole-rabbitmq", rabbitMqUsername, rabbitMqPassword).WithManagementPlugin();
 if (!e2eEnabled)
-    rabbitMq.WithDataVolume(WorktreeVolumes.DataVolumeName(builder, "pole-rabbitmq")).WithLifetime(ContainerLifetime.Persistent);
+    rabbitMq.WithDataVolume(WorktreeVolumes.DataVolumeName(builder, "pole-rabbitmq"))
+        .WithLifetime(ContainerLifetime.Persistent);
 else
     rabbitMq.WithLifetime(ContainerLifetime.Session);
 
@@ -153,10 +155,7 @@ if (retainedEnvelopeKeyParametersPresent == retainedEnvelopeKeyParameterNames.Le
 if (e2eEnabled)
     api.WaitFor(mongoReplicaSet).WaitFor(rabbitMq);
 else
-    api.WaitFor(keycloak)
-        .WaitFor(mongoServer)
-        .WaitFor(mongoReplicaSet)
-        .WaitFor(rabbitMq);
+    api.WaitFor(keycloak).WaitFor(mongoServer).WaitFor(mongoReplicaSet).WaitFor(rabbitMq);
 
 api.WithHttpHealthCheck("/health", endpointName: "http");
 
@@ -197,7 +196,8 @@ if (bool.TryParse(builder.Configuration["LocalSourceBuilds:Enabled"], out var lo
                 endpoint.UriScheme = "tcp";
             });
     if (!e2eEnabled)
-        buildKit.WithVolume(WorktreeVolumes.DataVolumeName(builder, "pole-buildkit"), "/var/lib/buildkit").WithLifetime(ContainerLifetime.Persistent);
+        buildKit.WithVolume(WorktreeVolumes.DataVolumeName(builder, "pole-buildkit"), "/var/lib/buildkit")
+            .WithLifetime(ContainerLifetime.Persistent);
     else
         buildKit.WithLifetime(ContainerLifetime.Session);
 
@@ -276,7 +276,8 @@ if (realtimeEnabled)
                     context.Args.Add(argument);
         });
     if (!e2eEnabled)
-        realtime.WithDataVolume(WorktreeVolumes.DataVolumeName(builder, "pole-realtime")).WithLifetime(ContainerLifetime.Persistent);
+        realtime.WithDataVolume(WorktreeVolumes.DataVolumeName(builder, "pole-realtime"))
+            .WithLifetime(ContainerLifetime.Persistent);
     else
         realtime.WithPersistence().WithLifetime(ContainerLifetime.Session);
     var certificatePath = builder.Configuration["Realtime:KeyProtectionCertificatePath"];

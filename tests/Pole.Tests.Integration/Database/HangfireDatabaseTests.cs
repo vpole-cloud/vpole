@@ -65,7 +65,8 @@ public sealed class HangfireDatabaseTests(
         try
         {
             app.InitializeHangfireJobStorage();
-            app.Services.GetRequiredService<IRecurringJobManager>()
+            app.Services
+                .GetRequiredService<IRecurringJobManager>()
                 .AddOrUpdate("database-probe", Job.FromExpression(() => Probe()), Cron.Yearly());
             return app.Services.GetRequiredService<IMongoDatabase>().DatabaseNamespace.DatabaseName;
         }

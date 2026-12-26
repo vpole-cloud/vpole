@@ -33,8 +33,9 @@ public sealed record FakeKubernetesResourceType(
     /// <summary>
     /// Whether a delete that removes the object at once returns it; other built-in types return a Status.
     /// </summary>
-    internal bool ReturnsDeletedObject => !BuiltIn || Plural is "pods" or "services" or "serviceaccounts"
-        or "persistentvolumeclaims" or "persistentvolumes" or "storageclasses";
+    internal bool ReturnsDeletedObject =>
+        !BuiltIn || Plural is "pods" or "services" or "serviceaccounts" or "persistentvolumeclaims"
+            or "persistentvolumes" or "storageclasses";
 
     internal static IEnumerable<FakeKubernetesResourceType> BuiltIns()
     {
@@ -66,14 +67,26 @@ public sealed record FakeKubernetesResourceType(
         yield return Type("autoscaling", "v2", "horizontalpodautoscalers", "HorizontalPodAutoscaler");
         yield return Type("networking.k8s.io", "v1", "networkpolicies", "NetworkPolicy", status: false);
         yield return Type("networking.k8s.io", "v1", "ingresses", "Ingress");
-        yield return Type("networking.k8s.io", "v1", "ingressclasses", "IngressClass", namespaced: false, status: false);
+        yield return Type(
+            "networking.k8s.io",
+            "v1",
+            "ingressclasses",
+            "IngressClass",
+            namespaced: false,
+            status: false);
         yield return Type("discovery.k8s.io", "v1", "endpointslices", "EndpointSlice", status: false);
         yield return Type("storage.k8s.io", "v1", "storageclasses", "StorageClass", namespaced: false, status: false);
         yield return Type("policy", "v1", "poddisruptionbudgets", "PodDisruptionBudget");
         yield return Type("coordination.k8s.io", "v1", "leases", "Lease", status: false);
         yield return Type("rbac.authorization.k8s.io", "v1", "roles", "Role", status: false);
         yield return Type("rbac.authorization.k8s.io", "v1", "rolebindings", "RoleBinding", status: false);
-        yield return Type("rbac.authorization.k8s.io", "v1", "clusterroles", "ClusterRole", namespaced: false, status: false);
+        yield return Type(
+            "rbac.authorization.k8s.io",
+            "v1",
+            "clusterroles",
+            "ClusterRole",
+            namespaced: false,
+            status: false);
         yield return Type(
             "authorization.k8s.io",
             "v1",

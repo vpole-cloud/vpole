@@ -296,11 +296,7 @@ public sealed class PostgresResourceDeploymentAdapterTests
             TargetWorkloadConfigurationRevision: 1,
             KubernetesNamespace,
             Ingress: null,
-            includeStorage
-                ? new ResourceDeploymentStorageConfiguration(
-                    StorageProfileId,
-                    StorageClassName)
-                : null,
+            includeStorage ? new ResourceDeploymentStorageConfiguration(StorageProfileId, StorageClassName) : null,
             compute);
         return new ResourceDeploymentReconciliationContext(
             new ResourceDeploymentReconciliationSnapshot(

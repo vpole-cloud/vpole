@@ -37,25 +37,31 @@ public sealed class GitOpsSourceAuditTests(
         }
 
         await Run(source.Id);
-        await Ok(Client.PutAsJsonAsync(
-            $"{Root}/{source.Id}",
-            new UpdateRepositorySourceBody(await RevisionAsync(source.Id), 300, GitPrunePolicy.Retain)));
-        await Ok(Client.PutAsJsonAsync(
-            $"{Root}/{source.Id}",
-            new UpdateRepositorySourceBody(await RevisionAsync(source.Id), 600, GitPrunePolicy.Prune)));
-        await Ok(Client.PostAsJsonAsync(
-            $"{Root}/{source.Id}/pause",
-            new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
-        await Ok(Client.PostAsJsonAsync(
-            $"{Root}/{source.Id}/pause",
-            new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
-        await Ok(Client.PostAsJsonAsync(
-            $"{Root}/{source.Id}/resume",
-            new ResumeRepositorySourceBody(await RevisionAsync(source.Id))));
+        await Ok(
+            Client.PutAsJsonAsync(
+                $"{Root}/{source.Id}",
+                new UpdateRepositorySourceBody(await RevisionAsync(source.Id), 300, GitPrunePolicy.Retain)));
+        await Ok(
+            Client.PutAsJsonAsync(
+                $"{Root}/{source.Id}",
+                new UpdateRepositorySourceBody(await RevisionAsync(source.Id), 600, GitPrunePolicy.Prune)));
+        await Ok(
+            Client.PostAsJsonAsync(
+                $"{Root}/{source.Id}/pause",
+                new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
+        await Ok(
+            Client.PostAsJsonAsync(
+                $"{Root}/{source.Id}/pause",
+                new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
+        await Ok(
+            Client.PostAsJsonAsync(
+                $"{Root}/{source.Id}/resume",
+                new ResumeRepositorySourceBody(await RevisionAsync(source.Id))));
         await Run(source.Id);
-        await Ok(Client.PostAsJsonAsync(
-            $"{Root}/{source.Id}/pause",
-            new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
+        await Ok(
+            Client.PostAsJsonAsync(
+                $"{Root}/{source.Id}/pause",
+                new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
         var revision = await RevisionAsync(source.Id);
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -79,14 +85,16 @@ public sealed class GitOpsSourceAuditTests(
                 "pole/gitops-source.deleted",
             ],
             records.Select(record => record.ActionId));
-        Assert.All(records, record =>
-        {
-            Assert.Equal(AuditRecordVisibility.ResourceReaders, record.Visibility);
-            Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
-            Assert.Equal(
-                [new AuditSubjectRecord("pole/gitops-source", source.Id, stored.DisplayUrl, null, null)],
-                record.Subjects);
-        });
+        Assert.All(
+            records,
+            record =>
+            {
+                Assert.Equal(AuditRecordVisibility.ResourceReaders, record.Visibility);
+                Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
+                Assert.Equal(
+                    [new AuditSubjectRecord("pole/gitops-source", source.Id, stored.DisplayUrl, null, null)],
+                    record.Subjects);
+            });
         Assert.Equal(
             [
                 new AuditChangeRecord("branch", new AuditChangeValuesRecord(null, "main")),
@@ -140,9 +148,10 @@ public sealed class GitOpsSourceAuditTests(
     {
         var source = await Create();
         await Run(source.Id);
-        await Ok(Client.PostAsJsonAsync(
-            $"{Root}/{source.Id}/pause",
-            new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
+        await Ok(
+            Client.PostAsJsonAsync(
+                $"{Root}/{source.Id}/pause",
+                new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
         repository.Publish("repo", []);
         using var created = await Client.PostAsJsonAsync(
             $"{Root}/{source.Id}/previews",
@@ -155,9 +164,10 @@ public sealed class GitOpsSourceAuditTests(
             Assert.Equal(HttpStatusCode.Accepted, approved.StatusCode);
 
         // The second pause stops the confirmed work, so it is a recorded change.
-        await Ok(Client.PostAsJsonAsync(
-            $"{Root}/{source.Id}/pause",
-            new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
+        await Ok(
+            Client.PostAsJsonAsync(
+                $"{Root}/{source.Id}/pause",
+                new PauseRepositorySourceBody(await RevisionAsync(source.Id))));
 
         Assert.Equal(
             [

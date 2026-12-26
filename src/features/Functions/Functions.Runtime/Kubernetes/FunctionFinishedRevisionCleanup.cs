@@ -76,7 +76,8 @@ public sealed class FunctionFinishedRevisionCleanup(
                 cancellationToken: cancellationToken);
             return
             [
-                .. services.Items.Where(item => KubernetesWorkloadObservation.Owns(item.Metadata, identity))
+                .. services.Items
+                    .Where(item => KubernetesWorkloadObservation.Owns(item.Metadata, identity))
                     .Select(item => new RevisionObject(
                         "Service",
                         item.Metadata.Name,
@@ -86,7 +87,8 @@ public sealed class FunctionFinishedRevisionCleanup(
                             placement.KubernetesNamespace,
                             OnlyThisObject(item.Metadata),
                             cancellationToken: ct))),
-                .. deployments.Items.Where(item => KubernetesWorkloadObservation.Owns(item.Metadata, identity))
+                .. deployments.Items
+                    .Where(item => KubernetesWorkloadObservation.Owns(item.Metadata, identity))
                     .Select(item => new RevisionObject(
                         "Deployment",
                         item.Metadata.Name,
@@ -108,7 +110,10 @@ public sealed class FunctionFinishedRevisionCleanup(
         }
     }
 
-    private async Task DeleteAsync(FunctionApp app, RevisionObject item, CancellationToken cancellationToken)
+    private async Task DeleteAsync(
+        FunctionApp app,
+        RevisionObject item,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -133,8 +138,10 @@ public sealed class FunctionFinishedRevisionCleanup(
     }
 
     private static bool IsCurrent(FunctionApp app, RevisionObject item) =>
-        string.Equals(item.RevisionId, app.ActiveRevisionId, StringComparison.Ordinal) ||
-        string.Equals(item.RevisionId, app.PendingRevisionId, StringComparison.Ordinal);
+        string.Equals(item.RevisionId, app.ActiveRevisionId, StringComparison.Ordinal) || string.Equals(
+            item.RevisionId,
+            app.PendingRevisionId,
+            StringComparison.Ordinal);
 
     private static string? RevisionId(V1ObjectMeta metadata) =>
         metadata.Labels.TryGetValue(FunctionRevisionInKubernetes.RevisionIdLabel, out var revisionId)

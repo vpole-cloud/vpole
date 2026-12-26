@@ -313,8 +313,9 @@ internal sealed class FunctionDeclarationExecution(
         };
     }
 
-    private static AuditActor GitOpsActor(GitOperation operation) =>
-        FunctionAudit.GitOps(operation.Context.SourceId, operation.Context.RunId);
+    private static AuditActor GitOpsActor(GitOperation operation) => FunctionAudit.GitOps(
+        operation.Context.SourceId,
+        operation.Context.RunId);
 
     private Task<GitOperationResult> BlockAsync(
         GitOperation operation,

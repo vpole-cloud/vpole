@@ -184,7 +184,8 @@ public sealed class SeaweedFSRetentionJob(
                         .FirstOrDefaultAsync(token);
                     if (service is null)
                         return tx.Abort(new SeaweedFSRetentionConflict());
-                    if ((await buckets.ReplaceAtRevisionAsync(tx.Session, bucket, replacement, token)).ModifiedCount != 1)
+                    if ((await buckets.ReplaceAtRevisionAsync(tx.Session, bucket, replacement, token)).ModifiedCount !=
+                        1)
                         return tx.Abort(new SeaweedFSRetentionConflict());
                     await ChangedAsync(
                         tx.Session,
@@ -338,8 +339,7 @@ public sealed class SeaweedFSRetentionJob(
                 return tx.Commit(new SeaweedFSRetentionProcessed());
             var resource = new FenceRegisteredResourceRequest(tenant, SeaweedFSResourceDeployment.ResourceType, id);
             if (await readiness(new(tenant, SeaweedFSResourceDeployment.ResourceType, id), tx.Session, token) !=
-                ResourceDeploymentFinalizationReadiness.Ready ||
-                await fence(resource, tx.Session, token) is null)
+                ResourceDeploymentFinalizationReadiness.Ready || await fence(resource, tx.Session, token) is null)
                 return tx.Abort(new SeaweedFSRetentionConflict());
 
             var tombstone = service.Tombstone(clock.GetUtcNow().UtcDateTime);

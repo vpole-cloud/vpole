@@ -56,8 +56,7 @@ public sealed class WebServiceSecretRotationTests(
         var deployment = await DbContext.ResourceDeployments.Find(item => item.ResourceId == service.Id).SingleAsync();
         var api = _clusters.Add(
             deployment.ResolvedPlacement.DeploymentTargetId,
-            new FakeKubernetesApi()
-                .AddNamespace(deployment.ResolvedPlacement.KubernetesNamespace));
+            new FakeKubernetesApi().AddNamespace(deployment.ResolvedPlacement.KubernetesNamespace));
 
         var first = await ApplyAsync(api, deployment);
         var verified = await ApplyAsync(api, deployment);
@@ -142,8 +141,10 @@ public sealed class WebServiceSecretRotationTests(
                         Config = request.Body.Spec.Config with
                         {
                             EnvironmentVariables = ImmutableDictionary<string, string>.Empty.Add("MODE", PlainValue),
-                            SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReferenceDto>
-                                .Empty.Add("TOKEN", new SecretEnvironmentReferenceDto(secret.Id, "token")),
+                            SecretEnvironmentReferences
+                            = ImmutableDictionary<string, SecretEnvironmentReferenceDto>.Empty.Add(
+                                "TOKEN",
+                                new SecretEnvironmentReferenceDto(secret.Id, "token")),
                         },
                     },
                     request.Body.Tags,

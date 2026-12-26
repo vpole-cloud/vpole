@@ -62,20 +62,18 @@ internal sealed class GitActorTransactions(
         AppendTenantAuditRecords appendAuditRecords
     ) : IActorTransaction
     {
-        public async Task<EnterActorOutcome> EnterAsync(
-            IClientSessionHandle session,
-            CancellationToken cancellationToken) =>
-            await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(
-                    removal.Authority.TenantId,
-                    removal.Resource.Address.Kind,
-                    removal.Resource.ResourceId,
-                    Lifecycle: removal.Authority,
-                    LifecycleEffect: GitLifecycleMutationEffect.Remove),
-                session,
-                cancellationToken)
-                ? new ActorEntered()
-                : new GitActorDeclined(new GitOperationResult(removal.Resource.ResourceId, new StaleGitExecution()));
+        public async Task<EnterActorOutcome>
+            EnterAsync(IClientSessionHandle session, CancellationToken cancellationToken) => await git.AuthorizeAsync(
+            new AuthorizeGitResourceMutationRequest(
+                removal.Authority.TenantId,
+                removal.Resource.Address.Kind,
+                removal.Resource.ResourceId,
+                Lifecycle: removal.Authority,
+                LifecycleEffect: GitLifecycleMutationEffect.Remove),
+            session,
+            cancellationToken)
+            ? new ActorEntered()
+            : new GitActorDeclined(new GitOperationResult(removal.Resource.ResourceId, new StaleGitExecution()));
 
         public async Task<CompleteActorOutcome> CompleteAsync(
             ActorMutation mutation,

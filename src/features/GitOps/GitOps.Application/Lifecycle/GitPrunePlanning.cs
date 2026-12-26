@@ -57,8 +57,9 @@ public sealed class GitPrunePlanning(
                     return tx.Abort(new StaleGitExecution());
                 var source = await sources.Find(tx.Session, GitRepositoryFilters.SourceRevision(run.Stamp))
                     .SingleAsync(token);
-                var owned = await inventory
-                    .Find(tx.Session, ManagedDeclarationFilters.SourceInventory(source.TenantId, source.Id))
+                var owned = await inventory.Find(
+                        tx.Session,
+                        ManagedDeclarationFilters.SourceInventory(source.TenantId, source.Id))
                     .ToListAsync(token);
                 var started = await startedRemovals.FindAsync(run.Stamp.Source, owned, tx.Session, token);
                 var declared = accepted.Snapshot.Resources.Select(item => (item.Kind, item.ResourceId)).ToHashSet();

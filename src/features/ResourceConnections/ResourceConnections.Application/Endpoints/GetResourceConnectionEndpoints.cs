@@ -38,16 +38,17 @@ public sealed record GetResourceConnectionEndpointsRequest(
 
     string ITenantNamedResourceOperation.ResourceTypeField => "resourceType";
 
-    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets => SourceResourceType is null
-        ? []
-        :
-        [
-            ResourceTarget.Named(
-                SourceResourceType,
-                SourceResourceId ?? "",
-                ResourceConnectionsPermissions.Read,
-                "sourceResourceType"),
-        ];
+    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>
+        SourceResourceType is null
+            ? []
+            :
+            [
+                ResourceTarget.Named(
+                    SourceResourceType,
+                    SourceResourceId ?? "",
+                    ResourceConnectionsPermissions.Read,
+                    "sourceResourceType"),
+            ];
 }
 
 public sealed record ConnectionEndpointMetadata(

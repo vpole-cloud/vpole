@@ -69,7 +69,9 @@ public sealed class SeaweedFSDeploymentObserverTests
         using var scenario = new SeaweedFSKubernetesScenario(SeaweedFSMode.Replicated);
         AddCluster(scenario, 3);
         var withoutMetadata = await ObserveAsync(scenario);
-        Assert.Equal((false, 15, 12), (withoutMetadata.Ready, withoutMetadata.DesiredReplicas, withoutMetadata.ReadyReplicas));
+        Assert.Equal(
+            (false, 15, 12),
+            (withoutMetadata.Ready, withoutMetadata.DesiredReplicas, withoutMetadata.ReadyReplicas));
 
         AddMetadata(scenario, 3);
         scenario.Modify("seaweeds", scenario.Name, cluster => cluster["status"]!["filer"]!["readyReplicas"] = 2);

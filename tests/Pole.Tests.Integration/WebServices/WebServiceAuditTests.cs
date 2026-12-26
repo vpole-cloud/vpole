@@ -70,25 +70,22 @@ public sealed class WebServiceAuditTests(
                 },
             })).AssertSuccess();
         (await Mediator.Send(
-                new UpdateWebServiceRequest(
-                    created.WebServiceId,
-                    new UpdateWebServiceRequestBody(
-                        request.Body.Spec,
-                        request.Body.Tags,
-                        request.Body.Exposure,
-                        Replicas: 4),
-                    Data.TenantId,
-                    Data.User)))
-            .AssertSuccess();
+            new UpdateWebServiceRequest(
+                created.WebServiceId,
+                new UpdateWebServiceRequestBody(
+                    request.Body.Spec,
+                    request.Body.Tags,
+                    request.Body.Exposure,
+                    Replicas: 4),
+                Data.TenantId,
+                Data.User))).AssertSuccess();
 
         var records = await RecordsAsync(created.WebServiceId);
         Assert.Equal(
             ["pole/web-service.created", "pole/web-service.updated"],
             records.Select(record => record.ActionId));
         Assert.Contains(new AuditChangeRecord("replicas", new AuditChangeValuesRecord(null, "3")), records[0].Changes);
-        Assert.Equal(
-            [new AuditChangeRecord("replicas", new AuditChangeValuesRecord("3", "4"))],
-            records[1].Changes);
+        Assert.Equal([new AuditChangeRecord("replicas", new AuditChangeValuesRecord("3", "4"))], records[1].Changes);
     }
 
     [Fact]
@@ -105,23 +102,21 @@ public sealed class WebServiceAuditTests(
                     .Set(item => item.CompletedAtUtc, DateTime.UtcNow));
         var spec = TestData.ValidWebServiceSpec();
         (await Mediator.Send(
-                new UpdateWebServiceRequest(
-                    created.WebServiceId,
-                    new UpdateWebServiceRequestBody(
-                        spec with { Image = spec.Image! with { Tag = "1.28" } },
-                        [],
-                        WebServiceExposureMode.Public,
-                        Replicas: 2),
-                    Data.TenantId,
-                    Data.User)))
-            .AssertSuccess();
+            new UpdateWebServiceRequest(
+                created.WebServiceId,
+                new UpdateWebServiceRequestBody(
+                    spec with { Image = spec.Image! with { Tag = "1.28" } },
+                    [],
+                    WebServiceExposureMode.Public,
+                    Replicas: 2),
+                Data.TenantId,
+                Data.User))).AssertSuccess();
         (await Mediator.Send(
-                new RollbackWebServiceRequest(
-                    created.WebServiceId,
-                    new RollbackWebServiceRequestBody(1, 2),
-                    Data.TenantId,
-                    Data.User)))
-            .AssertSuccess();
+            new RollbackWebServiceRequest(
+                created.WebServiceId,
+                new RollbackWebServiceRequestBody(1, 2),
+                Data.TenantId,
+                Data.User))).AssertSuccess();
 
         var records = await RecordsAsync(created.WebServiceId);
         Assert.Equal(
@@ -149,23 +144,21 @@ public sealed class WebServiceAuditTests(
                     .Set(item => item.Outcome, WebServiceReleaseOutcome.Succeeded)
                     .Set(item => item.CompletedAtUtc, DateTime.UtcNow));
         (await Mediator.Send(
-                new UpdateWebServiceRequest(
-                    created.WebServiceId,
-                    new UpdateWebServiceRequestBody(
-                        open with { Image = open.Image! with { Tag = "1.28" }, InternetAccess = false },
-                        [],
-                        WebServiceExposureMode.Public,
-                        Replicas: 2),
-                    Data.TenantId,
-                    Data.User)))
-            .AssertSuccess();
+            new UpdateWebServiceRequest(
+                created.WebServiceId,
+                new UpdateWebServiceRequestBody(
+                    open with { Image = open.Image! with { Tag = "1.28" }, InternetAccess = false },
+                    [],
+                    WebServiceExposureMode.Public,
+                    Replicas: 2),
+                Data.TenantId,
+                Data.User))).AssertSuccess();
         (await Mediator.Send(
-                new RollbackWebServiceRequest(
-                    created.WebServiceId,
-                    new RollbackWebServiceRequestBody(1, 2),
-                    Data.TenantId,
-                    Data.User)))
-            .AssertSuccess();
+            new RollbackWebServiceRequest(
+                created.WebServiceId,
+                new RollbackWebServiceRequestBody(1, 2),
+                Data.TenantId,
+                Data.User))).AssertSuccess();
 
         var records = await RecordsAsync(created.WebServiceId);
         Assert.Contains(
@@ -177,10 +170,7 @@ public sealed class WebServiceAuditTests(
         Assert.Equal(
             [new AuditChangeRecord("image.tag", new AuditChangeValuesRecord("1.28", "1.27"))],
             records[2].Changes);
-        var service = await Fixture.Database
-            .WebServices()
-            .Find(item => item.Id == created.WebServiceId)
-            .SingleAsync();
+        var service = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
         Assert.False(service.Spec.InternetAccess);
     }
 
@@ -196,10 +186,7 @@ public sealed class WebServiceAuditTests(
                 Builders<WebService>.Update.Unset(item => item.Spec.InternetAccess));
         Assert.Equal(1, removed.ModifiedCount);
 
-        var service = await Fixture.Database
-            .WebServices()
-            .Find(item => item.Id == created.WebServiceId)
-            .SingleAsync();
+        var service = await Fixture.Database.WebServices().Find(item => item.Id == created.WebServiceId).SingleAsync();
 
         Assert.False(service.Spec.InternetAccess);
     }
@@ -214,17 +201,17 @@ public sealed class WebServiceAuditTests(
             Current = new TenantContext(Data.TenantId, "Test", TenantRole.Member, ResourceGroupRoles.None),
         };
         var handler = ActivatorUtilities.CreateInstance<UpdateWebServiceImageTagHandler>(
-                    Services,
+            Services,
+            context,
+            new ResourceGroupAuthorizer(
+                new TenantPermissionEvaluator(
                     context,
-                    new ResourceGroupAuthorizer(
-                        new TenantPermissionEvaluator(
-                            context,
-                            Services.GetRequiredService<TenantPermissionCatalog>(),
-                            new MembershipResourceGroupAccessResolver()),
-                        Services.GetRequiredService<TenantPermissionCatalog>(),
-                        Services.GetRequiredService<ResourceGroupLocators>(),
-                        new AuthorizedNames(),
-                        Services));
+                    Services.GetRequiredService<TenantPermissionCatalog>(),
+                    new MembershipResourceGroupAccessResolver()),
+                Services.GetRequiredService<TenantPermissionCatalog>(),
+                Services.GetRequiredService<ResourceGroupLocators>(),
+                new AuthorizedNames(),
+                Services));
 
         var outcome = await handler.HandleAsync(
             new UpdateWebServiceImageTagRequest(

@@ -26,12 +26,13 @@ internal sealed class NameLabels<T>(
     {
         var name = getName(item);
         var shown = Shown(item);
-        return Appearance(shown).Length == 0 || !string.Equals(shown, name, StringComparison.Ordinal) || items.Any(other =>
-            !ReferenceEquals(other, item) &&
-            (string.Equals(getId(other), name, StringComparison.OrdinalIgnoreCase) || string.Equals(
-                Appearance(shown),
-                Appearance(Shown(other)),
-                StringComparison.OrdinalIgnoreCase)));
+        return Appearance(shown).Length == 0 || !string.Equals(shown, name, StringComparison.Ordinal) ||
+            items.Any(other =>
+                !ReferenceEquals(other, item) &&
+                (string.Equals(getId(other), name, StringComparison.OrdinalIgnoreCase) || string.Equals(
+                    Appearance(shown),
+                    Appearance(Shown(other)),
+                    StringComparison.OrdinalIgnoreCase)));
     }
 
     private string Shown(T item) => CliConsoleText.SafeValue(getName(item), MaximumLength);

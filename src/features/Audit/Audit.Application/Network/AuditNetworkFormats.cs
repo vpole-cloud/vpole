@@ -43,10 +43,8 @@ internal static class AuditNetworkFormats
     };
 
     /// <summary>An AS number as <c>AS15169</c>, whether the file stores a number or the prefixed text.</summary>
-    private static string? AsNumber(string? value) =>
-        value is null ? null
-        : value.StartsWith("AS", StringComparison.OrdinalIgnoreCase) ? "AS" + value[2..]
-        : "AS" + value;
+    private static string? AsNumber(string? value) => value is null ? null :
+        value.StartsWith("AS", StringComparison.OrdinalIgnoreCase) ? "AS" + value[2..] : "AS" + value;
 
     private static string? Text(object? node, params object[] path)
     {

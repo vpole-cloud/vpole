@@ -82,18 +82,18 @@ public sealed class RequestBackupRestore(
 
         async Task<RequestBackupRestoreOutcome> VerifyTargetAsync(BackupRestoreProfiles profiles) =>
             await verify.ExecuteAsync(archive, command.Selection, ct) switch
-        {
-            BackupRestoreTargetAvailable => await PersistAsync(profiles),
-            BackupRestoreCopyUnavailable error => error,
-            BackupRestoreTimeUnavailable error => error,
-            BackupRestoreTimeUnsupported error => error,
-            BackupSourceUnsupported error => error,
-            BackupCatalogCredentialUnavailable error => error,
-            BackupCatalogAccessDenied error => error,
-            BackupCatalogUnavailable error => error,
-            BackupCatalogUnreadable error => error,
-            BackupCatalogTimeout error => error,
-        };
+            {
+                BackupRestoreTargetAvailable => await PersistAsync(profiles),
+                BackupRestoreCopyUnavailable error => error,
+                BackupRestoreTimeUnavailable error => error,
+                BackupRestoreTimeUnsupported error => error,
+                BackupSourceUnsupported error => error,
+                BackupCatalogCredentialUnavailable error => error,
+                BackupCatalogAccessDenied error => error,
+                BackupCatalogUnavailable error => error,
+                BackupCatalogUnreadable error => error,
+                BackupCatalogTimeout error => error,
+            };
 
         async Task<RequestBackupRestoreOutcome> PersistAsync(BackupRestoreProfiles profiles)
         {

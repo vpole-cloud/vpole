@@ -44,8 +44,9 @@ public sealed class AuditTimelineReadScopeIndexTests(
         var resources = Enumerable.Range(0, 10).Select(_ => ObjectId.GenerateNewId().ToString()).ToArray();
         var records = new List<TenantAuditRecord>();
         for (var resource = 0; resource < resources.Length; resource++)
-            for (var index = 0; index < 200; index++)
-                records.Add(Record(
+        for (var index = 0; index < 200; index++)
+            records.Add(
+                Record(
                     Now.AddMinutes(-index * 10 - resource),
                     [
                         new AuditSubjectRecord(ResourceType, resources[resource], "r", groups[resource], null),
@@ -53,7 +54,8 @@ public sealed class AuditTimelineReadScopeIndexTests(
                             ResourceType,
                             resources[(resource + 1) % resources.Length],
                             "related",
-                            groups[(resource + 1) % groups.Length], null),
+                            groups[(resource + 1) % groups.Length],
+                            null),
                     ]));
         await fixture.Records.InsertManyAsync(records);
         var scope = kind switch

@@ -42,21 +42,22 @@ public sealed class SourceBuildJobReadScopeIndexTests(
         var jobs = new List<SourceBuildJob>();
         foreach (var tenant in tenants)
             for (var index = 0; index < 1000; index++)
-                jobs.Add(SourceBuildJobFactory.CreateManual(
-                    tenant,
-                    groups[index % groups.Length],
-                    ObjectId.GenerateNewId().ToString(),
-                    ObjectId.GenerateNewId().ToString(),
-                    ObjectId.GenerateNewId().ToString(),
-                    "main",
-                    "abc123",
-                    new SourceBuildInputVersion(1, 1, 1),
-                    new SourceBuildRecipe("FROM scratch"),
-                    "user",
-                    null,
-                    new SourceBuildJobFactory.CreateOptions(
+                jobs.Add(
+                    SourceBuildJobFactory.CreateManual(
+                        tenant,
+                        groups[index % groups.Length],
                         ObjectId.GenerateNewId().ToString(),
-                        start.AddMinutes(index))));
+                        ObjectId.GenerateNewId().ToString(),
+                        ObjectId.GenerateNewId().ToString(),
+                        "main",
+                        "abc123",
+                        new SourceBuildInputVersion(1, 1, 1),
+                        new SourceBuildRecipe("FROM scratch"),
+                        "user",
+                        null,
+                        new SourceBuildJobFactory.CreateOptions(
+                            ObjectId.GenerateNewId().ToString(),
+                            start.AddMinutes(index))));
         await Fixture.Database.GetCollection<SourceBuildJob>("SourceBuildJobs").InsertManyAsync(jobs);
         var scope = kind switch
         {

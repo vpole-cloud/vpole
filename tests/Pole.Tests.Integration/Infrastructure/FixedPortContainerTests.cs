@@ -72,21 +72,27 @@ public sealed class FixedPortContainerTests : IDisposable
         Assert.Empty(Directory.GetFiles(_evidence));
     }
 
-    private static ContainerBuilder Redis(int port) =>
-        new ContainerBuilder("redis:7.4-alpine").WithTestOwnership(TestRunIdentity.Create())
-            .WithPortBinding(port, 6379)
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(6379));
+    private static ContainerBuilder Redis(int port) => new ContainerBuilder("redis:7.4-alpine")
+        .WithTestOwnership(TestRunIdentity.Create())
+        .WithPortBinding(port, 6379)
+        .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(6379));
 
     private static async Task KillAsync(IContainer container, CancellationToken cancellationToken)
     {
-        using var client = TestcontainersSettings.OS.DockerEndpointAuthConfig.GetDockerClientBuilder(Guid.Empty).Build();
+        using var client = TestcontainersSettings.OS
+            .DockerEndpointAuthConfig
+            .GetDockerClientBuilder(Guid.Empty)
+            .Build();
         await client.Containers.KillContainerAsync(container.Id, new(), cancellationToken);
     }
 
     /// <summary>Asks the runtime, because the disposed container object no longer knows its ID.</summary>
     private static async Task AssertRemovedAsync(string containerId)
     {
-        using var client = TestcontainersSettings.OS.DockerEndpointAuthConfig.GetDockerClientBuilder(Guid.Empty).Build();
+        using var client = TestcontainersSettings.OS
+            .DockerEndpointAuthConfig
+            .GetDockerClientBuilder(Guid.Empty)
+            .Build();
         await Assert.ThrowsAsync<DockerContainerNotFoundException>(() =>
             client.Containers.InspectContainerAsync(containerId));
     }
@@ -106,7 +112,10 @@ public sealed class FixedPortContainerTests : IDisposable
 
     private static int Port(TcpListener listener) => ((IPEndPoint)listener.LocalEndpoint).Port;
 
-    private sealed class PortTakenOnceFixture(TcpListener holder, string evidence) : Testing.MongoReplicaSetFixture
+    private sealed class PortTakenOnceFixture(
+        TcpListener holder,
+        string evidence
+    ) : Testing.MongoReplicaSetFixture
     {
         public List<string> Created { get; } = [];
 

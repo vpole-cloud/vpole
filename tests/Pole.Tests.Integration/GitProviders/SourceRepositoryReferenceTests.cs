@@ -77,7 +77,8 @@ public sealed class SourceRepositoryReferenceTests(
                 admission,
                 default)).Value);
         var deletion = Delete();
-        Assert.IsType<SourceRepositoryDeleted>((await deletion.InvokeAsync(repository.TenantId, repository.Id, TestAuditActors.User)).Value);
+        Assert.IsType<SourceRepositoryDeleted>(
+            (await deletion.InvokeAsync(repository.TenantId, repository.Id, TestAuditActors.User)).Value);
 
         var error = await Assert.ThrowsAsync<MongoCommandException>(() => references.FenceAsync(
             new FenceSourceRepositoryRequest(repository.TenantId, repository.Id, repository.Revision),

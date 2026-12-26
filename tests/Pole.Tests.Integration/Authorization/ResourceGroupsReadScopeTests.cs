@@ -55,9 +55,7 @@ public sealed class ResourceGroupsReadScopeTests(
 
         Assert.Equal(2, first.TotalCount);
         Assert.Equal(2, second.TotalCount);
-        Assert.Equal(
-            new[] { visibleA.Id, visibleC.Id }.Order(),
-            first.Ids.Concat(second.Ids).Order());
+        Assert.Equal(new[] { visibleA.Id, visibleC.Id }.Order(), first.Ids.Concat(second.Ids).Order());
     }
 
     [Fact]
@@ -113,7 +111,8 @@ public sealed class ResourceGroupsReadScopeTests(
                 [hidden.Id] = TenantRole.Owner,
                 [visibleC.Id] = TenantRole.Owner,
             });
-        var groups = await Fixture.DbContext.ResourceGroups.CountDocumentsAsync(group => group.TenantId == Data.TenantId);
+        var groups
+            = await Fixture.DbContext.ResourceGroups.CountDocumentsAsync(group => group.TenantId == Data.TenantId);
 
         var refused = await SendAsync(HttpMethod.Post, Route, body, HttpStatusCode.Forbidden);
 
@@ -169,7 +168,8 @@ public sealed class ResourceGroupsReadScopeTests(
     private async Task<string> StoredStateAsync(string groupId)
     {
         var group = await Fixture.DbContext.ResourceGroups.Find(item => item.Id == groupId).SingleAsync();
-        var scopes = await Fixture.DbContext.IsolationScopes.CountDocumentsAsync(scope => scope.ResourceGroupId == groupId);
+        var scopes = await Fixture.DbContext.IsolationScopes.CountDocumentsAsync(scope =>
+            scope.ResourceGroupId == groupId);
         return $"revision={group.Revision};lifecycle={group.Lifecycle.GetType().Name};" +
             $"description={group.Description};scopes={scopes}";
     }
@@ -179,14 +179,19 @@ public sealed class ResourceGroupsReadScopeTests(
         var route = $"{Route}?pageNumber={pageNumber}&pageSize=1";
         var body = await SendAsync(HttpMethod.Get, route, null, HttpStatusCode.OK);
         using var document = JsonDocument.Parse(body);
-        var ids = document.RootElement.GetProperty("items")
+        var ids = document.RootElement
+            .GetProperty("items")
             .EnumerateArray()
             .Select(item => item.GetProperty("id").GetString()!)
             .ToArray();
         return (ids, document.RootElement.GetProperty("totalCount").GetInt64());
     }
 
-    private async Task<string> SendAsync(HttpMethod method, string route, object? body, HttpStatusCode expected)
+    private async Task<string> SendAsync(
+        HttpMethod method,
+        string route,
+        object? body,
+        HttpStatusCode expected)
     {
         using var request = new HttpRequestMessage(method, route);
         if (body is not null)

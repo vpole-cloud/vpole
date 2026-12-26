@@ -175,22 +175,24 @@ public sealed class TelemetryBindingWrites(
 
             // Without a registration the resource is gone, and its cleanup removes the binding.
             if (await FenceAsync(command.TenantId, command.ResourceType, command.ResourceId, session, token) is not
-                { } resource ||
-                await LoadAsync(command.TenantId, command.ResourceType, command.ResourceId, session, token) is not
-                    { } current)
+                    { } resource || await LoadAsync(
+                    command.TenantId,
+                    command.ResourceType,
+                    command.ResourceId,
+                    session,
+                    token) is not { } current)
                 return transaction.Abort(new TelemetryBindingMissing());
             if (!await AllowsChangeAsync(current, session, token))
                 return transaction.Abort(new TelemetryBindingGitOwned());
-            if (current.Revision != command.ExpectedRevision ||
-                (await bindings.DeleteOneAsync(
+            if (current.Revision != command.ExpectedRevision || (await bindings.DeleteOneAsync(
                     session,
                     TelemetryBindingFilters.AtRevision(current),
                     cancellationToken: token)).DeletedCount != 1)
                 return transaction.Abort(new TelemetryBindingRevisionConflict());
 
             await outbox(session, [EffectiveTelemetryNotifications.Changed(current)], token);
-            return await actor.CompleteAsync(TelemetryBindingAudit.Removed(resource), session, token) is
-                ActorDeclined notCompleted
+            return await actor.CompleteAsync(TelemetryBindingAudit.Removed(resource), session, token) is ActorDeclined
+                notCompleted
                 ? transaction.Abort(notCompleted)
                 : transaction.Commit(new TelemetryBindingRemoved());
         },

@@ -30,7 +30,8 @@ public sealed class ResourceEgressPolicyTests
     private static readonly ResourceEgressRules DatabaseRules = new(
         [NetworkPort.Create(5432)],
         [DeploymentTargetNetworkDestinationsDto.KubernetesApiName],
-        [DeploymentTargetNetworkDestinationsDto.BackupStorageName], InternetAccess: false);
+        [DeploymentTargetNetworkDestinationsDto.BackupStorageName],
+        InternetAccess: false);
 
     private readonly FakeKubernetesApi _api = new FakeKubernetesApi().AddNamespace(Namespace);
     private int _setUpReplacements;
@@ -38,9 +39,8 @@ public sealed class ResourceEgressPolicyTests
     private ResourceDeployment _deployment = Deployment();
 
     private DeploymentTargetNetworkDestinationsDto _destinations = Destinations(
-        (DeploymentTargetNetworkDestinationsDto.KubernetesApiName, new DeploymentTargetCidrNetworkDestinationDto(
-            ["192.0.2.10/32", "192.0.2.11/32"],
-            [6443])));
+        (DeploymentTargetNetworkDestinationsDto.KubernetesApiName,
+            new DeploymentTargetCidrNetworkDestinationDto(["192.0.2.10/32", "192.0.2.11/32"], [6443])));
 
     [Fact]
     public async Task Apply_OpensOnlyOwnPodsAndConfiguredDestinations()
@@ -239,7 +239,10 @@ public sealed class ResourceEgressPolicyTests
         var late = ReconcileAsync(DatabaseRules);
         await create.Reached;
         RequestDeletion();
-        _api.Modify<V1NetworkPolicy>(Namespace, PolicyName, policy => policy.Metadata.Labels["example.com/extra"] = "yes");
+        _api.Modify<V1NetworkPolicy>(
+            Namespace,
+            PolicyName,
+            policy => policy.Metadata.Labels["example.com/extra"] = "yes");
         create.Release();
 
         Assert.IsType<ResourceEgressPolicyNotApplied>((await late).Value);
@@ -443,7 +446,9 @@ public sealed class ResourceEgressPolicyTests
     [Fact]
     public async Task KubernetesFailure_IsRetryable()
     {
-        _api.Fail(request => request.Path.EndsWith("/networkpolicies", StringComparison.Ordinal), HttpStatusCode.Forbidden);
+        _api.Fail(
+            request => request.Path.EndsWith("/networkpolicies", StringComparison.Ordinal),
+            HttpStatusCode.Forbidden);
 
         var outcome = await ReconcileAsync(DatabaseRules);
 
@@ -487,46 +492,98 @@ public sealed class ResourceEgressPolicyTests
         var port = egress[0]!["ports"]![0]!;
         switch (difference)
         {
-            case "rule": egress.Add(new JsonObject()); break;
-            case "missing-rule": egress.RemoveAt(1); break;
-            case "no-rules": spec.AsObject().Remove("egress"); break;
-            case "rule-order": spec["egress"] = new JsonArray(egress[1]!.DeepClone(), egress[0]!.DeepClone()); break;
-            case "ingress-rule": spec["ingress"] = new JsonArray(new JsonObject()); break;
-            case "port": port["port"] = 5433; break;
-            case "port-range": port["endPort"] = 65535; break;
-            case "protocol": port["protocol"] = "UDP"; break;
-            case "no-protocol": port.AsObject().Remove("protocol"); break;
-            case "no-ports": egress[0]!.AsObject().Remove("ports"); break;
-            case "peer": egress[1]!["to"]![0]!["ipBlock"]!["cidr"] = "0.0.0.0/0"; break;
-            case "empty-peers": egress[0]!["to"] = new JsonArray(); break;
-            case "policy-types": spec["policyTypes"] = new JsonArray("Ingress", "Egress"); break;
-            case "no-policy-types": spec.AsObject().Remove("policyTypes"); break;
-            case "selector": spec["podSelector"] = new JsonObject(); break;
+            case "rule":
+                egress.Add(new JsonObject());
+                break;
+            case "missing-rule":
+                egress.RemoveAt(1);
+                break;
+            case "no-rules":
+                spec.AsObject().Remove("egress");
+                break;
+            case "rule-order":
+                spec["egress"] = new JsonArray(egress[1]!.DeepClone(), egress[0]!.DeepClone());
+                break;
+            case "ingress-rule":
+                spec["ingress"] = new JsonArray(new JsonObject());
+                break;
+            case "port":
+                port["port"] = 5433;
+                break;
+            case "port-range":
+                port["endPort"] = 65535;
+                break;
+            case "protocol":
+                port["protocol"] = "UDP";
+                break;
+            case "no-protocol":
+                port.AsObject().Remove("protocol");
+                break;
+            case "no-ports":
+                egress[0]!.AsObject().Remove("ports");
+                break;
+            case "peer":
+                egress[1]!["to"]![0]!["ipBlock"]!["cidr"] = "0.0.0.0/0";
+                break;
+            case "empty-peers":
+                egress[0]!["to"] = new JsonArray();
+                break;
+            case "policy-types":
+                spec["policyTypes"] = new JsonArray("Ingress", "Egress");
+                break;
+            case "no-policy-types":
+                spec.AsObject().Remove("policyTypes");
+                break;
+            case "selector":
+                spec["podSelector"] = new JsonObject();
+                break;
             case "selector-expression":
                 spec["podSelector"]!["matchExpressions"] = new JsonArray(
                     new JsonObject { ["key"] = "app", ["operator"] = "DoesNotExist" });
                 break;
-            case "extra-label": metadata["labels"]!["example.com/extra"] = "yes"; break;
-            case "extra-annotation": annotations["example.com/extra"] = "yes"; break;
-            case "older-generation": annotations[PoleMetadataKeys.DeploymentGeneration] = "0"; break;
-            case "newer-generation": annotations[PoleMetadataKeys.DeploymentGeneration] = "99"; break;
+            case "extra-label":
+                metadata["labels"]!["example.com/extra"] = "yes";
+                break;
+            case "extra-annotation":
+                annotations["example.com/extra"] = "yes";
+                break;
+            case "older-generation":
+                annotations[PoleMetadataKeys.DeploymentGeneration] = "0";
+                break;
+            case "newer-generation":
+                annotations[PoleMetadataKeys.DeploymentGeneration] = "99";
+                break;
             case "older-target-revision":
                 annotations[ResourcePolicyMetadata.TargetConfigurationRevisionAnnotation] = "1";
                 break;
             case "newer-target-revision":
                 annotations[ResourcePolicyMetadata.TargetConfigurationRevisionAnnotation] = "99";
                 break;
-            case "foreign": metadata["labels"]![ResourcePolicyMetadata.PolicyPurposeLabel] = "foreign"; break;
+            case "foreign":
+                metadata["labels"]![ResourcePolicyMetadata.PolicyPurposeLabel] = "foreign";
+                break;
             case "owner":
                 metadata["ownerReferences"] = new JsonArray(
-                    new JsonObject { ["apiVersion"] = "v1", ["kind"] = "ConfigMap", ["name"] = "owner", ["uid"] = "uid" });
+                    new JsonObject
+                        { ["apiVersion"] = "v1", ["kind"] = "ConfigMap", ["name"] = "owner", ["uid"] = "uid" });
                 break;
-            case "finalizer": metadata["finalizers"] = new JsonArray("example.com/keep"); break;
-            case "unknown-spec-field": spec["future"] = "x"; break;
-            case "unknown-rule-field": egress[0]!["future"] = "x"; break;
-            case "unknown-metadata-field": metadata["future"] = "x"; break;
-            case "unknown-field": policy["future"] = "x"; break;
-            default: throw new ArgumentOutOfRangeException(nameof(difference), difference, null);
+            case "finalizer":
+                metadata["finalizers"] = new JsonArray("example.com/keep");
+                break;
+            case "unknown-spec-field":
+                spec["future"] = "x";
+                break;
+            case "unknown-rule-field":
+                egress[0]!["future"] = "x";
+                break;
+            case "unknown-metadata-field":
+                metadata["future"] = "x";
+                break;
+            case "unknown-field":
+                policy["future"] = "x";
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(difference), difference, null);
         }
     }
 
@@ -539,8 +596,8 @@ public sealed class ResourceEgressPolicyTests
             new KubernetesResourcePolicyWriter(
                 (_, _) => Task.FromResult<ResourceDeployment?>(_deployment),
                 (_, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target()),
-                (_, _) =>
-                    Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()),
+                (_, _) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(
+                    new RuntimeCellIngressBaselineReady()),
                 new FixedClientProvider(kubernetes)));
         return await subject.InvokeAsync(
             new ResourceEgressPolicyRequest(

@@ -327,7 +327,10 @@ public sealed class ResourceRegistrationIntegrationTests(
                 new RegisterResourceRequest(
                     TenantId: owner.TenantId,
                     ResourceGroupId: owner.Id,
-                    Resource: new ResourceRegistrationDescriptor(WebServiceType, resourceId, resourceId.ToUpperInvariant())),
+                    Resource: new ResourceRegistrationDescriptor(
+                        WebServiceType,
+                        resourceId,
+                        resourceId.ToUpperInvariant())),
                 session: session,
                 cancellationToken: cancellationToken));
         var load = Services.GetRequiredService<LoadRegisteredResources>();

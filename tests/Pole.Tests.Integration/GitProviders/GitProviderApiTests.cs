@@ -194,7 +194,14 @@ public sealed class GitProviderApiTests(
         Assert.Equal(AuditRecordVisibility.ResourceReaders, record.Visibility);
         Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
         Assert.Equal(
-            [new AuditSubjectRecord("pole/git-provider-connection", connectionId, connection.TechnicalName, null, null)],
+            [
+                new AuditSubjectRecord(
+                    "pole/git-provider-connection",
+                    connectionId,
+                    connection.TechnicalName,
+                    null,
+                    null)
+            ],
             record.Subjects);
         Assert.Equal(
             [
@@ -276,7 +283,9 @@ public sealed class GitProviderApiTests(
         Assert.Equal(existing.Id, await ConfirmAsync(await Client.GetAsync(OAuthCallbackUrl(repeated.OAuthState))));
         var record = Assert.Single(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, existing.Id));
         Assert.Equal("pole/git-provider-connection.connected", record.ActionId);
-        Assert.Contains(new AuditChangeRecord("account", new AuditChangeValuesRecord("old-login", "lsbV")), record.Changes);
+        Assert.Contains(
+            new AuditChangeRecord("account", new AuditChangeValuesRecord("old-login", "lsbV")),
+            record.Changes);
     }
 
     [Fact]
@@ -366,13 +375,15 @@ public sealed class GitProviderApiTests(
         Assert.Equal(
             ["pole/source-repository.linked", "pole/source-repository.removed"],
             repositoryRecords.Select(record => record.ActionId));
-        Assert.All(repositoryRecords, record =>
-        {
-            Assert.Equal(user, record.Actor);
-            Assert.Equal(
-                [new AuditSubjectRecord("pole/source-repository", linked.Id, "application", null, null)],
-                record.Subjects);
-        });
+        Assert.All(
+            repositoryRecords,
+            record =>
+            {
+                Assert.Equal(user, record.Actor);
+                Assert.Equal(
+                    [new AuditSubjectRecord("pole/source-repository", linked.Id, "application", null, null)],
+                    record.Subjects);
+            });
         Assert.Equal(
             [
                 new AuditChangeRecord("repository", new AuditChangeValuesRecord(null, "lsbV/pole-dotnet-sample")),

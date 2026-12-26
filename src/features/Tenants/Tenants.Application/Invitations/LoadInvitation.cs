@@ -39,7 +39,8 @@ public sealed class MongoLoadInvitation(
                 valid.Tenant.Name,
                 valid.Invitation.Email,
                 valid.Invitation.Role,
-                valid.Invitation.ResourceGroupRoles
+                valid.Invitation
+                    .ResourceGroupRoles
                     .Select(role => new InvitationPreviewGroupRoleDto(
                         valid.ResourceGroupNames[role.ResourceGroupId],
                         role.Role))

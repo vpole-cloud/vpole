@@ -25,6 +25,5 @@ public sealed record PlatformAuditRecord(
     ImmutableList<AuditSubjectRecord> Subjects,
     AuditActorRecord Actor,
     ImmutableList<AuditChangeRecord> Changes,
-    [property: BsonIgnoreIfNull]
-    AuditRequestContextRecord? RequestContext
+    [property: BsonIgnoreIfNull] AuditRequestContextRecord? RequestContext
 );

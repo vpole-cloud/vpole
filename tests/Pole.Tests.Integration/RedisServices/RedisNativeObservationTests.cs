@@ -101,7 +101,9 @@ public sealed class RedisNativeObservationTests
         using var api = new RedisNativeTestApi();
         using var client = NativeWatchTestClient.Create(api);
         var observer = new RedisResourceDeploymentObserver(
-            (_, _, _) => Task.FromResult<Redis?>(Resource),
+            (
+                _, _,
+                _) => Task.FromResult<Redis?>(Resource),
             new ClientProvider(() => client));
 
         var brief = Assert.IsType<ObservedWorkload>(await observer.ObserveWithoutEventsAsync(Context.Deployment));

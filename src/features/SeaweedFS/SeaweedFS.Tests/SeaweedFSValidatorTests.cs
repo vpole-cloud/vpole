@@ -200,12 +200,7 @@ public sealed class SeaweedFSValidatorTests
         IValidator<T> validator,
         T accepted,
         Func<T, T>[] acceptedChanges,
-        Func<T, T>[] rejectedChanges) => Check(
-        validator,
-        accepted,
-        value => value,
-        acceptedChanges,
-        rejectedChanges);
+        Func<T, T>[] rejectedChanges) => Check(validator, accepted, value => value, acceptedChanges, rejectedChanges);
 
     private static void Check<TRequest, T>(
         IValidator<TRequest> validator,

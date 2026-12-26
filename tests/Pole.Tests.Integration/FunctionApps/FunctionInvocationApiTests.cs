@@ -67,7 +67,8 @@ public sealed class FunctionInvocationApiTests(
         var history = await Mediator.Send(new GetFunctionInvocationsRequest(appId, 50, Data.TenantId));
         var items = history.RequireSuccess();
         Assert.Equal(failed.Id, Assert.Single(items).Id);
-        var retried = await Mediator.Send(new RetryFunctionInvocationRequest(appId, failed.Id, Data.TenantId, Data.User));
+        var retried = await Mediator.Send(
+            new RetryFunctionInvocationRequest(appId, failed.Id, Data.TenantId, Data.User));
         var response = retried.RequireSuccess();
         Assert.Equal(2, response.NextAttemptNumber);
         var stored = await DbContext.FunctionInvocations.Find(candidate => candidate.Id == failed.Id).SingleAsync();
@@ -166,7 +167,8 @@ public sealed class FunctionInvocationApiTests(
             timer.UpdatedAtUtc.AddSeconds(2));
         await DbContext.FunctionInvocations.InsertManyAsync([failed, active]);
 
-        var result = await Mediator.Send(new RetryFunctionInvocationRequest(appId, failed.Id, Data.TenantId, Data.User));
+        var result = await Mediator.Send(
+            new RetryFunctionInvocationRequest(appId, failed.Id, Data.TenantId, Data.User));
         Assert.Empty(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, failed.Id));
 
         Assert.IsType<FunctionInvocationConcurrencyForbidden>(
@@ -239,7 +241,8 @@ public sealed class FunctionInvocationApiTests(
                     group.Id,
                     RevisionRequest(),
                     []),
-                Data.TenantId, Data.User))).RequireSuccess();
+                Data.TenantId,
+                Data.User))).RequireSuccess();
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var promote = Services.GetRequiredService<PromoteFunctionRevision>();
         (await markReady(Data.TenantId, created.FunctionAppId, created.RevisionId)).RequireLifecycleSuccess();

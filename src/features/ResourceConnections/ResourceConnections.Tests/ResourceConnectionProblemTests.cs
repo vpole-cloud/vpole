@@ -19,7 +19,8 @@ public sealed class ResourceConnectionProblemTests
         Assert.Equal(ResourceConnectionGroupLocator.NotFound.Code, problem.Code);
         Assert.Equal(ResourceConnectionGroupLocator.NotFound.Title, problem.Title);
         Assert.Equal(
-            new Dictionary<string, object> { [ResourceConnectionGroupLocator.NotFound.ResourceIdName] = "connection-1" },
+            new Dictionary<string, object>
+                { [ResourceConnectionGroupLocator.NotFound.ResourceIdName] = "connection-1" },
             problem.Extensions);
     }
 }

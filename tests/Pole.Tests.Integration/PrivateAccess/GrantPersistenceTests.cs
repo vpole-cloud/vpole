@@ -115,7 +115,19 @@ public sealed class GrantPersistenceTests(
             return Task.FromResult<IReadOnlyList<RegisteredResource>>(
                 request.TenantId == TenantId &&
                 request.Resources.SequenceEqual([new RegisteredResourceIdentity(ResourceType, ResourceId)])
-                    ? [new RegisteredResource("registration", TenantId, GroupId, ResourceType, ResourceId, "Redis", null, DateTime.UtcNow, DateTime.UtcNow)]
+                    ?
+                    [
+                        new RegisteredResource(
+                            "registration",
+                            TenantId,
+                            GroupId,
+                            ResourceType,
+                            ResourceId,
+                            "Redis",
+                            null,
+                            DateTime.UtcNow,
+                            DateTime.UtcNow)
+                    ]
                     : []);
         });
         services.AddSingleton<LoadExactResourceDeploymentAccessPlacement>((
@@ -372,11 +384,12 @@ public sealed class GrantPersistenceTests(
     {
         await Fixture.PrepareAsync();
 
-        var expiryIndex = (await Fixture.Database
+        var expiryIndex
+            = (await Fixture.Database
                 .GetCollection<BsonDocument>(PrivateAccessAuditExpiryMigration.CollectionName)
-                .Indexes.List()
-                .ToListAsync())
-            .Single(index => index["name"] == PrivateAccessAuditExpiryMigration.ExpiryIndexName);
+                .Indexes
+                .List()
+                .ToListAsync()).Single(index => index["name"] == PrivateAccessAuditExpiryMigration.ExpiryIndexName);
 
         Assert.Equal(new BsonDocument("ExpiresAtUtc", 1), expiryIndex["key"].AsBsonDocument);
         Assert.Equal(0, expiryIndex["expireAfterSeconds"].ToInt32());
@@ -501,7 +514,8 @@ public sealed class GrantPersistenceTests(
     [InlineData("grant")]
     public async Task Session_NeedsMembershipAndGrant_ButNoRoleInTheResourceGroup(string ended)
     {
-        await SetSubjectRolesAsync([
+        await SetSubjectRolesAsync(
+        [
             new TenantMemberGroupRole(GroupId, TenantRole.Viewer),
             new TenantMemberGroupRole(OtherGroupId, TenantRole.Viewer),
         ]);
@@ -573,7 +587,8 @@ public sealed class GrantPersistenceTests(
         }
 
         Assert.IsType<ActivePrivateAccessGrant>((await LoadGrantAsync(since.Id)).State);
-        var events = await Fixture.DbContext.OutboxMessages
+        var events = await Fixture.DbContext
+            .OutboxMessages
             .Find(message => message.EventType == "pole.private-access/v1/grant-revoked")
             .ToListAsync();
         Assert.Equal(2, events.Count);

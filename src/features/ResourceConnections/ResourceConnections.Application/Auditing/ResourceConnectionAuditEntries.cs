@@ -31,8 +31,6 @@ internal sealed class ResourceConnectionAuditEntries(
                     session,
                     cancellationToken) is { } snapshot)
                 resources.Add(snapshot.Resource);
-        return new ActorMutation(
-            connection.TenantId,
-            [ResourceConnectionAudit.Entry(connection, actionId, resources)]);
+        return new ActorMutation(connection.TenantId, [ResourceConnectionAudit.Entry(connection, actionId, resources)]);
     }
 }

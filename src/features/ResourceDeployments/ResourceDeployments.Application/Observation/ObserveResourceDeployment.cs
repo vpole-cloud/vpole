@@ -66,7 +66,8 @@ public sealed class ObserveResourceDeployment(
                         var descriptor = catalog.Find(deployment.ResourceType);
                         if (descriptor is null)
                             return new UnavailableWorkloadObservation("Unsupported");
-                        var observer = (IResourceDeploymentObserver)services.GetRequiredService(descriptor.ObserverType);
+                        var observer
+                            = (IResourceDeploymentObserver)services.GetRequiredService(descriptor.ObserverType);
                         var snapshot = deployment.ToReconciliationSnapshot();
                         return withEvents
                             ? await observer.ObserveAsync(snapshot, token)

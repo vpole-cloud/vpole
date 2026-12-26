@@ -65,15 +65,18 @@ internal static class FunctionAudit
         FunctionApp app,
         string actionId,
         AuditActor actor,
-        IReadOnlyList<AuditChange>? changes = null) => new(app.TenantId, actionId, actor, [Subject(app)], changes ?? []);
+        IReadOnlyList<AuditChange>? changes = null) =>
+        new(app.TenantId, actionId, actor, [Subject(app)], changes ?? []);
 
-    public static AppendTenantAuditRecordRequest InvocationRecord(FunctionApp app, string invocationId, AuditActor actor) =>
-        new(
-            app.TenantId,
-            InvocationRetried,
-            actor,
-            [Subject(app), new AuditSubject(InvocationSubjectType, invocationId, invocationId, app.ResourceGroupId)],
-            []);
+    public static AppendTenantAuditRecordRequest InvocationRecord(
+        FunctionApp app,
+        string invocationId,
+        AuditActor actor) => new(
+        app.TenantId,
+        InvocationRetried,
+        actor,
+        [Subject(app), new AuditSubject(InvocationSubjectType, invocationId, invocationId, app.ResourceGroupId)],
+        []);
 
     /// <summary>Compute profile of a Function App prepared from a declaration, before any revision exists.</summary>
     public static IReadOnlyList<AuditChange> PreparedChanges(string computeProfile) =>
@@ -155,10 +158,7 @@ internal static class FunctionAudit
             changes.Add(AuditChange.Named(ScalingField));
         if (before.InternetAccess != after.InternetAccess)
             changes.Add(
-                AuditChange.WithValues(
-                    InternetAccessField,
-                    Flag(before.InternetAccess),
-                    Flag(after.InternetAccess)));
+                AuditChange.WithValues(InternetAccessField, Flag(before.InternetAccess), Flag(after.InternetAccess)));
         if (before.Resources != after.Resources)
             changes.Add(AuditChange.Named(ResourcesField));
         if (!SameEntries(before.Configuration.EnvironmentVariables, after.Configuration.EnvironmentVariables))
@@ -182,30 +182,27 @@ internal static class FunctionAudit
 
     private static bool SameEntries<TValue>(
         IReadOnlyDictionary<string, TValue> before,
-        IReadOnlyDictionary<string, TValue> after) =>
-        before.Count == after.Count &&
+        IReadOnlyDictionary<string, TValue> after) => before.Count == after.Count &&
         before.All(entry => after.TryGetValue(entry.Key, out var value) && Equals(value, entry.Value));
 
     /// <summary>
     ///     Handlers hold sets, so they are compared by value, ignoring the trigger IDs and schedule versions that
     ///     vPole assigns.
     /// </summary>
-    private static bool SameHandlers(ImmutableList<FunctionHandlerSpec> before, ImmutableList<FunctionHandlerSpec> after) =>
-        before.Count == after.Count && before.Zip(after).All(pair => SameHandler(pair.First, pair.Second));
+    private static bool SameHandlers(
+        ImmutableList<FunctionHandlerSpec> before,
+        ImmutableList<FunctionHandlerSpec> after) => before.Count == after.Count &&
+        before.Zip(after).All(pair => SameHandler(pair.First, pair.Second));
 
     private static bool SameHandler(FunctionHandlerSpec before, FunctionHandlerSpec after) =>
-        before.Name == after.Name &&
-        before.MaxConcurrencyPerInstance == after.MaxConcurrencyPerInstance &&
+        before.Name == after.Name && before.MaxConcurrencyPerInstance == after.MaxConcurrencyPerInstance &&
         (before.Trigger, after.Trigger) switch
         {
-            (HttpFunctionTriggerSpec left, HttpFunctionTriggerSpec right) =>
-                left.Route == right.Route && left.Exposure == right.Exposure && left.Methods.SetEquals(right.Methods),
-            (TimerFunctionTriggerSpec left, TimerFunctionTriggerSpec right) =>
-                left.Cron == right.Cron &&
-                left.TimeZone == right.TimeZone &&
-                left.ConcurrencyPolicy == right.ConcurrencyPolicy &&
-                left.MisfirePolicy == right.MisfirePolicy &&
-                left.Retry.MaxAttempts == right.Retry.MaxAttempts &&
+            (HttpFunctionTriggerSpec left, HttpFunctionTriggerSpec right) => left.Route == right.Route &&
+                left.Exposure == right.Exposure && left.Methods.SetEquals(right.Methods),
+            (TimerFunctionTriggerSpec left, TimerFunctionTriggerSpec right) => left.Cron == right.Cron &&
+                left.TimeZone == right.TimeZone && left.ConcurrencyPolicy == right.ConcurrencyPolicy &&
+                left.MisfirePolicy == right.MisfirePolicy && left.Retry.MaxAttempts == right.Retry.MaxAttempts &&
                 left.Retry.BackoffSeconds.SequenceEqual(right.Retry.BackoffSeconds),
             _ => false,
         };

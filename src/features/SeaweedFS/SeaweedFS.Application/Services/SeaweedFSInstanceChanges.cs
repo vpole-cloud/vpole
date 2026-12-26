@@ -35,9 +35,7 @@ public sealed record SeaweedFSApplyTarget(
         placement.Compute.Profile);
 }
 
-public union SeaweedFSInstanceCommit(
-    PlacementSummaryDto,
-    SeaweedFSConflict);
+public union SeaweedFSInstanceCommit(PlacementSummaryDto, SeaweedFSConflict);
 
 /// <summary>
 /// Transaction stages shared by every user mutation: load and fence the instance, persist its next revision,

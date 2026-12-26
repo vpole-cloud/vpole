@@ -155,7 +155,8 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         await PublishConsoleAsync(renameCommit, ConsoleGroupFiles(renamed), ct);
         await OpenConsoleTaskAsync(page, source, "Rename or replace a resource");
         await ConsoleField(page, AriaRole.Combobox, "Resource")
-            .First.SelectOptionAsync($"ResourceGroup/{identities.Group}");
+            .First
+            .SelectOptionAsync($"ResourceGroup/{identities.Group}");
         await ConsoleField(page, AriaRole.Textbox, $"Name in Git for {ConsoleAdoptedGroup}").FillAsync(renamed);
         var rename = await BuildConsolePreviewAsync(page, source);
         var replacement = Assert.Single(
@@ -195,8 +196,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         var more = ConsoleButton(content, "More actions");
         if (await more.CountAsync() > 0)
             await more.ClickAsync();
-        await Assertions
-            .Expect(
+        await Assertions.Expect(
                 page.GetByRole(AriaRole.Menuitem, new PageGetByRoleOptions { Name = "Delete source", Exact = true }))
             .ToHaveCountAsync(0);
         await ExpectLifecycleStatusAsync(

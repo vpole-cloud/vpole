@@ -88,9 +88,7 @@ public sealed class ExternalTelemetrySettingsValidator : AbstractValidator<Exter
                         $"Use at most {ExternalTelemetryRules.MaximumHeaders} distinct header names that the exporter does not reserve.");
                 RuleFor(settings => settings.Headers)
                     .Empty()
-                    .When(
-                        settings => settings.Tls is InsecureTlsDto,
-                        ApplyConditionTo.CurrentValidator)
+                    .When(settings => settings.Tls is InsecureTlsDto, ApplyConditionTo.CurrentValidator)
                     .WithMessage("Headers from a Secret require TLS.");
             });
     }

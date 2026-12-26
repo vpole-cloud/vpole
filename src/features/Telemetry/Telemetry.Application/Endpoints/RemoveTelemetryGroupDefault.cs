@@ -51,10 +51,7 @@ public sealed class RemoveTelemetryGroupDefaultHandler(
     public async Task<RemoveTelemetryGroupDefaultOutcome> HandleAsync(
         RemoveTelemetryGroupDefaultRequest request,
         CancellationToken ct = default) => await writes.RemoveAsync(
-            new RemoveTelemetryGroupDefaultCommand(
-                request.TenantId,
-                request.ResourceGroupId,
-                request.ExpectedRevision),
+            new RemoveTelemetryGroupDefaultCommand(request.TenantId, request.ResourceGroupId, request.ExpectedRevision),
             ct) switch
         {
             TelemetryGroupDefaultRemoved removed => removed,

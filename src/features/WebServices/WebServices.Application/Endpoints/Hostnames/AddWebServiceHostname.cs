@@ -114,7 +114,8 @@ internal sealed class AddWebServiceHostnameHandler(
                 ResourceId: webService.Id),
             cancellationToken: cancellationToken);
         if (placements.SingleOrDefault(WebServiceDeploymentWorkflow.IsDesiredPlacement) is not { } placement)
-            return Error(new WebServiceLifecycleMutationStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
+            return Error(
+                new WebServiceLifecycleMutationStateError(new WebServiceHasNoActiveDeployments(webService.Id)));
 
         return await runTransaction(
             (transaction, ct) => CreateAndApplySnapshotAsync(request, webService, placement, transaction, ct),

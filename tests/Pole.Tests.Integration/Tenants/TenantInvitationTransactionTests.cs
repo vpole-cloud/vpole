@@ -125,7 +125,12 @@ public sealed class TenantInvitationTransactionTests(
     {
         var tenant = await CreateTenant(issuerRole);
         var result = await Services.GetRequiredService<PersistTenantInvitation>()(
-            new CreateTenantInvitation(tenant.Id, "new@example.test", TenantRoleAssignment.TenantWide(grantRole), new InvitationActor("issuer"), TestAuditActors.User));
+            new CreateTenantInvitation(
+                tenant.Id,
+                "new@example.test",
+                TenantRoleAssignment.TenantWide(grantRole),
+                new InvitationActor("issuer"),
+                TestAuditActors.User));
         Assert.Equal(allowed, result.Value is InvitationDto);
         if (!allowed)
             Assert.IsType<InvitationForbidden>(result.Value);
@@ -217,7 +222,12 @@ public sealed class TenantInvitationTransactionTests(
         var before = await Invitations.Find(item => item.TenantId == tenant.Id).SingleAsync();
         var result = await Services.GetRequiredService<ManageInvitation>()
             .ResendAsync(
-                new ManageInvitationRequest(tenant.Id, before.Id, 1, new InvitationActor("issuer"), TestAuditActors.User),
+                new ManageInvitationRequest(
+                    tenant.Id,
+                    before.Id,
+                    1,
+                    new InvitationActor("issuer"),
+                    TestAuditActors.User),
                 CancellationToken.None);
         Assert.IsType<InvitationDto>(result.Value);
         var current = await Invitations.Find(item => item.Id == before.Id).SingleAsync();
@@ -252,7 +262,13 @@ public sealed class TenantInvitationTransactionTests(
     {
         var tenant = await CreateTenant();
         var recovered = await Services.GetRequiredService<PersistTenantOwnerRecovery>()(
-            new RecoverTenantOwner(tenant.Id, "New@Example.test", "Ticket 1", "platform-admin", null, TestAuditActors.User));
+            new RecoverTenantOwner(
+                tenant.Id,
+                "New@Example.test",
+                "Ticket 1",
+                "platform-admin",
+                null,
+                TestAuditActors.User));
         var recovery = Assert.IsType<TenantOwnerRecoveryDto>(recovered.Value);
         var invitation = await Invitations.Find(item => item.Id == recovery.InvitationId).SingleAsync();
         Assert.Equal(
@@ -323,7 +339,12 @@ public sealed class TenantInvitationTransactionTests(
         Assert.Empty(_delivered);
         await Services.GetRequiredService<ManageInvitation>()
             .RevokeAsync(
-                new ManageInvitationRequest(tenant.Id, invitation.Id, 1, new InvitationActor("issuer"), TestAuditActors.User),
+                new ManageInvitationRequest(
+                    tenant.Id,
+                    invitation.Id,
+                    1,
+                    new InvitationActor("issuer"),
+                    TestAuditActors.User),
                 CancellationToken.None);
         await delivery.InvokeAsync(
             new TenantInvitationDeliveryRequested(invitation.Id, invitation.Revision, EventCore.Create(tenant.Id)),
@@ -388,7 +409,12 @@ public sealed class TenantInvitationTransactionTests(
         _outboxFails = false;
         await Invite(tenant);
         var before = await Invitations.Find(item => item.TenantId == tenant.Id).SingleAsync();
-        var request = new ManageInvitationRequest(tenant.Id, before.Id, 1, new InvitationActor("issuer"), TestAuditActors.User);
+        var request = new ManageInvitationRequest(
+            tenant.Id,
+            before.Id,
+            1,
+            new InvitationActor("issuer"),
+            TestAuditActors.User);
         _outboxFails = true;
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Services.GetRequiredService<ManageInvitation>().ResendAsync(request, CancellationToken.None));
@@ -544,7 +570,13 @@ public sealed class TenantInvitationTransactionTests(
         await DbContext.Tenants.ReplaceOneAsync(item => item.Id == tenant.Id, tenant);
         var actor = new TenantMemberActor("issuer");
         var result = await Services.GetRequiredService<PersistUpdatedTenantMemberRoles>()(
-            new UpdateTenantMemberRoles(tenant.Id, target.Id, TenantRoleAssignment.TenantWide(TenantRole.Viewer), 1, actor, TestAuditActors.User));
+            new UpdateTenantMemberRoles(
+                tenant.Id,
+                target.Id,
+                TenantRoleAssignment.TenantWide(TenantRole.Viewer),
+                1,
+                actor,
+                TestAuditActors.User));
         Assert.Equal(allowed, result.Value is TenantMember);
         if (!allowed)
             Assert.IsType<TenantMemberManagementForbidden>(result.Value);
@@ -592,7 +624,12 @@ public sealed class TenantInvitationTransactionTests(
         Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<InvitationDto>>(listed.Value));
         var revoked = await Services.GetRequiredService<ManageInvitation>()
             .RevokeAsync(
-                new ManageInvitationRequest(tenant.Id.ToUpperInvariant(), stored.Id, 1, new InvitationActor("issuer"), TestAuditActors.User),
+                new ManageInvitationRequest(
+                    tenant.Id.ToUpperInvariant(),
+                    stored.Id,
+                    1,
+                    new InvitationActor("issuer"),
+                    TestAuditActors.User),
                 CancellationToken.None);
         Assert.IsType<InvitationDto>(revoked.Value);
         Assert.Equal(
@@ -659,7 +696,12 @@ public sealed class TenantInvitationTransactionTests(
     private async Task<string> Invite(Tenant tenant, string email = "new@example.test")
     {
         var outcome = await Services.GetRequiredService<PersistTenantInvitation>()(
-            new CreateTenantInvitation(tenant.Id, email, TenantRoleAssignment.TenantWide(TenantRole.Viewer), new InvitationActor("issuer"), TestAuditActors.User));
+            new CreateTenantInvitation(
+                tenant.Id,
+                email,
+                TenantRoleAssignment.TenantWide(TenantRole.Viewer),
+                new InvitationActor("issuer"),
+                TestAuditActors.User));
         var invitation = Assert.IsType<InvitationDto>(outcome.Value);
         var stored = await Invitations.Find(item => item.Id == invitation.Id).SingleAsync();
         var token = await DeliveryToken(stored);

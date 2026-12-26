@@ -280,8 +280,7 @@ public sealed class FunctionAppDomainTests
         Assert.Equal(
             "The revision could not start in 3 checks in a row. Last error: Kubernetes answered HTTP 503.",
             third.Failure.Message);
-        Assert.Throws<InvalidOperationException>(() =>
-            revision.MarkReady(start).RecordStartFailure(failure, start));
+        Assert.Throws<InvalidOperationException>(() => revision.MarkReady(start).RecordStartFailure(failure, start));
     }
 
     [Fact]

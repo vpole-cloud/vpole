@@ -49,7 +49,10 @@ public static class RuntimeCellNetworkPolicyManifestBuilder
             }),
     ];
 
-    private static V1NetworkPolicy Policy(RuntimeCell runtimeCell, string name, V1NetworkPolicySpec spec) => new()
+    private static V1NetworkPolicy Policy(
+        RuntimeCell runtimeCell,
+        string name,
+        V1NetworkPolicySpec spec) => new()
     {
         ApiVersion = "networking.k8s.io/v1",
         Kind = "NetworkPolicy",

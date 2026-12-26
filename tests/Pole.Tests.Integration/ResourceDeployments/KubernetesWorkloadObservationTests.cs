@@ -141,8 +141,7 @@ public sealed class KubernetesWorkloadObservationTests
                 "application" => (object)controller,
                 "replicasets" => new V1ReplicaSetList
                     { Metadata = new V1ListMeta(), Items = [ReplicaSet("replica", controller, "7")] },
-                "pods" => new V1PodList
-                    { Metadata = new V1ListMeta(), Items = [Pod("current", "pod", "replica", 2)] },
+                "pods" => new V1PodList { Metadata = new V1ListMeta(), Items = [Pod("current", "pod", "replica", 2)] },
                 _ => new Corev1EventList { Metadata = new V1ListMeta(), Items = [warning] },
             }));
         using var client = new Kubernetes(
@@ -178,14 +177,17 @@ public sealed class KubernetesWorkloadObservationTests
         var controller = new V1Deployment
         {
             Metadata = Metadata("application", "controller"),
-            Spec = new V1DeploymentSpec { Template = new V1PodTemplateSpec { Metadata = Metadata("template", "template") } },
+            Spec = new V1DeploymentSpec
+                { Template = new V1PodTemplateSpec { Metadata = Metadata("template", "template") } },
         };
         var older = ReplicaSet("older", controller, "1");
         older.Metadata.CreationTimestamp = DateTime.UnixEpoch;
         var newer = ReplicaSet("newer", controller, "2");
         newer.Metadata.CreationTimestamp = DateTime.UnixEpoch.AddDays(1);
 
-        Assert.Equal("older", KubernetesWorkloadObservation.CurrentReplicaSet(controller, [newer, older])?.Metadata.Uid);
+        Assert.Equal(
+            "older",
+            KubernetesWorkloadObservation.CurrentReplicaSet(controller, [newer, older])?.Metadata.Uid);
         Assert.Null(KubernetesWorkloadObservation.CurrentReplicaSet(controller, []));
     }
 
@@ -316,9 +318,13 @@ public sealed class KubernetesWorkloadObservationTests
     }
 
     /// <summary>The ReplicaSet of the Deployment's template, as the Deployment controller creates it.</summary>
-    private static V1ReplicaSet ReplicaSet(string uid, V1Deployment controller, string revision)
+    private static V1ReplicaSet ReplicaSet(
+        string uid,
+        V1Deployment controller,
+        string revision)
     {
-        var template = KubernetesJson.Deserialize<V1PodTemplateSpec>(KubernetesJson.Serialize(controller.Spec.Template));
+        var template
+            = KubernetesJson.Deserialize<V1PodTemplateSpec>(KubernetesJson.Serialize(controller.Spec.Template));
         template.Metadata.Labels["pod-template-hash"] = uid;
         var metadata = Metadata($"application-{uid}", uid, "controller");
         metadata.Annotations["deployment.kubernetes.io/revision"] = revision;

@@ -48,7 +48,11 @@ public sealed class ListSecretsHandler(
         ListSecretsRequest request,
         CancellationToken cancellationToken = default)
     {
-        var page = await load(permissions.ReadScopeFor(request), request.After, request.PageSize ?? 50, cancellationToken);
+        var page = await load(
+            permissions.ReadScopeFor(request),
+            request.After,
+            request.PageSize ?? 50,
+            cancellationToken);
         var statuses = await git.StatusesAsync(
             new LoadGitResourceStatusesRequest(
                 TenantId: request.TenantId,

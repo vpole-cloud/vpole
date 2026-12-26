@@ -27,12 +27,13 @@ public sealed record ExternalTelemetrySettings(
 ) : TelemetryDestinationSettings
 {
     [BsonIgnore]
-    public override ImmutableArray<TelemetrySecretKey> SecretKeys => Headers.Select(header => header.Value)
-        .Concat(Tls is CustomCaTls custom ? [custom.Certificate] : [])
-        .Distinct()
-        .OrderBy(key => key.SecretId, StringComparer.Ordinal)
-        .ThenBy(key => key.Key, StringComparer.Ordinal)
-        .ToImmutableArray();
+    public override ImmutableArray<TelemetrySecretKey> SecretKeys =>
+        Headers.Select(header => header.Value)
+            .Concat(Tls is CustomCaTls custom ? [custom.Certificate] : [])
+            .Distinct()
+            .OrderBy(key => key.SecretId, StringComparer.Ordinal)
+            .ThenBy(key => key.Key, StringComparer.Ordinal)
+            .ToImmutableArray();
 
     /// <summary>Validates and normalizes: the order and letter case of header names carry no meaning.</summary>
     public static ExternalTelemetrySettings Create(
@@ -41,8 +42,7 @@ public sealed record ExternalTelemetrySettings(
         IEnumerable<TelemetryHeader> headers,
         TelemetryTls tls)
     {
-        var ordered = headers
-            .Select(header => header with { Name = header.Name.ToLowerInvariant() })
+        var ordered = headers.Select(header => header with { Name = header.Name.ToLowerInvariant() })
             .OrderBy(header => header.Name, StringComparer.Ordinal)
             .ToImmutableArray();
         if (!ExternalTelemetryRules.IsValidEndpoint(endpoint, protocol))

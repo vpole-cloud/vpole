@@ -39,16 +39,15 @@ internal static class AuditRecordParts
                 throw Invalid(action, "has a subject with an invalid resource-group ID.");
 
             // Additional groups narrow who sees a grouped subject; they never stand in for its group.
-            if (subject.AdditionalResourceGroupIds is { Count: > 0 } additional &&
-                (subject.ResourceGroupId is null || additional.Any(group => !AuditIdentifiers.IsIdentifier(group))))
+            if (subject.AdditionalResourceGroupIds is { Count: > 0 } additional && (subject.ResourceGroupId is null ||
+                    additional.Any(group => !AuditIdentifiers.IsIdentifier(group))))
                 throw Invalid(action, "has a subject with invalid additional resource-group IDs.");
         }
 
         if (subjects.DistinctBy(subject => (subject.Type, subject.Id)).Count() != subjects.Count)
             throw Invalid(action, "has the same subject more than once.");
 
-        return subjects
-            .Select(subject => new AuditSubjectRecord(
+        return subjects.Select(subject => new AuditSubjectRecord(
                 subject.Type,
                 subject.Id,
                 AuditIdentifiers.LimitText(subject.Name ?? ""),
@@ -73,16 +72,17 @@ internal static class AuditRecordParts
                 AuditIdentifiers.LimitText(credential.Name ?? "")),
         AuditAutomationActor automation when AuditIdentifiers.IsNamespacedType(automation.SourceType) &&
             AuditIdentifiers.IsIdentifier(automation.SourceId) &&
-            (automation.RunId is null || AuditIdentifiers.IsIdentifier(automation.RunId)) =>
-            new AutomationAuditActorRecord(
-                automation.SourceType,
-                automation.SourceId,
-                automation.RunId,
-                automation.RequestedBy is null ? null : User(automation.RequestedBy, action)),
-        AuditSystemActor system when AuditIdentifiers.IsNamespacedType(system.Component) =>
-            new SystemAuditActorRecord(system.Component),
-        AuditCredentialActor or AuditAutomationActor or AuditSystemActor =>
-            throw Invalid(action, "has an actor with a malformed type or ID."),
+            (automation.RunId is null || AuditIdentifiers.IsIdentifier(automation.RunId)) => new
+                AutomationAuditActorRecord(
+                    automation.SourceType,
+                    automation.SourceId,
+                    automation.RunId,
+                    automation.RequestedBy is null ? null : User(automation.RequestedBy, action)),
+        AuditSystemActor system when AuditIdentifiers.IsNamespacedType(system.Component) => new SystemAuditActorRecord(
+            system.Component),
+        AuditCredentialActor or AuditAutomationActor or AuditSystemActor => throw Invalid(
+            action,
+            "has an actor with a malformed type or ID."),
         null => throw Invalid(action, "requires an actor."),
     };
 
@@ -113,9 +113,7 @@ internal static class AuditRecordParts
         if (disallowed is not null)
             throw Invalid(action, $"does not allow values for field '{disallowed.Field}'.");
 
-        return changes
-            .Select(change => new AuditChangeRecord(change.Field, Values(change.Values)))
-            .ToImmutableList();
+        return changes.Select(change => new AuditChangeRecord(change.Field, Values(change.Values))).ToImmutableList();
     }
 
     private static AuditChangeValuesRecord? Values(AuditChangeValues? values) =>

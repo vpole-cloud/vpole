@@ -15,8 +15,7 @@ public sealed class DeploymentTargetBootstrapNetworkSourcesTests
 {
     private const string Prefix = "DeploymentTargets:Bootstrap:WorkloadConfiguration:NetworkSources:";
 
-    private const string DestinationsPrefix =
-        "DeploymentTargets:Bootstrap:WorkloadConfiguration:NetworkDestinations:";
+    private const string DestinationsPrefix = "DeploymentTargets:Bootstrap:WorkloadConfiguration:NetworkDestinations:";
 
     [Fact]
     public void ConfigurationBinding_MapsTypedSourcesAndLeavesUnconfiguredPurposeAbsent()

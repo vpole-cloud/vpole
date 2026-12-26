@@ -347,7 +347,9 @@ public sealed class RuntimeCellNamespaceTests
         var runtimeCell = CreateRuntimeCell();
         var api = new FakeKubernetesApi();
         api.Seed(RuntimeCellNamespaceManifestBuilder.Build(runtimeCell));
-        api.Fail(request => request.Path.EndsWith("/serviceaccounts", StringComparison.Ordinal), HttpStatusCode.Forbidden);
+        api.Fail(
+            request => request.Path.EndsWith("/serviceaccounts", StringComparison.Ordinal),
+            HttpStatusCode.Forbidden);
         using var kubernetes = api.CreateClient();
         var subject = new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(kubernetes));
 
@@ -355,9 +357,7 @@ public sealed class RuntimeCellNamespaceTests
 
         Assert.IsType<RuntimeCellNamespaceUnavailable>(result.Value);
         Assert.NotNull(
-            api.Get<V1NetworkPolicy>(
-                runtimeCell.KubernetesNamespace,
-                RuntimeCellNetworkPolicyManifestBuilder.Name));
+            api.Get<V1NetworkPolicy>(runtimeCell.KubernetesNamespace, RuntimeCellNetworkPolicyManifestBuilder.Name));
     }
 
     [Fact]
@@ -702,8 +702,7 @@ public sealed class RuntimeCellNamespaceTests
                 }
             }
 
-            if (request.Method == HttpMethod.Post &&
-                path.EndsWith("/serviceaccounts", StringComparison.Ordinal))
+            if (request.Method == HttpMethod.Post && path.EndsWith("/serviceaccounts", StringComparison.Ordinal))
                 return Response(
                     request,
                     HttpStatusCode.Created,

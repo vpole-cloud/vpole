@@ -50,7 +50,8 @@ internal sealed class MongoPersistUpdatedStorageProfile(
     {
         EnsureSameFixedValues(current, replacement);
         ArgumentNullException.ThrowIfNull(actor);
-        var removedTargetIds = current.TargetMappings.Select(mapping => mapping.DeploymentTargetId)
+        var removedTargetIds = current.TargetMappings
+            .Select(mapping => mapping.DeploymentTargetId)
             .Except(replacement.TargetMappings.Select(mapping => mapping.DeploymentTargetId), StringComparer.Ordinal)
             .ToArray();
         return runMongoTransaction(

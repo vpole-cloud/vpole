@@ -13,71 +13,72 @@ public sealed class SeaweedFSRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "reveal service administrator credentials",
-            "GET",
-            $"/api/v1/seaweedfs/{ServicePlaceholder}/credentials",
-            SeaweedFSPermissions.CredentialsRead,
-            TenantRole.Admin),
-        new GuardedAction(
-            "reveal bucket credentials",
-            "GET",
-            $"/api/v1/seaweedfs/{ServicePlaceholder}/buckets/{BucketPlaceholder}/credentials",
-            SeaweedFSPermissions.CredentialsRead,
-            TenantRole.Admin),
-        new GuardedAction(
-            "rotate bucket credentials",
-            "POST",
-            $"/api/v1/seaweedfs/{ServicePlaceholder}/buckets/{BucketPlaceholder}/rotate-credentials",
-            SeaweedFSPermissions.CredentialsRotate,
-            TenantRole.Admin,
-            new { expectedRevision = 1 }),
-        new GuardedAction(
-            "list services",
-            "GET",
-            "/api/v1/seaweedfs?pageNumber=1&pageSize=10",
-            SeaweedFSPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "estimate capacity",
-            "GET",
-            "/api/v1/seaweedfs/capacity?mode=SingleNode&sizeGb=10",
-            SeaweedFSPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "list buckets",
-            "GET",
-            $"/api/v1/seaweedfs/{ServicePlaceholder}/buckets",
-            SeaweedFSPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "update service tags",
-            "PUT",
-            $"/api/v1/seaweedfs/{ServiceName}",
-            SeaweedFSPermissions.Write,
-            TenantRole.Member,
-            new { tags = new[] { "role-matrix" } }),
-        new GuardedAction(
-            "restore service",
-            "POST",
-            $"/api/v1/seaweedfs/{ServiceName}/restore",
-            SeaweedFSPermissions.Write,
-            TenantRole.Member),
-        new GuardedAction(
-            "delete service",
-            "DELETE",
-            $"/api/v1/seaweedfs/{ServiceName}",
-            SeaweedFSPermissions.Delete,
-            TenantRole.Member),
-        new GuardedAction(
-            "read the connections of a deletion",
-            "GET",
-            $"/api/v1/seaweedfs/{ServiceName}/deletion",
-            SeaweedFSPermissions.Delete,
-            TenantRole.Member),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "reveal service administrator credentials",
+                "GET",
+                $"/api/v1/seaweedfs/{ServicePlaceholder}/credentials",
+                SeaweedFSPermissions.CredentialsRead,
+                TenantRole.Admin),
+            new GuardedAction(
+                "reveal bucket credentials",
+                "GET",
+                $"/api/v1/seaweedfs/{ServicePlaceholder}/buckets/{BucketPlaceholder}/credentials",
+                SeaweedFSPermissions.CredentialsRead,
+                TenantRole.Admin),
+            new GuardedAction(
+                "rotate bucket credentials",
+                "POST",
+                $"/api/v1/seaweedfs/{ServicePlaceholder}/buckets/{BucketPlaceholder}/rotate-credentials",
+                SeaweedFSPermissions.CredentialsRotate,
+                TenantRole.Admin,
+                new { expectedRevision = 1 }),
+            new GuardedAction(
+                "list services",
+                "GET",
+                "/api/v1/seaweedfs?pageNumber=1&pageSize=10",
+                SeaweedFSPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "estimate capacity",
+                "GET",
+                "/api/v1/seaweedfs/capacity?mode=SingleNode&sizeGb=10",
+                SeaweedFSPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "list buckets",
+                "GET",
+                $"/api/v1/seaweedfs/{ServicePlaceholder}/buckets",
+                SeaweedFSPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "update service tags",
+                "PUT",
+                $"/api/v1/seaweedfs/{ServiceName}",
+                SeaweedFSPermissions.Write,
+                TenantRole.Member,
+                new { tags = new[] { "role-matrix" } }),
+            new GuardedAction(
+                "restore service",
+                "POST",
+                $"/api/v1/seaweedfs/{ServiceName}/restore",
+                SeaweedFSPermissions.Write,
+                TenantRole.Member),
+            new GuardedAction(
+                "delete service",
+                "DELETE",
+                $"/api/v1/seaweedfs/{ServiceName}",
+                SeaweedFSPermissions.Delete,
+                TenantRole.Member),
+            new GuardedAction(
+                "read the connections of a deletion",
+                "GET",
+                $"/api/v1/seaweedfs/{ServiceName}/deletion",
+                SeaweedFSPermissions.Delete,
+                TenantRole.Member),
+        };
 
     private const string ServiceName = "role-matrix";
     private const string ServicePlaceholder = "{service}";

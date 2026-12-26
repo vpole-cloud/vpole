@@ -54,7 +54,8 @@ public sealed class TenantAccessHttpTests(
             Assert.Equal(all.Length, all.Distinct(StringComparer.Ordinal).Count());
 
             var evaluator = new TenantPermissionEvaluator(
-                new TenantContextAccessor { Current = new TenantContext(Data.TenantId, "tenant", role, ResourceGroupRoles.None) },
+                new TenantContextAccessor
+                    { Current = new TenantContext(Data.TenantId, "tenant", role, ResourceGroupRoles.None) },
                 catalog,
                 new MembershipResourceGroupAccessResolver());
             foreach (var permission in catalog.Permissions)

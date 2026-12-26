@@ -188,6 +188,7 @@ public enum SourceBuildReleaseOutcome
 {
     Failed,
     Succeeded,
+
     /// <summary>A newer release replaced this one before its deployment completed.</summary>
     Superseded,
 }

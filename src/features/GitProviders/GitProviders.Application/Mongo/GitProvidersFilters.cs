@@ -104,10 +104,11 @@ internal static class GitProviderFilters
             Builders<GitHubSetupAttempt>.Filter.OfType<GitHubSetupState, ConsumedGitHubSetup>(item => item.State));
 
     /// <summary>Matches only for the tenant and the user that started the setup.</summary>
-    internal static FilterDefinition<GitHubSetupAttempt> AwaitingGitHubConfirmation(
-        ConfirmGitHubSetupRequest request,
-        string tokenHash,
-        DateTime now) => Builders<GitHubSetupAttempt>.Filter.And(
+    internal static FilterDefinition<GitHubSetupAttempt>
+        AwaitingGitHubConfirmation(
+            ConfirmGitHubSetupRequest request,
+            string tokenHash,
+            DateTime now) => Builders<GitHubSetupAttempt>.Filter.And(
         Builders<GitHubSetupAttempt>.Filter.ForTenant(request.TenantId),
         Builders<GitHubSetupAttempt>.Filter.Eq(item => item.InitiatedByUserId, request.User.UserId),
         Builders<GitHubSetupAttempt>.Filter.Eq(

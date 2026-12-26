@@ -13,15 +13,16 @@ public sealed class QuotasRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "read quota usage",
-            "GET",
-            "/api/v1/tenant-quotas/usage",
-            QuotasPermissions.Read,
-            TenantRole.Viewer),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "read quota usage",
+                "GET",
+                "/api/v1/tenant-quotas/usage",
+                QuotasPermissions.Read,
+                TenantRole.Viewer),
+        };
 
     [Theory]
     [MemberData(nameof(Actions))]

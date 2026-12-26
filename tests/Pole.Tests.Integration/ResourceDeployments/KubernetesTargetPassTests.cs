@@ -317,13 +317,13 @@ public sealed class KubernetesTargetPassTests
         Item[] items,
         Func<Item, CancellationToken, Task> handle,
         CancellationToken cancellationToken = default) => _pass.RunAsync(
-            items,
-            item => item.Target,
-            item => item.Tenant,
-            item => item.Key,
-            item => item.RemovesAccess,
-            handle,
-            cancellationToken);
+        items,
+        item => item.Target,
+        item => item.Tenant,
+        item => item.Key,
+        item => item.RemovesAccess,
+        handle,
+        cancellationToken);
 
     private sealed record Item(
         string Target,
@@ -405,7 +405,11 @@ public sealed class KubernetesTargetPassTests
 
         public override long GetTimestamp() => Interlocked.Read(ref _ticks);
 
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period)
         {
             var timer = new ManualTimer(() => callback(state), GetTimestamp() + dueTime.Ticks);
             lock (_timers)
@@ -431,7 +435,10 @@ public sealed class KubernetesTargetPassTests
         }
     }
 
-    private sealed class ManualTimer(Action fire, long due) : ITimer
+    private sealed class ManualTimer(
+        Action fire,
+        long due
+    ) : ITimer
     {
         private volatile bool _disposed;
 

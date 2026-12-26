@@ -44,7 +44,10 @@ public sealed class FakeKubernetesClientProvider : IKubernetesClientProvider, ID
     }
 
     /// <summary>Registers a target served by <paramref name="api"/>, or by a new fake.</summary>
-    public FakeKubernetesApi Add(string targetId, FakeKubernetesApi? api = null, bool isDefault = false)
+    public FakeKubernetesApi Add(
+        string targetId,
+        FakeKubernetesApi? api = null,
+        bool isDefault = false)
     {
         api ??= new FakeKubernetesApi();
         lock (_lock)

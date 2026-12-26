@@ -28,12 +28,13 @@ public sealed class AuditNetworkLookupTests : IDisposable
         var ipinfo = Database(
             "ipinfo.mmdb",
             "ipinfo lite",
-            ("81.2.69.0/24", Map(
-                ("country", "Britain"),
-                ("country_code", "GB"),
-                ("asn", "AS20712"),
-                ("as_name", "Andrews"),
-                ("as_domain", "aa.net.uk"))));
+            ("81.2.69.0/24",
+                Map(
+                    ("country", "Britain"),
+                    ("country_code", "GB"),
+                    ("asn", "AS20712"),
+                    ("as_name", "Andrews"),
+                    ("as_domain", "aa.net.uk"))));
         var lookup = Lookup(
             Settings(city, AuditNetworkDatabaseFormat.GeoIp2, "DB-IP", "IP Geolocation by DB-IP", "https://db-ip.com"),
             Settings(asn, AuditNetworkDatabaseFormat.GeoIp2, "MaxMind"),
@@ -164,8 +165,7 @@ public sealed class AuditNetworkLookupTests : IDisposable
     }
 
     [Fact]
-    public void Without_databases_nothing_is_looked_up() =>
-        Assert.Null(Lookup().Find(IPAddress.Parse("81.2.69.7")));
+    public void Without_databases_nothing_is_looked_up() => Assert.Null(Lookup().Find(IPAddress.Parse("81.2.69.7")));
 
     [Fact]
     public void Database_text_is_cleaned_and_shortened()
@@ -176,8 +176,7 @@ public sealed class AuditNetworkLookupTests : IDisposable
             ("81.2.69.0/24", Map(("as_name", "Name\u0007 " + new string('n', 300)), ("asn", "20712"))));
 
         var attributes = Lookup(Settings(path, AuditNetworkDatabaseFormat.IpInfo, "Test"))
-            .Find(IPAddress.Parse("81.2.69.7"))!
-            .Attributes;
+            .Find(IPAddress.Parse("81.2.69.7"))!.Attributes;
 
         Assert.Equal("AS20712", attributes.Single(item => item.Name == AuditNetworkAttributes.Asn).Value);
         var name = attributes.Single(item => item.Name == AuditNetworkAttributes.AsName).Value;
@@ -193,8 +192,7 @@ public sealed class AuditNetworkLookupTests : IDisposable
             "test",
             ("81.2.69.0/24", Map(("as_name", new string('a', AuditNetworkLookup.MaximumValueLength - 1) + "😀"))));
 
-        var name = Lookup(Settings(path, AuditNetworkDatabaseFormat.IpInfo, "Test"))
-            .Find(IPAddress.Parse("81.2.69.7"))!
+        var name = Lookup(Settings(path, AuditNetworkDatabaseFormat.IpInfo, "Test")).Find(IPAddress.Parse("81.2.69.7"))!
             .Attributes.Single()
             .Value;
 

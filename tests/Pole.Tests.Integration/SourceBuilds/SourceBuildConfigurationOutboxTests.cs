@@ -37,7 +37,8 @@ public sealed class SourceBuildConfigurationOutboxTests(
         var configuration = Configuration();
         var create = scope.ServiceProvider.GetRequiredService<CreateSourceBuildConfiguration>();
         Assert.IsType<SourceBuildConfiguration>(
-            (await create(new CreateSourceBuildConfigurationCommand(configuration.ToNew(), 1, TestAuditActors.User))).Value);
+            (await create(new CreateSourceBuildConfigurationCommand(configuration.ToNew(), 1, TestAuditActors.User)))
+            .Value);
         Assert.IsType<SourceBuildConfigurationNameConflict>(
             (await create(
                 new CreateSourceBuildConfigurationCommand(
@@ -47,8 +48,12 @@ public sealed class SourceBuildConfigurationOutboxTests(
         var stored = await DbContext.SourceBuildConfigurations.Find(row => row.Id == configuration.Id).SingleAsync();
         var update = scope.ServiceProvider.GetRequiredService<UpdateSourceBuildConfiguration>();
         Assert.IsType<SourceBuildConfiguration>(
-            (await update(new UpdateSourceBuildConfigurationCommand(stored, stored.Recipe, stored.UpdatedAtUtc, TestAuditActors.User)))
-            .Value);
+            (await update(
+                new UpdateSourceBuildConfigurationCommand(
+                    stored,
+                    stored.Recipe,
+                    stored.UpdatedAtUtc,
+                    TestAuditActors.User))).Value);
         var next = Assert.IsType<SourceBuildConfiguration>(
             (await update(
                 new UpdateSourceBuildConfigurationCommand(
@@ -61,12 +66,16 @@ public sealed class SourceBuildConfigurationOutboxTests(
                     TestAuditActors.User))).Value);
         Assert.IsType<SourceBuildConfigurationUpdateConflict>(
             (await update(
-                new UpdateSourceBuildConfigurationCommand(stored, stored.Recipe, next.UpdatedAtUtc.AddSeconds(1), TestAuditActors.User)))
-            .Value);
+                new UpdateSourceBuildConfigurationCommand(
+                    stored,
+                    stored.Recipe,
+                    next.UpdatedAtUtc.AddSeconds(1),
+                    TestAuditActors.User))).Value);
         var delete = scope.ServiceProvider.GetRequiredService<DeleteSourceBuildConfiguration>();
         Assert.IsType<SourceBuildConfigurationRemovalRecorded>(
             (await delete(configuration.TenantId, configuration.Id, TestAuditActors.User)).Value);
-        Assert.IsType<SourceBuildConfigurationNotFound>((await delete(configuration.TenantId, configuration.Id, TestAuditActors.User)).Value);
+        Assert.IsType<SourceBuildConfigurationNotFound>(
+            (await delete(configuration.TenantId, configuration.Id, TestAuditActors.User)).Value);
         var rows = await DbContext.OutboxMessages
             .Find(row => row.TenantId == Data.TenantId && row.EventType == EventName)
             .ToListAsync();
@@ -197,7 +206,8 @@ public sealed class SourceBuildConfigurationOutboxTests(
             _) =>
         {
             Assert.True(session.IsInTransaction);
-            return Task.FromResult<AdmitSourceBuildWebServiceOutcome>(new SourceBuildWebServiceAdmitted("resource-group"));
+            return Task.FromResult<AdmitSourceBuildWebServiceOutcome>(
+                new SourceBuildWebServiceAdmitted("resource-group"));
         });
         services.AddSingleton<StoreOutboxWrites>(async (
             session, writes,

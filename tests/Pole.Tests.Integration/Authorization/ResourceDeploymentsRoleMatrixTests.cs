@@ -14,16 +14,17 @@ public sealed class ResourceDeploymentsRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "read runtime logs",
-            "GET",
-            $"/api/v1/resource-deployments/{DeploymentPlaceholder}/runtime-logs" +
-            "?instanceUid=pod-1&container=app&expectedRevision=1&tailLines=10",
-            ResourceDeploymentsPermissions.LogsRead,
-            TenantRole.Viewer),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "read runtime logs",
+                "GET",
+                $"/api/v1/resource-deployments/{DeploymentPlaceholder}/runtime-logs" +
+                "?instanceUid=pod-1&container=app&expectedRevision=1&tailLines=10",
+                ResourceDeploymentsPermissions.LogsRead,
+                TenantRole.Viewer),
+        };
 
     private const string DeploymentPlaceholder = "{deployment}";
 

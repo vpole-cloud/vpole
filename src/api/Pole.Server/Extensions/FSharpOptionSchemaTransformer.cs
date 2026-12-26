@@ -24,8 +24,7 @@ internal sealed class FSharpOptionSchemaTransformer : IOpenApiSchemaTransformer
         CancellationToken cancellationToken)
     {
         var type = context.JsonTypeInfo.Type;
-        if (type.IsGenericType &&
-            OptionTypes.Contains(type.GetGenericTypeDefinition().FullName!) &&
+        if (type.IsGenericType && OptionTypes.Contains(type.GetGenericTypeDefinition().FullName!) &&
             schema.Type is { } valueType)
             schema.Type = valueType | JsonSchemaType.Null;
 

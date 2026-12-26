@@ -27,8 +27,7 @@ internal sealed class ResourceConnectionGroupLocator(
         string resourceId,
         CancellationToken cancellationToken)
     {
-        var groups = await connections
-            .Find(ResourceConnectionFilters.VisibleById(scope, resourceId))
+        var groups = await connections.Find(ResourceConnectionFilters.VisibleById(scope, resourceId))
             .Project(connection => new[] { connection.SourceResourceGroupId, connection.DestinationResourceGroupId })
             .FirstOrDefaultAsync(cancellationToken);
         return groups?.Distinct(StringComparer.Ordinal).ToArray();
@@ -39,8 +38,7 @@ internal sealed class ResourceConnectionGroupLocator(
         string name,
         CancellationToken cancellationToken)
     {
-        var located = await connections
-            .Find(ResourceConnectionFilters.VisibleByName(scope, name))
+        var located = await connections.Find(ResourceConnectionFilters.VisibleByName(scope, name))
             .Project(connection => new
             {
                 connection.Id,

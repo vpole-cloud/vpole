@@ -341,10 +341,7 @@ public sealed class TenantUserControlPlaneTests(
             Members = tenant.Members.Add(owner),
         };
         await Fixture.DbContext.Tenants.ReplaceOneAsync(stored => stored.Id == tenant.Id, tenant);
-        var request = new DeleteTenantMemberRequest(
-            tenant.Id,
-            owner.Id,
-            new CurrentUser("user-1", null));
+        var request = new DeleteTenantMemberRequest(tenant.Id, owner.Id, new CurrentUser("user-1", null));
         var behavior
             = CreateTenantMemberAuthorizationBehavior<DeleteTenantMemberRequest, DeleteTenantMemberOutcome>("user-1");
 
@@ -538,14 +535,17 @@ public sealed class TenantUserControlPlaneTests(
         {
             if (delete)
                 return await remove(
-                        new RemoveTenantMember(tenant.Id, member.Id, new TenantMemberActor(member.UserId), TestAuditActors.User)) switch
+                        new RemoveTenantMember(
+                            tenant.Id,
+                            member.Id,
+                            new TenantMemberActor(member.UserId),
+                            TestAuditActors.User)) switch
                     {
                         TenantMemberRemoved => true,
                         TenantLastOwner => false,
                         TenantNotFound => throw new XunitException("Tenant unexpectedly missing."),
                         TenantMemberNotFound => throw new XunitException("Member unexpectedly missing."),
-                        TenantMemberManagementForbidden => throw new XunitException(
-                            "Owner unexpectedly forbidden."),
+                        TenantMemberManagementForbidden => throw new XunitException("Owner unexpectedly forbidden."),
                     };
 
             return await update(
@@ -561,8 +561,7 @@ public sealed class TenantUserControlPlaneTests(
                     TenantLastOwner => false,
                     TenantNotFound => throw new XunitException("Tenant unexpectedly missing."),
                     TenantMemberNotFound => throw new XunitException("Member unexpectedly missing."),
-                    TenantMemberManagementForbidden => throw new XunitException(
-                        "Owner unexpectedly forbidden."),
+                    TenantMemberManagementForbidden => throw new XunitException("Owner unexpectedly forbidden."),
                     TenantMemberRevisionConflict => throw new XunitException("Revision unexpectedly stale."),
                     ResourceGroupsUnavailable => throw new XunitException("No group role was assigned."),
                 };

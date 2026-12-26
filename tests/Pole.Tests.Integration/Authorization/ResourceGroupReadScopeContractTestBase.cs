@@ -42,7 +42,10 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     protected abstract string CollectionRoute { get; }
 
     /// <summary>Stores one resource directly and returns its ID.</summary>
-    protected abstract Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name);
+    protected abstract Task<string> SeedResourceAsync(
+        string tenantId,
+        string resourceGroupId,
+        string name);
 
     /// <summary>Counts the tenant's stored resources, to prove a rejected creation wrote nothing.</summary>
     protected abstract Task<long> CountResourcesAsync(string tenantId);
@@ -164,9 +167,7 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     public async Task Visible_resources_are_readable_but_forbid_actions_the_group_role_lacks()
     {
         // The tenant role (Owner) passes the operation check; the Viewer role in the stored group decides.
-        GroupAccess.Grant(
-            Data.TenantId,
-            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
+        GroupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
 
         foreach (var id in IdsIn(VisibleA.Id))
         {
@@ -188,9 +189,7 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     [Fact]
     public async Task Creating_in_a_group_without_the_permission_is_rejected_before_any_write()
     {
-        GroupAccess.Grant(
-            Data.TenantId,
-            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
+        GroupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
         var before = await CountResourcesAsync(Data.TenantId);
 
         await AssertForbiddenAsync(Create(VisibleA.Id));
@@ -210,14 +209,10 @@ public abstract class ResourceGroupReadScopeContractTestBase(
         var probe = ProbeWrite(id);
         var read = ReadRoutes(id).First();
 
-        GroupAccess.Grant(
-            Data.TenantId,
-            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
+        GroupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Viewer });
         await AssertForbiddenAsync(probe);
 
-        GroupAccess.Grant(
-            Data.TenantId,
-            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Member });
+        GroupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Member });
         await AssertAuthorizedAsync(probe);
 
         GroupAccess.Select(Data.TenantId, visibleC.Id);
@@ -266,14 +261,18 @@ public abstract class ResourceGroupReadScopeContractTestBase(
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{route}: {body}");
         using var document = JsonDocument.Parse(body);
-        var ids = document.RootElement.GetProperty("items")
+        var ids = document.RootElement
+            .GetProperty("items")
             .EnumerateArray()
             .Select(item => item.GetProperty("id").GetString()!)
             .ToArray();
         return (ids, document.RootElement.GetProperty("totalCount").GetInt64());
     }
 
-    protected async Task<string> AssertNotFoundAsync(HttpMethod method, string route, object? body = null)
+    protected async Task<string> AssertNotFoundAsync(
+        HttpMethod method,
+        string route,
+        object? body = null)
     {
         using var response = await SendAsync(method, route, body);
         var content = await response.Content.ReadAsStringAsync();
@@ -300,7 +299,10 @@ public abstract class ResourceGroupReadScopeContractTestBase(
             $"{action}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
     }
 
-    protected Task<HttpResponseMessage> SendAsync(HttpMethod method, string route, object? body)
+    protected Task<HttpResponseMessage> SendAsync(
+        HttpMethod method,
+        string route,
+        object? body)
     {
         var request = new HttpRequestMessage(method, route);
         if (body is not null)

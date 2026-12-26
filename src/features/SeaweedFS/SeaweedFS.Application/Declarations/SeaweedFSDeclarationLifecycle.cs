@@ -106,38 +106,38 @@ internal sealed class SeaweedFSDeclarationLifecycle(
             return new DeclarationReadBlocked(new GitLifecycleApprovalStale());
 
         return await mediator.Send(
-            new DeleteSeaweedFS(
-                request.Authority.TenantId,
-                request.Resource.Address.Name,
-                Accepted: new AcceptedSeaweedFSRemoval(request.Resource.ResourceId, affected)),
-            ct) switch
-        {
-            SeaweedFSCommandOutcome outcome => outcome switch
+                new DeleteSeaweedFS(
+                    request.Authority.TenantId,
+                    request.Resource.Address.Name,
+                    Accepted: new AcceptedSeaweedFSRemoval(request.Resource.ResourceId, affected)),
+                ct) switch
             {
-                SeaweedFSSaved => new GitLifecycleRemovalRequested(),
-                SeaweedFSCommandError error => Refused(error),
-            },
-            // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
-            PipelineRejected => Blocked(SeaweedFSDeclarationError.UnexpectedOperation),
-        };
+                SeaweedFSCommandOutcome outcome => outcome switch
+                {
+                    SeaweedFSSaved => new GitLifecycleRemovalRequested(),
+                    SeaweedFSCommandError error => Refused(error),
+                },
+                // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+                PipelineRejected => Blocked(SeaweedFSDeclarationError.UnexpectedOperation),
+            };
     }
 
     private static RemoveLifecycleResourceOutcome Refused(SeaweedFSCommandError error) => error switch
     {
         ActorDeclined or SeaweedFSGitOwnedConfiguration => new StaleGitExecution(),
-        ResourceDeploymentMutationError { Value: ResourceDeploymentPlacementUnavailable } =>
-            Blocked(SeaweedFSDeclarationError.PlacementUnavailable),
-        SeaweedFSNameNotFound or SeaweedFSRevisionChanged or SeaweedFSUpdateConflict or
-            SeaweedFSConnectionsNotConfirmed or ResourceDeploymentMutationError => new DeclarationPreconditionsChanged(),
+        ResourceDeploymentMutationError { Value: ResourceDeploymentPlacementUnavailable } => Blocked(
+            SeaweedFSDeclarationError.PlacementUnavailable),
+        SeaweedFSNameNotFound or SeaweedFSRevisionChanged or SeaweedFSUpdateConflict or SeaweedFSConnectionsNotConfirmed
+            or ResourceDeploymentMutationError => new DeclarationPreconditionsChanged(),
         // Only a creation, a change or a restore has these answers.
-        SeaweedFSServiceNameAlreadyExists or SeaweedFSReferenceUnavailable or SeaweedFSRuntimeClassUnsupported or
-            DeploymentTargetNewWorkloadAdmissionError or ComputeProfileResolutionError or
-            StorageProfileResolutionError or ResourceRegistrationMutationError or CreateResourceDeploymentError or
-            PostgresManagedDatabaseUnavailable or PostgresManagedDatabaseIneligible or PostgresManagedDatabaseChanged or
-            PostgresManagedDatabaseProtectionUnavailable or ManagedSecretEncryptionUnavailable or
-            ManagedSecretReferenceRejected or ManagedSecretChanged or ManagedSecretUnavailable or
-            SeaweedFSUpdateUnavailable or SeaweedFSRestoreUnavailable or SeaweedFSFixedFieldChanged or
-            QuotaExecutionError => Blocked(SeaweedFSDeclarationError.UnexpectedOperation),
+        SeaweedFSServiceNameAlreadyExists or SeaweedFSReferenceUnavailable or SeaweedFSRuntimeClassUnsupported
+            or DeploymentTargetNewWorkloadAdmissionError or ComputeProfileResolutionError
+            or StorageProfileResolutionError or ResourceRegistrationMutationError or CreateResourceDeploymentError
+            or PostgresManagedDatabaseUnavailable or PostgresManagedDatabaseIneligible or PostgresManagedDatabaseChanged
+            or PostgresManagedDatabaseProtectionUnavailable or ManagedSecretEncryptionUnavailable
+            or ManagedSecretReferenceRejected or ManagedSecretChanged or ManagedSecretUnavailable
+            or SeaweedFSUpdateUnavailable or SeaweedFSRestoreUnavailable or SeaweedFSFixedFieldChanged
+            or QuotaExecutionError => Blocked(SeaweedFSDeclarationError.UnexpectedOperation),
     };
 
     /// <summary>Groups, isolation scopes and metadata clusters cannot be removed while an instance depends on them.</summary>
@@ -156,16 +156,14 @@ internal sealed class SeaweedFSDeclarationLifecycle(
         var result = new List<GitLifecycleDependency>();
         foreach (var item in current)
         {
-            if (kind == "PostgresCluster" &&
-                SeaweedFSPlanning.MetadataPostgresId(item) != request.Resource.ResourceId)
+            if (kind == "PostgresCluster" && SeaweedFSPlanning.MetadataPostgresId(item) != request.Resource.ResourceId)
                 continue;
             var placements = await loadPlacements(
                 new ResourceDeploymentPlanningRequest(request.TenantId, ResourceType, item.Id),
                 session,
                 ct);
-            if (kind == "IsolationScope" &&
-                (placements is not ResourceDeploymentPlanningSnapshot found || !found.Items.Any(placement =>
-                    placement.IsolationScopeId == request.Resource.ResourceId)))
+            if (kind == "IsolationScope" && (placements is not ResourceDeploymentPlanningSnapshot found ||
+                    !found.Items.Any(placement => placement.IsolationScopeId == request.Resource.ResourceId)))
                 continue;
             result.Add(
                 new GitLifecycleDependency(
@@ -192,8 +190,7 @@ internal sealed class SeaweedFSDeclarationLifecycle(
             return new DeclarationPreconditionsChanged();
         foreach (var item in current)
         {
-            var root = await resources
-                .Find(session, SeaweedFSFilters.ById(request.TenantId, item.Dependent.ResourceId))
+            var root = await resources.Find(session, SeaweedFSFilters.ById(request.TenantId, item.Dependent.ResourceId))
                 .SingleAsync(ct);
             if ((await resources.UpdateOneAsync(
                     session,
@@ -214,8 +211,9 @@ internal sealed class SeaweedFSDeclarationLifecycle(
         if (!session.IsInTransaction)
             throw new InvalidOperationException("Lifecycle warning reads require an active transaction.");
 
-        if (request.Action is not (GitLifecycleAction.Remove or GitLifecycleAction.Replace) || !await resources
-                .Find(session, SeaweedFSFilters.ById(request.TenantId, request.ResourceId))
+        if (request.Action is not (GitLifecycleAction.Remove or GitLifecycleAction.Replace) || !await resources.Find(
+                    session,
+                    SeaweedFSFilters.ById(request.TenantId, request.ResourceId))
                 .AnyAsync(ct))
             return [];
 

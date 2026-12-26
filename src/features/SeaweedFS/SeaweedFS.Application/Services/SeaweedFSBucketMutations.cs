@@ -24,9 +24,7 @@ public union SeaweedFSBucketTargetLoad(
     SeaweedFSNotFound,
     SeaweedFSConflict);
 
-public union SeaweedFSBucketTransition(
-    SeaweedFSBucket,
-    SeaweedFSConflict);
+public union SeaweedFSBucketTransition(SeaweedFSBucket, SeaweedFSConflict);
 
 /// <summary>
 /// Bucket operations. Each one persists the bucket and the next instance revision in one transaction so the
@@ -209,7 +207,14 @@ public sealed class SeaweedFSBucketMutations(
         return await transactions.InvokeOutcomeAsync<SeaweedFSBucketCredentialOutcome>(
             async (tx, token) =>
             {
-                var target = await LoadTargetAsync(tx.Session, tenant, id, bucketId, expectedRevision, placement, token);
+                var target = await LoadTargetAsync(
+                    tx.Session,
+                    tenant,
+                    id,
+                    bucketId,
+                    expectedRevision,
+                    placement,
+                    token);
                 if (target is SeaweedFSNotFound notFound)
                     return tx.Abort(notFound);
                 if (target is SeaweedFSConflict unavailable)
@@ -287,7 +292,14 @@ public sealed class SeaweedFSBucketMutations(
         return await transactions.InvokeOutcomeAsync<SeaweedFSBucketLifecycleOutcome>(
             async (tx, token) =>
             {
-                var target = await LoadTargetAsync(tx.Session, tenant, id, bucketId, expectedRevision, placement, token);
+                var target = await LoadTargetAsync(
+                    tx.Session,
+                    tenant,
+                    id,
+                    bucketId,
+                    expectedRevision,
+                    placement,
+                    token);
                 if (target is SeaweedFSNotFound notFound)
                     return tx.Abort(notFound);
                 if (target is SeaweedFSConflict unavailable)
@@ -374,7 +386,8 @@ public sealed class SeaweedFSBucketMutations(
         IClientSessionHandle session,
         SeaweedFSBucket current,
         SeaweedFSBucket replacement,
-        CancellationToken ct) => (await buckets.ReplaceAtRevisionAsync(session, current, replacement, ct)).ModifiedCount == 1;
+        CancellationToken ct) =>
+        (await buckets.ReplaceAtRevisionAsync(session, current, replacement, ct)).ModifiedCount == 1;
 
     private async Task<SeaweedFSConflict?> CommitAsync(
         IClientSessionHandle session,

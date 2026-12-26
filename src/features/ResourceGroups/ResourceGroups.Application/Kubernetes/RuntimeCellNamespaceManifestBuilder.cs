@@ -20,8 +20,9 @@ public static class RuntimeCellNamespaceManifestBuilder
         StringComparer.Ordinal);
 
     /// <summary>Installation options must not replace ownership labels or relax Pod Security admission.</summary>
-    internal static bool IsReservedLabelKey(string key) => ReservedLabelKeys.Contains(key) ||
-        key.StartsWith(RestrictedPodSecurity.NamespaceLabelPrefix, StringComparison.Ordinal);
+    internal static bool IsReservedLabelKey(string key) => ReservedLabelKeys.Contains(key) || key.StartsWith(
+        RestrictedPodSecurity.NamespaceLabelPrefix,
+        StringComparison.Ordinal);
 
     public static V1Namespace Build(
         RuntimeCell runtimeCell,

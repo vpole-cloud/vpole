@@ -207,8 +207,9 @@ public sealed class AuthorizationByNameTests
     {
         var command = new CreateWithGadget(Tenant, "a", "b", UnnamedLocator.TypeName);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            SendAsync(command, Roles((GroupA, TenantRole.Owner), (GroupB, TenantRole.Owner))));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(
+            command,
+            Roles((GroupA, TenantRole.Owner), (GroupB, TenantRole.Owner))));
         AssertTargetNotAuthorized(command, command.Target);
     }
 
@@ -229,12 +230,12 @@ public sealed class AuthorizationByNameTests
             new ResourceGroupLocatorRegistration(
                 typeof(TenantAuthorizationPipeline.Thing),
                 TenantAuthorizationPipeline.ThingLocator.NotFound,
-                (_, _, _, _) => Task.FromResult<string?>(null)),
+                (
+                    _, _,
+                    _, _) => Task.FromResult<string?>(null)),
         ]);
 
-        Assert.Contains(
-            "no registered locator by name",
-            OperationAccess.Validate(typeof(ChangeThing), Catalog, byId));
+        Assert.Contains("no registered locator by name", OperationAccess.Validate(typeof(ChangeThing), Catalog, byId));
         Assert.Contains(
             "no locator finds groups by name",
             OperationAccess.Validate(typeof(CreateThing), Catalog, byId));
@@ -336,10 +337,7 @@ public sealed class AuthorizationByNameTests
                  {
                      ResourceTarget.ByKind(Gadget("b"), Write, "target.kind"),
                      ResourceTarget.ByKind(new ResourceReference("Thing", "a"), Write, "target.kind"),
-                     ResourceTarget.ByKind(
-                         Gadget("a"),
-                         TenantAuthorizationPipeline.GadgetLocator.Write,
-                         "target.kind"),
+                     ResourceTarget.ByKind(Gadget("a"), TenantAuthorizationPipeline.GadgetLocator.Write, "target.kind"),
                      ResourceTarget.ByKind(Gadget("a"), ResourceAccess.Write, "target.kind"),
                      GadgetNamed("a"),
                  })
@@ -438,7 +436,9 @@ public sealed class AuthorizationByNameTests
         static ResourceGroupLocatorRegistration Registration(Type type, string kind) => new(
             type,
             TenantAuthorizationPipeline.GadgetLocator.NotFound,
-            (_, _, _, _) => Task.FromResult<string?>(null),
+            (
+                _, _,
+                _, _) => Task.FromResult<string?>(null),
             new NamedResourceType("test/" + type.Name, Write, Write, kind));
 
         Assert.Throws<InvalidOperationException>(() => new ResourceGroupLocators(
@@ -448,8 +448,7 @@ public sealed class AuthorizationByNameTests
         ]));
     }
 
-    private static ResourceReference Gadget(string name) =>
-        new(TenantAuthorizationPipeline.GadgetLocator.Kind, name);
+    private static ResourceReference Gadget(string name) => new(TenantAuthorizationPipeline.GadgetLocator.Kind, name);
 
     private static AuthorizedResource AuthorizedGadget(string id) =>
         new(TenantAuthorizationPipeline.GadgetLocator.TypeName, id);
@@ -573,8 +572,7 @@ public sealed class AuthorizationByNameTests
         string TenantId,
         ResourceReference Source,
         ResourceReference Destination
-    ) : IMediatorRequest<string>, ITenantResourceCommand, ITenantResourceByKindOperation,
-        ITenantMultiResourceOperation
+    ) : IMediatorRequest<string>, ITenantResourceCommand, ITenantResourceByKindOperation, ITenantMultiResourceOperation
     {
         public string ResourceKind => "Thing";
         public string ResourceName => "a";

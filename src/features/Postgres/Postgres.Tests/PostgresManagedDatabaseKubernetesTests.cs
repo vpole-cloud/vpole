@@ -28,14 +28,13 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
     private const string Cnpg = "postgresql.cnpg.io/v1";
     private const string ClusterUid = "cluster-uid";
 
-    private static readonly FSharpFunc<CancellationToken, Task<bool>> Current =
-        FSharpFunc<CancellationToken, Task<bool>>.FromConverter(_ => Task.FromResult(true));
+    private static readonly FSharpFunc<CancellationToken, Task<bool>> Current
+        = FSharpFunc<CancellationToken, Task<bool>>.FromConverter(_ => Task.FromResult(true));
 
-    private static readonly FSharpFunc<CancellationToken, Task<bool>> Superseded =
-        FSharpFunc<CancellationToken, Task<bool>>.FromConverter(_ => Task.FromResult(false));
+    private static readonly FSharpFunc<CancellationToken, Task<bool>> Superseded
+        = FSharpFunc<CancellationToken, Task<bool>>.FromConverter(_ => Task.FromResult(false));
 
-    private readonly FakeKubernetesApi _api = new FakeKubernetesApi()
-        .AddNamespace(Namespace)
+    private readonly FakeKubernetesApi _api = new FakeKubernetesApi().AddNamespace(Namespace)
         .RegisterCustomResource("postgresql.cnpg.io", "v1", "clusters", "Cluster")
         .RegisterCustomResource("postgresql.cnpg.io", "v1", "databases", "Database")
         .RegisterCustomResource("postgresql.cnpg.io", "v1", "databaseroles", "DatabaseRole")
@@ -65,11 +64,21 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         Assert.Single(Writes);
 
         var created = Database()!;
-        _api.Modify(Cnpg, "databases", Namespace, Name(_claim), item =>
-            item["metadata"]!["finalizers"] = new JsonArray("cnpg.io/deleteDatabase"));
+        _api.Modify(
+            Cnpg,
+            "databases",
+            Namespace,
+            Name(_claim),
+            item => item["metadata"]!["finalizers"] = new JsonArray("cnpg.io/deleteDatabase"));
         var next = WithRevision(_claim, 2);
-        Assert.True(await _native.ApplyCustomAsync(
-            _client, next, "databases", PostgresManagedDatabaseManifests.database(next, ClusterUid), Current, default));
+        Assert.True(
+            await _native.ApplyCustomAsync(
+                _client,
+                next,
+                "databases",
+                PostgresManagedDatabaseManifests.database(next, ClusterUid),
+                Current,
+                default));
 
         Assert.True(Writes.Last().Is("update", "databases", Name(_claim)));
         var replaced = Database()!;
@@ -77,7 +86,8 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         Assert.Equal("cnpg.io/deleteDatabase", replaced["metadata"]!["finalizers"]![0]!.GetValue<string>());
         Assert.Equal(
             "2",
-            replaced["metadata"]!["annotations"]![PostgresManagedDatabaseManifests.RevisionAnnotation]!.GetValue<string>());
+            replaced["metadata"]!["annotations"]![PostgresManagedDatabaseManifests.RevisionAnnotation]!
+                .GetValue<string>());
     }
 
     [Fact]
@@ -104,13 +114,23 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
             });
         await AssertRefusedAsync();
 
-        _api.Modify(Cnpg, "databases", Namespace, Name(_claim), item =>
-        {
-            item["metadata"]!["annotations"]![PostgresManagedDatabaseManifests.RevisionAnnotation] = "1";
-            item["metadata"]!["finalizers"] = new JsonArray("cnpg.io/deleteDatabase");
-            item["spec"]!["owner"] = "drifted";
-        });
-        await _client.CustomObjects.DeleteNamespacedCustomObjectAsync("postgresql.cnpg.io", "v1", Namespace, "databases", Name(_claim));
+        _api.Modify(
+            Cnpg,
+            "databases",
+            Namespace,
+            Name(_claim),
+            item =>
+            {
+                item["metadata"]!["annotations"]![PostgresManagedDatabaseManifests.RevisionAnnotation] = "1";
+                item["metadata"]!["finalizers"] = new JsonArray("cnpg.io/deleteDatabase");
+                item["spec"]!["owner"] = "drifted";
+            });
+        await _client.CustomObjects.DeleteNamespacedCustomObjectAsync(
+            "postgresql.cnpg.io",
+            "v1",
+            Namespace,
+            "databases",
+            Name(_claim));
         await AssertRefusedAsync();
         return;
 
@@ -131,7 +151,9 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         Assert.False(await _native.DeleteCustomAsync(_client, _claim, "databases", default));
         var deletion = Assert.Single(Writes);
         Assert.True(deletion.Is("delete", "databases", Name(_claim)));
-        Assert.Equal(stored["metadata"]!["uid"]!.GetValue<string>(), deletion.Json!["preconditions"]!["uid"]!.GetValue<string>());
+        Assert.Equal(
+            stored["metadata"]!["uid"]!.GetValue<string>(),
+            deletion.Json!["preconditions"]!["uid"]!.GetValue<string>());
         Assert.Equal(
             stored["metadata"]!["resourceVersion"]!.GetValue<string>(),
             deletion.Json!["preconditions"]!["resourceVersion"]!.GetValue<string>());
@@ -139,7 +161,12 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         Assert.False(await _native.DeleteCustomAsync(_client, _claim, "databases", default));
         Assert.Single(Writes);
 
-        _api.Modify(Cnpg, "databases", Namespace, Name(_claim), item => item["metadata"]!["finalizers"] = new JsonArray());
+        _api.Modify(
+            Cnpg,
+            "databases",
+            Namespace,
+            Name(_claim),
+            item => item["metadata"]!["finalizers"] = new JsonArray());
         Assert.Null(Database());
         Assert.True(await _native.DeleteCustomAsync(_client, _claim, "databases", default));
 
@@ -159,12 +186,13 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         var name = PostgresManagedDatabaseManifests.egressPolicyName(_claim);
         _api.AddNamespace("source-cell").AddNamespace("former-source-cell").AddNamespace("foreign");
         foreach (var ns in new[] { "former-source-cell", "source-cell" })
-            Assert.True(await _native.ApplyPolicyAsync(
-                _client,
-                _claim,
-                PostgresManagedDatabaseManifests.egressPolicy(_claim, source with { KubernetesNamespace = ns }),
-                Current,
-                default));
+            Assert.True(
+                await _native.ApplyPolicyAsync(
+                    _client,
+                    _claim,
+                    PostgresManagedDatabaseManifests.egressPolicy(_claim, source with { KubernetesNamespace = ns }),
+                    Current,
+                    default));
 
         var policy = _api.Get<V1NetworkPolicy>("source-cell", name)!;
         Assert.Equal(["Egress"], policy.Spec.PolicyTypes);
@@ -195,27 +223,42 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         SeedReadyCluster(_claim);
 
         var identity = Assert.IsType<FSharpOption<Tuple<string, long, string>>>(
-            await _native.ReadReadyClusterUidAsync(_client, _claim, cluster, default)).Value;
+                await _native.ReadReadyClusterUidAsync(_client, _claim, cluster, default))
+            .Value;
         Assert.Equal(ClusterUid, identity.Item1);
         Assert.Equal(1, identity.Item2);
         var pods = _api.List<V1Pod>(Namespace)
             .Select(pod => $"{pod.Metadata.Uid}@{pod.Spec.NodeName}")
             .Order(StringComparer.Ordinal);
-        Assert.Equal($"{ClusterName(_claim)}-1|{ClusterName(_claim)}-2,{ClusterName(_claim)}-3|{string.Join(',', pods)}", identity.Item3);
+        Assert.Equal(
+            $"{ClusterName(_claim)}-1|{ClusterName(_claim)}-2,{ClusterName(_claim)}-3|{string.Join(',', pods)}",
+            identity.Item3);
 
         _api.Modify("v1", "pods", Namespace, $"{ClusterName(_claim)}-3", pod => pod["spec"]!["nodeName"] = "node-2");
         Assert.Null(await _native.ReadReadyClusterUidAsync(_client, _claim, cluster, default));
         _api.Modify("v1", "pods", Namespace, $"{ClusterName(_claim)}-3", pod => pod["spec"]!["nodeName"] = "node-3");
         Assert.NotNull(await _native.ReadReadyClusterUidAsync(_client, _claim, cluster, default));
 
-        _api.Modify(Cnpg, "failoverquorums", Namespace, ClusterName(_claim), quorum =>
-            quorum["status"]!["primary"] = $"{ClusterName(_claim)}-2");
+        _api.Modify(
+            Cnpg,
+            "failoverquorums",
+            Namespace,
+            ClusterName(_claim),
+            quorum => quorum["status"]!["primary"] = $"{ClusterName(_claim)}-2");
         Assert.Null(await _native.ReadReadyClusterUidAsync(_client, _claim, cluster, default));
-        _api.Modify(Cnpg, "failoverquorums", Namespace, ClusterName(_claim), quorum =>
-            quorum["status"]!["primary"] = $"{ClusterName(_claim)}-1");
+        _api.Modify(
+            Cnpg,
+            "failoverquorums",
+            Namespace,
+            ClusterName(_claim),
+            quorum => quorum["status"]!["primary"] = $"{ClusterName(_claim)}-1");
 
-        _api.Modify(Cnpg, "clusters", Namespace, ClusterName(_claim), item =>
-            item["spec"]!["postgresql"]!["synchronous"]!["dataDurability"] = "preferred");
+        _api.Modify(
+            Cnpg,
+            "clusters",
+            Namespace,
+            ClusterName(_claim),
+            item => item["spec"]!["postgresql"]!["synchronous"]!["dataDurability"] = "preferred");
         Assert.Null(await _native.ReadReadyClusterUidAsync(_client, _claim, cluster, default));
     }
 
@@ -240,8 +283,12 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
         Assert.False(await Verify(probe, cluster, projection, "41"));
         Assert.Single(Writes, request => request.Is("create", "jobs"));
 
-        _api.Modify("batch/v1", "jobs", Namespace, job.Metadata.Name, item =>
-            item["status"] = new JsonObject { ["succeeded"] = 1 });
+        _api.Modify(
+            "batch/v1",
+            "jobs",
+            Namespace,
+            job.Metadata.Name,
+            item => item["status"] = new JsonObject { ["succeeded"] = 1 });
         Assert.True(await Verify(probe, cluster, projection, "41"));
         Assert.Null(_api.Get<V1NetworkPolicy>(Namespace, PostgresManagedDatabaseProbeManifests.policyName(_claim)));
     }
@@ -301,7 +348,8 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
 
     private void SeedDatabase(PostgresManagedDatabase claim, Action<JsonObject> change)
     {
-        var item = JsonSerializer.SerializeToNode(PostgresManagedDatabaseManifests.database(claim, ClusterUid))!.AsObject();
+        var item = JsonSerializer.SerializeToNode(PostgresManagedDatabaseManifests.database(claim, ClusterUid))!
+            .AsObject();
         change(item);
         _api.Seed(item);
     }
@@ -309,42 +357,44 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
     private void SeedReadyCluster(PostgresManagedDatabase claim)
     {
         var name = ClusterName(claim);
-        _api.Seed(new JsonObject
-        {
-            ["apiVersion"] = Cnpg,
-            ["kind"] = "Cluster",
-            ["metadata"] = new JsonObject
+        _api.Seed(
+            new JsonObject
             {
-                ["name"] = name,
-                ["namespace"] = Namespace,
-                ["uid"] = ClusterUid,
-                ["labels"] = new JsonObject
+                ["apiVersion"] = Cnpg,
+                ["kind"] = "Cluster",
+                ["metadata"] = new JsonObject
                 {
-                    ["vpole.cloud/tenant-id"] = claim.TenantId,
-                    ["vpole.cloud/runtime-cell-id"] = claim.Target.RuntimeCellId,
-                    ["vpole.cloud/resource-deployment-id"] = claim.Target.DeploymentId,
-                    ["vpole.cloud/resource-id"] = claim.ClusterId,
-                },
-            },
-            ["spec"] = new JsonObject
-            {
-                ["instances"] = 3,
-                ["postgresql"] = new JsonObject
-                {
-                    ["synchronous"] = new JsonObject
+                    ["name"] = name,
+                    ["namespace"] = Namespace,
+                    ["uid"] = ClusterUid,
+                    ["labels"] = new JsonObject
                     {
-                        ["method"] = "any", ["number"] = 1, ["dataDurability"] = "required", ["failoverQuorum"] = true,
+                        ["vpole.cloud/tenant-id"] = claim.TenantId,
+                        ["vpole.cloud/runtime-cell-id"] = claim.Target.RuntimeCellId,
+                        ["vpole.cloud/resource-deployment-id"] = claim.Target.DeploymentId,
+                        ["vpole.cloud/resource-id"] = claim.ClusterId,
                     },
                 },
-                ["affinity"] = new JsonObject
+                ["spec"] = new JsonObject
                 {
-                    ["enablePodAntiAffinity"] = true,
-                    ["podAntiAffinityType"] = "required",
-                    ["topologyKey"] = "kubernetes.io/hostname",
+                    ["instances"] = 3,
+                    ["postgresql"] = new JsonObject
+                    {
+                        ["synchronous"] = new JsonObject
+                        {
+                            ["method"] = "any", ["number"] = 1, ["dataDurability"] = "required",
+                            ["failoverQuorum"] = true,
+                        },
+                    },
+                    ["affinity"] = new JsonObject
+                    {
+                        ["enablePodAntiAffinity"] = true,
+                        ["podAntiAffinityType"] = "required",
+                        ["topologyKey"] = "kubernetes.io/hostname",
+                    },
                 },
-            },
-            ["status"] = new JsonObject { ["readyInstances"] = 3, ["currentPrimary"] = $"{name}-1" },
-        });
+                ["status"] = new JsonObject { ["readyInstances"] = 3, ["currentPrimary"] = $"{name}-1" },
+            });
         foreach (var instance in new[] { 1, 2, 3 })
             _api.Seed(
                 new V1Pod
@@ -356,35 +406,41 @@ public sealed class PostgresManagedDatabaseKubernetesTests : IDisposable
                         Labels = PostgresManagedDatabaseManifests.podLabels(claim).ToDictionary(),
                         OwnerReferences =
                         [
-                            new V1OwnerReference { ApiVersion = Cnpg, Kind = "Cluster", Name = name, Uid = ClusterUid, Controller = true },
+                            new V1OwnerReference
+                            {
+                                ApiVersion = Cnpg, Kind = "Cluster", Name = name, Uid = ClusterUid, Controller = true
+                            },
                         ],
                     },
-                    Spec = new V1PodSpec { NodeName = $"node-{instance}", Containers = [new V1Container { Name = "postgres" }] },
+                    Spec = new V1PodSpec
+                        { NodeName = $"node-{instance}", Containers = [new V1Container { Name = "postgres" }] },
                     Status = new V1PodStatus
                     {
                         Phase = "Running", Conditions = [new V1PodCondition { Type = "Ready", Status = "True" }],
                     },
                 });
-        _api.Seed(new JsonObject
-        {
-            ["apiVersion"] = Cnpg,
-            ["kind"] = "FailoverQuorum",
-            ["metadata"] = new JsonObject { ["name"] = name, ["namespace"] = Namespace },
-            ["status"] = new JsonObject
+        _api.Seed(
+            new JsonObject
             {
-                ["method"] = "ANY",
-                ["standbyNumber"] = 1,
-                ["primary"] = $"{name}-1",
-                ["standbyNames"] = new JsonArray($"{name}-3", $"{name}-2"),
-            },
-        });
+                ["apiVersion"] = Cnpg,
+                ["kind"] = "FailoverQuorum",
+                ["metadata"] = new JsonObject { ["name"] = name, ["namespace"] = Namespace },
+                ["status"] = new JsonObject
+                {
+                    ["method"] = "ANY",
+                    ["standbyNumber"] = 1,
+                    ["primary"] = $"{name}-1",
+                    ["standbyNames"] = new JsonArray($"{name}-3", $"{name}-2"),
+                },
+            });
     }
 
     private static string Id() => ObjectId.GenerateNewId().ToString();
 
     private static string Name(PostgresManagedDatabase claim) => PostgresManagedDatabaseManifests.resourceName(claim);
 
-    private static string ClusterName(PostgresManagedDatabase claim) => PostgresManagedDatabaseManifests.clusterName(claim);
+    private static string ClusterName(PostgresManagedDatabase claim) =>
+        PostgresManagedDatabaseManifests.clusterName(claim);
 
     private static PostgresManagedDatabase Claim()
     {

@@ -50,8 +50,8 @@ public sealed record TenantPermissionSet(
     ///     For an owner's transactional fences that re-check a live tenant-wide role. Gives the same answer as the
     ///     catalog; a membership without a tenant-wide role is granted nothing.
     /// </summary>
-    public bool Grants(TenantRole? role, string permissionId) =>
-        role is { } held && Permissions.Any(permission => permission.Id == permissionId && permission.IsGrantedTo(held));
+    public bool Grants(TenantRole? role, string permissionId) => role is { } held &&
+        Permissions.Any(permission => permission.Id == permissionId && permission.IsGrantedTo(held));
 }
 
 /// <summary>Declares the permission a tenant operation requires in its active tenant.</summary>
@@ -107,7 +107,8 @@ public sealed partial class TenantPermissionCatalog
                 if (!Enum.IsDefined(permission.DefaultRole))
                     errors.Add($"Permission '{permission.Id}' has an unknown default role.");
                 else if (permission is { Scope: TenantPermissionScope.AnyMember, DefaultRole: not TenantRole.Viewer })
-                    errors.Add($"Permission '{permission.Id}' belongs to any member, so its default role must be Viewer.");
+                    errors.Add(
+                        $"Permission '{permission.Id}' belongs to any member, so its default role must be Viewer.");
 
                 if (!declared.TryAdd(permission.Id, permission))
                     errors.Add($"Permission '{permission.Id}' is declared more than once.");
@@ -192,19 +193,18 @@ public sealed class TenantPermissionEvaluator(
     IResourceGroupAccessResolver resourceGroups
 ) : ITenantPermissionEvaluator
 {
-    public TenantReadScope ReadScope => tenantContextAccessor.Current is { } context
-        ? TenantReadScope.Of(context.TenantId, resourceGroups.ReadableGroups(context))
-        : throw new InvalidOperationException("A read scope requires a resolved active tenant.");
+    public TenantReadScope ReadScope =>
+        tenantContextAccessor.Current is { } context
+            ? TenantReadScope.Of(context.TenantId, resourceGroups.ReadableGroups(context))
+            : throw new InvalidOperationException("A read scope requires a resolved active tenant.");
 
     public bool Has(string permissionId) => tenantContextAccessor.Current is { } context &&
         (catalog.ScopeOf(permissionId) == TenantPermissionScope.AnyMember ||
             (context.Role is { } role && catalog.Grants(role, permissionId)));
 
-    public bool Has(string permissionId, string resourceGroupId) =>
-        !string.IsNullOrWhiteSpace(resourceGroupId) &&
+    public bool Has(string permissionId, string resourceGroupId) => !string.IsNullOrWhiteSpace(resourceGroupId) &&
         catalog.ScopeOf(permissionId) == TenantPermissionScope.ResourceGroup &&
-        tenantContextAccessor.Current is { } context &&
-        resourceGroups.RoleIn(context, resourceGroupId) is { } role &&
+        tenantContextAccessor.Current is { } context && resourceGroups.RoleIn(context, resourceGroupId) is { } role &&
         catalog.Grants(role, permissionId);
 
     public TenantReadScope ReadScopeFor(string permissionId)

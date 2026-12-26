@@ -91,9 +91,7 @@ public sealed class SeaweedFSDeploymentAdapterTests
             ("s3", $"{scenario.Name}-s3.{Namespace}.svc.cluster.local", 8333, "http"),
             (endpoint.Kind, endpoint.Host, endpoint.Port, endpoint.Scheme));
         Assert.Equal([scenario.Name], scenario.Names("seaweeds"));
-        Assert.Equal(
-            [$"{scenario.Name}-admin-config", $"{scenario.Name}-filer-config"],
-            scenario.Names("secrets"));
+        Assert.Equal([$"{scenario.Name}-admin-config", $"{scenario.Name}-filer-config"], scenario.Names("secrets"));
         Assert.Empty(scenario.Names("clusters"));
         Assert.Empty(scenario.Names("adminscripts"));
         Assert.Contains("admin-secret", scenario.ReadSecret($"{scenario.Name}-admin-config", "s3.json"));
@@ -452,8 +450,9 @@ public sealed class SeaweedFSDeploymentAdapterTests
         name,
         configure: pod => pod["metadata"]!["labels"]!["app.kubernetes.io/component"] = component);
 
-    private static SeaweedFSKubernetesScenario Existing(string clusterId) =>
-        new(SeaweedFSMode.Replicated, new ExistingPostgresSeaweedFSMetadata(clusterId));
+    private static SeaweedFSKubernetesScenario Existing(string clusterId) => new(
+        SeaweedFSMode.Replicated,
+        new ExistingPostgresSeaweedFSMetadata(clusterId));
 
     private static PostgresManagedDatabaseReady Ready(SeaweedFSKubernetesScenario scenario, string clusterId) => new(
         new PostgresManagedDatabaseReference(Id(), clusterId, "claimed_database", "claimed_user"),
@@ -472,8 +471,8 @@ public sealed class SeaweedFSDeploymentAdapterTests
         string code)
     {
         for (var attempt = 0; attempt < 12; attempt++)
-            if (await scenario.Adapter.DeleteAsync(scenario.Context) is ResourceDeploymentAdapterResult.Failed failure &&
-                failure.FailureCode == code)
+            if (await scenario.Adapter.DeleteAsync(scenario.Context) is ResourceDeploymentAdapterResult.Failed
+                    failure && failure.FailureCode == code)
                 return failure;
         throw new Xunit.Sdk.XunitException($"Deletion never reached {code}.");
     }

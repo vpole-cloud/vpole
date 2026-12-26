@@ -27,10 +27,8 @@ public sealed class ResourceGroupRolesJourney(
     {
         using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(6));
         var ct = budget.Token;
-        using var evidence
-            = new TestPhaseJournal(
-                    nameof(Group_roles_scope_the_api_search_and_console_and_a_change_reaches_an_open_page))
-                .Activate();
+        using var evidence = new TestPhaseJournal(
+            nameof(Group_roles_scope_the_api_search_and_console_and_a_change_reaches_an_open_page)).Activate();
         var tenantId = fixture.Alpha.DefaultTenantId;
         // Group names have at most 20 characters.
         var prefix = $"rg{Guid.NewGuid():N}"[..10];
@@ -51,9 +49,7 @@ public sealed class ResourceGroupRolesJourney(
             Assert.Equal(JsonValueKind.Null, membership.GetProperty("role").ValueKind);
 
             // API: the groups list, a hidden group's own 404, and writes by the role in each group.
-            Assert.Equal(
-                new HashSet<string> { member, viewer },
-                (await ReadGroupIdsAsync(prefix, ct)).ToHashSet());
+            Assert.Equal(new HashSet<string> { member, viewer }, (await ReadGroupIdsAsync(prefix, ct)).ToHashSet());
             Assert.Equal(HttpStatusCode.NotFound, await BetaStatusAsync(HttpMethod.Get, hidden, null, ct));
             Assert.Equal(HttpStatusCode.OK, await UpdateAsBetaAsync(member, ct));
             Assert.Equal(HttpStatusCode.Forbidden, await UpdateAsBetaAsync(viewer, ct));
@@ -61,8 +57,7 @@ public sealed class ResourceGroupRolesJourney(
             // Search finds both visible groups by name once indexed. The hidden group is checked only once the
             // owner finds it, so its absence proves the read scope rather than a late index.
             await TestWait.UntilAsync(
-                async token =>
-                    (await SearchAsync(fixture.Alpha, $"{prefix}-hidden", token)).Contains(hidden) &&
+                async token => (await SearchAsync(fixture.Alpha, $"{prefix}-hidden", token)).Contains(hidden) &&
                     (await SearchAsync(fixture.Beta, $"{prefix}-member", token)).Contains(member) &&
                     (await SearchAsync(fixture.Beta, $"{prefix}-viewer", token)).Contains(viewer),
                 TimeSpan.FromMinutes(1),
@@ -107,16 +102,13 @@ public sealed class ResourceGroupRolesJourney(
                     new() { Name = $"Edit access of {fixture.Beta.Email}", Exact = true })
                 .ClickAsync();
             var dialog = owner.GetByRole(AriaRole.Dialog, new() { Name = $"Access of {fixture.Beta.Email}" });
-            await dialog.GetByLabel(
-                    $"Role in group {await RowOfAsync(dialog, member)}",
-                    new() { Exact = true })
+            await dialog.GetByLabel($"Role in group {await RowOfAsync(dialog, member)}", new() { Exact = true })
                 .SelectOptionAsync("Viewer");
             var saved = await owner.RunAndWaitForResponseAsync(
                 () => Button(dialog, "Save access").ClickAsync(),
-                response => response.Request.Method == "PUT" &&
-                    new Uri(response.Url).AbsolutePath.StartsWith(
-                        $"/api/v1/tenants/{tenantId}/members/",
-                        StringComparison.Ordinal));
+                response => response.Request.Method == "PUT" && new Uri(response.Url).AbsolutePath.StartsWith(
+                    $"/api/v1/tenants/{tenantId}/members/",
+                    StringComparison.Ordinal));
             Assert.Equal(200, saved.Status);
 
             await Assertions.Expect(readOnly)
@@ -128,23 +120,26 @@ public sealed class ResourceGroupRolesJourney(
     private static ILocator Button(IPage page, string name) =>
         page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
 
-    private static ILocator Button(ILocator scope, string name) =>
-        scope.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+    private static ILocator Button(ILocator scope, string name) => scope.GetByRole(
+        AriaRole.Button,
+        new() { Name = name, Exact = true });
 
     /// <summary>The 1-based row of the access editor that holds the group.</summary>
     private static async Task<int> RowOfAsync(ILocator dialog, string resourceGroupId)
     {
         for (var row = 1; row <= 2; row++)
         {
-            if (await dialog.GetByLabel($"Group {row}", new() { Exact = true }).InputValueAsync() ==
-                resourceGroupId)
+            if (await dialog.GetByLabel($"Group {row}", new() { Exact = true }).InputValueAsync() == resourceGroupId)
                 return row;
         }
 
         throw new InvalidOperationException("The access editor does not list the group.");
     }
 
-    private async Task<string> CreateGroupAsync(string name, TestResourceScope resources, CancellationToken ct)
+    private async Task<string> CreateGroupAsync(
+        string name,
+        TestResourceScope resources,
+        CancellationToken ct)
     {
         using var request = fixture.CreateAuthenticatedRequest(
             HttpMethod.Post,
@@ -197,13 +192,13 @@ public sealed class ResourceGroupRolesJourney(
         using var response = await fixture.Api.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         var page = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
-        return page.GetProperty("items")
-            .EnumerateArray()
-            .Select(item => item.GetProperty("id").GetString()!)
-            .ToArray();
+        return page.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()!).ToArray();
     }
 
-    private async Task<HashSet<string>> SearchAsync(TestUser user, string query, CancellationToken ct)
+    private async Task<HashSet<string>> SearchAsync(
+        TestUser user,
+        string query,
+        CancellationToken ct)
     {
         using var request = fixture.CreateAuthenticatedRequest(
             HttpMethod.Get,

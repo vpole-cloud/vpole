@@ -35,8 +35,7 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
     private IMongoCollection<WebService> WebServices => Fixture.Database.GetCollection<WebService>("WebServices");
 
     [Fact]
-    public async Task
-        Logical_connection_fields_follow_a_moved_destination_and_reject_revoked_or_foreign_source()
+    public async Task Logical_connection_fields_follow_a_moved_destination_and_reject_revoked_or_foreign_source()
     {
         var connection = await CreateWebConnectionAsync();
         var source = await DbContext.ResourceDeployments
@@ -466,7 +465,8 @@ public sealed partial class ResourceConnectionMutationIntegrationTests(
         var connection = await CreateWebConnectionAsync();
         var original = Assert.IsType<ActiveResourceConnection>(connection.Lifecycle).Target.Snapshot;
 
-        var result = await Mediator.Send(new DeleteWebServiceRequest(connection.DestinationResourceId, Data.TenantId, Data.User));
+        var result = await Mediator.Send(
+            new DeleteWebServiceRequest(connection.DestinationResourceId, Data.TenantId, Data.User));
 
         _ = result.AssertSuccess();
         var deleting = await LoadConnectionAsync(connection.Id);

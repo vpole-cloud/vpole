@@ -16,12 +16,13 @@ public static class FunctionDrainLimit
     /// <summary>For the calls between the steps of a request that have their own deadlines.</summary>
     private static readonly TimeSpan Reserve = TimeSpan.FromSeconds(30);
 
-    public static TimeSpan For(FunctionRevision revision, FunctionGatewayOptions gateway) =>
-        TimeSpan.FromSeconds(
-            gateway.RequestBodyTimeoutSeconds + revision.Spec.Scaling.ActivationTimeoutSeconds +
-            gateway.ExecutionTimeoutSeconds) + Reserve;
+    public static TimeSpan For(FunctionRevision revision, FunctionGatewayOptions gateway) => TimeSpan.FromSeconds(
+        gateway.RequestBodyTimeoutSeconds + revision.Spec.Scaling.ActivationTimeoutSeconds +
+        gateway.ExecutionTimeoutSeconds) + Reserve;
 
-    public static bool IsReached(FunctionRevision revision, FunctionGatewayOptions gateway, DateTimeOffset now) =>
-        revision.Status is DrainingFunctionRevisionStatus draining &&
+    public static bool IsReached(
+        FunctionRevision revision,
+        FunctionGatewayOptions gateway,
+        DateTimeOffset now) => revision.Status is DrainingFunctionRevisionStatus draining &&
         (draining.DrainingSinceUtc is not { } since || now - since >= For(revision, gateway));
 }

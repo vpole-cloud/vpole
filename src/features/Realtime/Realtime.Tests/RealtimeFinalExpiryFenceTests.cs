@@ -603,11 +603,15 @@ public sealed class RealtimeFinalExpiryFenceTests
                     if (value.BeforeMemberForUser is { } beforeUser)
                         await beforeUser(request.UserId);
                     return value.MemberAllowed
-                        ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
+                        ? new TenantMemberSnapshot(
+                            request.TenantId,
+                            request.UserId,
+                            TenantMembershipRole.Viewer,
+                            TestMembership.NoGroupRoles)
                         : new TenantMemberMissing(request.TenantId, request.UserId);
                 },
                 registry,
-            RealtimeAccessFixture.NoResourceGroups);
+                RealtimeAccessFixture.NoResourceGroups);
             var clients = new RecordingClients(value.Client);
             value.Hub = new RealtimeHub(value.Subscriptions, value.Tickets, access, [value.Owner], value.Clock)
             {

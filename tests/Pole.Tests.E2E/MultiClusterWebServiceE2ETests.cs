@@ -60,6 +60,7 @@ public sealed class MultiClusterWebServiceE2ETests(
                 CreateResourceGroupAsync,
                 (id, token) => DeleteTenantResourceAsync($"/api/v1/resource-groups/{id}", token),
                 cancellationToken);
+
             async Task<string> CreateServiceAsync(string name)
             {
                 var cleanup = resources.CreateCleanupSequence($"WebService '{name}'");

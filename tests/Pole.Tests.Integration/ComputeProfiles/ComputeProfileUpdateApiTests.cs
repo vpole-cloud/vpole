@@ -39,8 +39,10 @@ public sealed class ComputeProfileUpdateApiTests(
     protected override void ConfigureTestServices(IServiceCollection services)
     {
         services.RemoveAll<ValidateComputeProfileTargetMappings>();
-        services.AddSingleton<ValidateComputeProfileTargetMappings>((_, _, _) =>
-            Task.FromResult<ValidateComputeProfileTargetMappingsOutcome>(new ComputeProfileTargetMappingsValid()));
+        services.AddSingleton<ValidateComputeProfileTargetMappings>((
+            _, _,
+            _) => Task.FromResult<ValidateComputeProfileTargetMappingsOutcome>(
+            new ComputeProfileTargetMappingsValid()));
     }
 
     [Theory]
@@ -97,7 +99,8 @@ public sealed class ComputeProfileUpdateApiTests(
             ["ResolvedPlacement"] = new BsonDocument
             {
                 ["DeploymentTargetId"] = ObjectId.Parse(SecondTargetId),
-                ["Compute"] = new BsonDocument { ["ComputeProfileId"] = ObjectId.Parse(created["id"]!.GetValue<string>()) },
+                ["Compute"] = new BsonDocument
+                    { ["ComputeProfileId"] = ObjectId.Parse(created["id"]!.GetValue<string>()) },
             },
         };
         await deployments.InsertOneAsync(placement, new InsertOneOptions { BypassDocumentValidation = true });
@@ -110,7 +113,9 @@ public sealed class ComputeProfileUpdateApiTests(
         Assert.Equal(
             "resource-deployments.compute-profile-targets-referenced",
             problem.GetProperty("code").GetString());
-        Assert.Equal(SecondTargetId, Assert.Single(problem.GetProperty("deploymentTargetIds").EnumerateArray()).GetString());
+        Assert.Equal(
+            SecondTargetId,
+            Assert.Single(problem.GetProperty("deploymentTargetIds").EnumerateArray()).GetString());
 
         await deployments.DeleteManyAsync(Builders<BsonDocument>.Filter.Empty);
         using var unused = await Client.PutAsJsonAsync($"{Profiles}/{created["id"]}", body);
@@ -160,7 +165,8 @@ public sealed class ComputeProfileUpdateApiTests(
     private Task<ComputeProfile> LoadAsync(JsonObject created)
     {
         var id = created["id"]!.GetValue<string>();
-        return Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles")
+        return Fixture.Database
+            .GetCollection<ComputeProfile>("ComputeProfiles")
             .Find(profile => profile.Id == id)
             .SingleAsync();
     }

@@ -13,8 +13,8 @@ public static class ExternalTelemetryRules
     public const int MaximumHeaders = 16;
     public const int MaximumHeaderNameLength = 128;
 
-    private static readonly SearchValues<char> TokenCharacters =
-        SearchValues.Create("!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+    private static readonly SearchValues<char> TokenCharacters = SearchValues.Create(
+        "!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
 
     // The exporter or the transport owns these; a tenant value would break or redirect the request.
     private static readonly HashSet<string> ReservedHeaders = new(StringComparer.OrdinalIgnoreCase)
@@ -28,11 +28,10 @@ public static class ExternalTelemetryRules
     ///     HTTP may have a path.
     /// </summary>
     public static bool IsValidEndpoint(string? endpoint, OtlpProtocol protocol) =>
-        endpoint is { Length: > 0 and <= MaximumEndpointLength } &&
-        Ascii.IsValid(endpoint) && Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) &&
-        uri.IsWellFormedOriginalString() && uri.Scheme is "https" or "http" &&
-        uri.Host.Length > 0 && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
-        (protocol == OtlpProtocol.HttpProtobuf || uri.AbsolutePath == "/");
+        endpoint is { Length: > 0 and <= MaximumEndpointLength } && Ascii.IsValid(endpoint) &&
+        Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) && uri.IsWellFormedOriginalString() &&
+        uri.Scheme is "https" or "http" && uri.Host.Length > 0 && uri.UserInfo.Length == 0 && uri.Query.Length == 0 &&
+        uri.Fragment.Length == 0 && (protocol == OtlpProtocol.HttpProtobuf || uri.AbsolutePath == "/");
 
     /// <summary>A TLS mode needs an https endpoint and <see cref="InsecureTls" /> an http one.</summary>
     public static bool MatchesScheme(string? endpoint, TelemetryTls tls) =>
@@ -56,7 +55,7 @@ public static class ExternalTelemetryRules
             values.Distinct(StringComparer.OrdinalIgnoreCase).Count() == values.Length;
     }
 
-    private static bool IsValidHeaderName(string? name) =>
-        name is { Length: > 0 and <= MaximumHeaderNameLength } && !name.AsSpan().ContainsAnyExcept(TokenCharacters) &&
-        !ReservedHeaders.Contains(name) && !name.StartsWith("grpc-", StringComparison.OrdinalIgnoreCase);
+    private static bool IsValidHeaderName(string? name) => name is { Length: > 0 and <= MaximumHeaderNameLength } &&
+        !name.AsSpan().ContainsAnyExcept(TokenCharacters) && !ReservedHeaders.Contains(name) &&
+        !name.StartsWith("grpc-", StringComparison.OrdinalIgnoreCase);
 }

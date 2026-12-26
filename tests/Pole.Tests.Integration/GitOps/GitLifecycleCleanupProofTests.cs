@@ -334,7 +334,8 @@ public sealed class GitLifecycleCleanupProofTests(
                             ]),
                         [],
                         Placement: new FunctionPlacementRequest(TestData.DefaultDeploymentTargetId, scope.Id)),
-                    Data.TenantId, Data.User))).RequireSuccess();
+                    Data.TenantId,
+                    Data.User))).RequireSuccess();
             children.Add(await DbContext.FunctionApps.Find(item => item.Id == response.FunctionAppId).SingleAsync());
         }
 

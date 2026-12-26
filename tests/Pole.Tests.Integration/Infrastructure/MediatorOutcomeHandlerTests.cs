@@ -180,8 +180,7 @@ public sealed class MediatorOutcomeHandlerTests
                 trace.Add("handler");
                 return Task.FromResult("created");
             },
-            services => services
-                .AddSingleton<ICollection<string>>(trace)
+            services => services.AddSingleton<ICollection<string>>(trace)
                 .AddSingleton(typeof(IPipelineBehavior<ProbeRequest, string>), behaviorType));
         var mediator = provider.GetRequiredService<IMediator>();
 
@@ -195,8 +194,7 @@ public sealed class MediatorOutcomeHandlerTests
     [Fact]
     public async Task MissingHandler_FailsWithTheRequestType()
     {
-        await using var provider = new ServiceCollection()
-            .AddSingleton<IMediator, Mediator.Mediator>()
+        await using var provider = new ServiceCollection().AddSingleton<IMediator, Mediator.Mediator>()
             .BuildServiceProvider();
         var mediator = provider.GetRequiredService<IMediator>();
 
@@ -208,8 +206,7 @@ public sealed class MediatorOutcomeHandlerTests
     [Fact]
     public async Task EachScope_UsesItsOwnHandlerAndBehavior()
     {
-        await using var provider = new ServiceCollection()
-            .AddScoped<IMediator, Mediator.Mediator>()
+        await using var provider = new ServiceCollection().AddScoped<IMediator, Mediator.Mediator>()
             .AddScoped<ScopeCalls>()
             .AddScoped<IMediatorOutcomeHandler<ScopedRequest, string>, ScopedHandler>()
             .AddScoped<IPipelineBehavior<ScopedRequest, string>, ScopedBehavior>()
@@ -309,7 +306,8 @@ public sealed class MediatorOutcomeHandlerTests
         Func<Task<string>> handle
     ) : IMediatorOutcomeHandler<ProbeRequest, string>
     {
-        public Task<string> HandleAsync(ProbeRequest request, CancellationToken cancellationToken = default) => handle();
+        public Task<string> HandleAsync(ProbeRequest request, CancellationToken cancellationToken = default) =>
+            handle();
     }
 
     internal sealed class InternalBehavior(

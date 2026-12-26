@@ -95,9 +95,7 @@ internal static class RedisDeclarations
             value.Storage is not null && RedisStorageSize.IsValid(value.Storage.SizeGb),
             DeclarationFieldPaths.StorageSizeGb);
         DeclarationJson.Require(DeclarationNames.Valid(value.Storage.Profile), DeclarationFieldPaths.StorageProfile);
-        DeclarationJson.Require(
-            value.Tags is not null && value.Tags.All(RedisTag.IsValid),
-            DeclarationFieldPaths.Tags);
+        DeclarationJson.Require(value.Tags is not null && value.Tags.All(RedisTag.IsValid), DeclarationFieldPaths.Tags);
         return DeclarationJson.Write(
             value with
             {

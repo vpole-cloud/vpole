@@ -121,7 +121,9 @@ public sealed class ManagedDomainZoneReservationCapabilityTests(
             coordinator.FenceManyOutcomeAsync,
             TimeProvider.System,
             Fixture.StoreOutboxWrites,
-            (_, _, _) => Task.CompletedTask);
+            (
+                _, _,
+                _) => Task.CompletedTask);
         var transaction = new MongoRunTransaction(Fixture.Client);
         tenantId ??= ObjectId.GenerateNewId().ToString();
         targetId ??= ObjectId.GenerateNewId().ToString();

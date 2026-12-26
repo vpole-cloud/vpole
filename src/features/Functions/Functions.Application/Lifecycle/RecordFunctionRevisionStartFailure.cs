@@ -50,7 +50,9 @@ internal sealed class MongoRecordFunctionRevisionStartFailure(
         CancellationToken cancellationToken = default)
     {
         if (attempted.Status is not ProvisioningFunctionRevisionStatus attemptedStatus)
-            throw new ArgumentException("Only a provisioning Function revision can wait for its start.", nameof(attempted));
+            throw new ArgumentException(
+                "Only a provisioning Function revision can wait for its start.",
+                nameof(attempted));
 
         var loaded = await lifecycleStore.LoadAsync(
             attempted.TenantId,
@@ -82,8 +84,6 @@ internal sealed class MongoRecordFunctionRevisionStartFailure(
             unchanged,
             Builders<FunctionRevision>.Update.Set(revision => revision.Status, recorded.Status),
             cancellationToken: cancellationToken);
-        return update.MatchedCount == 1
-            ? new FunctionRevisionStartDeferred()
-            : new FunctionRevisionStartSuperseded();
+        return update.MatchedCount == 1 ? new FunctionRevisionStartDeferred() : new FunctionRevisionStartSuperseded();
     }
 }

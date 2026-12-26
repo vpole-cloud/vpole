@@ -115,9 +115,13 @@ public sealed class ManagedDatabaseClusterLifecycleTests(
         AssertBlockedByInstance(
             await PreviewAsync([AdoptionManifest("ResourceGroup", instance), Spare]),
             GitLifecycleBlockerManager.ThisSourceRemoved);
-        AssertBlockedByInstance(await PreviewAsync([.. instance, Spare]), GitLifecycleBlockerManager.ThisSourceDeclared);
         AssertBlockedByInstance(
-            await PreviewAsync([.. Cluster(), .. instance, Spare], Replace("PostgresCluster", cluster.Name, cluster.Id)),
+            await PreviewAsync([.. instance, Spare]),
+            GitLifecycleBlockerManager.ThisSourceDeclared);
+        AssertBlockedByInstance(
+            await PreviewAsync(
+                [.. Cluster(), .. instance, Spare],
+                Replace("PostgresCluster", cluster.Name, cluster.Id)),
             GitLifecycleBlockerManager.ThisSourceDeclared);
         AssertBlockedByInstance(
             await PreviewAsync([.. Cluster(), .. instance, Spare], Replace("ResourceGroup", group.Name, group.Id)),
@@ -127,7 +131,8 @@ public sealed class ManagedDatabaseClusterLifecycleTests(
         {
             var rejected = Assert.IsType<GitPreviewRejected>(outcome);
             Assert.Equal(cluster.Id, rejected.Resource!.ResourceId);
-            var blocker = Assert.Single(Assert.IsType<GitLifecycleDependencyRetained>(rejected.Failure).Blockers!.Items);
+            var blocker = Assert.Single(
+                Assert.IsType<GitLifecycleDependencyRetained>(rejected.Failure).Blockers!.Items);
             Assert.Equal(new ResourceAddress("SeaweedFSService", "media"), blocker.Dependent.Address);
             Assert.Equal(managedBy, blocker.ManagedBy);
         }
@@ -210,8 +215,10 @@ public sealed class ManagedDatabaseClusterLifecycleTests(
         .Select(item => $"{item.Resource.Kind}/{item.Resource.Name}")
         .ToArray();
 
-    private static GitPreviewReplacement Replace(string kind, string name, string id) =>
-        new([new GitReplacementSelection(new GitResourceIdentity(kind, name, id), kind, name)]);
+    private static GitPreviewReplacement Replace(
+        string kind,
+        string name,
+        string id) => new([new GitReplacementSelection(new GitResourceIdentity(kind, name, id), kind, name)]);
 
     /// <summary>Declares the cluster, the spare group and <paramref name="consumers" /> in one source.</summary>
     private async Task<PostgresCluster> DeclareAsync(params ManifestFile[] consumers)
@@ -282,5 +289,6 @@ public sealed class ManagedDatabaseClusterLifecycleTests(
         Assert.True((await Claims.Find(item => item.ClusterId == cluster.Id).SingleAsync()).IsActive);
     }
 
-    private Task ClaimAsync(PostgresCluster cluster) => ManagedDatabaseClaim.CreateAsync(Services, Fixture, Data, cluster.Id);
+    private Task ClaimAsync(PostgresCluster cluster) =>
+        ManagedDatabaseClaim.CreateAsync(Services, Fixture, Data, cluster.Id);
 }

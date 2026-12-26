@@ -44,10 +44,12 @@ internal sealed class PlaywrightBrowserContainer : IAsyncDisposable
     {
         // The package's informational version is a constant 1.0.0; its file version carries the release.
         var version = typeof(Microsoft.Playwright.IPlaywright).Assembly
-            .GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version;
+            .GetCustomAttribute<AssemblyFileVersionAttribute>()
+            ?.Version;
         return Version.TryParse(version, out var parsed) && parsed.Build >= 0
             ? parsed.ToString(3)
-            : throw new InvalidOperationException($"Microsoft.Playwright declares an unusable file version '{version}'.");
+            : throw new InvalidOperationException(
+                $"Microsoft.Playwright declares an unusable file version '{version}'.");
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)

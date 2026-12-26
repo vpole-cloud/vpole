@@ -103,36 +103,36 @@ internal sealed class RedisDeclarationLifecycle(
             return new DeclarationReadBlocked(new GitLifecycleApprovalStale());
 
         return await mediator.Send(
-            new DeleteRedis(
-                request.Authority.TenantId,
-                request.Resource.Address.Name,
-                Accepted: new AcceptedRedisRemoval(request.Resource.ResourceId, affected)),
-            ct) switch
-        {
-            RedisCommandOutcome outcome => outcome switch
+                new DeleteRedis(
+                    request.Authority.TenantId,
+                    request.Resource.Address.Name,
+                    Accepted: new AcceptedRedisRemoval(request.Resource.ResourceId, affected)),
+                ct) switch
             {
-                RedisSaved => new GitLifecycleRemovalRequested(),
-                RedisCommandError error => Refused(error),
-            },
-            // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
-            PipelineRejected => Blocked(RedisDeclarationError.UnexpectedOperation),
-        };
+                RedisCommandOutcome outcome => outcome switch
+                {
+                    RedisSaved => new GitLifecycleRemovalRequested(),
+                    RedisCommandError error => Refused(error),
+                },
+                // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+                PipelineRejected => Blocked(RedisDeclarationError.UnexpectedOperation),
+            };
     }
 
     private static RemoveLifecycleResourceOutcome Refused(RedisCommandError error) => error switch
     {
         ActorDeclined or RedisGitOwnedConfiguration => new StaleGitExecution(),
         RedisSecretBindingRemovalRequired => new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
-        ResourceDeploymentMutationError { Value: ResourceDeploymentPlacementUnavailable } or
-            RedisDeletionResourceDeploymentMissing => Blocked(RedisDeclarationError.PlacementUnavailable),
-        RedisNameNotFound or RedisRevisionChanged or RedisDeletionConflict or RedisConnectionsNotConfirmed or
-            ResourceDeploymentMutationError => new DeclarationPreconditionsChanged(),
+        ResourceDeploymentMutationError { Value: ResourceDeploymentPlacementUnavailable }
+            or RedisDeletionResourceDeploymentMissing => Blocked(RedisDeclarationError.PlacementUnavailable),
+        RedisNameNotFound or RedisRevisionChanged or RedisDeletionConflict or RedisConnectionsNotConfirmed
+            or ResourceDeploymentMutationError => new DeclarationPreconditionsChanged(),
         // Only a creation or a change has these answers.
-        RedisServiceNameAlreadyExists or RedisReferenceUnavailable or DeploymentTargetNewWorkloadAdmissionError or
-            ComputeProfileResolutionError or StorageProfileResolutionError or ResourceRegistrationMutationError or
-            CreateResourceDeploymentError or RedisUpdateConflict or RedisUpdateUnavailable or
-            RedisStorageProfileChangeNotAllowed or RedisStorageResizeUnsupported or QuotaExecutionError =>
-            Blocked(RedisDeclarationError.UnexpectedOperation),
+        RedisServiceNameAlreadyExists or RedisReferenceUnavailable or DeploymentTargetNewWorkloadAdmissionError
+            or ComputeProfileResolutionError or StorageProfileResolutionError or ResourceRegistrationMutationError
+            or CreateResourceDeploymentError or RedisUpdateConflict or RedisUpdateUnavailable
+            or RedisStorageProfileChangeNotAllowed or RedisStorageResizeUnsupported
+            or QuotaExecutionError => Blocked(RedisDeclarationError.UnexpectedOperation),
     };
 
     public async Task<IReadOnlyList<GitLifecycleDependency>> ReadDependenciesAsync(

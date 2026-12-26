@@ -538,11 +538,7 @@ public sealed class FunctionInvocationDispatcher(
                 "No Function Agent instance could accept the Timer invocation.",
                 retryable: true);
             if (refused)
-                await DeferDispatchAsync(
-                    invocation,
-                    notAccepted,
-                    RetryDelay(invocation, revision),
-                    cancellationToken);
+                await DeferDispatchAsync(invocation, notAccepted, RetryDelay(invocation, revision), cancellationToken);
             else
                 await DeferUnansweredAsync(invocation, revision, notAccepted, cancellationToken);
         }

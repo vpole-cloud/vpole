@@ -33,8 +33,10 @@ internal sealed class FakeHarborApi : HttpMessageHandler
 
     public void AddProject(long id, string name) => _projects.Add(id, name);
 
-    public void AddProjectRobot(long id, long projectId, string name) =>
-        _robots.Add(id, (projectId, $"{_projects[projectId]}+{name}"));
+    public void AddProjectRobot(
+        long id,
+        long projectId,
+        string name) => _robots.Add(id, (projectId, $"{_projects[projectId]}+{name}"));
 
     public void AddSystemRobot(long id, string name) => _robots.Add(id, (0, name));
 
@@ -52,24 +54,28 @@ internal sealed class FakeHarborApi : HttpMessageHandler
             return Task.FromResult(ListProjects(parameters["name"]!, parameters["page"]!, parameters["page_size"]!));
         if (request.Method == HttpMethod.Get && uri.AbsolutePath == "/api/v2.0/robots")
             return Task.FromResult(ListRobots(parameters["q"]!, parameters["page"]!, parameters["page_size"]!));
-        if (request.Method == HttpMethod.Delete &&
-            uri.AbsolutePath.StartsWith(robotPath, StringComparison.Ordinal))
+        if (request.Method == HttpMethod.Delete && uri.AbsolutePath.StartsWith(robotPath, StringComparison.Ordinal))
             return Task.FromResult(DeleteRobot(ParseNumber(uri.AbsolutePath[robotPath.Length..])));
 
         throw new XunitException($"Unexpected Harbor request: {request.Method} {uri.PathAndQuery}");
     }
 
-    private HttpResponseMessage ListProjects(string name, string page, string pageSize) =>
-        ProjectListFailure is { } failure
-            ? new HttpResponseMessage(failure)
-            : Page(
-                _projects.Where(project => project.Value.Contains(name, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(project => project.Value, StringComparer.Ordinal)
-                    .Select(project => new { project_id = project.Key, name = project.Value }),
-                page,
-                pageSize);
+    private HttpResponseMessage ListProjects(
+        string name,
+        string page,
+        string pageSize) => ProjectListFailure is { } failure
+        ? new HttpResponseMessage(failure)
+        : Page(
+            _projects.Where(project => project.Value.Contains(name, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(project => project.Value, StringComparer.Ordinal)
+                .Select(project => new { project_id = project.Key, name = project.Value }),
+            page,
+            pageSize);
 
-    private HttpResponseMessage ListRobots(string query, string page, string pageSize)
+    private HttpResponseMessage ListRobots(
+        string query,
+        string page,
+        string pageSize)
     {
         if (ParseNumber(page) == FailingRobotPage)
             return new HttpResponseMessage(HttpStatusCode.InternalServerError);
@@ -87,13 +93,15 @@ internal sealed class FakeHarborApi : HttpMessageHandler
         // Without a level, Harbor searches only the system robots.
         var projectId = 0L;
         if (keywords.GetValueOrDefault("Level", "system") == "project" &&
-            (!keywords.TryGetValue("ProjectID", out var requestedProject) ||
-                !long.TryParse(requestedProject, CultureInfo.InvariantCulture, out projectId) || projectId <= 0))
+            (!keywords.TryGetValue("ProjectID", out var requestedProject) || !long.TryParse(
+                requestedProject,
+                CultureInfo.InvariantCulture,
+                out projectId) || projectId <= 0))
             return new HttpResponseMessage(HttpStatusCode.BadRequest);
 
         return Page(
-            _robots.Where(robot => robot.Value.ProjectId == projectId &&
-                    (!keywords.TryGetValue("name", out var name) || NameMatches(robot.Value.StoredName, name)))
+            _robots.Where(robot => robot.Value.ProjectId == projectId && (!keywords.TryGetValue("name", out var name) ||
+                    NameMatches(robot.Value.StoredName, name)))
                 .OrderBy(robot => robot.Value.StoredName, StringComparer.Ordinal)
                 .Select(robot => new
                 {
@@ -115,7 +123,10 @@ internal sealed class FakeHarborApi : HttpMessageHandler
         ? storedName.Contains(pattern[1..], StringComparison.OrdinalIgnoreCase)
         : string.Equals(storedName, pattern, StringComparison.Ordinal);
 
-    private static HttpResponseMessage Page<T>(IEnumerable<T> items, string page, string pageSize)
+    private static HttpResponseMessage Page<T>(
+        IEnumerable<T> items,
+        string page,
+        string pageSize)
     {
         var size = (int)ParseNumber(pageSize);
         if (size > MaxPageSize)

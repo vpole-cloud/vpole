@@ -87,21 +87,21 @@ public static class StorageProfileDtoExtensions
         profile.SizeLimits?.ToDto(),
         profile.Revision);
 
-    public static StorageProfile ToDomain(
-        this CreateStorageProfileRequestBody body,
-        StorageProfileFactory.CreateOptions options) => StorageProfileFactory.Create(
-        body.TechnicalName,
-        body.DisplayName,
-        body.Description,
-        Enum.Parse<StorageMediaType>(body.MediaType, ignoreCase: true),
-        Enum.Parse<StoragePerformanceTier>(body.PerformanceTier, ignoreCase: true),
-        body.IsEnabled,
-        body.IsDefault,
-        body.TargetMappings.Select(mapping => mapping.ToDomain()),
-        body.AllowedResourceTypes.Select(ResourceTypeId.Create),
-        body.TenantAccess.ToDomain(),
-        body.SizeLimits?.ToDomain(),
-        options);
+    public static StorageProfile
+        ToDomain(this CreateStorageProfileRequestBody body, StorageProfileFactory.CreateOptions options) =>
+        StorageProfileFactory.Create(
+            body.TechnicalName,
+            body.DisplayName,
+            body.Description,
+            Enum.Parse<StorageMediaType>(body.MediaType, ignoreCase: true),
+            Enum.Parse<StoragePerformanceTier>(body.PerformanceTier, ignoreCase: true),
+            body.IsEnabled,
+            body.IsDefault,
+            body.TargetMappings.Select(mapping => mapping.ToDomain()),
+            body.AllowedResourceTypes.Select(ResourceTypeId.Create),
+            body.TenantAccess.ToDomain(),
+            body.SizeLimits?.ToDomain(),
+            options);
 
     public static StorageProfile Reconfigure(
         this UpdateStorageProfileRequestBody body,

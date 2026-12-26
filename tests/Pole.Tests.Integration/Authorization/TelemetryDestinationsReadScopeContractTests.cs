@@ -30,18 +30,22 @@ public sealed class TelemetryDestinationsReadScopeContractTests(
 
     protected override bool ListFiltersByResourceGroup => false;
 
-    protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name) =>
-        (await Fixture.DbContext.InsertTelemetryDestinationAsync(tenantId, resourceGroupId, name)).Id;
+    protected override async Task<string> SeedResourceAsync(
+        string tenantId,
+        string resourceGroupId,
+        string name) => (await Fixture.DbContext.InsertTelemetryDestinationAsync(tenantId, resourceGroupId, name)).Id;
 
-    protected override Task<long> CountResourcesAsync(string tenantId) => Fixture.Database.TelemetryDestinations()
+    protected override Task<long> CountResourcesAsync(string tenantId) => Fixture.Database
+        .TelemetryDestinations()
         .CountDocumentsAsync(destination => destination.TenantId == tenantId);
 
     protected override IEnumerable<string> ReadRoutes(string resourceId) => [$"{Route}/{resourceId}"];
 
-    protected override async Task<string> StoredStateAsync(string tenantId, string resourceId) =>
-        (await Fixture.Database.TelemetryDestinations()
-            .Find(item => item.TenantId == tenantId && item.Id == resourceId)
-            .SingleAsync()).ToJson();
+    protected override async Task<string> StoredStateAsync(string tenantId, string resourceId) => (await Fixture
+        .Database
+        .TelemetryDestinations()
+        .Find(item => item.TenantId == tenantId && item.Id == resourceId)
+        .SingleAsync()).ToJson();
 
     protected override IEnumerable<GuardedAction> Writes(string resourceId) =>
     [
@@ -82,7 +86,8 @@ public sealed class TelemetryDestinationsReadScopeContractTests(
     {
         GroupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Viewer });
+            new Dictionary<string, TenantRole>
+                { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Viewer });
         var secret = await SeedSecretAsync(VisibleC.Id);
         var destination = await SeedResourceAsync(Data.TenantId, VisibleA.Id, "own");
         var before = await StoredStateAsync(Data.TenantId, destination);

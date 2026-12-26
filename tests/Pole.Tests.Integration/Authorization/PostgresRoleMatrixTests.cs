@@ -13,28 +13,29 @@ public sealed class PostgresRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "read administrator connection string",
-            "GET",
-            $"/api/v1/postgres/{ClusterPlaceholder}/connection-string",
-            PostgresPermissions.CredentialsRead,
-            TenantRole.Admin),
-        new GuardedAction(
-            "rotate administrator password",
-            "PATCH",
-            $"/api/v1/postgres/{ClusterPlaceholder}/password",
-            PostgresPermissions.CredentialsRotate,
-            TenantRole.Admin,
-            new { password = "synthetic-password" }),
-        new GuardedAction(
-            "list clusters",
-            "GET",
-            "/api/v1/postgres?PageNumber=1&PageSize=10",
-            PostgresPermissions.Read,
-            TenantRole.Viewer),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "read administrator connection string",
+                "GET",
+                $"/api/v1/postgres/{ClusterPlaceholder}/connection-string",
+                PostgresPermissions.CredentialsRead,
+                TenantRole.Admin),
+            new GuardedAction(
+                "rotate administrator password",
+                "PATCH",
+                $"/api/v1/postgres/{ClusterPlaceholder}/password",
+                PostgresPermissions.CredentialsRotate,
+                TenantRole.Admin,
+                new { password = "synthetic-password" }),
+            new GuardedAction(
+                "list clusters",
+                "GET",
+                "/api/v1/postgres?PageNumber=1&PageSize=10",
+                PostgresPermissions.Read,
+                TenantRole.Viewer),
+        };
 
     private const string ClusterPlaceholder = "{cluster}";
 

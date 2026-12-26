@@ -181,7 +181,10 @@ public sealed class TenantReadScopeTests
     [InlineData(TenantRole.Viewer, TenantRole.Admin, TenantRole.Admin)]
     [InlineData(TenantRole.Admin, TenantRole.Viewer, TenantRole.Admin)]
     [InlineData(TenantRole.Owner, TenantRole.Admin, TenantRole.Owner)]
-    public void A_group_role_adds_to_the_tenant_wide_role(TenantRole? tenantWide, TenantRole? assigned, TenantRole? expected)
+    public void A_group_role_adds_to_the_tenant_wide_role(
+        TenantRole? tenantWide,
+        TenantRole? assigned,
+        TenantRole? expected)
     {
         var resolver = new MembershipResourceGroupAccessResolver();
         var roles = assigned is { } role

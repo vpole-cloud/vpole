@@ -262,7 +262,8 @@ public abstract class KubernetesApiContract
 
         async Task<string[]> Names(string? labels = null, string? fields = null) =>
             (await Client.CoreV1.ListNamespacedSecretAsync(Namespace, labelSelector: labels, fieldSelector: fields))
-            .Items.Select(item => item.Metadata.Name)
+            .Items
+            .Select(item => item.Metadata.Name)
             .Order(StringComparer.Ordinal)
             .ToArray();
 
@@ -273,7 +274,10 @@ public abstract class KubernetesApiContract
         Assert.Equal(["b"], await Names("tier in (db,cache),tier notin (web)"));
         Assert.Equal(["c"], await Names(fields: "metadata.name=c"));
         Assert.Equal(["a", "b", "c", "d"], await Names(fields: "type=Opaque"));
-        AssertStatus(await Rejected(() => Names(fields: "metadata.labels.tier=web")), HttpStatusCode.BadRequest, "BadRequest");
+        AssertStatus(
+            await Rejected(() => Names(fields: "metadata.labels.tier=web")),
+            HttpStatusCode.BadRequest,
+            "BadRequest");
         var pages = new List<string>();
         string? next = null;
         var count = 0;
@@ -462,7 +466,8 @@ public abstract class KubernetesApiContract
         return metadata;
     }
 
-    private static long Generation(JsonElement item) => item.GetProperty("metadata").GetProperty("generation").GetInt64();
+    private static long Generation(JsonElement item) =>
+        item.GetProperty("metadata").GetProperty("generation").GetInt64();
 
     private static Dictionary<string, object?> Sample(string name, string port = "http") => new()
     {
@@ -518,7 +523,10 @@ public abstract class KubernetesApiContract
     private static async Task<HttpOperationException> Rejected(Func<Task> action) =>
         await Assert.ThrowsAsync<HttpOperationException>(action);
 
-    private static void AssertStatus(HttpOperationException exception, HttpStatusCode status, string reason)
+    private static void AssertStatus(
+        HttpOperationException exception,
+        HttpStatusCode status,
+        string reason)
     {
         Assert.Equal(status, exception.Response.StatusCode);
         using var body = JsonDocument.Parse(exception.Response.Content);

@@ -16,10 +16,8 @@ public sealed record TenantDto(
 
 /// <summary>Both fields are required in a request: an omitted role would otherwise be read as Viewer.</summary>
 public sealed record TenantMemberGroupRoleDto(
-    [property: JsonRequired]
-    string ResourceGroupId,
-    [property: JsonRequired]
-    TenantRole Role
+    [property: JsonRequired] string ResourceGroupId,
+    [property: JsonRequired] TenantRole Role
 );
 
 /// <summary>A null <see cref="Role" /> is a member of the listed resource groups only.</summary>

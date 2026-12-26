@@ -72,8 +72,8 @@ public sealed class ResourceCommandTransportTests
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .ToArray();
 
-    private const BindingFlags Declared =
-        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+    private const BindingFlags Declared = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic |
+        BindingFlags.DeclaredOnly;
 
     private static IEnumerable<Type> Hierarchy(Type type)
     {
@@ -93,7 +93,9 @@ public sealed class ResourceCommandTransportTests
         public ResourceCommandEffect Effect => ResourceCommandEffect.Apply;
     }
 
-    private sealed record PlainCommand(string Spec) : Command;
+    private sealed record PlainCommand(
+        string Spec
+    ) : Command;
 
     private sealed record BoundParameter(
         [FromTenantHeader] string TenantId,
@@ -104,16 +106,22 @@ public sealed class ResourceCommandTransportTests
         public ResourceCommandEffect Effect => ResourceCommandEffect.Apply;
     }
 
-    private sealed record BoundProperty([property: FromBody] string Spec) : Command;
+    private sealed record BoundProperty(
+        [property: FromBody] string Spec
+    ) : Command;
 
-    private sealed record UserParameter(CurrentUser? User) : Command;
+    private sealed record UserParameter(
+        CurrentUser? User
+    ) : Command;
 
     private sealed record ContextProperty : Command
     {
         public HttpContext? Context { get; init; }
     }
 
-    private record ConcreteBase(CurrentUser User) : Command;
+    private record ConcreteBase(
+        CurrentUser User
+    ) : Command;
 
     private sealed record FromConcreteBase(
         CurrentUser User,

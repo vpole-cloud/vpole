@@ -22,7 +22,9 @@ public sealed class OwnedTestNamespaceTests
     {
         _api.Seed(Owned());
         using var client = _api.CreateClient();
-        var expedited = _api.Gate(request => request.Is("deletecollection", "pods"), FakeKubernetesGatePoint.AfterHandling);
+        var expedited = _api.Gate(
+            request => request.Is("deletecollection", "pods"),
+            FakeKubernetesGatePoint.AfterHandling);
 
         var deletion = OwnedTestNamespace.DeleteAsync(client, Name, Uid, Identity, Location, TimeSpan.FromSeconds(30));
         await expedited.Reached.WaitAsync(TimeSpan.FromSeconds(10));
@@ -119,7 +121,10 @@ public sealed class OwnedTestNamespaceTests
             Location,
             TimeSpan.FromSeconds(2)));
 
-        Assert.Contains($"'{Name}' on target 'default' was not deleted within 2 seconds", error.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            $"'{Name}' on target 'default' was not deleted within 2 seconds",
+            error.Message,
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -139,7 +144,9 @@ public sealed class OwnedTestNamespaceTests
         await active.Reached.WaitAsync(TimeSpan.FromSeconds(10));
         // The product under test requests the deletion after the first read saw an active namespace.
         _api.Delete<V1Namespace>(null, Name);
-        var expedited = _api.Gate(request => request.Is("deletecollection", "pods"), FakeKubernetesGatePoint.AfterHandling);
+        var expedited = _api.Gate(
+            request => request.Is("deletecollection", "pods"),
+            FakeKubernetesGatePoint.AfterHandling);
         active.Release();
         await expedited.Reached.WaitAsync(TimeSpan.FromSeconds(10));
         var poll = _api.Gate(request => request.Is("get", "namespaces", Name));

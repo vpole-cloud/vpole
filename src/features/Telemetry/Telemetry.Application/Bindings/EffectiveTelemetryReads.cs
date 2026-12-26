@@ -44,17 +44,15 @@ public sealed class EffectiveTelemetryReads(
             return [];
 
         var own = (await bindings.Find(
-                    TelemetryBindingFilters.ForResources(
-                        tenantId,
-                        resources.GroupBy(resource => resource.ResourceTypeId.Value, resource => resource.ResourceId)))
-                .ToListAsync(ct))
-            .ToDictionary(binding => (binding.ResourceType, binding.ResourceId));
+                TelemetryBindingFilters.ForResources(
+                    tenantId,
+                    resources.GroupBy(resource => resource.ResourceTypeId.Value, resource => resource.ResourceId)))
+            .ToListAsync(ct)).ToDictionary(binding => (binding.ResourceType, binding.ResourceId));
         var defaults = (await groupDefaults.Find(
-                    TelemetryGroupDefaultFilters.ForGroups(
-                        tenantId,
-                        resources.Select(resource => resource.ResourceGroupId).Distinct(StringComparer.Ordinal)))
-                .ToListAsync(ct))
-            .ToDictionary(groupDefault => groupDefault.ResourceGroupId, StringComparer.Ordinal);
+                TelemetryGroupDefaultFilters.ForGroups(
+                    tenantId,
+                    resources.Select(resource => resource.ResourceGroupId).Distinct(StringComparer.Ordinal)))
+            .ToListAsync(ct)).ToDictionary(groupDefault => groupDefault.ResourceGroupId, StringComparer.Ordinal);
         return
         [
             .. resources.Select(resource =>
@@ -78,7 +76,8 @@ public sealed class EffectiveTelemetryReads(
         .. (await LoadAsync(
             request.TenantId,
             [
-                .. request.Resources.Where(resource => bindable.Contains(resource.ResourceType.Value))
+                .. request.Resources
+                    .Where(resource => bindable.Contains(resource.ResourceType.Value))
                     .Distinct()
                     .Select(resource => new RegisteredResourceIdentity(resource.ResourceType, resource.ResourceId)),
             ],

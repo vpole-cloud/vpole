@@ -29,10 +29,7 @@ internal static class PrivateAccessGrantAudit
     public static TenantAuditActions Actions { get; } = new(
         Namespace,
         [
-            new TenantAuditAction(
-                Created,
-                AuditVisibility.Administrators,
-                [UserField, EndpointField, ExpiresAtField]),
+            new TenantAuditAction(Created, AuditVisibility.Administrators, [UserField, EndpointField, ExpiresAtField]),
             new TenantAuditAction(Revoked, AuditVisibility.Administrators, [UserField, EndpointField]),
         ]);
 

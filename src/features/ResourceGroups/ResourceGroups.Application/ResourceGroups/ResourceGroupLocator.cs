@@ -25,8 +25,7 @@ internal sealed class ResourceGroupLocator(
     public Task<string?> LocateAsync(
         TenantReadScope scope,
         string resourceId,
-        CancellationToken cancellationToken) => resourceGroups
-        .Find(ResourceGroupFilters.VisibleById(scope, resourceId))
+        CancellationToken cancellationToken) => resourceGroups.Find(ResourceGroupFilters.VisibleById(scope, resourceId))
         .Project(group => (string?)group.Id)
         .FirstOrDefaultAsync(cancellationToken);
 

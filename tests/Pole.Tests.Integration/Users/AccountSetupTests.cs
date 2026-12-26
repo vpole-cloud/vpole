@@ -86,8 +86,7 @@ public sealed class AccountSetupTests
                         BaseUrl = "https://identity.test", Realm = "pole", AdminClientId = "admin",
                         AdminClientSecret = "test",
                     })),
-            new AccountSetupLinks(
-                Options.Create(new AccountSetupOptions { FrontendUrl = "https://console.test" })));
+            new AccountSetupLinks(Options.Create(new AccountSetupOptions { FrontendUrl = "https://console.test" })));
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,

@@ -59,7 +59,8 @@ public static class StartInvitationOnboardingEndpoint
             .WithoutTenantContext()
             .AllowAnonymous()
             .WithName("StartInvitationOnboarding")
-            .WithoutAudit("Onboarding only prepares the invited identity and binds it to the invitation; acceptance is recorded.")
+            .WithoutAudit(
+                "Onboarding only prepares the invited identity and binds it to the invitation; acceptance is recorded.")
             .Produces<InvitationOnboardingDto>();
         return app;
     }

@@ -84,8 +84,8 @@ public static class RewrapRegistryCredentials
         app.MapPost(
                 "/container-registry-credentials/rewrap",
                 async (
-                    IMediator mediator, [FromBody] RewrapRegistryCredentialsRequestBody body, CurrentUser user,
-                    CancellationToken cancellationToken) =>
+                    IMediator mediator, [FromBody] RewrapRegistryCredentialsRequestBody body,
+                    CurrentUser user, CancellationToken cancellationToken) =>
                 {
                     var result = await mediator.Send(
                         new RewrapRegistryCredentialsRequest(body, user),

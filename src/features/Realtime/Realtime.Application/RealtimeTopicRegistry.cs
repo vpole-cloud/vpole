@@ -55,10 +55,12 @@ public sealed class RealtimeTopicRegistry
             ? TenantPermissionScope.ResourceGroup
             : TenantPermissionScope.Tenant;
         if (catalog.ScopeOf(topic.ReadPermission!) != expected)
-            yield return $"Realtime topic '{topic.Name}' reads with '{topic.ReadPermission}', which is not a declared " +
+            yield return
+                $"Realtime topic '{topic.Name}' reads with '{topic.ReadPermission}', which is not a declared " +
                 $"{expected}-scoped permission.";
         if (topic.ResourceType is { } type && !locators.Contains(type))
-            yield return $"Realtime topic '{topic.Name}' locates '{type.FullName}', which has no resource-group locator.";
+            yield return
+                $"Realtime topic '{topic.Name}' locates '{type.FullName}', which has no resource-group locator.";
         if (topic.ResourceTypeName is { } name && locators.FindNamed(name) is null)
             yield return $"Realtime topic '{topic.Name}' locates the unregistered resource type name '{name}'.";
     }

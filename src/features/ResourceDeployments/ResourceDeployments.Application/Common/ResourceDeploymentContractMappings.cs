@@ -80,9 +80,7 @@ internal static class ResourceDeploymentContractMappings
     public static ResolvedStorageConfiguration? ToDomain(this ResourceDeploymentStorageConfiguration? storage) =>
         storage is null
             ? null
-            : ResolvedStorageConfiguration.Create(
-                storage.StorageProfileId,
-                storage.StorageClassName);
+            : ResolvedStorageConfiguration.Create(storage.StorageProfileId, storage.StorageClassName);
 
     public static ResourceDeploymentReconciliationSnapshot ToReconciliationSnapshot(this ResourceDeployment deployment)
     {

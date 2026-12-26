@@ -113,9 +113,8 @@ public sealed class BackupDestinationWriteTests(
         var writes = scope.ServiceProvider.GetRequiredService<BackupDestinationWrites>();
         var id = ObjectId.GenerateNewId().ToString();
         Assert.IsType<BackupDestinationCredentialGrantDenied>(
-            (await writes.CreateAsync(
-                new(TestPlatformDefaults.TenantId, id, input, BackupTestSetup.Actor),
-                default)).Value);
+            (await writes.CreateAsync(new(TestPlatformDefaults.TenantId, id, input, BackupTestSetup.Actor), default))
+            .Value);
         Assert.Null(
             await scope.ServiceProvider.GetRequiredService<LoadRegisteredResource>()(
                 new(TestPlatformDefaults.TenantId, BackupResourceTypes.Destination, id),

@@ -96,9 +96,7 @@ internal sealed class SeaweedFSDeploymentAdapter(
 
         var metadata = await ResolveExistingMetadataAsync(instance, deployment, options, ct);
         if (metadata is null)
-            return Pending(
-                "SeaweedFSMetadataPending",
-                "Waiting for the PostgreSQL database, role and network policy.");
+            return Pending("SeaweedFSMetadataPending", "Waiting for the PostgreSQL database, role and network policy.");
         options = metadata.Options;
 
         var clusterReady = await ApplyClusterAsync(instance, client, objects, storage, options, metadata.Password, ct);

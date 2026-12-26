@@ -41,8 +41,10 @@ public sealed class SeaweedFSTestCase(
     public SeaweedFSTestHost Host { get; } = host;
     public string TenantId { get; } = tenantId;
     public string UserId { get; } = userId;
+
     /// <summary>The signed-in user, with the email the test authentication issues.</summary>
     public CurrentUser User => new(UserId, TestPlatformDefaults.UserEmail);
+
     public TestResourceGroup Group { get; } = group;
     public SeaweedFSTenantFakes Fakes { get; } = host.Fakes.Add(tenantId);
 
@@ -82,14 +84,23 @@ public sealed class SeaweedFSTestCase(
         HttpClient client,
         string name,
         object body,
-        string? ifMatch = null) => await SendAsync(client, HttpMethod.Put, name, ifMatch, JsonContent.Create(body, options: Json));
+        string? ifMatch = null) => await SendAsync(
+        client,
+        HttpMethod.Put,
+        name,
+        ifMatch,
+        JsonContent.Create(body, options: Json));
 
-    public static Task<HttpResponseMessage> RestoreAsync(HttpClient client, string name, string? ifMatch = null) =>
-        SendAsync(client, HttpMethod.Post, name + "/restore", ifMatch);
+    public static Task<HttpResponseMessage> RestoreAsync(
+        HttpClient client,
+        string name,
+        string? ifMatch = null) => SendAsync(client, HttpMethod.Post, name + "/restore", ifMatch);
 
     /// <summary>Deletes an instance by its name. An instance of this host has no connections to confirm.</summary>
-    public static Task<HttpResponseMessage> DeleteAsync(HttpClient client, string name, string? ifMatch = null) =>
-        SendAsync(client, HttpMethod.Delete, name, ifMatch);
+    public static Task<HttpResponseMessage> DeleteAsync(
+        HttpClient client,
+        string name,
+        string? ifMatch = null) => SendAsync(client, HttpMethod.Delete, name, ifMatch);
 
     private static async Task<HttpResponseMessage> SendAsync(
         HttpClient client,

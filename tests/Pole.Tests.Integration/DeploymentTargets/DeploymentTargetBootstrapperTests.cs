@@ -35,8 +35,8 @@ public sealed class DeploymentTargetBootstrapperTests(
 {
     private AppendPlatformAuditRecord? _platformAudit;
 
-    private AppendPlatformAuditRecord PlatformAudit => _platformAudit ??= Database.PlatformAuditWriter(
-        DeploymentTargetAudit.Actions);
+    private AppendPlatformAuditRecord PlatformAudit =>
+        _platformAudit ??= Database.PlatformAuditWriter(DeploymentTargetAudit.Actions);
 
     private static readonly DateTimeOffset Now = new(2026, 7, 22, 12, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
@@ -170,8 +170,7 @@ public sealed class DeploymentTargetBootstrapperTests(
     {
         var bootstrapper = CreateBootstrapper(new RecordingConnectionPreparer(), Environments.Production);
         var created = CreateExistingTarget();
-        Assert.IsType<DeploymentTarget>(
-            (await CreatePersistence().InvokeAsync(created, TestAuditActors.User)).Value);
+        Assert.IsType<DeploymentTarget>((await CreatePersistence().InvokeAsync(created, TestAuditActors.User)).Value);
 
         await bootstrapper.InvokeAsync();
         var second = await CreatePersistence().InvokeAsync(CreateExistingTarget(), TestAuditActors.User);
@@ -343,22 +342,18 @@ public sealed class DeploymentTargetBootstrapperTests(
         var deleteClock = new BlockingTimeProvider(Now.AddMinutes(1));
         var deleteHandler = new DeleteDeploymentTargetHandler(
             new MongoDeleteDeploymentTarget(
-                    Fixture.DbContext.DeploymentTargets,
-                    Fixture.DbContext.DeploymentTargetSettings,
-                    new MongoEnsureNoDeploymentTargetReferences(Fixture.DbContext.DeploymentTargetReferences)
-                        .InvokeAsync,
-                    new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-                    deleteClock,
-                    new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-                    new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages"))
-                        .InvokeAsync,
-                        PlatformAudit)
-                .InvokeAsync,
+                Fixture.DbContext.DeploymentTargets,
+                Fixture.DbContext.DeploymentTargetSettings,
+                new MongoEnsureNoDeploymentTargetReferences(Fixture.DbContext.DeploymentTargetReferences).InvokeAsync,
+                new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
+                deleteClock,
+                new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
+                new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
+                PlatformAudit).InvokeAsync,
             new NoOpClientCache().Invalidate);
 
-        var deletion = Task.Run(
-            () => deleteHandler.HandleAsync(
-                new DeleteDeploymentTargetRequest(existing.Id, TestAuditActors.CurrentUser)));
+        var deletion = Task.Run(() =>
+            deleteHandler.HandleAsync(new DeleteDeploymentTargetRequest(existing.Id, TestAuditActors.CurrentUser)));
         var bootstrapper = CreateBootstrapper(new RecordingConnectionPreparer(), Environments.Production);
         try
         {
@@ -404,15 +399,13 @@ public sealed class DeploymentTargetBootstrapperTests(
                 Fixture.DbContext.DeploymentTargets,
                 Fixture.DbContext.DeploymentTargetSettings).InvokeAsync,
             new MongoEnsureBootstrapDefaultDeploymentTarget(
-                    Fixture.DbContext.DeploymentTargets,
-                    Fixture.DbContext.DeploymentTargetSettings,
-                    ensureNoOverlappingPublicBaseDomain,
-                    new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-                    timeProvider,
-                    new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages"))
-                        .InvokeAsync,
-                        PlatformAudit)
-                .InvokeAsync,
+                Fixture.DbContext.DeploymentTargets,
+                Fixture.DbContext.DeploymentTargetSettings,
+                ensureNoOverlappingPublicBaseDomain,
+                new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
+                timeProvider,
+                new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
+                PlatformAudit).InvokeAsync,
             preparer.InvokeAsync,
             (probe ?? new SuccessfulProbe()).InvokeAsync,
             options ?? CreateOptions(new DeploymentTargetBootstrapOptions()),

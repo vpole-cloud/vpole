@@ -23,8 +23,8 @@ public sealed class OnlyDeploymentTargetMigrationTests(
         await new OnlyDeploymentTargetMigration().Up(Fixture.Database);
         await Targets.InsertOneAsync(DeploymentTargetNetworkPolicyTests.Target());
 
-        var exception = await Assert.ThrowsAsync<MongoWriteException>(
-            () => Targets.InsertOneAsync(DeploymentTargetNetworkPolicyTests.Target()));
+        var exception = await Assert.ThrowsAsync<MongoWriteException>(() =>
+            Targets.InsertOneAsync(DeploymentTargetNetworkPolicyTests.Target()));
 
         Assert.Equal(ServerErrorCategory.DuplicateKey, exception.WriteError.Category);
         Assert.Contains(DeploymentTargetIndexes.OnlyTarget, exception.WriteError.Message, StringComparison.Ordinal);
@@ -36,8 +36,9 @@ public sealed class OnlyDeploymentTargetMigrationTests(
         await Targets.InsertManyAsync(
             [DeploymentTargetNetworkPolicyTests.Target(), DeploymentTargetNetworkPolicyTests.Target()]);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => new OnlyDeploymentTargetMigration().Up(Fixture.Database));
+        var exception
+            = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                new OnlyDeploymentTargetMigration().Up(Fixture.Database));
 
         Assert.Contains("has 2 deployment targets", exception.Message, StringComparison.Ordinal);
         Assert.Contains("exactly one cluster", exception.Message, StringComparison.Ordinal);

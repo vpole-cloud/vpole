@@ -85,7 +85,9 @@ public sealed class SeaweedFSServiceHandlerTests(
                 changed,
                 HttpStatusCode.UnprocessableEntity,
                 "seaweedfs.reference-unavailable");
-            Assert.Equal((field, "missing"), (problem.GetProperty("field").GetString(), problem.GetProperty("name").GetString()));
+            Assert.Equal(
+                (field, "missing"),
+                (problem.GetProperty("field").GetString(), problem.GetProperty("name").GetString()));
         }
 
         await AssertNothingCreatedAsync();
@@ -111,11 +113,16 @@ public sealed class SeaweedFSServiceHandlerTests(
         foreach (var body in new object[]
                  {
                      new { name = "media", resourceGroup = Case.Group.Name, storage, tags },
-                     new { name = "media", resourceGroup = Case.Group.Name, spec = new { mode = "Replicated" }, storage, tags },
+                     new
+                     {
+                         name = "media", resourceGroup = Case.Group.Name, spec = new { mode = "Replicated" }, storage,
+                         tags
+                     },
                      new
                      {
                          name = "media", resourceGroupId = Case.Group.Id,
-                         spec = new { mode = "SingleNode", storage = new { sizeGb = 5, storageProfileId = Id() } }, tags,
+                         spec = new { mode = "SingleNode", storage = new { sizeGb = 5, storageProfileId = Id() } },
+                         tags,
                      },
                  })
         {
@@ -160,7 +167,10 @@ public sealed class SeaweedFSServiceHandlerTests(
     [InlineData(typeof(ManagedSecretReferenceRejected), 409, "secret-reference-rejected")]
     [InlineData(typeof(ManagedSecretChanged), 409, "secret-changed")]
     [InlineData(typeof(ManagedSecretUnavailable), 409, "secret-unavailable")]
-    public async Task Create_rolls_back_every_credential_rejection(Type rejection, int status, string code)
+    public async Task Create_rolls_back_every_credential_rejection(
+        Type rejection,
+        int status,
+        string code)
     {
         Case.Fakes.CreateSecret = (
             _, _,
@@ -184,13 +194,17 @@ public sealed class SeaweedFSServiceHandlerTests(
         Case.Fakes.ClaimMetadata = (
             _, _,
             _) => Task.FromResult<ClaimPostgresManagedDatabaseOutcome>(
-            claimed == typeof(PostgresManagedDatabaseUnavailable) ? new PostgresManagedDatabaseUnavailable() :
-            claimed == typeof(PostgresManagedDatabaseIneligible) ? new PostgresManagedDatabaseIneligible(
-                PostgresManagedDatabaseIneligibility.SynchronousHaRequired) :
-            claimed == typeof(PostgresManagedDatabaseChanged) ? new PostgresManagedDatabaseChanged() :
-            claimed == typeof(PostgresManagedDatabaseProtectionUnavailable)
-                ? new PostgresManagedDatabaseProtectionUnavailable()
-                : new PostgresManagedDatabaseReference(Id(), Id(), "metadata", "login"));
+            claimed == typeof(PostgresManagedDatabaseUnavailable)
+                ? new PostgresManagedDatabaseUnavailable()
+                :
+                claimed == typeof(PostgresManagedDatabaseIneligible)
+                    ?
+                    new PostgresManagedDatabaseIneligible(PostgresManagedDatabaseIneligibility.SynchronousHaRequired)
+                    : claimed == typeof(PostgresManagedDatabaseChanged)
+                        ? new PostgresManagedDatabaseChanged()
+                        : claimed == typeof(PostgresManagedDatabaseProtectionUnavailable)
+                            ? new PostgresManagedDatabaseProtectionUnavailable()
+                            : new PostgresManagedDatabaseReference(Id(), Id(), "metadata", "login"));
         var body = Case.CreateBody() with
         {
             Mode = SeaweedFSMode.Replicated, Metadata = new SeaweedFSMetadataSpec("shared-ha"),
@@ -320,7 +334,10 @@ public sealed class SeaweedFSServiceHandlerTests(
             ct) =>
         {
             var values = await read(tenant, owner, ct);
-            using var raced = await SeaweedFSTestCase.ChangeAsync(client, instance.Name, new { tags = new[] { "raced" } });
+            using var raced = await SeaweedFSTestCase.ChangeAsync(
+                client,
+                instance.Name,
+                new { tags = new[] { "raced" } });
             Assert.Equal(HttpStatusCode.Accepted, raced.StatusCode);
             return values;
         };
@@ -369,24 +386,29 @@ public sealed class SeaweedFSServiceHandlerTests(
         return problem;
     }
 
-    private Task<GetSeaweedFSServiceOutcome> GetAsync(string tenantId, string id) =>
-        Case.Create<GetSeaweedFSServiceHandler>().HandleAsync(new GetSeaweedFSServiceRequest(id, tenantId));
+    private Task<GetSeaweedFSServiceOutcome> GetAsync(string tenantId, string id) => Case
+        .Create<GetSeaweedFSServiceHandler>()
+        .HandleAsync(new GetSeaweedFSServiceRequest(id, tenantId));
 
     // The list reads its scope from the resolved tenant, which the Mediator pipeline sets before the handler.
     private Task<ListSeaweedFSOutcome> ListAsync(ListSeaweedFSRequest request)
     {
-        Case.Service<ITenantContextAccessor>().Current =
-            new TenantContext(request.TenantId, "Test tenant", TenantRole.Owner, ResourceGroupRoles.None);
+        Case.Service<ITenantContextAccessor>().Current = new TenantContext(
+            request.TenantId,
+            "Test tenant",
+            TenantRole.Owner,
+            ResourceGroupRoles.None);
         return Case.Create<ListSeaweedFSHandler>().HandleAsync(request);
     }
 
-    private Task<GetSeaweedFSCredentialsOutcome> CredentialsAsync(string id, params object[] replacements) =>
-        Case.Create<GetSeaweedFSCredentialsHandler>(replacements)
-            .HandleAsync(new GetSeaweedFSCredentialsRequest(id, Case.TenantId, Case.User));
+    private Task<GetSeaweedFSCredentialsOutcome> CredentialsAsync(string id, params object[] replacements) => Case
+        .Create<GetSeaweedFSCredentialsHandler>(replacements)
+        .HandleAsync(new GetSeaweedFSCredentialsRequest(id, Case.TenantId, Case.User));
 
     private Task SetLifecycleAsync(SeaweedFSService instance, SeaweedFSLifecycle lifecycle) =>
         Case.Instances.ReplaceOneAsync(item => item.Id == instance.Id, instance with { Lifecycle = lifecycle });
 
-    private async Task AssertNothingCreatedAsync() =>
-        Assert.All(await Case.CountCreatedDocumentsAsync(), item => Assert.Equal(0, item.Count));
+    private async Task AssertNothingCreatedAsync() => Assert.All(
+        await Case.CountCreatedDocumentsAsync(),
+        item => Assert.Equal(0, item.Count));
 }

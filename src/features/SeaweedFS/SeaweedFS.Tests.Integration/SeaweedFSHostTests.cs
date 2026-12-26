@@ -75,7 +75,9 @@ public sealed class SeaweedFSHostTests(
         var deleting = Assert.IsType<DeletingSeaweedFSLifecycle>(
             (await services.Find(x => x.Id == serviceId).SingleAsync()).Lifecycle);
         Assert.Equal(deleting.RequestedAtUtc, deleting.DeletionDeadlineUtc);
-        Assert.Equal(placementRevision, (await deployments.Find(x => x.ResourceId == serviceId).SingleAsync()).Revision);
+        Assert.Equal(
+            placementRevision,
+            (await deployments.Find(x => x.ResourceId == serviceId).SingleAsync()).Revision);
         using var restore = await SeaweedFSTestCase.RestoreAsync(client, stored.Name);
         Assert.Equal(HttpStatusCode.Conflict, restore.StatusCode);
     }
@@ -110,9 +112,7 @@ public sealed class SeaweedFSHostTests(
                 Members = tenant.Members.Select(member => member with { Role = TenantRole.Admin }).ToImmutableList()
             });
         using var revealedByAdmin = await client.GetAsync(credentialsRoute);
-        Assert.True(
-            revealedByAdmin.StatusCode == HttpStatusCode.OK,
-            await revealedByAdmin.Content.ReadAsStringAsync());
+        Assert.True(revealedByAdmin.StatusCode == HttpStatusCode.OK, await revealedByAdmin.Content.ReadAsStringAsync());
         await tenants.ReplaceOneAsync(
             x => x.Id == tenant.Id,
             tenant with
@@ -152,7 +152,10 @@ public sealed class SeaweedFSHostTests(
             await SeaweedFSTestCase.ReadAsync<GetSeaweedFSCapacityOutcome>(capacity, HttpStatusCode.OK));
 
         var instance = Route + (await Case.CreateInstanceAsync(client)).SeaweedFSId;
-        using var tagged = await SeaweedFSTestCase.ChangeAsync(client, "seaweedfs-main", new { tags = new[] { "blue" } });
+        using var tagged = await SeaweedFSTestCase.ChangeAsync(
+            client,
+            "seaweedfs-main",
+            new { tags = new[] { "blue" } });
         Assert.Equal(HttpStatusCode.Accepted, tagged.StatusCode);
 
         using var createdBucket = await client.PostAsJsonAsync(instance + "/buckets", new { name = "assets" }, Json);
@@ -166,8 +169,7 @@ public sealed class SeaweedFSHostTests(
             Json);
         Assert.Equal(HttpStatusCode.OK, restoredBucket.StatusCode);
         using var buckets = await client.GetAsync(instance + "/buckets");
-        var listed = Assert.Single(
-            await SeaweedFSTestCase.ReadAsync<SeaweedFSBucketDto[]>(buckets, HttpStatusCode.OK));
+        var listed = Assert.Single(await SeaweedFSTestCase.ReadAsync<SeaweedFSBucketDto[]>(buckets, HttpStatusCode.OK));
         Assert.Equal((bucket.Id, 3L, SeaweedFSLifecycleState.Active), (listed.Id, listed.Revision, listed.Lifecycle));
 
         // Tags and three bucket changes each advanced the instance revision.

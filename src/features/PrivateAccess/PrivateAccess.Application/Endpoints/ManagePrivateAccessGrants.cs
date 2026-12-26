@@ -69,9 +69,9 @@ public sealed class ManagePrivateAccessGrantsHandler(
         var names = resources.ToDictionary(
             resource => (resource.ResourceTypeId.Value, resource.ResourceId),
             resource => resource.DisplayName);
-        return new ManagedPrivateAccessGrantList(grants
-            .Select(grant => grant.ToManagedDto(names.GetValueOrDefault((grant.ResourceType, grant.ResourceId))))
-            .ToArray());
+        return new ManagedPrivateAccessGrantList(
+            grants.Select(grant => grant.ToManagedDto(names.GetValueOrDefault((grant.ResourceType, grant.ResourceId))))
+                .ToArray());
     }
 }
 

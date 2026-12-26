@@ -244,7 +244,8 @@ public sealed class TenantInvitationBrowserTests(
             HttpMethod.Post,
             $"/api/v1/tenants/{fixture.Alpha.DefaultTenantId}/invitations",
             fixture.Alpha);
-        request.Content = JsonContent.Create(new { email, role = "Viewer", resourceGroupRoles = Array.Empty<object>() });
+        request.Content
+            = JsonContent.Create(new { email, role = "Viewer", resourceGroupRoles = Array.Empty<object>() });
         using var response = await fixture.Api.SendAsync(request, ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetString()!;

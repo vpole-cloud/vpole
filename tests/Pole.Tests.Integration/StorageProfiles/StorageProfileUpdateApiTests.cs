@@ -36,22 +36,21 @@ public sealed class StorageProfileUpdateApiTests(
     protected override void ConfigureTestServices(IServiceCollection services)
     {
         services.RemoveAll<ApplyDeploymentTargetReferenceChanges>();
-        services.AddSingleton<ApplyDeploymentTargetReferenceChanges>((request, _, _) =>
-            Task.FromResult<ApplyDeploymentTargetReferenceChangesOutcome>(
-                _refuseTargetReferences
-                    ? new DeploymentTargetReferenceChangeRejected(
-                        request.Owner,
-                        [.. request.AddedDeploymentTargetIds, .. request.RemovedDeploymentTargetIds])
-                    : new DeploymentTargetReferencesChanged()));
+        services.AddSingleton<ApplyDeploymentTargetReferenceChanges>((
+            request, _,
+            _) => Task.FromResult<ApplyDeploymentTargetReferenceChangesOutcome>(
+            _refuseTargetReferences
+                ? new DeploymentTargetReferenceChangeRejected(
+                    request.Owner,
+                    [.. request.AddedDeploymentTargetIds, .. request.RemovedDeploymentTargetIds])
+                : new DeploymentTargetReferencesChanged()));
     }
 
     [Theory]
     [InlineData("technicalName", "storage-" + TestData.DefaultStorageProfileId)]
     [InlineData("mediaType", "SSD")]
     [InlineData("performanceTier", "Standard")]
-    public async Task Update_with_a_fixed_field_is_rejected_even_when_its_value_is_unchanged(
-        string field,
-        string value)
+    public async Task Update_with_a_fixed_field_is_rejected_even_when_its_value_is_unchanged(string field, string value)
     {
         var body = UpdateBody("Renamed");
         body[field] = value;
@@ -67,14 +66,16 @@ public sealed class StorageProfileUpdateApiTests(
     [Fact]
     public async Task Removing_a_mapping_that_a_placement_uses_is_a_conflict_that_names_the_target()
     {
-        await Fixture.Database.GetCollection<StorageProfile>("StorageProfiles").UpdateOneAsync(
-            profile => profile.Id == TestData.DefaultStorageProfileId,
-            Builders<StorageProfile>.Update.Push(
-                profile => profile.TargetMappings,
-                StorageProfileTargetMapping.Create(SecondTargetId, "fast")));
-        await Fixture.Database.GetCollection<BsonDocument>("ResourceDeployments").InsertOneAsync(
-            Placement(SecondTargetId),
-            new InsertOneOptions { BypassDocumentValidation = true });
+        await Fixture.Database
+            .GetCollection<StorageProfile>("StorageProfiles")
+            .UpdateOneAsync(
+                profile => profile.Id == TestData.DefaultStorageProfileId,
+                Builders<StorageProfile>.Update.Push(
+                    profile => profile.TargetMappings,
+                    StorageProfileTargetMapping.Create(SecondTargetId, "fast")));
+        await Fixture.Database
+            .GetCollection<BsonDocument>("ResourceDeployments")
+            .InsertOneAsync(Placement(SecondTargetId), new InsertOneOptions { BypassDocumentValidation = true });
 
         using var response = await Client.PutAsJsonAsync(Profile, UpdateBody("Standard"));
 
@@ -162,12 +163,13 @@ public sealed class StorageProfileUpdateApiTests(
     public async Task One_target_listed_in_two_letter_cases_is_a_duplicate()
     {
         var body = UpdateBody("Standard");
-        body["targetMappings"]!.AsArray().Add(
-            new JsonObject
-            {
-                ["deploymentTargetId"] = TestData.DefaultDeploymentTargetId.ToUpperInvariant(),
-                ["storageClassName"] = "fast",
-            });
+        body["targetMappings"]!.AsArray()
+            .Add(
+                new JsonObject
+                {
+                    ["deploymentTargetId"] = TestData.DefaultDeploymentTargetId.ToUpperInvariant(),
+                    ["storageClassName"] = "fast",
+                });
 
         using var response = await Client.PutAsJsonAsync(Profile, body);
 

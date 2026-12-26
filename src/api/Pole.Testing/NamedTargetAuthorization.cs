@@ -19,8 +19,8 @@ public static class NamedTargetAuthorization
         IServiceProvider services,
         CancellationToken cancellationToken)
     {
-        if (request is not (ITenantResourceByNameOperation or ITenantResourceGroupByNameTarget or
-                ITenantResourceByKindOperation) ||
+        if (request is not (ITenantResourceByNameOperation or ITenantResourceGroupByNameTarget
+                or ITenantResourceByKindOperation) ||
             services.GetRequiredService<IActorContext>().Current is AutomationActor)
             return null;
 
@@ -53,7 +53,8 @@ public static class NamedTargetAuthorization
         string permission,
         CancellationToken cancellationToken)
     {
-        if (Rejection(await authorizer.AuthorizeResourceByKindAsync(operation, permission, cancellationToken)) is { } rejected)
+        if (Rejection(await authorizer.AuthorizeResourceByKindAsync(operation, permission, cancellationToken)) is
+            { } rejected)
             return rejected;
         foreach (var target in await authorizer.AdditionalTargetsAsync(operation, cancellationToken))
             if (Rejection(await authorizer.AuthorizeTargetAsync(operation, target, cancellationToken)) is { } refused)

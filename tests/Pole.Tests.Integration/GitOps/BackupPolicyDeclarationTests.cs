@@ -96,9 +96,7 @@ public sealed class BackupPolicyDeclarationTests(
             .ToList();
         var destinationCreated = Assert.Single(destinationRecords);
         Assert.Equal("pole/backup-destination.created", destinationCreated.ActionId);
-        Assert.Equal(
-            backupRepository,
-            Assert.IsType<AutomationAuditActorRecord>(destinationCreated.Actor).SourceId);
+        Assert.Equal(backupRepository, Assert.IsType<AutomationAuditActorRecord>(destinationCreated.Actor).SourceId);
 
         async Task AssertApplied(ManifestFile[] snapshot)
         {

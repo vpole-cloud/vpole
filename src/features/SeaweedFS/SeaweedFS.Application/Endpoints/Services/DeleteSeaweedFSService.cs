@@ -22,13 +22,12 @@ public static class DeleteSeaweedFSServiceEndpoint
                 async (
                         [FromServices] IMediator mediator, [AsParameters] DeleteSeaweedFSServiceRequest request,
                         CancellationToken cancellationToken) =>
-                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome =>
-                        outcome switch
-                        {
-                            SeaweedFSSaved saved => Results.Accepted(
-                                value: new DeleteSeaweedFSServiceResponse(saved.SeaweedFSId, saved.Placement)),
-                            SeaweedFSCommandError error => SeaweedFSHttpMappings.MapCommandError(error),
-                        }))
+                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome => outcome switch
+                    {
+                        SeaweedFSSaved saved => Results.Accepted(
+                            value: new DeleteSeaweedFSServiceResponse(saved.SeaweedFSId, saved.Placement)),
+                        SeaweedFSCommandError error => SeaweedFSHttpMappings.MapCommandError(error),
+                    }))
             .WithName("DeleteSeaweedFSService")
             .WithDescription(
                 "Closes a SeaweedFS instance and removes its connections. Its data stays until the deletion deadline, " +
@@ -46,15 +45,13 @@ public static class DeleteSeaweedFSServiceEndpoint
 public sealed record DeleteSeaweedFSServiceRequest(
     [FromRoute] string Name,
     [FromTenantHeader] string TenantId,
-    [FromQuery(Name = "confirmedConnections")] string? ConfirmedConnections = null,
-    [FromHeader(Name = ResourceETag.IfMatch)] string? IfMatch = null
+    [FromQuery(Name = "confirmedConnections")]
+    string? ConfirmedConnections = null,
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
 )
 {
-    public DeleteSeaweedFS ToCommand() => new(
-        TenantId,
-        Name,
-        ResourceETag.ParseIfMatch(IfMatch),
-        ConfirmedConnections);
+    public DeleteSeaweedFS ToCommand() => new(TenantId, Name, ResourceETag.ParseIfMatch(IfMatch), ConfirmedConnections);
 }
 
 public sealed record DeleteSeaweedFSServiceResponse(

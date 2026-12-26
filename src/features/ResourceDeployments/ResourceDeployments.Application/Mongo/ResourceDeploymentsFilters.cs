@@ -53,15 +53,14 @@ internal static class ResourceDeploymentFilters
     public static FilterDefinition<ResourceDeployment> ForRetryingOperations(
         FilterDefinition<ResourceDeployment> scope) => scope & IsRetrying();
 
-    private static FilterDefinition<ResourceDeployment> IsRetrying() =>
-        Builders<ResourceDeployment>.Filter.Or(
-            IsRetryableFailure(),
-            IsPending() & Builders<ResourceDeployment>.Filter.Gt(
-                deployment => ((PendingResourceDeploymentState)deployment.State).AttemptCount,
-                0),
-            IsReconciling() & Builders<ResourceDeployment>.Filter.Gt(
-                deployment => ((ReconcilingResourceDeploymentState)deployment.State).AttemptCount,
-                1));
+    private static FilterDefinition<ResourceDeployment> IsRetrying() => Builders<ResourceDeployment>.Filter.Or(
+        IsRetryableFailure(),
+        IsPending() & Builders<ResourceDeployment>.Filter.Gt(
+            deployment => ((PendingResourceDeploymentState)deployment.State).AttemptCount,
+            0),
+        IsReconciling() & Builders<ResourceDeployment>.Filter.Gt(
+            deployment => ((ReconcilingResourceDeploymentState)deployment.State).AttemptCount,
+            1));
 
     /// <summary>
     ///     The one base filter of the operations view: unfinished deployments in the read scope, optionally of one
@@ -395,12 +394,7 @@ internal static class ResourceDeploymentFilters
         ResourceDeploymentObservationContext context)
     {
         var deployment = context.Deployment;
-        return
-            ForExactDeployment(
-                deployment.TenantId,
-                deployment.ResourceType,
-                deployment.ResourceId,
-                deployment.Id) &
+        return ForExactDeployment(deployment.TenantId, deployment.ResourceType, deployment.ResourceId, deployment.Id) &
             Builders<ResourceDeployment>.Filter.Eq(item => item.DesiredGeneration, deployment.DesiredGeneration) &
             Builders<ResourceDeployment>.Filter.Eq(item => item.ResourceRevision, deployment.ResourceRevision) &
             Builders<ResourceDeployment>.Filter.Eq(item => item.FixedReplicas, deployment.FixedReplicas) &

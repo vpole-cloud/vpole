@@ -31,7 +31,8 @@ public sealed partial class ConsolePermissionCatalogTests
             var calls = PermissionCall().Count(source);
             if (calls == 0)
                 continue;
-            if (!relative.StartsWith("modules/", StringComparison.Ordinal) || Path.GetFileName(file) != "permissions.ts")
+            if (!relative.StartsWith("modules/", StringComparison.Ordinal) ||
+                Path.GetFileName(file) != "permissions.ts")
             {
                 errors.Add($"{relative}: declare permissions only in a module's permissions.ts.");
                 continue;
@@ -78,18 +79,21 @@ public sealed partial class ConsolePermissionCatalogTests
         Assert.Equal(expected, mirrored);
     }
 
-    private static IEnumerable<string> ProductionSources() =>
-        Directory.EnumerateFiles(ConsoleSource, "*.*", SearchOption.AllDirectories)
-            .Where(file => file.EndsWith(".ts", StringComparison.Ordinal) ||
-                file.EndsWith(".tsx", StringComparison.Ordinal))
-            .Where(file => !file.EndsWith(".test.ts", StringComparison.Ordinal) &&
-                !file.EndsWith(".test.tsx", StringComparison.Ordinal))
-            .Where(file => !Path.GetRelativePath(ConsoleSource, file).Replace('\\', '/')
-                .StartsWith("test/", StringComparison.Ordinal));
+    private static IEnumerable<string> ProductionSources() => Directory
+        .EnumerateFiles(ConsoleSource, "*.*", SearchOption.AllDirectories)
+        .Where(file => file.EndsWith(".ts", StringComparison.Ordinal) ||
+            file.EndsWith(".tsx", StringComparison.Ordinal))
+        .Where(file => !file.EndsWith(".test.ts", StringComparison.Ordinal) &&
+            !file.EndsWith(".test.tsx", StringComparison.Ordinal))
+        .Where(file => !Path.GetRelativePath(ConsoleSource, file)
+            .Replace('\\', '/')
+            .StartsWith("test/", StringComparison.Ordinal));
 
     private static string RepositoryRoot()
     {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
+             directory is not null;
+             directory = directory.Parent)
             if (File.Exists(Path.Combine(directory.FullName, "Pole.slnx")))
                 return directory.FullName;
         throw new InvalidOperationException("The repository root containing Pole.slnx was not found.");

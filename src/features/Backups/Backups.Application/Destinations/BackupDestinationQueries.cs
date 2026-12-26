@@ -33,9 +33,7 @@ public sealed class BackupDestinationQueries(
     public async Task<BackupDestinationDto[]> DestinationsAsync(TenantReadScope scope, CancellationToken ct)
     {
         var tenant = scope.TenantId;
-        var rows = await destinations.Find(BackupDestinationFilters.ForList(scope))
-            .SortBy(d => d.Name)
-            .ToListAsync(ct);
+        var rows = await destinations.Find(BackupDestinationFilters.ForList(scope)).SortBy(d => d.Name).ToListAsync(ct);
         var ownership = await git.StatusesAsync(
             new(tenant, BackupDeclarationKinds.Destination, rows.Select(d => d.Id).ToArray()),
             ct);

@@ -116,8 +116,8 @@ public sealed partial class PoleE2EFixture
         var port = service.Spec.Ports.Single().NodePort!.Value;
         await TestWait.UntilAsync(
             async token =>
-                (await KubernetesClient.CoreV1.ReadNamespacedPodAsync("s3", name, cancellationToken: token)).Status.Phase ==
-                "Running",
+                (await KubernetesClient.CoreV1.ReadNamespacedPodAsync("s3", name, cancellationToken: token)).Status
+                .Phase == "Running",
             TimeSpan.FromMinutes(3),
             "S3 test pod did not start.",
             ct);
@@ -244,7 +244,10 @@ public sealed partial class PoleE2EFixture
     /// way, add about twelve minutes. Pole observes only the terminal Job condition, not its reason.
     /// The UID test guards against replacing a Job that was recreated since it was listed.
     /// </remarks>
-    private async Task ExpediteRejectedRecoveryJobAsync(string ns, V1Job job, CancellationToken ct)
+    private async Task ExpediteRejectedRecoveryJobAsync(
+        string ns,
+        V1Job job,
+        CancellationToken ct)
     {
         if (job.Status?.Conditions?.Any(condition =>
                 condition.Status == "True" && condition.Type is "Failed" or "FailureTarget") == true)

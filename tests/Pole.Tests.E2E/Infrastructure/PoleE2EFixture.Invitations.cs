@@ -35,14 +35,15 @@ public sealed partial class PoleE2EFixture
             HttpMethod.Post,
             $"/api/v1/tenants/{tenantId}/invitations",
             issuer);
-        create.Content = JsonContent.Create(new
-        {
-            recipient.Email,
-            role = role?.ToString(),
-            resourceGroupRoles = resourceGroupRoles
-                .Select(item => new { resourceGroupId = item.ResourceGroupId, role = item.Role.ToString() })
-                .ToArray(),
-        });
+        create.Content = JsonContent.Create(
+            new
+            {
+                recipient.Email,
+                role = role?.ToString(),
+                resourceGroupRoles = resourceGroupRoles.Select(item =>
+                        new { resourceGroupId = item.ResourceGroupId, role = item.Role.ToString() })
+                    .ToArray(),
+            });
         using var created = await Api.SendAsync(create, ct);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
 

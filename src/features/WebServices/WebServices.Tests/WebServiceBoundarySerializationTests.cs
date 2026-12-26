@@ -116,7 +116,10 @@ public sealed class WebServiceBoundarySerializationTests
     [InlineData(9090, "/metrics#top", "Metrics.Path")]
     [InlineData(9090, "/my metrics", "Metrics.Path")]
     [InlineData(9090, "/metrics\n", "Metrics.Path")]
-    public void Metrics_need_a_real_port_and_a_plain_path(int port, string? path, string field)
+    public void Metrics_need_a_real_port_and_a_plain_path(
+        int port,
+        string? path,
+        string field)
     {
         var result = new WebServiceSpecDtoValidator().Validate(
             WebServiceTestData.CreateSpec() with { Metrics = new WebServiceMetricsDto(port, path!) });

@@ -101,7 +101,8 @@ public static class BackupsFeature
         using var scope = services.CreateScope();
         _ = scope.ServiceProvider.GetRequiredService<BackupProviderCatalog>();
         var locators = scope.ServiceProvider.GetRequiredService<ResourceGroupLocators>();
-        var unlocated = scope.ServiceProvider.GetServices<IBackupProvider>()
+        var unlocated = scope.ServiceProvider
+            .GetServices<IBackupProvider>()
             .Select(provider => provider.ResourceType)
             .Where(resourceType => locators.FindNamed(resourceType) is null)
             .ToArray();

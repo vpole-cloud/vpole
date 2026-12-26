@@ -83,13 +83,7 @@ public sealed class KubernetesWorkloadDiagnosticsTests
     };
 
     private static Task<OwnedKubernetesWorkload?> Resolve(IKubernetes client, CancellationToken ct) =>
-        KubernetesWorkloadDiagnostics.StatefulSetAsync(
-            client,
-            "database",
-            "owned",
-            Identity,
-            2,
-            ct);
+        KubernetesWorkloadDiagnostics.StatefulSetAsync(client, "database", "owned", Identity, 2, ct);
 
     [Fact]
     public async Task Discovery_includes_owned_failing_old_instances_and_only_safe_bounded_diagnostics()

@@ -98,9 +98,7 @@ public sealed class FunctionTimerSchedulerTests(
         var timer = CreateTimer(Now.AddSeconds(-30));
         await DbContext.FunctionTimerStates.InsertOneAsync(timer);
         await CreateScheduler().RunOnceAsync(CancellationToken.None);
-        var first = await DbContext.FunctionInvocations
-            .Find(FilterDefinition<FunctionInvocation>.Empty)
-            .SingleAsync();
+        var first = await DbContext.FunctionInvocations.Find(FilterDefinition<FunctionInvocation>.Empty).SingleAsync();
         Assert.Equal(timer.NextOccurrenceUtc, first.ScheduledForUtc);
 
         await DbContext.FunctionInvocations.DeleteOneAsync(candidate => candidate.Id == first.Id);
@@ -143,10 +141,10 @@ public sealed class FunctionTimerSchedulerTests(
     public async Task Finished_invocations_expire_at_their_stored_date()
     {
         var index = (await Fixture.Database
-                .GetCollection<BsonDocument>(FunctionInvocationExpiryMigration.CollectionName)
-                .Indexes.List()
-                .ToListAsync())
-            .Single(candidate => candidate["name"] == FunctionInvocationExpiryMigration.ExpiryIndexName);
+            .GetCollection<BsonDocument>(FunctionInvocationExpiryMigration.CollectionName)
+            .Indexes
+            .List()
+            .ToListAsync()).Single(candidate => candidate["name"] == FunctionInvocationExpiryMigration.ExpiryIndexName);
 
         Assert.Equal(new BsonDocument(nameof(FunctionInvocation.ExpiresAtUtc), 1), index["key"].AsBsonDocument);
         Assert.Equal(0, index["expireAfterSeconds"].ToInt32());

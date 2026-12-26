@@ -262,7 +262,8 @@ public sealed class GitActorCommandTests(
     {
         var run = await Pipeline.LatestAsync(source);
         var plan = Assert.IsType<GitInputLifecycle>(run.Input).Plan;
-        var result = await Fixture.Database.GetCollection<GitReconciliationRun>("GitReconciliationRuns")
+        var result = await Fixture.Database
+            .GetCollection<GitReconciliationRun>("GitReconciliationRuns")
             .UpdateOneAsync(
                 session,
                 item => item.Id == run.Id,
@@ -287,7 +288,8 @@ public sealed class GitActorCommandTests(
 
     private async Task ConfirmRemovalAsync()
     {
-        var current = (await Services.GetRequiredService<GitRepositorySources>().LoadAsync(Data.TenantId, source, default))!;
+        var current = (await Services.GetRequiredService<GitRepositorySources>()
+            .LoadAsync(Data.TenantId, source, default))!;
         repository.Publish(current.Repository.ExternalRepositoryId, []);
         var gadget = Assert.Single(await GadgetsAsync());
         var previews = Services.GetRequiredService<GitLifecyclePreviews>();
@@ -296,7 +298,8 @@ public sealed class GitActorCommandTests(
                 new CreateLifecyclePreview(
                     Identity,
                     current.Revision,
-                    new GitPreviewRemoval([new GitResourceIdentity(GadgetProvider.ResourceKind, gadget.Name, gadget.Id)])),
+                    new GitPreviewRemoval(
+                        [new GitResourceIdentity(GadgetProvider.ResourceKind, gadget.Name, gadget.Id)])),
                 default)).Value);
         Assert.IsType<GitLifecycleScheduled>(
             (await previews.ConfirmAsync(
@@ -306,24 +309,24 @@ public sealed class GitActorCommandTests(
     }
 
     /// <summary>Changes this case's gadget behind the plan. Other cases keep theirs in the same collection.</summary>
-    private Task ChangeGadgetAsync(UpdateDefinition<TestGadget> change) =>
-        Services.GetRequiredService<IMongoCollection<TestGadget>>()
-            .UpdateOneAsync(item => item.TenantId == Data.TenantId, change);
+    private Task ChangeGadgetAsync(UpdateDefinition<TestGadget> change) => Services
+        .GetRequiredService<IMongoCollection<TestGadget>>()
+        .UpdateOneAsync(item => item.TenantId == Data.TenantId, change);
 
     private Task<List<TestGadget>> GadgetsAsync() => Services.GetRequiredService<IMongoCollection<TestGadget>>()
         .Find(item => item.TenantId == Data.TenantId)
         .ToListAsync();
 
-    private Task<List<GitOperationReceipt>> ReceiptsAsync() =>
-        Services.GetRequiredService<IMongoCollection<GitOperationReceipt>>()
-            .Find(item => item.SourceId == source)
-            .ToListAsync();
+    private Task<List<GitOperationReceipt>> ReceiptsAsync() => Services
+        .GetRequiredService<IMongoCollection<GitOperationReceipt>>()
+        .Find(item => item.SourceId == source)
+        .ToListAsync();
 
     private async Task<List<TenantAuditRecord>> AuditAsync() =>
-        (await Fixture.Database.GetCollection<TenantAuditRecord>("TenantAuditRecords")
+        (await Fixture.Database
+            .GetCollection<TenantAuditRecord>("TenantAuditRecords")
             .Find(item => item.TenantId == Data.TenantId)
-            .ToListAsync())
-        .Where(item => item.ActionId.StartsWith(GadgetAudit.Namespace, StringComparison.Ordinal))
+            .ToListAsync()).Where(item => item.ActionId.StartsWith(GadgetAudit.Namespace, StringComparison.Ordinal))
         .ToList();
 }
 
@@ -534,10 +537,7 @@ public sealed class GadgetProvider(
         if (behavior.BeforeRemoval is { } beforeRemoval)
             await beforeRemoval(session);
         var outcome = await mediator.Send(
-            new RemoveGadget(
-                request.Authority.TenantId,
-                request.Resource.Address.Name,
-                request.Resource.ResourceId),
+            new RemoveGadget(request.Authority.TenantId, request.Resource.Address.Name, request.Resource.ResourceId),
             cancellationToken);
         if (outcome.Value is not GadgetOutcome { Value: GadgetSaved })
             return new StaleGitExecution();

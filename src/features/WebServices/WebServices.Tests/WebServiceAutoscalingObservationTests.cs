@@ -63,10 +63,13 @@ public sealed class WebServiceAutoscalingObservationTests
         using var handler = new ObservationHandler();
         using var client = NativeWatchTestClient.Create(handler);
         var observer = new WebServiceResourceDeploymentObserver(
-            (_, _, _) => Task.FromResult<WebService?>(Resource),
+            (
+                _, _,
+                _) => Task.FromResult<WebService?>(Resource),
             new ClientProvider(client));
 
-        Assert.True(Assert.IsType<ObservedWorkload>(await observer.ObserveWithoutEventsAsync(Context.Deployment)).Ready);
+        Assert.True(
+            Assert.IsType<ObservedWorkload>(await observer.ObserveWithoutEventsAsync(Context.Deployment)).Ready);
         Assert.Equal(["application-hpa", "application", "replicasets", "pods"], handler.Requests);
         await observer.ObserveAsync(Context.Deployment);
         Assert.Contains("events", handler.Requests);

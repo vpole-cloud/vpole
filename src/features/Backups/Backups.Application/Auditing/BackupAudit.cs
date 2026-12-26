@@ -214,12 +214,8 @@ internal static class BackupAudit
     public static AppendTenantAuditRecordRequest ArchiveForgottenRecord(
         BackupArchive archive,
         BackupDestination destination,
-        AuditActor actor) => new(
-        archive.TenantId,
-        ArchiveForgotten,
-        actor,
-        [Source(archive), Subject(destination)],
-        []);
+        AuditActor actor) =>
+        new(archive.TenantId, ArchiveForgotten, actor, [Source(archive), Subject(destination)], []);
 
     private static AuditSubject Subject(BackupDestination destination) => new(
         DestinationNamespace,

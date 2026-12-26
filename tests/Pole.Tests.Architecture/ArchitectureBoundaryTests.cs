@@ -416,8 +416,8 @@ public sealed class ArchitectureBoundaryTests
         var invocations = program.Root.DescendantNodes().OfType<InvocationExpressionSyntax>().ToArray();
         var gateway = Assert.Single(
             invocations,
-            invocation => GetInvokedMethodName(invocation) == "MapWhen" &&
-                invocation.ToString().Contains("FunctionGatewayEndpointMapping", StringComparison.Ordinal));
+            invocation => GetInvokedMethodName(invocation) == "MapWhen" && invocation.ToString()
+                .Contains("FunctionGatewayEndpointMapping", StringComparison.Ordinal));
         var trustedProxies = Assert.Single(
             invocations,
             invocation => GetInvokedMethodName(invocation) == "UseTrustedProxies");

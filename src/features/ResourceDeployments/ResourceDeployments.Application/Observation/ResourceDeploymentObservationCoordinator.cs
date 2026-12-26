@@ -35,9 +35,7 @@ public sealed class ResourceDeploymentObservationCoordinator(
         CreateAdapter(IServiceProvider provider) => new Adapter(provider, clock, metrics);
 
     protected override HttpStatusCode? StatusOf(Exception exception) =>
-        exception is HttpOperationException { Response: { } response }
-            ? response.StatusCode
-            : base.StatusOf(exception);
+        exception is HttpOperationException { Response: { } response } ? response.StatusCode : base.StatusOf(exception);
 
     private static bool
         SameContext(ResourceDeploymentObservationContext? current, ResourceDeploymentObservationContext expected) =>

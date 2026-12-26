@@ -117,7 +117,8 @@ public sealed class SecretProjectionTargetTests
         var projected = fixture.Current!;
         fixture.Secret = fixture.Secret.Detach(fixture.Binding.Id, DateTime.UtcNow);
         Assert.IsType<SecretProjectionTargetSucceeded>((await fixture.Target.DeleteAsync(old, default)).Value);
-        var preconditions = Assert.Single(fixture.Api.Requests, request => request.Verb == "delete").Json!["preconditions"]!;
+        var preconditions
+            = Assert.Single(fixture.Api.Requests, request => request.Verb == "delete").Json!["preconditions"]!;
         Assert.Equal(projected.Metadata.Uid, preconditions["uid"]!.GetValue<string>());
         Assert.Equal(projected.Metadata.ResourceVersion, preconditions["resourceVersion"]!.GetValue<string>());
         Assert.Null(fixture.Current);
@@ -167,10 +168,13 @@ public sealed class SecretProjectionTargetTests
 
         Assert.IsType<SecretProjectionTransportUnavailable>(failed.Value);
         Assert.IsType<SecretProjectionTargetSucceeded>(
-            (verb == "delete" ? await fixture.Target.DeleteAsync(projection, default) : await ApplyAsync("value")).Value);
+            (verb == "delete" ? await fixture.Target.DeleteAsync(projection, default) : await ApplyAsync("value"))
+            .Value);
 
-        Task<SecretProjectionTargetOutcome> ApplyAsync(string password) =>
-            fixture.Target.ApplyAsync(fixture.Projection, fixture.Manifest(password), default);
+        Task<SecretProjectionTargetOutcome> ApplyAsync(string password) => fixture.Target.ApplyAsync(
+            fixture.Projection,
+            fixture.Manifest(password),
+            default);
     }
 
     /// <summary>Stored values that cannot be read never become readable, so this is not a temporary target failure.</summary>
@@ -321,8 +325,7 @@ public sealed class SecretProjectionTargetTests
         }
 
         /// <summary>Changes the projected Secret as another actor on the cluster would.</summary>
-        public V1Secret Modify(Action<V1Secret> change) =>
-            Api.Modify(Namespace, Current!.Metadata.Name, change)!;
+        public V1Secret Modify(Action<V1Secret> change) => Api.Modify(Namespace, Current!.Metadata.Name, change)!;
 
         public Func<CancellationToken, Task<SecretProjectionManifestOutcome>> Manifest(string password) => _ =>
             Task.FromResult<SecretProjectionManifestOutcome>(

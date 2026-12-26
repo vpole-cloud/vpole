@@ -519,10 +519,17 @@ public sealed class PrivateAccessGatewayReconcilerTests
         _ => Task.FromResult(registered),
         (_, _) => Task.FromResult(true),
         (_, _) => Task.FromResult(true),
-        (identity, _, _, _, ct) => ensure(identity, ct),
-        (identity, endpoint, _) => deleteEndpointAsync?.Invoke() ??
-            Task.FromResult(deleteEndpoint!(identity, endpoint.ServicePort.Value)),
-        (identity, _, _) =>
+        (
+            identity, _,
+            _, _,
+            ct) => ensure(identity, ct),
+        (
+            identity, endpoint,
+            _) => deleteEndpointAsync?.Invoke() ??
+        Task.FromResult(deleteEndpoint!(identity, endpoint.ServicePort.Value)),
+        (
+            identity, _,
+            _) =>
         {
             delete(identity);
             return Task.FromResult<DeletePrivateAccessGatewayOutcome>(new PrivateAccessGatewayDeleted());

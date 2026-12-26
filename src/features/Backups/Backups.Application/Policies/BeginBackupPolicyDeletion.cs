@@ -39,27 +39,28 @@ public sealed class BeginBackupPolicyDeletion(
     BackupAuditTrail audit
 )
 {
-    public Task<DeleteManualBackupPolicyOutcome>
-        ExecuteAsync(DeleteBackupPolicyCommand command, AuditActor actor, CancellationToken ct) =>
-        transactions.InvokeOutcomeAsync<DeleteManualBackupPolicyOutcome>(
-            async (transaction, token) =>
-            {
-                if (!await git.AuthorizeAsync(
-                        new(command.TenantId, BackupDeclarationKinds.Policy, command.Id),
-                        transaction.Session,
-                        token))
-                    return transaction.Abort(new DeleteManualBackupPolicyOutcome(new BackupPolicyGitOwned()));
+    public Task<DeleteManualBackupPolicyOutcome> ExecuteAsync(
+        DeleteBackupPolicyCommand command,
+        AuditActor actor,
+        CancellationToken ct) => transactions.InvokeOutcomeAsync<DeleteManualBackupPolicyOutcome>(
+        async (transaction, token) =>
+        {
+            if (!await git.AuthorizeAsync(
+                    new(command.TenantId, BackupDeclarationKinds.Policy, command.Id),
+                    transaction.Session,
+                    token))
+                return transaction.Abort(new DeleteManualBackupPolicyOutcome(new BackupPolicyGitOwned()));
 
-                var accepted = await ExecuteRequestedAsync(command, actor, transaction.Session, token);
-                DeleteManualBackupPolicyOutcome result = accepted switch
-                {
-                    BackupPolicyDeletionRequested success => success,
-                    BackupPolicyMissing error => error,
-                    BackupPolicyRevisionConflict error => error,
-                };
-                return result is BackupPolicyDeletionRequested ? transaction.Commit(result) : transaction.Abort(result);
-            },
-            ct);
+            var accepted = await ExecuteRequestedAsync(command, actor, transaction.Session, token);
+            DeleteManualBackupPolicyOutcome result = accepted switch
+            {
+                BackupPolicyDeletionRequested success => success,
+                BackupPolicyMissing error => error,
+                BackupPolicyRevisionConflict error => error,
+            };
+            return result is BackupPolicyDeletionRequested ? transaction.Commit(result) : transaction.Abort(result);
+        },
+        ct);
 
     /// <summary>
     ///     A requested deletion, from the API or GitOps: the first request that starts stopping the policy is

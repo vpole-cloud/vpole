@@ -33,9 +33,7 @@ public sealed class StorageObservationCoordinator(
         CreateAdapter(IServiceProvider provider) => new Adapter(provider, clock, metrics);
 
     protected override HttpStatusCode? StatusOf(Exception exception) =>
-        exception is HttpOperationException { Response: { } response }
-            ? response.StatusCode
-            : base.StatusOf(exception);
+        exception is HttpOperationException { Response: { } response } ? response.StatusCode : base.StatusOf(exception);
 
     private sealed class Adapter(
         IServiceProvider provider,

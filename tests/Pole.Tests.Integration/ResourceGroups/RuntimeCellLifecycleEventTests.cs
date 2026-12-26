@@ -45,13 +45,17 @@ public sealed class RuntimeCellLifecycleEventTests
             },
             {
                 typeof(RuntimeCellReconciliationFailedEvent),
-                new RuntimeCellReconciliationFailedEvent(RuntimeCellId, ResourceGroupId, Generation, "NamespaceOwnershipConflict")
-                    { EventCore = Core },
+                new RuntimeCellReconciliationFailedEvent(
+                    RuntimeCellId,
+                    ResourceGroupId,
+                    Generation,
+                    "NamespaceOwnershipConflict") { EventCore = Core },
                 "pole.resource-groups/v1/runtime-cell-reconciliation-failed"
             },
             {
                 typeof(RuntimeCellDeletionRequestedEvent),
-                new RuntimeCellDeletionRequestedEvent(RuntimeCellId, ResourceGroupId, Generation, null, 0) { EventCore = Core },
+                new RuntimeCellDeletionRequestedEvent(RuntimeCellId, ResourceGroupId, Generation, null, 0)
+                    { EventCore = Core },
                 "pole.resource-groups/v1/runtime-cell-deletion-requested"
             },
             {
@@ -95,7 +99,11 @@ public sealed class RuntimeCellLifecycleEventTests
     [Fact]
     public void ReconciliationFailure_ContainsOnlyTheSafeFailureCode()
     {
-        var @event = new RuntimeCellReconciliationFailedEvent(RuntimeCellId, ResourceGroupId, Generation, "NamespaceOwnershipConflict")
+        var @event = new RuntimeCellReconciliationFailedEvent(
+            RuntimeCellId,
+            ResourceGroupId,
+            Generation,
+            "NamespaceOwnershipConflict")
         {
             EventCore = Core,
         };

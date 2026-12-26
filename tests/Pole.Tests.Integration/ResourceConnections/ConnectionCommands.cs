@@ -39,7 +39,8 @@ internal static class ConnectionCommands
         IMediatorRequest<ResourceConnectionCommandOutcome> command)
     {
         await using var request = services.CreateAsyncScope();
-        request.ServiceProvider.GetRequiredService<ActorContext>()
+        request.ServiceProvider
+            .GetRequiredService<ActorContext>()
             .Establish(new UserActor(data.User.UserId, data.User.Email, IsPlatformAdministrator: false));
         request.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current = new TenantContext(
             data.TenantId,

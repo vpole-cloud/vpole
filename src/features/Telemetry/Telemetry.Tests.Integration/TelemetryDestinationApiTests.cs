@@ -117,10 +117,9 @@ public sealed class TelemetryDestinationApiTests(
         var placement = await PlacementAsync(client);
         var settings = Settings(placement.SecretId);
         var destination = await CreateAsync(client, placement, settings);
-        await mongo.Database.GetCollection<BsonDocument>("Secrets")
-            .UpdateManyAsync(
-                new BsonDocument(),
-                Builders<BsonDocument>.Update.Set("Bindings", new BsonArray()));
+        await mongo.Database
+            .GetCollection<BsonDocument>("Secrets")
+            .UpdateManyAsync(new BsonDocument(), Builders<BsonDocument>.Update.Set("Bindings", new BsonArray()));
         Assert.False(await CanReadAsync(host, placement, destination.Id, placement.SecretId, "token"));
         var before = await setup.Destinations.Find(_ => true).SingleAsync();
 
@@ -197,8 +196,9 @@ public sealed class TelemetryDestinationApiTests(
         var placement = await PlacementAsync(client);
         if (failed == TelemetryDestinationChange.Created)
         {
-            await AssertInjectedFailureAsync(() =>
-                client.PostAsJsonAsync(Route, Body(placement, Settings(placement.SecretId))));
+            await AssertInjectedFailureAsync(() => client.PostAsJsonAsync(
+                Route,
+                Body(placement, Settings(placement.SecretId))));
             Assert.Equal(0, await setup.Destinations.CountDocumentsAsync(_ => true));
             Assert.Empty(await setup.EventsAsync());
             Assert.Empty(await setup.AuditAsync());
@@ -408,7 +408,10 @@ public sealed class TelemetryDestinationApiTests(
         return JsonSerializer.Deserialize<TelemetryDestinationDto>(body, Json)!;
     }
 
-    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    private static async Task AssertProblemAsync(
+        HttpResponseMessage response,
+        HttpStatusCode status,
+        string code)
     {
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == status, $"{response.StatusCode}: {body}");

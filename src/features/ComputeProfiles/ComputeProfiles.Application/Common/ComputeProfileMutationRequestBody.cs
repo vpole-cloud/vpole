@@ -357,21 +357,21 @@ internal static class ComputeProfileRequestParsing
 
 public static class ComputeProfileMutationRequestBodyExtensions
 {
-    public static ComputeProfile ToDomain(
-        this CreateComputeProfileRequestBody body,
-        ComputeProfileFactory.CreateOptions options) => ComputeProfileFactory.Create(
-        body.TechnicalName,
-        body.DisplayName,
-        body.Description,
-        body.Resources.ToDomain(),
-        ComputeProfileRequestParsing.Parse<ComputeArchitecture>(body.Architecture),
-        body.ExtendedResources.Select(ToDomain),
-        body.AllowedResourceTypes.Select(ResourceTypeId.Create),
-        body.TenantAccess.ToDomain(),
-        body.TargetMappings.Select(ToDomain),
-        body.IsEnabled,
-        body.IsDefault,
-        options);
+    public static ComputeProfile
+        ToDomain(this CreateComputeProfileRequestBody body, ComputeProfileFactory.CreateOptions options) =>
+        ComputeProfileFactory.Create(
+            body.TechnicalName,
+            body.DisplayName,
+            body.Description,
+            body.Resources.ToDomain(),
+            ComputeProfileRequestParsing.Parse<ComputeArchitecture>(body.Architecture),
+            body.ExtendedResources.Select(ToDomain),
+            body.AllowedResourceTypes.Select(ResourceTypeId.Create),
+            body.TenantAccess.ToDomain(),
+            body.TargetMappings.Select(ToDomain),
+            body.IsEnabled,
+            body.IsDefault,
+            options);
 
     public static ComputeProfile Reconfigure(
         this UpdateComputeProfileRequestBody body,

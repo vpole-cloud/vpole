@@ -244,74 +244,71 @@ public sealed class GitRepositorySources(
     public Task<ChangeGitSourcePolicyOutcome> ChangePolicyAsync(
         ChangeGitSourcePolicy request,
         AuditActor actor,
-        CancellationToken ct) =>
-        transactions.InvokeOutcomeAsync<ChangeGitSourcePolicyOutcome>(
-            async (tx, token) =>
+        CancellationToken ct) => transactions.InvokeOutcomeAsync<ChangeGitSourcePolicyOutcome>(
+        async (tx, token) =>
+        {
+            var source = await sources.Find(tx.Session, GitRepositoryFilters.Source(request.TenantId, request.SourceId))
+                .FirstOrDefaultAsync(token);
+            if (source is null || source.Activity == GitSourceActivity.Deleted)
+                return tx.Abort(new GitSourceNotFound());
+
+            if (source.Activity is not (GitSourceActivity.Active or GitSourceActivity.Paused))
+                return tx.Abort(new GitSourceInactive(source.Activity));
+
+            if (source.Revision != request.ExpectedRevision)
+                return tx.Abort(new GitSourceRevisionConflict());
+            if (source.Sync == request.Sync && source.Prune == request.Prune)
+                return tx.Commit(source);
+
+            var now = await new GitDatabaseClock(sources).NowAsync(
+                new GitSourceIdentity(source.TenantId, source.Id),
+                tx.Session,
+                token);
+            var state = await states.Find(tx.Session, GitRepositoryFilters.State(source.TenantId, source.Id))
+                .SingleAsync(token);
+            if (state.CurrentRun is { } current)
+                await runs.UpdateOneAsync(
+                    tx.Session,
+                    GitRepositoryFilters.Run(source.TenantId, source.Id, current.RunId),
+                    Builders<GitReconciliationRun>.Update.Set(
+                        item => item.State,
+                        new GitRunFinished(GitRunCompletion.Superseded, now)),
+                    cancellationToken: token);
+
+            var next = source with
             {
-                var source = await sources.Find(
-                        tx.Session,
-                        GitRepositoryFilters.Source(request.TenantId, request.SourceId))
-                    .FirstOrDefaultAsync(token);
-                if (source is null || source.Activity == GitSourceActivity.Deleted)
-                    return tx.Abort(new GitSourceNotFound());
-
-                if (source.Activity is not (GitSourceActivity.Active or GitSourceActivity.Paused))
-                    return tx.Abort(new GitSourceInactive(source.Activity));
-
-                if (source.Revision != request.ExpectedRevision)
-                    return tx.Abort(new GitSourceRevisionConflict());
-                if (source.Sync == request.Sync && source.Prune == request.Prune)
-                    return tx.Commit(source);
-
-                var now = await new GitDatabaseClock(sources).NowAsync(
-                    new GitSourceIdentity(source.TenantId, source.Id),
-                    tx.Session,
-                    token);
-                var state = await states.Find(tx.Session, GitRepositoryFilters.State(source.TenantId, source.Id))
-                    .SingleAsync(token);
-                if (state.CurrentRun is { } current)
-                    await runs.UpdateOneAsync(
-                        tx.Session,
-                        GitRepositoryFilters.Run(source.TenantId, source.Id, current.RunId),
-                        Builders<GitReconciliationRun>.Update.Set(
-                            item => item.State,
-                            new GitRunFinished(GitRunCompletion.Superseded, now)),
-                        cancellationToken: token);
-
-                var next = source with
-                {
-                    Sync = request.Sync,
-                    Prune = request.Prune,
-                    Revision = checked(source.Revision + 1),
-                };
-                var nextState = state with
-                {
-                    Fence = checked(state.Fence + 1),
-                    MutationVersion = checked(state.MutationVersion + 1),
-                    CurrentRun = null,
-                    CompletedGeneration = state.RequestedGeneration,
-                    Pending = new GitPendingRequest(new GitRunInitiator(GitRunTrigger.Recovery, null), null),
-                    NextPollAtUtc = now + next.Sync.PollInterval,
-                };
-                if (next.Activity == GitSourceActivity.Active)
-                    nextState = nextState.RequestSync(
-                        new GitPendingRequest(new GitRunInitiator(GitRunTrigger.Recovery, null), null));
-                await sources.ReplaceOneAsync(
-                    tx.Session,
-                    GitRepositoryFilters.Source(source.TenantId, source.Id),
-                    next,
-                    cancellationToken: token);
-                await states.ReplaceOneAsync(
-                    tx.Session,
-                    GitRepositoryFilters.State(source.TenantId, source.Id),
-                    nextState,
-                    cancellationToken: token);
-                if (next.Activity == GitSourceActivity.Active)
-                    await WakeAsync(next, tx.Session, token);
-                await appendAuditRecord(GitOpsSourceAudit.UpdatedRecord(source, next, actor), tx.Session, token);
-                return tx.Commit(next);
-            },
-            ct);
+                Sync = request.Sync,
+                Prune = request.Prune,
+                Revision = checked(source.Revision + 1),
+            };
+            var nextState = state with
+            {
+                Fence = checked(state.Fence + 1),
+                MutationVersion = checked(state.MutationVersion + 1),
+                CurrentRun = null,
+                CompletedGeneration = state.RequestedGeneration,
+                Pending = new GitPendingRequest(new GitRunInitiator(GitRunTrigger.Recovery, null), null),
+                NextPollAtUtc = now + next.Sync.PollInterval,
+            };
+            if (next.Activity == GitSourceActivity.Active)
+                nextState = nextState.RequestSync(
+                    new GitPendingRequest(new GitRunInitiator(GitRunTrigger.Recovery, null), null));
+            await sources.ReplaceOneAsync(
+                tx.Session,
+                GitRepositoryFilters.Source(source.TenantId, source.Id),
+                next,
+                cancellationToken: token);
+            await states.ReplaceOneAsync(
+                tx.Session,
+                GitRepositoryFilters.State(source.TenantId, source.Id),
+                nextState,
+                cancellationToken: token);
+            if (next.Activity == GitSourceActivity.Active)
+                await WakeAsync(next, tx.Session, token);
+            await appendAuditRecord(GitOpsSourceAudit.UpdatedRecord(source, next, actor), tx.Session, token);
+            return tx.Commit(next);
+        },
+        ct);
 
     internal Task WakeAsync(
         RepositorySource source,

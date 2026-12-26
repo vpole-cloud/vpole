@@ -116,8 +116,9 @@ public sealed class RedisKubernetesApplyTests
         Assert.Contains("applying the Service", failure.Message, StringComparison.Ordinal);
     }
 
-    private static V1Container RedisContainer(V1StatefulSet statefulSet) =>
-        Assert.Single(statefulSet.Spec.Template.Spec.Containers, container => container.Name == "redis");
+    private static V1Container RedisContainer(V1StatefulSet statefulSet) => Assert.Single(
+        statefulSet.Spec.Template.Spec.Containers,
+        container => container.Name == "redis");
 
     /// <summary>Checks that the generation is reported as ready and returns the UID of its pod.</summary>
     private static async Task<string> CurrentPodAsync(
@@ -148,9 +149,7 @@ public sealed class RedisKubernetesApplyTests
             new ResourceDeploymentStorageConfiguration("507f1f77bcf86cd799439018", "standard"),
             compute,
             Identity),
-        RedisResourceDeploymentMetadata.Create(
-            generation,
-            DateTime.UnixEpoch.AddDays(generation)));
+        RedisResourceDeploymentMetadata.Create(generation, DateTime.UnixEpoch.AddDays(generation)));
 
     private static ResourceDeploymentComputeConfiguration Compute(
         int requestCpu,

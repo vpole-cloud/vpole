@@ -1145,9 +1145,7 @@ public sealed partial class ResourceDeploymentObservationStoreTests(
                 { "_id", ObjectId.Parse(target) }, { "Enabled", true }, { "DeletionRequestedAtUtc", BsonNull.Value },
                 { "Connection", new BsonDocument("Version", 1L) }, { "ObservationFence", 0L }, { "ReferenceFence", 0L },
             });
-        var context = new ResourceDeploymentObservationContext(
-            deployment.ToReconciliationSnapshot(),
-            1);
+        var context = new ResourceDeploymentObservationContext(deployment.ToReconciliationSnapshot(), 1);
         return new SeededObservation(
             context,
             new ObservationDemand(

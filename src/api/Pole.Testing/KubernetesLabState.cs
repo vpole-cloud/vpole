@@ -130,7 +130,15 @@ public sealed class KubernetesLabState
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profile);
         ArgumentNullException.ThrowIfNull(targets);
-        return new KubernetesLabState("", $"{profile}-{Guid.NewGuid():N}", profile, runtime, registry, null, null, targets);
+        return new KubernetesLabState(
+            "",
+            $"{profile}-{Guid.NewGuid():N}",
+            profile,
+            runtime,
+            registry,
+            null,
+            null,
+            targets);
     }
 
     /// <summary>

@@ -188,9 +188,7 @@ public sealed record ImageInfoDto(
 
 public static class WebServiceDtoExtensions
 {
-    public static WebServiceDto ToDto(
-        this WebService webService,
-        PlacementSummaryDto? placement = null) => new(
+    public static WebServiceDto ToDto(this WebService webService, PlacementSummaryDto? placement = null) => new(
         webService.Id,
         webService.Name,
         webService.ResourceGroupId,

@@ -168,19 +168,22 @@ public sealed class SeaweedFSTestHost : IAsyncDisposable
                 ct) => (fakes.For(request.TenantId).CreatePlacement ?? original)(request, session, ct));
 
         var appendAudit = services.Last(descriptor => descriptor.ServiceType == typeof(AppendTenantAuditRecord));
-        services.Add(new ServiceDescriptor(
-            typeof(AppendTenantAuditRecord),
-            provider =>
-            {
-                var original = (AppendTenantAuditRecord)appendAudit.ImplementationFactory!(provider);
-                return (AppendTenantAuditRecord)(async (request, session, ct) =>
+        services.Add(
+            new ServiceDescriptor(
+                typeof(AppendTenantAuditRecord),
+                provider =>
                 {
-                    await original(request, session, ct);
-                    if (fakes.Find(request.TenantId)?.FailAuditWrites == true)
-                        throw new InvalidOperationException("The audit store is unavailable.");
-                });
-            },
-            appendAudit.Lifetime));
+                    var original = (AppendTenantAuditRecord)appendAudit.ImplementationFactory!(provider);
+                    return (AppendTenantAuditRecord)(async (
+                        request, session,
+                        ct) =>
+                    {
+                        await original(request, session, ct);
+                        if (fakes.Find(request.TenantId)?.FailAuditWrites == true)
+                            throw new InvalidOperationException("The audit store is unavailable.");
+                    });
+                },
+                appendAudit.Lifetime));
     }
 
     private static void Replace<T>(IServiceCollection services, Func<T, T> replacement)
@@ -217,6 +220,7 @@ internal sealed record MetadataPostgres(
 internal sealed class MetadataPostgresLocator : IResourceNameLocator<MetadataPostgres>
 {
     private static readonly string Group = ObjectId.GenerateNewId().ToString();
+
     /// <summary>The cluster that every name means.</summary>
     public static readonly string Named = ObjectId.GenerateNewId().ToString();
 

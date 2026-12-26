@@ -81,8 +81,11 @@ public sealed class FunctionServingDuringDeploymentTests(
     private async Task AssertServesAsync(CreateFunctionAppResponse created)
     {
         var route = await new FunctionRuntimeRouteResolver(
-                Services.GetRequiredService<LoadFunctionRuntimeRouteTarget>())
-            .ResolveAsync($"serving-{Data.TenantId}", "orders", "POST", FunctionExposure.Internal);
+            Services.GetRequiredService<LoadFunctionRuntimeRouteTarget>()).ResolveAsync(
+            $"serving-{Data.TenantId}",
+            "orders",
+            "POST",
+            FunctionExposure.Internal);
         Assert.Equal(created.RevisionId, Assert.IsType<ResolvedFunctionHttpRoute>(route.Value).Revision.Id);
         Assert.IsType<FunctionResourcePlacement>(await PlacementAsync(created));
         var targets = await new MongoFunctionScaleTargetSource(
@@ -93,8 +96,8 @@ public sealed class FunctionServingDuringDeploymentTests(
 
     private async Task<object?> PlacementAsync(CreateFunctionAppResponse created) =>
         (await new FunctionResourcePlacementResolver(
-                Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>())
-            .ResolveForServingAsync(await AppAsync(created))).Value;
+            Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>()).ResolveForServingAsync(
+            await AppAsync(created))).Value;
 
     private async Task<CreateFunctionAppResponse> CreatePromotedAsync()
     {

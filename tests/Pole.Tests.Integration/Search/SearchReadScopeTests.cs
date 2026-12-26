@@ -54,25 +54,63 @@ public sealed class SearchReadScopeTests(
         // The same names in every group, without a group and in another tenant: only the scope tells them apart.
         foreach (var (group, name) in new[] { (groupA, "a"), (hiddenB, "b"), (groupC, "c") })
         {
-            await ProjectAsync(Data.TenantId, ResourceGroupSearchProjection.SourceType, group, $"orders-group-{name}", group);
+            await ProjectAsync(
+                Data.TenantId,
+                ResourceGroupSearchProjection.SourceType,
+                group,
+                $"orders-group-{name}",
+                group);
             for (var index = 0; index < 2; index++)
             {
                 var id = NewId();
-                await ProjectAsync(Data.TenantId, WebServiceSearchProjection.SourceType, id, $"orders-web-{index}-{name}", group);
+                await ProjectAsync(
+                    Data.TenantId,
+                    WebServiceSearchProjection.SourceType,
+                    id,
+                    $"orders-web-{index}-{name}",
+                    group);
                 if (group == hiddenB && index == 0)
                     hiddenWebService = id;
             }
-            await ProjectAsync(Data.TenantId, RedisServiceSearchProjection.SourceType, NewId(), $"orders-cache-{name}", group);
-            await ProjectAsync(Data.TenantId, TestWidgetSearchSource.SourceType, NewId(), $"orders-widget-{name}", group);
+
+            await ProjectAsync(
+                Data.TenantId,
+                RedisServiceSearchProjection.SourceType,
+                NewId(),
+                $"orders-cache-{name}",
+                group);
+            await ProjectAsync(
+                Data.TenantId,
+                TestWidgetSearchSource.SourceType,
+                NewId(),
+                $"orders-widget-{name}",
+                group);
         }
 
         ungroupedWebService = NewId();
-        await ProjectAsync(Data.TenantId, WebServiceSearchProjection.SourceType, ungroupedWebService, "orders-web-ungrouped", null);
+        await ProjectAsync(
+            Data.TenantId,
+            WebServiceSearchProjection.SourceType,
+            ungroupedWebService,
+            "orders-web-ungrouped",
+            null);
         await ProjectAsync(Data.TenantId, TestWidgetSearchSource.SourceType, NewId(), "orders-widget-ungrouped", null);
 
         var otherTenant = ObjectId.GenerateNewId().ToString();
-        await ProjectAsync(otherTenant, WebServiceSearchProjection.SourceType, NewId(), "orders-web-0-a", groupA, track: false);
-        await ProjectAsync(otherTenant, WebServiceSearchProjection.SourceType, NewId(), "orders-web-x", null, track: false);
+        await ProjectAsync(
+            otherTenant,
+            WebServiceSearchProjection.SourceType,
+            NewId(),
+            "orders-web-0-a",
+            groupA,
+            track: false);
+        await ProjectAsync(
+            otherTenant,
+            WebServiceSearchProjection.SourceType,
+            NewId(),
+            "orders-web-x",
+            null,
+            track: false);
     }
 
     [Theory]
@@ -82,7 +120,10 @@ public sealed class SearchReadScopeTests(
     [InlineData(1, 101, HttpStatusCode.BadRequest)]
     [InlineData(0, 10, HttpStatusCode.BadRequest)]
     [InlineData(int.MaxValue, 100, HttpStatusCode.BadRequest)]
-    public async Task Search_AcceptsOnlyBoundedPages(int pageNumber, int pageSize, HttpStatusCode expected)
+    public async Task Search_AcceptsOnlyBoundedPages(
+        int pageNumber,
+        int pageSize,
+        HttpStatusCode expected)
     {
         using var response = await Client.GetAsync(
             $"/api/v1/search?query={Query}&pageNumber={pageNumber}&pageSize={pageSize}");
@@ -211,8 +252,10 @@ public sealed class SearchReadScopeTests(
         await ReadAllPagesAsync(Query, null, groupOf.Keys.ToArray());
     }
 
-    private string[] Expected(params string[] groups) =>
-        groupOf.Where(pair => pair.Value is { } group && groups.Contains(group)).Select(pair => pair.Key).ToArray();
+    private string[] Expected(params string[] groups) => groupOf
+        .Where(pair => pair.Value is { } group && groups.Contains(group))
+        .Select(pair => pair.Key)
+        .ToArray();
 
     private Func<string, bool> IsType(string type) => id => typeOf[id] == type;
 
@@ -227,9 +270,7 @@ public sealed class SearchReadScopeTests(
         {
             var page = await SearchAsync(query, types, pageNumber);
             Assert.Equal(expected.Count, page.TotalCount);
-            Assert.Equal(
-                pageNumber <= pages ? Math.Min(PageSize, expected.Count - seen.Count) : 0,
-                page.Ids.Count);
+            Assert.Equal(pageNumber <= pages ? Math.Min(PageSize, expected.Count - seen.Count) : 0, page.Ids.Count);
             seen.AddRange(page.Ids);
         }
 
@@ -249,7 +290,8 @@ public sealed class SearchReadScopeTests(
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{route}: {response.StatusCode} {body}");
         using var document = JsonDocument.Parse(body);
-        var ids = document.RootElement.GetProperty("items")
+        var ids = document.RootElement
+            .GetProperty("items")
             .EnumerateArray()
             .Select(item => item.GetProperty("sourceId").GetString()!)
             .ToArray();

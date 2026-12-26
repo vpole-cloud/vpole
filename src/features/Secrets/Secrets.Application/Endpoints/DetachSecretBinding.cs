@@ -28,8 +28,7 @@ public sealed record DetachSecretBindingRequest(
     [FromRoute] string BindingId,
     [FromTenantHeader] string TenantId,
     CurrentUser User
-) : IMediatorRequest<DetachSecretBindingOutcome>, ITenantResourceByIdOperation<Secret>,
-    ITenantStoredTargetsOperation;
+) : IMediatorRequest<DetachSecretBindingOutcome>, ITenantResourceByIdOperation<Secret>, ITenantStoredTargetsOperation;
 
 public sealed class DetachSecretBindingValidator : AbstractValidator<DetachSecretBindingRequest>
 {

@@ -154,10 +154,7 @@ internal sealed class SeaweedFSBucketManifests(
 
     public string PolicyName { get; } = SeaweedFSNames.BucketPolicy(bucket.Id);
 
-    public object Identity(bool disabled) => Manifest(
-        "S3Identity",
-        Name,
-        new { seaweedRef = _cluster, disabled });
+    public object Identity(bool disabled) => Manifest("S3Identity", Name, new { seaweedRef = _cluster, disabled });
 
     public object Bucket()
     {

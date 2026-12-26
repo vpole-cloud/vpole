@@ -12,7 +12,10 @@ public static class RuntimeCellPendingKey
     ///     A verification keeps its generation, so each retry needs its own key: the request of the failed attempt can
     ///     still be pending when the next one is written.
     /// </summary>
-    public static string Verification(string runtimeCellId, long generation, int failedAttempts)
+    public static string Verification(
+        string runtimeCellId,
+        long generation,
+        int failedAttempts)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(failedAttempts);
         return failedAttempts == 0

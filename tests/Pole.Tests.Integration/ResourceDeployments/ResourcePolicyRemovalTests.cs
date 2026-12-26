@@ -84,8 +84,9 @@ public sealed class ResourcePolicyRemovalTests
         var removal = requests.FindIndex(request => request.Is("delete", "networkpolicies"));
         Assert.Equal(
             2,
-            requests.Take(removal).Count(request =>
-                request.Is("create", "networkpolicies") && request.ResponseStatus == HttpStatusCode.Created));
+            requests.Take(removal)
+                .Count(request =>
+                    request.Is("create", "networkpolicies") && request.ResponseStatus == HttpStatusCode.Created));
     }
 
     [Fact]
@@ -165,8 +166,10 @@ public sealed class ResourcePolicyRemovalTests
     [InlineData(ResourcePlacementState.Ready, false)]
     public Task CellThatIsNotReady_HoldsTheDeletionOnlyWhileItMayBecomeReady(
         ResourcePlacementState cellState,
-        bool finishes) =>
-        AssertClosedPolicyStaysAsync(new RuntimeCellIngressBaselineNotReady(RuntimeCellId), cellState, finishes);
+        bool finishes) => AssertClosedPolicyStaysAsync(
+        new RuntimeCellIngressBaselineNotReady(RuntimeCellId),
+        cellState,
+        finishes);
 
     [Fact]
     public async Task BaselineOwnedBySomeoneElse_DoesNotHoldTheDeletion()
@@ -327,7 +330,9 @@ public sealed class ResourcePolicyRemovalTests
         var outcome = await RemoveAsync(cellState);
 
         if (finishes)
-            Assert.Equal(baseline.Value!.GetType().Name, Assert.IsType<ResourcePoliciesLeftClosed>(outcome.Value).Reason);
+            Assert.Equal(
+                baseline.Value!.GetType().Name,
+                Assert.IsType<ResourcePoliciesLeftClosed>(outcome.Value).Reason);
         else
             Assert.IsType<ResourcePoliciesRemovalPending>(outcome.Value);
         Assert.True(ResourcePolicyMetadata.IsClosed(_api.Get<V1NetworkPolicy>(Namespace, EgressPolicy)!));

@@ -33,8 +33,10 @@ public sealed class ComputeProfileAuditTests(
     protected override void ConfigureTestServices(IServiceCollection services)
     {
         services.RemoveAll<ValidateComputeProfileTargetMappings>();
-        services.AddSingleton<ValidateComputeProfileTargetMappings>((_, _, _) =>
-            Task.FromResult<ValidateComputeProfileTargetMappingsOutcome>(new ComputeProfileTargetMappingsValid()));
+        services.AddSingleton<ValidateComputeProfileTargetMappings>((
+            _, _,
+            _) => Task.FromResult<ValidateComputeProfileTargetMappingsOutcome>(
+            new ComputeProfileTargetMappingsValid()));
     }
 
     [Fact]
@@ -105,9 +107,7 @@ public sealed class ComputeProfileAuditTests(
     private async Task<ComputeProfileDto> CreateAsync()
     {
         using var response = await Client.PostAsJsonAsync(Profiles, CreateBody(isDefault: false));
-        Assert.True(
-            response.StatusCode == HttpStatusCode.Created,
-            await response.Content.ReadAsStringAsync());
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<ComputeProfileDto>())!;
     }
 

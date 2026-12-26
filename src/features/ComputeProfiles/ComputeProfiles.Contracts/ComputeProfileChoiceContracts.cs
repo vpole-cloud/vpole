@@ -17,7 +17,10 @@ public sealed record NamedComputeProfile(
 
 public sealed record DefaultComputeProfile;
 
-public union ComputeProfileChoice(AcceptedComputeProfile, NamedComputeProfile, DefaultComputeProfile);
+public union ComputeProfileChoice(
+    AcceptedComputeProfile,
+    NamedComputeProfile,
+    DefaultComputeProfile);
 
 public sealed record ChooseComputeProfileRequest(
     ComputeProfileChoice Choice,

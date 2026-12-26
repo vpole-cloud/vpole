@@ -107,8 +107,8 @@ internal sealed class RedisDeclarationExecution(
         RedisServiceNameAlreadyExists => Rejected(operation, RedisDeclarationError.ExplicitAdoptionRequired),
         RedisUpdateUnavailable => Rejected(operation, RedisDeclarationError.ResourceDeleting),
         // Only a removal has these answers.
-        RedisConnectionsNotConfirmed or RedisSecretBindingRemovalRequired or RedisDeletionConflict or
-            RedisDeletionResourceDeploymentMissing => Rejected(operation, RedisDeclarationError.UnexpectedOperation),
+        RedisConnectionsNotConfirmed or RedisSecretBindingRemovalRequired or RedisDeletionConflict
+            or RedisDeletionResourceDeploymentMissing => Rejected(operation, RedisDeclarationError.UnexpectedOperation),
         // The plan compares the storage and replaces the service, so the command does not carry it.
         RedisStorageProfileChangeNotAllowed or RedisStorageResizeUnsupported => Rejected(
             operation,
@@ -119,9 +119,7 @@ internal sealed class RedisDeclarationExecution(
             RedisDeclarationError.DeploymentTargetUnavailable),
         ComputeProfileResolutionError => Rejected(operation, RedisDeclarationError.ComputeProfileUnavailable),
         StorageProfileResolutionError => Rejected(operation, RedisDeclarationError.StorageProfileUnavailable),
-        ResourceRegistrationMutationError => Rejected(
-            operation,
-            RedisDeclarationError.ResourceRegistrationUnavailable),
+        ResourceRegistrationMutationError => Rejected(operation, RedisDeclarationError.ResourceRegistrationUnavailable),
         CreateResourceDeploymentError or ResourceDeploymentMutationError => Rejected(
             operation,
             RedisDeclarationError.PlacementUnavailable),
@@ -137,6 +135,7 @@ internal sealed class RedisDeclarationExecution(
         _ => throw new ArgumentOutOfRangeException(nameof(reference)),
     };
 
-    private static GitOperationResult Rejected(GitOperation operation, RedisDeclarationError reason) =>
-        new(operation.ResourceId, new RedisDeclarationRejected(reason));
+    private static GitOperationResult Rejected(GitOperation operation, RedisDeclarationError reason) => new(
+        operation.ResourceId,
+        new RedisDeclarationRejected(reason));
 }

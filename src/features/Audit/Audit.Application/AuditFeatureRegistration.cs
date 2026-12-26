@@ -51,8 +51,7 @@ public static class AuditFeatureRegistration
         services.TryAddSingleton<AuditNetworkLookup>();
         services.TryAddSingleton<AuditRequestContextReader>();
         services.TryAddSingleton<TenantAuditActionCatalog>();
-        services.TryAddSingleton(serviceProvider => serviceProvider
-            .GetRequiredService<IMongoDatabase>()
+        services.TryAddSingleton(serviceProvider => serviceProvider.GetRequiredService<IMongoDatabase>()
             .GetCollection<TenantAuditRecord>(AuditCollections.TenantAuditRecords));
         services.TryAddSingleton<MongoAppendTenantAuditRecord>();
         services.TryAddSingleton<AppendTenantAuditRecord>(serviceProvider => serviceProvider
@@ -67,8 +66,7 @@ public static class AuditFeatureRegistration
         services.TryAddScoped<IActorCommandTransaction, ActorCommandTransaction>();
         services.TryAddSingleton<LoadAuditRecordPage>();
         services.TryAddSingleton<PlatformAuditActionCatalog>();
-        services.TryAddSingleton(serviceProvider => serviceProvider
-            .GetRequiredService<IMongoDatabase>()
+        services.TryAddSingleton(serviceProvider => serviceProvider.GetRequiredService<IMongoDatabase>()
             .GetCollection<PlatformAuditRecord>(AuditCollections.PlatformAuditRecords));
         services.TryAddSingleton<MongoAppendPlatformAuditRecord>();
         services.TryAddSingleton<AppendPlatformAuditRecord>(serviceProvider => serviceProvider

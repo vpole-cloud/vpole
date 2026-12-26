@@ -54,9 +54,7 @@ public sealed class ListBackupOperationsHandler(
             after = parsed;
         }
 
-        var page = await history.LoadAsync(
-            new(permissions.ReadScopeFor(request), after, request.PageSize ?? 50),
-            ct);
+        var page = await history.LoadAsync(new(permissions.ReadScopeFor(request), after, request.PageSize ?? 50), ct);
         return new BackupOperationPage(page.Items.Select(BackupViews.From).ToArray(), page.NextCursor);
     }
 }

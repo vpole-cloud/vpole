@@ -60,7 +60,8 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Equal(TenantRole.Owner, tenant.Members.Single(item => item.UserId == Data.UserId).Role);
         Assert.Equal(2, tenant.Members.Count);
         Assert.DoesNotContain(tenant.Members, item => item.UserId == AdministratorId);
-        var membershipHints = await Fixture.DbContext.OutboxMessages
+        var membershipHints = await Fixture.DbContext
+            .OutboxMessages
             .Find(message => message.EventType == "pole.tenants/v1/membership-changed" &&
                 message.TenantId == Data.TenantId)
             .ToListAsync();
@@ -76,7 +77,9 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Equal(
             [("pole/tenant", Data.TenantId), ("pole/tenant-member", member.Id)],
             platform.Subjects.Select(subject => (subject.Type, subject.Id)));
-        Assert.Equal(platform.Subjects.Select(subject => subject.Id), tenantRecord.Subjects.Select(subject => subject.Id));
+        Assert.Equal(
+            platform.Subjects.Select(subject => subject.Id),
+            tenantRecord.Subjects.Select(subject => subject.Id));
         Assert.Equal(
             [
                 new AuditChangeRecord("role", new AuditChangeValuesRecord("Member", "Owner")),
@@ -130,7 +133,8 @@ public sealed class TenantOwnerRecoveryTests(
             await Fixture.DbContext.OutboxMessages.CountDocumentsAsync(message =>
                 message.EventType == "pole.tenants/v1/invitation-delivery-requested" &&
                 message.TenantId == Data.TenantId));
-        var platform = Assert.Single(await Fixture.Database.PlatformAuditRecordsForAsync(OwnerRecovered, invitation.Id));
+        var platform = Assert.Single(
+            await Fixture.Database.PlatformAuditRecordsForAsync(OwnerRecovered, invitation.Id));
         var tenantRecord = Assert.Single(await TenantRecordsAsync(invitation.Id));
         Assert.Equal(
             [("pole/tenant", Data.TenantId), ("pole/tenant-invitation", invitation.Id)],
@@ -183,7 +187,8 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.True(current.ExpiresAtUtc >= previous.ExpiresAtUtc);
         Assert.Equal(current.ExpiresAtUtc, recovery.InvitationExpiresAtUtc!.Value, TimeSpan.FromMilliseconds(1));
         var currentToken = await DeliveryTokenAsync(current);
-        var deliveries = await Fixture.DbContext.OutboxMessages
+        var deliveries = await Fixture.DbContext
+            .OutboxMessages
             .Find(message => message.EventType == "pole.tenants/v1/invitation-delivery-requested" &&
                 message.TenantId == Data.TenantId)
             .ToListAsync();
@@ -201,9 +206,7 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Equal(
             [
                 new AuditChangeRecord("role", new AuditChangeValuesRecord(null, "Owner")),
-                new AuditChangeRecord(
-                    "resourceGroupRoles",
-                    new AuditChangeValuesRecord($"{group.Id}: Admin", null)),
+                new AuditChangeRecord("resourceGroupRoles", new AuditChangeValuesRecord($"{group.Id}: Admin", null)),
                 new AuditChangeRecord("reason", new AuditChangeValuesRecord(null, Reason)),
                 new AuditChangeRecord("invitation", new AuditChangeValuesRecord("Pending", "Replaced")),
             ],
@@ -312,7 +315,8 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Equal(
             TenantInvitationStatus.Accepted,
             (await Invitations.Find(item => item.Id == invitation.Id).SingleAsync()).Status);
-        var membershipHints = await Fixture.DbContext.OutboxMessages
+        var membershipHints = await Fixture.DbContext
+            .OutboxMessages
             .Find(message => message.EventType == "pole.tenants/v1/membership-changed" &&
                 message.TenantId == Data.TenantId)
             .ToListAsync();
@@ -482,8 +486,8 @@ public sealed class TenantOwnerRecoveryTests(
         Assert.Contains("tenants.owner-recovery.self-target", await response.Content.ReadAsStringAsync());
         Assert.Empty(await Fixture.Database.PlatformAuditRecordsForAsync(OwnerRecovered, Data.TenantId));
         Assert.Empty(
-            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, Data.TenantId))
-            .Where(record => record.ActionId == OwnerRecovered));
+            (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, Data.TenantId)).Where(record =>
+                record.ActionId == OwnerRecovered));
         Assert.Equal(0, await Invitations.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
         Assert.Equal(outboxBefore, await TenantOutboxCountAsync());
     }
@@ -544,7 +548,10 @@ public sealed class TenantOwnerRecoveryTests(
         return await Invitations.Find(item => item.TenantId == Data.TenantId && item.Email == email).SingleAsync();
     }
 
-    private async Task<HttpResponseMessage> AcceptAsync(string userId, string email, TenantInvitation invitation)
+    private async Task<HttpResponseMessage> AcceptAsync(
+        string userId,
+        string email,
+        TenantInvitation invitation)
     {
         var token = await DeliveryTokenAsync(invitation);
         ActAs(userId, email);

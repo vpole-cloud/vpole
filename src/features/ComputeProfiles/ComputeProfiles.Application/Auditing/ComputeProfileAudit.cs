@@ -41,8 +41,11 @@ internal static class ComputeProfileAudit
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
-    public static AppendPlatformAuditRecordRequest CreatedRecord(ComputeProfile profile, AuditActor actor) =>
-        new(Created, actor, [Subject(profile)], Changes(null, profile));
+    public static AppendPlatformAuditRecordRequest CreatedRecord(ComputeProfile profile, AuditActor actor) => new(
+        Created,
+        actor,
+        [Subject(profile)],
+        Changes(null, profile));
 
     /// <summary>The update record, or null when no recorded field changed.</summary>
     public static AppendPlatformAuditRecordRequest? UpdatedRecord(
@@ -87,13 +90,19 @@ internal static class ComputeProfileAudit
             Key(after.TargetMappings.Select(mapping => mapping.ConfigurationKey)));
         return changes;
 
-        void Value(string field, string? old, string? current)
+        void Value(
+            string field,
+            string? old,
+            string? current)
         {
             if (!string.Equals(old, current, StringComparison.Ordinal))
                 changes.Add(AuditChange.WithValues(field, old, current));
         }
 
-        void Named(string field, string old, string current)
+        void Named(
+            string field,
+            string old,
+            string current)
         {
             if (!string.Equals(old, current, StringComparison.Ordinal))
                 changes.Add(AuditChange.Named(field));
@@ -110,8 +119,9 @@ internal static class ComputeProfileAudit
     private static string? Cpu(ComputeProfileResourceQuantity? quantity) =>
         quantity is null ? null : quantity.CpuMillis.ToString(CultureInfo.InvariantCulture) + "m";
 
-    private static string? Memory(ComputeProfileResourceQuantity? quantity) =>
-        quantity is null ? null : quantity.MemoryMi.ToString(CultureInfo.InvariantCulture) + "Mi";
+    private static string? Memory(ComputeProfileResourceQuantity? quantity) => quantity is null
+        ? null
+        : quantity.MemoryMi.ToString(CultureInfo.InvariantCulture) + "Mi";
 
     private static string Key(IEnumerable<string>? items) => items is null ? "" : string.Join('\n', items);
 

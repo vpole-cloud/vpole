@@ -74,7 +74,9 @@ public sealed class WebServiceNativeObservationTests
                 SecretEnvironmentReferences = ImmutableDictionary<string, SecretEnvironmentReference>.Empty,
             },
             null,
-            new ProbeSpec(new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080")), InternetAccess: false, Metrics: null),
+            new ProbeSpec(new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080"), new ProbeConfig("/", "8080")),
+            InternetAccess: false,
+            Metrics: null),
         WebServiceExposure.Create(),
         WebServiceFactory.DefaultOptions with
         {
@@ -410,7 +412,8 @@ public sealed class WebServiceNativeObservationTests
     /// <summary>The Deployment controller copies the template, the Deployment's annotations and its revision.</summary>
     internal static V1ReplicaSet ReplicaSet(V1Deployment controller)
     {
-        var template = KubernetesJson.Deserialize<V1PodTemplateSpec>(KubernetesJson.Serialize(controller.Spec.Template));
+        var template
+            = KubernetesJson.Deserialize<V1PodTemplateSpec>(KubernetesJson.Serialize(controller.Spec.Template));
         template.Metadata.Labels["pod-template-hash"] = "hash";
         var metadata = Metadata("replica", "replica", "controller");
         metadata.Annotations["deployment.kubernetes.io/revision"] = "2";

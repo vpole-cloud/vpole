@@ -71,7 +71,8 @@ public sealed class FunctionOrleansDatabaseTests(
         using var host = CreateHost("vpole", "options", explicitName);
 
         var membership = host.Services.GetRequiredService<IOptions<MongoDBMembershipTableOptions>>().Value;
-        var state = host.Services.GetRequiredService<IOptionsMonitor<MongoDBGrainStorageOptions>>()
+        var state = host.Services
+            .GetRequiredService<IOptionsMonitor<MongoDBGrainStorageOptions>>()
             .Get(FunctionCoordinationStorage.ProviderName);
 
         Assert.Equal(expected, membership.DatabaseName);
@@ -88,7 +89,10 @@ public sealed class FunctionOrleansDatabaseTests(
         Assert.Contains(nameof(FunctionOrleansOptions.DatabaseName), failure.Message);
     }
 
-    private async Task<IHost> StartAsync(TestResourceScope resources, string? databaseName, string siloName)
+    private async Task<IHost> StartAsync(
+        TestResourceScope resources,
+        string? databaseName,
+        string siloName)
     {
         var host = CreateHost(databaseName, siloName);
         var cleanup = resources.CreateCleanupSequence($"silo {siloName}");
@@ -105,7 +109,10 @@ public sealed class FunctionOrleansDatabaseTests(
     }
 
     /// <summary>Composes the database and Orleans like Pole.Server, with its real settings file.</summary>
-    private IHost CreateHost(string? databaseName, string siloName, string? explicitName = null)
+    private IHost CreateHost(
+        string? databaseName,
+        string siloName,
+        string? explicitName = null)
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
@@ -135,8 +142,9 @@ public sealed class FunctionOrleansDatabaseTests(
         return builder.Build();
     }
 
-    private static IFunctionRevisionCoordinatorGrain Coordinator(IHost host, string key) =>
-        host.Services.GetRequiredService<IGrainFactory>().GetGrain<IFunctionRevisionCoordinatorGrain>(key);
+    private static IFunctionRevisionCoordinatorGrain Coordinator(IHost host, string key) => host.Services
+        .GetRequiredService<IGrainFactory>()
+        .GetGrain<IFunctionRevisionCoordinatorGrain>(key);
 
     private static async Task<IEnumerable<ClusterMember>> MembersAsync(IHost host)
     {

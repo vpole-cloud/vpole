@@ -127,7 +127,8 @@ public sealed class ResourceGroupRoleAssignmentTests(
         Assert.Empty(await Invitations.Find(_ => true).ToListAsync());
         Assert.Equal(
             alpha.RegistrationFence,
-            (await Fixture.DbContext.ResourceGroups.Find(group => group.Id == alpha.Id).SingleAsync()).RegistrationFence);
+            (await Fixture.DbContext.ResourceGroups.Find(group => group.Id == alpha.Id).SingleAsync())
+            .RegistrationFence);
     }
 
     /// <summary>An omitted role would be read as Viewer, the enum's default, and an omitted list as no roles.</summary>
@@ -278,7 +279,11 @@ public sealed class ResourceGroupRoleAssignmentTests(
     [Fact]
     public async Task Ending_a_deleted_groups_role_and_changing_roles_do_not_overwrite_each_other()
     {
-        var member = await AddMemberAsync(TenantRole.Viewer, "target", (alpha, TenantRole.Member), (beta, TenantRole.Member));
+        var member = await AddMemberAsync(
+            TenantRole.Viewer,
+            "target",
+            (alpha, TenantRole.Member),
+            (beta, TenantRole.Member));
         await MarkDeletingAsync(beta);
 
         var change = Client.PutAsJsonAsync(
@@ -289,7 +294,9 @@ public sealed class ResourceGroupRoleAssignmentTests(
         using var response = await change;
         Assert.Contains(response.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
         var expected = response.StatusCode == HttpStatusCode.OK ? TenantRole.Admin : TenantRole.Member;
-        Assert.Equal([new TenantMemberGroupRole(alpha.Id, expected)], (await StoredAsync(member.Id)).ResourceGroupRoles);
+        Assert.Equal(
+            [new TenantMemberGroupRole(alpha.Id, expected)],
+            (await StoredAsync(member.Id)).ResourceGroupRoles);
     }
 
     [Fact]
@@ -298,12 +305,15 @@ public sealed class ResourceGroupRoleAssignmentTests(
         var invitation = await InviteAsync(null, (alpha, TenantRole.Member), (beta, TenantRole.Viewer));
         var token = await TokenAsync(invitation.Id);
 
-        using var preview = await Client.PostAsJsonAsync("/api/v1/tenant-invitations/preview", new InvitationTokenBody(token));
+        using var preview = await Client.PostAsJsonAsync(
+            "/api/v1/tenant-invitations/preview",
+            new InvitationTokenBody(token));
         var shown = (await preview.Content.ReadFromJsonAsync<InvitationPreviewDto>())!;
         Assert.Null(shown.Role);
         Assert.Equal(
             [new(alpha.Name, TenantRole.Member), new(beta.Name, TenantRole.Viewer)],
-            shown.ResourceGroupRoles.OrderBy(role => role.ResourceGroupName, StringComparer.Ordinal)
+            shown.ResourceGroupRoles
+                .OrderBy(role => role.ResourceGroupName, StringComparer.Ordinal)
                 .ToArray<InvitationPreviewGroupRoleDto>());
         Assert.Equal(HttpStatusCode.OK, await AcceptAsync(token));
 
@@ -451,7 +461,9 @@ public sealed class ResourceGroupRoleAssignmentTests(
         var member = await AddMemberAsync(TenantRole.Viewer);
         var groups = new List<(ResourceGroup, TenantRole)>();
         for (var index = 0; index < 20; index++)
-            groups.Add((await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup($"many-{index}")), TenantRole.Member));
+            groups.Add(
+                (await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup($"many-{index}")),
+                    TenantRole.Member));
 
         await PutAsync(member, TenantRole.Viewer, 1, [.. groups]);
 
@@ -459,8 +471,10 @@ public sealed class ResourceGroupRoleAssignmentTests(
         Assert.EndsWith(" and 6 more", Assert.Single(record.Changes).Values!.After);
     }
 
-    private static AuditChangeRecord Change(string field, string? before, string? after) =>
-        new(field, new AuditChangeValuesRecord(before, after));
+    private static AuditChangeRecord Change(
+        string field,
+        string? before,
+        string? after) => new(field, new AuditChangeValuesRecord(before, after));
 
     private static string InOrder(params (string Id, string Role)[] roles) => string.Join(
         ", ",
@@ -499,7 +513,9 @@ public sealed class ResourceGroupRoleAssignmentTests(
             Data.TenantId,
             userId,
             $"{userId}@example.test",
-            TenantRoleAssignment.Create(role, groups.Select(item => new TenantMemberGroupRole(item.Group.Id, item.Role))));
+            TenantRoleAssignment.Create(
+                role,
+                groups.Select(item => new TenantMemberGroupRole(item.Group.Id, item.Role))));
         await Fixture.DbContext.Tenants.UpdateOneAsync(
             item => item.Id == Data.TenantId,
             Builders<Tenant>.Update.Push(item => item.Members, member));

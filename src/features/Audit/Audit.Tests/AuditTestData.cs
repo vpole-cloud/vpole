@@ -37,8 +37,11 @@ internal static class AuditTestData
         subjects ?? [new AuditSubject("pole/test-target", "507f1f77bcf86cd799439014", "lab", null)],
         changes ?? []);
 
-    public static AuditSubject Subject(string id = "507f1f77bcf86cd799439012") =>
-        new("pole/test-resource", id, "orders", "507f1f77bcf86cd799439013");
+    public static AuditSubject Subject(string id = "507f1f77bcf86cd799439012") => new(
+        "pole/test-resource",
+        id,
+        "orders",
+        "507f1f77bcf86cd799439013");
 
     public static AppendTenantAuditRecordRequest Request(
         IReadOnlyList<AuditChange>? changes = null,

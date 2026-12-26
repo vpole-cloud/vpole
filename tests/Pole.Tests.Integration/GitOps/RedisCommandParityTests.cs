@@ -35,8 +35,11 @@ public sealed class RedisCommandParityTests(
     MongoReplicaSetFixture fixture
 ) : ResourceCommandParityTestBase(fixture)
 {
-    private protected override ComparedResource Resource { get; } =
-        new("RedisService", "RedisServices", "pole.redis/", "pole/redis.");
+    private protected override ComparedResource Resource { get; } = new(
+        "RedisService",
+        "RedisServices",
+        "pole.redis/",
+        "pole/redis.");
 
     [Theory]
     [InlineData(false)]
@@ -84,7 +87,9 @@ public sealed class RedisCommandParityTests(
         var declared = await UsageAsync();
         Saved(
             await SendAsync(
-                Change(new UpdateRedisServiceRequestBody(["changed"], new UpdateRedisServicePlacement("large")), await ETagAsync())));
+                Change(
+                    new UpdateRedisServiceRequestBody(["changed"], new UpdateRedisServicePlacement("large")),
+                    await ETagAsync())));
 
         await AssertSameStateAsync();
         var requested = await UsageAsync();
@@ -106,11 +111,12 @@ public sealed class RedisCommandParityTests(
         var before = await CountsAsync();
 
         var larger = Declaration()
-            .Select(file => file with { Content = file.Content.Replace("sizeGb: 4", "sizeGb: 5", StringComparison.Ordinal) })
+            .Select(file => file with
+            {
+                Content = file.Content.Replace("sizeGb: 4", "sizeGb: 5", StringComparison.Ordinal)
+            })
             .ToArray();
-        Assert.NotEqual(
-            RepositoryPipelineStatus.ConfigurationApplied,
-            (await Apply(larger, commit: "larger")).Status);
+        Assert.NotEqual(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(larger, commit: "larger")).Status);
         Assert.IsType<RedisStorageResizeUnsupported>(
             Refused(
                 await SendAsync(
@@ -140,7 +146,8 @@ public sealed class RedisCommandParityTests(
     public async Task An_exhausted_quota_is_refused()
     {
         await ApplyGroupsAsync();
-        await Fixture.Database.GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
+        await Fixture.Database
+            .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
             .InsertOneAsync(
                 QuotaDomainFactory.CreatePolicy(
                     Data.TenantId,
@@ -160,7 +167,8 @@ public sealed class RedisCommandParityTests(
     {
         await ApplyGroupsAsync();
         if (compute)
-            await Fixture.Database.GetCollection<ComputeProfile>("ComputeProfiles")
+            await Fixture.Database
+                .GetCollection<ComputeProfile>("ComputeProfiles")
                 .UpdateOneAsync(
                     item => item.Id == TestData.DefaultComputeProfileId,
                     Builders<ComputeProfile>.Update.Set(item => item.IsEnabled, false));
@@ -241,8 +249,7 @@ public sealed class RedisCommandParityTests(
 
         foreach (var outdated in new[] { null, first.Confirmation, "invented" })
             Assert.IsType<RedisConnectionsNotConfirmed>(
-                Refused(
-                    await SendAsync(new DeleteRedis(Data.TenantId, Requested, ConfirmedConnections: outdated))));
+                Refused(await SendAsync(new DeleteRedis(Data.TenantId, Requested, ConfirmedConnections: outdated))));
 
         Assert.Equal(before, await CountsAsync());
         Assert.Equal(usage, await UsageAsync());
@@ -250,10 +257,11 @@ public sealed class RedisCommandParityTests(
             await Connections.Find(FilterDefinition<ResourceConnection>.Empty).ToListAsync(),
             item => Assert.IsType<ActiveResourceConnection>(item.Lifecycle));
         Assert.Equal(["first", "second"], both.Visible.Select(item => item.Name));
-        Assert.All(both.Visible, item => Assert.Equal((Requested, Requested), (item.Source.Name, item.Destination.Name)));
+        Assert.All(
+            both.Visible,
+            item => Assert.Equal((Requested, Requested), (item.Source.Name, item.Destination.Name)));
         Assert.Equal(0, both.HiddenCount);
-        Saved(
-            await SendAsync(new DeleteRedis(Data.TenantId, Requested, ConfirmedConnections: both.Confirmation)));
+        Saved(await SendAsync(new DeleteRedis(Data.TenantId, Requested, ConfirmedConnections: both.Confirmation)));
     }
 
     private static ManifestFile DeclaredConnection() => new(
@@ -305,7 +313,10 @@ public sealed class RedisCommandParityTests(
     private async Task ApplyGroupsAsync()
     {
         var groups = RedisSnapshot()
-            .Select(file => file with { Content = file.Content[(file.Content.IndexOf("---", StringComparison.Ordinal) + 4)..] })
+            .Select(file => file with
+            {
+                Content = file.Content[(file.Content.IndexOf("---", StringComparison.Ordinal) + 4)..]
+            })
             .ToArray();
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(groups, commit: "groups")).Status);
     }
@@ -315,10 +326,12 @@ public sealed class RedisCommandParityTests(
         if (Assert.IsType<RedisCommandOutcome>(result.Value).Value is RedisCommandError error)
             Assert.Fail($"The command was refused: {Reason(error.Value!)}");
 
-        static object Reason(object refused) =>
-            refused is System.Runtime.CompilerServices.IUnion { Value: { } inner } ? Reason(inner) : refused;
+        static object Reason(object refused) => refused is System.Runtime.CompilerServices.IUnion { Value: { } inner }
+            ? Reason(inner)
+            : refused;
     }
 
-    private static object Refused(MediatorResult<RedisCommandOutcome> result) =>
-        Assert.IsType<RedisCommandError>(Assert.IsType<RedisCommandOutcome>(result.Value).Value).Value!;
+    private static object Refused(MediatorResult<RedisCommandOutcome> result) => Assert
+        .IsType<RedisCommandError>(Assert.IsType<RedisCommandOutcome>(result.Value).Value)
+        .Value!;
 }

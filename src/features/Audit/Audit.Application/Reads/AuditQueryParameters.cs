@@ -31,8 +31,6 @@ internal static class AuditQueryParameters
         string? subjectType) => new(
         from?.UtcDateTime,
         to?.UtcDateTime,
-        actorType is { } kind
-            ? new AuditActorFilter(kind, string.IsNullOrWhiteSpace(actorId) ? null : actorId)
-            : null,
+        actorType is { } kind ? new AuditActorFilter(kind, string.IsNullOrWhiteSpace(actorId) ? null : actorId) : null,
         string.IsNullOrWhiteSpace(subjectType) ? null : subjectType);
 }

@@ -13,15 +13,16 @@ public sealed class SearchRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "search",
-            "GET",
-            "/api/v1/search?query=orders",
-            SearchPermissions.Read,
-            TenantRole.Viewer),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "search",
+                "GET",
+                "/api/v1/search?query=orders",
+                SearchPermissions.Read,
+                TenantRole.Viewer),
+        };
 
     [Theory]
     [MemberData(nameof(Actions))]

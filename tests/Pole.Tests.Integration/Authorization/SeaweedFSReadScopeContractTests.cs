@@ -34,7 +34,10 @@ public sealed class SeaweedFSReadScopeContractTests(
 
     protected override bool CreatesByGroupName => true;
 
-    protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name)
+    protected override async Task<string> SeedResourceAsync(
+        string tenantId,
+        string resourceGroupId,
+        string name)
     {
         var (service, bucket) = await Fixture.Database.InsertSeaweedFSAsync(tenantId, resourceGroupId, name);
         bucketOf[service.Id] = bucket.Id;
@@ -42,23 +45,27 @@ public sealed class SeaweedFSReadScopeContractTests(
         return service.Id;
     }
 
-    protected override Task<long> CountResourcesAsync(string tenantId) =>
-        Fixture.Database.SeaweedFSServices().CountDocumentsAsync(service => service.TenantId == tenantId);
+    protected override Task<long> CountResourcesAsync(string tenantId) => Fixture.Database
+        .SeaweedFSServices()
+        .CountDocumentsAsync(service => service.TenantId == tenantId);
 
     protected override IEnumerable<string> ReadRoutes(string resourceId) =>
         [$"{Route}/{resourceId}", $"{Route}/{resourceId}/buckets"];
 
     protected override async Task<string> StoredStateAsync(string tenantId, string resourceId)
     {
-        var service = await Fixture.Database.SeaweedFSServices()
+        var service = await Fixture.Database
+            .SeaweedFSServices()
             .Find(item => item.TenantId == tenantId && item.Id == resourceId)
             .SingleAsync();
-        var buckets = await Fixture.Database.SeaweedFSBuckets()
+        var buckets = await Fixture.Database
+            .SeaweedFSBuckets()
             .Find(item => item.TenantId == tenantId && item.SeaweedFSId == resourceId)
             .ToListAsync();
         return $"revision={service.Revision};lifecycle={service.Lifecycle.GetType().Name};" +
-            $"tags={string.Join(',', service.Tags.Order())};buckets=" +
-            string.Join(',', buckets.Select(bucket => $"{bucket.Id}@{bucket.Revision}:{bucket.Lifecycle.GetType().Name}"));
+            $"tags={string.Join(',', service.Tags.Order())};buckets=" + string.Join(
+                ',',
+                buckets.Select(bucket => $"{bucket.Id}@{bucket.Revision}:{bucket.Lifecycle.GetType().Name}"));
     }
 
     protected override IEnumerable<GuardedAction> Writes(string resourceId)
@@ -192,11 +199,13 @@ public sealed class SeaweedFSReadScopeContractTests(
     {
         GroupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Viewer });
+            new Dictionary<string, TenantRole>
+                { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Viewer });
         var cluster = await Fixture.DbContext.InsertPostgresClusterAsync(Data.TenantId, VisibleC.Id, "viewer-metadata");
         var before = await CountResourcesAsync(Data.TenantId);
 
-        await AssertForbiddenAsync(CreateWith(VisibleA.Id, cluster.Name) with { Permission = PostgresPermissions.Write });
+        await AssertForbiddenAsync(
+            CreateWith(VisibleA.Id, cluster.Name) with { Permission = PostgresPermissions.Write });
 
         Assert.Equal(before, await CountResourcesAsync(Data.TenantId));
     }
@@ -206,7 +215,8 @@ public sealed class SeaweedFSReadScopeContractTests(
     {
         GroupAccess.Grant(
             Data.TenantId,
-            new Dictionary<string, TenantRole> { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Member });
+            new Dictionary<string, TenantRole>
+                { [VisibleA.Id] = TenantRole.Member, [VisibleC.Id] = TenantRole.Member });
         var cluster = await Fixture.DbContext.InsertPostgresClusterAsync(Data.TenantId, VisibleC.Id, "member-metadata");
         var create = CreateWith(VisibleA.Id, cluster.Name);
 
@@ -239,7 +249,9 @@ public sealed class SeaweedFSReadScopeContractTests(
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
         var deletion = JsonDocument.Parse(body).RootElement;
-        Assert.Equal("seen-link", Assert.Single(deletion.GetProperty("visible").EnumerateArray()).GetProperty("name").GetString());
+        Assert.Equal(
+            "seen-link",
+            Assert.Single(deletion.GetProperty("visible").EnumerateArray()).GetProperty("name").GetString());
         Assert.Equal(1, deletion.GetProperty("hiddenCount").GetInt32());
         Assert.False(string.IsNullOrEmpty(deletion.GetProperty("confirmation").GetString()));
         Assert.DoesNotContain("secret-link", body);

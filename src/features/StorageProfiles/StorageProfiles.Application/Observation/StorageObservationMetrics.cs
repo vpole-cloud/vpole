@@ -48,7 +48,10 @@ public sealed class StorageObservationMetrics : IDisposable
         reads = meter.CreateCounter<long>("pole.storage.observation.reads");
         sources = meter.CreateCounter<long>("pole.storage.observation.sources.transitions");
         samples = meter.CreateCounter<long>("pole.storage.observation.samples");
-        duration = meter.CreateHistogram<double>("pole.storage.observation.sample.duration", "s", advice: DurationBuckets.Short);
+        duration = meter.CreateHistogram<double>(
+            "pole.storage.observation.sample.duration",
+            "s",
+            advice: DurationBuckets.Short);
     }
 
     public void Dispose()

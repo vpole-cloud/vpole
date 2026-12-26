@@ -32,9 +32,8 @@ public sealed class PlatformTenantAuditTests(
         var tenantId = body.RootElement.GetProperty("id").GetString()!;
         var tenant = await Fixture.DbContext.Tenants.Find(item => item.Id == tenantId).SingleAsync();
         var owner = Assert.Single(tenant.Members);
-        var platform = Assert.Single(await Fixture.Database.PlatformAuditRecordsForAsync(
-            "pole/tenant.created",
-            tenantId));
+        var platform = Assert.Single(
+            await Fixture.Database.PlatformAuditRecordsForAsync("pole/tenant.created", tenantId));
         var tenantRecord = Assert.Single(await Fixture.Database.AuditRecordsForAsync(tenantId, tenantId));
         var actor = new UserAuditActorRecord(Data.UserId, Data.UserEmail);
         Assert.Equal(actor, platform.Actor);
@@ -103,7 +102,8 @@ public sealed class PlatformTenantAuditTests(
         Assert.Equal("unlimited", changes[0].Before);
         for (var index = 1; index < changes.Count; index++)
             Assert.Equal(changes[index - 1].After, changes[index].Before);
-        var stored = await Fixture.Database.GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
+        var stored = await Fixture.Database
+            .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
             .Find(policy => policy.TenantId == Data.TenantId)
             .SingleAsync();
         Assert.Equal(changes[^1].After, Assert.Single(stored.Limits).Value.ToString());
@@ -113,12 +113,14 @@ public sealed class PlatformTenantAuditTests(
     public async Task A_stored_limit_no_longer_in_the_catalog_is_recorded_by_name_when_it_is_removed()
     {
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
-        await Fixture.Database.GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies").InsertOneAsync(
-            new TenantQuotaPolicy(
-                Data.TenantId,
-                [new QuotaValue(new QuotaKey("RemovedLimit"), 5)],
-                DateTime.UtcNow,
-                DateTime.UtcNow));
+        await Fixture.Database
+            .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
+            .InsertOneAsync(
+                new TenantQuotaPolicy(
+                    Data.TenantId,
+                    [new QuotaValue(new QuotaKey("RemovedLimit"), 5)],
+                    DateTime.UtcNow,
+                    DateTime.UtcNow));
 
         using var response = await Client.PutAsJsonAsync(
             $"/api/v1/platform/tenants/{Data.TenantId}/quota",
@@ -152,6 +154,8 @@ public sealed class PlatformTenantAuditTests(
         limits = limits.Select(limit => new { key = limit.Key, value = limit.Value }).ToArray(),
     };
 
-    private static AuditChangeRecord Value(string field, string before, string after) =>
-        new(field, new AuditChangeValuesRecord(before, after));
+    private static AuditChangeRecord Value(
+        string field,
+        string before,
+        string after) => new(field, new AuditChangeValuesRecord(before, after));
 }

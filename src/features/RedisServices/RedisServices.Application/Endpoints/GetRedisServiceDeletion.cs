@@ -64,13 +64,9 @@ internal sealed class GetRedisServiceDeletionHandler(
 {
     public async Task<GetRedisServiceDeletionOutcome> HandleAsync(
         GetRedisServiceDeletionRequest request,
-        CancellationToken cancellationToken) =>
-        authorizedNames.IdOf(request, actors.Current) is { } redisId
-            ? await loadConnections(
-                new ResourceDeletionConnectionsRequest(
-                    request.TenantId,
-                    RedisResourceDeployment.ResourceType,
-                    redisId),
-                cancellationToken)
-            : new RedisNameNotFound(request.Name);
+        CancellationToken cancellationToken) => authorizedNames.IdOf(request, actors.Current) is { } redisId
+        ? await loadConnections(
+            new ResourceDeletionConnectionsRequest(request.TenantId, RedisResourceDeployment.ResourceType, redisId),
+            cancellationToken)
+        : new RedisNameNotFound(request.Name);
 }

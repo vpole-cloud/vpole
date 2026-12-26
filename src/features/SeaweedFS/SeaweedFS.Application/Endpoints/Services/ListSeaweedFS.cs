@@ -71,7 +71,8 @@ public sealed class ListSeaweedFSHandler(
             new LoadGitResourceStatusesRequest(request.TenantId, SeaweedFSResourceDeployment.GitOpsKind, ids),
             cancellationToken);
         return new ListSeaweedFSOutcome(
-            page.Items.Select(x => x.ToDto(placement.GetValueOrDefault(x.Id)) with
+            page.Items
+                .Select(x => x.ToDto(placement.GetValueOrDefault(x.Id)) with
                 {
                     GitOps = statuses.GetValueOrDefault(x.Id),
                 })

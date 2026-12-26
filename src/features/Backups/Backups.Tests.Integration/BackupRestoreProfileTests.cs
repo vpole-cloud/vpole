@@ -82,7 +82,9 @@ public sealed class BackupRestoreProfileTests(
         var archive = Assert.Single((await client.GetFromJsonAsync<BackupArchiveDto[]>(Route + "/archives"))!);
 
         Assert.Equal(Target, archive.DeploymentTargetId);
-        Assert.Equal(created.ComputeProfile with { Name = "Database", CpuMillis = 250, MemoryMi = 256 }, archive.ComputeProfile);
+        Assert.Equal(
+            created.ComputeProfile with { Name = "Database", CpuMillis = 250, MemoryMi = 256 },
+            archive.ComputeProfile);
         Assert.Equal(
             created.StorageProfile with { Name = "Disk", MediaType = "SSD", PerformanceTier = "Standard" },
             archive.StorageProfile);
@@ -171,8 +173,8 @@ public sealed class BackupRestoreProfileTests(
             Route + "/policies",
             new BackupPolicyInput("daily", TestBackupSource.Type, sourceId, destination.Id, "0 2 * * *", false, 30));
         policy.EnsureSuccessStatusCode();
-        host.Services.GetRequiredService<TestBackupProvider>().Catalog
-            = [new("copy", DateTimeOffset.UtcNow.AddDays(-1))];
+        host.Services.GetRequiredService<TestBackupProvider>().Catalog =
+            [new("copy", DateTimeOffset.UtcNow.AddDays(-1))];
         return Assert.Single((await client.GetFromJsonAsync<BackupArchiveDto[]>(Route + "/archives"))!);
     }
 
@@ -276,17 +278,24 @@ public sealed class BackupRestoreProfileTests(
     {
         await using var scope = host.Services.CreateAsyncScope();
         Assert.True(
-            await scope.ServiceProvider.GetRequiredService<ExecuteBackupOperation>()
+            await scope.ServiceProvider
+                .GetRequiredService<ExecuteBackupOperation>()
                 .ExecuteAsync(TestPlatformDefaults.TenantId, await IdAsync(accepted), default));
     }
 
-    private static void AssertRestoredWith(FeatureTestHost host, string computeProfileId, string storageProfileId)
+    private static void AssertRestoredWith(
+        FeatureTestHost host,
+        string computeProfileId,
+        string storageProfileId)
     {
         var resource = host.Services.GetRequiredService<TestBackupProvider>().RestoreResource!;
         Assert.Equal((computeProfileId, storageProfileId), (resource.ComputeProfileId, resource.StorageProfileId));
     }
 
-    private static async Task AssertChoiceRequiredAsync(HttpResponseMessage response, bool compute, bool storage)
+    private static async Task AssertChoiceRequiredAsync(
+        HttpResponseMessage response,
+        bool compute,
+        bool storage)
     {
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();

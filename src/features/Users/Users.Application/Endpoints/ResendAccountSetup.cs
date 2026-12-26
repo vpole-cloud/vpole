@@ -55,8 +55,10 @@ public sealed class ResendAccountSetupHandler(
 {
     public async Task<ResendAccountSetupOutcome> HandleAsync(
         ResendAccountSetupRequest request,
-        CancellationToken cancellationToken = default) =>
-        await requestAccountSetup(request.UserId, UserAudit.User(request.User), cancellationToken) switch
+        CancellationToken cancellationToken = default) => await requestAccountSetup(
+            request.UserId,
+            UserAudit.User(request.User),
+            cancellationToken) switch
         {
             AccountSetupRequested requested => requested,
             AccountSetupUserNotFound notFound => notFound,

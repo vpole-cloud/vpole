@@ -72,7 +72,10 @@ public sealed class FakeKubernetesApiTests
         var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
         var created = await client.AppsV1.CreateNamespacedDeploymentAsync(Deployment("web", replicas: 1), Ns);
-        api.Modify<V1Deployment>(Ns, "web", deployment => deployment.Status = new V1DeploymentStatus { ReadyReplicas = 1 });
+        api.Modify<V1Deployment>(
+            Ns,
+            "web",
+            deployment => deployment.Status = new V1DeploymentStatus { ReadyReplicas = 1 });
 
         var current = await client.AppsV1.ReadNamespacedDeploymentAsync("web", Ns);
         current.Metadata.Labels = new Dictionary<string, string> { ["release"] = "2" };
@@ -157,13 +160,19 @@ public sealed class FakeKubernetesApiTests
         Assert.Equal(["c"], Names(await client.CoreV1.ListNamespacedSecretAsync(Ns, labelSelector: "!tier")));
         Assert.Equal(
             ["b"],
-            Names(await client.CoreV1.ListNamespacedSecretAsync(Ns, labelSelector: "tier in (db,cache),tier notin (web)")));
+            Names(
+                await client.CoreV1.ListNamespacedSecretAsync(
+                    Ns,
+                    labelSelector: "tier in (db,cache),tier notin (web)")));
         Assert.Equal(["e"], Names(await client.CoreV1.ListNamespacedSecretAsync(Ns, fieldSelector: "metadata.name=e")));
         Assert.Equal(
             ["a", "e", "d"],
             Names(await client.CoreV1.ListSecretForAllNamespacesAsync(labelSelector: "tier=web")));
         var first = await client.CoreV1.ListNamespacedSecretAsync(Ns, limit: 3);
-        var second = await client.CoreV1.ListNamespacedSecretAsync(Ns, limit: 3, continueParameter: first.Metadata.ContinueProperty);
+        var second = await client.CoreV1.ListNamespacedSecretAsync(
+            Ns,
+            limit: 3,
+            continueParameter: first.Metadata.ContinueProperty);
         Assert.Equal(["a", "b", "c"], Names(first));
         Assert.Equal(["e"], Names(second));
         Assert.Null(second.Metadata.ContinueProperty);
@@ -175,10 +184,20 @@ public sealed class FakeKubernetesApiTests
         var api = new FakeKubernetesApi().AddNamespace(Ns).AddNamespace("other");
         using var client = api.CreateClient();
         var unknown = await Assert.ThrowsAsync<HttpOperationException>(() =>
-            client.CustomObjects.CreateNamespacedCustomObjectAsync(Cluster("pg"), "postgresql.cnpg.io", "v1", Ns, "clusters"));
+            client.CustomObjects.CreateNamespacedCustomObjectAsync(
+                Cluster("pg"),
+                "postgresql.cnpg.io",
+                "v1",
+                Ns,
+                "clusters"));
         api.RegisterCustomResource("postgresql.cnpg.io", "v1", "clusters", "Cluster");
 
-        await client.CustomObjects.CreateNamespacedCustomObjectAsync(Cluster("pg"), "postgresql.cnpg.io", "v1", Ns, "clusters");
+        await client.CustomObjects.CreateNamespacedCustomObjectAsync(
+            Cluster("pg"),
+            "postgresql.cnpg.io",
+            "v1",
+            Ns,
+            "clusters");
         var withoutVersion = await Assert.ThrowsAsync<HttpOperationException>(() =>
             client.CustomObjects.ReplaceNamespacedCustomObjectAsync(
                 Cluster("pg", instances: 2),
@@ -318,7 +337,10 @@ public sealed class FakeKubernetesApiTests
         created.Metadata.Labels = new Dictionary<string, string> { ["writer"] = "delayed" };
         var delayed = client.CoreV1.ReplaceNamespacedSecretAsync(created, "db", Ns);
         await gate.Reached.WaitAsync(TimeSpan.FromSeconds(10));
-        api.Modify<V1Secret>(Ns, "db", secret => secret.Metadata.Labels = new Dictionary<string, string> { ["writer"] = "other" });
+        api.Modify<V1Secret>(
+            Ns,
+            "db",
+            secret => secret.Metadata.Labels = new Dictionary<string, string> { ["writer"] = "other" });
         gate.Release();
         var conflict = await Assert.ThrowsAsync<HttpOperationException>(() => delayed);
 
@@ -360,7 +382,9 @@ public sealed class FakeKubernetesApiTests
         var second = provider.Add("second", new FakeKubernetesApi().AddNamespace(Ns));
         await (await provider.GetAsync("second")).CoreV1.CreateNamespacedSecretAsync(Secret("db"), Ns);
         var unknown = await Assert.ThrowsAsync<DeploymentTargetUnavailableException>(() => provider.GetAsync("third"));
-        provider.Fail("first", new DeploymentTargetUnavailableException("first", DeploymentTargetUnavailableReason.Disabled));
+        provider.Fail(
+            "first",
+            new DeploymentTargetUnavailableException("first", DeploymentTargetUnavailableReason.Disabled));
         var disabled = await Assert.ThrowsAsync<DeploymentTargetUnavailableException>(() => provider.GetDefaultAsync());
         provider.Recover("first");
 
@@ -419,8 +443,7 @@ public sealed class FakeKubernetesApiTests
     [Fact]
     public async Task Untyped_list_returns_copies_of_a_registered_type_in_one_or_every_namespace()
     {
-        var api = new FakeKubernetesApi()
-            .AddNamespace(Ns)
+        var api = new FakeKubernetesApi().AddNamespace(Ns)
             .AddNamespace("other")
             .RegisterCustomResource("postgresql.cnpg.io", "v1", "clusters", "Cluster");
         using var client = api.CreateClient();

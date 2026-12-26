@@ -253,6 +253,8 @@ public sealed class RedisDriftGlobalTests(
         await DisableProfiles(NamedCatalogTestData.RedisStorageProfileId);
 
         Assert.Equal(RepositoryPipelineStatus.Blocked, (await Apply(RedisSnapshot())).Status);
-        Assert.Equal(0, await DbContext.ResourceDeployments.CountDocumentsAsync(item => item.ResourceType == "pole/redis"));
+        Assert.Equal(
+            0,
+            await DbContext.ResourceDeployments.CountDocumentsAsync(item => item.ResourceType == "pole/redis"));
     }
 }

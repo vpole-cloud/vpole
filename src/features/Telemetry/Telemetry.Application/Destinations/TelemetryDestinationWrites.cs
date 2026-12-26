@@ -151,8 +151,8 @@ public sealed class TelemetryDestinationWrites(
                 session,
                 [TelemetryDestinationNotifications.Changed(destination, TelemetryDestinationChange.Created)],
                 token);
-            return await actor.CompleteAsync(TelemetryAudit.Created(destination), session, token) is
-                ActorDeclined notCompleted
+            return await actor.CompleteAsync(TelemetryAudit.Created(destination), session, token) is ActorDeclined
+                notCompleted
                 ? transaction.Abort(notCompleted)
                 : transaction.Commit(destination);
         },
@@ -256,8 +256,8 @@ public sealed class TelemetryDestinationWrites(
                 session,
                 [TelemetryDestinationNotifications.Changed(current, TelemetryDestinationChange.Deleted)],
                 token);
-            return await actor.CompleteAsync(TelemetryAudit.Deleted(current), session, token) is
-                ActorDeclined notCompleted
+            return await actor.CompleteAsync(TelemetryAudit.Deleted(current), session, token) is ActorDeclined
+                notCompleted
                 ? transaction.Abort(notCompleted)
                 : transaction.Commit(new TelemetryDestinationDeleted());
         },

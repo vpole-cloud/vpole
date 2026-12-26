@@ -25,8 +25,7 @@ internal sealed class SourceBuildJobGroupLocator(
     public Task<string?> LocateAsync(
         TenantReadScope scope,
         string resourceId,
-        CancellationToken cancellationToken) => jobs
-        .Find(SourceBuildJobFilters.VisibleById(scope, resourceId))
+        CancellationToken cancellationToken) => jobs.Find(SourceBuildJobFilters.VisibleById(scope, resourceId))
         .Project(job => (string?)job.ResourceGroupId)
         .FirstOrDefaultAsync(cancellationToken);
 }

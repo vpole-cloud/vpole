@@ -37,16 +37,15 @@ public static class PrivateAccessPermissions
     ///     For fences and row rules that re-check the live membership instead of the request's context. It answers for
     ///     the tenant-wide role, which the Tenant-scoped <see cref="GrantsManage" /> needs.
     /// </summary>
-    internal static bool Grants(TenantMemberSnapshot member, string permissionId) =>
-        Set.Grants(
-            member.Role switch
-            {
-                null => null,
-                TenantMembershipRole.Viewer => TenantRole.Viewer,
-                TenantMembershipRole.Member => TenantRole.Member,
-                TenantMembershipRole.Admin => TenantRole.Admin,
-                TenantMembershipRole.Owner => TenantRole.Owner,
-                _ => throw new ArgumentOutOfRangeException(nameof(member), member.Role, "Unknown tenant role."),
-            },
-            permissionId);
+    internal static bool Grants(TenantMemberSnapshot member, string permissionId) => Set.Grants(
+        member.Role switch
+        {
+            null => null,
+            TenantMembershipRole.Viewer => TenantRole.Viewer,
+            TenantMembershipRole.Member => TenantRole.Member,
+            TenantMembershipRole.Admin => TenantRole.Admin,
+            TenantMembershipRole.Owner => TenantRole.Owner,
+            _ => throw new ArgumentOutOfRangeException(nameof(member), member.Role, "Unknown tenant role."),
+        },
+        permissionId);
 }

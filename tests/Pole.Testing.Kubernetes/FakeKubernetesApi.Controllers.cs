@@ -148,11 +148,17 @@ public sealed partial class FakeKubernetesApi
         {
             var scaled = (JsonObject)replicaSet.DeepClone();
             scaled["spec"]!["replicas"] = replicas;
-            replicaSet = Commit(Type("apps/v1", "replicasets"), replicaSetKey, replicaSet, scaled, CommitScope.Everything)!;
+            replicaSet = Commit(
+                Type("apps/v1", "replicasets"),
+                replicaSetKey,
+                replicaSet,
+                scaled,
+                CommitScope.Everything)!;
         }
 
         var ready = Count(replicaSet, "readyReplicas");
-        var current = owned.Where(entry => entry.Key.Name != replicaSetName).Sum(entry => Count(entry.Item, "replicas")) +
+        var current
+            = owned.Where(entry => entry.Key.Name != replicaSetName).Sum(entry => Count(entry.Item, "replicas")) +
             Count(replicaSet, "replicas");
         SetStatus(
             key,
@@ -231,11 +237,12 @@ public sealed partial class FakeKubernetesApi
                 var claimName = $"{volume}-{podName}";
                 EnsureClaim(key.Namespace, claimName, claimTemplate.AsObject(), statefulSet);
                 var volumes = podSpec["volumes"] as JsonArray ?? new JsonArray();
-                volumes.Add(new JsonObject
-                {
-                    ["name"] = volume,
-                    ["persistentVolumeClaim"] = new JsonObject { ["claimName"] = claimName },
-                });
+                volumes.Add(
+                    new JsonObject
+                    {
+                        ["name"] = volume,
+                        ["persistentVolumeClaim"] = new JsonObject { ["claimName"] = claimName },
+                    });
                 podSpec["volumes"] = volumes;
             }
 
@@ -267,7 +274,11 @@ public sealed partial class FakeKubernetesApi
             });
     }
 
-    private void EnsureClaim(string ns, string name, JsonObject claimTemplate, JsonObject statefulSet)
+    private void EnsureClaim(
+        string ns,
+        string name,
+        JsonObject claimTemplate,
+        JsonObject statefulSet)
     {
         if (_objects.ContainsKey(new ObjectKey("v1", "persistentvolumeclaims", ns, name)))
             return;
@@ -275,10 +286,19 @@ public sealed partial class FakeKubernetesApi
         foreach (var (label, value) in statefulSet["spec"]?["selector"]?["matchLabels"]?.AsObject() ?? [])
             labels[label] = value?.DeepClone();
         // With the Delete retention policy the controller makes the StatefulSet own its claims.
-        var owner = statefulSet["spec"]?["persistentVolumeClaimRetentionPolicy"]?["whenDeleted"]?.GetValue<string>() == "Delete"
-            ? Owner("apps/v1", "StatefulSet", Metadata(statefulSet)["name"]!.GetValue<string>(), Uid(statefulSet))
-            : null;
-        Created("v1", "persistentvolumeclaims", ns, name, labels, owner, claimTemplate["spec"]?.DeepClone() as JsonObject ?? []);
+        var owner
+            = statefulSet["spec"]?["persistentVolumeClaimRetentionPolicy"]?["whenDeleted"]?.GetValue<string>() ==
+            "Delete"
+                ? Owner("apps/v1", "StatefulSet", Metadata(statefulSet)["name"]!.GetValue<string>(), Uid(statefulSet))
+                : null;
+        Created(
+            "v1",
+            "persistentvolumeclaims",
+            ns,
+            name,
+            labels,
+            owner,
+            claimTemplate["spec"]?.DeepClone() as JsonObject ?? []);
     }
 
     /// <summary>Binds pending claims to new volumes and deletes released volumes, as dynamic provisioning does.</summary>
@@ -343,10 +363,13 @@ public sealed partial class FakeKubernetesApi
             Commit(Type("v1", "persistentvolumeclaims"), key, claim, bound, CommitScope.Everything);
         }
 
-        var claimUids = Stored("v1", "persistentvolumeclaims").Select(entry => Uid(entry.Item)).ToHashSet(StringComparer.Ordinal);
+        var claimUids = Stored("v1", "persistentvolumeclaims")
+            .Select(entry => Uid(entry.Item))
+            .ToHashSet(StringComparer.Ordinal);
         foreach (var (key, volume) in Stored("v1", "persistentvolumes"))
         {
-            if (volume["spec"]?["claimRef"]?["uid"]?.GetValue<string>() is { } claimUid && !claimUids.Contains(claimUid) &&
+            if (volume["spec"]?["claimRef"]?["uid"]?.GetValue<string>() is { } claimUid &&
+                !claimUids.Contains(claimUid) &&
                 volume["spec"]?["persistentVolumeReclaimPolicy"]?.GetValue<string>() == "Delete")
                 RequestDeletion(Type("v1", "persistentvolumes"), key, volume);
         }
@@ -358,7 +381,12 @@ public sealed partial class FakeKubernetesApi
         .Select(entry => entry.Key.Name)
         .FirstOrDefault();
 
-    private JsonObject RunningPod(string ns, string name, JsonObject template, JsonObject owner, JsonObject? extraLabels)
+    private JsonObject RunningPod(
+        string ns,
+        string name,
+        JsonObject template,
+        JsonObject owner,
+        JsonObject? extraLabels)
     {
         var labels = Labels(template);
         foreach (var (label, value) in extraLabels ?? [])
@@ -367,18 +395,20 @@ public sealed partial class FakeKubernetesApi
         spec["nodeName"] = "fake-node";
         var started = Timestamp();
         var containers = (spec["containers"] as JsonArray ?? []).Select(container => new JsonObject
-        {
-            ["name"] = container?["name"]?.DeepClone(),
-            ["image"] = container?["image"]?.DeepClone(),
-            ["imageID"] = $"fake://{container?["image"]?.GetValue<string>()}",
-            ["ready"] = _containerReady(KubernetesJson.Deserialize<V1Container>(container!.ToJsonString())),
-            ["started"] = true,
-            ["restartCount"] = 0,
-            ["state"] = new JsonObject { ["running"] = new JsonObject { ["startedAt"] = started } },
-        }).ToArray();
+            {
+                ["name"] = container?["name"]?.DeepClone(),
+                ["image"] = container?["image"]?.DeepClone(),
+                ["imageID"] = $"fake://{container?["image"]?.GetValue<string>()}",
+                ["ready"] = _containerReady(KubernetesJson.Deserialize<V1Container>(container!.ToJsonString())),
+                ["started"] = true,
+                ["restartCount"] = 0,
+                ["state"] = new JsonObject { ["running"] = new JsonObject { ["startedAt"] = started } },
+            })
+            .ToArray();
         var ready = containers.All(container => container["ready"]!.GetValue<bool>());
-        var log = string.Concat((spec["containers"] as JsonArray ?? [])
-            .Select(container => _containerLog(KubernetesJson.Deserialize<V1Container>(container!.ToJsonString()))));
+        var log = string.Concat(
+            (spec["containers"] as JsonArray ?? []).Select(container =>
+                _containerLog(KubernetesJson.Deserialize<V1Container>(container!.ToJsonString()))));
         if (log.Length > 0)
             _podLogs[(ns, name)] = log;
         var address = $"10.42.{_podAddresses / 250}.{_podAddresses % 250 + 1}";
@@ -397,14 +427,26 @@ public sealed partial class FakeKubernetesApi
                 Condition("PodScheduled", true, null)),
             ["containerStatuses"] = new JsonArray(containers.Cast<JsonNode>().ToArray()),
         };
-        var pod = Created("v1", "pods", ns, name, labels, owner, spec, template["metadata"]?["annotations"] as JsonObject, status);
+        var pod = Created(
+            "v1",
+            "pods",
+            ns,
+            name,
+            labels,
+            owner,
+            spec,
+            template["metadata"]?["annotations"] as JsonObject,
+            status);
         if (!ready)
             Warn(pod, "Unhealthy", "Readiness probe failed: HTTP probe failed with statuscode: 404");
         return pod;
     }
 
     /// <summary>Records a warning event about the object, as the kubelet does for a failing probe.</summary>
-    private void Warn(JsonObject involved, string reason, string message)
+    private void Warn(
+        JsonObject involved,
+        string reason,
+        string message)
     {
         var metadata = Metadata(involved);
         var ns = metadata["namespace"]!.GetValue<string>();
@@ -441,9 +483,9 @@ public sealed partial class FakeKubernetesApi
         Store(type, new ObjectKey("v1", "events", ns, name), item, previous: null);
     }
 
-    private static bool PodReady(JsonObject pod) =>
-        pod["status"]?["conditions"] is JsonArray conditions && conditions.Any(condition =>
-            condition?["type"]?.GetValue<string>() == "Ready" && condition["status"]?.GetValue<string>() == "True");
+    private static bool PodReady(JsonObject pod) => pod["status"]?["conditions"] is JsonArray conditions &&
+        conditions.Any(condition => condition?["type"]?.GetValue<string>() == "Ready" &&
+            condition["status"]?.GetValue<string>() == "True");
 
     private JsonObject Created(
         string apiVersion,
@@ -483,7 +525,10 @@ public sealed partial class FakeKubernetesApi
         return Store(type, new ObjectKey(type.ApiVersion, type.Plural, ns, name), item, previous: null);
     }
 
-    private void SetStatus(ObjectKey key, JsonObject existing, JsonObject status)
+    private void SetStatus(
+        ObjectKey key,
+        JsonObject existing,
+        JsonObject status)
     {
         var current = _objects.GetValueOrDefault(key) ?? existing;
         var next = (JsonObject)current.DeepClone();
@@ -504,7 +549,11 @@ public sealed partial class FakeKubernetesApi
         item["metadata"]?["ownerReferences"] is JsonArray owners && owners.Any(owner =>
             owner?["controller"]?.GetValue<bool>() == true && owner["uid"]?.GetValue<string>() == ownerUid);
 
-    private static JsonObject Owner(string apiVersion, string kind, string name, string uid) => new()
+    private static JsonObject Owner(
+        string apiVersion,
+        string kind,
+        string name,
+        string uid) => new()
     {
         ["apiVersion"] = apiVersion,
         ["kind"] = kind,
@@ -514,7 +563,10 @@ public sealed partial class FakeKubernetesApi
         ["blockOwnerDeletion"] = true,
     };
 
-    private static JsonObject Condition(string type, bool status, string? reason)
+    private static JsonObject Condition(
+        string type,
+        bool status,
+        string? reason)
     {
         var condition = new JsonObject { ["type"] = type, ["status"] = status ? "True" : "False" };
         if (reason is not null)
@@ -535,12 +587,14 @@ public sealed partial class FakeKubernetesApi
 
     private static int Count(JsonObject item, string field) => (int)(Number(item["status"]?[field]) ?? 0);
 
-    private static long? Number(JsonNode? value) =>
-        value is null ? null : long.Parse(value.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture);
+    private static long? Number(JsonNode? value) => value is null
+        ? null
+        : long.Parse(value.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture);
 
     private static int? Ordinal(string statefulSet, string pod) =>
-        pod.StartsWith(statefulSet + "-", StringComparison.Ordinal) &&
-        int.TryParse(pod.AsSpan(statefulSet.Length + 1), out var ordinal)
+        pod.StartsWith(statefulSet + "-", StringComparison.Ordinal) && int.TryParse(
+            pod.AsSpan(statefulSet.Length + 1),
+            out var ordinal)
             ? ordinal
             : null;
 
@@ -550,6 +604,8 @@ public sealed partial class FakeKubernetesApi
         return new string(digest.Take(10).Select(value => NameAlphabet[value % NameAlphabet.Length]).ToArray());
     }
 
-    private static string Suffix() =>
-        new(Enumerable.Range(0, 5).Select(_ => NameAlphabet[RandomNumberGenerator.GetInt32(NameAlphabet.Length)]).ToArray());
+    private static string Suffix() => new(
+        Enumerable.Range(0, 5)
+            .Select(_ => NameAlphabet[RandomNumberGenerator.GetInt32(NameAlphabet.Length)])
+            .ToArray());
 }

@@ -30,10 +30,8 @@ public sealed record AuditNetworkSourceRecord(
     string Provider,
     string Database,
     DateTime BuiltAtUtc,
-    [property: BsonIgnoreIfNull]
-    string? Attribution,
-    [property: BsonIgnoreIfNull]
-    string? AttributionUrl
+    [property: BsonIgnoreIfNull] string? Attribution,
+    [property: BsonIgnoreIfNull] string? AttributionUrl
 );
 
 /// <summary>The closed set of network attribute names, in display order.</summary>

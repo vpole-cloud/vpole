@@ -73,7 +73,8 @@ internal static class ResourceEgressPolicyManifestBuilder
                     });
 
             egress.AddRange(
-                rules.RequiredDestinations.Concat(rules.OptionalDestinations)
+                rules.RequiredDestinations
+                    .Concat(rules.OptionalDestinations)
                     .Order(StringComparer.Ordinal)
                     .Select(configured.Get)
                     .OfType<DeploymentTargetNetworkDestinationDto>()
@@ -157,7 +158,8 @@ internal static class ResourceEgressPolicyManifestBuilder
         },
         DeploymentTargetCidrNetworkDestinationDto cidr => new V1NetworkPolicyEgressRule
         {
-            To = cidr.Cidrs.Select(range => new V1NetworkPolicyPeer { IpBlock = new V1IPBlock { Cidr = range } })
+            To = cidr.Cidrs
+                .Select(range => new V1NetworkPolicyPeer { IpBlock = new V1IPBlock { Cidr = range } })
                 .ToList(),
             Ports = Ports(cidr.Ports, protocols),
         },

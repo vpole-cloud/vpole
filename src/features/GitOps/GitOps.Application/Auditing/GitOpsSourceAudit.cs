@@ -32,7 +32,8 @@ internal static class GitOpsSourceAudit
     public const string IntentField = "intent";
     public const string RepositoryField = "repository";
 
-    private static readonly string[] SourceFields = [BranchField, ManifestDirectoryField, PollIntervalField, PruneField];
+    private static readonly string[] SourceFields =
+        [BranchField, ManifestDirectoryField, PollIntervalField, PruneField];
 
     public static TenantAuditActions Actions { get; } = new(
         Namespace,
@@ -76,8 +77,10 @@ internal static class GitOpsSourceAudit
         return new(after.TenantId, Updated, actor, [Subject(after)], changes);
     }
 
-    public static AppendTenantAuditRecordRequest Record(string actionId, RepositorySource source, AuditActor actor) =>
-        new(source.TenantId, actionId, actor, [Subject(source)], []);
+    public static AppendTenantAuditRecordRequest Record(
+        string actionId,
+        RepositorySource source,
+        AuditActor actor) => new(source.TenantId, actionId, actor, [Subject(source)], []);
 
     public static AppendTenantAuditRecordRequest RetryRequestedRecord(
         RepositorySource source,
@@ -120,6 +123,5 @@ internal static class GitOpsSourceAudit
     private static string PollInterval(RepositorySource source) =>
         ((long)source.Sync.PollInterval.TotalSeconds).ToString(CultureInfo.InvariantCulture);
 
-    private static AuditSubject Subject(RepositorySource source) =>
-        new(Namespace, source.Id, source.DisplayUrl, null);
+    private static AuditSubject Subject(RepositorySource source) => new(Namespace, source.Id, source.DisplayUrl, null);
 }

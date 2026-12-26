@@ -25,8 +25,9 @@ public static class SourceBuildRealtime
         string tenantId,
         string webServiceId,
         string resourceGroupId,
-        CancellationToken cancellationToken) =>
-        publish(new RealtimeChange(Topic, tenantId, webServiceId, resourceGroupId), cancellationToken);
+        CancellationToken cancellationToken) => publish(
+        new RealtimeChange(Topic, tenantId, webServiceId, resourceGroupId),
+        cancellationToken);
 }
 
 public sealed class NotifySourceBuildStateChangedConsumer(

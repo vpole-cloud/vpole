@@ -143,11 +143,13 @@ public sealed class NameLocatorTests(
         Assert.Null(await FindAsync<FunctionApp>(TenantReadScope.AllGroups(Data.TenantId), "missing"));
     }
 
-    private Task<LocatedResource?> FindAsync<TResource>(TenantReadScope scope, string name) =>
-        FindAsync(ProductionFeatures.Locators.Find(typeof(TResource)), scope, name);
+    private Task<LocatedResource?> FindAsync<TResource>(TenantReadScope scope, string name) => FindAsync(
+        ProductionFeatures.Locators.Find(typeof(TResource)),
+        scope,
+        name);
 
-    private Task StoreAsync(SeaweedFSService service) => Fixture.Database.SeaweedFSServices()
-        .ReplaceOneAsync(item => item.Id == service.Id, service);
+    private Task StoreAsync(SeaweedFSService service) =>
+        Fixture.Database.SeaweedFSServices().ReplaceOneAsync(item => item.Id == service.Id, service);
 
     [Fact]
     public async Task A_group_is_found_by_name_like_in_a_declaration()
@@ -163,20 +165,27 @@ public sealed class NameLocatorTests(
         Assert.Null(await FindGroupAsync(TenantReadScope.AllGroups(OtherTenant), "Shop.EU"));
     }
 
-    private TenantReadScope Selected(params string[] groups) =>
-        TenantReadScope.SelectedGroups(Data.TenantId, groups);
+    private TenantReadScope Selected(params string[] groups) => TenantReadScope.SelectedGroups(Data.TenantId, groups);
 
-    private Task<LocatedResource?> FindRedisAsync(TenantReadScope scope, string name) =>
-        FindAsync(ProductionFeatures.Locators.Find(typeof(Redis)), scope, name);
+    private Task<LocatedResource?> FindRedisAsync(TenantReadScope scope, string name) => FindAsync(
+        ProductionFeatures.Locators.Find(typeof(Redis)),
+        scope,
+        name);
 
-    private Task<LocatedResource?> FindPostgresAsync(TenantReadScope scope, string name) =>
-        FindAsync(ProductionFeatures.Locators.Find(typeof(PostgresCluster)), scope, name);
+    private Task<LocatedResource?> FindPostgresAsync(TenantReadScope scope, string name) => FindAsync(
+        ProductionFeatures.Locators.Find(typeof(PostgresCluster)),
+        scope,
+        name);
 
-    private Task<LocatedResource?> FindSeaweedFSAsync(TenantReadScope scope, string name) =>
-        FindAsync(ProductionFeatures.Locators.Find(typeof(SeaweedFSService)), scope, name);
+    private Task<LocatedResource?> FindSeaweedFSAsync(TenantReadScope scope, string name) => FindAsync(
+        ProductionFeatures.Locators.Find(typeof(SeaweedFSService)),
+        scope,
+        name);
 
-    private Task<LocatedResource?> FindGroupAsync(TenantReadScope scope, string name) =>
-        FindAsync(ProductionFeatures.Locators.ResourceGroup, scope, name);
+    private Task<LocatedResource?> FindGroupAsync(TenantReadScope scope, string name) => FindAsync(
+        ProductionFeatures.Locators.ResourceGroup,
+        scope,
+        name);
 
     private Task<LocatedResource?> FindAsync(
         ResourceGroupLocatorRegistration? registration,

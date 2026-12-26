@@ -154,10 +154,7 @@ internal sealed class GitHubSetupPersistence(
                             RepositorySelection = installation.RepositorySelection,
                         };
                         // Repeating setup without a recorded account change only refreshes the timestamp.
-                        var record = GitProviderAudit.ConnectedRecord(
-                            existing,
-                            relinked,
-                            actor);
+                        var record = GitProviderAudit.ConnectedRecord(existing, relinked, actor);
                         if (record.Changes.Count > 0)
                             await appendAuditRecord(record, tx.Session, ct);
                     }
@@ -183,10 +180,7 @@ internal sealed class GitHubSetupPersistence(
                 await _connections.InsertOneAsync(tx.Session, connection, cancellationToken: ct);
 
                 await outbox(tx.Session, [OutboxWrite.Create(connection.ToChangedEvent())], ct);
-                await appendAuditRecord(
-                    GitProviderAudit.ConnectedRecord(null, connection, actor),
-                    tx.Session,
-                    ct);
+                await appendAuditRecord(GitProviderAudit.ConnectedRecord(null, connection, actor), tx.Session, ct);
                 return tx.Commit(new LinkedGitProviderConnection(connection.Id));
             },
             cancellationToken);

@@ -274,8 +274,8 @@ public sealed class GitLifecyclePreviewBuilder(
         }
 
         var pinned = new List<GitPreviewPinnedReference>();
-        if (snapshot is not null &&
-            await PinReferencesAsync(source, snapshot, originalIds, pinned, session, ct) is { } unavailable)
+        if (snapshot is not null && await PinReferencesAsync(source, snapshot, originalIds, pinned, session, ct) is
+                { } unavailable)
             return unavailable;
 
         if (snapshot is not null)

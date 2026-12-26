@@ -29,8 +29,8 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
 {
     private AppendPlatformAuditRecord? _platformAudit;
 
-    private AppendPlatformAuditRecord PlatformAudit => _platformAudit ??= Database.PlatformAuditWriter(
-        DeploymentTargetAudit.Actions);
+    private AppendPlatformAuditRecord PlatformAudit =>
+        _platformAudit ??= Database.PlatformAuditWriter(DeploymentTargetAudit.Actions);
 
     public override async Task InitializeAsync() => await base.InitializeAsync();
 
@@ -291,14 +291,12 @@ public sealed class DeploymentTargetPublicBaseDomainAdmissionTests(
             LoadById,
             LoadDefaultId,
             new MongoPersistUpdatedDeploymentTarget(
-                    Fixture.DbContext.DeploymentTargets,
-                    CreateNoPublicBaseDomainReferences(),
-                    CreateNoOverlappingPublicBaseDomain(),
-                    new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
-                    new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages"))
-                        .InvokeAsync,
-                        PlatformAudit)
-                .InvokeAsync,
+                Fixture.DbContext.DeploymentTargets,
+                CreateNoPublicBaseDomainReferences(),
+                CreateNoOverlappingPublicBaseDomain(),
+                new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
+                new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
+                PlatformAudit).InvokeAsync,
             new NoOpClientCache().Invalidate,
             TimeProvider.System);
 

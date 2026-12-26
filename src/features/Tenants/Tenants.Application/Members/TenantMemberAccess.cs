@@ -13,6 +13,6 @@ internal static class TenantMemberAccess
         tenant.Id,
         tenant.Name,
         member.Role,
-        new ResourceGroupRoles(member.ResourceGroupRoles.Select(item =>
-            KeyValuePair.Create(item.ResourceGroupId, item.Role))));
+        new ResourceGroupRoles(
+            member.ResourceGroupRoles.Select(item => KeyValuePair.Create(item.ResourceGroupId, item.Role))));
 }

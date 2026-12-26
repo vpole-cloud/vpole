@@ -33,6 +33,8 @@ public sealed class RequiresDataPlaneDiscoverer : ITraitDiscoverer
 {
     public IEnumerable<KeyValuePair<string, string>> GetTraits(IAttributeInfo traitAttribute)
     {
-        yield return new KeyValuePair<string, string>(RequiresDataPlaneAttribute.Trait, RequiresDataPlaneAttribute.Value);
+        yield return new KeyValuePair<string, string>(
+            RequiresDataPlaneAttribute.Trait,
+            RequiresDataPlaneAttribute.Value);
     }
 }

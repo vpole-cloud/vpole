@@ -140,8 +140,8 @@ public sealed class SourceBuildsReadScopeContractTests(
             Data.SeedWebService(hidden.Id, Data.TenantId, "hidden-target", GuardedAction.NewId()));
         var visibleService = await Fixture.DbContext.InsertWebServiceAsync(
             Data.SeedWebService(visibleA.Id, Data.TenantId, "visible-target", GuardedAction.NewId()));
-        var before = await Fixture.DbContext.SourceBuildConfigurations
-            .CountDocumentsAsync(item => item.TenantId == Data.TenantId);
+        var before = await Fixture.DbContext.SourceBuildConfigurations.CountDocumentsAsync(item =>
+            item.TenantId == Data.TenantId);
         groupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [visibleA.Id] = TenantRole.Member });
 
         // A hidden WebService is the WebService's own 404, like a missing one, and names no group.
@@ -164,7 +164,8 @@ public sealed class SourceBuildsReadScopeContractTests(
 
         Assert.Equal(
             before,
-            await Fixture.DbContext.SourceBuildConfigurations.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+            await Fixture.DbContext.SourceBuildConfigurations.CountDocumentsAsync(item =>
+                item.TenantId == Data.TenantId));
     }
 
     /// <summary>History outlives the WebService: a job stays in its stored group, readable and hidden as before.</summary>
@@ -180,7 +181,9 @@ public sealed class SourceBuildsReadScopeContractTests(
         foreach (var route in ReadRoutes(item))
         {
             using var response = await Client.GetAsync(route);
-            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{route}: {await response.Content.ReadAsStringAsync()}");
+            Assert.True(
+                response.StatusCode == HttpStatusCode.OK,
+                $"{route}: {await response.Content.ReadAsStringAsync()}");
         }
 
         groupAccess.Select(Data.TenantId, visibleC.Id);
@@ -189,7 +192,10 @@ public sealed class SourceBuildsReadScopeContractTests(
             Assert.Contains(JobNotFound, await AssertNotFoundAsync(HttpMethod.Get, route, null));
     }
 
-    private async Task<Seeded> SeedAsync(string tenantId, string resourceGroupId, string name)
+    private async Task<Seeded> SeedAsync(
+        string tenantId,
+        string resourceGroupId,
+        string name)
     {
         var service = await Fixture.DbContext.InsertWebServiceAsync(
             Data.SeedWebService(resourceGroupId, tenantId, name, GuardedAction.NewId()));
@@ -262,11 +268,12 @@ public sealed class SourceBuildsReadScopeContractTests(
 
     private async Task<string> StoredStateAsync(Seeded item)
     {
-        var configuration = await Fixture.DbContext.SourceBuildConfigurations
+        var configuration = await Fixture.DbContext
+            .SourceBuildConfigurations
             .Find(row => row.Id == item.ConfigurationId)
             .SingleOrDefaultAsync();
-        var jobs = await Fixture.DbContext.SourceBuildJobs
-            .CountDocumentsAsync(row => row.TenantId == Data.TenantId && row.ConfigurationId == item.ConfigurationId);
+        var jobs = await Fixture.DbContext.SourceBuildJobs.CountDocumentsAsync(row =>
+            row.TenantId == Data.TenantId && row.ConfigurationId == item.ConfigurationId);
         return $"configuration={configuration?.Revision}/{configuration?.Recipe.Dockerfile};jobs={jobs}";
     }
 
@@ -291,7 +298,8 @@ public sealed class SourceBuildsReadScopeContractTests(
             var body = await response.Content.ReadAsStringAsync();
             Assert.True(response.StatusCode == HttpStatusCode.OK, $"{route}: {body}");
             using var document = JsonDocument.Parse(body);
-            var ids = document.RootElement.GetProperty("items")
+            var ids = document.RootElement
+                .GetProperty("items")
                 .EnumerateArray()
                 .Select(item => item.GetProperty("id").GetString()!)
                 .ToArray();
@@ -304,7 +312,10 @@ public sealed class SourceBuildsReadScopeContractTests(
         return seen;
     }
 
-    private async Task<string> AssertNotFoundAsync(HttpMethod method, string route, object? body)
+    private async Task<string> AssertNotFoundAsync(
+        HttpMethod method,
+        string route,
+        object? body)
     {
         using var response = await SendAsync(method, route, body);
         var content = await response.Content.ReadAsStringAsync();
@@ -323,7 +334,10 @@ public sealed class SourceBuildsReadScopeContractTests(
         Assert.Contains(action.Permission, body);
     }
 
-    private Task<HttpResponseMessage> SendAsync(HttpMethod method, string route, object? body)
+    private Task<HttpResponseMessage> SendAsync(
+        HttpMethod method,
+        string route,
+        object? body)
     {
         var request = new HttpRequestMessage(method, route);
         if (body is not null)

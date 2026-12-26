@@ -47,6 +47,9 @@ internal static class DomainZoneAudit
     public static AppendTenantAuditRecordRequest DeletedRecord(TenantDomainZone zone, AuditActor actor) =>
         new(zone.TenantId, Deleted, actor, [Subject(zone)], []);
 
-    private static AuditSubject Subject(TenantDomainZone zone) =>
-        new(Namespace, zone.Id, zone.Identity is NamedDomainIdentity named ? named.TechnicalName : zone.Domain, null);
+    private static AuditSubject Subject(TenantDomainZone zone) => new(
+        Namespace,
+        zone.Id,
+        zone.Identity is NamedDomainIdentity named ? named.TechnicalName : zone.Domain,
+        null);
 }

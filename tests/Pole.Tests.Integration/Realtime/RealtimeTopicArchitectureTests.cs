@@ -19,8 +19,8 @@ public sealed class RealtimeTopicArchitectureTests
     ///     The reviewed classification. A new topic fails until it is added here, so a group-owned topic cannot
     ///     silently fall back to tenant-wide delivery. Tenant topics carry tenant-wide data or eligibility.
     /// </summary>
-    private static readonly IReadOnlyDictionary<string, RealtimeScope> Classification =
-        new Dictionary<string, RealtimeScope>(StringComparer.Ordinal)
+    private static readonly IReadOnlyDictionary<string, RealtimeScope> Classification
+        = new Dictionary<string, RealtimeScope>(StringComparer.Ordinal)
         {
             ["compute-eligibility"] = RealtimeScope.Tenant,
             ["compute-profiles"] = RealtimeScope.Platform,

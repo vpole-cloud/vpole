@@ -17,24 +17,27 @@ public sealed class TelemetryCredentialChanges(
     StoreOutboxWrites outbox
 )
 {
-    public Task ReportAsync(string tenantId, string resourceGroupId, string secretId, CancellationToken ct) =>
-        transactions.InvokeOutcomeAsync<bool>(
-            async (transaction, token) =>
-            {
-                var affected = await destinations.Find(
-                        transaction.Session,
-                        TelemetryDestinationFilters.UsingSecret(tenantId, resourceGroupId, secretId))
-                    .ToListAsync(token);
-                if (affected.Count > 0)
-                    await outbox(
-                        transaction.Session,
-                        [
-                            .. affected.Select(destination => TelemetryDestinationNotifications.Changed(
-                                destination,
-                                TelemetryDestinationChange.CredentialsChanged)),
-                        ],
-                        token);
-                return transaction.Commit(affected.Count > 0);
-            },
-            ct);
+    public Task ReportAsync(
+        string tenantId,
+        string resourceGroupId,
+        string secretId,
+        CancellationToken ct) => transactions.InvokeOutcomeAsync<bool>(
+        async (transaction, token) =>
+        {
+            var affected = await destinations.Find(
+                    transaction.Session,
+                    TelemetryDestinationFilters.UsingSecret(tenantId, resourceGroupId, secretId))
+                .ToListAsync(token);
+            if (affected.Count > 0)
+                await outbox(
+                    transaction.Session,
+                    [
+                        .. affected.Select(destination => TelemetryDestinationNotifications.Changed(
+                            destination,
+                            TelemetryDestinationChange.CredentialsChanged)),
+                    ],
+                    token);
+            return transaction.Commit(affected.Count > 0);
+        },
+        ct);
 }

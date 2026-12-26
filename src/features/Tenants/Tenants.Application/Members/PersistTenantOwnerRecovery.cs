@@ -137,8 +137,10 @@ internal sealed class MongoPersistTenantOwnerRecovery(
         },
         cancellationToken);
 
-    private static bool TargetsAdministrator(RecoverTenantOwner request, Tenant tenant, string email) =>
-        (request.AdministratorEmail is { } own && InvitationIdentity.NormalizeEmail(own) == email) ||
+    private static bool TargetsAdministrator(
+        RecoverTenantOwner request,
+        Tenant tenant,
+        string email) => (request.AdministratorEmail is { } own && InvitationIdentity.NormalizeEmail(own) == email) ||
         tenant.Members.Any(member =>
             member.UserId == request.AdministratorId && InvitationIdentity.NormalizeEmail(member.Email) == email);
 
@@ -150,19 +152,11 @@ internal sealed class MongoPersistTenantOwnerRecovery(
         CancellationToken ct)
     {
         await appendPlatformAuditRecord(
-            TenantAudit.PlatformOwnerRecoveredRecord(
-                tenant,
-                recovery,
-                request.Reason,
-                request.AuditActor),
+            TenantAudit.PlatformOwnerRecoveredRecord(tenant, recovery, request.Reason, request.AuditActor),
             session,
             ct);
         await appendTenantAuditRecord(
-            TenantAudit.TenantOwnerRecoveredRecord(
-                tenant,
-                recovery,
-                request.Reason,
-                request.AuditActor),
+            TenantAudit.TenantOwnerRecoveredRecord(tenant, recovery, request.Reason, request.AuditActor),
             session,
             ct);
     }

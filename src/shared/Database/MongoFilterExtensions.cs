@@ -72,7 +72,8 @@ public static class MongoFilterExtensions
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(resourceGroupFields);
         if (resourceGroupFields.Length == 0 || resourceGroupFields.Any(field => field is null))
-            throw new ArgumentException("At least one resource group field is required, and none may be null.",
+            throw new ArgumentException(
+                "At least one resource group field is required, and none may be null.",
                 nameof(resourceGroupFields));
 
         var tenant = builder.ForTenant(scope.TenantId);

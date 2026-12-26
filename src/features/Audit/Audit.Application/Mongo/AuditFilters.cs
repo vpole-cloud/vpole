@@ -45,8 +45,7 @@ internal static class AuditFilters
 
         IEnumerable<FilterDefinition<TenantAuditRecord>> selection = query.Selection switch
         {
-            ResourceTimelineSelection resource =>
-                [Records.Subject(resource.Type, resource.Id, query.Scope.Groups)],
+            ResourceTimelineSelection resource => [Records.Subject(resource.Type, resource.Id, query.Scope.Groups)],
             HistorySelection history => Records.History(history),
         };
         filters.AddRange(selection);
@@ -101,11 +100,13 @@ internal static class AuditFilters
         ///     subject, so a deleted resource keeps its timeline; a subject without a group is visible only to readers
         ///     of every group, and a subject of several groups only to readers of all of them.
         /// </summary>
-        public FilterDefinition<TRecord> Subject(string type, string subjectId, ResourceGroupSelection groups)
+        public FilterDefinition<TRecord> Subject(
+            string type,
+            string subjectId,
+            ResourceGroupSelection groups)
         {
             var subject = Builders<AuditSubjectRecord>.Filter;
-            var filter = subject.Eq(item => item.Type, type) &
-                subject.Eq(item => item.Id, subjectId) &
+            var filter = subject.Eq(item => item.Type, type) & subject.Eq(item => item.Id, subjectId) &
                 subject.InResourceGroups(item => item.ResourceGroupId!, groups);
             // No additional group outside the selection, which a subject without additional groups always satisfies.
             if (groups is SelectedResourceGroups selected)
@@ -142,10 +143,9 @@ internal static class AuditFilters
                     actor,
                     credential => credential.CredentialId == credentialId),
             (AuditActorKind.Automation, null) => Filter.OfType<AuditActorRecord, AutomationAuditActorRecord>(actor),
-            (AuditActorKind.Automation, { } sourceId) =>
-                Filter.OfType<AuditActorRecord, AutomationAuditActorRecord>(
-                    actor,
-                    automation => automation.SourceId == sourceId),
+            (AuditActorKind.Automation, { } sourceId) => Filter.OfType<AuditActorRecord, AutomationAuditActorRecord>(
+                actor,
+                automation => automation.SourceId == sourceId),
             (AuditActorKind.System, null) => Filter.OfType<AuditActorRecord, SystemAuditActorRecord>(actor),
             (AuditActorKind.System, { } component) => Filter.OfType<AuditActorRecord, SystemAuditActorRecord>(
                 actor,

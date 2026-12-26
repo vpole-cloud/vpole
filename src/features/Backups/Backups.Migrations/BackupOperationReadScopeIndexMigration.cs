@@ -19,8 +19,7 @@ public sealed class BackupOperationReadScopeIndexMigration : IMigration
     public ObjectId Id => new("6b760139b213917a38c38002");
     public string Name => "Backup operation read-scope history index";
 
-    public string Description =>
-        "Back resource-group scoped operation history pages ordered by creation time.";
+    public string Description => "Back resource-group scoped operation history pages ordered by creation time.";
 
     public Task Up(IMongoDatabase context, CancellationToken cancellationToken = default) => context
         .GetCollection<BsonDocument>("BackupOperations")

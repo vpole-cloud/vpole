@@ -10,8 +10,8 @@ public sealed record StorageProfileTargetMappingsInvalid(
 )
 {
     /// <summary>The request field that the errors of this record name.</summary>
-    internal const string Field =
-        $"{nameof(UpdateStorageProfileRequest.Body)}.{nameof(StorageProfileMutationRequestBody.TargetMappings)}";
+    internal const string Field
+        = $"{nameof(UpdateStorageProfileRequest.Body)}.{nameof(StorageProfileMutationRequestBody.TargetMappings)}";
 
     /// <summary>The request changes mappings that the profile already has.</summary>
     public static StorageProfileTargetMappingsInvalid Changed(IEnumerable<string> deploymentTargetIds) => new(

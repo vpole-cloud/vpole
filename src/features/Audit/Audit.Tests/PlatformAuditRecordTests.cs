@@ -60,9 +60,7 @@ public sealed class PlatformAuditRecordTests
         Assert.Contains(
             "does not allow values for field 'kubeconfig'",
             Assert.Throws<InvalidOperationException>(() => Create(disallowed)).Message);
-        Assert.Contains(
-            "malformed type or ID",
-            Assert.Throws<InvalidOperationException>(() => Create(system)).Message);
+        Assert.Contains("malformed type or ID", Assert.Throws<InvalidOperationException>(() => Create(system)).Message);
         Assert.Equal(
             [new AuditChangeRecord("kubeconfig", null)],
             Create(AuditTestData.PlatformRequest([AuditChange.Named("kubeconfig")])).Changes);

@@ -29,10 +29,7 @@ public sealed class QuotaUsageReleaseTests(
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         await Services.GetRequiredService<IQuotaUsageRelease>()
-            .ReleaseAsync(
-                new ReleaseQuotaUsageRequest<RedisQuotaInput>(initial.TenantId, Released),
-                session,
-                default);
+            .ReleaseAsync(new ReleaseQuotaUsageRequest<RedisQuotaInput>(initial.TenantId, Released), session, default);
         await session.AbortTransactionAsync();
 
         var restored = await usages.Find(item => item.TenantId == initial.TenantId).SingleAsync();
@@ -41,10 +38,7 @@ public sealed class QuotaUsageReleaseTests(
 
         session.StartTransaction();
         await Services.GetRequiredService<IQuotaUsageRelease>()
-            .ReleaseAsync(
-                new ReleaseQuotaUsageRequest<RedisQuotaInput>(initial.TenantId, Released),
-                session,
-                default);
+            .ReleaseAsync(new ReleaseQuotaUsageRequest<RedisQuotaInput>(initial.TenantId, Released), session, default);
         await session.CommitTransactionAsync();
         var released = await usages.Find(item => item.TenantId == initial.TenantId).SingleAsync();
         Assert.Equal(900, Value(released, CpuQuota.QuotaKey));
@@ -69,9 +63,7 @@ public sealed class QuotaUsageReleaseTests(
                     await scope.ServiceProvider
                         .GetRequiredService<IQuotaUsageRelease>()
                         .ReleaseAsync(
-                            new ReleaseQuotaUsageRequest<RedisQuotaInput>(
-                                Data.TenantId,
-                                Released),
+                            new ReleaseQuotaUsageRequest<RedisQuotaInput>(Data.TenantId, Released),
                             tx.Session,
                             ct);
                     return tx.Commit(true);

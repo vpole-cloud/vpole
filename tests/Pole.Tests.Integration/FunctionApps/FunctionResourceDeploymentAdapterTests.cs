@@ -70,7 +70,10 @@ public sealed class FunctionResourceDeploymentAdapterTests
     [InlineData(false, true, true)]
     [InlineData(true, false, true)]
     [InlineData(false, false, false)]
-    public async Task Egress_IsOpenWhenTheActiveOrThePendingRevisionNeedsIt(bool? active, bool? pending, bool expected)
+    public async Task Egress_IsOpenWhenTheActiveOrThePendingRevisionNeedsIt(
+        bool? active,
+        bool? pending,
+        bool expected)
     {
         var references = new FunctionAppRevisionReferences(
             active is { } activeAccess ? Revision("active", activeAccess) : null,
@@ -78,7 +81,9 @@ public sealed class FunctionResourceDeploymentAdapterTests
             // A failed revision stays the latest configuration, but runs no pods.
             Revision("failed", internetAccess: true));
         IResourceDeploymentAdapter subject = new FunctionResourceDeploymentAdapter(
-            (_, _, _) => Task.FromResult<FunctionApp?>(App()),
+            (
+                _, _,
+                _) => Task.FromResult<FunctionApp?>(App()),
             (_, _) => throw new XunitException("Resolving egress must not load every revision."),
             (_, _) => Task.FromResult(references),
             null!,
@@ -91,14 +96,15 @@ public sealed class FunctionResourceDeploymentAdapterTests
     }
 
     private static FunctionApp App() => FunctionAppFactory.Create(
-        TenantId,
-        GroupId,
-        new FunctionPlacementIdentity(DeploymentId, RuntimeCellId, TargetId),
-        "orders",
-        "orders",
-        Spec(),
-        [],
-        DateTimeOffset.UnixEpoch).FunctionApp;
+            TenantId,
+            GroupId,
+            new FunctionPlacementIdentity(DeploymentId, RuntimeCellId, TargetId),
+            "orders",
+            "orders",
+            Spec(),
+            [],
+            DateTimeOffset.UnixEpoch)
+        .FunctionApp;
 
     private static FunctionRevision Revision(string id, bool internetAccess) => FunctionRevision.CreateProvisioning(
         id,
@@ -116,7 +122,8 @@ public sealed class FunctionResourceDeploymentAdapterTests
             ImmutableDictionary<string, FunctionSecretReference>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 1, 1, 1, 60, 30),
-        [], InternetAccess: false);
+        [],
+        InternetAccess: false);
 
     private static ResourceDeploymentReconciliationContext Context() => new(
         new ResourceDeploymentReconciliationSnapshot(

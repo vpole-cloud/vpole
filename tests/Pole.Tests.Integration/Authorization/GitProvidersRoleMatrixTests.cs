@@ -16,48 +16,49 @@ public sealed class GitProvidersRoleMatrixTests(
     private const string Connections = "/api/v1/git-provider-connections";
     private const string SourceRepositories = "/api/v1/source-repositories";
 
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "list provider connections",
-            "GET",
-            $"{Connections}/",
-            GitProvidersPermissions.Read,
-            TenantRole.Viewer),
-        new GuardedAction(
-            "begin GitHub installation",
-            "POST",
-            $"{Connections}/github/install",
-            GitProvidersPermissions.Manage,
-            TenantRole.Admin,
-            new { technicalName = "github-matrix" }),
-        new GuardedAction(
-            "complete GitHub installation",
-            "POST",
-            $"{Connections}/github/complete",
-            GitProvidersPermissions.Manage,
-            TenantRole.Admin,
-            new { confirmationToken = new string('a', 43) }),
-        new GuardedAction(
-            "delete provider connection",
-            "DELETE",
-            $"{Connections}/{GuardedAction.NewId()}",
-            GitProvidersPermissions.Manage,
-            TenantRole.Admin),
-        new GuardedAction(
-            "link provider repository",
-            "POST",
-            $"{Connections}/{GuardedAction.NewId()}/repositories/1/links",
-            GitProvidersPermissions.Manage,
-            TenantRole.Admin,
-            new { technicalName = "matrix-repository", branch = "main" }),
-        new GuardedAction(
-            "delete source repository",
-            "DELETE",
-            $"{SourceRepositories}/{GuardedAction.NewId()}",
-            GitProvidersPermissions.Manage,
-            TenantRole.Admin),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "list provider connections",
+                "GET",
+                $"{Connections}/",
+                GitProvidersPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "begin GitHub installation",
+                "POST",
+                $"{Connections}/github/install",
+                GitProvidersPermissions.Manage,
+                TenantRole.Admin,
+                new { technicalName = "github-matrix" }),
+            new GuardedAction(
+                "complete GitHub installation",
+                "POST",
+                $"{Connections}/github/complete",
+                GitProvidersPermissions.Manage,
+                TenantRole.Admin,
+                new { confirmationToken = new string('a', 43) }),
+            new GuardedAction(
+                "delete provider connection",
+                "DELETE",
+                $"{Connections}/{GuardedAction.NewId()}",
+                GitProvidersPermissions.Manage,
+                TenantRole.Admin),
+            new GuardedAction(
+                "link provider repository",
+                "POST",
+                $"{Connections}/{GuardedAction.NewId()}/repositories/1/links",
+                GitProvidersPermissions.Manage,
+                TenantRole.Admin,
+                new { technicalName = "matrix-repository", branch = "main" }),
+            new GuardedAction(
+                "delete source repository",
+                "DELETE",
+                $"{SourceRepositories}/{GuardedAction.NewId()}",
+                GitProvidersPermissions.Manage,
+                TenantRole.Admin),
+        };
 
     [Theory]
     [MemberData(nameof(Actions))]

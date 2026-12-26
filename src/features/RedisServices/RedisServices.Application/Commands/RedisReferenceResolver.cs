@@ -76,10 +76,7 @@ internal sealed class RedisReferenceResolver(
         if (names.Placement.DeploymentTarget is { } targetName)
         {
             if (!ResourceTechnicalName.IsValid(targetName) || await resolveTarget(
-                    new NamedDeploymentTargetRequest(
-                        names.TenantId,
-                        RedisResourceDeployment.ResourceType,
-                        targetName),
+                    new NamedDeploymentTargetRequest(names.TenantId, RedisResourceDeployment.ResourceType, targetName),
                     cancellationToken) is not DeploymentTargetLookupDto target)
                 return Unavailable(RedisReference.DeploymentTarget, targetName);
             targetId = target.Id;
@@ -119,21 +116,21 @@ internal sealed class RedisReferenceResolver(
     {
         var current = selection.Current;
         return await changeCompute(
-            current.Compute.ComputeProfileId,
-            new ChooseComputeProfileRequest(
-                ChooseCompute(selection.AcceptedId, selection.Name),
-                current.DeploymentTargetId,
-                selection.TenantId,
-                RedisResourceDeployment.ResourceType),
-            cancellationToken) switch
-        {
-            ComputeProfileKept => current.Compute,
-            ResolvedComputeProfile compute => compute.ToResourceDeploymentConfiguration(),
-            NamedComputeProfileUnavailable unavailable => Unavailable(
-                RedisReference.ComputeProfile,
-                unavailable.TechnicalName),
-            ComputeProfileResolutionError error => new RedisCommandError(error),
-        };
+                current.Compute.ComputeProfileId,
+                new ChooseComputeProfileRequest(
+                    ChooseCompute(selection.AcceptedId, selection.Name),
+                    current.DeploymentTargetId,
+                    selection.TenantId,
+                    RedisResourceDeployment.ResourceType),
+                cancellationToken) switch
+            {
+                ComputeProfileKept => current.Compute,
+                ResolvedComputeProfile compute => compute.ToResourceDeploymentConfiguration(),
+                NamedComputeProfileUnavailable unavailable => Unavailable(
+                    RedisReference.ComputeProfile,
+                    unavailable.TechnicalName),
+                ComputeProfileResolutionError error => new RedisCommandError(error),
+            };
     }
 
     /// <summary>
@@ -145,8 +142,8 @@ internal sealed class RedisReferenceResolver(
         RedisStorageSpec storage,
         CancellationToken cancellationToken)
     {
-        if (!ResourceTechnicalName.IsValid(storage.Profile) ||
-            await findStorage(storage.Profile, cancellationToken) != redis.Spec.Storage.StorageProfileId)
+        if (!ResourceTechnicalName.IsValid(storage.Profile) || await findStorage(storage.Profile, cancellationToken) !=
+            redis.Spec.Storage.StorageProfileId)
             return new RedisCommandError(new RedisStorageProfileChangeNotAllowed(redis.Id));
 
         if (storage.SizeGb != redis.Spec.Storage.SizeGb)
@@ -176,11 +173,7 @@ internal sealed class RedisReferenceResolver(
         var target = (DeploymentTargetLookupDto)admitted.Value;
 
         var chosenCompute = await chooseCompute(
-            new ChooseComputeProfileRequest(
-                ids.Compute,
-                target.Id,
-                ids.TenantId,
-                RedisResourceDeployment.ResourceType),
+            new ChooseComputeProfileRequest(ids.Compute, target.Id, ids.TenantId, RedisResourceDeployment.ResourceType),
             cancellationToken);
         if (chosenCompute is NamedComputeProfileUnavailable noCompute)
             return Unavailable(RedisReference.ComputeProfile, noCompute.TechnicalName);

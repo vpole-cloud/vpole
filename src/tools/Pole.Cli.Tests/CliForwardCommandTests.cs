@@ -138,9 +138,7 @@ public sealed class CliForwardCommandTests : IDisposable
 
         Assert.Equal(1, await cli.RunAsync(null, ["forward"]));
 
-        Assert.Equal(
-            Lines("You have no Private Access that can be used now in tenant Acme."),
-            cli.Error.ToString());
+        Assert.Equal(Lines("You have no Private Access that can be used now in tenant Acme."), cli.Error.ToString());
     }
 
     [Fact]
@@ -200,8 +198,8 @@ public sealed class CliForwardCommandTests : IDisposable
         var report = new ConnectionFailureReport(
             new CliConsole(TextReader.Null, cli.Output, cli.Error, CanPrompt: false),
             time);
-        const string refused =
-            "The connection was refused: the resource or your access to it is not available now. Run 'pole forward' to see what you can reach.";
+        const string refused
+            = "The connection was refused: the resource or your access to it is not available now. Run 'pole forward' to see what you can reach.";
         const string signIn = "The connection was closed: sign-in is required. Run 'pole login' and retry.";
 
         report.Write(new PrivateAccessRefusedException());
@@ -289,7 +287,14 @@ public sealed class CliForwardCommandTests : IDisposable
             cli.Error.ToString());
 
         // By name it works, and the endpoint shows its ID.
-        cli.ResourceGrants = [new { grantId = "grant-1", resourceDeploymentId = "deployment-1", endpointId = "redis", expiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) }];
+        cli.ResourceGrants =
+        [
+            new
+            {
+                grantId = "grant-1", resourceDeploymentId = "deployment-1", endpointId = "redis",
+                expiresAtUtc = DateTimeOffset.UtcNow.AddHours(1)
+            }
+        ];
         await ForwardAsync(null, ["forward", "redis/cache"]);
         Assert.StartsWith(Lines("Tenant: Acme", "Resource: redis/cache", "Endpoint: redis"), cli.Output.ToString());
     }
@@ -425,7 +430,8 @@ public sealed class CliForwardCommandTests : IDisposable
         cli.OwnGrants = [OwnGrant("grant-1", "redis", "cache", "Redis")];
         await cli.SignInAsync();
 
-        var port = ((IPEndPoint)occupied.LocalEndpoint).Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var port = ((IPEndPoint)occupied.LocalEndpoint).Port.ToString(
+            System.Globalization.CultureInfo.InvariantCulture);
         Assert.Equal(1, await cli.RunAsync(null, ["forward", "--local-port", port]));
 
         Assert.Contains("Could not bind", cli.Error.ToString());
@@ -433,7 +439,10 @@ public sealed class CliForwardCommandTests : IDisposable
     }
 
     /// <summary>Runs until the command listens, optionally opens one local connection, and then stops it.</summary>
-    private async Task ForwardAsync(string? typed, string[] arguments, bool connect = false)
+    private async Task ForwardAsync(
+        string? typed,
+        string[] arguments,
+        bool connect = false)
     {
         using var stop = new CancellationTokenSource();
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -446,7 +455,10 @@ public sealed class CliForwardCommandTests : IDisposable
 
         if (connect)
         {
-            var listening = cli.Output.ToString().Split(Environment.NewLine).Single(line => line.StartsWith("Listening: "));
+            var listening = cli.Output
+                .ToString()
+                .Split(Environment.NewLine)
+                .Single(line => line.StartsWith("Listening: "));
             using var client = new TcpClient();
             await client.ConnectAsync(IPEndPoint.Parse(listening["Listening: ".Length..]), limit.Token);
             // The refused session closes the local connection.

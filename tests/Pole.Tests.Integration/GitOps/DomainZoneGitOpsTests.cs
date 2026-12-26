@@ -67,9 +67,7 @@ public sealed class DomainZoneGitOpsGlobalTests(
         Assert.Equal(0, await DomainZones.CountDocumentsAsync(item => item.Id == zone.Id));
         var records = await Fixture.Database.AuditRecordsForAsync(Data.TenantId, zone.Id);
         Assert.Equal(["pole/domain-zone.created", "pole/domain-zone.deleted"], records.Select(item => item.ActionId));
-        Assert.Equal(
-            new AutomationAuditActorRecord("pole/gitops-source", source, removal.Id, null),
-            records[1].Actor);
+        Assert.Equal(new AutomationAuditActorRecord("pole/gitops-source", source, removal.Id, null), records[1].Actor);
     }
 
     [Fact]

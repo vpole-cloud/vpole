@@ -25,10 +25,12 @@ public sealed class CliConsoleTextTests
 
     // Not an InlineData case: attribute data cannot hold half of a surrogate pair.
     [Fact]
-    public void Safe_value_replaces_half_of_a_surrogate_pair() =>
-        Assert.Equal("a\ufffdb", CliConsoleText.SafeValue(string.Concat("a", '\ud800'.ToString(), "b")));
+    public void Safe_value_replaces_half_of_a_surrogate_pair() => Assert.Equal(
+        "a\ufffdb",
+        CliConsoleText.SafeValue(string.Concat("a", '\ud800'.ToString(), "b")));
 
     [Fact]
-    public void Safe_value_never_cuts_a_character_in_half() =>
-        Assert.Equal("a🚀…", CliConsoleText.SafeValue("a🚀b", maximumLength: 2));
+    public void Safe_value_never_cuts_a_character_in_half() => Assert.Equal(
+        "a🚀…",
+        CliConsoleText.SafeValue("a🚀b", maximumLength: 2));
 }

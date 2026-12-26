@@ -57,7 +57,11 @@ public sealed class RealtimeAccessTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 request.TenantId == Alpha && request.UserId == "viewer"
-                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
+                    ? new TenantMemberSnapshot(
+                        request.TenantId,
+                        request.UserId,
+                        TenantMembershipRole.Viewer,
+                        TestMembership.NoGroupRoles)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
             registry,
             RealtimeAccessFixture.NoResourceGroups);
@@ -97,7 +101,11 @@ public sealed class RealtimeAccessTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 request.TenantId == Alpha && request.UserId == "admin-member"
-                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
+                    ? new TenantMemberSnapshot(
+                        request.TenantId,
+                        request.UserId,
+                        TenantMembershipRole.Viewer,
+                        TestMembership.NoGroupRoles)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
             registry,
             RealtimeAccessFixture.NoResourceGroups);
@@ -108,8 +116,7 @@ public sealed class RealtimeAccessTests
         Assert.False(
             await access.AllowsAsync(IdentityFixture.User(), new RealtimeSubscriptionRequest("catalog"), default));
         Assert.False(await access.AllowsAsync(outsider, new RealtimeSubscriptionRequest("catalog", Alpha), default));
-        Assert.False(
-            await access.AllowsAsync(outsider, new RealtimeSubscriptionRequest("resources", Alpha), default));
+        Assert.False(await access.AllowsAsync(outsider, new RealtimeSubscriptionRequest("resources", Alpha), default));
         Assert.True(await access.AllowsAsync(member, new RealtimeSubscriptionRequest("resources", Alpha), default));
         Assert.False(await access.AllowsAsync(member, new RealtimeSubscriptionRequest("resources", Beta), default));
     }
@@ -144,7 +151,11 @@ public sealed class RealtimeAccessTests
                 request, _,
                 _) => Task.FromResult<LoadTenantMemberOutcome>(
                 request.TenantId == Alpha
-                    ? new TenantMemberSnapshot(request.TenantId, request.UserId, TenantMembershipRole.Viewer, TestMembership.NoGroupRoles)
+                    ? new TenantMemberSnapshot(
+                        request.TenantId,
+                        request.UserId,
+                        TenantMembershipRole.Viewer,
+                        TestMembership.NoGroupRoles)
                     : new TenantMemberMissing(request.TenantId, request.UserId)),
             registry,
             RealtimeAccessFixture.NoResourceGroups);

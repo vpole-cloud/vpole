@@ -36,8 +36,7 @@ public sealed class ComputeProfileResolutionTests(
             ComputeProfileTestData.CreateProfile(
                 target.Id,
                 isDefault: true,
-                tenantAccess: SelectedTenantsComputeProfileAccess.Create(
-                    [ComputeProfileTestData.TenantId])),
+                tenantAccess: SelectedTenantsComputeProfileAccess.Create([ComputeProfileTestData.TenantId])),
             TestAuditActors.User);
         var profile = Assert.IsType<ComputeProfile>(profileOutcome.Value);
         var resolve = host.GetRequiredService<ResolveComputeProfile>();
@@ -141,8 +140,7 @@ public sealed class ComputeProfileResolutionTests(
         var originalOutcome = await create(
             ComputeProfileTestData.CreateProfile(
                 target.Id,
-                tenantAccess: SelectedTenantsComputeProfileAccess.Create(
-                    [ComputeProfileTestData.TenantId])),
+                tenantAccess: SelectedTenantsComputeProfileAccess.Create([ComputeProfileTestData.TenantId])),
             TestAuditActors.User);
         var original = Assert.IsType<ComputeProfile>(originalOutcome.Value);
         var resolvedOutcome = await resolve(
@@ -296,7 +294,9 @@ public sealed class ComputeProfileResolutionTests(
 
     private Task DisableAsync(string id) => Fixture.Database
         .GetCollection<ComputeProfile>("ComputeProfiles")
-        .UpdateOneAsync(ComputeProfileById(id), Builders<ComputeProfile>.Update.Set(profile => profile.IsEnabled, false));
+        .UpdateOneAsync(
+            ComputeProfileById(id),
+            Builders<ComputeProfile>.Update.Set(profile => profile.IsEnabled, false));
 
     private async Task<ComputeProfile> LoadAsync(string id) => await Fixture.Database
         .GetCollection<ComputeProfile>("ComputeProfiles")

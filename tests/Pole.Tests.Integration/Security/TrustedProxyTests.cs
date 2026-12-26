@@ -131,12 +131,21 @@ public sealed class TrustedProxyTests
         return app;
     }
 
-    private static Task<string> ClientAddressAsync(WebApplication app, string peer, string forwardedFor) =>
-        GetAsync(app, "/address", peer, ("X-Forwarded-For", forwardedFor));
+    private static Task<string> ClientAddressAsync(
+        WebApplication app,
+        string peer,
+        string forwardedFor) => GetAsync(app, "/address", peer, ("X-Forwarded-For", forwardedFor));
 
     // The test server's own scheme is http; the proxy forwards the client's.
-    private static Task<string> SchemeAsync(WebApplication app, string peer, string forwardedProto) =>
-        GetAsync(app, "/scheme", peer, ("X-Forwarded-For", Client), ("X-Forwarded-Proto", forwardedProto));
+    private static Task<string> SchemeAsync(
+        WebApplication app,
+        string peer,
+        string forwardedProto) => GetAsync(
+        app,
+        "/scheme",
+        peer,
+        ("X-Forwarded-For", Client),
+        ("X-Forwarded-Proto", forwardedProto));
 
     private static async Task<string> GetAsync(
         WebApplication app,

@@ -24,16 +24,14 @@ internal sealed class WebServiceGroupLocator(
     public Task<string?> LocateAsync(
         TenantReadScope scope,
         string resourceId,
-        CancellationToken cancellationToken) => webServices
-        .Find(WebServiceFilters.VisibleById(scope, resourceId))
+        CancellationToken cancellationToken) => webServices.Find(WebServiceFilters.VisibleById(scope, resourceId))
         .Project(service => (string?)service.ResourceGroupId)
         .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<LocatedResource?> LocateByNameAsync(
         TenantReadScope scope,
         string name,
-        CancellationToken cancellationToken) => await webServices
-        .Find(WebServiceFilters.VisibleByName(scope, name))
+        CancellationToken cancellationToken) => await webServices.Find(WebServiceFilters.VisibleByName(scope, name))
         .Project(service => new LocatedResource(service.Id, service.ResourceGroupId))
         .FirstOrDefaultAsync(cancellationToken);
 }

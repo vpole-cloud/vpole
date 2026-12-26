@@ -34,11 +34,13 @@ public sealed partial class PoleE2EFixture
         var policies = 0;
         foreach (var ns in namespaces)
         {
-            claims += (await KubernetesClient.CoreV1.ListNamespacedPersistentVolumeClaimAsync(ns, cancellationToken: ct))
+            claims
+                += (await KubernetesClient.CoreV1.ListNamespacedPersistentVolumeClaimAsync(ns, cancellationToken: ct))
                 .Items.Count;
-            ingresses += (await KubernetesClient.NetworkingV1.ListNamespacedIngressAsync(ns, cancellationToken: ct)).Items
-                .Count;
-            policies += (await KubernetesClient.NetworkingV1.ListNamespacedNetworkPolicyAsync(ns, cancellationToken: ct))
+            ingresses += (await KubernetesClient.NetworkingV1.ListNamespacedIngressAsync(ns, cancellationToken: ct))
+                .Items.Count;
+            policies
+                += (await KubernetesClient.NetworkingV1.ListNamespacedNetworkPolicyAsync(ns, cancellationToken: ct))
                 .Items.Count;
         }
 

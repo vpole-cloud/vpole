@@ -41,7 +41,11 @@ public sealed class SeaweedFSGroupOwnershipTests
     public void A_bucket_replacement_cannot_move_the_bucket_to_another_instance()
     {
         var service = NewService();
-        var bucket = SeaweedFSBucket.Create(service.TenantId, service.Id, "assets", ObjectId.GenerateNewId().ToString());
+        var bucket = SeaweedFSBucket.Create(
+            service.TenantId,
+            service.Id,
+            "assets",
+            ObjectId.GenerateNewId().ToString());
         var moved = bucket with { SeaweedFSId = ObjectId.GenerateNewId().ToString() };
 
         var error = Assert.Throws<InvalidOperationException>(() =>

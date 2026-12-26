@@ -32,7 +32,8 @@ public sealed class SeaweedFSChangeEndpointTests(
         // The test server drops an empty header, which Kestrel passes on; ResourceETagTests covers it.
         foreach (var stale in new[]
                  {
-                     $"\"{instance.Id}.{instance.Revision + 1}\"", $"\"{ObjectId.GenerateNewId()}.{instance.Revision}\"",
+                     $"\"{instance.Id}.{instance.Revision + 1}\"",
+                     $"\"{ObjectId.GenerateNewId()}.{instance.Revision}\"",
                      "W/" + current, "\"1\"",
                  })
         {
@@ -83,11 +84,16 @@ public sealed class SeaweedFSChangeEndpointTests(
         foreach (var (field, body) in new (string, object)[]
                  {
                      ("mode", new { tags = Tags(), mode = "Replicated" }),
-                     ("storage.sizeGb",
-                         new { tags = Tags(), storage = new { sizeGb = size + 1, profile = SeaweedFSTestData.StorageProfileName } }),
+                     ("storage.sizeGb", new
+                     {
+                         tags = Tags(),
+                         storage = new { sizeGb = size + 1, profile = SeaweedFSTestData.StorageProfileName }
+                     }),
                      ("storage.profile", new { tags = Tags(), storage = new { sizeGb = size, profile = "missing" } }),
-                     ("storage.profile", new { tags = Tags(), storage = new { sizeGb = size, profile = "Not a name" } }),
-                     ("placement.computeProfile", new { tags = Tags(), placement = new { computeProfile = "missing" } }),
+                     ("storage.profile",
+                         new { tags = Tags(), storage = new { sizeGb = size, profile = "Not a name" } }),
+                     ("placement.computeProfile",
+                         new { tags = Tags(), placement = new { computeProfile = "missing" } }),
                      ("metadata.postgresCluster", new { tags = Tags(), metadata = new { postgresCluster = "other" } }),
                  })
         {
@@ -126,7 +132,10 @@ public sealed class SeaweedFSChangeEndpointTests(
 
         await AssertAcceptedAsync(DeleteAsync(client, Name), instance.Id);
         var deleting = await Case.LoadInstanceAsync(instance.Id);
-        await AssertProblemAsync(ChangeAsync(client, Name, Blue), HttpStatusCode.Conflict, "seaweedfs.update-unavailable");
+        await AssertProblemAsync(
+            ChangeAsync(client, Name, Blue),
+            HttpStatusCode.Conflict,
+            "seaweedfs.update-unavailable");
         await AssertProblemAsync(
             RestoreAsync(client, Name, ETag(instance)),
             HttpStatusCode.PreconditionFailed,
@@ -215,9 +224,7 @@ public sealed class SeaweedFSChangeEndpointTests(
         await AssertAcceptedAsync(ChangeAsync(client, Name, new { tags = instance.Tags }), instance.Id);
 
         Assert.IsType<ActiveSeaweedFSLifecycle>((await Case.LoadInstanceAsync(instance.Id)).Lifecycle);
-        var record = Assert.Single(
-            await Case.AuditRecordsAsync(),
-            item => item.ActionId == "pole/seaweedfs.updated");
+        var record = Assert.Single(await Case.AuditRecordsAsync(), item => item.ActionId == "pole/seaweedfs.updated");
         Assert.Empty(record.Changes);
     }
 

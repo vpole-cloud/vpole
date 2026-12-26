@@ -13,28 +13,29 @@ public sealed class WebServicesRoleMatrixTests(
     MongoReplicaSetFixture fixture
 ) : RoleMatrixTestBase(fixture)
 {
-    public static TheoryData<GuardedAction> Actions => new()
-    {
-        new GuardedAction(
-            "create deployment token",
-            "POST",
-            $"/api/v1/web-services/{ServicePlaceholder}/deployment-tokens",
-            WebServicesPermissions.DeploymentTokensManage,
-            TenantRole.Admin,
-            new { name = "ci" }),
-        new GuardedAction(
-            "revoke deployment token",
-            "DELETE",
-            $"/api/v1/web-services/{ServicePlaceholder}/deployment-tokens/{GuardedAction.NewId()}",
-            WebServicesPermissions.DeploymentTokensManage,
-            TenantRole.Admin),
-        new GuardedAction(
-            "delete web service",
-            "DELETE",
-            $"/api/v1/web-services/{ServicePlaceholder}",
-            WebServicesPermissions.Delete,
-            TenantRole.Member),
-    };
+    public static TheoryData<GuardedAction> Actions =>
+        new()
+        {
+            new GuardedAction(
+                "create deployment token",
+                "POST",
+                $"/api/v1/web-services/{ServicePlaceholder}/deployment-tokens",
+                WebServicesPermissions.DeploymentTokensManage,
+                TenantRole.Admin,
+                new { name = "ci" }),
+            new GuardedAction(
+                "revoke deployment token",
+                "DELETE",
+                $"/api/v1/web-services/{ServicePlaceholder}/deployment-tokens/{GuardedAction.NewId()}",
+                WebServicesPermissions.DeploymentTokensManage,
+                TenantRole.Admin),
+            new GuardedAction(
+                "delete web service",
+                "DELETE",
+                $"/api/v1/web-services/{ServicePlaceholder}",
+                WebServicesPermissions.Delete,
+                TenantRole.Member),
+        };
 
     private const string ServicePlaceholder = "{service}";
 

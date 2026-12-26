@@ -194,7 +194,8 @@ public sealed class TelemetryDeclarationTests(
         Assert.Equal(0, await Inventory.CountDocumentsAsync(item => item.SourceId == source));
         var removals = (await Fixture.Database.AuditRecordsForAsync(Data.TenantId, destination.Id))
             .Concat(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, service.Id))
-            .Where(record => record.ActionId is "pole/telemetry-destination.deleted" or "pole/telemetry-binding.removed")
+            .Where(record =>
+                record.ActionId is "pole/telemetry-destination.deleted" or "pole/telemetry-binding.removed")
             .DistinctBy(record => record.Id)
             .OrderBy(record => record.OccurredAtUtc)
             .ToList();
@@ -266,9 +267,12 @@ public sealed class TelemetryDeclarationTests(
         await Apply(files);
         await SupplyTelemetryAsync("authorization");
         await AssertAppliedAsync(files);
-        var delivery = DestinationDelivery.Create((await DestinationAsync()).Id, new TelemetrySignals(true, false, false));
+        var delivery = DestinationDelivery.Create(
+            (await DestinationAsync()).Id,
+            new TelemetrySignals(true, false, false));
         if (groupDefault)
-            await Fixture.Database.GetCollection<TelemetryGroupDefault>("TelemetryGroupDefaults")
+            await Fixture.Database
+                .GetCollection<TelemetryGroupDefault>("TelemetryGroupDefaults")
                 .InsertOneAsync(
                     TelemetryBindingFactory.CreateGroupDefault(
                         Data.TenantId,
@@ -278,7 +282,8 @@ public sealed class TelemetryDeclarationTests(
         else
             await Bindings.InsertOneAsync(UserBinding(service, delivery));
 
-        var owner = (await Services.GetRequiredService<GitRepositorySources>().LoadAsync(Data.TenantId, source, default))!;
+        var owner
+            = (await Services.GetRequiredService<GitRepositorySources>().LoadAsync(Data.TenantId, source, default))!;
         repository.Publish(owner.Repository.ExternalRepositoryId, [], "remove");
         var preview = await Services.GetRequiredService<GitLifecyclePreviews>()
             .CreateAsync(
@@ -292,7 +297,11 @@ public sealed class TelemetryDeclarationTests(
     }
 
     [Theory]
-    [InlineData(DestinationFile, "endpoint: https://otlp.example", "endpoint: http://otlp.example", "spec.external.tls")]
+    [InlineData(
+        DestinationFile,
+        "endpoint: https://otlp.example",
+        "endpoint: http://otlp.example",
+        "spec.external.tls")]
     [InlineData(DestinationFile, "protocol: Grpc", "protocol: 0", "")]
     [InlineData(DestinationFile, "name: Authorization", "name: content-type", "spec.external.headers")]
     [InlineData(
@@ -312,7 +321,11 @@ public sealed class TelemetryDeclarationTests(
         "logs: true, metrics: true, traces: true",
         "logs: false, metrics: false, traces: false",
         "spec.signals")]
-    public void Invalid_specs_are_rejected_at_their_field(string path, string valid, string invalid, string field)
+    public void Invalid_specs_are_rejected_at_their_field(
+        string path,
+        string valid,
+        string invalid,
+        string field)
     {
         var files = ReadExample("telemetry")
             .Select(file => file.Path == path ? file with { Content = file.Content.Replace(valid, invalid) } : file)
@@ -366,7 +379,10 @@ public sealed class TelemetryDeclarationTests(
 
         var run = await ConfirmRemovalAsync(
             files.Select(file => file.Path == DestinationFile
-                    ? file with { Content = file.Content.Replace("resourceGroup: observability", "resourceGroup: other") }
+                    ? file with
+                    {
+                        Content = file.Content.Replace("resourceGroup: observability", "resourceGroup: other")
+                    }
                     : file)
                 .ToArray(),
             "move");
@@ -399,9 +415,7 @@ public sealed class TelemetryDeclarationTests(
         {
             Path = "manifests/second.yaml", Content = duplicate.Content.Replace("demo-api-telemetry", "second"),
         };
-        Assert.Contains(
-            compiler.Compile([.. files, second]).Diagnostics,
-            item => item.Code == "DuplicateRelationship");
+        Assert.Contains(compiler.Compile([.. files, second]).Diagnostics, item => item.Code == "DuplicateRelationship");
     }
 
     private async Task<WebService> ApplyServiceAsync()
@@ -444,10 +458,13 @@ public sealed class TelemetryDeclarationTests(
     }
 
     private async Task<string[]> DiagnosticsAsync() =>
-        [.. (await Pipeline.LatestAsync(source)).Diagnostics.Select(item => item.Code).Distinct()];
+    [
+        .. (await Pipeline.LatestAsync(source)).Diagnostics.Select(item => item.Code).Distinct()
+    ];
 
-    private Task<Secret> TelemetrySecretAsync() =>
-        Secrets.Find(item => item.TenantId == Data.TenantId && item.Name == "otlp-credentials").SingleAsync();
+    private Task<Secret> TelemetrySecretAsync() => Secrets
+        .Find(item => item.TenantId == Data.TenantId && item.Name == "otlp-credentials")
+        .SingleAsync();
 
     private Task<TelemetryDestination> DestinationAsync() =>
         Destinations.Find(item => item.TenantId == Data.TenantId).SingleAsync();
@@ -466,12 +483,14 @@ public sealed class TelemetryDeclarationTests(
             null,
             new TelemetryBindingFactory.CreateOptions(Id(), DateTime.UtcNow));
 
-    private static ManifestFile[] WithSpec(ManifestFile[] files, string path, params string[] fields) => files
-        .Select(file => file.Path == path
+    private static ManifestFile[] WithSpec(
+        ManifestFile[] files,
+        string path,
+        params string[] fields) => files.Select(file => file.Path == path
             ? file with
             {
-                Content = file.Content[..file.Content.IndexOf("spec:", StringComparison.Ordinal)] +
-                "spec:\n  " + string.Join("\n  ", fields) + "\n",
+                Content = file.Content[..file.Content.IndexOf("spec:", StringComparison.Ordinal)] + "spec:\n  " +
+                string.Join("\n  ", fields) + "\n",
             }
             : file)
         .ToArray();

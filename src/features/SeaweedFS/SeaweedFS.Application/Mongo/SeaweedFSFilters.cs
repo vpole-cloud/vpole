@@ -88,9 +88,7 @@ internal static class SeaweedFSFilters
         Builders<SeaweedFSService>.Filter.Eq(x => x.ReservesName, true);
 
     /// <summary>The user-facing list: instances that reserve their name, in the read scope's tenant and groups.</summary>
-    public static FilterDefinition<SeaweedFSService> PublicList(
-        TenantReadScope scope,
-        string? search)
+    public static FilterDefinition<SeaweedFSService> PublicList(TenantReadScope scope, string? search)
     {
         var f = Builders<SeaweedFSService>.Filter;
         var filter = f.ForReadScope(scope) & f.Eq(x => x.ReservesName, true);

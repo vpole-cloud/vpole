@@ -165,12 +165,7 @@ public abstract class ObservationCoordinator<TKey, TContext, TOwner>(
             var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
             owners.Add(
                 key,
-                new RunningOwner(
-                    context,
-                    ownership,
-                    startedAt,
-                    lifetime,
-                    RunOwnerAsync(context, ownership, lifetime)));
+                new RunningOwner(context, ownership, startedAt, lifetime, RunOwnerAsync(context, ownership, lifetime)));
         }
     }
 

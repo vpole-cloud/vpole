@@ -64,8 +64,9 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
             : new AutomationCommandNotCovered();
     }
 
-    private IMediatorRejection? AuthorizePlatform() =>
-        actors.Current is UserActor { IsPlatformAdministrator: true } ? null : new TenantPlatformAdminRequired();
+    private IMediatorRejection? AuthorizePlatform() => actors.Current is UserActor { IsPlatformAdministrator: true }
+        ? null
+        : new TenantPlatformAdminRequired();
 
     private async Task<IMediatorRejection?> AuthorizeTenantAsync(
         ITenantOperation operation,
@@ -134,8 +135,7 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
     };
 
     private static RequestValidationRejected Unsupported(IEnumerable<ResourceGroupTargetTypeUnknown> types) => new(
-        types
-            .GroupBy(type => type.Field, StringComparer.Ordinal)
+        types.GroupBy(type => type.Field, StringComparer.Ordinal)
             .ToDictionary(
                 field => field.Key,
                 field => field.Select(type => $"Resource type '{type.ResourceTypeName}' is not supported.").ToArray(),
@@ -173,20 +173,20 @@ public sealed class TenantAuthorizationBehavior<TRequest, TResponse>(
 
         var access = declaration switch
         {
-            { Kind: ResourceGroupDeclarationKind.Resource, ResourceType: { } resource } =>
-                await resourceGroups.AuthorizeResourceAsync(
+            { Kind: ResourceGroupDeclarationKind.Resource, ResourceType: { } resource } => await
+                resourceGroups.AuthorizeResourceAsync(
                     resource,
                     ResourceGroupDeclarations.ResourceIdOf(operation, resource),
                     permission,
                     cancellationToken),
-            { Kind: ResourceGroupDeclarationKind.ResourceByName, ResourceType: { } resource } =>
-                await resourceGroups.AuthorizeResourceByNameAsync(
+            { Kind: ResourceGroupDeclarationKind.ResourceByName, ResourceType: { } resource } => await
+                resourceGroups.AuthorizeResourceByNameAsync(
                     (ITenantResourceByNameOperation)operation,
                     resource,
                     permission,
                     cancellationToken),
-            { Kind: ResourceGroupDeclarationKind.ResourceGroupByName } =>
-                await resourceGroups.AuthorizeResourceGroupByNameAsync(
+            { Kind: ResourceGroupDeclarationKind.ResourceGroupByName } => await
+                resourceGroups.AuthorizeResourceGroupByNameAsync(
                     (ITenantResourceGroupByNameTarget)operation,
                     permission,
                     cancellationToken),

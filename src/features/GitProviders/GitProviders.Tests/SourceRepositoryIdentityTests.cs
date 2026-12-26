@@ -64,7 +64,9 @@ public sealed class SourceRepositoryIdentityTests
                 return Task.FromResult<ResolveProviderRepositoryOutcome>(
                     new ResolvedProviderRepository(Remote, Commit));
             },
-            (repository, _, _) =>
+            (
+                repository, _,
+                _) =>
             {
                 persisted = repository;
                 return Task.FromResult<PersistLinkedSourceRepositoryOutcome>(repository);
@@ -87,7 +89,9 @@ public sealed class SourceRepositoryIdentityTests
     {
         var handler = new LinkProviderRepositoryHandler(
             (_, _) => Task.FromResult<ResolveProviderRepositoryOutcome>(new SourceRepositoryBranchNotFound("missing")),
-            (_, _, _) => throw new InvalidOperationException("Persistence must not run after failed resolution."));
+            (
+                _, _,
+                _) => throw new InvalidOperationException("Persistence must not run after failed resolution."));
         var result = await handler.HandleAsync(
             new LinkProviderRepositoryRequest(
                 "connection",

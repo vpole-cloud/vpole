@@ -26,8 +26,7 @@ internal static class ConsoleAddress
         string.Join('/', new[] { view, page, section }.Where(part => !string.IsNullOrEmpty(part)))).ToString();
 
     /// <summary>The part after the view: a resource ID, <see cref="New" /> or <see cref="List" />.</summary>
-    public static string Page(string url) =>
-        Uri.UnescapeDataString(Segments(url).ElementAtOrDefault(1) ?? List);
+    public static string Page(string url) => Uri.UnescapeDataString(Segments(url).ElementAtOrDefault(1) ?? List);
 
     /// <summary>The section that the address names, or null when it opens the first one.</summary>
     public static string? Section(string url) => Segments(url).ElementAtOrDefault(2);

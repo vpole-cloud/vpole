@@ -359,11 +359,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 ct);
             Assert.Equal("Unavailable", Text(outage.GetProperty("diagnostics"), "kind"));
             // Pole's own state does not depend on the connection to the cluster.
-            var stored = await SendAsync(
-                HttpMethod.Get,
-                $"/api/v1/redis-services/{Text(redis, "redisId")}",
-                null,
-                ct);
+            var stored = await SendAsync(HttpMethod.Get, $"/api/v1/redis-services/{Text(redis, "redisId")}", null, ct);
             Assert.Equal("Applied", Text(stored.GetProperty("placement"), "status"));
             relay.Resume();
             await page.GetByRole(
@@ -672,7 +668,10 @@ public sealed class RuntimeLogsBrowserE2ETests(
         }
     }
 
-    private async Task DeleteRedisAsync(string name, string id, CancellationToken ct)
+    private async Task DeleteRedisAsync(
+        string name,
+        string id,
+        CancellationToken ct)
     {
         using var timing = _timings.Measure("e2e.cleanup.DeleteRedisAsync");
         await DeleteAsync($"/api/v1/redis-services/{name}", ct);

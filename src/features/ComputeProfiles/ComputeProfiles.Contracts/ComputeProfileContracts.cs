@@ -121,8 +121,7 @@ public static class ComputeProfileResolutionErrorExtensions
         ComputeProfileNotFound => true,
         ComputeProfileUnavailable unavailable => unavailable.Reason switch
         {
-            ComputeProfileUnavailableReason.Disabled
-                or ComputeProfileUnavailableReason.ResourceTypeNotAllowed
+            ComputeProfileUnavailableReason.Disabled or ComputeProfileUnavailableReason.ResourceTypeNotAllowed
                 or ComputeProfileUnavailableReason.TenantNotAllowed => true,
             ComputeProfileUnavailableReason.DeploymentTargetNotConfigured => false,
             _ => throw new ArgumentOutOfRangeException(nameof(error)),

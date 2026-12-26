@@ -66,9 +66,8 @@ internal sealed class CreateRedisHandler(
 {
     public async Task<RedisCommandOutcome> HandleAsync(CreateRedis command, CancellationToken cancellationToken)
     {
-        var groupId = authorizedNames.IdOf(command, actors.Current) ??
-            throw new InvalidOperationException(
-                $"An automation actor creates a service through {nameof(PrepareRedis)}, with the IDs it accepted.");
+        var groupId = authorizedNames.IdOf(command, actors.Current) ?? throw new InvalidOperationException(
+            $"An automation actor creates a service through {nameof(PrepareRedis)}, with the IDs it accepted.");
         var resolved = await references.ResolveAsync(
             new NamedRedisReferences(
                 command.TenantId,

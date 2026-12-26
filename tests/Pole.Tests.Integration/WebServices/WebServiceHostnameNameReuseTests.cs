@@ -33,7 +33,9 @@ public sealed class WebServiceHostnameNameReuseTests(
                 provider =>
                 {
                     var load = (LoadWebServiceById)registered.ImplementationFactory!(provider);
-                    LoadWebServiceById reusing = async (tenantId, id, ct) =>
+                    LoadWebServiceById reusing = async (
+                        tenantId, id,
+                        ct) =>
                     {
                         if (_reuse)
                             await GiveTheNameToAnotherServiceAsync(id, ct);
@@ -67,7 +69,8 @@ public sealed class WebServiceHostnameNameReuseTests(
                 Data.TenantId,
                 Data.User))).AssertHandlerOutcome();
         var removed = (await Mediator.Send(
-            new DeleteWebServiceHostnameRequest("reused", generated.Id, Data.TenantId, Data.User))).AssertHandlerOutcome();
+                new DeleteWebServiceHostnameRequest("reused", generated.Id, Data.TenantId, Data.User)))
+            .AssertHandlerOutcome();
 
         foreach (var value in new[] { added.Value, removed.Value })
             Assert.Equal(new WebServiceNameNotFound("reused"), Assert.IsType<WebServiceHostnameError>(value).Value);

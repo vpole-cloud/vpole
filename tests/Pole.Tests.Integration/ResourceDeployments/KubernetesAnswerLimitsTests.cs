@@ -134,9 +134,8 @@ public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
         using var client = CreateClient();
         var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = KubernetesWatchHeaders.Begin(opened.SetResult, CancellationToken.None);
-        await using var events = client.CoreV1.WatchListNamespacedConfigMapAsync(
-                "apps",
-                resourceVersion: _api.ResourceVersion.ToString())
+        await using var events = client.CoreV1
+            .WatchListNamespacedConfigMapAsync("apps", resourceVersion: _api.ResourceVersion.ToString())
             .GetAsyncEnumerator();
         var first = events.MoveNextAsync().AsTask();
         await opened.Task.WaitAsync(TestLimit);
@@ -162,8 +161,8 @@ public sealed class KubernetesAnswerLimitsTests : IAsyncLifetime
         using var client = CreateClient();
         var body = Respond(HttpStatusCode.OK);
         // The headers of a followed log arrive before its first line.
-        await using var log = await client.CoreV1.ReadNamespacedPodLogAsync("web-1", "apps", follow: true)
-            .WaitAsync(TestLimit);
+        await using var log
+            = await client.CoreV1.ReadNamespacedPodLogAsync("web-1", "apps", follow: true).WaitAsync(TestLimit);
         using var reader = new StreamReader(log);
         var line = reader.ReadLineAsync();
         await Task.Delay(HeadersLimit + Limit);

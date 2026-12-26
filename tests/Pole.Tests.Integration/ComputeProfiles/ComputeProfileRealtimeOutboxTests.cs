@@ -43,10 +43,8 @@ public sealed class ComputeProfileRealtimeOutboxTests(
             UpdatedAtUtc = profile.UpdatedAtUtc.AddSeconds(1),
         };
         Assert.IsType<ComputeProfile>(
-            (await host.GetRequiredService<PersistUpdatedComputeProfile>()(
-                profile,
-                replacement,
-                TestAuditActors.User)).Value);
+            (await host.GetRequiredService<PersistUpdatedComputeProfile>()(profile, replacement, TestAuditActors.User))
+            .Value);
         Assert.IsType<ComputeProfileDeleted>(
             (await host.GetRequiredService<DeleteComputeProfile>()(profile.Id, 2, TestAuditActors.User)).Value);
         var messages = await Fixture.DbContext
@@ -84,9 +82,8 @@ public sealed class ComputeProfileRealtimeOutboxTests(
         using var host = new ComputeProfilePersistenceTestHost(Fixture);
         var originalDefault = ComputeProfileTestData.CreateProfile(firstTarget.Id, isDefault: true);
         Assert.IsType<ComputeProfile>(
-            (await host.GetRequiredService<PersistCreatedComputeProfile>()(
-                originalDefault,
-                TestAuditActors.User)).Value);
+            (await host.GetRequiredService<PersistCreatedComputeProfile>()(originalDefault, TestAuditActors.User))
+            .Value);
         var candidate = ComputeProfileTestData.CreateProfile(secondTarget.Id);
         if (operation != "create")
             Assert.IsType<ComputeProfile>(

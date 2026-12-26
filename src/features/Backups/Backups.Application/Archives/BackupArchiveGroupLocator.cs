@@ -25,8 +25,7 @@ internal sealed class BackupArchiveGroupLocator(
     public Task<string?> LocateAsync(
         TenantReadScope scope,
         string resourceId,
-        CancellationToken cancellationToken) => archives
-        .Find(BackupArchiveFilters.VisibleById(scope, resourceId))
+        CancellationToken cancellationToken) => archives.Find(BackupArchiveFilters.VisibleById(scope, resourceId))
         .Project(archive => (string?)archive.Placement.ResourceGroupId)
         .FirstOrDefaultAsync(cancellationToken);
 }

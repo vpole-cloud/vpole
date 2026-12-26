@@ -18,7 +18,10 @@ public sealed class UserActorMiddlewareTests
     {
         var actors = await InvokeAsync(
             new ClaimsIdentity(
-                [new Claim(Claims.UserId, "user-1"), new Claim(Claims.Email, "a@b.test"), new Claim(Claims.Roles, role)],
+                [
+                    new Claim(Claims.UserId, "user-1"), new Claim(Claims.Email, "a@b.test"),
+                    new Claim(Claims.Roles, role)
+                ],
                 "test"));
 
         Assert.Equal(new UserActor("user-1", "a@b.test", administrator), actors.Current);
@@ -28,9 +31,12 @@ public sealed class UserActorMiddlewareTests
     public async Task ACallerWithoutAnIdentifiedUserIsAnonymous()
     {
         Assert.IsType<AnonymousActor>((await InvokeAsync(new ClaimsIdentity())).Current);
-        Assert.IsType<AnonymousActor>((await InvokeAsync(new ClaimsIdentity([new Claim(Claims.UserId, "user-1")]))).Current);
-        Assert.IsType<AnonymousActor>((await InvokeAsync(new ClaimsIdentity([new Claim(Claims.Roles, Roles.Admin)], "test"))).Current);
-        Assert.IsType<AnonymousActor>((await InvokeAsync(new ClaimsIdentity([new Claim(Claims.UserId, " ")], "test"))).Current);
+        Assert.IsType<AnonymousActor>(
+            (await InvokeAsync(new ClaimsIdentity([new Claim(Claims.UserId, "user-1")]))).Current);
+        Assert.IsType<AnonymousActor>(
+            (await InvokeAsync(new ClaimsIdentity([new Claim(Claims.Roles, Roles.Admin)], "test"))).Current);
+        Assert.IsType<AnonymousActor>(
+            (await InvokeAsync(new ClaimsIdentity([new Claim(Claims.UserId, " ")], "test"))).Current);
     }
 
     [Fact]

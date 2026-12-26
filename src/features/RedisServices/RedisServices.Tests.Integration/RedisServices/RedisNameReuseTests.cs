@@ -22,7 +22,9 @@ public sealed class RedisNameReuseTests(
     protected override void ConfigureServices(IServiceCollection services)
     {
         var load = services.Last(item => item.ServiceType == typeof(LoadRedisByName)).ImplementationFactory!;
-        services.AddScoped<LoadRedisByName>(provider => async (tenantId, name, ct) =>
+        services.AddScoped<LoadRedisByName>(provider => async (
+            tenantId, name,
+            ct) =>
         {
             if (_reuse)
             {

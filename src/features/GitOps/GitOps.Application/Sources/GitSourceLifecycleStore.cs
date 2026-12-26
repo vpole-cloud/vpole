@@ -127,55 +127,55 @@ public sealed class GitSourceLifecycleStore(
         },
         ct);
 
-    public Task<DeleteGitSourceOutcome> DeleteAsync(DeleteGitSource request, AuditActor actor, CancellationToken ct) =>
-        transactions.InvokeOutcomeAsync<DeleteGitSourceOutcome>(
-            async (tx, token) =>
-            {
-                var source = await sources.Find(
-                        tx.Session,
-                        GitRepositoryFilters.Source(request.TenantId, request.SourceId))
-                    .FirstOrDefaultAsync(token);
-                if (source is null)
-                    return tx.Abort(new GitSourceNotFound());
+    public Task<DeleteGitSourceOutcome> DeleteAsync(
+        DeleteGitSource request,
+        AuditActor actor,
+        CancellationToken ct) => transactions.InvokeOutcomeAsync<DeleteGitSourceOutcome>(
+        async (tx, token) =>
+        {
+            var source = await sources.Find(tx.Session, GitRepositoryFilters.Source(request.TenantId, request.SourceId))
+                .FirstOrDefaultAsync(token);
+            if (source is null)
+                return tx.Abort(new GitSourceNotFound());
 
-                if (source.Activity == GitSourceActivity.Deleted)
-                    return tx.Commit(new GitSourceDeletionRecorded());
-
-                if (source.Revision != request.ExpectedRevision)
-                    return tx.Abort(new GitSourceRevisionConflict());
-
-                var owned = await inventory.CountDocumentsAsync(
-                    tx.Session,
-                    ManagedDeclarationFilters.SourceInventory(source.TenantId, source.Id),
-                    cancellationToken: token);
-                if (owned != 0)
-                    return tx.Abort(new GitSourceDetachRequired(owned));
-
-                var state = await states.Find(tx.Session, GitRepositoryFilters.State(source.TenantId, source.Id))
-                    .SingleAsync(token);
-                if (source.Activity == GitSourceActivity.Detaching || state.CurrentRun is not null ||
-                    state.RequestedGeneration != state.CompletedGeneration)
-                    return tx.Abort(new GitSourceBusy());
-
-                // Every ownership claim writes the same synchronization root. This write serializes
-                // the empty-inventory observation with concurrent execution and new ownership.
-                await states.ReplaceOneAsync(
-                    tx.Session,
-                    GitRepositoryFilters.State(source.TenantId, source.Id),
-                    StopWork(state),
-                    cancellationToken: token);
-                await sources.ReplaceOneAsync(
-                    tx.Session,
-                    GitRepositoryFilters.Source(source.TenantId, source.Id),
-                    source.Delete(owned),
-                    cancellationToken: token);
-                await appendAuditRecord(
-                    GitOpsSourceAudit.Record(GitOpsSourceAudit.Deleted, source, actor),
-                    tx.Session,
-                    token);
+            if (source.Activity == GitSourceActivity.Deleted)
                 return tx.Commit(new GitSourceDeletionRecorded());
-            },
-            ct);
+
+            if (source.Revision != request.ExpectedRevision)
+                return tx.Abort(new GitSourceRevisionConflict());
+
+            var owned = await inventory.CountDocumentsAsync(
+                tx.Session,
+                ManagedDeclarationFilters.SourceInventory(source.TenantId, source.Id),
+                cancellationToken: token);
+            if (owned != 0)
+                return tx.Abort(new GitSourceDetachRequired(owned));
+
+            var state = await states.Find(tx.Session, GitRepositoryFilters.State(source.TenantId, source.Id))
+                .SingleAsync(token);
+            if (source.Activity == GitSourceActivity.Detaching || state.CurrentRun is not null ||
+                state.RequestedGeneration != state.CompletedGeneration)
+                return tx.Abort(new GitSourceBusy());
+
+            // Every ownership claim writes the same synchronization root. This write serializes
+            // the empty-inventory observation with concurrent execution and new ownership.
+            await states.ReplaceOneAsync(
+                tx.Session,
+                GitRepositoryFilters.State(source.TenantId, source.Id),
+                StopWork(state),
+                cancellationToken: token);
+            await sources.ReplaceOneAsync(
+                tx.Session,
+                GitRepositoryFilters.Source(source.TenantId, source.Id),
+                source.Delete(owned),
+                cancellationToken: token);
+            await appendAuditRecord(
+                GitOpsSourceAudit.Record(GitOpsSourceAudit.Deleted, source, actor),
+                tx.Session,
+                token);
+            return tx.Commit(new GitSourceDeletionRecorded());
+        },
+        ct);
 
     private Task SupersedeAsync(
         RepositorySource source,

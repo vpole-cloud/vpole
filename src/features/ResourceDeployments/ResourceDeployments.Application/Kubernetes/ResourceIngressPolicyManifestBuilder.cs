@@ -41,7 +41,9 @@ internal static class ResourceIngressPolicyManifestBuilder
         {
             ApiVersion = "networking.k8s.io/v1",
             Kind = "NetworkPolicy",
-            Metadata = ResourcePolicyMetadata.Create(KubernetesResourceIngressPolicyManager.Identity(request), request.Purpose),
+            Metadata = ResourcePolicyMetadata.Create(
+                KubernetesResourceIngressPolicyManager.Identity(request),
+                request.Purpose),
             Spec = new V1NetworkPolicySpec
             {
                 PodSelector = new V1LabelSelector

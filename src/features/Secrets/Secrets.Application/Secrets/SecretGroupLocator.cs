@@ -21,8 +21,7 @@ internal sealed class SecretGroupLocator(
     public Task<string?> LocateAsync(
         TenantReadScope scope,
         string resourceId,
-        CancellationToken cancellationToken) => secrets
-        .Find(SecretFilters.VisibleById(scope, resourceId))
+        CancellationToken cancellationToken) => secrets.Find(SecretFilters.VisibleById(scope, resourceId))
         .Project(secret => (string?)secret.ResourceGroupId)
         .FirstOrDefaultAsync(cancellationToken);
 }

@@ -212,8 +212,9 @@ public sealed class PrivateAccessTcpRelayTests
         PrivateAccessFrameKind heldKind
     ) : WebSocket
     {
-        private readonly TaskCompletionSource<byte[]> challenge =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<byte[]> challenge = new(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
         private readonly TaskCompletionSource pumpReceiving = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource aborted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int receives;

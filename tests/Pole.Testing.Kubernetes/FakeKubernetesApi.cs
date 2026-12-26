@@ -116,21 +116,30 @@ public sealed partial class FakeKubernetesApi
     /// Answers matching requests with <paramref name="body"/> instead of handling them, for responses a
     /// real API server would not produce.
     /// </summary>
-    public void Respond(Func<FakeKubernetesRequest, bool> match, HttpStatusCode status, string body, int times = 1)
+    public void Respond(
+        Func<FakeKubernetesRequest, bool> match,
+        HttpStatusCode status,
+        string body,
+        int times = 1)
     {
         var response = new FakeKubernetesResponse(status, Json, body, null);
         lock (_lock)
-            _interceptions.Add(new Interception(match, FakeKubernetesGatePoint.BeforeHandling, times, response, null, null));
+            _interceptions.Add(
+                new Interception(match, FakeKubernetesGatePoint.BeforeHandling, times, response, null, null));
     }
 
     /// <summary>
     /// Answers the next matching request with a body that the test writes itself, so that it can stall or break off.
     /// </summary>
-    public void Respond(Func<FakeKubernetesRequest, bool> match, HttpStatusCode status, Stream body)
+    public void Respond(
+        Func<FakeKubernetesRequest, bool> match,
+        HttpStatusCode status,
+        Stream body)
     {
         var response = new FakeKubernetesResponse(status, Json, null, body);
         lock (_lock)
-            _interceptions.Add(new Interception(match, FakeKubernetesGatePoint.BeforeHandling, 1, response, null, null));
+            _interceptions.Add(
+                new Interception(match, FakeKubernetesGatePoint.BeforeHandling, 1, response, null, null));
     }
 
     /// <summary>
@@ -143,11 +152,20 @@ public sealed partial class FakeKubernetesApi
             "Connection refused (fake-kubernetes.test:80)");
         lock (_lock)
             _interceptions.Add(
-                new Interception(match ?? (_ => true), FakeKubernetesGatePoint.BeforeHandling, times, null, null, failure));
+                new Interception(
+                    match ?? (_ => true),
+                    FakeKubernetesGatePoint.BeforeHandling,
+                    times,
+                    null,
+                    null,
+                    failure));
     }
 
     /// <summary>Sets the text returned for the pod's log subresource.</summary>
-    public void SetPodLog(string ns, string pod, string text)
+    public void SetPodLog(
+        string ns,
+        string pod,
+        string text)
     {
         lock (_lock)
             _podLogs[(ns, pod)] = text;
@@ -156,12 +174,15 @@ public sealed partial class FakeKubernetesApi
     /// <summary>Stores an active namespace, as cluster setup or another client would have created it.</summary>
     public FakeKubernetesApi AddNamespace(string name)
     {
-        Seed(new V1Namespace { Metadata = new V1ObjectMeta { Name = name }, Status = new V1NamespaceStatus { Phase = "Active" } });
+        Seed(
+            new V1Namespace
+                { Metadata = new V1ObjectMeta { Name = name }, Status = new V1NamespaceStatus { Phase = "Active" } });
         return this;
     }
 
     /// <summary>Stores an object as if another client created it, keeping its status and finalizers.</summary>
-    public T Seed<T>(T item) where T : class, IKubernetesObject<V1ObjectMeta> =>
+    public T Seed<T>(T item)
+        where T : class, IKubernetesObject<V1ObjectMeta> =>
         KubernetesJson.Deserialize<T>(Seed(ToJson(item, TypeOf<T>())).ToJsonString());
 
     /// <summary>Stores an object of a registered type; <c>apiVersion</c> and <c>kind</c> identify the type.</summary>
@@ -185,20 +206,21 @@ public sealed partial class FakeKubernetesApi
     }
 
     /// <summary>Reads the stored object, or <see langword="null"/> when it does not exist.</summary>
-    public T? Get<T>(string? ns, string name) where T : class, IKubernetesObject<V1ObjectMeta>
+    public T? Get<T>(string? ns, string name)
+        where T : class, IKubernetesObject<V1ObjectMeta>
     {
         var item = Get(TypeOf<T>(), ns, name);
         return item is null ? null : KubernetesJson.Deserialize<T>(item.ToJsonString());
     }
 
     /// <summary>Lists stored objects of the type, in one namespace or in all of them, ordered by name.</summary>
-    public IReadOnlyList<T> List<T>(string? ns = null) where T : class, IKubernetesObject<V1ObjectMeta>
+    public IReadOnlyList<T> List<T>(string? ns = null)
+        where T : class, IKubernetesObject<V1ObjectMeta>
     {
         var type = TypeOf<T>();
         lock (_lock)
         {
-            return _objects
-                .Where(entry => entry.Key.ApiVersion == type.ApiVersion && entry.Key.Plural == type.Plural)
+            return _objects.Where(entry => entry.Key.ApiVersion == type.ApiVersion && entry.Key.Plural == type.Plural)
                 .Where(entry => ns is null || entry.Key.Namespace == ns)
                 .OrderBy(entry => $"{entry.Key.Namespace}/{entry.Key.Name}", StringComparer.Ordinal)
                 .Select(entry => KubernetesJson.Deserialize<T>(entry.Value.ToJsonString()))
@@ -207,13 +229,15 @@ public sealed partial class FakeKubernetesApi
     }
 
     /// <summary>Lists stored objects of a registered type, in one namespace or in all of them, ordered by name.</summary>
-    public IReadOnlyList<JsonObject> List(string apiVersion, string plural, string? ns = null)
+    public IReadOnlyList<JsonObject> List(
+        string apiVersion,
+        string plural,
+        string? ns = null)
     {
         lock (_lock)
         {
             var type = Type(apiVersion, plural);
-            return _objects
-                .Where(entry => entry.Key.ApiVersion == type.ApiVersion && entry.Key.Plural == type.Plural)
+            return _objects.Where(entry => entry.Key.ApiVersion == type.ApiVersion && entry.Key.Plural == type.Plural)
                 .Where(entry => ns is null || entry.Key.Namespace == ns)
                 .OrderBy(entry => $"{entry.Key.Namespace}/{entry.Key.Name}", StringComparer.Ordinal)
                 .Select(entry => entry.Value.DeepClone().AsObject())
@@ -222,14 +246,21 @@ public sealed partial class FakeKubernetesApi
     }
 
     /// <summary>Reads a stored object of a registered type.</summary>
-    public JsonObject? Get(string apiVersion, string plural, string? ns, string name) =>
-        Get(Type(apiVersion, plural), ns, name);
+    public JsonObject? Get(
+        string apiVersion,
+        string plural,
+        string? ns,
+        string name) => Get(Type(apiVersion, plural), ns, name);
 
     /// <summary>
     /// Changes a stored object as a controller or another actor would, including its status.
     /// </summary>
     /// <returns>The stored object, or <see langword="null"/> when removing its last finalizer deleted it.</returns>
-    public T? Modify<T>(string? ns, string name, Action<T> change) where T : class, IKubernetesObject<V1ObjectMeta>
+    public T? Modify<T>(
+        string? ns,
+        string name,
+        Action<T> change)
+        where T : class, IKubernetesObject<V1ObjectMeta>
     {
         var type = TypeOf<T>();
         lock (_lock)
@@ -246,7 +277,12 @@ public sealed partial class FakeKubernetesApi
 
     /// <summary>Changes a stored object of a registered type as a controller or another actor would.</summary>
     /// <returns>The stored object, or <see langword="null"/> when removing its last finalizer deleted it.</returns>
-    public JsonObject? Modify(string apiVersion, string plural, string? ns, string name, Action<JsonObject> change)
+    public JsonObject? Modify(
+        string apiVersion,
+        string plural,
+        string? ns,
+        string name,
+        Action<JsonObject> change)
     {
         lock (_lock)
         {
@@ -263,7 +299,8 @@ public sealed partial class FakeKubernetesApi
     /// <summary>
     /// Deletes a stored object as another actor would. Finalizers and namespace termination still apply.
     /// </summary>
-    public void Delete<T>(string? ns, string name) where T : class, IKubernetesObject<V1ObjectMeta>
+    public void Delete<T>(string? ns, string name)
+        where T : class, IKubernetesObject<V1ObjectMeta>
     {
         var type = TypeOf<T>();
         lock (_lock)
@@ -343,7 +380,11 @@ public sealed partial class FakeKubernetesApi
         return interception;
     }
 
-    private FakeKubernetesRequest Parse(string method, string pathAndQuery, string? contentType, string? body)
+    private FakeKubernetesRequest Parse(
+        string method,
+        string pathAndQuery,
+        string? contentType,
+        string? body)
     {
         var separator = pathAndQuery.IndexOf('?');
         var path = separator < 0 ? pathAndQuery : pathAndQuery[..separator];
@@ -373,8 +414,7 @@ public sealed partial class FakeKubernetesApi
         else
             return null;
         if (rest is ["namespaces", var ns, var plural, ..] &&
-            _types.TryGetValue((apiVersion, plural), out var namespaced) &&
-            namespaced.Namespaced)
+            _types.TryGetValue((apiVersion, plural), out var namespaced) && namespaced.Namespaced)
         {
             return rest.Length > 5 ? null : new FakeKubernetesRoute(namespaced, ns, At(rest, 3), At(rest, 4));
         }
@@ -415,7 +455,10 @@ public sealed partial class FakeKubernetesApi
         }
     }
 
-    private JsonObject? Get(FakeKubernetesResourceType type, string? ns, string name)
+    private JsonObject? Get(
+        FakeKubernetesResourceType type,
+        string? ns,
+        string name)
     {
         lock (_lock)
             return _objects.GetValueOrDefault(Key(type, ns, name))?.DeepClone() as JsonObject;

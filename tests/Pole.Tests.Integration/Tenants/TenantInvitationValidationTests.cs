@@ -70,13 +70,19 @@ public sealed class TenantInvitationValidationTests
                 { "unknown role", (TenantRole)9, [], false },
                 { "owner of a group", null, [new(group, TenantRole.Owner)], false },
                 { "unknown group role", null, [new(group, (TenantRole)9)], false },
-                { "same group twice", null, [new(group, TenantRole.Viewer), new(group.ToUpperInvariant(), TenantRole.Admin)], false },
+                {
+                    "same group twice", null,
+                    [new(group, TenantRole.Viewer), new(group.ToUpperInvariant(), TenantRole.Admin)], false
+                },
                 { "malformed group", null, [new("group", TenantRole.Viewer)], false },
                 { "null entry", TenantRole.Viewer, [null!], false },
                 {
                     "too many groups",
                     TenantRole.Viewer,
-                    [.. Enumerable.Range(0, 101).Select(index => new TenantMemberGroupRoleDto($"{index:x24}", TenantRole.Viewer))],
+                    [
+                        .. Enumerable.Range(0, 101)
+                            .Select(index => new TenantMemberGroupRoleDto($"{index:x24}", TenantRole.Viewer))
+                    ],
                     false
                 },
             };
@@ -100,8 +106,7 @@ public sealed class TenantInvitationValidationTests
                 .IsValid,
             name);
         Assert.True(
-            valid == new CreateTenantInvitationValidator()
-                .Validate(
+            valid == new CreateTenantInvitationValidator().Validate(
                     new CreateTenantInvitationRequest(
                         TenantId,
                         new CreateTenantInvitationBody("new@example.test", role, groups!),
@@ -109,8 +114,7 @@ public sealed class TenantInvitationValidationTests
                 .IsValid,
             name);
         Assert.True(
-            valid == new UpdateTenantInvitationValidator()
-                .Validate(
+            valid == new UpdateTenantInvitationValidator().Validate(
                     new UpdateTenantInvitationRequest(
                         TenantId,
                         ValidInvitationId,

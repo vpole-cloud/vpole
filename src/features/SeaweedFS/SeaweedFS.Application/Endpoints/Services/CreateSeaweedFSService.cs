@@ -26,13 +26,12 @@ public static class CreateSeaweedFSServiceEndpoint
                 async (
                         [FromServices] IMediator mediator, [AsParameters] CreateSeaweedFSServiceRequest request,
                         CancellationToken cancellationToken) =>
-                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome =>
-                        outcome switch
-                        {
-                            SeaweedFSSaved saved => Results.Accepted(
-                                value: new CreateSeaweedFSServiceResponse(saved.SeaweedFSId, saved.Placement)),
-                            SeaweedFSCommandError error => SeaweedFSHttpMappings.MapCommandError(error),
-                        }))
+                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome => outcome switch
+                    {
+                        SeaweedFSSaved saved => Results.Accepted(
+                            value: new CreateSeaweedFSServiceResponse(saved.SeaweedFSId, saved.Placement)),
+                        SeaweedFSCommandError error => SeaweedFSHttpMappings.MapCommandError(error),
+                    }))
             .WithName("CreateSeaweedFSService")
             .Sends<CreateSeaweedFS>()
             .WithAuditActions(SeaweedFSAudit.Created)

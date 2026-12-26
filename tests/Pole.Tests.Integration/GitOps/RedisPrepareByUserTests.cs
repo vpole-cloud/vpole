@@ -49,7 +49,8 @@ public sealed class RedisPrepareByUserTests(
 
         Assert.IsType<ResourcePlacementUnavailable>(
             Assert.IsType<CreateResourceDeploymentError>(
-                    Assert.IsType<RedisCommandError>(Assert.IsType<RedisCommandOutcome>(foreignScope.Value).Value).Value)
+                    Assert.IsType<RedisCommandError>(Assert.IsType<RedisCommandOutcome>(foreignScope.Value).Value)
+                        .Value)
                 .Value);
         Assert.Empty(await ServicesAsync());
 
@@ -71,7 +72,10 @@ public sealed class RedisPrepareByUserTests(
         Assert.Empty(await ServicesAsync());
     }
 
-    private PrepareRedis Command(ResourceGroup named, string groupId, string scopeId) => new(
+    private PrepareRedis Command(
+        ResourceGroup named,
+        string groupId,
+        string scopeId) => new(
         Data.TenantId,
         "cache",
         named.Name,
@@ -89,7 +93,8 @@ public sealed class RedisPrepareByUserTests(
     private async Task<MediatorResult<RedisCommandOutcome>> SendAsync(PrepareRedis command)
     {
         await using var request = Services.CreateAsyncScope();
-        request.ServiceProvider.GetRequiredService<ActorContext>()
+        request.ServiceProvider
+            .GetRequiredService<ActorContext>()
             .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
         request.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current = new TenantContext(
             Data.TenantId,

@@ -21,15 +21,19 @@ public abstract class SeaweedFSCommandTestBase(
 {
     protected const string Metadata = "shared-ha";
 
-    private protected override ComparedResource Resource { get; } =
-        new("SeaweedFSService", "SeaweedFS", "pole.seaweedfs/", "pole/seaweedfs.");
+    private protected override ComparedResource Resource { get; } = new(
+        "SeaweedFSService",
+        "SeaweedFS",
+        "pole.seaweedfs/",
+        "pole/seaweedfs.");
 
     private protected Task<SeaweedFSService> InstanceAsync(string name) =>
         SeaweedFSInstances.Find(item => item.Name == name).SingleAsync();
 
     private protected async Task<string[]> ClaimedClustersAsync() =>
     [
-        .. (await Fixture.Database.GetCollection<PostgresManagedDatabase>("PostgresManagedDatabases")
+        .. (await Fixture.Database
+            .GetCollection<PostgresManagedDatabase>("PostgresManagedDatabases")
             .Find(FilterDefinition<PostgresManagedDatabase>.Empty)
             .ToListAsync()).Select(claim => claim.ClusterId),
     ];
@@ -38,7 +42,8 @@ public abstract class SeaweedFSCommandTestBase(
     private protected override async Task<IReadOnlyList<OwnedDocument>> OwnedDocumentsAsync(BsonDocument resource)
     {
         List<OwnedDocument> owned = [await SecretAsync("admin-key", resource["AdminSecretId"])];
-        if (await Fixture.Database.GetCollection<BsonDocument>("PostgresManagedDatabases")
+        if (await Fixture.Database
+                .GetCollection<BsonDocument>("PostgresManagedDatabases")
                 .Find(new BsonDocument("Owner.ResourceId", resource["_id"].ToString()))
                 .SingleOrDefaultAsync() is { } claim)
         {
@@ -53,7 +58,8 @@ public abstract class SeaweedFSCommandTestBase(
     private async Task<OwnedDocument> SecretAsync(string label, BsonValue id)
     {
         var ids = new BsonArray { id.ToString(), ObjectId.Parse(id.ToString()) };
-        var secret = await Fixture.Database.GetCollection<BsonDocument>("Secrets")
+        var secret = await Fixture.Database
+            .GetCollection<BsonDocument>("Secrets")
             .Find(new BsonDocument("_id", new BsonDocument("$in", ids)))
             .SingleAsync();
         return new OwnedDocument(label, secret, secret["Management"]["BindingId"].ToString());
@@ -88,7 +94,10 @@ public abstract class SeaweedFSCommandTestBase(
     private protected async Task ApplyGroupsAsync()
     {
         var groups = SeaweedFSSnapshot()
-            .Select(file => file with { Content = file.Content[(file.Content.IndexOf("---", StringComparison.Ordinal) + 4)..] })
+            .Select(file => file with
+            {
+                Content = file.Content[(file.Content.IndexOf("---", StringComparison.Ordinal) + 4)..]
+            })
             .ToArray();
         Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(groups, commit: "groups")).Status);
     }
@@ -99,6 +108,7 @@ public abstract class SeaweedFSCommandTestBase(
             Assert.Fail($"The command was refused: {error.Value}");
     }
 
-    private protected static object Refused(MediatorResult<SeaweedFSCommandOutcome> result) =>
-        Assert.IsType<SeaweedFSCommandError>(Assert.IsType<SeaweedFSCommandOutcome>(result.Value).Value).Value!;
+    private protected static object Refused(MediatorResult<SeaweedFSCommandOutcome> result) => Assert
+        .IsType<SeaweedFSCommandError>(Assert.IsType<SeaweedFSCommandOutcome>(result.Value).Value)
+        .Value!;
 }

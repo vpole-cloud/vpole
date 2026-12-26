@@ -46,7 +46,8 @@ public sealed class RedisActorTransactionTests(
 
         _ = result.AssertRefused<TestDeclined>();
         Assert.Equal(declinesEntry ? 0 : 1, _actor.Completions - completions);
-        var redis = await Fixture.Database.GetCollection<Redis>("RedisServices")
+        var redis = await Fixture.Database
+            .GetCollection<Redis>("RedisServices")
             .Find(item => item.Id == created.RedisId)
             .SingleAsync();
         Assert.IsType<ActiveRedisLifecycle>(redis.Lifecycle);
@@ -73,10 +74,12 @@ public sealed class RedisActorTransactionTests(
                  })
             Assert.Equal(
                 0,
-                await Fixture.Database.GetCollection<BsonDocument>(collection)
+                await Fixture.Database
+                    .GetCollection<BsonDocument>(collection)
                     .CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
         Assert.All(
-            await Fixture.Database.GetCollection<QuotaReservation>("QuotaReservations")
+            await Fixture.Database
+                .GetCollection<QuotaReservation>("QuotaReservations")
                 .Find(FilterDefinition<QuotaReservation>.Empty)
                 .ToListAsync(),
             reservation => Assert.IsNotType<ActiveQuotaReservationState>(reservation.State));

@@ -21,17 +21,16 @@ public static class DeleteResourceConnectionEndpoint
                 async (
                         IMediator mediator, [AsParameters] DeleteResourceConnectionRequest request,
                         CancellationToken cancellationToken) =>
-                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome =>
-                        outcome switch
-                        {
-                            ResourceConnectionSaved saved => Results.Accepted(
-                                value: new DeleteResourceConnectionResponse(
-                                    saved.ConnectionId,
-                                    saved.Generation,
-                                    "Deleting")),
-                            ResourceConnectionCommandError error =>
-                                ResourceConnectionHttpProblemMappings.MapCommandError(error),
-                        }))
+                    (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome => outcome switch
+                    {
+                        ResourceConnectionSaved saved => Results.Accepted(
+                            value: new DeleteResourceConnectionResponse(
+                                saved.ConnectionId,
+                                saved.Generation,
+                                "Deleting")),
+                        ResourceConnectionCommandError error => ResourceConnectionHttpProblemMappings.MapCommandError(
+                            error),
+                    }))
             .WithName("DeleteResourceConnection")
             .WithDescription(
                 "Deletes the connection with this name; its network policies are removed afterwards. With If-Match, only " +
@@ -47,7 +46,8 @@ public static class DeleteResourceConnectionEndpoint
 public sealed record DeleteResourceConnectionRequest(
     [FromRoute] string Name,
     [FromTenantHeader] string TenantId,
-    [FromHeader(Name = ResourceETag.IfMatch)] string? IfMatch = null
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
 )
 {
     public DeleteResourceConnection ToCommand() => new(TenantId, Name, ResourceETag.ParseIfMatch(IfMatch));

@@ -13,8 +13,7 @@ internal sealed class TestIdentityProvider : IIdentityProvider
 
     public Task<SendAccountSetupOutcome> SendAccountSetupAsync(
         SendAccountSetupRequest request,
-        CancellationToken cancellationToken) =>
-        Task.FromResult<SendAccountSetupOutcome>(new AccountSetupEmailSent());
+        CancellationToken cancellationToken) => Task.FromResult<SendAccountSetupOutcome>(new AccountSetupEmailSent());
 
     public Task<bool> DeleteUserAsync(string userId, CancellationToken cancellationToken) => Task.FromResult(true);
 }

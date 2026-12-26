@@ -24,7 +24,10 @@ internal static class ConsoleSignIn
     }
 
     /// <summary>Completes the Keycloak login form that the browser shows or is about to show.</summary>
-    public static async Task SubmitKeycloakLoginAsync(this IPage page, string email, string password)
+    public static async Task SubmitKeycloakLoginAsync(
+        this IPage page,
+        string email,
+        string password)
     {
         await page.GetByLabel("Username or email").FillAsync(email);
         await page.GetByRole(AriaRole.Textbox, new PageGetByRoleOptions { Name = "Password", Exact = true })

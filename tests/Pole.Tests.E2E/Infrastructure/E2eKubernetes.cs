@@ -62,7 +62,10 @@ internal sealed class E2eKubernetes : IAsyncDisposable
     {
         var mode = ResolveMode();
         if (mode == E2eKubernetesMode.Lab)
-            return new E2eKubernetes(mode, KubernetesLabSelection.RequireSelection(), new Dictionary<string, FakeKubernetesServer>());
+            return new E2eKubernetes(
+                mode,
+                KubernetesLabSelection.RequireSelection(),
+                new Dictionary<string, FakeKubernetesServer>());
 
         var directory = Path.Combine(scratchDirectory, "kubernetes");
         Directory.CreateDirectory(directory);
@@ -153,9 +156,12 @@ internal sealed class E2eKubernetes : IAsyncDisposable
                 Status = new V1NodeStatus
                 {
                     Conditions = [new V1NodeCondition { Type = "Ready", Status = "True" }],
-                    NodeInfo = new V1NodeSystemInfo { KubeletVersion = "v1.35.0-fake", OperatingSystem = "linux", Architecture = "amd64" },
-                    Allocatable = new Dictionary<string, ResourceQuantity> { ["cpu"] = new("8"), ["memory"] = new("16Gi"), ["pods"] = new("110") },
-                    Capacity = new Dictionary<string, ResourceQuantity> { ["cpu"] = new("8"), ["memory"] = new("16Gi"), ["pods"] = new("110") },
+                    NodeInfo = new V1NodeSystemInfo
+                        { KubeletVersion = "v1.35.0-fake", OperatingSystem = "linux", Architecture = "amd64" },
+                    Allocatable = new Dictionary<string, ResourceQuantity>
+                        { ["cpu"] = new("8"), ["memory"] = new("16Gi"), ["pods"] = new("110") },
+                    Capacity = new Dictionary<string, ResourceQuantity>
+                        { ["cpu"] = new("8"), ["memory"] = new("16Gi"), ["pods"] = new("110") },
                 },
             });
         api.Seed(
@@ -164,7 +170,8 @@ internal sealed class E2eKubernetes : IAsyncDisposable
                 Metadata = new V1ObjectMeta
                 {
                     Name = "local-path",
-                    Annotations = new Dictionary<string, string> { ["storageclass.kubernetes.io/is-default-class"] = "true" },
+                    Annotations = new Dictionary<string, string>
+                        { ["storageclass.kubernetes.io/is-default-class"] = "true" },
                 },
                 Provisioner = "rancher.io/local-path",
                 ReclaimPolicy = "Delete",

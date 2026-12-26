@@ -239,7 +239,8 @@ public sealed class ComputeProfileDomainTests
                 preferredNodeAffinity: [ComputeProfilePreferredNodeAffinityTerm.Create(10, both)]),
             ComputeProfileTargetMapping.Create(
                 FirstTargetId,
-                preferredNodeAffinity: either.Select(term => ComputeProfilePreferredNodeAffinityTerm.Create(10, term))));
+                preferredNodeAffinity: either.Select(term =>
+                    ComputeProfilePreferredNodeAffinityTerm.Create(10, term))));
 
         static void AssertChanged(ComputeProfileTargetMapping current, ComputeProfileTargetMapping replacement)
         {
@@ -295,7 +296,8 @@ public sealed class ComputeProfileDomainTests
             profile.IsEnabled,
             profile.IsDefault,
             CreatedAtUtc.AddMinutes(1))
-        .TargetMappings.Select(mapping => mapping.DeploymentTargetId)
+        .TargetMappings
+        .Select(mapping => mapping.DeploymentTargetId)
         .ToArray();
 
     private static ComputeProfile CreateProfile(

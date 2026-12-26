@@ -53,7 +53,11 @@ public sealed class WebServiceIntegrationTests(
         var updated = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Public, Replicas: 2),
+                new UpdateWebServiceRequestBody(
+                    TestData.ValidWebServiceSpec(),
+                    [],
+                    WebServiceExposureMode.Public,
+                    Replicas: 2),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
 
@@ -87,7 +91,11 @@ public sealed class WebServiceIntegrationTests(
         var privateUpdate = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Private, Replicas: 2),
+                new UpdateWebServiceRequestBody(
+                    TestData.ValidWebServiceSpec(),
+                    [],
+                    WebServiceExposureMode.Private,
+                    Replicas: 2),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
         var deployment = privateUpdate.Placement;
@@ -130,14 +138,22 @@ public sealed class WebServiceIntegrationTests(
         var privateUpdate = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Private, Replicas: 2),
+                new UpdateWebServiceRequestBody(
+                    TestData.ValidWebServiceSpec(),
+                    [],
+                    WebServiceExposureMode.Private,
+                    Replicas: 2),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
         var stalePrivateDeployment = privateUpdate.Placement;
         var publicUpdate = (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
-                new UpdateWebServiceRequestBody(TestData.ValidWebServiceSpec(), [], WebServiceExposureMode.Public, Replicas: 2),
+                new UpdateWebServiceRequestBody(
+                    TestData.ValidWebServiceSpec(),
+                    [],
+                    WebServiceExposureMode.Public,
+                    Replicas: 2),
                 Data.TenantId,
                 Data.User))).AssertSuccess();
         var publicDeployment = publicUpdate.Placement;
@@ -252,10 +268,7 @@ public sealed class WebServiceIntegrationTests(
         var result = await Mediator.Send(
             new AddWebServiceHostnameRequest(
                 template.Body.Name,
-                new AddWebServiceHostnameBody(
-                    ObjectId.GenerateNewId().ToString(),
-                    "custom",
-                    "custom-hostname"),
+                new AddWebServiceHostnameBody(ObjectId.GenerateNewId().ToString(), "custom", "custom-hostname"),
                 Data.TenantId,
                 Data.User));
         var outcome = result.AssertSuccess();
@@ -278,8 +291,7 @@ public sealed class WebServiceIntegrationTests(
         Assert.Equal(
             secondTargetId,
             Assert.IsType<CreateWebServiceTargetUnavailable>(placement.Value).DeploymentTargetId);
-        Assert.Empty(
-            await DbContext.ResourceDeployments.Find(item => item.TenantId == Data.TenantId).ToListAsync());
+        Assert.Empty(await DbContext.ResourceDeployments.Find(item => item.TenantId == Data.TenantId).ToListAsync());
         Assert.Empty(
             await Fixture.Database.WebServiceReleases().Find(item => item.TenantId == Data.TenantId).ToListAsync());
     }
@@ -323,7 +335,8 @@ public sealed class WebServiceIntegrationTests(
         Assert.Equal(created.Placement.DeploymentId, release.Deployment.ResourceDeploymentId);
         Assert.Equal(
             2,
-            await Fixture.Database.WebServiceReleases()
+            await Fixture.Database
+                .WebServiceReleases()
                 .CountDocumentsAsync(item => item.WebServiceId == created.WebServiceId));
     }
 
@@ -416,7 +429,8 @@ public sealed class WebServiceIntegrationTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
-        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User))).AssertSuccess();
+        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User)))
+            .AssertSuccess();
         var failed = await FailAsync(created.Placement.DeploymentId, ResourceDeploymentOperation.Delete);
 
         Assert.IsType<ResourceDeploymentDto>((await RetryAsync(failed, "Delete")).Value);
@@ -474,7 +488,8 @@ public sealed class WebServiceIntegrationTests(
         var created = (await Mediator.Send(Data.CreateWebServiceRequest(group.Id))).AssertSuccess();
         var deploymentId = created.Placement.DeploymentId;
 
-        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User))).AssertSuccess();
+        (await Mediator.Send(new DeleteWebServiceRequest(created.WebServiceId, Data.TenantId, Data.User)))
+            .AssertSuccess();
         Assert.Equal(
             1,
             await Fixture.Database
@@ -554,12 +569,8 @@ public sealed class WebServiceIntegrationTests(
 
     private async Task<RetryResourceDeploymentOutcome> RetryAsync(ResourceDeployment failed, string operation) =>
         (await Mediator.Send(
-            new RetryResourceDeploymentRequest(
-                failed.Id,
-                Data.TenantId,
-                Data.User,
-                failed.Revision,
-                operation))).AssertHandlerOutcome();
+            new RetryResourceDeploymentRequest(failed.Id, Data.TenantId, Data.User, failed.Revision, operation)))
+        .AssertHandlerOutcome();
 
     private async Task<string> AddTargetAsync(bool publicIngress = true)
     {
@@ -577,7 +588,11 @@ public sealed class WebServiceIntegrationTests(
         return id;
     }
 
-    private CreateWebServiceRequest CreateOn(string groupId, string name, string targetId, int replicas)
+    private CreateWebServiceRequest CreateOn(
+        string groupId,
+        string name,
+        string targetId,
+        int replicas)
     {
         var request = Data.CreateWebServiceRequest(groupId, name);
         return request with

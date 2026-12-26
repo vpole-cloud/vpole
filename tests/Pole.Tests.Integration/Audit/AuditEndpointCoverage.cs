@@ -21,11 +21,11 @@ internal sealed record AuditCoverageReport(
     IReadOnlyList<string> Conflicting
 )
 {
-    public bool IsClean => Undeclared.Count == 0 && StaleAllowlistEntries.Count == 0 && UnknownActions.Count == 0 &&
+    public bool IsClean =>
+        Undeclared.Count == 0 && StaleAllowlistEntries.Count == 0 && UnknownActions.Count == 0 &&
         Conflicting.Count == 0;
 
-    public override string ToString() =>
-        $"Undeclared: [{string.Join(", ", Undeclared)}]; " +
+    public override string ToString() => $"Undeclared: [{string.Join(", ", Undeclared)}]; " +
         $"stale allowlist entries: [{string.Join(", ", StaleAllowlistEntries)}]; " +
         $"unknown actions: [{string.Join(", ", UnknownActions)}]; " +
         $"both actions and exemption: [{string.Join(", ", Conflicting)}]";
@@ -93,8 +93,7 @@ internal static class AuditEndpointCoverage
                 ["Realtime:AllowedOrigins:0"] = "https://console.example.test",
             });
         // The platform's realtime Redis wiring needs infrastructure; enable only the realtime endpoints.
-        var withoutRealtimeInfrastructure = new ConfigurationBuilder()
-            .AddConfiguration(builder.Configuration)
+        var withoutRealtimeInfrastructure = new ConfigurationBuilder().AddConfiguration(builder.Configuration)
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Realtime:Enabled"] = "false" })
             .Build();
         builder.Services

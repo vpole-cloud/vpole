@@ -72,9 +72,7 @@ public sealed class RuntimeCellVerificationAttemptTests(
                 ("ready", "NetworkPolicyApplyFailed", verifying.NextCheckAtUtc),
                 (dto.State, dto.FailureCode, dto.RetryNotBeforeUtc));
             var key = RuntimeCellPendingKey.Verification(cell.Id, cell.DesiredGeneration, failures);
-            Assert.Equal(
-                1L,
-                await DbContext.OutboxMessages.CountDocumentsAsync(message => message.PendingKey == key));
+            Assert.Equal(1L, await DbContext.OutboxMessages.CountDocumentsAsync(message => message.PendingKey == key));
 
             // The retry does nothing before its time.
             await AttemptAsync(cell, now.AddSeconds(delay - 1), Unit.Value);
@@ -132,17 +130,18 @@ public sealed class RuntimeCellVerificationAttemptTests(
         Assert.True(cell.ServesObservedGeneration);
     }
 
-    public static TheoryData<string, bool> Failures => new()
-    {
-        { "namespace-conflict", true },
-        { "policy-conflict", true },
-        { nameof(DeploymentTargetUnavailableReason.NotFound), true },
-        { nameof(DeploymentTargetUnavailableReason.Disabled), true },
-        { nameof(DeploymentTargetUnavailableReason.DefaultNotConfigured), false },
-        { nameof(DeploymentTargetUnavailableReason.ConnectionUnavailable), false },
-        { "namespace-unavailable", false },
-        { "policy-unavailable", false },
-    };
+    public static TheoryData<string, bool> Failures =>
+        new()
+        {
+            { "namespace-conflict", true },
+            { "policy-conflict", true },
+            { nameof(DeploymentTargetUnavailableReason.NotFound), true },
+            { nameof(DeploymentTargetUnavailableReason.Disabled), true },
+            { nameof(DeploymentTargetUnavailableReason.DefaultNotConfigured), false },
+            { nameof(DeploymentTargetUnavailableReason.ConnectionUnavailable), false },
+            { "namespace-unavailable", false },
+            { "policy-unavailable", false },
+        };
 
     [Theory]
     [MemberData(nameof(Failures))]
@@ -181,7 +180,8 @@ public sealed class RuntimeCellVerificationAttemptTests(
         using var client = api.CreateClient();
         var manager = new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(client));
 
-        await CreateReconciliationProgress(VerifiedAt, manager.EnsureCreatedAsync).HandleAsync(ReconciliationEvent(cell));
+        await CreateReconciliationProgress(VerifiedAt, manager.EnsureCreatedAsync)
+            .HandleAsync(ReconciliationEvent(cell));
 
         cell = await CellAsync(cell.Id);
         Assert.Equal(1, cell.ConsecutiveFailures);
@@ -198,7 +198,8 @@ public sealed class RuntimeCellVerificationAttemptTests(
         using var client = api.CreateClient();
         var manager = new KubernetesRuntimeCellNamespaceManager(new FixedKubernetesClientProvider(client));
 
-        await CreateReconciliationProgress(VerifiedAt, manager.EnsureCreatedAsync).HandleAsync(ReconciliationEvent(cell));
+        await CreateReconciliationProgress(VerifiedAt, manager.EnsureCreatedAsync)
+            .HandleAsync(ReconciliationEvent(cell));
 
         await AssertOneFailedAttemptAsync(cell);
     }
@@ -360,8 +361,7 @@ public sealed class RuntimeCellVerificationAttemptTests(
         await CreateRecoveryJob(VerifiedAt.AddSeconds(60)).RecoverAsync();
         Assert.Equal(1L, await CountAsync());
 
-        Task<long> CountAsync() =>
-            DbContext.OutboxMessages.CountDocumentsAsync(message => message.PendingKey == key);
+        Task<long> CountAsync() => DbContext.OutboxMessages.CountDocumentsAsync(message => message.PendingKey == key);
     }
 
     [Fact]
@@ -385,10 +385,11 @@ public sealed class RuntimeCellVerificationAttemptTests(
 
         cell = (await CellAsync(cell.Id)).RequestDeletion(now.AddSeconds(1));
         await DbContext.RuntimeCells.ReplaceOneAsync(item => item.Id == cell.Id, cell);
-        await CreateLifecyclePersistence(now.AddSeconds(2)).PersistDeletionAsync(
-            cell,
-            cell.DesiredGeneration,
-            new RuntimeCellNamespaceUnavailable(cell.KubernetesNamespace));
+        await CreateLifecyclePersistence(now.AddSeconds(2))
+            .PersistDeletionAsync(
+                cell,
+                cell.DesiredGeneration,
+                new RuntimeCellNamespaceUnavailable(cell.KubernetesNamespace));
         var deletion = Assert.IsType<FailedRuntimeCellState>((await CellAsync(cell.Id)).State);
         Assert.Equal(TimeSpan.FromSeconds(30), deletion.RetryNotBeforeUtc - deletion.AttemptedAtUtc);
     }
@@ -401,14 +402,20 @@ public sealed class RuntimeCellVerificationAttemptTests(
         return await CellAsync(cell.Id);
     }
 
-    private Task AttemptAsync(RuntimeCell cell, DateTime now, RuntimeCellEnsureOutcome outcome) =>
-        CreateReconciliationProgress(now, (_, _) => Task.FromResult(outcome)).HandleAsync(ReconciliationEvent(cell));
+    private Task AttemptAsync(
+        RuntimeCell cell,
+        DateTime now,
+        RuntimeCellEnsureOutcome outcome) => CreateReconciliationProgress(now, (_, _) => Task.FromResult(outcome))
+        .HandleAsync(ReconciliationEvent(cell));
 
     private async Task<object?> BaselineAsync(RuntimeCell cell) =>
         (await new KubernetesEnsureRuntimeCellIngressBaseline(
-                CreateLifecyclePersistence(VerifiedAt),
-                (_, _) => Task.FromResult<RuntimeCellEnsureOutcome>(Unit.Value))
-            .InvokeAsync(cell.TenantId, cell.Id, cell.DeploymentTargetId, cell.KubernetesNamespace)).Value;
+            CreateLifecyclePersistence(VerifiedAt),
+            (_, _) => Task.FromResult<RuntimeCellEnsureOutcome>(Unit.Value)).InvokeAsync(
+            cell.TenantId,
+            cell.Id,
+            cell.DeploymentTargetId,
+            cell.KubernetesNamespace)).Value;
 
     private Task<RuntimeCell> CellAsync(string id) => DbContext.RuntimeCells.Find(cell => cell.Id == id).SingleAsync();
 

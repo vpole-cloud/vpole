@@ -30,7 +30,7 @@ public sealed class AuditEndpointCoverageTests
         var undeclared = await Map(app => app.MapPost("/undeclared", () => Results.Ok()).WithName(endpointName));
 
         var report = AuditEndpointCoverage.Check(
-            [..endpoints, ..undeclared],
+            [.. endpoints, .. undeclared],
             isRegistered,
             AuditEndpointAllowlist.Entries);
 
@@ -48,7 +48,9 @@ public sealed class AuditEndpointCoverageTests
             AuditEndpointAllowlist.Entries);
 
         Assert.Contains("DeletePostgresCluster -> pole/postgresql.deletion-requested", report.UnknownActions);
-        Assert.Contains("GetPostgresClusterConnectionString -> pole/postgresql.connection-string-read", report.UnknownActions);
+        Assert.Contains(
+            "GetPostgresClusterConnectionString -> pole/postgresql.connection-string-read",
+            report.UnknownActions);
     }
 
     [Fact]

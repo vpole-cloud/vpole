@@ -22,7 +22,9 @@ public sealed class RedisConcurrentUpdateTests(
     protected override void ConfigureServices(IServiceCollection services)
     {
         var load = services.Last(item => item.ServiceType == typeof(LoadRedisByName)).ImplementationFactory!;
-        services.AddScoped<LoadRedisByName>(provider => async (tenantId, name, ct) =>
+        services.AddScoped<LoadRedisByName>(provider => async (
+            tenantId, name,
+            ct) =>
         {
             var read = await ((LoadRedisByName)load(provider))(tenantId, name, ct);
             if (_concurrent)
@@ -42,11 +44,10 @@ public sealed class RedisConcurrentUpdateTests(
         _concurrent = true;
 
         (await Mediator.Send(
-                RedisTestData.ConfigureRedis(tags: "mine") with
-                {
-                    ExpectedVersions = [new ResourceVersion(created.RedisId, 2)],
-                }))
-            .AssertRefused<RedisRevisionChanged>();
+            RedisTestData.ConfigureRedis(tags: "mine") with
+            {
+                ExpectedVersions = [new ResourceVersion(created.RedisId, 2)],
+            })).AssertRefused<RedisRevisionChanged>();
         (await Mediator.Send(RedisTestData.ConfigureRedis(tags: "mine"))).AssertRefused<RedisUpdateConflict>();
 
         var redis = await DbContext.RedisServices.Find(FilterDefinition<Redis>.Empty).SingleAsync();

@@ -424,7 +424,14 @@ public sealed class SecretTests
         ];
         foreach (var change in changes)
         {
-            var original = new SecretChangedEvent("secret", "group", 2, 3, change, "database", EventCore.Create("tenant"));
+            var original = new SecretChangedEvent(
+                "secret",
+                "group",
+                2,
+                3,
+                change,
+                "database",
+                EventCore.Create("tenant"));
             var restored = JsonSerializer.Deserialize<SecretChangedEvent>(
                 JsonSerializer.Serialize(original, EventExtensions.SerializerOptions),
                 EventExtensions.SerializerOptions);

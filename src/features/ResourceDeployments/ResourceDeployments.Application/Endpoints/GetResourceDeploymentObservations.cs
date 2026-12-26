@@ -44,7 +44,8 @@ public sealed class GetResourceDeploymentObservationsValidator
         RuleFor(request => request.DeploymentId)
             .NotEmpty()
             .Must(ids => ids.Length <= ObserveResourceDeployments.MaximumDeployments)
-            .WithMessage($"At most {ObserveResourceDeployments.MaximumDeployments} deployments can be observed at once.");
+            .WithMessage(
+                $"At most {ObserveResourceDeployments.MaximumDeployments} deployments can be observed at once.");
         RuleForEach(request => request.DeploymentId).MongoObjectId("Deployment ID");
         RuleFor(request => request.TenantId).MongoObjectId(TenantHeaders.TenantId);
     }

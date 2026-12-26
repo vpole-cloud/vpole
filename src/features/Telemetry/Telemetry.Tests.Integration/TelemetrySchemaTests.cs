@@ -30,7 +30,11 @@ public sealed class TelemetrySchemaTests(
         var key = TelemetrySecretKey.Create(Id(), "token");
         await setup.Destinations.InsertManyAsync(
         [
-            Destination("system", "https://otlp.example", new SystemTrustTls(), new TelemetryHeader("authorization", key)),
+            Destination(
+                "system",
+                "https://otlp.example",
+                new SystemTrustTls(),
+                new TelemetryHeader("authorization", key)),
             Destination("custom", "https://otlp.example", new CustomCaTls(key)),
             Destination("insecure", "http://otlp.example", new InsecureTls()),
         ]);

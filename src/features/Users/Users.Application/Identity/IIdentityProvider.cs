@@ -29,7 +29,10 @@ public sealed record AccountSetupNotRequired;
 
 public sealed record AccountSetupEmailUnavailable;
 
-public union SendAccountSetupOutcome(AccountSetupEmailSent, AccountSetupNotRequired, AccountSetupEmailUnavailable);
+public union SendAccountSetupOutcome(
+    AccountSetupEmailSent,
+    AccountSetupNotRequired,
+    AccountSetupEmailUnavailable);
 
 public interface IIdentityProvider
 {

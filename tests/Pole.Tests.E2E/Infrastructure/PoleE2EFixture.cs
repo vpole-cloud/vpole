@@ -105,8 +105,9 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         _kubernetesClient ?? throw new InvalidOperationException("The E2E Kubernetes client is not initialized.");
 
     /// <summary>The lab's Harbor and BuildKit; only lab runs have them.</summary>
-    private KubernetesLabServices LabServices => Lab.State.Services ?? throw new InvalidOperationException(
-        $"This scenario needs the lab's Harbor and BuildKit; run it with {E2eKubernetes.ModeEnvironmentVariable}=lab.");
+    private KubernetesLabServices LabServices =>
+        Lab.State.Services ?? throw new InvalidOperationException(
+            $"This scenario needs the lab's Harbor and BuildKit; run it with {E2eKubernetes.ModeEnvironmentVariable}=lab.");
 
     private KubernetesLabTarget ServiceTarget => Lab.State.GetRequiredTarget(LabServices.Harbor.TargetKey);
     public TestRunIdentity Identity { get; } = TestRunIdentity.Create();
@@ -1488,7 +1489,9 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
     {
         try
         {
-            return await KubernetesClient.CoreV1.ReadNamespaceAsync(namespaceName, cancellationToken: cancellationToken);
+            return await KubernetesClient.CoreV1.ReadNamespaceAsync(
+                namespaceName,
+                cancellationToken: cancellationToken);
         }
         catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.NotFound)
         {
@@ -1630,14 +1633,18 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
             DeploymentTargetNetworkDestinationsDto.BackupStorageName,
             [
                 .. nodes.Items.Select(node => node.Spec?.PodCIDR).OfType<string>(),
-                .. nodes.Items.SelectMany(node => node.Status?.Addresses ?? [])
+                .. nodes.Items
+                    .SelectMany(node => node.Status?.Addresses ?? [])
                     .Where(address => address.Type == "InternalIP")
                     .Select(address => $"{address.Address}/32"),
             ],
             BackupStoragePort,
             _backupStorageNodePort);
 
-        void Configure(string name, ImmutableList<string> cidrs, params int[] ports)
+        void Configure(
+            string name,
+            ImmutableList<string> cidrs,
+            params int[] ports)
         {
             if (cidrs.IsEmpty)
                 return;

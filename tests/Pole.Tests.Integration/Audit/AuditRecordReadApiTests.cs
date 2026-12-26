@@ -25,6 +25,7 @@ public sealed class AuditRecordReadApiTests(
     private const string ResourceType = "pole/web-service";
     private const string TenantHistory = "/api/v1/audit-records";
     private static readonly string ResourceId = ObjectId.GenerateNewId().ToString();
+
     private static readonly AuditRequestContextRecord RequestContext = new(
         "81.2.69.7",
         "AuditReadTest/1.0",
@@ -40,7 +41,8 @@ public sealed class AuditRecordReadApiTests(
                     "https://db-ip.com"),
             ]));
 
-    private static readonly string Timeline = $"/api/v1/audit-records/resource?resourceType=pole%2Fweb-service&resourceId={ResourceId}";
+    private static readonly string Timeline
+        = $"/api/v1/audit-records/resource?resourceType=pole%2Fweb-service&resourceId={ResourceId}";
 
     [Theory]
     [InlineData(TenantRole.Viewer)]
@@ -75,9 +77,7 @@ public sealed class AuditRecordReadApiTests(
         Assert.Contains(items, item => item.Visibility == AuditRecordVisibility.Administrators);
         Assert.Equal(5, history.Items.Length);
         Assert.Null(history.NextCursor);
-        Assert.All(
-            items.Concat(history.Items),
-            item => Assert.Equal("81.2.69.7", item.RequestContext!.ClientAddress));
+        Assert.All(items.Concat(history.Items), item => Assert.Equal("81.2.69.7", item.RequestContext!.ClientAddress));
     }
 
     [Fact]
@@ -136,7 +136,8 @@ public sealed class AuditRecordReadApiTests(
     public async Task Another_tenants_records_never_appear_for_the_same_resource_id()
     {
         var foreignTenantId = ObjectId.GenerateNewId().ToString();
-        await Fixture.Database.TenantAuditRecords()
+        await Fixture.Database
+            .TenantAuditRecords()
             .InsertOneAsync(Record(DateTime.UtcNow, AuditRecordVisibility.ResourceReaders, foreignTenantId));
 
         var timeline = (await Client.GetFromJsonAsync<AuditRecordPage>(Timeline))!;
@@ -191,7 +192,8 @@ public sealed class AuditRecordReadApiTests(
     [Fact]
     public async Task Records_serialize_actor_kind_and_unrecorded_values()
     {
-        await Fixture.Database.TenantAuditRecords()
+        await Fixture.Database
+            .TenantAuditRecords()
             .InsertOneAsync(
                 Record(DateTime.UtcNow, AuditRecordVisibility.ResourceReaders) with
                 {
@@ -252,7 +254,8 @@ public sealed class AuditRecordReadApiTests(
         string? cursor = null;
         do
         {
-            var uri = $"{Timeline}&pageSize={pageSize}" + (cursor is null ? "" : $"&after={Uri.EscapeDataString(cursor)}");
+            var uri = $"{Timeline}&pageSize={pageSize}" +
+                (cursor is null ? "" : $"&after={Uri.EscapeDataString(cursor)}");
             var page = (await Client.GetFromJsonAsync<AuditRecordPage>(uri))!;
             items.AddRange(page.Items);
             cursor = page.NextCursor;
@@ -270,7 +273,8 @@ public sealed class AuditRecordReadApiTests(
             tenant with
             {
                 Members = role is { } value
-                    ? ImmutableList.Create(TenantFactory.CreateMember(Data.TenantId, Data.UserId, Data.UserEmail, value))
+                    ? ImmutableList.Create(
+                        TenantFactory.CreateMember(Data.TenantId, Data.UserId, Data.UserEmail, value))
                     : ImmutableList.Create(
                         TenantFactory.CreateMember(
                             Data.TenantId,
@@ -291,18 +295,17 @@ public sealed class AuditRecordReadApiTests(
         DateTime occurredAtUtc,
         AuditRecordVisibility visibility,
         string? tenantId = null,
-        AuditRequestContextRecord? requestContext = null) =>
-        new(
-            ObjectId.GenerateNewId().ToString(),
-            tenantId ?? Data.TenantId,
-            "pole/web-service.updated",
-            new DateTime(occurredAtUtc.Ticks - occurredAtUtc.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc),
-            occurredAtUtc.AddDays(30),
-            "trace",
-            "correlation",
-            [new AuditSubjectRecord(ResourceType, ResourceId, "orders", null, null)],
-            new UserAuditActorRecord("user-1", "user@example.test"),
-            visibility,
-            ImmutableList<AuditChangeRecord>.Empty,
-            requestContext);
+        AuditRequestContextRecord? requestContext = null) => new(
+        ObjectId.GenerateNewId().ToString(),
+        tenantId ?? Data.TenantId,
+        "pole/web-service.updated",
+        new DateTime(occurredAtUtc.Ticks - occurredAtUtc.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc),
+        occurredAtUtc.AddDays(30),
+        "trace",
+        "correlation",
+        [new AuditSubjectRecord(ResourceType, ResourceId, "orders", null, null)],
+        new UserAuditActorRecord("user-1", "user@example.test"),
+        visibility,
+        ImmutableList<AuditChangeRecord>.Empty,
+        requestContext);
 }

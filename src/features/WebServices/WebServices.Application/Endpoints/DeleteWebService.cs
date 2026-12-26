@@ -126,7 +126,8 @@ public sealed class DeleteWebServiceHandler(
                     return result switch
                     {
                         WebServiceDeletionApplied applied => transaction.Commit(
-                            new DeleteWebServiceOutcome(new DeleteWebServiceResponse(request.Id, applied.Deployments.Single()))),
+                            new DeleteWebServiceOutcome(
+                                new DeleteWebServiceResponse(request.Id, applied.Deployments.Single()))),
                         WebServiceUpdateConflict conflict => transaction.Abort(
                             Error(new DeleteWebServiceError(conflict))),
                         WebServiceHostnameAttachmentRemovalRequired attachment => transaction.Abort(

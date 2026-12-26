@@ -75,21 +75,27 @@ public sealed class GitHubAppClientTests
         int installed,
         GitHubInstallationAccess expected)
     {
-        var client = CreateClient(new DelegateHandler(request => request.RequestUri!.AbsolutePath switch
-        {
-            "/user/installations/42/repositories" => Json(HttpStatusCode.OK, Repositories(request, "user-token", readable)),
-            "/app/installations/42/access_tokens" => Json(
-                HttpStatusCode.Created,
-                """{ "token": "installation-token", "expires_at": "2099-01-01T00:00:00Z" }"""),
-            "/installation/repositories" => Json(
-                HttpStatusCode.OK,
-                Repositories(request, "installation-token", installed)),
-            var path => throw new InvalidOperationException($"Unexpected request to {path}."),
-        }));
+        var client = CreateClient(
+            new DelegateHandler(request => request.RequestUri!.AbsolutePath switch
+            {
+                "/user/installations/42/repositories" => Json(
+                    HttpStatusCode.OK,
+                    Repositories(request, "user-token", readable)),
+                "/app/installations/42/access_tokens" => Json(
+                    HttpStatusCode.Created,
+                    """{ "token": "installation-token", "expires_at": "2099-01-01T00:00:00Z" }"""),
+                "/installation/repositories" => Json(
+                    HttpStatusCode.OK,
+                    Repositories(request, "installation-token", installed)),
+                var path => throw new InvalidOperationException($"Unexpected request to {path}."),
+            }));
 
         Assert.Equal(expected, await client.GetUserInstallationAccessAsync("user-token", "42"));
 
-        static string Repositories(HttpRequestMessage request, string token, int count)
+        static string Repositories(
+            HttpRequestMessage request,
+            string token,
+            int count)
         {
             Assert.Equal(token, request.Headers.Authorization?.Parameter);
             return $$"""{ "total_count": {{count}}, "repositories": [] }""";

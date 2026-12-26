@@ -50,7 +50,8 @@ public sealed record UpdateRedisServiceRequest(
     [FromRoute] string Name,
     [FromBody] UpdateRedisServiceRequestBody Body,
     [FromTenantHeader] string TenantId,
-    [FromHeader(Name = ResourceETag.IfMatch)] string? IfMatch = null
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
 )
 {
     public ConfigureRedis ToCommand() => new(

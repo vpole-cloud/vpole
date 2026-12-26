@@ -35,7 +35,8 @@ public sealed class GitRepositorySourceStoreTests(
     [Fact]
     public async Task DatabaseClockReadsTypedUtcTimeWithinTheTenantScopedTransaction()
     {
-        var source = Assert.IsType<RepositorySource>((await Sources.CreateAsync(Request(), TestAuditActors.User, default)).Value);
+        var source = Assert.IsType<RepositorySource>(
+            (await Sources.CreateAsync(Request(), TestAuditActors.User, default)).Value);
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         var before = DateTime.UtcNow.AddSeconds(-5);
@@ -58,7 +59,8 @@ public sealed class GitRepositorySourceStoreTests(
     public async Task ConcurrentCreationIsIdempotentAndDifferentInputConflicts()
     {
         var request = Request();
-        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Sources.CreateAsync(request, TestAuditActors.User, default)));
+        var results = await Task.WhenAll(
+            Enumerable.Range(0, 4).Select(_ => Sources.CreateAsync(request, TestAuditActors.User, default)));
         var ids = results.Select(result => Assert.IsType<RepositorySource>(result.Value).Id).Distinct().ToArray();
         var id = Assert.Single(ids);
         var state = await Sources.StateAsync(Data.TenantId, id, default);
@@ -83,7 +85,8 @@ public sealed class GitRepositorySourceStoreTests(
     public async Task Prune_is_explicit_and_is_part_of_creation_idempotency()
     {
         var request = Request() with { Prune = GitPrunePolicy.Prune };
-        var source = Assert.IsType<RepositorySource>((await Sources.CreateAsync(request, TestAuditActors.User, default)).Value);
+        var source = Assert.IsType<RepositorySource>(
+            (await Sources.CreateAsync(request, TestAuditActors.User, default)).Value);
         Assert.Equal(GitPrunePolicy.Prune, source.Prune);
         Assert.IsType<GitSourceIdempotencyConflict>(
             (await Sources.CreateAsync(
@@ -109,7 +112,10 @@ public sealed class GitRepositorySourceStoreTests(
                 _, _,
                 _) => throw new InvalidOperationException("Injected outbox failure"),
             Services.GetRequiredService<AppendTenantAuditRecord>());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => failing.CreateAsync(Request(), TestAuditActors.User, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failing.CreateAsync(
+            Request(),
+            TestAuditActors.User,
+            default));
         Assert.Equal(0, await Documents.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
         Assert.Equal(0, await States.CountDocumentsAsync(item => item.Source.TenantId == Data.TenantId));
         Assert.Equal(0, await WakeCount());
@@ -118,7 +124,8 @@ public sealed class GitRepositorySourceStoreTests(
     [Fact]
     public async Task ConcurrentSyncHasOneGenerationAndTenantAndRevisionAreEnforced()
     {
-        var source = Assert.IsType<RepositorySource>((await Sources.CreateAsync(Request(), TestAuditActors.User, default)).Value);
+        var source = Assert.IsType<RepositorySource>(
+            (await Sources.CreateAsync(Request(), TestAuditActors.User, default)).Value);
         var request = new GitSourceCommand(
             source.TenantId,
             source.Id,
@@ -160,7 +167,8 @@ public sealed class GitRepositorySourceStoreTests(
     [Fact]
     public async Task PolicyUpdateAdvancesRevisionAndFenceAndSchedulesReplacementWork()
     {
-        var source = Assert.IsType<RepositorySource>((await Sources.CreateAsync(Request(), TestAuditActors.User, default)).Value);
+        var source = Assert.IsType<RepositorySource>(
+            (await Sources.CreateAsync(Request(), TestAuditActors.User, default)).Value);
         var outcome = await Sources.ChangePolicyAsync(
             new ChangeGitSourcePolicy(source.TenantId, source.Id, 1, new GitSyncPolicy(TimeSpan.FromMinutes(10))),
             TestAuditActors.User,
@@ -179,7 +187,8 @@ public sealed class GitRepositorySourceStoreTests(
     [Fact]
     public async Task BatchedSourceViewsKeepTenantIsolationAndPendingStatus()
     {
-        var source = Assert.IsType<RepositorySource>((await Sources.CreateAsync(Request(), TestAuditActors.User, default)).Value);
+        var source = Assert.IsType<RepositorySource>(
+            (await Sources.CreateAsync(Request(), TestAuditActors.User, default)).Value);
         var queries = Services.GetRequiredService<GitRepositoryQueries>();
         var page = await queries.ListAsync(source.TenantId, 1, 50, default);
         var view = Assert.Single(page.Items);

@@ -33,7 +33,7 @@ public sealed class LoadPlatformAuditRecordPageTests(
         var records = Enumerable.Range(0, 5).Select(_ => Record(sameTime)).ToList();
         records.Add(Record(sameTime.AddMinutes(1)));
         var expired = Record(Now.AddDays(-2), expiresAtUtc: Now.AddMinutes(-1));
-        await fixture.PlatformRecords.InsertManyAsync([..records, expired]);
+        await fixture.PlatformRecords.InsertManyAsync([.. records, expired]);
 
         var items = new List<PlatformAuditRecord>();
         AuditRecordCursor? after = null;
@@ -46,8 +46,7 @@ public sealed class LoadPlatformAuditRecordPageTests(
             pages++;
         } while (after is not null);
 
-        var expected = records
-            .OrderByDescending(record => record.OccurredAtUtc)
+        var expected = records.OrderByDescending(record => record.OccurredAtUtc)
             .ThenByDescending(record => ObjectId.Parse(record.Id))
             .Select(record => record.Id);
         Assert.Equal(expected, items.Select(record => record.Id));
@@ -63,8 +62,8 @@ public sealed class LoadPlatformAuditRecordPageTests(
         await fixture.PlatformRecords.InsertManyAsync([early, bySystem, onTenant]);
 
         async Task<string[]> Ids(HistorySelection selection) =>
-            (await LoadAsync(new PlatformAuditRecordPageQuery(selection, null, 50)))
-            .Items.Select(record => record.Id)
+            (await LoadAsync(new PlatformAuditRecordPageQuery(selection, null, 50))).Items
+            .Select(record => record.Id)
             .ToArray();
 
         Assert.Equal([bySystem.Id], await Ids(new HistorySelection(Now.AddHours(-2), Now.AddHours(-1), null, null)));
@@ -130,9 +129,8 @@ public sealed class LoadPlatformAuditRecordPageTests(
     private async Task<PlatformAuditRecordPageResult> LoadAsync(PlatformAuditRecordPageQuery query)
     {
         await using var services = fixture.CreateServices();
-        return await services.GetRequiredService<LoadPlatformAuditRecordPage>().LoadAsync(
-            query,
-            CancellationToken.None);
+        return await services.GetRequiredService<LoadPlatformAuditRecordPage>()
+            .LoadAsync(query, CancellationToken.None);
     }
 
     private static PlatformAuditRecord Record(

@@ -32,8 +32,10 @@ internal static class MetadataPostgresTarget
             : new SeaweedFSReferenceUnavailable(SeaweedFSReference.MetadataPostgres, name);
     }
 
-    private static ResourceTarget Named(string name) =>
-        ResourceTarget.KnownByName(PostgresResourceType.Id.Value, name, ResourceAccess.Write);
+    private static ResourceTarget Named(string name) => ResourceTarget.KnownByName(
+        PostgresResourceType.Id.Value,
+        name,
+        ResourceAccess.Write);
 }
 
 internal sealed record MetadataPostgresReference(

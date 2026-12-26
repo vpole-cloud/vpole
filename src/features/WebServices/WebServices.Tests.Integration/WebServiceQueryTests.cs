@@ -111,7 +111,10 @@ public sealed class WebServiceQueryTests(
         Assert.Equal(0, narrowedAway.TotalCount);
     }
 
-    private WebService Seed(string name, string tenantId, string? groupId = null) => WebServiceFactory.Create(
+    private WebService Seed(
+        string name,
+        string tenantId,
+        string? groupId = null) => WebServiceFactory.Create(
         name,
         tenantId,
         groupId ?? _platform.GroupId,

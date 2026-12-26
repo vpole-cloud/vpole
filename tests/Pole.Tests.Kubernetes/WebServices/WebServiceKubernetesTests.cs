@@ -56,7 +56,9 @@ public sealed class WebServiceKubernetesTests(
 
         Assert.Equal("Development", configMap.Data["ASPNETCORE_ENVIRONMENT"]);
         Assert.Equal(1, deployment.Spec.Replicas);
-        Assert.Equal("docker.io/nginxinc/nginx-unprivileged:1.27.5-alpine", deployment.Spec.Template.Spec.Containers.Single().Image);
+        Assert.Equal(
+            "docker.io/nginxinc/nginx-unprivileged:1.27.5-alpine",
+            deployment.Spec.Template.Spec.Containers.Single().Image);
         Assert.Equal(80, service.Spec.Ports.Single().Port);
         Assert.Equal(BuildIngressHost(), ingress.Spec.Rules.Single().Host);
         Assert.Equal(HttpStatusCode.OK, httpResponse.StatusCode);

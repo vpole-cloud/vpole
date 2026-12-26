@@ -121,7 +121,10 @@ public sealed class RealtimeMetricsTests
         var measured = Assert.Single(capture.Measurements, item => item.Name == CommitToDelivery);
         Assert.Equal(expected, measured.Value);
         Assert.Equal(
-            [new KeyValuePair<string, object?>("scope", "user"), new KeyValuePair<string, object?>("topic", "registered")],
+            [
+                new KeyValuePair<string, object?>("scope", "user"),
+                new KeyValuePair<string, object?>("topic", "registered")
+            ],
             measured.Tags.OrderBy(tag => tag.Key, StringComparer.Ordinal));
     }
 
@@ -155,7 +158,8 @@ public sealed class RealtimeMetricsTests
 
         Assert.Equal(
             ["platform", "resource_group", "tenant", "user"],
-            capture.Measurements.SelectMany(item => item.Tags)
+            capture.Measurements
+                .SelectMany(item => item.Tags)
                 .Where(tag => tag.Key == "scope")
                 .Select(tag => (string)tag.Value!)
                 .Order(StringComparer.Ordinal));
@@ -337,7 +341,10 @@ public sealed class RealtimeMetricsTests
         Assert.Equal(0, subscriptions.RemoveCalls);
     }
 
-    private static async Task<RealtimePublisher> PublisherAsync(Clock clock, RealtimeMetrics metrics, bool subscribed)
+    private static async Task<RealtimePublisher> PublisherAsync(
+        Clock clock,
+        RealtimeMetrics metrics,
+        bool subscribed)
     {
         var registry = new RealtimeTopicRegistry(
             [new RealtimeTopic("registered", RealtimeScope.User)],

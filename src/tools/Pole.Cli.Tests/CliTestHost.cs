@@ -12,11 +12,15 @@ namespace Pole.Cli.Tests;
 internal sealed class CliTestHost : IDisposable
 {
     public static readonly Uri Server = new("https://pole.example/");
+
     private static readonly PoleServerIdentity Identity = new(
         new Uri("https://identity.example/realms/pole"),
         "pole.cli");
 
-    private readonly string directory = Path.Combine(Path.GetTempPath(), "pole-cli-test-" + Guid.NewGuid().ToString("N"));
+    private readonly string directory = Path.Combine(
+        Path.GetTempPath(),
+        "pole-cli-test-" + Guid.NewGuid().ToString("N"));
+
     private readonly CliTokenStore tokenStore;
     private readonly HttpClient http;
     private readonly string accountKey = CliAccountIdentity.GetAccountKey(Jwt("account-one"), Identity.Issuer, Server);
@@ -61,17 +65,18 @@ internal sealed class CliTestHost : IDisposable
     public Task<string?> ActiveTenantAsync() => tokenStore.GetActiveTenantAsync(accountKey, CancellationToken.None);
 
     /// <summary>Runs in a terminal when there is <paramref name="typed" /> input, and without one otherwise.</summary>
-    public Task<int> RunAsync(string? typed, string[] arguments, CancellationToken cancellationToken = default) =>
-        new CliCommandRunner(
-                http,
-                tokenStore,
-                new OidcAuthenticator(http, new NoBrowser()),
-                new CliConsole(
-                    typed is null ? new UnreadableInput() : new StringReader(typed),
-                    Output,
-                    Error,
-                    CanPrompt: typed is not null))
-            .RunAsync(arguments, cancellationToken);
+    public Task<int> RunAsync(
+        string? typed,
+        string[] arguments,
+        CancellationToken cancellationToken = default) => new CliCommandRunner(
+        http,
+        tokenStore,
+        new OidcAuthenticator(http, new NoBrowser()),
+        new CliConsole(
+            typed is null ? new UnreadableInput() : new StringReader(typed),
+            Output,
+            Error,
+            CanPrompt: typed is not null)).RunAsync(arguments, cancellationToken);
 
     public static string Lines(params string[] lines) =>
         string.Concat(lines.Select(line => line + Environment.NewLine));

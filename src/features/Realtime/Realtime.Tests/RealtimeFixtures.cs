@@ -137,8 +137,8 @@ internal sealed class MemorySubscriptions : IRealtimeSubscriptions
 
 internal static class TestMembership
 {
-    public static IReadOnlyDictionary<string, TenantMembershipRole> NoGroupRoles { get; } =
-        new Dictionary<string, TenantMembershipRole>();
+    public static IReadOnlyDictionary<string, TenantMembershipRole> NoGroupRoles { get; }
+        = new Dictionary<string, TenantMembershipRole>();
 }
 
 internal static class IdentityFixture
@@ -157,7 +157,9 @@ internal static class RealtimeAccessFixture
 {
     /// <summary>Resource-group services for registries without resource-group topics.</summary>
     public static RealtimeResourceGroupAccess NoResourceGroups { get; } = new(
-        new TenantPermissionEvaluatorFactory(new TenantPermissionCatalog([]), new MembershipResourceGroupAccessResolver()),
+        new TenantPermissionEvaluatorFactory(
+            new TenantPermissionCatalog([]),
+            new MembershipResourceGroupAccessResolver()),
         new ResourceGroupLocators([]),
         new ServiceCollection().BuildServiceProvider());
 
@@ -165,6 +167,6 @@ internal static class RealtimeAccessFixture
         this RealtimeAccess access,
         ClaimsPrincipal principal,
         RealtimeSubscriptionRequest request,
-        CancellationToken cancellationToken) =>
-        await access.AuthorizeAsync(principal, request, cancellationToken) == RealtimeAccessDecision.Granted;
+        CancellationToken cancellationToken) => await access.AuthorizeAsync(principal, request, cancellationToken) ==
+        RealtimeAccessDecision.Granted;
 }

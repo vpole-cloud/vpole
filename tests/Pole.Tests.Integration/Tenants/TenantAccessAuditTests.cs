@@ -56,7 +56,9 @@ public sealed class TenantAccessAuditTests(
                 new UpdateTenantInvitationBody(TenantRole.Member, [], invitation.Revision)));
         tokens.Add(await TokenAsync(invitation.Id));
         revision = await ChangeAsync(
-            Client.PutAsJsonAsync($"{path}/{invitation.Id}", new UpdateTenantInvitationBody(TenantRole.Admin, [], revision)));
+            Client.PutAsJsonAsync(
+                $"{path}/{invitation.Id}",
+                new UpdateTenantInvitationBody(TenantRole.Admin, [], revision)));
         tokens.Add(await TokenAsync(invitation.Id));
         using var stale = await Client.PostAsJsonAsync(
             $"{path}/{invitation.Id}/resend",
@@ -65,7 +67,8 @@ public sealed class TenantAccessAuditTests(
         revision = await ChangeAsync(
             Client.PostAsJsonAsync($"{path}/{invitation.Id}/resend", new InvitationRevisionBody(revision)));
         tokens.Add(await TokenAsync(invitation.Id));
-        await ChangeAsync(Client.PostAsJsonAsync($"{path}/{invitation.Id}/revoke", new InvitationRevisionBody(revision)));
+        await ChangeAsync(
+            Client.PostAsJsonAsync($"{path}/{invitation.Id}/revoke", new InvitationRevisionBody(revision)));
         using var repeated = await Client.PostAsJsonAsync(
             $"{path}/{invitation.Id}/revoke",
             new InvitationRevisionBody(revision + 1));
@@ -81,17 +84,17 @@ public sealed class TenantAccessAuditTests(
                 "pole/tenant-invitation.revoked",
             ],
             records.Select(record => record.ActionId));
-        Assert.All(records, record =>
-        {
-            Assert.Equal(AuditRecordVisibility.Administrators, record.Visibility);
-            Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
-            Assert.Equal(
-                [new AuditSubjectRecord("pole/tenant-invitation", invitation.Id, InvitedEmail, null, null)],
-                record.Subjects);
-        });
-        Assert.Equal(
-            [new AuditChangeRecord("role", new AuditChangeValuesRecord(null, "Member"))],
-            records[0].Changes);
+        Assert.All(
+            records,
+            record =>
+            {
+                Assert.Equal(AuditRecordVisibility.Administrators, record.Visibility);
+                Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
+                Assert.Equal(
+                    [new AuditSubjectRecord("pole/tenant-invitation", invitation.Id, InvitedEmail, null, null)],
+                    record.Subjects);
+            });
+        Assert.Equal([new AuditChangeRecord("role", new AuditChangeValuesRecord(null, "Member"))], records[0].Changes);
         Assert.Empty(records[1].Changes);
         Assert.Equal(
             [new AuditChangeRecord("role", new AuditChangeValuesRecord("Member", "Admin"))],
@@ -100,8 +103,7 @@ public sealed class TenantAccessAuditTests(
         var stored = (await Fixture.Database
                 .GetCollection<BsonDocument>("TenantAuditRecords")
                 .Find(Builders<BsonDocument>.Filter.Eq("TenantId", Data.TenantId))
-                .ToListAsync())
-            .Select(document => document.ToJson())
+                .ToListAsync()).Select(document => document.ToJson())
             .ToList();
         Assert.All(tokens, token => Assert.All(stored, document => Assert.DoesNotContain(token, document)));
         Assert.All(stored, document => Assert.DoesNotContain("TokenHash", document));
@@ -169,11 +171,17 @@ public sealed class TenantAccessAuditTests(
         var owner = tenant.Members.Single(item => item.UserId == Data.UserId);
         var path = $"/api/v1/tenants/{Data.TenantId}/members";
 
-        using var unchanged = await Client.PutAsJsonAsync($"{path}/{member.Id}", new UpdateTenantMemberRequestBody(TenantRole.Member, [], 1));
+        using var unchanged = await Client.PutAsJsonAsync(
+            $"{path}/{member.Id}",
+            new UpdateTenantMemberRequestBody(TenantRole.Member, [], 1));
         Assert.Equal(HttpStatusCode.OK, unchanged.StatusCode);
-        using var changed = await Client.PutAsJsonAsync($"{path}/{member.Id}", new UpdateTenantMemberRequestBody(TenantRole.Admin, [], 1));
+        using var changed = await Client.PutAsJsonAsync(
+            $"{path}/{member.Id}",
+            new UpdateTenantMemberRequestBody(TenantRole.Admin, [], 1));
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
-        using var lastOwner = await Client.PutAsJsonAsync($"{path}/{owner.Id}", new UpdateTenantMemberRequestBody(TenantRole.Viewer, [], 1));
+        using var lastOwner = await Client.PutAsJsonAsync(
+            $"{path}/{owner.Id}",
+            new UpdateTenantMemberRequestBody(TenantRole.Viewer, [], 1));
         Assert.Equal(HttpStatusCode.Conflict, lastOwner.StatusCode);
         using var removed = await Client.DeleteAsync($"{path}/{member.Id}");
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
@@ -182,20 +190,20 @@ public sealed class TenantAccessAuditTests(
         Assert.Equal(
             ["pole/tenant-member.role-changed", "pole/tenant-member.removed"],
             records.Select(record => record.ActionId));
-        Assert.All(records, record =>
-        {
-            Assert.Equal(AuditRecordVisibility.Administrators, record.Visibility);
-            Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
-            Assert.Equal(
-                [new AuditSubjectRecord("pole/tenant-member", member.Id, "target@example.test", null, null)],
-                record.Subjects);
-        });
+        Assert.All(
+            records,
+            record =>
+            {
+                Assert.Equal(AuditRecordVisibility.Administrators, record.Visibility);
+                Assert.Equal(new UserAuditActorRecord(Data.UserId, Data.UserEmail), record.Actor);
+                Assert.Equal(
+                    [new AuditSubjectRecord("pole/tenant-member", member.Id, "target@example.test", null, null)],
+                    record.Subjects);
+            });
         Assert.Equal(
             [new AuditChangeRecord("role", new AuditChangeValuesRecord("Member", "Admin"))],
             records[0].Changes);
-        Assert.Equal(
-            [new AuditChangeRecord("role", new AuditChangeValuesRecord("Admin", null))],
-            records[1].Changes);
+        Assert.Equal([new AuditChangeRecord("role", new AuditChangeValuesRecord("Admin", null))], records[1].Changes);
         Assert.Empty(await Fixture.Database.AuditRecordsForAsync(Data.TenantId, owner.Id));
     }
 

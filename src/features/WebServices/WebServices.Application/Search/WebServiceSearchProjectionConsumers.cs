@@ -10,8 +10,11 @@ namespace Pole.Features.WebServices.Application.Search;
 
 public static class WebServiceSearchProjection
 {
-    public static SearchSourceType SourceType { get; }
-        = new(ResourceTypeId.Create("pole/web-service"), "WebService", 1, WebServicesPermissions.Read);
+    public static SearchSourceType SourceType { get; } = new(
+        ResourceTypeId.Create("pole/web-service"),
+        "WebService",
+        1,
+        WebServicesPermissions.Read);
 
     public static SearchProjectionSnapshot Snapshot(
         string tenantId,

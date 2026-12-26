@@ -151,8 +151,7 @@ public sealed class DeploymentTargetApiTests(
         var winner = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
         foreach (var refused in responses.Where(response => response != winner))
             await AssertAlreadyConnectedAsync(refused);
-        var created = Assert.IsType<DeploymentTargetDto>(
-            await winner.Content.ReadFromJsonAsync<DeploymentTargetDto>());
+        var created = Assert.IsType<DeploymentTargetDto>(await winner.Content.ReadFromJsonAsync<DeploymentTargetDto>());
         await AssertOnlyDefaultTargetAsync(created.Id);
     }
 
@@ -418,8 +417,8 @@ public sealed class DeploymentTargetApiTests(
                     NetworkDestinations = new DeploymentTargetNetworkDestinationsRequestBody(
                         new Dictionary<string, DeploymentTargetNetworkDestinationRequestBody>
                         {
-                            [DeploymentTargetNetworkDestinationsDto.KubernetesApiName] =
-                                new DeploymentTargetCidrNetworkDestinationRequestBody([cidr], [6443]),
+                            [DeploymentTargetNetworkDestinationsDto.KubernetesApiName]
+                                = new DeploymentTargetCidrNetworkDestinationRequestBody([cidr], [6443]),
                         }),
                 },
                 revision));

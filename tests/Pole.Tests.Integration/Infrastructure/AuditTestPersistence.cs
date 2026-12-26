@@ -23,8 +23,7 @@ internal static class AuditTestPersistence
         this IMongoDatabase database,
         params PlatformAuditActions[] actions)
     {
-        var services = new ServiceCollection()
-            .AddSingleton(database)
+        var services = new ServiceCollection().AddSingleton(database)
             .AddAuditFeature(new ConfigurationBuilder().Build());
         foreach (var catalog in actions)
             services.AddSingleton(catalog);

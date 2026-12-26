@@ -35,8 +35,7 @@ public sealed record TenantAuditRecord(
     [property: BsonRepresentation(BsonType.String)]
     AuditRecordVisibility Visibility,
     ImmutableList<AuditChangeRecord> Changes,
-    [property: BsonIgnoreIfNull]
-    AuditRequestContextRecord? RequestContext
+    [property: BsonIgnoreIfNull] AuditRequestContextRecord? RequestContext
 ) : ITenantOwned;
 
 /// <summary>
@@ -50,8 +49,7 @@ public sealed record AuditSubjectRecord(
     string Id,
     string Name,
     string? ResourceGroupId,
-    [property: BsonIgnoreIfNull]
-    ImmutableList<string>? AdditionalResourceGroupIds
+    [property: BsonIgnoreIfNull] ImmutableList<string>? AdditionalResourceGroupIds
 );
 
 /// <summary>

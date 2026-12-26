@@ -133,7 +133,8 @@ public sealed class ResourceEgressPolicyKubernetesTests : KubernetesIntegrationT
 
         // Every address in a lab cluster is private, so internet access alone opens none of them.
         await ApplyAsync(ResourceEgressRules.None with { InternetAccess = true });
-        var policies = await Kubernetes.NetworkingV1.ListNamespacedNetworkPolicyAsync(NamespaceName, cancellationToken: ct);
+        var policies
+            = await Kubernetes.NetworkingV1.ListNamespacedNetworkPolicyAsync(NamespaceName, cancellationToken: ct);
         Assert.Contains(
             policies.Items.SelectMany(policy => policy.Spec.Egress ?? []).SelectMany(rule => rule.To ?? []),
             peer => peer.IpBlock?.Cidr == "0.0.0.0/0");
@@ -165,7 +166,8 @@ public sealed class ResourceEgressPolicyKubernetesTests : KubernetesIntegrationT
                 late.Metadata.Name,
                 NamespaceName,
                 cancellationToken: ct));
-        var remaining = await Kubernetes.NetworkingV1.ListNamespacedNetworkPolicyAsync(NamespaceName, cancellationToken: ct);
+        var remaining
+            = await Kubernetes.NetworkingV1.ListNamespacedNetworkPolicyAsync(NamespaceName, cancellationToken: ct);
         Assert.Equal(
             ["pole-default-deny-egress", "pole-default-deny-ingress", "test-allow-ingress"],
             remaining.Items.Select(policy => policy.Metadata.Name).Order(StringComparer.Ordinal));
@@ -203,9 +205,7 @@ public sealed class ResourceEgressPolicyKubernetesTests : KubernetesIntegrationT
         }
 
         async Task WriteAsync(ResourceEgressRules? rules) => Assert.IsType<ResourceEgressPolicyApplied>(
-            (await subject.InvokeAsync(
-                new ResourceEgressPolicyRequest(Identity(), rules),
-                ct)).Value);
+            (await subject.InvokeAsync(new ResourceEgressPolicyRequest(Identity(), rules), ct)).Value);
 
         async Task ExpectAsync(IReadOnlyCollection<(string Host, int Port)> reachable, CancellationToken token)
         {
@@ -274,7 +274,10 @@ public sealed class ResourceEgressPolicyKubernetesTests : KubernetesIntegrationT
         throw await CreateTimeoutExceptionAsync($"Pod {name} did not become ready.");
     }
 
-    private async Task WaitForAsync(string[] command, bool succeeds, CancellationToken ct)
+    private async Task WaitForAsync(
+        string[] command,
+        bool succeeds,
+        CancellationToken ct)
     {
         var deadline = DateTime.UtcNow.AddSeconds(25);
         var consecutive = 0;

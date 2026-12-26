@@ -85,9 +85,7 @@ public sealed class ListPrivateAccessResourceGrantsHandler(
         var options = new List<PrivateAccessResourceGrantOption>();
         foreach (var grant in candidates)
         {
-            if (!available.TryGetValue(
-                    (grant.ResourceId, grant.ResourceDeploymentId, grant.EndpointId),
-                    out var route))
+            if (!available.TryGetValue((grant.ResourceId, grant.ResourceDeploymentId, grant.EndpointId), out var route))
                 continue;
 
             options.Add(

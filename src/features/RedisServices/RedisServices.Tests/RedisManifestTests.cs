@@ -213,9 +213,7 @@ public sealed class RedisManifestTests
     private static RedisInKubernetes CreateSubject() => RedisInKubernetes.Create(
         BuildRedis("redis-1", "redis-cache", new RedisSpec(new Storage(12, "507f1f77bcf86cd799439034"))),
         "pole-cache",
-        new ResourceDeploymentStorageConfiguration(
-            "507f1f77bcf86cd799439034",
-            StorageClassName: "fast-cache"),
+        new ResourceDeploymentStorageConfiguration("507f1f77bcf86cd799439034", StorageClassName: "fast-cache"),
         new ResourceDeploymentComputeConfiguration(
             "507f1f77bcf86cd799439035",
             DeploymentTargetId: "507f1f77bcf86cd799439036",

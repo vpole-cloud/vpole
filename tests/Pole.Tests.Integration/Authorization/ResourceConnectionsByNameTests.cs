@@ -82,10 +82,7 @@ public sealed class ResourceConnectionsByNameTests(
         var connection = await InsertConnectionAsync("orders-cache");
         var command = new RemoveConnection(Data.TenantId, "orders-cache");
 
-        var rejection = await SendAsync(
-            command,
-            (_sourceGroup, sourceRole),
-            (_destinationGroup, destinationRole));
+        var rejection = await SendAsync(command, (_sourceGroup, sourceRole), (_destinationGroup, destinationRole));
 
         if (allowed)
         {
@@ -106,12 +103,12 @@ public sealed class ResourceConnectionsByNameTests(
     public async Task A_connection_with_an_older_name_is_still_found()
     {
         var connection = await InsertConnectionAsync("orders-cache");
-        await Fixture.Database.ResourceConnections()
+        await Fixture.Database
+            .ResourceConnections()
             .ReplaceOneAsync(item => item.Id == connection.Id, connection with { Name = "1-orders-" });
         var command = new RemoveConnection(Data.TenantId, "1-orders-");
 
-        Assert.Null(
-            await SendAsync(command, (_sourceGroup, TenantRole.Owner), (_destinationGroup, TenantRole.Owner)));
+        Assert.Null(await SendAsync(command, (_sourceGroup, TenantRole.Owner), (_destinationGroup, TenantRole.Owner)));
         Assert.Equal(connection.Id, _authorized.IdOf(command, User));
     }
 
@@ -131,10 +128,7 @@ public sealed class ResourceConnectionsByNameTests(
             new ResourceReference("FunctionApp", "orders"),
             new ResourceReference("RedisService", "cache"));
 
-        var rejection = await SendAsync(
-            command,
-            (_sourceGroup, sourceRole),
-            (_destinationGroup, destinationRole));
+        var rejection = await SendAsync(command, (_sourceGroup, sourceRole), (_destinationGroup, destinationRole));
 
         if (allowed)
         {
@@ -194,11 +188,7 @@ public sealed class ResourceConnectionsByNameTests(
             _destinationGroup);
 
     private Task<Pole.Features.RedisServices.Domain.Redis> InsertRedisAsync(string name) =>
-        Fixture.Database.InsertRedisAsync(
-            Data.TenantId,
-            _destinationGroup,
-            name,
-            ObjectId.GenerateNewId().ToString());
+        Fixture.Database.InsertRedisAsync(Data.TenantId, _destinationGroup, name, ObjectId.GenerateNewId().ToString());
 
     private async Task<IMediatorRejection?> SendAsync<TCommand>(
         TCommand command,

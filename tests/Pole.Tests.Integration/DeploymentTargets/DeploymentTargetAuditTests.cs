@@ -28,8 +28,8 @@ public sealed class DeploymentTargetAuditTests(
     private const string RotatedToken = "eyJhbGciOiJSUzI1NiJ9.rotated-audited-deployment-target-token";
     private const string ServerUrl = "https://audited-cluster.test:6443";
 
-    private static readonly Lazy<string> CertificateAuthorityData =
-        new(DeploymentTargetApiTests.CreateCertificateAuthorityData);
+    private static readonly Lazy<string> CertificateAuthorityData
+        = new(DeploymentTargetApiTests.CreateCertificateAuthorityData);
 
     [Fact]
     public async Task Create_records_configuration_and_connection_kind_without_credentials()
@@ -117,8 +117,8 @@ public sealed class DeploymentTargetAuditTests(
         SetPlatformAdmin();
         var target = await CreateAsync();
         // The connected cluster cannot be deleted. Without the setting, this target is not the default one.
-        await Fixture.DbContext.DeploymentTargetSettings.DeleteOneAsync(
-            settings => settings.DefaultDeploymentTargetId == target.Id);
+        await Fixture.DbContext.DeploymentTargetSettings.DeleteOneAsync(settings =>
+            settings.DefaultDeploymentTargetId == target.Id);
         var reference = DeploymentTargetReferenceFactory.Create(
             target.Id,
             "pole/test-owner",
@@ -196,7 +196,8 @@ public sealed class DeploymentTargetAuditTests(
 
     private async Task AssertNoCredentialsRecordedAsync()
     {
-        var raw = (await Fixture.Database.PlatformAuditRecords()
+        var raw = (await Fixture.Database
+            .PlatformAuditRecords()
             .Find(FilterDefinition<PlatformAuditRecord>.Empty)
             .ToListAsync()).ToJson();
         Assert.DoesNotContain(Token, raw, StringComparison.Ordinal);
@@ -211,8 +212,10 @@ public sealed class DeploymentTargetAuditTests(
     private static (string, string, string) Subject(PlatformAuditRecord record) =>
         (record.Subjects[0].Type, record.Subjects[0].Id, record.Subjects[0].Name);
 
-    private static AuditChangeRecord Value(string field, string? before, string? after) =>
-        new(field, new AuditChangeValuesRecord(before, after));
+    private static AuditChangeRecord Value(
+        string field,
+        string? before,
+        string? after) => new(field, new AuditChangeValuesRecord(before, after));
 
     private static UpdateDeploymentTargetRequestBody UpdateBody(DeploymentTargetDto target, string displayName) => new(
         displayName,

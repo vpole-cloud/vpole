@@ -215,8 +215,8 @@ public sealed class KubernetesRuntimeCellNamespaceManager(
                     return await WriteNetworkPolicyAsync(kubernetes, runtimeCell, desired, cancellationToken);
                 }
                 catch (HttpOperationException exception) when (attempt < MaximumWriteAttempts &&
-                                                               exception.Response?.StatusCode is
-                                                                   HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+                                                               exception.Response?.StatusCode is HttpStatusCode.Conflict
+                                                                   or HttpStatusCode.NotFound)
                 {
                     // Another check of this cell wrote the policy, or it was deleted meanwhile. Read it again.
                     desired.Metadata.ResourceVersion = null;

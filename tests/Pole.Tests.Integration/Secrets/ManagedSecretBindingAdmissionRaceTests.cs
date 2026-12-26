@@ -52,8 +52,7 @@ public sealed partial class ManagedSecretIntegrationTests
                 secret.Id,
                 binding,
                 Data.Actor,
-                default))
-            .Value);
+                default)).Value);
         await OwnBinding(group.TenantId, binding);
         var fence = Services.GetRequiredService<FenceRegisteredResource>();
         var conflict = await Assert.ThrowsAsync<MongoCommandException>(() => fence(

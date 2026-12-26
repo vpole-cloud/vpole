@@ -48,11 +48,12 @@ public sealed record SetTelemetryBindingRequest(
     string ITenantNamedResourceOperation.ResourceTypeField =>
         $"{nameof(Body)}.{nameof(SetTelemetryBindingBody.ResourceType)}";
 
-    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets => Body.Delivery switch
-    {
-        DestinationDeliveryInput delivery => [delivery.UseTarget()],
-        OptedOutDeliveryInput => [],
-    };
+    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets =>
+        Body.Delivery switch
+        {
+            DestinationDeliveryInput delivery => [delivery.UseTarget()],
+            OptedOutDeliveryInput => [],
+        };
 }
 
 public union SetTelemetryBindingOutcome(
@@ -103,10 +104,13 @@ public sealed class SetTelemetryBindingHandler(
                 request.Body.Delivery.ToDomain()),
             ct) switch
         {
-            TelemetryBinding binding =>
-                await views.LoadAsync(binding.TenantId, binding.ResourceType, binding.ResourceId, ct) is { } view
-                    ? view
-                    : new TelemetryResourceUnavailable(),
+            TelemetryBinding binding => await views.LoadAsync(
+                binding.TenantId,
+                binding.ResourceType,
+                binding.ResourceId,
+                ct) is { } view
+                ? view
+                : new TelemetryResourceUnavailable(),
             TelemetryResourceUnsupported error => error,
             TelemetryResourceUnavailable error => error,
             TelemetryBindingRevisionConflict error => error,

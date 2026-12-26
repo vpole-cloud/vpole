@@ -120,9 +120,7 @@ public sealed class CliTenantCommandTests : IDisposable
 
         Assert.Equal(0, await cli.RunAsync(null, ["tenant", "list"]));
 
-        Assert.Equal(
-            Lines("  Acme (ID tenant-1)\tOwner", $"  {name} (ID tenant-2)\tViewer"),
-            cli.Output.ToString());
+        Assert.Equal(Lines("  Acme (ID tenant-1)\tOwner", $"  {name} (ID tenant-2)\tViewer"), cli.Output.ToString());
     }
 
     [Theory]
@@ -296,9 +294,7 @@ public sealed class CliTenantCommandTests : IDisposable
     {
         Assert.Equal(1, await cli.RunAsync(null, arguments));
 
-        Assert.Equal(
-            Lines("No Pole server is saved. Run 'pole login --server <url>' first."),
-            cli.Error.ToString());
+        Assert.Equal(Lines("No Pole server is saved. Run 'pole login --server <url>' first."), cli.Error.ToString());
     }
 
     [Theory]

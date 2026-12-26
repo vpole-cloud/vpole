@@ -36,8 +36,7 @@ internal sealed class MongoFenceResolvedComputeProfile(
                     profile,
                     request.TenantId,
                     request.ResourceType,
-                    request.DeploymentTargetId) is not null ||
-                profile.ResolutionFence == long.MaxValue)
+                    request.DeploymentTargetId) is not null || profile.ResolutionFence == long.MaxValue)
                 return Rejected(requests);
         }
 

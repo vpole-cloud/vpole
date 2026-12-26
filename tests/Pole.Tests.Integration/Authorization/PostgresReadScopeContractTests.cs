@@ -25,17 +25,21 @@ public sealed class PostgresReadScopeContractTests(
     /// <summary>The list has no group filter; the read scope alone decides.</summary>
     protected override bool ListFiltersByResourceGroup => false;
 
-    protected override async Task<string> SeedResourceAsync(string tenantId, string resourceGroupId, string name) =>
-        (await Fixture.DbContext.InsertPostgresClusterAsync(tenantId, resourceGroupId, name)).Id;
+    protected override async Task<string> SeedResourceAsync(
+        string tenantId,
+        string resourceGroupId,
+        string name) => (await Fixture.DbContext.InsertPostgresClusterAsync(tenantId, resourceGroupId, name)).Id;
 
-    protected override Task<long> CountResourcesAsync(string tenantId) =>
-        Fixture.Database.PostgresClusters().CountDocumentsAsync(cluster => cluster.TenantId == tenantId);
+    protected override Task<long> CountResourcesAsync(string tenantId) => Fixture.Database
+        .PostgresClusters()
+        .CountDocumentsAsync(cluster => cluster.TenantId == tenantId);
 
     protected override IEnumerable<string> ReadRoutes(string resourceId) => [$"{Route}/{resourceId}"];
 
     protected override async Task<string> StoredStateAsync(string tenantId, string resourceId)
     {
-        var cluster = await Fixture.Database.PostgresClusters()
+        var cluster = await Fixture.Database
+            .PostgresClusters()
             .Find(item => item.TenantId == tenantId && item.Id == resourceId)
             .SingleAsync();
         return $"revision={cluster.Revision};lifecycle={cluster.Lifecycle.GetType().Name};" +

@@ -32,16 +32,14 @@ internal sealed class FunctionAppGroupLocator(
     public Task<string?> LocateAsync(
         TenantReadScope scope,
         string resourceId,
-        CancellationToken cancellationToken) => functionApps
-        .Find(FunctionAppFilters.VisibleById(scope, resourceId))
+        CancellationToken cancellationToken) => functionApps.Find(FunctionAppFilters.VisibleById(scope, resourceId))
         .Project(app => (string?)app.ResourceGroupId)
         .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<LocatedResource?> LocateByNameAsync(
         TenantReadScope scope,
         string name,
-        CancellationToken cancellationToken) => await functionApps
-        .Find(FunctionAppFilters.VisibleByName(scope, name))
+        CancellationToken cancellationToken) => await functionApps.Find(FunctionAppFilters.VisibleByName(scope, name))
         .Project(app => new LocatedResource(app.Id, app.ResourceGroupId))
         .FirstOrDefaultAsync(cancellationToken);
 }

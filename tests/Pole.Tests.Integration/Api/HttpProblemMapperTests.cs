@@ -41,9 +41,10 @@ public sealed class HttpProblemMapperTests
     [Fact]
     public void ActorRejectionsMapToForbiddenAndConflict()
     {
-        var userRequired = new HttpProblemMapper(TenantAuthorizationHttpProblemMappings.All).Map(new UserActorRequired());
-        var notCovered = new HttpProblemMapper(TenantAuthorizationHttpProblemMappings.All)
-            .Map(new AutomationCommandNotCovered());
+        var userRequired
+            = new HttpProblemMapper(TenantAuthorizationHttpProblemMappings.All).Map(new UserActorRequired());
+        var notCovered
+            = new HttpProblemMapper(TenantAuthorizationHttpProblemMappings.All).Map(new AutomationCommandNotCovered());
         var declined = ActorHttpProblemMappings.MapActorDeclined(new TestActorDeclined());
 
         Assert.Equal((int)HttpStatusCode.Forbidden, userRequired.StatusCode);
@@ -192,8 +193,7 @@ public sealed class HttpProblemMapperTests
     [Fact]
     public void WebServiceOutcomeMapsProviderOwnedComputeError()
     {
-        CreateWebServiceError error = new(
-            new ComputeProfileResolutionError(new ComputeProfileNotFound("compute-1")));
+        CreateWebServiceError error = new(new ComputeProfileResolutionError(new ComputeProfileNotFound("compute-1")));
 
         var problem = WebServiceHttpMappings.MapError(error);
 
