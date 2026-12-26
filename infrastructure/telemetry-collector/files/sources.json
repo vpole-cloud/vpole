@@ -5,6 +5,11 @@
   "Redis": { "logs": ["redis"], "metrics": ["metrics;metrics"] },
   "SeaweedFS": {
     "logs": ["master", "volume", "filer", "s3"],
-    "metrics": ["master;master-metrics", "volume;volume-metrics", "filer;filer-metrics", "s3;s3-metrics"]
+    "metrics": [
+      "master;master-metrics",
+      "volume;volume-metrics",
+      "filer;filer-metrics",
+      "s3;s3-metrics"
+    ]
   }
 }
