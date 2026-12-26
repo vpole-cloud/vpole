@@ -194,8 +194,11 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
     stop()
     setLogs(initial())
   }
+  // A hint makes the list older, not wrong, and turning a button off would lose a click made at that
+  // moment. The request names the instance and the revision, so the server refuses one that is gone.
+  const canRead = Boolean(authorized && identityExact && selectedContainer && healthyDiscovery)
   const start = (follow: boolean) => {
-    if (!authorized || !exact || !instance || !selectedContainer || !healthyDiscovery) return
+    if (!canRead || !value) return
     stop()
     const owner = Object.assign(new AbortController(), { uid, container })
     current.current = owner
@@ -302,13 +305,10 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
           }
         />
       )}
-      {value && !exact && (
+      {value && !identityExact && (
         <Notice tone="error">
           This deployment changed. Refresh operations before opening runtime diagnostics.
         </Notice>
-      )}
-      {identityExact && !details.snapshotCurrent && (
-        <Notice>Previous instance metadata is stale. Refresh before opening another read.</Notice>
       )}
       {unavailableReason && <Notice>{unavailableReason}</Notice>}
       {logs.reason && logs.reason !== unavailableReason && (
@@ -401,18 +401,12 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
             Previous terminated container output
           </label>
           <div className="row-actions">
-            <Button
-              disabled={!exact || !selectedContainer || !healthyDiscovery}
-              onClick={() => start(false)}
-            >
+            <Button disabled={!canRead} onClick={() => start(false)}>
               {logs.status === 'ended' || logs.status === 'error'
                 ? 'Reconnect recent logs'
                 : 'Read recent logs'}
             </Button>
-            <Button
-              disabled={!exact || !selectedContainer || previous || !healthyDiscovery}
-              onClick={() => start(true)}
-            >
+            <Button disabled={!canRead || previous} onClick={() => start(true)}>
               Follow runtime logs
             </Button>
             {(logs.status === 'opening' || logs.status === 'reading') && (

@@ -3,6 +3,7 @@
 
 import { useCallback } from 'react'
 import { ApiError } from '../../api/transport'
+import type { ScopedQueryData } from '../../data/querySession'
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useRealtime } from '../../realtime/context'
@@ -105,8 +106,15 @@ function useSnapshot<T extends Snapshot>(
           snapshot.observationVersion,
           signal,
         )
-      )
+      ) {
+        // A hint overtook this read, and another read follows. The server did answer, so this is no
+        // failure: the last accepted answer stays, and its epoch keeps it from passing for the present.
+        const accepted = origin.session.client.getQueryData<ScopedQueryData<Read<T>>>(
+          origin.key(key),
+        )
+        if (accepted) return accepted.value
         throw new DOMException('Aborted', 'AbortError')
+      }
       return { snapshot, epoch: started?.epoch }
     },
   })
