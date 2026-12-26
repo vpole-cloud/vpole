@@ -89,6 +89,29 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("CleanupCode formatting failed", errors.getvalue())
         self.assertNotIn("a-very-long-source-list.cs", errors.getvalue())
 
+    def test_format_selects_only_files_of_the_branch_when_the_base_moved_on(self):
+        def run(*args):
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                           cwd=repository, check=True, capture_output=True)
+
+        with tempfile.TemporaryDirectory() as directory:
+            repository = Path(directory)
+            run("init", "-q", "-b", "master")
+            for name in ("Branch.cs", "Upstream.cs"):
+                (repository / name).write_text("class A { }\n")
+            run("add", ".")
+            run("commit", "-qm", "base")
+            run("switch", "-qc", "task")
+            (repository / "Branch.cs").write_text("class B { }\n")
+            run("commit", "-qam", "branch")
+            run("switch", "-q", "master")
+            (repository / "Upstream.cs").write_text("class C { }\n")
+            run("commit", "-qam", "upstream")
+            run("switch", "-q", "task")
+            (repository / "New.cs").write_text("class D { }\n")
+            with patch.object(gate, "ROOT", repository):
+                self.assertEqual(["Branch.cs", "New.cs"], gate.changed_csharp("master"))
+
     def test_format_commands_use_safe_wrapper_without_losing_source_paths(self):
         paths = ["file with spaces.cs", "-leading.cs"]
         with patch.object(gate, "changed_csharp", return_value=paths):
