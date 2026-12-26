@@ -46,7 +46,10 @@ public sealed class TelemetryExporterImageTests
     [Fact]
     public async Task The_collector_starts_with_every_accepted_setting_and_expands_none()
     {
-        var configuration = TelemetryExporterConfiguration.Create(Destinations(), 10L << 30);
+        var configuration = TelemetryExporterConfiguration.Create(
+            Destinations(),
+            10L << 30,
+            TelemetryExporterHistory.None);
         Assert.Empty(configuration.Rejected);
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var certificate = Certificate(key, HashAlgorithmName.SHA256);
@@ -135,7 +138,10 @@ public sealed class TelemetryExporterImageTests
             "telemetry-export",
             "standard",
             1);
-        var configuration = TelemetryExporterConfiguration.Create(Destinations().Take(1), 1L << 30);
+        var configuration = TelemetryExporterConfiguration.Create(
+            Destinations().Take(1),
+            1L << 30,
+            TelemetryExporterHistory.None);
         var list = TelemetryExporterManifest.BuildConfiguration(settings, 1, configuration)
             .Single(secret => secret.Data.ContainsKey("queues.txt"));
         var cleanup = TelemetryExporterManifest.BuildStatefulSet(settings, 1, configuration)

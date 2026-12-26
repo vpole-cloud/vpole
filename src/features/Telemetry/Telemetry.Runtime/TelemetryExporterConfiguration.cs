@@ -19,6 +19,7 @@ namespace Pole.Features.Telemetry.Runtime;
 public sealed record TelemetryExporterConfiguration(
     IReadOnlyDictionary<string, string> Files,
     IReadOnlyList<string> Queues,
+    IReadOnlyDictionary<string, TelemetryExporterEntry> Entries,
     IReadOnlyList<RejectedTelemetryDestination> Rejected
 )
 {
@@ -38,55 +39,114 @@ public sealed record TelemetryExporterConfiguration(
     /// <summary>Destinations refuse requests that are too large, over gRPC those of more than 4 MiB by default.</summary>
     private const int MaximumRequestBytes = 1024 * 1024;
 
+    private const string DestinationsFile = "destinations-";
+    private const string Queue = "sending_queue";
     private const string Logs = "logs";
     private const string Metrics = "metrics";
     private const string Traces = "traces";
 
-    /// <param name="destinations">Destinations of all tenants. One without resources is left out.</param>
+    // A full queue needs up to 2.3 times its size on disk, and its file never becomes smaller.
+    private const int StorageShare = 3;
+
+    /// <summary>
+    ///     The queues that fit on the volume. With a full volume the exporter does not start again once it has to create a
+    ///     queue, and then nobody's data is delivered.
+    /// </summary>
+    public static int MaximumQueues(long storageBytes) => (int)(storageBytes / StorageShare / MinimumQueueBytes);
+
+    /// <param name="destinations">
+    ///     Destinations of all tenants whose credentials may be used. One without resources is left out.
+    /// </param>
     /// <param name="storageBytes">Size of the volume that holds all queues.</param>
+    /// <param name="history">What the exporter used before.</param>
     public static TelemetryExporterConfiguration Create(
         IEnumerable<TelemetryExporterDestination> destinations,
-        long storageBytes)
+        long storageBytes,
+        TelemetryExporterHistory history)
     {
+        var capacity = MaximumQueues(storageBytes);
         var rejected = new List<RejectedTelemetryDestination>();
         var accepted = new List<Exporter>();
+        var queues = new List<string>();
+        // IDs begin with their creation time, so a new destination never takes the place of an older one.
         foreach (var destination in destinations.OrderBy(item => item.DestinationId, StringComparer.Ordinal))
         {
-            var exporter = new Exporter(
-                Id(destination.DestinationId),
-                destination.Connection.Protocol == TelemetryDestinationProtocol.Grpc ? "otlp_grpc" : "otlp_http",
-                new SortedDictionary<string, string[]>(StringComparer.Ordinal)
-                {
-                    [Logs] = Ids(destination.Resources.Logs),
-                    [Metrics] = Ids(destination.Resources.Metrics),
-                    [Traces] = Ids(destination.Resources.Traces),
-                },
-                new JsonObject());
-            if (exporter.Resources.Values.All(resources => resources.Length == 0))
+            var id = Id(destination.DestinationId);
+            var resources = new SortedDictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                [Logs] = Ids(destination.Resources.Logs),
+                [Metrics] = Ids(destination.Resources.Metrics),
+                [Traces] = Ids(destination.Resources.Traces),
+            };
+            string[] signals = [.. resources.Where(signal => signal.Value.Length > 0).Select(signal => signal.Key)];
+            if (signals.Length == 0)
                 continue;
-            if (Fill(exporter.Settings, destination) is { } problem)
-                rejected.Add(new RejectedTelemetryDestination(destination.DestinationId, problem));
+
+            var (entry, problem) = Resolve(id, destination, history);
+            if (queues.Count + signals.Length > capacity)
+                problem = TelemetryDestinationProblem.NoCapacity;
+            // Data that already waits stays until the owner repairs the destination, so its queue counts too.
+            if (problem != TelemetryDestinationProblem.NoCapacity)
+                queues.AddRange(signals.Select(signal => $"exporter_{entry.Type}_{id}_{signal}"));
+            if (problem is { } reason)
+                rejected.Add(new RejectedTelemetryDestination(id, reason));
             else
-                accepted.Add(exporter);
+                accepted.Add(new Exporter(id, entry, resources));
         }
 
-        string[] queues =
-        [
-            .. accepted.SelectMany(exporter =>
-                exporter.Resources
-                    .Where(signal => signal.Value.Length > 0)
-                    .Select(signal => $"exporter_{exporter.Type}_{exporter.Id}_{signal.Key}")),
-        ];
-        // A full queue needs up to 2.3 times its size on disk, and its file never becomes smaller.
         var queueBytes = Math.Clamp(
-            storageBytes / 3 / Math.Max(queues.Length, 1),
+            storageBytes / StorageShare / Math.Max(queues.Count, 1),
             MinimumQueueBytes,
             MaximumQueueBytes);
         var files = new Dictionary<string, string>(StringComparer.Ordinal) { ["base.json"] = Base().ToJsonString() };
         AddDestinations(files, accepted, queueBytes);
         foreach (var signal in (string[])[Logs, Metrics, Traces])
             files[$"{signal}.json"] = Signal(signal, accepted).ToJsonString();
-        return new TelemetryExporterConfiguration(files, queues, rejected);
+        return new TelemetryExporterConfiguration(
+            files,
+            queues,
+            accepted.ToDictionary(exporter => exporter.Id, exporter => exporter.Entry, StringComparer.Ordinal),
+            rejected);
+    }
+
+    /// <summary>The entries of a configuration that <see cref="Create" /> has written, by destination.</summary>
+    public static IReadOnlyDictionary<string, TelemetryExporterEntry> ReadEntries(
+        IReadOnlyDictionary<string, string> files)
+    {
+        var entries = new Dictionary<string, TelemetryExporterEntry>(StringComparer.Ordinal);
+        foreach (var file in files.Where(file => file.Key.StartsWith(DestinationsFile, StringComparison.Ordinal)))
+            foreach (var (name, value) in Parse(file.Value)["exporters"]!.AsObject())
+            {
+                var settings = value!.DeepClone().AsObject();
+                settings.Remove(Queue);
+                var parts = name.Split('/');
+                entries.Add(parts[1], new TelemetryExporterEntry(parts[0], settings));
+            }
+
+        return entries;
+    }
+
+    private static (TelemetryExporterEntry Entry, TelemetryDestinationProblem? Problem) Resolve(
+        string id,
+        TelemetryExporterDestination destination,
+        TelemetryExporterHistory history)
+    {
+        var entry = new TelemetryExporterEntry(
+            destination.Connection.Protocol == TelemetryDestinationProtocol.Grpc ? "otlp_grpc" : "otlp_http",
+            new JsonObject());
+        if (destination.Credentials is { } credentials)
+        {
+            if (Fill(entry.Settings, destination.Connection, credentials) is { } problem)
+                return (entry, problem);
+        }
+        else if (history.Entries.TryGetValue(id, out var current))
+            entry = current;
+        else
+            return (entry, TelemetryDestinationProblem.CredentialsUnavailable);
+
+        return history.LeftOut.TryGetValue(id, out var fingerprint) && fingerprint == entry.Fingerprint()
+            ? (entry, TelemetryDestinationProblem.StopsExporter)
+            : (entry, null);
     }
 
     private static JsonObject Base() => Parse(
@@ -117,10 +177,11 @@ public sealed record TelemetryExporterConfiguration(
           }
           """);
 
-    private static TelemetryCredentialProblem? Fill(JsonObject settings, TelemetryExporterDestination destination)
+    private static TelemetryDestinationProblem? Fill(
+        JsonObject settings,
+        ExternalTelemetryConnection connection,
+        TelemetryDestinationCredentials credentials)
     {
-        var connection = destination.Connection;
-        var credentials = destination.Credentials;
         if (TelemetryCredentialRules.CheckHeaders(credentials.Headers) is { } problem)
             return problem;
 
@@ -132,7 +193,7 @@ public sealed record TelemetryExporterConfiguration(
             case TelemetryDestinationTlsMode.CustomCa:
                 if (TelemetryCredentialRules.NormalizeCertificateAuthority(credentials.CertificateAuthority) is not
                     { } ca)
-                    return TelemetryCredentialProblem.CertificateAuthority;
+                    return TelemetryDestinationProblem.CertificateAuthority;
                 tls["ca_pem"] = ca;
                 break;
             case TelemetryDestinationTlsMode.Insecure:
@@ -173,7 +234,8 @@ public sealed record TelemetryExporterConfiguration(
         var file = 0;
         foreach (var exporter in exporters)
         {
-            exporter.Settings["sending_queue"] = Parse(
+            var settings = exporter.Entry.Settings.DeepClone().AsObject();
+            settings[Queue] = Parse(
                 $$"""
                   {
                     "storage": "file_storage", "sizer": "bytes", "queue_size": {{queueBytes}}, "num_consumers": 1,
@@ -183,7 +245,7 @@ public sealed record TelemetryExporterConfiguration(
                     }
                   }
                   """);
-            var entry = $"\"{exporter.Name}\":{exporter.Settings.ToJsonString()}";
+            var entry = $"\"{exporter.Name}\":{settings.ToJsonString()}";
             if (content.Length > 0 && content.Length + entry.Length > DestinationsFileCharacters)
                 Flush();
             content.Append(content.Length == 0 ? "" : ",").Append(entry);
@@ -195,7 +257,7 @@ public sealed record TelemetryExporterConfiguration(
 
         void Flush()
         {
-            files[string.Create(CultureInfo.InvariantCulture, $"destinations-{file++}.json")]
+            files[string.Create(CultureInfo.InvariantCulture, $"{DestinationsFile}{file++}.json")]
                 = $"{{\"exporters\":{{{content}}}}}";
             content.Clear();
         }
@@ -280,11 +342,10 @@ public sealed record TelemetryExporterConfiguration(
 
     private sealed record Exporter(
         string Id,
-        string Type,
-        IReadOnlyDictionary<string, string[]> Resources,
-        JsonObject Settings
+        TelemetryExporterEntry Entry,
+        IReadOnlyDictionary<string, string[]> Resources
     )
     {
-        public string Name => $"{Type}/{Id}";
+        public string Name => $"{Entry.Type}/{Id}";
     }
 }

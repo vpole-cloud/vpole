@@ -4,6 +4,8 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json.Nodes;
 using Pole.Features.Telemetry.Contracts;
 
 namespace Pole.Features.Telemetry.Runtime;
@@ -16,14 +18,52 @@ public sealed record TelemetryExporterResources(
 );
 
 /// <summary>One destination of any tenant, with everything that the exporter needs to send data there.</summary>
+/// <param name="DestinationId">ID of the destination.</param>
+/// <param name="Connection">Where and how data is sent.</param>
+/// <param name="Credentials">
+///     Null while they cannot be decrypted. The exporter then keeps the settings that it already has.
+/// </param>
+/// <param name="Resources">Resources whose data goes to the destination.</param>
 public sealed record TelemetryExporterDestination(
     string DestinationId,
     ExternalTelemetryConnection Connection,
-    TelemetryDestinationCredentials Credentials,
+    TelemetryDestinationCredentials? Credentials,
     TelemetryExporterResources Resources
 );
 
-public enum TelemetryCredentialProblem
+/// <summary>One exporter of the collector, without its queue.</summary>
+public sealed record TelemetryExporterEntry(
+    string Type,
+    JsonObject Settings
+)
+{
+    /// <summary>Equal for equal settings. It depends on credentials, so it belongs only next to them.</summary>
+    public string Fingerprint() => Convert.ToHexStringLower(
+        SHA256.HashData(Encoding.UTF8.GetBytes($"{Type} {Settings.ToJsonString()}")));
+
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append($"Type = {Type}, Settings = [redacted]");
+        return true;
+    }
+}
+
+/// <param name="Entries">
+///     What the exporter uses now, by destination, for destinations that have not changed since. Their old credentials
+///     may stay while the new ones cannot be decrypted.
+/// </param>
+/// <param name="LeftOut">Fingerprints of entries that stopped the exporter, by destination.</param>
+public sealed record TelemetryExporterHistory(
+    IReadOnlyDictionary<string, TelemetryExporterEntry> Entries,
+    IReadOnlyDictionary<string, string> LeftOut
+)
+{
+    public static TelemetryExporterHistory None { get; } = new(
+        new Dictionary<string, TelemetryExporterEntry>(),
+        new Dictionary<string, string>());
+}
+
+public enum TelemetryDestinationProblem
 {
     /// <summary>A value is not printable ASCII, for example because it ends with a line break.</summary>
     HeaderValue,
@@ -31,11 +71,20 @@ public enum TelemetryCredentialProblem
     HeadersTooLarge,
 
     CertificateAuthority,
+
+    /// <summary>The credentials cannot be decrypted, and the exporter has no settings to keep.</summary>
+    CredentialsUnavailable,
+
+    /// <summary>The exporter did not start with these settings.</summary>
+    StopsExporter,
+
+    /// <summary>The volume has no room for the queues of one more destination.</summary>
+    NoCapacity,
 }
 
 public sealed record RejectedTelemetryDestination(
     string DestinationId,
-    TelemetryCredentialProblem Problem
+    TelemetryDestinationProblem Problem
 );
 
 /// <summary>
@@ -54,12 +103,12 @@ internal static class TelemetryCredentialRules
     // NIST P-256, P-384 and P-521. Their names differ between platforms.
     private static readonly string[] Curves = ["1.2.840.10045.3.1.7", "1.3.132.0.34", "1.3.132.0.35"];
 
-    public static TelemetryCredentialProblem? CheckHeaders(IReadOnlyDictionary<string, string> headers)
+    public static TelemetryDestinationProblem? CheckHeaders(IReadOnlyDictionary<string, string> headers)
     {
         if (headers.Values.Any(value => value.AsSpan().ContainsAnyExceptInRange(' ', '~')))
-            return TelemetryCredentialProblem.HeaderValue;
+            return TelemetryDestinationProblem.HeaderValue;
         return headers.Sum(header => header.Key.Length + header.Value.Length) > MaximumHeaderCharacters
-            ? TelemetryCredentialProblem.HeadersTooLarge
+            ? TelemetryDestinationProblem.HeadersTooLarge
             : null;
     }
 

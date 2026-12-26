@@ -579,7 +579,10 @@ public sealed partial class TelemetryCollectorKubernetesTests(
     {
         var namespaceName = settings.Namespace;
         var configuration = ReadableForSink(
-            TelemetryExporterConfiguration.Create(destinations, (long)settings.StorageGib << 30));
+            TelemetryExporterConfiguration.Create(
+                destinations,
+                (long)settings.StorageGib << 30,
+                TelemetryExporterHistory.None));
         Assert.Empty(configuration.Rejected);
         foreach (var secret in TelemetryExporterManifest.BuildConfiguration(settings, revision, configuration))
             await CreateSecretAsync(namespaceName, secret, ct);
