@@ -124,11 +124,20 @@ internal sealed record TelemetryExporterState(
 internal static partial class TelemetryExporterLog
 {
     /// <summary>
-    ///     Destinations that the collector names, as an exporter or by the file of a queue. Nothing else of the text may be
-    ///     used: it can contain credentials.
+    ///     Destinations that the collector names in the error with which it ends, as an exporter or by the file of a queue.
+    ///     The lines before it also name destinations that only started or stopped. Nothing else of the text may be used:
+    ///     it can contain credentials.
     /// </summary>
-    public static IEnumerable<string> DestinationIds(string message) =>
-        Exporter().Matches(message).Select(match => match.Groups[1].Value).Distinct(StringComparer.Ordinal);
+    public static IEnumerable<string> DestinationIds(string message)
+    {
+        var start = ("\n" + message).LastIndexOf("\nError: ", StringComparison.Ordinal);
+        return start < 0
+            ? []
+            : Exporter()
+                .Matches(message, start)
+                .Select(match => match.Groups[1].Value)
+                .Distinct(StringComparer.Ordinal);
+    }
 
     [GeneratedRegex("otlp_(?:http|grpc)[/_]([0-9a-f]{24})", RegexOptions.CultureInvariant)]
     private static partial Regex Exporter();

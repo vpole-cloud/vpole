@@ -8,6 +8,7 @@ using Pole.Features.Backups.Application;
 using Pole.Features.Backups.Events;
 using Pole.Features.Telemetry.Application;
 using Pole.Features.Telemetry.Events;
+using Pole.Features.Telemetry.Runtime;
 using Pole.Features.ComputeProfiles.Application.Bootstrap;
 using Pole.Features.ContainerRegistries.Application;
 using Pole.Features.DeploymentTargets.Application.Bootstrap;
@@ -88,6 +89,7 @@ builder.Services
     .AddServiceFeatures(configuration)
     .AddFunctionRuntimeFeature(configuration)
     .AddPrivateAccessRuntime(configuration)
+    .AddTelemetryRuntime(configuration)
     .AddServiceMigrations()
     .AddHangfireWithMongo(configuration)
     .AddOpenApi(options => options.AddSchemaTransformer<FSharpOptionSchemaTransformer>());

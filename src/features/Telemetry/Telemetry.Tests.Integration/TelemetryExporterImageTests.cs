@@ -10,6 +10,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using Pole.Features.Telemetry.Contracts;
@@ -27,6 +28,8 @@ namespace Pole.Features.Telemetry.Tests.Integration;
 public sealed class TelemetryExporterImageTests
 {
     private const string Key = "${file:/etc/vpole-telemetry/tls/tls.key}";
+
+    private const string ConfigurationDirectory = "/etc/vpole-telemetry/config";
 
     // Every address here passes the rules for a destination.
     private static readonly string[] HttpEndpoints =
@@ -54,38 +57,18 @@ public sealed class TelemetryExporterImageTests
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var certificate = Certificate(key, HashAlgorithmName.SHA256);
 
-        ContainerRuntimeBootstrap.ConfigureFromLabStateIfAvailable();
-        var directory = "/etc/vpole-telemetry/config";
-        string[] arguments = [.. configuration.Files.Keys.Order().Select(file => $"--config={directory}/{file}")];
-        var builder = new ContainerBuilder(TelemetryExporterSettings.DefaultImage)
-            .WithTestOwnership(TestRunIdentity.Create())
-            .WithEnvironment("POD_IP", "0.0.0.0")
-            .WithTmpfsMount(TelemetryExporterConfiguration.StateDirectory)
-            .WithPortBinding(TelemetryExporterConfiguration.HealthPort, true)
-            .WithPortBinding(TelemetryExporterConfiguration.OtlpPort, true)
-            .WithCommand(arguments)
-            .WithResourceMapping(
-                Encoding.ASCII.GetBytes(certificate.ExportCertificatePem()),
-                FilePath.Of(TelemetryExporterConfiguration.TlsDirectory + "/tls.crt"))
-            .WithResourceMapping(
-                Encoding.ASCII.GetBytes(certificate.ExportCertificatePem()),
-                FilePath.Of(TelemetryExporterConfiguration.TlsDirectory + "/ca.crt"))
-            .WithResourceMapping(
-                Encoding.ASCII.GetBytes(key.ExportPkcs8PrivateKeyPem()),
-                FilePath.Of(TelemetryExporterConfiguration.TlsDirectory + "/tls.key"))
+        await using var collector = Collector(configuration, key, certificate)
             .WithWaitStrategy(
                 Wait.ForUnixContainer()
                     .UntilHttpRequestIsSucceeded(request => request.ForPort(TelemetryExporterConfiguration.HealthPort)
-                        .ForStatusCode(HttpStatusCode.OK)));
-        foreach (var (file, content) in configuration.Files)
-            builder = builder.WithResourceMapping(Encoding.UTF8.GetBytes(content), FilePath.Of($"{directory}/{file}"));
-        await using var collector = builder.Build();
+                        .ForStatusCode(HttpStatusCode.OK)))
+            .Build();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 
         await collector.StartAsync(timeout.Token);
 
         var printed = await collector.ExecAsync(
-            ["/otelcol-k8s", "print-config", "--mode=unredacted", .. arguments],
+            ["/otelcol-k8s", "print-config", "--mode=unredacted", .. Arguments(configuration)],
             timeout.Token);
         Assert.Equal(0, printed.ExitCode);
         Assert.Contains($"value: {Key}", printed.Stdout, StringComparison.Ordinal);
@@ -96,6 +79,74 @@ public sealed class TelemetryExporterImageTests
         var port = collector.GetMappedPublicPort(TelemetryExporterConfiguration.OtlpPort);
         Assert.True(await AnswersAsync(collector.Hostname, port, certificate, timeout.Token));
         Assert.False(await AnswersAsync(collector.Hostname, port, null, timeout.Token));
+    }
+
+    /// <summary>
+    ///     Kubernetes keeps the last 2048 bytes of the log. The names of other destinations are in them too, because the
+    ///     collector reports what it has started and stopped.
+    /// </summary>
+    [Fact]
+    public async Task The_last_lines_of_a_collector_that_does_not_start_name_the_destination()
+    {
+        var configuration = TelemetryExporterConfiguration.Create(
+            Destinations(),
+            10L << 30,
+            TelemetryExporterHistory.None);
+        var guilty = configuration.Entries.Keys.Order(StringComparer.Ordinal).ElementAt(configuration.Entries.Count / 2);
+        var file = JsonNode.Parse(configuration.Files["destinations-0.json"])!;
+        var name = $"{configuration.Entries[guilty].Type}/{guilty}";
+        file["exporters"]![name]!["tls"] = new JsonObject { ["ca_pem"] = "not a certificate" };
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var certificate = Certificate(key, HashAlgorithmName.SHA256);
+        await using var collector = Collector(
+                configuration with
+                {
+                    Files = new Dictionary<string, string>(configuration.Files)
+                    {
+                        ["destinations-0.json"] = file.ToJsonString(),
+                    },
+                },
+                key,
+                certificate)
+            .Build();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+
+        await collector.StartAsync(timeout.Token);
+        Assert.NotEqual(0, await collector.GetExitCodeAsync(timeout.Token));
+
+        var (output, errors) = await collector.GetLogsAsync(timestampsEnabled: false, ct: timeout.Token);
+        var log = output + errors;
+        Assert.Equal([guilty], TelemetryExporterLog.DestinationIds(log[^Math.Min(log.Length, 2048)..]));
+    }
+
+    private static string[] Arguments(TelemetryExporterConfiguration configuration) =>
+        [.. configuration.Files.Keys.Order().Select(file => $"--config={ConfigurationDirectory}/{file}")];
+
+    private static ContainerBuilder Collector(
+        TelemetryExporterConfiguration configuration,
+        ECDsa key,
+        X509Certificate2 certificate)
+    {
+        ContainerRuntimeBootstrap.ConfigureFromLabStateIfAvailable();
+        var builder = new ContainerBuilder(TelemetryExporterSettings.DefaultImage)
+            .WithTestOwnership(TestRunIdentity.Create())
+            .WithEnvironment("POD_IP", "0.0.0.0")
+            .WithTmpfsMount(TelemetryExporterConfiguration.StateDirectory)
+            .WithPortBinding(TelemetryExporterConfiguration.HealthPort, true)
+            .WithPortBinding(TelemetryExporterConfiguration.OtlpPort, true)
+            .WithCommand(Arguments(configuration))
+            .WithResourceMapping(
+                Encoding.ASCII.GetBytes(certificate.ExportCertificatePem()),
+                FilePath.Of(TelemetryExporterConfiguration.TlsDirectory + "/tls.crt"))
+            .WithResourceMapping(
+                Encoding.ASCII.GetBytes(certificate.ExportCertificatePem()),
+                FilePath.Of(TelemetryExporterConfiguration.TlsDirectory + "/ca.crt"))
+            .WithResourceMapping(
+                Encoding.ASCII.GetBytes(key.ExportPkcs8PrivateKeyPem()),
+                FilePath.Of(TelemetryExporterConfiguration.TlsDirectory + "/tls.key"));
+        foreach (var (file, content) in configuration.Files)
+            builder = builder.WithResourceMapping(Encoding.UTF8.GetBytes(content), FilePath.Of($"{ConfigurationDirectory}/{file}"));
+        return builder;
     }
 
     /// <summary>A gRPC server speaks first, as soon as it accepted the certificate of the client.</summary>

@@ -164,7 +164,7 @@ public sealed class TelemetryExporterReconcilerTests
         routes = [Route(1, "one"), Route(2, "changed"), Route(3, "broken"), Route(4, "four")];
         await RunAsync();
         // The name of destination 1 comes from the address of a tenant. Its settings have worked before.
-        SeedPod("pod", "new", $"error otlp_http/{Id(3)} at https://example.com/otlp_http/{Id(1)}");
+        SeedPod("pod", "new", $"Error: otlp_http/{Id(3)} at https://example.com/otlp_http/{Id(1)}");
         cluster.Modify<V1StatefulSet>(Exporter, Name, item => item.Status = new V1StatefulSetStatus
         {
             Replicas = 2, UpdateRevision = "new",
@@ -196,7 +196,7 @@ public sealed class TelemetryExporterReconcilerTests
     {
         routes = [Route(1, "one")];
         await RunAsync();
-        SeedPod("pod", "new", $"otlp_http/{Id(1)}", reason, restarts);
+        SeedPod("pod", "new", $"Error: otlp_http/{Id(1)}", reason, restarts);
         cluster.Modify<V1StatefulSet>(Exporter, Name, item => item.Status = new V1StatefulSetStatus
         {
             Replicas = 2, UpdateRevision = "new",

@@ -50,15 +50,19 @@ public sealed class TelemetryExporterStateTests
 
         var restarted = Start(ready, Destinations);
 
-        Assert.Same(restarted, restarted.Break($"otlp_http/{Destinations[0]}", Now));
+        Assert.Same(restarted, restarted.Break($"Error: otlp_http/{Destinations[0]}", Now));
     }
 
     [Theory]
-    [InlineData("cannot build pipelines: failed to create \"otlp_grpc/{0}\" exporter")]
+    [InlineData("cannot start pipelines: failed to start \"otlp_grpc/{0}\" exporter")]
     [InlineData("write /var/lib/vpole-telemetry/exporter_otlp_http_{0}_logs: no space left on device")]
-    public void The_collector_names_a_destination_in_two_ways(string message)
+    [InlineData("failed to get config:\n\n'exporters' error reading configuration for \"otlp_http/{0}\"")]
+    public void Only_the_last_error_of_the_collector_names_a_destination(string message)
     {
-        var text = string.Format(System.Globalization.CultureInfo.InvariantCulture, message, Destinations[1]);
+        var text = $"info Stopping otlp_http/{Destinations[0]}\nError: " + string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            message,
+            Destinations[1]);
 
         var broken = Start(TelemetryExporterState.Initial, Destinations).Break(text, Now);
 
