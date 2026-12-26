@@ -12,8 +12,12 @@ using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.GitOps.Primitives;
+using Pole.Features.Postgres.Application.ManagedDatabases;
+using Pole.Features.Postgres.Contracts;
 using Pole.Features.Postgres.Domain;
 using Pole.Features.ResourceDeployments.Domain;
+using Pole.Features.SeaweedFS.Application.Common;
+using Pole.Features.SeaweedFS.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Pole.Tests.Integration.Postgres;
 using Xunit;
@@ -64,6 +68,40 @@ public sealed class ManagedDatabaseClusterLifecycleTests(
         var current = await LoadClusterAsync(cluster.Id);
         Assert.Equal((cluster.Spec, cluster.Revision), (current.Spec, current.Revision));
         await AssertClusterKeptAsync(cluster);
+    }
+
+    [Fact]
+    public async Task The_cluster_can_be_removed_after_its_instance_was_removed_and_purged()
+    {
+        var files = SeaweedFSSnapshot("database", "Replicated");
+        var cluster = await DeclareAsync(files);
+        ManifestFile[] remaining = [.. Cluster(), AdoptionManifest("ResourceGroup", files), Spare];
+
+        var waiting = await ConfirmRemovalAsync(remaining, "without-instance");
+
+        Assert.IsType<GitRunWaitingCleanup>(waiting.State);
+        var instance = await LoadSeaweedFSAsync();
+        Assert.IsType<DeletingSeaweedFSLifecycle>(instance.Lifecycle);
+        await AssertClusterKeptAsync(cluster);
+        await PurgeAsync(instance);
+        await Fixture.Database
+            .GetCollection<GitReconciliationRun>("GitReconciliationRuns")
+            .UpdateOneAsync(
+                item => item.Id == waiting.Id,
+                Builders<GitReconciliationRun>.Update.Set(
+                    item => item.State,
+                    new GitRunWaitingCleanup(1, DateTime.UtcNow.AddMinutes(-1))));
+        await ProcessAsync();
+        // A synchronization of the same commit completes the removal, whatever the result of the waiting run (#437).
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply(remaining, commit: "without-instance")).Status);
+        Assert.False(await Inventory.Find(item => item.ResourceId == instance.Id).AnyAsync());
+        Assert.IsType<ActivePostgresClusterLifecycle>((await LoadClusterAsync(cluster.Id)).Lifecycle);
+
+        var preview = Assert.IsType<GitOperationPreview>(
+            await PreviewAsync([AdoptionManifest("ResourceGroup", files), Spare]));
+        Assert.Contains("PostgresCluster/database", Removed(preview));
     }
 
     [Fact]
@@ -146,7 +184,7 @@ public sealed class ManagedDatabaseClusterLifecycleTests(
             var scheduled = Assert.IsType<GitLifecycleScheduled>(await ConfirmAsync(preview));
             await ClaimAsync(cluster);
             await ProcessAsync();
-            await AssertRunBlockedAsync(scheduled.RunId);
+            await AssertRunStaleAsync(scheduled.RunId);
         }
         else
         {
@@ -212,11 +250,26 @@ public sealed class ManagedDatabaseClusterLifecycleTests(
     private Task ProcessAsync() => Services.GetRequiredService<RepositorySourceJob>()
         .ProcessAsync(new GitSourceIdentity(Data.TenantId, source), default);
 
-    private async Task AssertRunBlockedAsync(string runId)
+    /// <summary>Ends the retention of the instance in the way of its runtime, without a Kubernetes cluster.</summary>
+    private async Task PurgeAsync(SeaweedFSService instance)
+    {
+        var databases = Services.GetRequiredService<PostgresManagedDatabaseStateStore>();
+        var purging = await databases.BeginPurgeAsync(
+            Data.TenantId,
+            new PostgresManagedDatabaseOwner(SeaweedFSResourceDeployment.ResourceType.Value, instance.Id),
+            default);
+        Assert.True(await databases.CompletePurgeAsync(purging.Value, default));
+        await SeaweedFSInstances.ReplaceOneAsync(
+            item => item.Id == instance.Id,
+            instance with { Lifecycle = new DeletedSeaweedFSLifecycle(DateTime.UtcNow), ReservesName = false });
+    }
+
+    private async Task AssertRunStaleAsync(string runId)
     {
         var run = (await Services.GetRequiredService<GitRepositorySources>()
             .RunAsync(Data.TenantId, source, runId, default))!;
         Assert.Equal(GitRunCompletion.Blocked, Assert.IsType<GitRunFinished>(run.State).Completion);
+        Assert.Contains(run.Diagnostics, item => item.Code == nameof(GitLifecycleApprovalStale));
     }
 
     private async Task AssertClusterKeptAsync(PostgresCluster cluster)
