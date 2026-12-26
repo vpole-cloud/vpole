@@ -141,8 +141,8 @@ public sealed class SourceBuildE2ETests(
             var serviceId = RequiredString(created, "webServiceId");
             createdServiceId = serviceId;
             await fixture.WaitForNamespaceCreationAsync(groupId, token);
-            await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Source builds", Exact = true })
-                .WaitForAsync();
+            // The new service opens at its deployments, where the first build is.
+            await page.ExpectServiceSectionAsync("Deployments");
             var configurationId = await GetBrowserBuildConfigurationAsync(serviceId, token);
             createdConfigurationId = configurationId;
             var buildId = await GetBrowserBuildIdAsync(serviceId, token);
@@ -165,6 +165,7 @@ public sealed class SourceBuildE2ETests(
                     serviceId,
                     RequiredString(state, "imageDigest"),
                     token));
+            await page.OpenServiceSectionAsync("Configuration");
             await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Refresh", Exact = true })
                 .Last
                 .ClickAsync();
@@ -193,7 +194,7 @@ public sealed class SourceBuildE2ETests(
             await page.GetByText("Build recipe · Dockerfile", new PageGetByTextOptions { Exact = true }).WaitForAsync();
 
             await WaitForBrowserSearchProjectionAsync(serviceId, name, token);
-            // A second pass proves that reopening a search result keeps one workspace tab.
+            // A second pass proves that a search result opens the same page again.
             for (var pass = 0; pass < 2; pass++)
             {
                 await page.GetByRole(
@@ -207,13 +208,12 @@ public sealed class SourceBuildE2ETests(
                 await page.GetByRole(AriaRole.Option, new PageGetByRoleOptions { Name = name }).WaitForAsync();
                 await search.PressAsync("Enter");
                 Assert.Equal(serviceId, ConsoleAddress.Page(page.Url));
-                Assert.Equal(
-                    1,
-                    await page.GetByRole(
-                            AriaRole.Tablist,
-                            new PageGetByRoleOptions { Name = "Web service workspace", Exact = true })
-                        .GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = name, Exact = true })
-                        .CountAsync());
+                await Assertions.Expect(
+                        page.Locator("#app-content")
+                            .GetByRole(
+                                AriaRole.Heading,
+                                new LocatorGetByRoleOptions { Name = name, Exact = true, Level = 1 }))
+                    .ToBeVisibleAsync();
                 await page.Keyboard.PressAsync("Control+k");
                 await page.GetByRole(AriaRole.Option, new PageGetByRoleOptions { Name = "Copy service link" })
                     .WaitForAsync();
@@ -223,7 +223,7 @@ public sealed class SourceBuildE2ETests(
                     await page.EvaluateAsync<string>("document.activeElement.getAttribute('aria-label')"));
             }
 
-            await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Builds", Exact = true }).ClickAsync();
+            await page.OpenServiceSectionAsync("Configuration");
             var beforeFailure = await BuildDeploymentFingerprintAsync(groupId, name, serviceId, token);
             using (var failureBudget = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
@@ -276,18 +276,16 @@ public sealed class SourceBuildE2ETests(
                 Assert.Equal(beforeFailure, await BuildDeploymentFingerprintAsync(groupId, name, serviceId, token));
                 await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Close logs", Exact = true })
                     .ClickAsync();
-                await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Operations", Exact = true })
+                // The failed build is a deployment of its own, with its step, its reason and its log.
+                await page.OpenServiceSectionAsync("Deployments");
+                await page.GetByTestId($"change-{failedId}")
+                    .GetByRole(AriaRole.Heading)
+                    .GetByRole(AriaRole.Link)
                     .ClickAsync();
-                await page.GetByRole(
-                        AriaRole.Button,
-                        new PageGetByRoleOptions { Name = $"View logs for build {failedId}", Exact = true })
-                    .ClickAsync();
+                await Assertions.Expect(page.GetByTestId($"change-{failedId}")).ToContainTextAsync("not reached");
                 await Assertions.Expect(output)
                     .ToContainTextAsync(missingMarker, new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
-                await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Close logs", Exact = true })
-                    .ClickAsync();
-                await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Builds", Exact = true })
-                    .ClickAsync();
+                await page.OpenServiceSectionAsync("Configuration");
                 await page.Locator("[data-testid^='build-recipe-']:visible").GetByText("Build recipe ·").ClickAsync();
                 await dockerfile.FillAsync(workingRecipe);
                 var repaired = await page.RunAndWaitForResponseAsync(

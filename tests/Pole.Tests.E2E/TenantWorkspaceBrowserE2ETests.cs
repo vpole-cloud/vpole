@@ -133,7 +133,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
             await fixture.SignInAsync(page, fixture.Beta);
             await page.SelectTenantAsync(betaTenant);
             await page.MenuEntry("Web services").ClickAsync();
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New service", Exact = true })
+            await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "New service", Exact = true })
                 .ClickAsync();
             await page.GetByLabel("Name", new PageGetByLabelOptions { Exact = true }).FillAsync("unsaved-owner-draft");
             await page.SelectTenantAsync(alphaTenant);
@@ -149,31 +149,18 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                 .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Discard and continue", Exact = true })
                 .ClickAsync();
             var content = page.Locator("#app-content");
-            await Assertions.Expect(
-                    content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = alphaName, Exact = true }))
-                .ToBeVisibleAsync();
+            await Assertions.Expect(page.ServiceLink(serviceId)).ToHaveTextAsync(alphaName);
             await Assertions.Expect(
                     content.GetByRole(
-                        AriaRole.Button,
+                        AriaRole.Link,
                         new LocatorGetByRoleOptions { Name = "New service", Exact = true }))
                 .ToHaveCountAsync(0);
-            await Assertions.Expect(
-                    content.GetByRole(
-                        AriaRole.Button,
-                        new LocatorGetByRoleOptions { Name = $"Delete {alphaName}", Exact = true }))
-                .ToBeDisabledAsync();
-            await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = alphaName, Exact = true })
-                .ClickAsync();
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Operations", Exact = true })
-                .ClickAsync();
+            await page.ServiceLink(serviceId).ClickAsync();
+            await page.OpenServiceSectionAsync("Logs");
             await Assertions.Expect(content.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            Assert.Equal(
-                0,
-                await content.GetByRole(
-                        AriaRole.Button,
-                        new LocatorGetByRoleOptions { Name = "Delete service", Exact = true })
-                    .CountAsync());
+            // A viewer gets no menu at all: it would hold only a new deployment and the deletion.
+            await Assertions.Expect(page.ServiceActions()).ToHaveCountAsync(0);
             await content.GetByRole(
                     AriaRole.Button,
                     new LocatorGetByRoleOptions { Name = "Runtime logs and events", Exact = true })
@@ -316,7 +303,7 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                 await delivered.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
                 await Assertions.Expect(
                         content.GetByRole(
-                            AriaRole.Button,
+                            AriaRole.Link,
                             new LocatorGetByRoleOptions { Name = "New service", Exact = true }))
                     .ToBeVisibleAsync();
                 Assert.Equal(
@@ -326,13 +313,14 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                 Assert.True(
                     !(await content.InnerTextAsync()).Contains(alphaName, StringComparison.Ordinal),
                     "The new tenant workspace must exclude late Alpha rows and runtime output.");
-                var storage = await page.EvaluateAsync<string>(
-                    "JSON.stringify(Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.endsWith('.' + " +
-                    JsonSerializer.Serialize(betaTenant) + "))))");
-                Assert.True(storage != "{}", "The check must inspect an existing Beta workspace record.");
                 Assert.True(
-                    !storage.Contains(serviceId, StringComparison.Ordinal),
-                    "Beta workspace persistence must exclude Alpha resource identities.");
+                    await page.EvaluateAsync<bool>(
+                        """
+                        resource => [localStorage, sessionStorage].every(storage =>
+                          Object.values(storage).every(value => !value.includes(resource)))
+                        """,
+                        serviceId),
+                    "The browser must not keep a reference to the Alpha resource.");
             }
             finally
             {

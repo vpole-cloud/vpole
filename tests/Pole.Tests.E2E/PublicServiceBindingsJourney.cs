@@ -467,7 +467,7 @@ public sealed class PublicServiceBindingsJourney(
             cleanup => DeleteAsync($"/api/v1/domain-zones/{zoneId}", cleanup));
         await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = domain, Exact = true })
             .WaitForAsync();
-        await page.GotoAsync(fixture.ConsoleUrl("web-services", appId, "domains"));
+        await page.GotoAsync(fixture.ConsoleUrl("web-services", appId, "configuration"));
         await content.GetByRole(
                 AriaRole.Heading,
                 new LocatorGetByRoleOptions { Name = "Domains and hostnames", Exact = true })

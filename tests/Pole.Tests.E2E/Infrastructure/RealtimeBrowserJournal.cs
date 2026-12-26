@@ -138,7 +138,7 @@ internal sealed class RealtimeBrowserJournal
     private static bool IsPilotPath(string path) => path == "/api/v1/web-services" ||
         (path.StartsWith("/api/v1/web-services/", StringComparison.Ordinal) &&
             (!path["/api/v1/web-services/".Length..].Contains('/') ||
-                path.EndsWith("/releases", StringComparison.Ordinal)));
+                path.EndsWith("/changes", StringComparison.Ordinal)));
 
     public int CountPilotReads(
         string detailPath,
@@ -154,7 +154,7 @@ internal sealed class RealtimeBrowserJournal
         reads.Quiet(path => PilotPath(path, detailPath), quiet);
 
     private static bool PilotPath(string path, string detailPath) => path == "/api/v1/web-services" ||
-        path == detailPath || path == $"{detailPath}/releases";
+        path == detailPath || path == $"{detailPath}/changes";
 
     public string DescribePilotReads(string detailPath) =>
         $"Current document={DocumentNavigations}; bootstraps={Bootstraps.Count}; closes={ConnectionClosures}; refresh grants={RefreshResponses}. Recent pilot reads: " +

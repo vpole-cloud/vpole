@@ -309,14 +309,7 @@ public sealed class RealtimeBrowserE2ETests(
             var refreshesBeforeDraft = journal.RefreshResponses;
             var draft = "REALTIME_REFRESH_DRAFT=unsaved";
             await page.GetByLabel("Environment variables").FillAsync(draft);
-            var workspaceTabs = page.GetByRole(
-                AriaRole.Tablist,
-                new PageGetByRoleOptions { Name = "Web service workspace", Exact = true });
-            var workspaceTabCount = await workspaceTabs.GetByRole(AriaRole.Tab).CountAsync();
-            var selectedResource = workspaceTabs.GetByRole(
-                AriaRole.Tab,
-                new LocatorGetByRoleOptions { Name = owned.Name, Exact = false });
-            await Assertions.Expect(selectedResource).ToHaveAttributeAsync("aria-selected", "true");
+            await page.ExpectServiceDraftAsync("Configuration");
             await AssertNoReadableCredentialsAsync(page, journal);
 
             // Observe Keycloak's own refresh grant, not a manual updateToken call or an injected token.
@@ -339,11 +332,8 @@ public sealed class RealtimeBrowserE2ETests(
                 ct);
 
             await page.ExpectTenantAsync(fixture.Alpha.DefaultTenantId);
-            Assert.Equal(workspaceTabCount, await workspaceTabs.GetByRole(AriaRole.Tab).CountAsync());
-            await Assertions.Expect(selectedResource).ToHaveAttributeAsync("aria-selected", "true");
-            await Assertions
-                .Expect(page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Configuration", Exact = true }))
-                .ToHaveAttributeAsync("aria-selected", "true");
+            await page.ExpectServiceSectionAsync("Configuration");
+            await page.ExpectServiceDraftAsync("Configuration");
             Assert.Equal(draft, await page.GetByLabel("Environment variables").InputValueAsync());
             await AssertNoReadableCredentialsAsync(page, journal);
             Assert.True(
@@ -412,16 +402,7 @@ public sealed class RealtimeBrowserE2ETests(
             await environment.FillAsync(draft);
             var originalEditor = await environment.ElementHandleAsync() ??
                 throw new InvalidOperationException("The dirty configuration editor is unavailable.");
-            var workspaceTabs = page.GetByRole(
-                AriaRole.Tablist,
-                new PageGetByRoleOptions { Name = "Web service workspace", Exact = true });
-            var tabCount = await workspaceTabs.GetByRole(AriaRole.Tab).CountAsync();
-            var selectedResource = workspaceTabs.GetByRole(
-                AriaRole.Tab,
-                new LocatorGetByRoleOptions { Name = owned.Name, Exact = false });
-            var sections = page.GetByRole(
-                AriaRole.Tablist,
-                new PageGetByRoleOptions { Name = $"{owned.Name} sections", Exact = true });
+            await page.ExpectServiceDraftAsync("Configuration");
             var detailPath = $"/api/v1/web-services/{owned.Id}";
             // This cleanup precedes the only outage action and executes before resource teardown.
             // The command targets the isolated Aspire graph, never the reusable Kubernetes lab.
@@ -433,24 +414,15 @@ public sealed class RealtimeBrowserE2ETests(
                 "The browser did not release real coverage after its owned Redis became unavailable.",
                 ct);
             Assert.Equal(2, await UpdateMetadataAsync(owned.Id, 1, "redis-outage", ct));
-            await sections.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Overview", Exact = true })
-                .ClickAsync();
-            var visibleRevision = page.GetByText("Active revision", new PageGetByTextOptions { Exact = true })
-                .Locator("xpath=following-sibling::dd");
-            // Stable details retain their original manual fallback; only reconciling
-            // deployments use the existing 2.5s loop (43e5cab3 interval=false).
-            var refreshedAt = Stopwatch.GetTimestamp();
-            await page.GetByRole(
-                    AriaRole.Button,
-                    new PageGetByRoleOptions { Name = "Refresh service details", Exact = true })
-                .ClickAsync();
+            // Without coverage no hint arrives; opening a section still reads what the server has now.
+            var openedAt = Stopwatch.GetTimestamp();
+            await page.OpenServiceSectionAsync("Deployments");
             await WaitUntilAsync(
-                () => journal.HasDetailRead(detailPath, refreshedAt),
+                () => journal.HasDetailRead($"{detailPath}/changes", openedAt),
                 TimeSpan.FromSeconds(15),
-                "The uncovered browser did not perform its requested manual detail GET.",
+                "The uncovered browser did not read the deployments that it opened.",
                 ct);
-            await Assertions.Expect(visibleRevision)
-                .ToHaveTextAsync("2", new LocatorAssertionsToHaveTextOptions { Timeout = 15000 });
+            await page.ExpectNewestReleaseAsync(2, 15_000);
             Assert.False(journal.HasCoverage(owned.Id));
             Assert.True(
                 await originalEditor.EvaluateAsync<bool>("element => element.isConnected"),
@@ -475,17 +447,14 @@ public sealed class RealtimeBrowserE2ETests(
                 TimeSpan.FromSeconds(20),
                 "Recovered Redis did not deliver a committed metadata hint.",
                 ct);
-            await Assertions.Expect(visibleRevision)
-                .ToHaveTextAsync("3", new LocatorAssertionsToHaveTextOptions { Timeout = 20000 });
-            await sections.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Configuration", Exact = true })
-                .ClickAsync();
+            await page.ExpectNewestReleaseAsync(3, 20_000);
+            await page.OpenServiceSectionAsync("Configuration");
             Assert.True(
                 await environment.EvaluateAsync<bool>("(element, original) => element === original", originalEditor),
                 "Outage recovery must retain the original dirty editor DOM node.");
             Assert.Equal(draft, await environment.InputValueAsync());
             await page.ExpectTenantAsync(fixture.Alpha.DefaultTenantId);
-            Assert.Equal(tabCount, await workspaceTabs.GetByRole(AriaRole.Tab).CountAsync());
-            await Assertions.Expect(selectedResource).ToHaveAttributeAsync("aria-selected", "true");
+            await page.ExpectServiceDraftAsync("Configuration");
             Assert.Equal(navigationCount, journal.DocumentNavigations);
             Assert.Equal(0, journal.MetadataReadFailures);
             await AssertNoReadableCredentialsAsync(page, journal);
@@ -612,11 +581,8 @@ public sealed class RealtimeBrowserE2ETests(
             var journal = new RealtimeBrowserJournal(page, fixture.Alpha.DefaultTenantId);
             await LoginAsync(page);
             await WaitForInitialBootstrapAsync(journal, ct);
-            await page.GotoAsync(ResourceUrl(owned.Id, "overview"));
-            var visibleRevision = page.Locator(".web-service-overview dl div")
-                .Filter(new LocatorFilterOptions { HasText = "Active revision" })
-                .Locator("dd");
-            await Assertions.Expect(visibleRevision).ToHaveTextAsync("1");
+            await page.GotoAsync(ResourceUrl(owned.Id, "deployments"));
+            await page.ExpectNewestReleaseAsync(1);
             await WaitUntilAsync(
                 () => journal.HasCoverage(owned.Id),
                 TimeSpan.FromSeconds(30),
@@ -639,7 +605,9 @@ public sealed class RealtimeBrowserE2ETests(
                 throw;
             }
 
-            var detailRoute = $"**{detailPath}";
+            // The list of deployments shows the revision, so its read is the one that is held.
+            var changesPath = $"{detailPath}/changes";
+            var changesRoute = $"**{changesPath}";
             var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -647,11 +615,11 @@ public sealed class RealtimeBrowserE2ETests(
             var canceled = 0;
             page.RequestFailed += (_, request) =>
             {
-                if (request.Method == "GET" && new Uri(request.Url).AbsolutePath == detailPath)
+                if (request.Method == "GET" && new Uri(request.Url).AbsolutePath == changesPath)
                     Interlocked.Increment(ref canceled);
             };
             await page.RouteAsync(
-                detailRoute,
+                changesRoute,
                 async route =>
                 {
                     if (route.Request.Method != "GET")
@@ -706,10 +674,7 @@ public sealed class RealtimeBrowserE2ETests(
                 Assert.Equal(0, Volatile.Read(ref canceled));
                 release.TrySetResult();
                 await delivered.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
-                await Assertions.Expect(visibleRevision)
-                    .ToHaveTextAsync(
-                        revision.ToString(CultureInfo.InvariantCulture),
-                        new LocatorAssertionsToHaveTextOptions { Timeout = 10_000 });
+                await page.ExpectNewestReleaseAsync(revision);
                 await WaitUntilAsync(
                     () => journal.IsQuiet(owned.Id, TimeSpan.FromSeconds(1)),
                     TimeSpan.FromSeconds(5),
@@ -721,7 +686,7 @@ public sealed class RealtimeBrowserE2ETests(
             finally
             {
                 release.TrySetResult();
-                await page.UnrouteAsync(detailRoute);
+                await page.UnrouteAsync(changesRoute);
             }
 
             var samples = new List<double>();
@@ -731,10 +696,7 @@ public sealed class RealtimeBrowserE2ETests(
                 // commit-to-visible-revision latency conservatively without a product timing hook.
                 var started = Stopwatch.GetTimestamp();
                 revision = await UpdateMetadataAsync(owned.Id, revision, $"latency-{index}", ct);
-                await Assertions.Expect(visibleRevision)
-                    .ToHaveTextAsync(
-                        revision.ToString(CultureInfo.InvariantCulture),
-                        new LocatorAssertionsToHaveTextOptions { Timeout = 10_000 });
+                await page.ExpectNewestReleaseAsync(revision);
                 samples.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             }
 
@@ -772,9 +734,9 @@ public sealed class RealtimeBrowserE2ETests(
         await LoginAsync(page);
         if (!disconnected)
             await WaitForInitialBootstrapAsync(journal, ct);
-        await page.GotoAsync(ResourceUrl(owned.Id, "releases"));
-        var pendingRelease = page.Locator("[aria-label='Release revision 2']").GetByTestId("release-status");
-        await Assertions.Expect(pendingRelease).ToHaveTextAsync("Pending");
+        await page.GotoAsync(ResourceUrl(owned.Id, "deployments"));
+        var pendingRelease = page.Release(2);
+        await Assertions.Expect(pendingRelease).ToContainTextAsync("trying again");
         if (!disconnected)
             await WaitUntilAsync(
                 () => journal.HasCoverage(owned.Id),
@@ -821,7 +783,7 @@ public sealed class RealtimeBrowserE2ETests(
         var after = await LoadQuietOperationAsync(owned.Id, ct);
         Assert.Equal("Failed", Text(after, "phase"));
         Assert.Equal(before.GetProperty("attemptCount").GetInt32(), after.GetProperty("attemptCount").GetInt32());
-        await Assertions.Expect(pendingRelease).ToHaveTextAsync("Pending");
+        await Assertions.Expect(pendingRelease).ToContainTextAsync("trying again");
         if (disconnected)
         {
             Assert.False(journal.HasCoverage(owned.Id));
