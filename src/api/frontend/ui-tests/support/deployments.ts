@@ -168,6 +168,35 @@ export const deploymentScenes = {
       failedAttempts: 1,
     },
   }),
+  /** An attempt started the instances, and the last one still failed for good. */
+  failedButRuns: (): Scene => ({
+    changes: [
+      change('e'.repeat(24), 5, {
+        commit: commit('Try the new payment form', 'b07d2e1'),
+        stoppedAt: 'Rollout',
+        failure: {
+          code: 'EgressPolicyReconciliationFailed',
+          message: 'Deployment failed (EgressPolicyReconciliationFailed).',
+        },
+        build: build('e'.repeat(24), 7),
+        release: release(15, 5, {
+          image: image('b07d2e1'),
+          outcome: 'Failed',
+          isCurrent: true,
+          rollback: 'CurrentRelease',
+        }),
+      }),
+      delivered(false),
+      older(),
+    ],
+    placement: {
+      status: 'Failed',
+      failureCode: 'EgressPolicyReconciliationFailed',
+      desiredGeneration: 2,
+      observedGeneration: 1,
+      failedAttempts: 2,
+    },
+  }),
   /** The release runs, but vPole's later check of it failed for good. */
   failedCheck: (): Scene => ({
     changes: [delivered(), older()],

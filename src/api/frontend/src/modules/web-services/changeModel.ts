@@ -207,19 +207,21 @@ const rolloutFailures: Record<string, string> = {
     'Kubernetes already has a network rule with the name that this service needs, and vPole did not make it.',
 }
 
+type PlacementResult = Pick<
+  ResourcePlacement,
+  'failureCode' | 'observedGeneration' | 'desiredGeneration'
+>
+
+/** vPole also checks an applied release again from time to time, and that check can fail. */
+export const wasApplied = ({ observedGeneration, desiredGeneration }: PlacementResult) =>
+  observedGeneration >= desiredGeneration
+
 /**
- * What the banner of a service says about a release that failed for good. vPole also checks an applied
- * release again from time to time, and when that check fails, the instances still run.
+ * What the banner of a service says about a release that failed for good. An attempt can start the
+ * instances and still fail, so the banner does not say that they do not run.
  */
-export const failedRelease = (
-  revision: number,
-  {
-    failureCode: code,
-    observedGeneration,
-    desiredGeneration,
-  }: Pick<ResourcePlacement, 'failureCode' | 'observedGeneration' | 'desiredGeneration'>,
-) =>
-  `Release ${revision} ${observedGeneration < desiredGeneration ? 'did not start' : 'was applied, but the last check of it failed'}. ${rolloutFailures[code ?? ''] ?? `It stopped with the code ${code}.`}`
+export const failedRelease = (revision: number, placement: PlacementResult) =>
+  `${wasApplied(placement) ? `Release ${revision} was applied, but the last check of it failed` : `The deployment of release ${revision} failed`}. ${rolloutFailures[placement.failureCode ?? ''] ?? `It stopped with the code ${placement.failureCode}.`}`
 
 /** Why a change failed, in words; null when only a code says it. */
 export const failureReason = ({ failure, stoppedAt }: WebServiceChange) =>

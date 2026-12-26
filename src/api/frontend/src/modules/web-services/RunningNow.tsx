@@ -17,6 +17,7 @@ import {
   failureReason,
   instanceProblems,
   isLive,
+  wasApplied,
   isPending,
   ownInstances,
   shortSha,
@@ -198,7 +199,12 @@ function NewestRelease({
       {failure && service.placement?.status === 'Failed' ? (
         // The notice above the sections says why.
         <>
-          {name} {isLive(change, now) ? 'runs, but its last check failed.' : 'did not start.'}
+          {name}{' '}
+          {!isLive(change, now)
+            ? 'did not start.'
+            : wasApplied(service.placement)
+              ? 'runs, but its last check failed.'
+              : 'runs, but its deployment failed.'}
         </>
       ) : failure ? (
         <>
