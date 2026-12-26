@@ -89,6 +89,18 @@ internal static class TelemetryBindingFilters
             destinationId);
 }
 
+internal static class TelemetryExporterScheduleFilters
+{
+    private static FilterDefinitionBuilder<TelemetryExporterSchedule> Filter =>
+        Builders<TelemetryExporterSchedule>.Filter;
+
+    internal static FilterDefinition<TelemetryExporterSchedule> Only() =>
+        Filter.Eq(schedule => schedule.Id, TelemetryExporterSchedule.OnlyId);
+
+    internal static FilterDefinition<TelemetryExporterSchedule> AtRevision(TelemetryExporterSchedule schedule) =>
+        Only() & Filter.Eq(stored => stored.Revision, schedule.Revision);
+}
+
 internal static class TelemetryGroupDefaultFilters
 {
     private static FilterDefinitionBuilder<TelemetryGroupDefault> Filter => Builders<TelemetryGroupDefault>.Filter;
