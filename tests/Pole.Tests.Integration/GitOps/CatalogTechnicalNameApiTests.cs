@@ -39,6 +39,10 @@ public sealed class CatalogTechnicalNameApiTests(
         await Fixture.PrepareNamedCatalogAsync();
     }
 
+    private Task RemoveTheSeededTargetAsync(string catalog) => catalog == "deployment-targets"
+        ? Fixture.DbContext.RemoveDeploymentTargetAsync()
+        : Task.CompletedTask;
+
     private static string Root(string catalog) => $"/api/v1/platform/{catalog}/";
 
 
@@ -104,6 +108,7 @@ public sealed class CatalogTechnicalNameApiTests(
     [InlineData("deployment-targets")]
     public async Task One_admin_create_request_sets_name_at_revision_one_and_assignment_route_is_removed(string catalog)
     {
+        await RemoveTheSeededTargetAsync(catalog);
         var body = Body(catalog, "new-entry");
         Assert.Equal(HttpStatusCode.Forbidden, (await Client.PostAsJsonAsync(Root(catalog), body)).StatusCode);
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
@@ -120,14 +125,13 @@ public sealed class CatalogTechnicalNameApiTests(
                 new { name = "renamed", expectedRevision = 1 })).StatusCode);
     }
 
-    [Theory]
-    [InlineData("compute-profiles")]
-    [InlineData("deployment-targets")]
-    public async Task Concurrent_duplicate_creation_returns_one_created_and_one_name_conflict(string catalog)
+    [Fact]
+    public async Task Concurrent_duplicate_creation_returns_one_created_and_one_name_conflict()
     {
+        const string catalog = "compute-profiles";
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
         var first = Body(catalog, "unique-name");
-        var second = Body(catalog, "other-cluster");
+        var second = Body(catalog, "other-name");
         second["technicalName"] = "unique-name";
         var responses = await Task.WhenAll(
             Client.PostAsJsonAsync(Root(catalog), first),
@@ -144,6 +148,7 @@ public sealed class CatalogTechnicalNameApiTests(
     [InlineData("deployment-targets")]
     public async Task Normal_updates_preserve_technical_name_and_explicit_rename_is_rejected(string catalog)
     {
+        await RemoveTheSeededTargetAsync(catalog);
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
         var body = Body(catalog, "stable-name");
         using var created = await Client.PostAsJsonAsync(Root(catalog), body);
@@ -189,6 +194,7 @@ public sealed class CatalogTechnicalNameApiTests(
         await Fixture.PrepareNamedCatalogAsync();
         using var provider = TestServiceProviderFactory.Create(Fixture);
         using var scope = provider.CreateScope();
+        await Fixture.DbContext.AllowSeveralDeploymentTargetsAsync();
         await Fixture.DbContext.DeploymentTargets.Indexes.DropOneAsync("UX_DeploymentTargets_TechnicalName");
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(
             ComputeProfileTestData.CreateTarget() with

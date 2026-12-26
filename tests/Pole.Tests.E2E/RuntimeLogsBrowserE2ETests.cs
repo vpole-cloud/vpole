@@ -30,7 +30,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
             nameof(Runtime_logs_select_owned_containers_stop_on_replacement_and_isolate_transport_outage)).Activate();
         using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(10));
         var ct = budget.Token;
-        var lab = fixture.LabState.GetRequiredTarget("workload-a");
+        var lab = fixture.LabState.GetRequiredTarget("default");
         var nativeConfiguration = lab.CreateConfiguration();
         var originalServer = new Uri(nativeConfiguration.Host);
         await using var relay = new KubernetesApiRelay(originalServer);
@@ -48,39 +48,20 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 StringComparison.Ordinal);
             Assert.True(
                 replacedConfig != kubeconfig,
-                "The dedicated target kubeconfig server must be replaced without changing TLS identity.");
-            var target = await SendAsync(
-                HttpMethod.Post,
-                "/api/v1/platform/deployment-targets",
-                new
-                {
-                    technicalName = "runtime-logs-target",
-                    displayName = "Runtime log test target",
-                    enabled = true,
-                    acceptsWorkloads = true,
-                    workloadConfiguration = new
-                    {
-                        ingress = new
-                        {
-                            ingressClassName = "traefik", clusterIssuerName = "pole-lab",
-                            publicBaseDomain = lab.PublicBaseDomain,
-                        },
-                        networkSources = new { entries = new Dictionary<string, object>() },
-                        networkDestinations = new { entries = new Dictionary<string, object>() },
-                    },
-                    connection = new { kind = "Kubeconfig", kubeconfig = replacedConfig, contextName = lab.Context },
-                },
-                ct,
-                admin: true);
-            var targetId = Text(target, "id");
+                "The target kubeconfig server must be replaced without changing TLS identity.");
+            // All later tests use the same target, and the relay ends with this test. So the restoration is registered
+            // before the rotation, whose response can be lost, and has its own time limit after a slow cleanup.
             resources.Defer(
-                "delete runtime target",
-                cleanup => DeleteAsync($"/api/v1/platform/deployment-targets/{targetId}", cleanup, admin: true),
-                "cleanup.target.delete");
-            await fixture.AllowTargetWithoutEnforcementAsync(targetId, target.GetProperty("revision").GetInt64(), ct);
-            var targets = await SendAsync(HttpMethod.Get, "/api/v1/platform/deployment-targets", null, ct, admin: true);
-            var defaultTarget = targets.EnumerateArray().Single(item => item.GetProperty("isDefault").GetBoolean());
-            var defaultTargetId = Text(defaultTarget, "id");
+                "restore the original target connection",
+                async _ =>
+                {
+                    relay.Resume();
+                    using var restoration = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+                    await RotateConnectionAsync(kubeconfig, lab.Context, restoration.Token);
+                },
+                "cleanup.target.restore");
+            // The rotated connection reaches the same cluster through the relay, so the test can interrupt it.
+            var targetId = await RotateConnectionAsync(replacedConfig, lab.Context, ct);
             var compute = await SendAsync(
                 HttpMethod.Post,
                 "/api/v1/platform/compute-profiles/",
@@ -88,7 +69,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 {
                     technicalName = "runtime-logs-compute",
                     displayName = "Runtime logs test compute",
-                    description = "Ephemeral two-target diagnostics profile",
+                    description = "Ephemeral diagnostics profile",
                     resources = new
                     {
                         requests = new { cpuMillis = 50, memoryMi = 64 },
@@ -98,7 +79,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
                     extendedResources = Array.Empty<object>(),
                     allowedResourceTypes = new[] { "pole/redis" },
                     tenantAccess = new { kind = "all-tenants", tenantIds = Array.Empty<string>() },
-                    targetMappings = new[] { TargetMapping(targetId), TargetMapping(defaultTargetId) },
+                    targetMappings = new[] { TargetMapping(targetId) },
                     isEnabled = true,
                     isDefault = false,
                 },
@@ -146,66 +127,42 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 new { name = groupName, description = "Runtime logs E2E", tags = new[] { "e2e" } },
                 ct);
             var groupId = Text(group, "id");
-            var namespaces = new Dictionary<string, string>();
+            string? ns = null;
             resources.Defer(
-                "delete runtime group and owned namespaces",
+                "delete runtime group and owned namespace",
                 async cleanup =>
                 {
                     await DeleteAsync($"/api/v1/resource-groups/{groupId}", cleanup);
-                    // At most the two dedicated target namespaces exist, and neither depends on the other.
-                    await Task.WhenAll(
-                        namespaces.Select(async pair =>
+                    if (ns is null)
+                        return;
+                    using var namespaceTiming = _timings.Measure("cleanup.namespace.wait-deleted");
+                    while (true)
+                    {
+                        try
                         {
-                            using var namespaceTiming = _timings.Measure("cleanup.namespace.wait-deleted");
-                            using var client = pair.Key == targetId
-                                ? new Kubernetes(lab.CreateConfiguration())
-                                : new Kubernetes(
-                                    fixture.LabState
-                                        .Targets
-                                        .Single(item => item.Key == "default")
-                                        .CreateConfiguration());
-                            while (true)
-                            {
-                                try
-                                {
-                                    await client.CoreV1.ReadNamespaceAsync(pair.Value, cancellationToken: cleanup);
-                                }
-                                catch (HttpOperationException exception) when (exception.Response.StatusCode ==
-                                                                               HttpStatusCode.NotFound)
-                                {
-                                    break;
-                                }
+                            await native.CoreV1.ReadNamespaceAsync(ns, cancellationToken: cleanup);
+                        }
+                        catch (HttpOperationException exception) when (exception.Response.StatusCode ==
+                                                                       HttpStatusCode.NotFound)
+                        {
+                            break;
+                        }
 
-                                await Task.Delay(500, cleanup);
-                            }
-                        }));
+                        await Task.Delay(500, cleanup);
+                    }
                 },
                 "cleanup.group.delete-and-wait");
-            var redisCleanup = resources.CreateConcurrentCleanupGroup("delete independent runtime Redis services");
-            var storageName = Text(storage, "technicalName");
-            var computeName = Text(compute, "technicalName");
-            var first = await CreateRedisAsync(
+            var redis = await CreateRedisAsync(
                 $"runtime-a-{suffix}",
-                Text(target, "technicalName"),
-                storageName,
-                computeName,
+                await ReadTargetNameAsync(ct),
+                Text(storage, "technicalName"),
+                Text(compute, "technicalName"),
                 groupName,
                 ct);
-            redisCleanup.Defer(
-                "delete relay target Redis",
-                cleanup => DeleteRedisAsync($"runtime-a-{suffix}", Text(first, "redisId"), cleanup),
+            resources.Defer(
+                "delete runtime Redis",
+                cleanup => DeleteRedisAsync($"runtime-a-{suffix}", Text(redis, "redisId"), cleanup),
                 "cleanup.redis.relay");
-            var healthy = await CreateRedisAsync(
-                $"runtime-b-{suffix}",
-                Text(defaultTarget, "technicalName"),
-                storageName,
-                computeName,
-                groupName,
-                ct);
-            redisCleanup.Defer(
-                "delete healthy target Redis",
-                cleanup => DeleteRedisAsync($"runtime-b-{suffix}", Text(healthy, "redisId"), cleanup),
-                "cleanup.redis.healthy");
             resources.Defer(
                 "restore test target transport before cleanup",
                 _ =>
@@ -215,9 +172,8 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 },
                 "cleanup.transport.restore");
             using var readinessTiming = _timings.Measure("e2e.workloads.ready");
-            var firstPlacement = await WaitForAppliedAsync(Text(first, "redisId"), ct);
-            var healthyPlacement = await WaitForAppliedAsync(Text(healthy, "redisId"), ct);
-            while (namespaces.Count != 2)
+            var redisPlacement = await WaitForAppliedAsync(Text(redis, "redisId"), ct);
+            while (ns is null)
             {
                 var cells = await SendAsync(
                     HttpMethod.Get,
@@ -225,12 +181,11 @@ public sealed class RuntimeLogsBrowserE2ETests(
                     null,
                     ct);
                 foreach (var cell in cells.EnumerateArray().Where(item => Text(item, "state") == "ready"))
-                    namespaces[Text(cell, "deploymentTargetId")] = Text(cell, "kubernetesNamespace");
-                if (namespaces.Count != 2)
+                    ns = Text(cell, "kubernetesNamespace");
+                if (ns is null)
                     await Task.Delay(500, ct);
             }
 
-            var ns = namespaces[targetId];
             var nativeNamespace = await native.CoreV1.ReadNamespaceAsync(ns, cancellationToken: ct);
             Assert.Equal(fixture.Identity.WorktreeId, nativeNamespace.Metadata.Labels[TestRunIdentity.WorktreeLabel]);
             Assert.Equal(fixture.Identity.RunId, nativeNamespace.Metadata.Labels[TestRunIdentity.RunLabel]);
@@ -242,12 +197,12 @@ public sealed class RuntimeLogsBrowserE2ETests(
             var identity = new WorkloadIdentityLabels(
                 fixture.Alpha.DefaultTenantId,
                 groupId,
-                Text(firstPlacement, "isolationScopeId"),
-                Text(firstPlacement, "runtimeCellId"),
+                Text(redisPlacement, "isolationScopeId"),
+                Text(redisPlacement, "runtimeCellId"),
                 targetId,
                 "Redis",
-                Text(first, "redisId"),
-                Text(firstPlacement, "deploymentId"));
+                Text(redis, "redisId"),
+                Text(redisPlacement, "deploymentId"));
             Assert.True(KubernetesWorkloadObservation.Owns(workload.Metadata, identity));
             var markerA = $"runtime-log-a-{suffix}";
             var markerB = $"runtime-log-b-{suffix}";
@@ -282,7 +237,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 }
             }
 
-            var discovered = await WaitForInstancesAsync(Text(firstPlacement, "deploymentId"), null, ct);
+            var discovered = await WaitForInstancesAsync(Text(redisPlacement, "deploymentId"), null, ct);
             var pod = discovered.GetProperty("diagnostics")
                 .GetProperty("instances")
                 .EnumerateArray()
@@ -315,15 +270,15 @@ public sealed class RuntimeLogsBrowserE2ETests(
             browserSetupTiming.Dispose();
             using var scenarioTiming = _timings.Measure("e2e.scenario");
             journal = TestPhaseJournal.Current!;
-            await page.GotoAsync(ResourceUrl(Text(first, "redisId")));
-            await SelectAsync(page, Text(firstPlacement, "deploymentId"), uid, "log-a");
-            await StartReadAsync(page, Text(firstPlacement, "deploymentId"), uid, "log-a", false, journal, ct);
+            await page.GotoAsync(ResourceUrl(Text(redis, "redisId")));
+            await SelectAsync(page, Text(redisPlacement, "deploymentId"), uid, "log-a");
+            await StartReadAsync(page, Text(redisPlacement, "deploymentId"), uid, "log-a", false, journal, ct);
             await Assertions.Expect(page.GetByLabel("Runtime log output")).ToContainTextAsync(markerA);
             Assert.DoesNotContain(markerB, await page.GetByLabel("Runtime log output").InnerTextAsync());
             await page.GetByLabel("Container", new PageGetByLabelOptions { Exact = true }).SelectOptionAsync("log-b");
             var followed = await StartReadAsync(
                 page,
-                Text(firstPlacement, "deploymentId"),
+                Text(redisPlacement, "deploymentId"),
                 uid,
                 "log-b",
                 true,
@@ -342,8 +297,8 @@ public sealed class RuntimeLogsBrowserE2ETests(
                     new PageGetByRoleOptions { Name = "Close runtime diagnostics", Exact = true })
                 .ClickAsync();
             await canceled.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
-            await SelectAsync(page, Text(firstPlacement, "deploymentId"), uid, "log-a");
-            await StartReadAsync(page, Text(firstPlacement, "deploymentId"), uid, "log-a", true, journal, ct);
+            await SelectAsync(page, Text(redisPlacement, "deploymentId"), uid, "log-a");
+            await StartReadAsync(page, Text(redisPlacement, "deploymentId"), uid, "log-a", true, journal, ct);
             await Assertions.Expect(page.GetByLabel("Runtime log output")).ToContainTextAsync(markerA);
             var selectedPod = await native.CoreV1.ReadNamespacedPodAsync(podName, ns, cancellationToken: ct);
             Assert.Equal(uid, selectedPod.Metadata.Uid);
@@ -356,11 +311,11 @@ public sealed class RuntimeLogsBrowserE2ETests(
                 ns,
                 body: new V1DeleteOptions { Preconditions = new V1Preconditions { Uid = uid }, GracePeriodSeconds = 0 },
                 cancellationToken: ct);
-            await Assertions.Expect(page.GetByTestId($"runtime-log-viewer-{Text(firstPlacement, "deploymentId")}"))
+            await Assertions.Expect(page.GetByTestId($"runtime-log-viewer-{Text(redisPlacement, "deploymentId")}"))
                 .ToContainTextAsync(
                     "selected instance",
                     new LocatorAssertionsToContainTextOptions { Timeout = 20_000 });
-            var replaced = await WaitForInstancesAsync(Text(firstPlacement, "deploymentId"), uid, ct);
+            var replaced = await WaitForInstancesAsync(Text(redisPlacement, "deploymentId"), uid, ct);
             var replacement = replaced.GetProperty("diagnostics")
                 .GetProperty("instances")
                 .EnumerateArray()
@@ -375,12 +330,12 @@ public sealed class RuntimeLogsBrowserE2ETests(
             await page.GetByLabel("Container", new PageGetByLabelOptions { Exact = true }).SelectOptionAsync("log-a");
             journal.Record(
                 TestPhase.Selection,
-                Text(firstPlacement, "deploymentId"),
+                Text(redisPlacement, "deploymentId"),
                 Text(replacement, "uid"),
                 "log-a");
             await StartReadAsync(
                 page,
-                Text(firstPlacement, "deploymentId"),
+                Text(redisPlacement, "deploymentId"),
                 Text(replacement, "uid"),
                 "log-a",
                 true,
@@ -389,26 +344,27 @@ public sealed class RuntimeLogsBrowserE2ETests(
             await Assertions.Expect(page.GetByLabel("Runtime log output")).ToContainTextAsync(markerA);
             journal.Record(
                 TestPhase.StreamReading,
-                Text(firstPlacement, "deploymentId"),
+                Text(redisPlacement, "deploymentId"),
                 Text(replacement, "uid"),
                 "log-a");
             relay.Pause();
-            await Assertions.Expect(page.GetByTestId($"runtime-log-viewer-{Text(firstPlacement, "deploymentId")}"))
+            await Assertions.Expect(page.GetByTestId($"runtime-log-viewer-{Text(redisPlacement, "deploymentId")}"))
                 .ToContainTextAsync(
                     "could not be reached",
                     new LocatorAssertionsToContainTextOptions { Timeout = 40_000 });
             var outage = await SendAsync(
                 HttpMethod.Get,
-                $"/api/v1/resource-deployments/{Text(firstPlacement, "deploymentId")}/diagnostics",
+                $"/api/v1/resource-deployments/{Text(redisPlacement, "deploymentId")}/diagnostics",
                 null,
                 ct);
             Assert.Equal("Unavailable", Text(outage.GetProperty("diagnostics"), "kind"));
-            var independent = await SendAsync(
+            // Pole's own state does not depend on the connection to the cluster.
+            var stored = await SendAsync(
                 HttpMethod.Get,
-                $"/api/v1/resource-deployments/{Text(healthyPlacement, "deploymentId")}/diagnostics",
+                $"/api/v1/redis-services/{Text(redis, "redisId")}",
                 null,
                 ct);
-            Assert.Equal("Available", Text(independent.GetProperty("diagnostics"), "kind"));
+            Assert.Equal("Applied", Text(stored.GetProperty("placement"), "status"));
             relay.Resume();
             await page.GetByRole(
                     AriaRole.Button,
@@ -419,7 +375,7 @@ public sealed class RuntimeLogsBrowserE2ETests(
             await page.GetByLabel("Container", new PageGetByLabelOptions { Exact = true }).SelectOptionAsync("log-a");
             await StartReadAsync(
                 page,
-                Text(firstPlacement, "deploymentId"),
+                Text(redisPlacement, "deploymentId"),
                 Text(replacement, "uid"),
                 "log-a",
                 false,
@@ -437,24 +393,10 @@ public sealed class RuntimeLogsBrowserE2ETests(
                         description = "Ephemeral diagnostics profile",
                         isEnabled = enabled,
                         isDefault = false,
-                        targetMappings = enabled
-                            ? new[]
-                            {
-                                new { deploymentTargetId = targetId, storageClassName = lab.StorageClassName },
-                                new
-                                {
-                                    deploymentTargetId = defaultTargetId,
-                                    storageClassName = fixture.LabState.GetRequiredTarget("default").StorageClassName,
-                                },
-                            }
-                            : new[]
-                            {
-                                new
-                                {
-                                    deploymentTargetId = defaultTargetId,
-                                    storageClassName = fixture.LabState.GetRequiredTarget("default").StorageClassName,
-                                },
-                            },
+                        targetMappings = new[]
+                        {
+                            new { deploymentTargetId = targetId, storageClassName = lab.StorageClassName },
+                        },
                         allowedResourceTypes = new[] { "pole/redis" },
                         tenantAccess = new
                         {
@@ -544,6 +486,35 @@ public sealed class RuntimeLogsBrowserE2ETests(
         var response = await request.ResponseAsync().WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
         Assert.True(response is { Ok: true }, $"Runtime log opening returned HTTP {response?.Status ?? 0}.");
         return request;
+    }
+
+    private async Task<JsonElement> ReadOnlyTargetAsync(CancellationToken ct) => Assert.Single(
+        (await SendAsync(HttpMethod.Get, "/api/v1/platform/deployment-targets", null, ct, admin: true))
+        .EnumerateArray());
+
+    private async Task<string> ReadTargetNameAsync(CancellationToken ct) =>
+        Text(await ReadOnlyTargetAsync(ct), "technicalName");
+
+    private async Task<string> RotateConnectionAsync(
+        string kubeconfig,
+        string context,
+        CancellationToken ct)
+    {
+        var target = await ReadOnlyTargetAsync(ct);
+        var targetId = Text(target, "id");
+        var rotated = await SendAsync(
+            HttpMethod.Put,
+            $"/api/v1/platform/deployment-targets/{targetId}/credentials",
+            new
+            {
+                revision = target.GetProperty("revision").GetInt64(),
+                connection = new { kind = "Kubeconfig", kubeconfig, contextName = context },
+            },
+            ct,
+            admin: true);
+        // NetworkPolicy evidence belongs to one connection version, so a rotation removes it.
+        await fixture.AllowTargetWithoutEnforcementAsync(targetId, rotated.GetProperty("revision").GetInt64(), ct);
+        return targetId;
     }
 
     private static object TargetMapping(string deploymentTargetId) => new

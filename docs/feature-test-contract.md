@@ -25,15 +25,15 @@ layers cannot establish.
 
 - Which expected failures have stable, typed failure codes?
 - Which failures are retryable, and what proves retry, recovery, and stale-work fencing?
-- For multi-target work, how is partial failure represented and how is only the failed target
-  retried without mutating a healthy target?
+- When one of several resources fails, how is only the failed one retried without changing a
+  healthy one?
 - Which timeouts are bounded, and what sanitized diagnostics are retained?
 - How do tests prove that secrets, tokens, connection strings, and credentials are not reflected
   in API errors, events, or diagnostics?
 
 ## Placement and infrastructure
 
-- What proves default, explicit, multi-target, and topology-aware placement, or why is each `N/A`?
+- What proves default, explicit, and topology-aware placement, or why is each `N/A`?
 - For Kubernetes resources, which manifest tests prove names, namespaces, labels, selectors, ports,
   storage, ingress, secret references, and scheduling shape?
 - Which behaviors require a live cluster rather than a manifest or fake Kubernetes API?

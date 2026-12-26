@@ -79,6 +79,7 @@ public sealed class DeploymentTargetNetworkPolicyApiTests(
     [Fact]
     public async Task MongoAdmissionFence_UsesSerializedEnumAndCurrentConnection_IndependentlyPerTarget()
     {
+        await Fixture.DbContext.AllowSeveralDeploymentTargetsAsync();
         var supported = DeploymentTargetNetworkPolicyTests.Attest(
             DeploymentTargetNetworkPolicyTests.Target(),
             NetworkPolicyEnforcement.Supported,

@@ -85,7 +85,7 @@ public sealed class DeploymentTargetApiTests(
     }
 
     [Fact]
-    public async Task Create_PersistsEncryptedWriteOnlyCredential_AndRejectsDuplicateClusterIdentity()
+    public async Task Create_PersistsEncryptedWriteOnlyCredential()
     {
         SetPlatformAdmin();
         var certificateAuthorityData = CreateCertificateAuthorityData();
@@ -117,23 +117,43 @@ public sealed class DeploymentTargetApiTests(
             .Find(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(created.Id)))
             .SingleAsync();
         Assert.DoesNotContain(FirstToken, raw.ToJson(), StringComparison.Ordinal);
+    }
 
-        var duplicateResponse = await Client.PostAsJsonAsync(
+    [Fact]
+    public async Task Create_MakesTheTargetTheDefault_AndRefusesAnotherCluster()
+    {
+        SetPlatformAdmin();
+        var created = await CreateTargetAsync();
+        Assert.True(created.IsDefault);
+
+        var second = await Client.PostAsJsonAsync(
             "/api/v1/platform/deployment-targets/",
-            CreateBody(
-                    "Duplicate cluster",
-                    "https://cluster-one.test:6443",
+            CreateBody("Cluster two", "https://cluster-two.test:6443", CreateCertificateAuthorityData(), FirstToken));
+
+        await AssertAlreadyConnectedAsync(second);
+        await AssertOnlyDefaultTargetAsync(created.Id);
+    }
+
+    [Fact]
+    public async Task ConcurrentCreate_ConnectsExactlyOneCluster()
+    {
+        SetPlatformAdmin();
+        var certificateAuthorityData = CreateCertificateAuthorityData();
+        var responses = await Task.WhenAll(
+            new[] { "one", "two", "three", "four" }.Select(name => Client.PostAsJsonAsync(
+                "/api/v1/platform/deployment-targets/",
+                CreateBody(
+                    $"Cluster {name}",
+                    $"https://cluster-{name}.test:6443",
                     certificateAuthorityData,
-                    RotatedToken) with
-                {
-                    TechnicalName = "different-cluster-name",
-                });
-        Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
-        var conflict = await duplicateResponse.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("deployment-targets.identity-conflict", conflict.GetProperty("code").GetString());
-        Assert.Equal(
-            1,
-            await Fixture.DbContext.DeploymentTargets.CountDocumentsAsync(Builders<DeploymentTarget>.Filter.Empty));
+                    FirstToken))));
+
+        var winner = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+        foreach (var refused in responses.Where(response => response != winner))
+            await AssertAlreadyConnectedAsync(refused);
+        var created = Assert.IsType<DeploymentTargetDto>(
+            await winner.Content.ReadFromJsonAsync<DeploymentTargetDto>());
+        await AssertOnlyDefaultTargetAsync(created.Id);
     }
 
     [Fact]
@@ -527,19 +547,39 @@ public sealed class DeploymentTargetApiTests(
     }
 
     [Fact]
-    public async Task Delete_RejectsTheDefaultTarget()
+    public async Task Delete_RejectsTheOnlyTarget()
     {
         SetPlatformAdmin();
         var created = await CreateTargetAsync();
-        await Fixture.DbContext.DeploymentTargetSettings.InsertOneAsync(
-            DeploymentTargetSettings.Create(created.Id, DateTime.UtcNow));
 
         var response = await Client.DeleteAsync($"/api/v1/platform/deployment-targets/{created.Id}");
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal(
-            1,
-            await Fixture.DbContext.DeploymentTargets.CountDocumentsAsync(target => target.Id == created.Id));
+        await AssertOnlyDefaultTargetAsync(created.Id);
+        var kept = await Fixture.DbContext.DeploymentTargets.Find(target => target.Id == created.Id).SingleAsync();
+        Assert.Null(kept.DeletionRequestedAtUtc);
+        Assert.True(kept.AcceptsWorkloads);
+    }
+
+    private static async Task AssertAlreadyConnectedAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("deployment-targets.cluster-already-connected", problem.GetProperty("code").GetString());
+    }
+
+    private async Task AssertOnlyDefaultTargetAsync(string targetId)
+    {
+        var target = await Fixture.DbContext
+            .DeploymentTargets
+            .Find(Builders<DeploymentTarget>.Filter.Empty)
+            .SingleAsync();
+        Assert.Equal(targetId, target.Id);
+        var settings = await Fixture.DbContext
+            .DeploymentTargetSettings
+            .Find(Builders<DeploymentTargetSettings>.Filter.Empty)
+            .SingleAsync();
+        Assert.Equal(targetId, settings.DefaultDeploymentTargetId);
     }
 
     private async Task<DeploymentTargetDto> CreateTargetAsync(string? certificateAuthorityData = null)

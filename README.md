@@ -23,8 +23,7 @@ source through .NET Aspire against a Kubernetes cluster you provide.
 
 - **Web services** from a public container image or built from source: vPole clones a GitHub
   repository, builds it with BuildKit and publishes the image to a built-in Harbor registry. Each
-  service keeps its release history and supports rollback, and it can run on several clusters at
-  once.
+  service keeps its release history and supports rollback.
 - **PostgreSQL clusters** through CloudNativePG, with administrator credential rotation,
   scheduled backups to S3-compatible storage and restore.
 - **Redis services** with persistent storage.
@@ -36,7 +35,7 @@ source through .NET Aspire against a Kubernetes cluster you provide.
 
 - **Multitenancy**: tenants, email invitations and Owner/Admin/Member/Viewer roles; sign-in
   through Keycloak.
-- **Isolation by default**: every isolation scope gets its own namespace in each cluster, with a
+- **Isolation by default**: every isolation scope gets its own namespace, with a
   default-deny network policy. A resource connection opens one exact path, such as a web service
   to its database.
 - **Secrets**: stored encrypted (envelope encryption), bound explicitly to the resources that use
@@ -44,8 +43,8 @@ source through .NET Aspire against a Kubernetes cluster you provide.
 - **Domains**: generated hostnames for each workload and custom aliases in tenant-owned zones.
 - **Compute and storage profiles** set CPU, memory, scheduling and storage classes, so tenants pick
   a profile instead of writing Kubernetes settings. **Quotas** limit what each tenant can use.
-- **Multiple clusters**: register several Kubernetes clusters as deployment targets (in-cluster,
-  kubeconfig or service account).
+- **One cluster per installation**: vPole manages the cluster it runs in or a remote one (kubeconfig
+  or service account). For another region, install vPole there as well.
 - **GitOps**: declare resources as YAML in GitHub repositories. vPole syncs them on push webhooks
   and polling, and repairs drift. Thirteen resource kinds are supported.
 - **Private access**: reach a tenant database from your machine through short-lived grants,

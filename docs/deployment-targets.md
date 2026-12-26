@@ -1,12 +1,14 @@
 # Deployment targets
 
-Pole stores Kubernetes cluster connections as platform-owned `DeploymentTarget` records. A target is not tenant data. Tenants see only which targets accept new workloads, never their connections; see the [feature README](../src/features/DeploymentTargets/README.md#api-and-tenant-boundary). The common installation still has one target, while the same registry can hold multiple clusters for later RuntimeCell and ResourceDeployment placement.
+One installation of vPole manages one Kubernetes cluster. Its connection is a platform-owned `DeploymentTarget` record. The target is not tenant data. Tenants see only whether it accepts new workloads, never its connection; see the [feature README](../src/features/DeploymentTargets/README.md#api-and-tenant-boundary).
+
+The cluster can be the one that vPole runs in or a remote one. To run workloads in another region, install vPole there as well. The database refuses a second target: a unique index on a field that no target has lets the collection hold one document. An installation that already has two targets does not start with this version and says why. There is no conversion.
 
 ## Model and state
 
 Each target has a stable ID, display name, stable cluster identity, connection version, configuration revision, health and capability observations, `Enabled`, and `AcceptsWorkloads`.
 
-- `Enabled = false` prevents Pole from creating a client for the target. Existing reconciliation reports the connection as unavailable instead of silently switching clusters.
+- `Enabled = false` prevents Pole from creating a client for the target. Existing reconciliation reports the connection as unavailable.
 - `AcceptsWorkloads = false` rejects new workload admission but does not prevent a client from being used to reconcile workloads already assigned to the target.
 - Health is observational. A degraded observation does not become an admission latch; explicit `Enabled` and `AcceptsWorkloads` state controls admission.
 - Validation observations are compare-and-set against both target revision and connection version. They do not increment the configuration revision.
@@ -14,7 +16,7 @@ Each target has a stable ID, display name, stable cluster identity, connection v
 
 The stable identity is derived from the `kube-system` namespace UID. Validation also records the Kubernetes server version and self-subject access results for get/create/update/patch/delete on namespaces and NetworkPolicies, list on NetworkPolicies, and create/patch on ServiceAccounts.
 
-The default target is stored in the singleton `DeploymentTargetSettings` document. The local cluster has no special `IsManagementCluster` flag. RuntimeCell placement persists the selected target for each isolation scope, and ResourceDeployment persists the target selected for each adopted workload. The default is therefore not mutable through the current platform API.
+The only target is also the default one, stored in the singleton `DeploymentTargetSettings` document. RuntimeCell placement persists the target for each isolation scope, and ResourceDeployment persists it for each adopted workload. No API changes the default.
 
 ## Connection kinds and security
 
@@ -35,9 +37,9 @@ API responses expose only connection kind and version. Plaintext credentials, en
 After envelope-encryption initialization and database migrations, startup runs an idempotent first-target bootstrap before hosted reconcilers start.
 
 1. If a valid default already exists, startup does nothing.
-2. If targets exist but settings are missing, the oldest target is selected to repair settings.
+2. If a target exists but settings are missing, startup makes that target the default.
 3. If the registry is empty, Pole prepares and validates one `Local cluster` connection.
-4. Target and default settings are inserted in one MongoDB transaction. Unique identity and singleton settings indexes make concurrent replicas converge on one result.
+4. Target and default settings are inserted in one MongoDB transaction. The unique indexes on targets and settings make concurrent replicas, or a replica and an administrator who connects a cluster at the same moment, converge on one result.
 5. After that transaction, MongoDB is the source of truth. Startup configuration is not consulted to replace or rotate the stored connection.
 
 `DeploymentTargets:Bootstrap:Mode` supports `Auto`, `InCluster`, and `Kubeconfig`. `Auto` selects `Kubeconfig` in Development and `InCluster` in every other environment. Development can set an absolute `KubeconfigPath` and optional `KubeconfigContext`; otherwise Pole reads one absolute `KUBECONFIG` file or the standard user kubeconfig. Merged `KUBECONFIG` lists are rejected so the imported credential is deterministic.
@@ -217,7 +219,9 @@ All deployment-target endpoints require the platform-admin role:
 - `POST /api/v1/platform/deployment-targets/{id}/validate`
 - `DELETE /api/v1/platform/deployment-targets/{id}`
 
-Configuration updates and credential rotation are revision-fenced. Duplicate cluster identities are rejected. The default target cannot be deleted.
+Configuration updates and credential rotation are revision-fenced. `POST` connects the cluster when bootstrap is disabled and makes it the default. When a cluster is already connected, `POST` returns `409 deployment-targets.cluster-already-connected`.
+
+The connected cluster cannot be deleted. To move to another cluster, install vPole again. The deletion described below still applies to a target that is not the default one. No current version creates such a target, but an earlier one could leave it in the database.
 
 Deletion is a retryable two-phase operation. Pole first persists `DeletionRequestedAtUtc` and turns off `AcceptsWorkloads`; this durable fence prevents any new workload or durable reference from being admitted. It then performs one indexed lookup in the central `DeploymentTargetReferences` registry and finally deletes the exact fenced version. If a reference still exists, the target remains visible as pending deletion and does not accept new workloads; remove the references and retry the same delete request.
 

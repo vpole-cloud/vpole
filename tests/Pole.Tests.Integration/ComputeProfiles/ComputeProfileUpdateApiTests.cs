@@ -31,11 +31,7 @@ public sealed class ComputeProfileUpdateApiTests(
     public override async Task InitializeAsync()
     {
         await base.InitializeAsync();
-        await Fixture.DbContext.DeploymentTargets.InsertManyAsync(
-        [
-            TestData.SeedDeploymentTarget().AttestForTests(),
-            ComputeProfileTestData.CreateTarget(SecondTargetId),
-        ]);
+        await Fixture.DbContext.DeploymentTargets.InsertOneAsync(TestData.SeedDeploymentTarget().AttestForTests());
         Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
     }
 
@@ -87,6 +83,8 @@ public sealed class ComputeProfileUpdateApiTests(
     [Fact]
     public async Task Update_adds_a_mapping_and_removes_it_only_while_no_placement_uses_it()
     {
+        await Fixture.DbContext.AllowSeveralDeploymentTargetsAsync();
+        await Fixture.DbContext.DeploymentTargets.InsertOneAsync(ComputeProfileTestData.CreateTarget(SecondTargetId));
         var created = await CreateAsync();
         var body = UpdateBody(created);
         body["targetMappings"]!.AsArray().Add(Mapping(SecondTargetId));

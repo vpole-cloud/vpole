@@ -20,6 +20,7 @@ using Pole.Features.DeploymentTargets.Application.Endpoints;
 using Pole.Features.DeploymentTargets.Application.References;
 using Pole.Features.DeploymentTargets.Application.Validation;
 using Pole.Features.DeploymentTargets.Domain;
+using Pole.Features.DeploymentTargets.Migrations;
 using Pole.Features.Outbox.Application.Writes;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -40,7 +41,11 @@ public sealed class DeploymentTargetBootstrapperTests(
     private static readonly DateTimeOffset Now = new(2026, 7, 22, 12, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
 
-    public override async Task InitializeAsync() => await base.InitializeAsync();
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        await new OnlyDeploymentTargetMigration().Up(Fixture.Database);
+    }
 
     public override Task DisposeAsync() => base.DisposeAsync();
 
@@ -129,6 +134,52 @@ public sealed class DeploymentTargetBootstrapperTests(
         Assert.Single(secondPreparer.Inputs);
         var (target, settings) = await LoadSingleStateAsync();
         Assert.Equal(target.Id, settings.DefaultDeploymentTargetId);
+    }
+
+    [Fact]
+    public async Task BootstrapRacingCreate_KeepsExactlyOneTargetAndStarts()
+    {
+        // Both have found no target before either of them writes.
+        var gate = new AsyncArrivalGate(participantCount: 2);
+        var bootstrapper = CreateBootstrapper(
+            new RecordingConnectionPreparer(gate.ArriveAndWaitAsync),
+            Environments.Production);
+        var candidate = CreateExistingTarget();
+
+        var bootstrap = bootstrapper.InvokeAsync();
+        var create = Task.Run(async () =>
+        {
+            await gate.ArriveAndWaitAsync();
+            return await CreatePersistence().InvokeAsync(candidate, TestAuditActors.User);
+        });
+        await Task.WhenAll(bootstrap, create);
+
+        var (target, settings) = await LoadSingleStateAsync();
+        Assert.Equal(target.Id, settings.DefaultDeploymentTargetId);
+        if ((await create).Value is DeploymentTarget)
+            Assert.Equal(candidate.Id, target.Id);
+        else
+        {
+            Assert.IsType<ClusterAlreadyConnected>((await create).Value);
+            Assert.NotEqual(candidate.Id, target.Id);
+        }
+    }
+
+    [Fact]
+    public async Task CreateAfterBootstrap_IsRefused_AndBootstrapAfterCreateKeepsTheTarget()
+    {
+        var bootstrapper = CreateBootstrapper(new RecordingConnectionPreparer(), Environments.Production);
+        var created = CreateExistingTarget();
+        Assert.IsType<DeploymentTarget>(
+            (await CreatePersistence().InvokeAsync(created, TestAuditActors.User)).Value);
+
+        await bootstrapper.InvokeAsync();
+        var second = await CreatePersistence().InvokeAsync(CreateExistingTarget(), TestAuditActors.User);
+
+        Assert.IsType<ClusterAlreadyConnected>(second.Value);
+        var (target, settings) = await LoadSingleStateAsync();
+        Assert.Equal(created.Id, target.Id);
+        Assert.Equal(created.Id, settings.DefaultDeploymentTargetId);
     }
 
     [Fact]
@@ -328,6 +379,13 @@ public sealed class DeploymentTargetBootstrapperTests(
         Assert.Equal(existing.Revision + 1, target.Revision);
         Assert.Equal(target.Id, settings.DefaultDeploymentTargetId);
     }
+
+    private MongoPersistCreatedDeploymentTarget CreatePersistence() => new(
+        Fixture.DbContext.DeploymentTargets,
+        Fixture.DbContext.DeploymentTargetSettings,
+        new MongoRunTransaction(Fixture.Client).InvokeOutcomeAsync,
+        new MongoStoreOutboxWrites(Fixture.Database.GetCollection<OutboxMessage>("OutboxMessages")).InvokeAsync,
+        PlatformAudit);
 
     private DeploymentTargetBootstrapper CreateBootstrapper(
         RecordingConnectionPreparer preparer,

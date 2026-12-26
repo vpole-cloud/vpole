@@ -340,14 +340,12 @@ public sealed class GitLifecycleCleanupProofTests(
 
         if (defaultScope)
         {
-            var retainedTarget = TestData.SeedDeploymentTarget(ObjectId.GenerateNewId().ToString());
-            await Fixture.Database.GetCollection<DeploymentTarget>("DeploymentTargets").InsertOneAsync(retainedTarget);
             await DbContext.RuntimeCells.InsertOneAsync(
                 RuntimeCellFactory.Create(
                     Data.TenantId,
                     group.Id,
                     scope.Id,
-                    retainedTarget.Id,
+                    ObjectId.GenerateNewId().ToString(),
                     "retained-empty-cell",
                     RuntimeCellFactory.DefaultOptions));
         }
