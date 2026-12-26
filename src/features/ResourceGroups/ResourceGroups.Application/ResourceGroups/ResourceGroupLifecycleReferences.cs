@@ -39,14 +39,12 @@ internal sealed class ResourceGroupLifecycleReferences(
                 session,
                 IsolationScopeFilters.ByTenantAndResourceGroup(request.TenantId, request.Resource.ResourceId))
             .ToListAsync(cancellationToken);
-        var resources = await ResolveRegistrationsAsync(
+        // The lifecycle read reports the unresolved registrations in RetainedBy, in the same snapshot transaction.
+        var registered = await ResolveRegistrationsAsync(
             request.TenantId,
             request.Resource.ResourceId,
             session,
             cancellationToken);
-        // The lifecycle read rejects protected ownership first, in the same snapshot transaction.
-        if (resources is null)
-            return [];
 
         return children.Where(item => !item.IsDefault)
             .Select(item => new GitLifecycleDependency(
@@ -59,7 +57,10 @@ internal sealed class ResourceGroupLifecycleReferences(
                         item.Revision),
                 ])))
             .Concat(
-                resources.Select(item => new GitLifecycleDependency(item.Dependent, request.Resource, item.Version)))
+                registered.Resolved.Select(item => new GitLifecycleDependency(
+                    item.Dependent,
+                    request.Resource,
+                    item.Version)))
             .OrderBy(item => item.Dependent.Address.Kind, StringComparer.Ordinal)
             .ThenBy(item => item.Dependent.ResourceId, StringComparer.Ordinal)
             .ToArray();
@@ -74,12 +75,13 @@ internal sealed class ResourceGroupLifecycleReferences(
             throw new InvalidOperationException("Resource group dependency fencing requires a transaction.");
         if (request.Resource.Address.Kind != "ResourceGroup")
             return request.Expected.Count == 0 ? new DeclarationFenced() : new DeclarationPreconditionsChanged();
-        if (!await HasKnownRegistrationsAsync(
-                request.TenantId,
-                request.Resource.ResourceId,
-                session,
-                cancellationToken))
-            return new DeclarationReadBlocked(new GitLifecycleUnsupported());
+        var registered = await ResolveRegistrationsAsync(
+            request.TenantId,
+            request.Resource.ResourceId,
+            session,
+            cancellationToken);
+        if (registered.Unresolved.Count > 0)
+            return new DeclarationReadBlocked(new GitLifecycleDependencyRetained());
 
         var current = await ReadDependenciesAsync(
             new ReadLifecycleDependenciesRequest(request.TenantId, request.Resource),
@@ -91,15 +93,7 @@ internal sealed class ResourceGroupLifecycleReferences(
                 ResourceGroupLifecycleVersions.Same(expected.Version, item.Version))))
             return new DeclarationPreconditionsChanged();
 
-        var resolved = await ResolveRegistrationsAsync(
-            request.TenantId,
-            request.Resource.ResourceId,
-            session,
-            cancellationToken);
-        if (resolved is null)
-            return new DeclarationReadBlocked(new GitLifecycleResourceProtected());
-
-        foreach (var item in resolved)
+        foreach (var item in registered.Resolved)
             if (registeredProviders.Value[item.Registration.ResourceTypeId] is IDeclarativeRegistrationOwnershipProvider
                     ownership && await ownership.FenceRegistrationOwnershipAsync(
                     new FenceRegisteredResourceOwnershipRequest(
@@ -126,13 +120,17 @@ internal sealed class ResourceGroupLifecycleReferences(
         return fenced.ModifiedCount == 1 ? new DeclarationFenced() : new DeclarationPreconditionsChanged();
     }
 
-    public async Task<bool> HasKnownRegistrationsAsync(
+    /// <summary>
+    ///     The IDs of the registered resources that no removal plan can account for: of an unknown type, or a credential
+    ///     that also has other consumers than its owner.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> UnresolvedRegistrationsAsync(
         string tenantId,
         string groupId,
         IClientSessionHandle session,
-        CancellationToken ct) => await ResolveRegistrationsAsync(tenantId, groupId, session, ct) is not null;
+        CancellationToken ct) => (await ResolveRegistrationsAsync(tenantId, groupId, session, ct)).Unresolved;
 
-    private async Task<IReadOnlyList<RegistrationDependency>?> ResolveRegistrationsAsync(
+    private async Task<GroupRegistrations> ResolveRegistrationsAsync(
         string tenant,
         string group,
         IClientSessionHandle session,
@@ -141,10 +139,14 @@ internal sealed class ResourceGroupLifecycleReferences(
         var current = await registrations.Find(session, ResourceRegistrationFilters.ByResourceGroup(tenant, group))
             .ToListAsync(ct);
         var result = new List<RegistrationDependency>();
+        var unresolved = new List<string>();
         foreach (var item in current)
         {
             if (!registeredProviders.Value.TryGetValue(item.ResourceTypeId, out var provider))
-                return null;
+            {
+                unresolved.Add(item.ResourceId);
+                continue;
+            }
 
             var dependency = new RegistrationDependency(
                 item,
@@ -176,7 +178,10 @@ internal sealed class ResourceGroupLifecycleReferences(
                     DeclarationReadBlocked => null,
                 };
                 if (resolved is null)
-                    return null;
+                {
+                    unresolved.Add(item.ResourceId);
+                    continue;
+                }
 
                 dependency = resolved;
             }
@@ -185,7 +190,7 @@ internal sealed class ResourceGroupLifecycleReferences(
             result.Add(dependency);
         }
 
-        return result;
+        return new GroupRegistrations(result, unresolved);
     }
 
     private async Task<RegistrationDependency?> ResolveManagedRegistrationAsync(
@@ -212,6 +217,11 @@ internal sealed class ResourceGroupLifecycleReferences(
             Version = new DeclarationVersionToken([.. dependency.Version.Documents, .. managed.Version.Documents]),
         };
     }
+
+    private sealed record GroupRegistrations(
+        IReadOnlyList<RegistrationDependency> Resolved,
+        IReadOnlyList<string> Unresolved
+    );
 
     private sealed record RegistrationDependency(
         ResourceRegistration Registration,
