@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/transport'
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
@@ -34,7 +34,7 @@ const accounts = {
   one: 'GitHub account',
   many: 'GitHub accounts',
   purpose:
-    'vPole reads repositories through its GitHub App, and the app is not installed anywhere you can see.',
+    'vPole reads repositories through a GitHub App, and the app of this vPole installation is not installed on any account you can see.',
   create: { label: 'Install the app on GitHub', permission: gitProviderPermissions.manage },
 } satisfies ListKind
 
@@ -43,6 +43,10 @@ const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 /** The setup token that the return from GitHub left in the address. */
 const returnedToken = () =>
   new URLSearchParams(window.location.hash.slice(1)).get('github-setup') ?? ''
+
+/** The installation that the user has just made. It only chooses an account that is in the list. */
+const returnedInstallation = () =>
+  new URLSearchParams(window.location.hash.slice(1)).get('installation') ?? ''
 
 export function ConnectGitHubPage() {
   const { tenant, navigation } = useAppServices()
@@ -125,8 +129,8 @@ function Start({ onReturn }: { onReturn: () => void }) {
           <li>
             <strong>You sign in on GitHub</strong>
             <span>
-              GitHub may ask you to authorize the vPole app. Use the GitHub user that can read the
-              repositories.
+              GitHub may ask you to authorize the GitHub App of this vPole installation. Use the
+              GitHub user that can read the repositories.
             </span>
           </li>
           <li>
@@ -233,22 +237,45 @@ function Expired({ busy, onStart }: { busy: boolean; onStart: () => void }) {
   )
 }
 
+type ChoiceError = { at: 'account' | 'name' | 'form'; text: string }
+
 function AccountForm({ token, list }: { token: string; list: GitHubInstallations }) {
   const { api, navigation } = useAppServices()
   const { origin, mutation, authorize, install } = useSetup()
-  const ready = list.items.filter((item) => item.status === 'Available')
+  const available = list.items.filter((item) => item.status === 'Available')
+  const connected = available.filter((item) => item.connectedAs)
+  const ready = available.filter((item) => !item.connectedAs)
   const blocked = list.items.filter((item) => item.status !== 'Available')
-  const [chosenId, setChosenId] = useState(ready.length === 1 ? ready[0].installationId : '')
+  const [chosenId, setChosenId] = useState(() => {
+    if (ready.length === 1) return ready[0].installationId
+    const installed = returnedInstallation()
+    return ready.some((item) => item.installationId === installed) ? installed : ''
+  })
   const [names, setNames] = useState<Record<string, string>>({})
   const chosen = ready.find((item) => item.installationId === chosenId)
-  const name = chosen
-    ? (chosen.connectedAs ?? names[chosenId] ?? offeredName(chosen.accountLogin))
-    : ''
+  const name = chosen ? (names[chosenId] ?? offeredName(chosen.accountLogin)) : ''
   const [expired, setExpired] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<ChoiceError | null>(null)
+  const accountsRef = useRef<HTMLElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
+  // The message stands where the user can act on it, so the focus goes there.
+  useEffect(() => {
+    if (error?.at === 'name') nameRef.current?.focus()
+    if (error?.at === 'account') {
+      const cards = accountsRef.current
+      const card =
+        cards?.querySelector<HTMLInputElement>('input:checked') ??
+        cards?.querySelector<HTMLInputElement>('input')
+      card?.focus()
+    }
+  }, [error])
   if (expired) return <Expired busy={mutation.busy} onStart={authorize} />
   const submit = async () => {
-    setError('')
+    if (!chosen) {
+      setError({ at: 'account', text: 'Choose the account to connect.' })
+      return
+    }
+    setError(null)
     try {
       await mutation.run(
         (signal) =>
@@ -264,79 +291,138 @@ function AccountForm({ token, list }: { token: string; list: GitHubInstallations
     } catch (failure) {
       const code = failure instanceof ApiError ? failure.code : ''
       if (code === setupExpired) setExpired(true)
-      else setError(choiceErrors[code] ?? 'The account could not be connected. Try again.')
+      else
+        setError(
+          choiceErrors[code] ?? {
+            at: 'form',
+            text: 'The account could not be connected. Try again.',
+          },
+        )
     }
   }
+  const accounts = (
+    <section className="panel" aria-label="GitHub accounts" ref={accountsRef}>
+      <h2 className="panel__title">
+        {ready.length > 0
+          ? 'Which account?'
+          : connected.length > 0
+            ? 'No other account can be connected now'
+            : 'No account can be connected now'}
+      </h2>
+      {ready.length > 0 && (
+        <div
+          className="choice-cards"
+          role="radiogroup"
+          aria-label="GitHub account"
+          aria-describedby={error?.at === 'account' ? 'github-account-error' : undefined}
+        >
+          {ready.map((item) => (
+            <AccountCard
+              key={item.installationId}
+              item={item}
+              chosen={item.installationId === chosenId}
+              onChoose={() => {
+                setChosenId(item.installationId)
+                setError(null)
+              }}
+            />
+          ))}
+        </div>
+      )}
+      {error?.at === 'account' && (
+        <p className="field-error" id="github-account-error" role="alert">
+          {error.text}
+        </p>
+      )}
+      {connected.length > 0 && (
+        <ul className="github-connected">
+          {connected.map((item) => (
+            <li key={item.installationId}>
+              <CheckIcon />
+              <span>
+                <strong>{item.accountLogin}</strong> is connected as{' '}
+                <a href={navigation.href('integrations')}>{item.connectedAs}</a>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.hasMore && (
+        <p className="field__hint">
+          You can see more accounts than vPole shows here. The first 100 are listed.
+        </p>
+      )}
+      <div className="github-install">
+        <Button disabled={mutation.busy} onClick={install}>
+          Install the app on another account
+        </Button>
+        <p className="field__hint">
+          For an account that is not listed. You choose its repositories on GitHub and come back to
+          this list.
+        </p>
+      </div>
+    </section>
+  )
+  const rest = (
+    <div className="github-choice__rest">
+      {blocked.length > 0 && (
+        <BlockedAccounts
+          items={blocked}
+          open={ready.length === 0}
+          busy={mutation.busy}
+          onCheckAgain={authorize}
+        />
+      )}
+      <MissingAccount />
+    </div>
+  )
+  if (ready.length === 0)
+    return (
+      <>
+        {accounts}
+        {rest}
+      </>
+    )
   return (
     <form
-      className="create-layout"
+      className="create-layout github-choice"
       onSubmit={(event) => {
         event.preventDefault()
         if (!mutation.busy) void submit()
       }}
     >
       <div className="create-layout__fields">
-        <section className="panel" aria-label="GitHub accounts">
-          <h2 className="panel__title">Which account?</h2>
-          {ready.length > 0 ? (
-            <div className="choice-cards" role="radiogroup" aria-label="GitHub account">
-              {ready.map((item) => (
-                <AccountCard
-                  key={item.installationId}
-                  item={item}
-                  chosen={item.installationId === chosenId}
-                  onChoose={() => {
-                    setChosenId(item.installationId)
-                    setError('')
-                  }}
-                />
-              ))}
-            </div>
-          ) : (
-            <p className="field__hint">
-              None of your accounts can be connected now. Below is what each one needs.
-            </p>
-          )}
-          {list.hasMore && (
-            <p className="field__hint">
-              You can see more accounts than vPole shows here. The first 100 are listed.
-            </p>
-          )}
-        </section>
-        {chosen && !chosen.connectedAs && (
+        {accounts}
+        {chosen && (
           <section className="panel" aria-label="Name">
             <h2 className="panel__title">Name in vPole</h2>
             <RequiredFieldsNote />
             <Field
               label="Connection name"
               hint="Lowercase letters, digits and hyphens. Manifests use this name, and it cannot be changed later."
+              note={
+                error?.at === 'name' && (
+                  <span className="field-error" role="alert">
+                    {error.text}
+                  </span>
+                )
+              }
             >
               <input
+                ref={nameRef}
                 required
                 maxLength={63}
                 pattern="[a-z]([a-z0-9-]*[a-z0-9])?"
+                aria-invalid={error?.at === 'name'}
                 value={name}
-                onChange={(event) => setNames({ ...names, [chosenId]: event.target.value })}
+                onChange={(event) => {
+                  setNames({ ...names, [chosenId]: event.target.value })
+                  if (error?.at === 'name') setError(null)
+                }}
               />
             </Field>
           </section>
         )}
-        {blocked.length > 0 && (
-          <section className="panel" aria-label="Accounts that cannot be connected">
-            <h2 className="panel__title">Cannot be connected now</h2>
-            <ul className="github-blocked">
-              {blocked.map((item) => (
-                <BlockedAccount
-                  key={item.installationId}
-                  item={item}
-                  busy={mutation.busy}
-                  onCheckAgain={authorize}
-                />
-              ))}
-            </ul>
-          </section>
-        )}
-        <MissingAccount onInstall={install} busy={mutation.busy} />
       </div>
       <section className="panel create-layout__summary" aria-label="What will happen">
         <h2 className="panel__title">What will happen</h2>
@@ -356,11 +442,7 @@ function AccountForm({ token, list }: { token: string; list: GitHubInstallations
               </div>
               <div>
                 <dt>Connection</dt>
-                <dd>
-                  {chosen.connectedAs
-                    ? `${chosen.connectedAs} exists already. Its account details are read again; nothing else changes.`
-                    : name || 'No name yet'}
-                </dd>
+                <dd>{name || 'No name yet'}</dd>
               </div>
             </>
           )}
@@ -370,19 +452,16 @@ function AccountForm({ token, list }: { token: string; list: GitHubInstallations
           </div>
         </dl>
         <div className="create-layout__actions">
-          {error && <Notice tone="error">{error}</Notice>}
-          <Button variant="primary" type="submit" disabled={!chosen || mutation.busy}>
-            {mutation.busy
-              ? 'Connecting…'
-              : chosen?.connectedAs
-                ? 'Refresh the connection'
-                : 'Connect account'}
+          {error?.at === 'form' && <Notice tone="error">{error.text}</Notice>}
+          <Button variant="primary" type="submit" disabled={mutation.busy}>
+            {mutation.busy ? 'Connecting…' : 'Connect account'}
           </Button>
           <a className="button" href={navigation.href('integrations')}>
             Cancel
           </a>
         </div>
       </section>
+      {rest}
     </form>
   )
 }
@@ -412,14 +491,40 @@ function AccountCard({
         <span className="field__hint" id={`${id}-description`}>
           {accountKind(item)}, {readableRepositories(item)}
         </span>
-        {item.connectedAs && (
-          <span className="field__hint github-connected">
-            <CheckIcon />
-            Connected as {item.connectedAs}
-          </span>
-        )}
       </span>
     </label>
+  )
+}
+
+function BlockedAccounts({
+  items,
+  open: initiallyOpen,
+  busy,
+  onCheckAgain,
+}: {
+  items: GitHubInstallation[]
+  open: boolean
+  busy: boolean
+  onCheckAgain: () => void
+}) {
+  const [open, setOpen] = useState(initiallyOpen)
+  return (
+    <Disclosure
+      title={`${items.length === 1 ? '1 account' : `${items.length} accounts`} cannot be connected now`}
+      open={open}
+      onToggle={setOpen}
+    >
+      <ul className="github-blocked">
+        {items.map((item) => (
+          <BlockedAccount
+            key={item.installationId}
+            item={item}
+            busy={busy}
+            onCheckAgain={onCheckAgain}
+          />
+        ))}
+      </ul>
+    </Disclosure>
   )
 }
 
@@ -450,7 +555,7 @@ function BlockedAccount({
         </a>
       ) : (
         <Button disabled={busy} onClick={onCheckAgain}>
-          Check again
+          Check again on GitHub
         </Button>
       )}
     </li>
@@ -458,32 +563,11 @@ function BlockedAccount({
 }
 
 /** What to do about an account that GitHub did not list. */
-function MissingAccount({
-  onInstall,
-  busy = false,
-  open: initiallyOpen = false,
-}: {
-  onInstall?: () => void
-  busy?: boolean
-  open?: boolean
-}) {
+function MissingAccount({ open: initiallyOpen = false }: { open?: boolean }) {
   const [open, setOpen] = useState(initiallyOpen)
   return (
     <Disclosure title="Is an account missing?" open={open} onToggle={setOpen}>
       <dl className="create-summary">
-        {onInstall && (
-          <div>
-            <dt>The app is not installed there</dt>
-            <dd>
-              Install it and choose the repositories it may read. GitHub then brings you back here.
-              <div className="row-actions github-install">
-                <Button disabled={busy} onClick={onInstall}>
-                  Install on another account
-                </Button>
-              </div>
-            </dd>
-          </div>
-        )}
         <div>
           <dt>You may not install apps in the organization</dt>
           <dd>

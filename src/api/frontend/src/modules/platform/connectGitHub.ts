@@ -48,18 +48,24 @@ export const obstacles: Record<
   },
   CheckFailed: {
     title: 'Could not be checked',
-    text: 'GitHub gave no clear answer about this account. This does not mean that you lack access. Check again in a moment.',
+    text: 'GitHub gave no clear answer about this account. This does not mean that you lack access. Checking again leads through GitHub.',
   },
 }
 
-/** Messages about a refused choice. The setup stays open, so another account or name can follow. */
-export const choiceErrors: Record<string, string> = {
-  'git-providers.github.installation-already-linked':
-    'This GitHub account is already connected to another tenant. It can belong to only one. Disconnect it there first, or choose another account.',
-  'git-providers.connections.name-conflict':
-    'Another connection of this tenant already has this name. Choose another name.',
-  'git-providers.github.installation-changed':
-    'This account changed on GitHub after vPole checked it. Check your accounts again.',
+/** Messages about a refused choice, beside what the user can change. The setup stays open meanwhile. */
+export const choiceErrors: Record<string, { at: 'account' | 'name'; text: string }> = {
+  'git-providers.github.installation-already-linked': {
+    at: 'account',
+    text: 'This GitHub account is already connected to another tenant. It can belong to only one. Disconnect it there first, or choose another account.',
+  },
+  'git-providers.github.installation-changed': {
+    at: 'account',
+    text: 'This account changed on GitHub after vPole checked it. Connect again to check your accounts.',
+  },
+  'git-providers.connections.name-conflict': {
+    at: 'name',
+    text: 'Another connection of this tenant already has this name. Choose another name.',
+  },
 }
 
 export const setupExpired = 'git-providers.github.setup-not-found'
