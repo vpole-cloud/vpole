@@ -91,7 +91,7 @@ public sealed class RedisNativeObservationKubernetesTests(
                 RedisResourceDeploymentMetadata.Create(1, DateTime.UtcNow),
                 deadline.Token)).Value);
         var controller = await client.AppsV1.ReadNamespacedStatefulSetAsync(
-            resource.Name,
+            manifest.StatefulSetName,
             NamespaceName,
             cancellationToken: deadline.Token);
         var binding = controller.Metadata.Uid;
@@ -159,7 +159,7 @@ public sealed class RedisNativeObservationKubernetesTests(
                 watchLifetime);
             Assert.Equal(binding, changes.Current.BindingId);
             var guardedController = await client.AppsV1.ReadNamespacedStatefulSetAsync(
-                resource.Name,
+                manifest.StatefulSetName,
                 NamespaceName,
                 cancellationToken: deadline.Token);
             Assert.Equal(binding, guardedController.Metadata.Uid);
@@ -193,7 +193,7 @@ public sealed class RedisNativeObservationKubernetesTests(
             if (postDelete.Diagnostics is AvailableWorkloadDiagnostics after)
                 Assert.DoesNotContain(after.Instances, item => item.Uid == instance.Uid);
             var freshController = await client.AppsV1.ReadNamespacedStatefulSetAsync(
-                resource.Name,
+                manifest.StatefulSetName,
                 NamespaceName,
                 cancellationToken: deadline.Token);
             Assert.Equal(binding, freshController.Metadata.Uid);
@@ -213,7 +213,7 @@ public sealed class RedisNativeObservationKubernetesTests(
                             },
                         }),
                     V1Patch.PatchType.MergePatch),
-                resource.Name,
+                manifest.StatefulSetName,
                 NamespaceName,
                 cancellationToken: deadline.Token);
             await NextAsync(
@@ -234,7 +234,7 @@ public sealed class RedisNativeObservationKubernetesTests(
         Assert.Equal(
             binding,
             (await client.AppsV1.ReadNamespacedStatefulSetAsync(
-                resource.Name,
+                manifest.StatefulSetName,
                 NamespaceName,
                 cancellationToken: deadline.Token)).Metadata.Uid);
         // KubernetesIntegrationTestBase checks namespace UID/run/worktree ownership and removes only this test's namespace/PVCs.

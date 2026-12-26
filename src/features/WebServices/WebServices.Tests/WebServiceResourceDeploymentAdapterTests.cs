@@ -488,7 +488,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         var reader = new RecordingReader(CreateWebService());
         var api = CreateApi();
         SeedOwnedIngress(api);
-        var read = api.Gate(request => request.Is("get", "ingresses", "api-ing"));
+        var read = api.Gate(request => request.Is("get", "ingresses", "web-api-ing"));
         using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
@@ -509,7 +509,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
 
         var failed = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
         Assert.Equal("DeploymentGenerationSuperseded", failed.FailureCode);
-        Assert.DoesNotContain(api.Requests, request => request.Is("update", "ingresses", "api-ing"));
+        Assert.DoesNotContain(api.Requests, request => request.Is("update", "ingresses", "web-api-ing"));
     }
 
     [Theory]
@@ -538,17 +538,17 @@ public sealed class WebServiceResourceDeploymentAdapterTests
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
         await write.Reached.WaitAsync(TimeSpan.FromSeconds(5));
-        var written = api.Get<V1Ingress>(KubernetesNamespace, "api-ing")!;
+        var written = api.Get<V1Ingress>(KubernetesNamespace, "web-api-ing")!;
         reader.CurrentGeneration = 2;
         write.Release();
         var result = await applyTask;
 
         var failed = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
         Assert.Equal("DeploymentGenerationSuperseded", failed.FailureCode);
-        var deletion = Assert.Single(api.Requests, request => request.Is("delete", "ingresses", "api-ing"));
+        var deletion = Assert.Single(api.Requests, request => request.Is("delete", "ingresses", "web-api-ing"));
         AssertIngressDeletePreconditions(deletion, written.Metadata.Uid, written.Metadata.ResourceVersion);
         Assert.Equal(HttpStatusCode.OK, deletion.ResponseStatus);
-        Assert.Null(api.Get<V1Ingress>(KubernetesNamespace, "api-ing"));
+        Assert.Null(api.Get<V1Ingress>(KubernetesNamespace, "web-api-ing"));
     }
 
     [Theory]
@@ -573,27 +573,27 @@ public sealed class WebServiceResourceDeploymentAdapterTests
 
         var applyTask = subject.ApplyAsync(CreateContext(includeIngress: true));
         await write.Reached.WaitAsync(TimeSpan.FromSeconds(5));
-        var written = api.Get<V1Ingress>(KubernetesNamespace, "api-ing")!;
+        var written = api.Get<V1Ingress>(KubernetesNamespace, "web-api-ing")!;
         reader.CurrentGeneration = 2;
         // The next generation changes or removes the ingress before the stale write is compensated.
         if (removedBeforeCompensation)
-            api.Delete<V1Ingress>(KubernetesNamespace, "api-ing");
+            api.Delete<V1Ingress>(KubernetesNamespace, "web-api-ing");
         else
             api.Modify<V1Ingress>(
                 KubernetesNamespace,
-                "api-ing",
+                "web-api-ing",
                 ingress => ingress.Metadata.Annotations["vpole.cloud/deployment-generation"] = "2");
         write.Release();
         var result = await applyTask;
 
         var failed = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
         Assert.Equal("DeploymentGenerationSuperseded", failed.FailureCode);
-        var deletion = Assert.Single(api.Requests, request => request.Is("delete", "ingresses", "api-ing"));
+        var deletion = Assert.Single(api.Requests, request => request.Is("delete", "ingresses", "web-api-ing"));
         AssertIngressDeletePreconditions(deletion, written.Metadata.Uid, written.Metadata.ResourceVersion);
         Assert.Equal(
             removedBeforeCompensation ? HttpStatusCode.NotFound : HttpStatusCode.Conflict,
             deletion.ResponseStatus);
-        Assert.Equal(!removedBeforeCompensation, api.Get<V1Ingress>(KubernetesNamespace, "api-ing") is not null);
+        Assert.Equal(!removedBeforeCompensation, api.Get<V1Ingress>(KubernetesNamespace, "web-api-ing") is not null);
     }
 
     [Fact]
@@ -606,7 +606,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         api.Respond(
             request => request.Is("create", "ingresses"),
             HttpStatusCode.Created,
-            JsonSerializer.Serialize(new { metadata = new { name = "api-ing" } }));
+            JsonSerializer.Serialize(new { metadata = new { name = "web-api-ing" } }));
         using var kubernetes = api.CreateClient();
         var subject = new WebServiceResourceDeploymentAdapter(
             reader.LoadSnapshot,
@@ -627,7 +627,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
 
         var failed = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
         Assert.Equal("DeploymentGenerationSuperseded", failed.FailureCode);
-        Assert.DoesNotContain(api.Requests, request => request.Is("delete", "ingresses", "api-ing"));
+        Assert.DoesNotContain(api.Requests, request => request.Is("delete", "ingresses", "web-api-ing"));
     }
 
     [Fact]
@@ -719,7 +719,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
     }
 
     [Fact]
-    public async Task Delete_UsesOnlyTheContextClientAndPersistedNamespace()
+    public async Task Delete_removes_the_applied_objects_from_the_persisted_namespace()
     {
         var reader = new RecordingReader(CreateWebService());
         var api = CreateApi();
@@ -735,21 +735,56 @@ public sealed class WebServiceResourceDeploymentAdapterTests
             EmptySecretReferences,
             FixedHash);
 
-        var result = await subject.DeleteAsync(CreateContext(includeIngress: true));
+        var context = CreateContext(includeIngress: true);
+        Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(await subject.ApplyAsync(context));
+        Assert.NotNull(api.Get<V1ConfigMap>(KubernetesNamespace, "web-api-config"));
+        Assert.NotNull(api.Get<V1Deployment>(KubernetesNamespace, "web-api"));
+        Assert.NotNull(api.Get<V1Service>(KubernetesNamespace, "web-api-svc"));
+        Assert.NotNull(api.Get<V1Ingress>(KubernetesNamespace, "web-api-ing"));
+
+        var result = await subject.DeleteAsync(context);
 
         var succeeded = Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(result);
         Assert.Empty(succeeded.Endpoints);
-        Assert.Equal(6, api.Requests.Count);
-        var autoscalerRead = Assert.Single(api.Requests, request => request.Verb == "get");
-        Assert.Contains("/horizontalpodautoscalers/", autoscalerRead.Path, StringComparison.Ordinal);
         Assert.Equal([(TenantId, ResourceId)], reader.DeleteRequests);
+        Assert.Null(api.Get<V1ConfigMap>(KubernetesNamespace, "web-api-config"));
+        Assert.Null(api.Get<V1Deployment>(KubernetesNamespace, "web-api"));
+        Assert.Null(api.Get<V1Service>(KubernetesNamespace, "web-api-svc"));
+        Assert.Null(api.Get<V1Ingress>(KubernetesNamespace, "web-api-ing"));
         Assert.All(
             api.Requests,
-            request =>
-            {
-                Assert.Equal(request == autoscalerRead ? "get" : "delete", request.Verb);
-                Assert.Contains($"/namespaces/{KubernetesNamespace}/", request.Path, StringComparison.Ordinal);
-            });
+            request => Assert.Contains($"/namespaces/{KubernetesNamespace}/", request.Path, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Object_of_another_owner_is_reported_and_tried_again()
+    {
+        var reader = new RecordingReader(CreateWebService());
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
+        var subject = new WebServiceResourceDeploymentAdapter(
+            reader.LoadSnapshot,
+            reader.LoadById,
+            reader.LoadExactDeployment,
+            UnexpectedRegistryAccess,
+            new FixedKubernetesClientProvider(kubernetes),
+            SuccessfulPolicy,
+            EmptyConnectionReferences,
+            EmptySecretReferences,
+            FixedHash);
+        var context = CreateContext(includeIngress: true);
+        Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(await subject.ApplyAsync(context));
+        api.Modify<V1Service>(
+            KubernetesNamespace,
+            "web-api-svc",
+            service => service.Metadata.Labels["vpole.cloud/resource-id"] = "foreign");
+
+        foreach (var result in new[] { await subject.ApplyAsync(context), await subject.DeleteAsync(context) })
+        {
+            var failure = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
+            Assert.Equal("KubernetesOwnershipConflict", failure.FailureCode);
+            Assert.True(failure.Retryable);
+        }
     }
 
     [Fact]
@@ -907,7 +942,7 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         {
             Metadata = new V1ObjectMeta
             {
-                Name = "api-ing",
+                Name = "web-api-ing",
                 NamespaceProperty = KubernetesNamespace,
                 Labels = new Dictionary<string, string>(
                     new WorkloadIdentityLabels(

@@ -70,7 +70,7 @@ public sealed class WebServiceAutoscalingObservationTests
 
         Assert.True(
             Assert.IsType<ObservedWorkload>(await observer.ObserveWithoutEventsAsync(Context.Deployment)).Ready);
-        Assert.Equal(["application-hpa", "application", "replicasets", "pods"], handler.Requests);
+        Assert.Equal(["web-application-hpa", "web-application", "replicasets", "pods"], handler.Requests);
         await observer.ObserveAsync(Context.Deployment);
         Assert.Contains("events", handler.Requests);
 
@@ -182,14 +182,14 @@ public sealed class WebServiceAutoscalingObservationTests
     {
         ApiVersion = "autoscaling/v2",
         Kind = "HorizontalPodAutoscaler",
-        Metadata = Metadata("application-hpa", "autoscaler"),
+        Metadata = Metadata("web-application-hpa", "autoscaler"),
         Spec = new V2HorizontalPodAutoscalerSpec
         {
             MinReplicas = 1,
             MaxReplicas = 5,
             ScaleTargetRef = new V2CrossVersionObjectReference
             {
-                Name = "application",
+                Name = "web-application",
                 Kind = "Deployment",
                 ApiVersion = "apps/v1",
             },
@@ -210,7 +210,7 @@ public sealed class WebServiceAutoscalingObservationTests
     {
         ApiVersion = "apps/v1",
         Kind = "Deployment",
-        Metadata = Metadata("application", "controller"),
+        Metadata = Metadata("web-application", "controller"),
         Spec = new V1DeploymentSpec
         {
             Replicas = 1,
@@ -238,8 +238,8 @@ public sealed class WebServiceAutoscalingObservationTests
             Requests.Add(path.Split('/')[^1]);
             object? body = path.Split('/')[^1] switch
             {
-                "application-hpa" => Autoscaler,
-                "application" => Controller(),
+                "web-application-hpa" => Autoscaler,
+                "web-application" => Controller(),
                 "events" => new Corev1EventList { Metadata = new V1ListMeta(), Items = [] },
                 "replicasets" => new V1ReplicaSetList
                 {

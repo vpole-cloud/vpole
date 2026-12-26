@@ -60,7 +60,11 @@ public sealed class WebServiceSecretRolloutObserver(
                 WebServiceResourceDeployment.KubernetesResourceTypeLabel,
                 consumerId,
                 placement.DeploymentId);
-            var observation = await ObserveNativeAsync(placement, resource.Name, identity, ct);
+            var observation = await ObserveNativeAsync(
+                placement,
+                WebServiceInKubernetes.BuildDeploymentName(resource.Name),
+                identity,
+                ct);
             if (!ConfirmsRetirement(observation))
                 return new SecretConsumerRolloutPending();
             proofs.Add(

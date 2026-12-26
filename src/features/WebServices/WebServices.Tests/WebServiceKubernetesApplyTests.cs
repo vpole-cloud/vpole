@@ -87,7 +87,7 @@ public sealed class WebServiceKubernetesApplyTests
                 healthyClient,
                 Subject("target-a"),
                 Metadata("release-1"))).Value);
-        var before = healthy.Get<V1Deployment>(Namespace, "api")!;
+        var before = healthy.Get<V1Deployment>(Namespace, "web-api")!;
         var healthyRequests = healthy.Requests.Count;
         other.Disconnect(times: 1);
 
@@ -103,12 +103,223 @@ public sealed class WebServiceKubernetesApplyTests
         var failure = Assert.IsType<WebServiceKubernetesApplyFailed>(failed.Value);
         Assert.Contains("applying", failure.Message, StringComparison.Ordinal);
         Assert.IsType<WebServiceKubernetesApplied>(retried.Value);
-        var retriedDeployment = other.Get<V1Deployment>(Namespace, "api")!;
+        var retriedDeployment = other.Get<V1Deployment>(Namespace, "web-api")!;
         Assert.Equal("release-1", retriedDeployment.Metadata.Annotations["vpole.cloud/release-id"]);
         Assert.Equal("target-b", retriedDeployment.Metadata.Labels["vpole.cloud/deployment-target-id"]);
-        var after = healthy.Get<V1Deployment>(Namespace, "api")!;
+        var after = healthy.Get<V1Deployment>(Namespace, "web-api")!;
         Assert.Equal(healthyRequests, healthy.Requests.Count);
         Assert.Equal(before.Metadata.ResourceVersion, after.Metadata.ResourceVersion);
+    }
+
+    [Theory]
+    [InlineData("ConfigMap")]
+    [InlineData("Deployment")]
+    [InlineData("Service")]
+    public async Task Apply_leaves_an_object_of_another_owner_unchanged(string kind)
+    {
+        var api = CreateApi();
+        using var client = api.CreateClient();
+        var service = Subject();
+        await WebServiceKubernetesResourceManager.ApplyAsync(client, service, Metadata("release-1"));
+        var foreign = Disown(api, service, kind);
+
+        var outcome = await WebServiceKubernetesResourceManager.ApplyAsync(client, service, Metadata("release-2"));
+
+        var rejected = Assert.IsType<WebServiceKubernetesApplyRejected>(outcome.Value);
+        Assert.Equal("KubernetesOwnershipConflict", rejected.FailureCode);
+        Assert.Contains(kind, rejected.Message, StringComparison.Ordinal);
+        AssertUnchanged(foreign, Read(api, service, kind));
+    }
+
+    [Theory]
+    [InlineData("HorizontalPodAutoscaler")]
+    [InlineData("Ingress")]
+    [InlineData("Service")]
+    [InlineData("Deployment")]
+    [InlineData("ConfigMap")]
+    [InlineData("Secret")]
+    public async Task Delete_removes_its_own_objects_and_leaves_one_of_another_owner(string kind)
+    {
+        var api = CreateApi();
+        using var client = api.CreateClient();
+        var service = await ApplyEveryObjectAsync(api, client);
+        var foreign = Disown(api, service, kind);
+
+        var outcome = await DeleteAsync(client, service);
+
+        var conflict = Assert.IsType<WebServiceKubernetesOwnershipConflict>(outcome.Value);
+        Assert.Contains(kind, conflict.Message, StringComparison.Ordinal);
+        AssertUnchanged(foreign, Read(api, service, kind));
+        Assert.All(Kinds.Where(other => other != kind), other => Assert.Null(Read(api, service, other)));
+    }
+
+    [Fact]
+    public async Task Delete_removes_every_object_and_tolerates_missing_ones()
+    {
+        var api = CreateApi();
+        using var client = api.CreateClient();
+        var service = await ApplyEveryObjectAsync(api, client);
+
+        Assert.IsType<WebServiceKubernetesDeleted>((await DeleteAsync(client, service)).Value);
+        Assert.IsType<WebServiceKubernetesDeleted>((await DeleteAsync(client, service)).Value);
+
+        Assert.All(Kinds, kind => Assert.Null(Read(api, service, kind)));
+    }
+
+    [Fact]
+    public async Task Delete_checks_an_object_again_that_changed_after_the_check()
+    {
+        var api = CreateApi();
+        using var client = api.CreateClient();
+        var service = await ApplyEveryObjectAsync(api, client);
+        var gate = api.Gate(request => request.Is("delete", "deployments", service.DeploymentName));
+
+        var deletion = DeleteAsync(client, service);
+        await gate.Reached.WaitAsync(TimeSpan.FromSeconds(10));
+        api.Modify<V1Deployment>(
+            Namespace,
+            service.DeploymentName,
+            item => item.Metadata.Annotations["changed"] = "by a controller");
+        gate.Release();
+
+        Assert.IsType<WebServiceKubernetesDeleted>((await deletion).Value);
+        Assert.Null(Read(api, service, "Deployment"));
+    }
+
+    [Fact]
+    public async Task Delete_keeps_an_object_that_another_owner_created_after_the_check()
+    {
+        var api = CreateApi();
+        using var client = api.CreateClient();
+        var service = await ApplyEveryObjectAsync(api, client);
+        var gate = api.Gate(request => request.Is("delete", "configmaps", service.ConfigMapName));
+
+        var deletion = DeleteAsync(client, service);
+        await gate.Reached.WaitAsync(TimeSpan.FromSeconds(10));
+        api.Delete<V1ConfigMap>(Namespace, service.ConfigMapName);
+        var foreign = api.Seed(
+            new V1ConfigMap
+            {
+                Metadata = new V1ObjectMeta { Name = service.ConfigMapName, NamespaceProperty = Namespace },
+            });
+        gate.Release();
+
+        Assert.IsType<WebServiceKubernetesOwnershipConflict>((await deletion).Value);
+        AssertUnchanged(foreign, Read(api, service, "ConfigMap"));
+    }
+
+    [Fact]
+    public async Task Same_name_is_applied_again_once_the_objects_of_the_deleted_service_are_gone()
+    {
+        var api = CreateApi();
+        using var client = api.CreateClient();
+        var deleted = Subject();
+        await WebServiceKubernetesResourceManager.ApplyAsync(client, deleted, Metadata("release-1"));
+        var successor = deleted with
+        {
+            PlacementIdentity = deleted.PlacementIdentity with
+            {
+                ResourceId = "successor",
+                ResourceDeploymentId = "successor",
+            },
+        };
+
+        var blocked = await WebServiceKubernetesResourceManager.ApplyAsync(client, successor, Metadata("release-1"));
+        await DeleteAsync(client, deleted);
+        var applied = await WebServiceKubernetesResourceManager.ApplyAsync(client, successor, Metadata("release-1"));
+
+        Assert.IsType<WebServiceKubernetesApplyRejected>(blocked.Value);
+        Assert.IsType<WebServiceKubernetesApplied>(applied.Value);
+    }
+
+    private static readonly string[] Kinds =
+        ["HorizontalPodAutoscaler", "Ingress", "Service", "Deployment", "ConfigMap", "Secret"];
+
+    /// <summary>Also creates the TLS Secret as cert-manager writes it: with its certificate name and no vPole label.</summary>
+    private static async Task<WebServiceInKubernetes> ApplyEveryObjectAsync(FakeKubernetesApi api, IKubernetes client)
+    {
+        var service = Subject();
+        service = service with
+        {
+            WebService = service.WebService with
+            {
+                Spec = service.WebService.Spec with
+                {
+                    Autoscaling = new AutoscalingSpec(2, 4, new AutoscalingMetric("cpu", 80)),
+                },
+            },
+        };
+        Assert.IsType<WebServiceKubernetesApplied>(
+            (await WebServiceKubernetesResourceManager.ApplyAsync(client, service, Metadata("release-1"))).Value);
+        api.Seed(
+            new V1Secret
+            {
+                Metadata = new V1ObjectMeta
+                {
+                    Name = service.TlsSecretName,
+                    NamespaceProperty = Namespace,
+                    Annotations = new Dictionary<string, string>
+                    {
+                        ["cert-manager.io/certificate-name"] = service.TlsSecretName,
+                    },
+                },
+                Type = "kubernetes.io/tls",
+            });
+        return service;
+    }
+
+    private static Task<WebServiceKubernetesDeleteOutcome> DeleteAsync(
+        IKubernetes client,
+        WebServiceInKubernetes service) => WebServiceKubernetesResourceManager.DeleteAsync(
+        client,
+        new WebServiceKubernetesCleanup(service.WebService.Name, Namespace, service.PlacementIdentity));
+
+    private static IKubernetesObject<V1ObjectMeta>? Read(
+        FakeKubernetesApi api,
+        WebServiceInKubernetes service,
+        string kind) => kind switch
+    {
+        "HorizontalPodAutoscaler" => api.Get<V2HorizontalPodAutoscaler>(Namespace, service.AutoscalerName),
+        "Ingress" => api.Get<V1Ingress>(Namespace, service.IngressName),
+        "Service" => api.Get<V1Service>(Namespace, service.ServiceName),
+        "Deployment" => api.Get<V1Deployment>(Namespace, service.DeploymentName),
+        "ConfigMap" => api.Get<V1ConfigMap>(Namespace, service.ConfigMapName),
+        "Secret" => api.Get<V1Secret>(Namespace, service.TlsSecretName),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
+    private static IKubernetesObject<V1ObjectMeta> Disown(
+        FakeKubernetesApi api,
+        WebServiceInKubernetes service,
+        string kind)
+    {
+        return kind switch
+        {
+            "HorizontalPodAutoscaler" => Modify<V2HorizontalPodAutoscaler>(service.AutoscalerName),
+            "Ingress" => Modify<V1Ingress>(service.IngressName),
+            "Service" => Modify<V1Service>(service.ServiceName),
+            "Deployment" => Modify<V1Deployment>(service.DeploymentName),
+            "ConfigMap" => Modify<V1ConfigMap>(service.ConfigMapName),
+            "Secret" => api.Modify<V1Secret>(
+                Namespace,
+                service.TlsSecretName,
+                item => item.Metadata.Annotations["cert-manager.io/certificate-name"] = "foreign")!,
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+
+        T Modify<T>(string name)
+            where T : class, IKubernetesObject<V1ObjectMeta> => api.Modify<T>(
+            Namespace,
+            name,
+            item => item.Metadata.Labels["vpole.cloud/resource-id"] = "foreign")!;
+    }
+
+    private static void AssertUnchanged(
+        IKubernetesObject<V1ObjectMeta> foreign,
+        IKubernetesObject<V1ObjectMeta>? current)
+    {
+        Assert.Equal(foreign.Metadata.Uid, current?.Metadata.Uid);
+        Assert.Equal(foreign.Metadata.ResourceVersion, current?.Metadata.ResourceVersion);
     }
 
     private static FakeKubernetesApi CreateApi() => new FakeKubernetesApi().AddNamespace(Namespace);

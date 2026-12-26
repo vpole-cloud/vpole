@@ -232,6 +232,31 @@ without these permissions its cells become unavailable while the target still sh
 An image that breaks the last rule does not start. The workload's pods and events report `ImageRunsAsRoot` or
 `ImageUserNotNumeric`, and the console explains what to change in the Dockerfile.
 
+### Object names and owners
+
+Resources of different kinds share a namespace, and a name is unique only within its kind. So the names of the objects
+that belong to one resource start with a prefix of its kind:
+
+| Kind        | Object names                                                                           |
+| ----------- | -------------------------------------------------------------------------------------- |
+| Web service | `web-{name}`, and the same name with `-config`, `-svc`, `-ing`, `-tls` or `-hpa`       |
+| Redis       | `redis-{name}` and `redis-{name}-svc`; the volume claim is `redis-data-redis-{name}-0` |
+| Function    | `fn-{ID}-r{revision}`, and the same name with `-agent`                                 |
+| PostgreSQL  | `pg-{ID}`; its operator adds suffixes                                                  |
+| SeaweedFS   | `sw-{ID}`, `b-{ID}` and `p-{ID}`, some with suffixes                                   |
+
+Objects that vPole adds for connections, policies, projected Secrets and registry access start with `pole-`. A new kind
+needs its own prefix. Keep the longest result within 63 characters without shortening the name of the
+resource, because two shortened names can be equal.
+
+Web services and Redis replace or delete an existing object only when it carries all identity labels of their
+deployment. The TLS Secret of a web service comes from cert-manager without these labels, so its
+`cert-manager.io/certificate-name` annotation decides. A delete names the UID and resource version that were checked.
+An object of another owner stays unchanged, also when the rest of the deployment is deleted, and the operation fails with
+`KubernetesOwnershipConflict`. vPole tries again, because the other object can disappear. This happens when a resource is
+deleted and created again with the same name while Kubernetes still removes the old objects. For Redis it also covers the
+volume claim, so a new instance never starts with the data of a deleted one.
+
 ### Kubernetes authorization identity
 
 RuntimeCell namespaces carry immutable `vpole.cloud/tenant-id`, `resource-group-id`,

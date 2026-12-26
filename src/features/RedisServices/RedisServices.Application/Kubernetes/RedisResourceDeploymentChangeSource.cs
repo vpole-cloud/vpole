@@ -46,8 +46,8 @@ public sealed class RedisResourceDeploymentChangeSource(
             deployment.Id);
         var namespaceName = deployment.Placement.KubernetesNamespace;
         var selector = string.Join(',', identity.ToDictionary().Select(pair => $"{pair.Key}={pair.Value}"));
-        var name = resource.Name;
-        var serviceName = RedisInKubernetes.BuildServiceName(name);
+        var name = RedisInKubernetes.BuildStatefulSetName(resource.Name);
+        var serviceName = RedisInKubernetes.BuildServiceName(resource.Name);
 
         bool Owns(V1ObjectMeta? meta, string? exactName = null) => meta is not null &&
             meta.NamespaceProperty == namespaceName && (exactName is null || meta.Name == exactName) &&

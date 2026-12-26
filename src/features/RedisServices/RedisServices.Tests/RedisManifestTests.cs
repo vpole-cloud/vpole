@@ -153,9 +153,9 @@ public sealed class RedisManifestTests
 
         Assert.Equal("apps/v1", statefulSet.ApiVersion);
         Assert.Equal("StatefulSet", statefulSet.Kind);
-        Assert.Equal("redis-cache", statefulSet.Metadata.Name);
+        Assert.Equal("redis-sessions", statefulSet.Metadata.Name);
         Assert.Equal("pole-cache", statefulSet.Metadata.NamespaceProperty);
-        Assert.Equal("redis-cache-svc", statefulSet.Spec.ServiceName);
+        Assert.Equal("redis-sessions-svc", statefulSet.Spec.ServiceName);
         Assert.Equal(1, statefulSet.Spec.Replicas);
         Assert.Equal("Delete", statefulSet.Spec.PersistentVolumeClaimRetentionPolicy.WhenDeleted);
         Assert.Equal("Retain", statefulSet.Spec.PersistentVolumeClaimRetentionPolicy.WhenScaled);
@@ -213,7 +213,7 @@ public sealed class RedisManifestTests
 
         Assert.Equal("v1", service.ApiVersion);
         Assert.Equal("Service", service.Kind);
-        Assert.Equal("redis-cache-svc", service.Metadata.Name);
+        Assert.Equal("redis-sessions-svc", service.Metadata.Name);
         Assert.Equal("pole-cache", service.Metadata.NamespaceProperty);
         Assert.Equal("ClusterIP", service.Spec.Type);
         Assert.Equal("None", service.Spec.ClusterIP);
@@ -228,8 +228,18 @@ public sealed class RedisManifestTests
         Assert.Equal("pole/redis", service.Metadata.Annotations["vpole.cloud/resource-type"]);
     }
 
+    [Fact]
+    public void Longest_name_leaves_room_for_the_names_that_Kubernetes_derives()
+    {
+        var name = new string('a', RedisName.MaximumLength);
+
+        // Kubernetes adds up to 11 characters to a StatefulSet name for the revision label of its pods.
+        Assert.InRange(RedisInKubernetes.BuildStatefulSetName(name).Length, 1, 63 - 11);
+        Assert.InRange(RedisInKubernetes.BuildServiceName(name).Length, 1, 63);
+    }
+
     private static RedisInKubernetes CreateSubject() => RedisInKubernetes.Create(
-        BuildRedis("redis-1", "redis-cache", new RedisSpec(new Storage(12, "507f1f77bcf86cd799439034"))),
+        BuildRedis("redis-1", "sessions", new RedisSpec(new Storage(12, "507f1f77bcf86cd799439034"))),
         "pole-cache",
         new ResourceDeploymentStorageConfiguration("507f1f77bcf86cd799439034", StorageClassName: "fast-cache"),
         new ResourceDeploymentComputeConfiguration(

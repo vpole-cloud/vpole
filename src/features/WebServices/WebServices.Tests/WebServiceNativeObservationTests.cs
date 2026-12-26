@@ -236,7 +236,7 @@ public sealed class WebServiceNativeObservationTests
         var query = Uri.UnescapeDataString(handler.Requests.First().Query);
         foreach (var key in Identity.ToDictionary().Keys)
             Assert.Contains(key, query);
-        Assert.Contains("metadata.name=application", query);
+        Assert.Contains("metadata.name=web-application", query);
     }
 
     [Theory]
@@ -330,7 +330,7 @@ public sealed class WebServiceNativeObservationTests
         Assert.DoesNotContain("native-canary", JsonSerializer.Serialize(result));
         Assert.Equal(
             4,
-            handler.Requests.Count(uri => uri.AbsolutePath.EndsWith("/application", StringComparison.Ordinal)));
+            handler.Requests.Count(uri => uri.AbsolutePath.EndsWith("/web-application", StringComparison.Ordinal)));
     }
 
     private static WebServiceResourceDeploymentChangeSource Source(IKubernetes client, ReadBudget budget) => new(
@@ -369,7 +369,7 @@ public sealed class WebServiceNativeObservationTests
     private static string NativeResponse(HttpRequestMessage request, Func<V1Deployment> controller)
     {
         var path = request.RequestUri!.AbsolutePath;
-        if (path.EndsWith("/application", StringComparison.Ordinal))
+        if (path.EndsWith("/web-application", StringComparison.Ordinal))
             return KubernetesJson.Serialize(controller());
         if (path.EndsWith("/replicasets", StringComparison.Ordinal))
             return KubernetesJson.Serialize(
@@ -424,7 +424,7 @@ public sealed class WebServiceNativeObservationTests
     {
         ApiVersion = "apps/v1",
         Kind = "Deployment",
-        Metadata = Metadata("application", "controller"),
+        Metadata = Metadata("web-application", "controller"),
         Spec = new V1DeploymentSpec
         {
             Replicas = 1,

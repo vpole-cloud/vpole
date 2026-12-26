@@ -37,13 +37,14 @@ public sealed class WebServiceKubernetesTests(
     public async Task Lifecycle_creates_a_reachable_web_service_and_deletes_its_resources()
     {
         var webService = BuildTestWebService();
+        var deploymentName = WebServiceInKubernetes.BuildDeploymentName(webService.Name);
 
         await WebServiceKubernetesResourceManager.CreateAsync(Kubernetes, ToKubernetes(webService));
 
         var configMap = await Kubernetes.CoreV1.ReadNamespacedConfigMapAsync(
             WebServiceInKubernetes.BuildConfigMapName(webService.Name),
             NamespaceName);
-        var deployment = await Kubernetes.AppsV1.ReadNamespacedDeploymentAsync(webService.Name, NamespaceName);
+        var deployment = await Kubernetes.AppsV1.ReadNamespacedDeploymentAsync(deploymentName, NamespaceName);
         var service = await Kubernetes.CoreV1.ReadNamespacedServiceAsync(
             WebServiceInKubernetes.BuildServiceName(webService.Name),
             NamespaceName);
@@ -51,7 +52,7 @@ public sealed class WebServiceKubernetesTests(
             WebServiceInKubernetes.BuildIngressName(webService.Name),
             NamespaceName);
 
-        await WaitForDeploymentAvailableAsync(webService.Name);
+        await WaitForDeploymentAvailableAsync(deploymentName);
         using var httpResponse = await WaitForIngressHttpResponseAsync(ingress);
 
         Assert.Equal("Development", configMap.Data["ASPNETCORE_ENVIRONMENT"]);
@@ -64,19 +65,28 @@ public sealed class WebServiceKubernetesTests(
         Assert.Equal(HttpStatusCode.OK, httpResponse.StatusCode);
         Assert.Contains("nginx", await httpResponse.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
 
-        await WebServiceKubernetesResourceManager.DeleteAsync(
+        var certificate = await WaitForTlsSecretAsync(WebServiceInKubernetes.BuildTlsSecretName(webService.Name));
+
+        var deletion = await WebServiceKubernetesResourceManager.DeleteAsync(
             Kubernetes,
             new WebServiceKubernetesCleanup(
                 webService.Name,
                 NamespaceName,
                 ToKubernetes(webService).PlacementIdentity));
 
+        // A real cert-manager proves that its Secret is recognized as ours. It may write a new one until its
+        // Certificate is gone, so only the checked Secret has to disappear.
+        Assert.IsType<WebServiceKubernetesDeleted>(deletion.Value);
+        Assert.DoesNotContain(
+            (await Kubernetes.CoreV1.ListNamespacedSecretAsync(NamespaceName)).Items,
+            secret => secret.Metadata.Uid == certificate.Metadata.Uid);
+
         await Task.WhenAll(
             AssertResourceDeletedAsync(() => Kubernetes.CoreV1.ReadNamespacedConfigMapAsync(
                 WebServiceInKubernetes.BuildConfigMapName(webService.Name),
                 NamespaceName)),
             AssertResourceDeletedAsync(() =>
-                Kubernetes.AppsV1.ReadNamespacedDeploymentAsync(webService.Name, NamespaceName)),
+                Kubernetes.AppsV1.ReadNamespacedDeploymentAsync(deploymentName, NamespaceName)),
             AssertResourceDeletedAsync(() => Kubernetes.CoreV1.ReadNamespacedServiceAsync(
                 WebServiceInKubernetes.BuildServiceName(webService.Name),
                 NamespaceName)),
@@ -94,7 +104,9 @@ public sealed class WebServiceKubernetesTests(
             new Dictionary<string, string> { ["ASPNETCORE_HTTP_PORTS"] = "80" });
 
         await WebServiceKubernetesResourceManager.CreateAsync(Kubernetes, ToKubernetes(webService));
-        await WaitForDeploymentAvailableAsync(webService.Name, timeoutSeconds: 180);
+        await WaitForDeploymentAvailableAsync(
+            WebServiceInKubernetes.BuildDeploymentName(webService.Name),
+            timeoutSeconds: 180);
 
         var pod = Assert.Single((await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName)).Items);
         Assert.DoesNotContain(
@@ -192,7 +204,7 @@ public sealed class WebServiceKubernetesTests(
             var observed = Assert.IsType<ObservedWorkload>(
                 await KubernetesWorkloadObservation.DeploymentAsync(
                     Kubernetes,
-                    webService.Name,
+                    manifest.DeploymentName,
                     NamespaceName,
                     manifest.PlacementIdentity,
                     generation: 1,
@@ -287,6 +299,21 @@ public sealed class WebServiceKubernetesTests(
 
         throw await CreateTimeoutExceptionAsync(
             $"Deployment '{deploymentName}' did not become available in namespace '{NamespaceName}'.");
+    }
+
+    private async Task<V1Secret> WaitForTlsSecretAsync(string name)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(120))
+        {
+            var secrets = await Kubernetes.CoreV1.ListNamespacedSecretAsync(NamespaceName);
+            if (secrets.Items.SingleOrDefault(secret => secret.Metadata.Name == name) is { } issued)
+                return issued;
+
+            await Task.Delay(TimeSpan.FromSeconds(1));
+        }
+
+        throw await CreateTimeoutExceptionAsync($"cert-manager did not issue the Secret '{name}'.");
     }
 
     private async Task<HttpResponseMessage> WaitForIngressHttpResponseAsync(V1Ingress ingress, int timeoutSeconds = 90)

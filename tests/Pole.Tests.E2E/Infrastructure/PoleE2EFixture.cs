@@ -1036,7 +1036,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         string webServiceName,
         CancellationToken cancellationToken) => ToJson(
         await KubernetesClient.AppsV1.ReadNamespacedDeploymentAsync(
-            webServiceName,
+            $"web-{webServiceName}",
             GetNamespaceName(resourceGroupId),
             cancellationToken: cancellationToken));
 
@@ -1045,7 +1045,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         string webServiceName,
         CancellationToken cancellationToken) => ToJson(
         await KubernetesClient.CoreV1.ReadNamespacedConfigMapAsync(
-            $"{webServiceName}-config",
+            $"web-{webServiceName}-config",
             GetNamespaceName(resourceGroupId),
             cancellationToken: cancellationToken));
 
@@ -1229,7 +1229,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         return new ObservationPodContext(
             recorded.Name,
             recorded.Uid,
-            service.GetProperty("name").GetString()!,
+            $"web-{service.GetProperty("name").GetString()}",
             identity);
     }
 
@@ -1302,7 +1302,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
                 try
                 {
                     var deployment = await KubernetesClient.AppsV1.ReadNamespacedDeploymentAsync(
-                        name,
+                        $"web-{name}",
                         GetNamespaceName(groupId),
                         cancellationToken: phase);
                     if (deployment.Status?.ReadyReplicas >= deployment.Spec.Replicas &&
@@ -1338,7 +1338,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         await using var forward = await KubernetesPortForwardSession.StartAsync(
             KubernetesTarget,
             GetNamespaceName(groupId),
-            $"deployment/{name}",
+            $"deployment/web-{name}",
             8080,
             ct);
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };

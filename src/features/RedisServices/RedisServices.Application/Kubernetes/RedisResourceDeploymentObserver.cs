@@ -42,14 +42,14 @@ public sealed class RedisResourceDeploymentObserver(
             return Changed();
         var observed = await KubernetesWorkloadObservation.StatefulSetAsync(
             client,
-            resource.Name,
+            RedisInKubernetes.BuildStatefulSetName(resource.Name),
             namespaceName,
             identity,
             deployment.DesiredGeneration,
             cancellationToken);
         var workload = await KubernetesWorkloadDiagnostics.StatefulSetAsync(
             client,
-            resource.Name,
+            RedisInKubernetes.BuildStatefulSetName(resource.Name),
             namespaceName,
             identity,
             deployment.DesiredGeneration,
@@ -66,7 +66,7 @@ public sealed class RedisResourceDeploymentObserver(
 
         Task<bool> MatchesAsync() => KubernetesWorkloadObservation.MatchesStatefulSetBindingAsync(
             client,
-            resource.Name,
+            RedisInKubernetes.BuildStatefulSetName(resource.Name),
             namespaceName,
             identity,
             bindingId,
@@ -124,7 +124,7 @@ public sealed class RedisResourceDeploymentObserver(
         var client = await clients.GetAsync(deployment.Placement.DeploymentTargetId, cancellationToken);
         return await KubernetesWorkloadObservation.StatefulSetAsync(
             client,
-            resource.Name,
+            RedisInKubernetes.BuildStatefulSetName(resource.Name),
             deployment.Placement.KubernetesNamespace,
             identity,
             deployment.DesiredGeneration,
@@ -153,7 +153,7 @@ public sealed class RedisResourceDeploymentObserver(
         var client = await clients.GetAsync(deployment.Placement.DeploymentTargetId, ct);
         return await KubernetesWorkloadDiagnostics.StatefulSetAsync(
             client,
-            resource.Name,
+            RedisInKubernetes.BuildStatefulSetName(resource.Name),
             deployment.Placement.KubernetesNamespace,
             identity,
             deployment.DesiredGeneration,

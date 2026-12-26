@@ -38,9 +38,13 @@ public readonly record struct RedisInKubernetes(
     // The redis user and group of the official Alpine image.
     private const long RedisUserId = 999;
     private const long RedisGroupId = 1000;
+    private const string VolumeName = "redis-data";
 
-    public string StatefulSetName => Redis.Name;
+    public string StatefulSetName => BuildStatefulSetName(Redis.Name);
     public string ServiceName => BuildServiceName(Redis.Name);
+
+    /// <summary>The claim of the only pod. Kubernetes derives this name and uses an existing claim that has it.</summary>
+    public string VolumeClaimName => $"{VolumeName}-{StatefulSetName}-0";
 
     public string ClusterLocalHost => $"{ServiceName}.{Namespace}.svc.cluster.local";
 
@@ -72,7 +76,9 @@ public readonly record struct RedisInKubernetes(
             placementIdentity);
     }
 
-    public static string BuildServiceName(string redisName) => $"{redisName}-svc";
+    // Names are unique per kind, so the prefix keeps other kinds with the same name away from these objects.
+    public static string BuildStatefulSetName(string redisName) => $"redis-{redisName}";
+    public static string BuildServiceName(string redisName) => $"{BuildStatefulSetName(redisName)}-svc";
 
     public V1StatefulSet ToStatefulSet(RedisResourceDeploymentMetadata? deploymentMetadata = null)
     {
@@ -120,7 +126,7 @@ public readonly record struct RedisInKubernetes(
                     {
                         Metadata = new V1ObjectMeta
                         {
-                            Name = "redis-data",
+                            Name = VolumeName,
                             Labels = new Dictionary<string, string>(BuildLabels()),
                             Annotations = DefaultAnnotations,
                         },
@@ -224,7 +230,7 @@ public readonly record struct RedisInKubernetes(
                     [
                         new V1VolumeMount
                         {
-                            Name = "redis-data",
+                            Name = VolumeName,
                             MountPath = "/data",
                         },
                     ],

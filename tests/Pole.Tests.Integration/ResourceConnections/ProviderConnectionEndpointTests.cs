@@ -82,7 +82,7 @@ public sealed class ProviderConnectionEndpointTests(
         var found = Assert.IsType<ResourceConnectionEndpointsFound>(result.Value);
         var endpoint = Assert.Single(found.Endpoints);
         Assert.Equal("http", endpoint.Id);
-        Assert.Equal($"{web.Name}-svc", endpoint.ServiceName);
+        Assert.Equal($"web-{web.Name}-svc", endpoint.ServiceName);
         Assert.Equal(80, endpoint.ServicePort.Value);
         Assert.Equal(8080, endpoint.TargetPort.Value);
         Assert.Equal("HTTP", endpoint.DisplayName);
@@ -120,7 +120,7 @@ public sealed class ProviderConnectionEndpointTests(
                 session: session)).Value);
         var endpoint = Assert.Single(found.Endpoints);
         Assert.Equal("redis", endpoint.Id);
-        Assert.Equal("cache-svc", endpoint.ServiceName);
+        Assert.Equal("redis-cache-svc", endpoint.ServiceName);
         Assert.Equal(6379, endpoint.ServicePort.Value);
         Assert.Equal(6379, endpoint.TargetPort.Value);
         Assert.Equal("redis", endpoint.Protocol);
@@ -217,7 +217,7 @@ public sealed class ProviderConnectionEndpointTests(
 
         var endpoint = Assert.Single(Assert.Single(found).Value.Endpoints);
         Assert.Equal(available.Id, Assert.Single(found).Key);
-        Assert.Equal("available-svc", endpoint.ServiceName);
+        Assert.Equal("redis-available-svc", endpoint.ServiceName);
         Assert.Empty(await lookup.LoadAvailableAsync(Data.TenantId, []));
     }
 

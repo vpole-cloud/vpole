@@ -303,7 +303,7 @@ public sealed class ResourceConnectionCreateApiTests(
         Assert.Equal("Pending", detail.Status);
         var target = Assert.Single(detail.Targets);
         Assert.Equal(targetId, target.TargetId);
-        Assert.Equal("destination-group-svc.destination-namespace.svc.cluster.local", target.Host);
+        Assert.Equal("redis-destination-group-svc.destination-namespace.svc.cluster.local", target.Host);
         Assert.Equal(6379, target.Port);
 
         using var listed = await Client.GetAsync("/api/v1/resource-connections?pageNumber=1&pageSize=10");

@@ -47,14 +47,14 @@ public sealed class WebServiceResourceDeploymentObserver(
             return Changed();
         var observed = await KubernetesWorkloadObservation.DeploymentAsync(
             client,
-            resource.Name,
+            WebServiceInKubernetes.BuildDeploymentName(resource.Name),
             namespaceName,
             identity,
             deployment.DesiredGeneration,
             cancellationToken);
         var workload = await KubernetesWorkloadDiagnostics.DeploymentAsync(
             client,
-            resource.Name,
+            WebServiceInKubernetes.BuildDeploymentName(resource.Name),
             namespaceName,
             identity,
             deployment.DesiredGeneration,
@@ -75,7 +75,7 @@ public sealed class WebServiceResourceDeploymentObserver(
 
         Task<bool> MatchesAsync() => KubernetesWorkloadObservation.MatchesDeploymentBindingAsync(
             client,
-            resource.Name,
+            WebServiceInKubernetes.BuildDeploymentName(resource.Name),
             namespaceName,
             identity,
             bindingId,
@@ -140,7 +140,7 @@ public sealed class WebServiceResourceDeploymentObserver(
 
         return await KubernetesWorkloadObservation.DeploymentAsync(
             client,
-            resource.Name,
+            WebServiceInKubernetes.BuildDeploymentName(resource.Name),
             deployment.Placement.KubernetesNamespace,
             identity,
             deployment.DesiredGeneration,
@@ -169,7 +169,7 @@ public sealed class WebServiceResourceDeploymentObserver(
         var client = await clients.GetAsync(deployment.Placement.DeploymentTargetId, ct);
         return await KubernetesWorkloadDiagnostics.DeploymentAsync(
             client,
-            resource.Name,
+            WebServiceInKubernetes.BuildDeploymentName(resource.Name),
             deployment.Placement.KubernetesNamespace,
             identity,
             deployment.DesiredGeneration,
@@ -193,7 +193,7 @@ public sealed class WebServiceResourceDeploymentObserver(
             if (native.Metadata.NamespaceProperty != request.Deployment.Placement.KubernetesNamespace ||
                 !KubernetesWorkloadObservation.Owns(native.Metadata, request.Identity) ||
                 native.Spec.ScaleTargetRef is not { ApiVersion: "apps/v1", Kind: "Deployment" } target ||
-                target.Name != request.Resource.Name)
+                target.Name != WebServiceInKubernetes.BuildDeploymentName(request.Resource.Name))
                 return new UnavailableWorkloadObservation("AutoscalerOwnershipConflict");
 
             var metrics = native.Spec.Metrics;
