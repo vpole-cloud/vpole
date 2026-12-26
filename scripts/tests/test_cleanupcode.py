@@ -258,6 +258,24 @@ class CleanupCodeTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.assert_rejected(fail, re.escape(message.split(" {")[0]))
 
+    def test_error_after_output_without_a_line_break_is_not_a_passed_check(self):
+        def fail(command, **kwargs):
+            self.clean(command, kwargs["stdout"], lambda text: text)
+            kwargs["stdout"].write(b"Finished")
+            kwargs["stderr"].write(b"Error: cannot continue")
+            return SimpleNamespace(returncode=0)
+
+        self.assert_rejected(fail, "Error: cannot continue")
+
+    def test_errors_of_the_tool_survive_a_full_disk_of_the_temporary_copies(self):
+        """On that disk the tool saves a truncated file with exit code 0, and only its warning tells it."""
+        def outside_the_copies(command, **kwargs):
+            errors = Path(kwargs["stderr"].name)
+            self.assertTrue(errors.is_relative_to(self.root / ".artifacts/cleanupcode"), errors)
+            return self.runner(command, **kwargs)
+
+        self.assertEqual(0, cleanup.run(self.root, [self.path.name], True, execute=outside_the_copies))
+
     def test_warning_about_the_shared_cache_of_a_parallel_run_is_not_a_failure(self):
         def busy(command, **kwargs):
             # The tool writes warnings to stderr, and their line break can come after the next line of stdout.

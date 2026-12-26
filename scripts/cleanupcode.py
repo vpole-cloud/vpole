@@ -173,7 +173,9 @@ def format_copies(root, copied, paths, version, output, report, execute):
         command = ["dotnet", "tool", "run", "jb", "--", "cleanupcode", *batch, str(sample), *options]
         start = log_path.stat().st_size if log_path.exists() else 0
         # A shared stream could join a harmless warning with a line that names a file of this run.
-        with log_path.open("ab") as log, tempfile.TemporaryFile() as errors:
+        # The file is not on the disk of the copies: when that is full, the tool saves a truncated file
+        # with exit code 0, and its warning must not be lost as well.
+        with log_path.open("ab") as log, (output / "tool-errors.log").open("w+b") as errors:
             result = execute(command, cwd=root, stdout=log, stderr=errors, check=False)
             errors.seek(0)
             log.write(b"\n" + errors.read())
