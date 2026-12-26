@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Functions.Application.Runtime.Metering;
 using Pole.Features.Functions.Application.Runtime.Timers;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Activation;
@@ -19,6 +20,7 @@ using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Endpoints;
 using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Features.Functions.Runtime.Kubernetes;
+using Pole.Features.Functions.Runtime.Metering;
 using Pole.Features.Functions.Runtime.Timers;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Functions.Protocol;
@@ -43,6 +45,7 @@ public sealed class FunctionInvocationDispatcherTests(
         var invocation = CreateInvocation(subject);
         await InsertAsync(subject, invocation);
         var observedRunning = false;
+        var clock = new FixedTimeProvider(Now);
         var agent = new RecordingAgentClient
         {
             ObserveHandler = async (endpoint, attemptId) =>
@@ -56,12 +59,13 @@ public sealed class FunctionInvocationDispatcherTests(
                     .SingleAsync();
                 observedRunning = persisted.State == FunctionInvocationState.Running &&
                     startedMeter.Id == MeterId(invocation.Id, 1, FunctionMeterEventPhase.Started);
+                clock.Advance(TimeSpan.FromSeconds(2));
                 return SuccessfulCompletion(endpoint, attemptId);
             },
         };
 
         var admission = new RecordingAdmissionCoordinator();
-        await CreateDispatcher(agent, admission: admission).RunOnceAsync(CancellationToken.None);
+        await CreateDispatcher(agent, admission: admission, timeProvider: clock).RunOnceAsync(CancellationToken.None);
 
         Assert.True(observedRunning);
         var persisted = await DbContext.FunctionInvocations
@@ -119,35 +123,17 @@ public sealed class FunctionInvocationDispatcherTests(
         var subject = CreateSubject();
         var invocation = CreateInvocation(subject);
         await InsertAsync(subject, invocation);
-        var agent = new RecordingAgentClient
-        {
-            ObserveHandler = (endpoint, attemptId) => Task.FromResult(
-                new FunctionAgentProtocolResponse<FunctionAttemptStatusResponse>(
-                    HttpStatusCode.OK,
-                    new FunctionAttemptStatusResponse(
-                        endpoint.TargetUid!,
-                        Now.AddSeconds(2),
-                        new CompletedFunctionAttemptStatus(
-                            attemptId,
-                            Now,
-                            Now.AddSeconds(2),
-                            FunctionAttemptOutcome.RetryableFailure,
-                            Result: null,
-                            Failure: new FunctionAttemptFailure(
-                                "dependency_busy",
-                                "Try again.",
-                                FunctionFailureOrigin.User))),
-                    Error: null)),
-        };
+        var clock = new FixedTimeProvider(Now);
+        var agent = CreateFailingAgent(Now.AddSeconds(2), () => clock.Advance(TimeSpan.FromSeconds(2)));
 
-        await CreateDispatcher(agent).RunOnceAsync(CancellationToken.None);
+        await CreateDispatcher(agent, timeProvider: clock).RunOnceAsync(CancellationToken.None);
 
         var persisted = await DbContext.FunctionInvocations
             .Find(candidate => candidate.Id == invocation.Id)
             .SingleAsync();
         Assert.Equal(FunctionInvocationState.RetryScheduled, persisted.State);
         Assert.Equal(1, persisted.AttemptNumber);
-        Assert.Equal(Now.AddSeconds(5), persisted.NextAttemptAtUtc);
+        Assert.Equal(Now.AddSeconds(7), persisted.NextAttemptAtUtc);
         Assert.Equal("dependency_busy", persisted.Error?.Code);
         Assert.True(persisted.Error?.Retryable is true);
         Assert.Null(persisted.Lease);
@@ -803,7 +789,7 @@ public sealed class FunctionInvocationDispatcherTests(
         var completed = await DbContext.FunctionMeterEvents
             .Find(meter => meter.InvocationId == invocation.Id && meter.Phase == FunctionMeterEventPhase.Completed)
             .SingleAsync();
-        Assert.Equal(podTime, completed.OccurredAtUtc);
+        Assert.Equal(Now, completed.OccurredAtUtc);
     }
 
     [Fact]
@@ -840,6 +826,226 @@ public sealed class FunctionInvocationDispatcherTests(
         await CreateDispatcher(CreateFailingAgent(Now.AddSeconds(170))).RunOnceAsync(CancellationToken.None);
 
         Assert.Equal(replacedAt.AddHours(24), (await LoadAsync(invocation)).NextAttemptAtUtc);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-40 * 86_400, -40 * 86_400)]
+    [InlineData(-2 * 3_600, -2 * 3_600)]
+    [InlineData(-40 * 86_400, 0)]
+    [InlineData(0, 14 * 60)]
+    // Later than the end of the lease.
+    [InlineData(20 * 60, 20 * 60)]
+    [InlineData(0, 20 * 60)]
+    public async Task Clock_of_the_pod_does_not_change_the_usage_of_a_timer_run(
+        int startIsAheadBySeconds,
+        int endIsAheadBySeconds)
+    {
+        var now = DateTimeOffset.Parse("2026-07-18T12:50:00Z");
+        var time = new FixedTimeProvider(now);
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject);
+        await InsertAsync(subject, invocation);
+        var agent = CreateSucceedingAgent(now.AddSeconds(startIsAheadBySeconds), now.AddSeconds(endIsAheadBySeconds));
+
+        await CreateDispatcher(agent, options: new FunctionTimerOptions(), timeProvider: time)
+            .RunOnceAsync(CancellationToken.None);
+
+        var run = await LoadAsync(invocation);
+        Assert.Equal(FunctionInvocationState.Succeeded, run.State);
+        Assert.Equal(now, run.AttemptStartedAtUtc);
+        Assert.Equal(now, run.CompletedAtUtc);
+        Assert.Equal(now.AddDays(7).UtcDateTime, run.ExpiresAtUtc);
+        // A TTL index removes a record 30 days after this time, whether it has been counted or not.
+        var expired = await DbContext.FunctionMeterEvents.CountDocumentsAsync(meter =>
+            meter.AggregatedAtUtc == null && meter.OccurredAtUtcDateTime < now.AddDays(-30).UtcDateTime);
+        Assert.Equal(0, expired);
+        await AggregateUsageAsync(time);
+        var hour = Assert.Single(
+            await DbContext.FunctionUsageBuckets.Find(FilterDefinition<FunctionUsageBucket>.Empty).ToListAsync());
+        Assert.Equal(DateTimeOffset.Parse("2026-07-18T12:00:00Z"), hour.HourUtc);
+        Assert.Equal(1, hour.AttemptCount);
+        Assert.Equal(1, hour.SucceededAttemptCount);
+        // The server saw the whole attempt within one moment of its own clock.
+        Assert.Equal(0, hour.ExecutionDurationMilliseconds);
+    }
+
+    /// <remarks>The server sees the attempt for 3 seconds. No value means that the pod sends no time.</remarks>
+    [Theory]
+    [InlineData(0, 2, 0, 2_000)]
+    [InlineData(-7_200, -7_198, 0, 2_000)]
+    [InlineData(-40 * 86_400, 2, 0, 3_000)]
+    [InlineData(-40 * 86_400, 2, -2, 3_000)]
+    [InlineData(2, 0, 0, 3_000)]
+    [InlineData(null, 2, 0, 3_000)]
+    [InlineData(0, null, 0, 3_000)]
+    public async Task Execution_time_is_that_of_the_pod_but_never_longer_than_the_server_saw(
+        int? startIsAheadBySeconds,
+        int? endIsAheadBySeconds,
+        int correctionOfTheServerSeconds,
+        long expectedMilliseconds)
+    {
+        var clock = new FixedTimeProvider(Now);
+        var subject = CreateSubject();
+        await InsertAsync(subject, CreateInvocation(subject));
+        var agent = CreateSucceedingAgent(
+            startIsAheadBySeconds is { } start ? Now.AddSeconds(start) : default,
+            endIsAheadBySeconds is { } end ? Now.AddSeconds(end) : default,
+            () =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(3));
+                clock.CorrectDate(TimeSpan.FromSeconds(correctionOfTheServerSeconds));
+            });
+
+        await CreateDispatcher(agent, timeProvider: clock).RunOnceAsync(CancellationToken.None);
+
+        var completed = await DbContext.FunctionMeterEvents
+            .Find(meter => meter.Phase == FunctionMeterEventPhase.Completed)
+            .SingleAsync();
+        Assert.Equal(expectedMilliseconds, completed.ExecutionDurationMilliseconds);
+    }
+
+    /// <remarks>Execute and each status take 1 second, and saving the start takes 5.</remarks>
+    [Theory]
+    [InlineData(true, FunctionAttemptOutcome.Succeeded, 2)]
+    [InlineData(true, FunctionAttemptOutcome.PermanentFailure, 2)]
+    [InlineData(false, FunctionAttemptOutcome.Succeeded, 8)]
+    [InlineData(false, FunctionAttemptOutcome.PermanentFailure, 8)]
+    public async Task Clock_of_the_pod_does_not_change_the_usage_when_the_answer_to_execute_is_lost(
+        bool firstStatusIsFinal,
+        FunctionAttemptOutcome outcome,
+        int endedAfterSeconds)
+    {
+        var clock = new FixedTimeProvider(Now);
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject, retry: new FunctionRetryPolicy(1, []));
+        await InsertAsync(subject, invocation);
+        var podStart = Now.AddDays(-40);
+        var observations = 0;
+        var agent = new RecordingAgentClient
+        {
+            ExecuteHandler = (
+                _, _,
+                _) =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                throw new HttpRequestException("The answer to Execute is lost.");
+            },
+            ObserveHandler = (endpoint, attemptId) =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                FunctionAttemptStatus status = ++observations > 1 || firstStatusIsFinal
+                    ? new CompletedFunctionAttemptStatus(
+                        attemptId,
+                        podStart,
+                        Now.AddMinutes(20),
+                        outcome,
+                        outcome == FunctionAttemptOutcome.Succeeded ? new TimerFunctionInvocationResult() : null,
+                        Failure: null)
+                    : new StartedFunctionAttemptStatus(attemptId, podStart);
+                return Task.FromResult(
+                    new FunctionAgentProtocolResponse<FunctionAttemptStatusResponse>(
+                        HttpStatusCode.OK,
+                        new FunctionAttemptStatusResponse(endpoint.TargetUid!, podStart, status),
+                        Error: null));
+            },
+        };
+
+        await CreateDispatcher(
+                agent,
+                timeProvider: clock,
+                beforePersist: current =>
+                {
+                    if (current.State == FunctionInvocationState.Dispatching)
+                        clock.Advance(TimeSpan.FromSeconds(5));
+                    return Task.CompletedTask;
+                })
+            .RunOnceAsync(CancellationToken.None);
+
+        var startedAtUtc = Now.AddSeconds(2);
+        var endedAtUtc = Now.AddSeconds(endedAfterSeconds);
+        var run = await LoadAsync(invocation);
+        Assert.Equal(startedAtUtc, run.AttemptStartedAtUtc);
+        Assert.Equal(endedAtUtc, run.CompletedAtUtc);
+        var meters = await DbContext.FunctionMeterEvents
+            .Find(FilterDefinition<FunctionMeterEvent>.Empty)
+            .SortBy(meter => meter.Phase)
+            .ToListAsync();
+        Assert.Equal([startedAtUtc, endedAtUtc], meters.Select(meter => meter.OccurredAtUtc));
+        Assert.Equal(endedAfterSeconds * 1_000, meters[1].ExecutionDurationMilliseconds);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10 * 86_400)]
+    public async Task Recovered_attempt_counts_from_the_start_the_server_saw_to_the_end_of_its_lease(
+        int recoveredAfterSeconds)
+    {
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject, retry: new FunctionRetryPolicy(1, []));
+        await InsertAsync(subject, invocation);
+        var agent = new RecordingAgentClient
+        {
+            StartedAtUtc = Now.AddDays(-40),
+            ObserveHandler = (_, _) => throw new HttpRequestException("The server loses the pod."),
+        };
+        await CreateDispatcher(agent).RunOnceAsync(CancellationToken.None);
+        var abandoned = await LoadAsync(invocation);
+        Assert.Equal(FunctionInvocationState.Running, abandoned.State);
+        var recoveredAtUtc = abandoned.Lease!.ExpiresAtUtc.AddSeconds(recoveredAfterSeconds);
+
+        await CreateDispatcher(new RecordingAgentClient(), timeProvider: new FixedTimeProvider(recoveredAtUtc))
+            .RunOnceAsync(CancellationToken.None);
+
+        var completed = await DbContext.FunctionMeterEvents
+            .Find(meter => meter.Phase == FunctionMeterEventPhase.Completed)
+            .SingleAsync();
+        Assert.Equal(recoveredAtUtc, completed.OccurredAtUtc);
+        Assert.Equal(
+            (long)(abandoned.Lease.ExpiresAtUtc - Now).TotalMilliseconds,
+            completed.ExecutionDurationMilliseconds);
+    }
+
+    [Fact]
+    public async Task Repeated_start_and_end_of_a_run_keep_the_first_time()
+    {
+        var subject = CreateSubject();
+        var leased = CreateInvocation(subject, retry: new FunctionRetryPolicy(1, []))
+            .AcquireDispatchLease("server-1", "lease", Now, Now.AddMinutes(3));
+        await InsertAsync(subject, leased);
+        PersistFunctionInvocationTransition persist = new MongoPersistFunctionInvocationTransition(
+            Fixture.Client,
+            DbContext.FunctionInvocations,
+            DbContext.FunctionMeterEvents).InvokeAsync;
+
+        Task<bool> StartAsync(DateTimeOffset at)
+        {
+            var running = leased.MarkRunning("lease", at);
+            return persist(leased, running, FunctionMeterEvent.Started(running, at));
+        }
+
+        Assert.True(await StartAsync(Now.AddSeconds(1)));
+        Assert.False(await StartAsync(Now.AddSeconds(2)));
+
+        // Another server recovers the run. Then the first server still reports the end that it saw.
+        var started = await LoadAsync(leased);
+        Assert.Equal(Now.AddSeconds(1), started.AttemptStartedAtUtc);
+        var recoveredAtUtc = Now.AddMinutes(4);
+        await CreateDispatcher(new RecordingAgentClient(), timeProvider: new FixedTimeProvider(recoveredAtUtc))
+            .RunOnceAsync(CancellationToken.None);
+        var late = started.Succeed("lease", Now.AddMinutes(2));
+        Assert.False(
+            await persist(
+                started,
+                late,
+                FunctionMeterEvent.Completed(late, FunctionMeterOutcome.Succeeded, 1_000, Now.AddMinutes(2))));
+
+        Assert.Equal(recoveredAtUtc, (await LoadAsync(leased)).CompletedAtUtc);
+        var meters = await DbContext.FunctionMeterEvents
+            .Find(FilterDefinition<FunctionMeterEvent>.Empty)
+            .SortBy(meter => meter.Phase)
+            .ToListAsync();
+        Assert.Equal([Now.AddSeconds(1), recoveredAtUtc], meters.Select(meter => meter.OccurredAtUtc));
     }
 
     [Fact]
@@ -1014,6 +1220,17 @@ public sealed class FunctionInvocationDispatcherTests(
         ExecutionTimeoutSeconds = 1,
     };
 
+    private Task AggregateUsageAsync(TimeProvider time) => new FunctionUsageAggregator(
+        new MongoLoadUnaggregatedFunctionMeterEvents(DbContext.FunctionMeterEvents, time).InvokeAsync,
+        new MongoAggregateFunctionMeterEvent(
+            Fixture.Client,
+            DbContext.FunctionMeterEvents,
+            DbContext.FunctionUsageBuckets,
+            time).InvokeAsync,
+        new MongoPostponeFunctionMeterEvent(DbContext.FunctionMeterEvents, time).InvokeAsync,
+        new FunctionTimerOptions(),
+        NullLogger<FunctionUsageAggregator>.Instance).RunOnceAsync(CancellationToken.None);
+
     private FunctionInvocationDispatcher CreateDispatcher(
         RecordingAgentClient agent,
         IReadOnlyList<FunctionEndpoint>? endpoints = null,
@@ -1111,25 +1328,56 @@ public sealed class FunctionInvocationDispatcherTests(
                                 Retryable: true))),
     };
 
-    private static RecordingAgentClient CreateFailingAgent(DateTimeOffset completedAtUtc) => new()
+    private static RecordingAgentClient CreateFailingAgent(DateTimeOffset completedAtUtc, Action? run = null) => new()
     {
-        ObserveHandler = (endpoint, attemptId) => Task.FromResult(
-            new FunctionAgentProtocolResponse<FunctionAttemptStatusResponse>(
-                HttpStatusCode.OK,
-                new FunctionAttemptStatusResponse(
-                    endpoint.TargetUid!,
-                    completedAtUtc,
-                    new CompletedFunctionAttemptStatus(
-                        attemptId,
-                        Now,
+        ObserveHandler = (endpoint, attemptId) =>
+        {
+            run?.Invoke();
+            return Task.FromResult(
+                new FunctionAgentProtocolResponse<FunctionAttemptStatusResponse>(
+                    HttpStatusCode.OK,
+                    new FunctionAttemptStatusResponse(
+                        endpoint.TargetUid!,
                         completedAtUtc,
-                        FunctionAttemptOutcome.RetryableFailure,
-                        Result: null,
-                        Failure: new FunctionAttemptFailure(
-                            "dependency_busy",
-                            "Try again.",
-                            FunctionFailureOrigin.User))),
-                Error: null)),
+                        new CompletedFunctionAttemptStatus(
+                            attemptId,
+                            Now,
+                            completedAtUtc,
+                            FunctionAttemptOutcome.RetryableFailure,
+                            Result: null,
+                            Failure: new FunctionAttemptFailure(
+                                "dependency_busy",
+                                "Try again.",
+                                FunctionFailureOrigin.User))),
+                    Error: null));
+        },
+    };
+
+    /// <summary>An agent that runs an attempt to its end and reports these times for it.</summary>
+    private static RecordingAgentClient CreateSucceedingAgent(
+        DateTimeOffset startedAtUtc,
+        DateTimeOffset completedAtUtc,
+        Action? run = null) => new()
+    {
+        StartedAtUtc = startedAtUtc,
+        ObserveHandler = (endpoint, attemptId) =>
+        {
+            run?.Invoke();
+            return Task.FromResult(
+                new FunctionAgentProtocolResponse<FunctionAttemptStatusResponse>(
+                    HttpStatusCode.OK,
+                    new FunctionAttemptStatusResponse(
+                        endpoint.TargetUid!,
+                        completedAtUtc,
+                        new CompletedFunctionAttemptStatus(
+                            attemptId,
+                            startedAtUtc,
+                            completedAtUtc,
+                            FunctionAttemptOutcome.Succeeded,
+                            new TimerFunctionInvocationResult(),
+                            Failure: null)),
+                    Error: null));
+        },
     };
 
     private async Task InsertAsync(FunctionSubject subject, params FunctionInvocation[] invocations)
@@ -1556,11 +1804,28 @@ public sealed class FunctionInvocationDispatcherTests(
         }
     }
 
+    /// <summary>Stands still until a test moves it, both the date and the measurement of a duration.</summary>
     private sealed class FixedTimeProvider(
         DateTimeOffset now
     ) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        private DateTimeOffset utcNow = now;
+        private TimeSpan elapsed = TimeSpan.Zero;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override DateTimeOffset GetUtcNow() => utcNow;
+
+        public override long GetTimestamp() => elapsed.Ticks;
+
+        public void Advance(TimeSpan time)
+        {
+            utcNow += time;
+            elapsed += time;
+        }
+
+        /// <summary>Corrects the date, as a time server does. The measurement of a duration goes on.</summary>
+        public void CorrectDate(TimeSpan correction) => utcNow += correction;
     }
 
     /// <summary>An agent that holds or fails the chosen runs when it is asked to reserve an attempt.</summary>

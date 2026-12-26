@@ -563,13 +563,6 @@ public sealed record FunctionInvocation(
         FunctionInvocationError? error)
     {
         FunctionDurableModelGuard.Utc(completedAtUtc, nameof(completedAtUtc));
-
-        // The completion time can come from the clock of the pod. A clock that is behind must not remove the
-        // invocation early, so the retention starts at the lease of the attempt at the earliest; a clock that is
-        // ahead only keeps the invocation longer.
-        var retainedFromUtc = Lease is { } lease && lease.AcquiredAtUtc > completedAtUtc
-            ? lease.AcquiredAtUtc
-            : completedAtUtc;
         return this with
         {
             State = state,
@@ -578,7 +571,7 @@ public sealed record FunctionInvocation(
             CompletedAtUtc = completedAtUtc,
             NextAttemptAtUtc = null,
             Error = error,
-            ExpiresAtUtc = retainedFromUtc.Add(FinishedRetention).UtcDateTime,
+            ExpiresAtUtc = completedAtUtc.Add(FinishedRetention).UtcDateTime,
         };
     }
 
@@ -653,6 +646,7 @@ public sealed record FunctionMeterEvent(
     long? ExecutionDurationMilliseconds,
     DateTimeOffset OccurredAtUtc,
     DateTime OccurredAtUtcDateTime,
+    DateTime AggregationDueAtUtc,
     DateTimeOffset? AggregatedAtUtc
 ) : ITenantOwned
 {
@@ -705,6 +699,7 @@ public sealed record FunctionMeterEvent(
             executionDurationMilliseconds,
             occurredAtUtc,
             occurredAtUtc.UtcDateTime,
+            AggregationDueAtUtc: occurredAtUtc.UtcDateTime,
             AggregatedAtUtc: null);
     }
 

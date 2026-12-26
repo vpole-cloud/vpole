@@ -217,17 +217,6 @@ public sealed class FunctionDurableExecutionDomainTests
     }
 
     [Fact]
-    public void Expiry_counts_from_the_lease_when_the_clock_of_the_pod_is_behind()
-    {
-        var completedByPodAtUtc = Now.AddDays(-30);
-
-        var succeeded = InvocationIn(FunctionInvocationState.Running, Now).Succeed("lease-1", completedByPodAtUtc);
-
-        Assert.Equal(completedByPodAtUtc, succeeded.CompletedAtUtc);
-        Assert.Equal(Now.AddDays(7).UtcDateTime, succeeded.ExpiresAtUtc);
-    }
-
-    [Fact]
     public void Invocation_identity_is_deterministic_for_one_scheduled_occurrence()
     {
         var first = CreateInvocation();

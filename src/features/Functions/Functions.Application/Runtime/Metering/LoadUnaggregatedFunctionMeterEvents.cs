@@ -7,19 +7,28 @@ using Pole.Features.Functions.Domain;
 
 namespace Pole.Features.Functions.Application.Runtime.Metering;
 
-public delegate Task<IReadOnlyList<FunctionMeterEvent>> LoadUnaggregatedFunctionMeterEvents(
+/// <summary>A record to count. It holds no other field, so a record that cannot be read does not fail the sweep.</summary>
+public sealed record DueFunctionMeterEvent(
+    string Id,
+    DateTime AggregationDueAtUtc
+);
+
+/// <summary>Loads the uncounted records that are due, the longest due first.</summary>
+public delegate Task<IReadOnlyList<DueFunctionMeterEvent>> LoadUnaggregatedFunctionMeterEvents(
     int take,
     CancellationToken cancellationToken = default);
 
 public sealed class MongoLoadUnaggregatedFunctionMeterEvents(
-    IMongoCollection<FunctionMeterEvent> functionMeterEvents
+    IMongoCollection<FunctionMeterEvent> functionMeterEvents,
+    TimeProvider timeProvider
 )
 {
-    public async Task<IReadOnlyList<FunctionMeterEvent>> InvokeAsync(
+    public async Task<IReadOnlyList<DueFunctionMeterEvent>> InvokeAsync(
         int take,
         CancellationToken cancellationToken = default) => await functionMeterEvents
-        .Find(FunctionMeterAggregationFilters.Unaggregated())
-        .SortBy(meter => meter.OccurredAtUtcDateTime)
+        .Find(FunctionMeterAggregationFilters.UnaggregatedDueAt(timeProvider.GetUtcNow().UtcDateTime))
+        .SortBy(meter => meter.AggregationDueAtUtc)
         .Limit(take)
+        .Project(meter => new DueFunctionMeterEvent(meter.Id, meter.AggregationDueAtUtc))
         .ToListAsync(cancellationToken);
 }

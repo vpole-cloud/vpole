@@ -7,6 +7,7 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Functions.Application.FunctionApps;
+using Pole.Features.Functions.Application.Runtime.Metering;
 using Pole.Features.Functions.Domain;
 
 namespace Pole.Features.Functions.Application.Mongo;
@@ -383,6 +384,16 @@ internal static class FunctionMeterAggregationFilters
         Builders<FunctionMeterEvent>.Filter.And(
             Builders<FunctionMeterEvent>.Filter.Eq(meter => meter.Id, meterEventId),
             Unaggregated());
+
+    public static FilterDefinition<FunctionMeterEvent> UnaggregatedDueAt(DateTime nowUtc) =>
+        Builders<FunctionMeterEvent>.Filter.And(
+            Unaggregated(),
+            Builders<FunctionMeterEvent>.Filter.Lte(meter => meter.AggregationDueAtUtc, nowUtc));
+
+    public static FilterDefinition<FunctionMeterEvent> StillDue(DueFunctionMeterEvent due) =>
+        Builders<FunctionMeterEvent>.Filter.And(
+            UnaggregatedById(due.Id),
+            Builders<FunctionMeterEvent>.Filter.Eq(meter => meter.AggregationDueAtUtc, due.AggregationDueAtUtc));
 
     public static FilterDefinition<FunctionUsageBucket> ById(string bucketId) =>
         Builders<FunctionUsageBucket>.Filter.Eq(bucket => bucket.Id, bucketId);

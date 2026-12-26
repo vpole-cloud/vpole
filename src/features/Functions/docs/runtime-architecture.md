@@ -289,6 +289,27 @@ code after execution starts, so admitted metering is a pre-start requirement whi
 started/completed facts use a bounded best-effort write. Hourly usage should be treated as
 operational telemetry, not an exactly-once billing ledger.
 
+### Times and counting of usage
+
+**The clock of the server decides, never the clock of the Pod.** An attempt starts for usage when the server learns that
+it started, and it ends when the server receives its final status. These two times choose the hour of the records and
+start their 30 days. A timer run shows the same two times as its start and end, so they are later than the times
+in the Pod by the network time.
+
+- **Execution time:** the time that the Pod reports, but at most the time that the server measured from just before it
+  sent Execute until it had the final status. A correct clock is never shortened. If the reported end is missing
+  or before the start, the measured time counts.
+- **Recovered timer run:** its attempt counts from the start that the server saw to the end of its lease, in the hour of
+  the recovery.
+- **Repeated writes:** the first record of a start or an end stays, whatever time a repetition has.
+
+Every sweep counts up to `Functions:Timers:BatchSize` records in the order of `AggregationDueAtUtc`, each in its own
+transaction. A record that fails, for any reason, is due again after 10 minutes, behind all records that are due
+by then, so it does not hold up the others. Each failed try writes one `[function-meter-aggregate-failed]` line with
+the ID of the record and the error. The record counts later in its original hour, unless the TTL index removes it first,
+30 days after its time. A short MongoDB error can therefore delay single records by up to 10 minutes. When a server
+stops, or another server has already counted the record, nothing is postponed or logged.
+
 The endpoint registry is deliberately local to each process. Every instance watches the same
 Kubernetes EndpointSlices and replaces immutable snapshots. Its lock only serializes concurrent
 writes inside that process; it is not a distributed lock and does not need to be one because the

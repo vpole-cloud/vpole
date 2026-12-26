@@ -14,6 +14,7 @@ using Pole.Features.Functions.Runtime.Coordination;
 using Pole.Features.Functions.Runtime.Endpoints;
 using Pole.Features.Functions.Runtime.Gateway;
 using Pole.Features.Functions.Runtime.Kubernetes;
+using Pole.Features.Functions.Runtime.Metering;
 using Pole.Features.Functions.Runtime.Scaling;
 using Pole.Functions.Protocol;
 
@@ -133,9 +134,10 @@ public sealed class FunctionInvocationDispatcher(
         FunctionMeterEvent? meter = null;
         if (invocation.State == FunctionInvocationState.Running)
         {
-            var duration = invocation.AttemptStartedAtUtc is { } startedAtUtc
-                ? Math.Max(0, (long)(now - startedAtUtc).TotalMilliseconds)
-                : 0;
+            // The end of the attempt is unknown. It counts until the end of its lease and not until now, because all
+            // servers may have been off for longer.
+            var duration = (long)(invocation.Lease!.ExpiresAtUtc - invocation.AttemptStartedAtUtc!.Value)
+                .TotalMilliseconds;
             meter = FunctionMeterEvent.Completed(
                 recovered,
                 recovered.State == FunctionInvocationState.RetryScheduled
@@ -429,6 +431,7 @@ public sealed class FunctionInvocationDispatcher(
                 }
 
                 FunctionAgentProtocolResponse<StartFunctionAttemptResponse>? started = null;
+                var executeSentTimestamp = timeProvider.GetTimestamp();
                 try
                 {
                     started = await agentClient.ExecuteAsync(
@@ -498,10 +501,12 @@ public sealed class FunctionInvocationDispatcher(
                         revision,
                         attemptId,
                         deadlineUtc,
+                        executeSentTimestamp,
                         executionDeadline.Token);
                     return;
                 }
 
+                var startedAtUtc = timeProvider.GetUtcNow();
                 await ReleaseAdmissionBestEffortAsync(admissionLease);
                 if (started.Value is null || !string.Equals(
                         started.Value.AttemptId,
@@ -518,18 +523,28 @@ public sealed class FunctionInvocationDispatcher(
                         revision,
                         attemptId,
                         deadlineUtc,
+                        executeSentTimestamp,
                         executionDeadline.Token);
                     return;
                 }
 
-                var running = invocation.MarkRunning(invocation.Lease!.Token, started.Value.StartedAtUtc);
+                // The run and its usage records use the clock of the server. The clock of the pod can be wrong.
+                var running = invocation.MarkRunning(invocation.Lease!.Token, startedAtUtc);
                 if (!await SaveTransitionAsync(
                         invocation,
                         running,
-                        FunctionMeterEvent.Started(running, running.AttemptStartedAtUtc!.Value),
+                        FunctionMeterEvent.Started(running, startedAtUtc),
                         cancellationToken))
                     return;
-                await ObserveAsync(running, endpoint, app, revision, attemptId, deadlineUtc, executionDeadline.Token);
+                await ObserveAsync(
+                    running,
+                    endpoint,
+                    app,
+                    revision,
+                    attemptId,
+                    deadlineUtc,
+                    executeSentTimestamp,
+                    executionDeadline.Token);
                 return;
             }
 
@@ -625,6 +640,7 @@ public sealed class FunctionInvocationDispatcher(
         FunctionRevision revision,
         string attemptId,
         DateTimeOffset deadlineUtc,
+        long executeSentTimestamp,
         CancellationToken cancellationToken)
     {
         FunctionAgentProtocolResponse<FunctionAttemptStatusResponse> observation;
@@ -649,29 +665,34 @@ public sealed class FunctionInvocationDispatcher(
 
         if (!IsValidObservation(observation, endpoint, attemptId))
             return;
-        var startedAtUtc = observation.Value!.Status switch
-        {
-            StartedFunctionAttemptStatus started => started.StartedAtUtc,
-            CompletedFunctionAttemptStatus completed => completed.StartedAtUtc,
-            _ => (DateTimeOffset?)null,
-        };
-        if (startedAtUtc is null)
+        if (observation.Value!.Status is not (StartedFunctionAttemptStatus or CompletedFunctionAttemptStatus))
             return;
 
-        var running = invocation.MarkRunning(invocation.Lease!.Token, startedAtUtc.Value);
+        // Taken before the start is saved, because this status can already be the final one.
+        var observedAtUtc = timeProvider.GetUtcNow();
+        var seenByServer = timeProvider.GetElapsedTime(executeSentTimestamp);
+        var running = invocation.MarkRunning(invocation.Lease!.Token, observedAtUtc);
         if (!await SaveTransitionAsync(
                 invocation,
                 running,
-                FunctionMeterEvent.Started(running, startedAtUtc.Value),
+                FunctionMeterEvent.Started(running, observedAtUtc),
                 cancellationToken))
             return;
-        if (observation.Value.Status is CompletedFunctionAttemptStatus completedStatus)
+        if (observation.Value.Status is CompletedFunctionAttemptStatus completed)
         {
-            await CompleteObservedAsync(running, revision, completedStatus, cancellationToken);
+            await CompleteObservedAsync(running, revision, completed, observedAtUtc, seenByServer, cancellationToken);
             return;
         }
 
-        await ObserveAsync(running, endpoint, app, revision, attemptId, deadlineUtc, cancellationToken);
+        await ObserveAsync(
+            running,
+            endpoint,
+            app,
+            revision,
+            attemptId,
+            deadlineUtc,
+            executeSentTimestamp,
+            cancellationToken);
     }
 
     private async Task ObserveAsync(
@@ -681,6 +702,7 @@ public sealed class FunctionInvocationDispatcher(
         FunctionRevision revision,
         string attemptId,
         DateTimeOffset deadlineUtc,
+        long executeSentTimestamp,
         CancellationToken cancellationToken)
     {
         while (timeProvider.GetUtcNow() < deadlineUtc)
@@ -714,7 +736,13 @@ public sealed class FunctionInvocationDispatcher(
                 continue;
             }
 
-            await CompleteObservedAsync(running, revision, completed, cancellationToken);
+            await CompleteObservedAsync(
+                running,
+                revision,
+                completed,
+                timeProvider.GetUtcNow(),
+                timeProvider.GetElapsedTime(executeSentTimestamp),
+                cancellationToken);
             return;
         }
     }
@@ -723,20 +751,18 @@ public sealed class FunctionInvocationDispatcher(
         FunctionInvocation running,
         FunctionRevision revision,
         CompletedFunctionAttemptStatus completed,
+        DateTimeOffset completedAtUtc,
+        TimeSpan seenByServer,
         CancellationToken cancellationToken)
     {
-        var duration = Math.Max(0, (long)(completed.CompletedAtUtc - completed.StartedAtUtc).TotalMilliseconds);
+        var duration = FunctionExecutionTime.InMilliseconds(completed, seenByServer);
         if (completed.Outcome == FunctionAttemptOutcome.Succeeded)
         {
-            var succeeded = running.Succeed(running.Lease!.Token, completed.CompletedAtUtc);
+            var succeeded = running.Succeed(running.Lease!.Token, completedAtUtc);
             await SaveTransitionAsync(
                 running,
                 succeeded,
-                FunctionMeterEvent.Completed(
-                    succeeded,
-                    FunctionMeterOutcome.Succeeded,
-                    duration,
-                    completed.CompletedAtUtc),
+                FunctionMeterEvent.Completed(succeeded, FunctionMeterOutcome.Succeeded, duration, completedAtUtc),
                 cancellationToken);
             return;
         }
@@ -746,7 +772,7 @@ public sealed class FunctionInvocationDispatcher(
             completed.Failure?.Message ?? "The Function Timer attempt failed.",
             completed.Outcome is FunctionAttemptOutcome.RetryableFailure or FunctionAttemptOutcome.TimedOut
                 or FunctionAttemptOutcome.PlatformFailure);
-        await CompleteFailureAsync(running, revision, failure, cancellationToken, completed.CompletedAtUtc, duration);
+        await CompleteFailureAsync(running, revision, failure, cancellationToken, completedAtUtc, duration);
     }
 
     private async Task CompleteFailureAsync(
@@ -754,16 +780,15 @@ public sealed class FunctionInvocationDispatcher(
         FunctionRevision? revision,
         FunctionInvocationError error,
         CancellationToken cancellationToken,
-        DateTimeOffset? occurredAtUtc = null,
+        DateTimeOffset? completedAtUtc = null,
         long executionDurationMilliseconds = 0)
     {
         var now = timeProvider.GetUtcNow();
-        var endedAtUtc = occurredAtUtc ?? now;
+        var endedAtUtc = completedAtUtc ?? now;
         FunctionInvocation completed;
         FunctionMeterOutcome outcome;
         if (error.Retryable && invocation.CanRetry)
         {
-            // The end can come from the clock of the pod, which must not change the backoff or the order of the runs.
             completed = invocation.ScheduleRetry(
                 invocation.Lease!.Token,
                 now + RetryDelay(invocation, revision),

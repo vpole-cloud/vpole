@@ -711,6 +711,7 @@ public sealed class FunctionHttpGateway(
         }
 
         FunctionAgentProtocolResponse<StartFunctionAttemptResponse> started;
+        var executeSentTimestamp = timeProvider.GetTimestamp();
         try
         {
             started = await agentClient.ExecuteAsync(
@@ -730,13 +731,13 @@ public sealed class FunctionHttpGateway(
         {
             // Execute may have crossed the Agent boundary. Reconcile on that same Agent
             // without tying the observation to the now-lost admission heartbeat.
-            await ReleaseAndObserveAmbiguousAttemptAsync(context, endpoint, dispatch);
+            await ReleaseAndObserveAmbiguousAttemptAsync(context, endpoint, dispatch, executeSentTimestamp);
             return EndpointExecutionOutcome.Handled;
         }
         catch (Exception exception) when (IsTransportFailure(exception))
         {
             // Execute may have reached the Agent. Reconcile only with that Agent; never reroute.
-            await ReleaseAndObserveAmbiguousAttemptAsync(context, endpoint, dispatch);
+            await ReleaseAndObserveAmbiguousAttemptAsync(context, endpoint, dispatch, executeSentTimestamp);
             return EndpointExecutionOutcome.Handled;
         }
 
@@ -749,6 +750,8 @@ public sealed class FunctionHttpGateway(
             return EndpointExecutionOutcome.Handled;
         }
 
+        // Usage records use the clock of the server. The clock of the pod can be wrong.
+        var startedAtUtc = timeProvider.GetUtcNow();
         await ReleaseAdmissionBestEffortAsync(dispatch.DistributedAdmission);
         dispatch.PendingAdmission.Dispose();
         if (started.Value is null || !string.Equals(
@@ -773,7 +776,7 @@ public sealed class FunctionHttpGateway(
                 FunctionMeterEventPhase.Started,
                 outcome: null,
                 executionDurationMilliseconds: null,
-                started.Value.StartedAtUtc));
+                startedAtUtc));
         await ObserveAndWriteAsync(
             context,
             endpoint,
@@ -783,6 +786,7 @@ public sealed class FunctionHttpGateway(
             dispatch.Invocation.MeterDimensions,
             dispatch.Invocation.InvocationId,
             startedMeterWritten: true,
+            executeSentTimestamp,
             dispatch.ExecutionDeadline);
         return EndpointExecutionOutcome.Handled;
     }
@@ -790,7 +794,8 @@ public sealed class FunctionHttpGateway(
     private async Task ReleaseAndObserveAmbiguousAttemptAsync(
         HttpContext context,
         FunctionEndpoint endpoint,
-        FunctionHttpDispatch dispatch)
+        FunctionHttpDispatch dispatch,
+        long executeSentTimestamp)
     {
         await ReleaseAdmissionBestEffortAsync(dispatch.DistributedAdmission);
         dispatch.PendingAdmission.Dispose();
@@ -803,6 +808,7 @@ public sealed class FunctionHttpGateway(
             dispatch.Invocation.MeterDimensions,
             dispatch.Invocation.InvocationId,
             startedMeterWritten: false,
+            executeSentTimestamp,
             dispatch.ExecutionDeadline);
     }
 
@@ -815,6 +821,7 @@ public sealed class FunctionHttpGateway(
         FunctionMeterDimensions meterDimensions,
         string invocationId,
         bool startedMeterWritten,
+        long executeSentTimestamp,
         CancellationToken cancellationToken)
     {
         var consecutiveTransportFailures = 0;
@@ -887,6 +894,8 @@ public sealed class FunctionHttpGateway(
                 return;
             }
 
+            var observedAtUtc = timeProvider.GetUtcNow();
+            var seenByServer = timeProvider.GetElapsedTime(executeSentTimestamp);
             switch (observation.Value.Status)
             {
                 case CompletedFunctionAttemptStatus completed:
@@ -900,11 +909,16 @@ public sealed class FunctionHttpGateway(
                                 FunctionMeterEventPhase.Started,
                                 outcome: null,
                                 executionDurationMilliseconds: null,
-                                completed.StartedAtUtc));
+                                observedAtUtc));
                         startedMeterWritten = true;
                     }
 
-                    await WriteCompletionMeterAsync(meterDimensions, invocationId, completed);
+                    await WriteCompletionMeterAsync(
+                        meterDimensions,
+                        invocationId,
+                        completed,
+                        observedAtUtc,
+                        seenByServer);
                     await WriteCompletionAsync(context, completed, context.RequestAborted);
                     return;
                 case ExpiredFunctionAttemptStatus:
@@ -929,7 +943,7 @@ public sealed class FunctionHttpGateway(
                                 FunctionMeterEventPhase.Started,
                                 outcome: null,
                                 executionDurationMilliseconds: null,
-                                started.StartedAtUtc));
+                                observedAtUtc));
                         startedMeterWritten = true;
                     }
 
@@ -949,7 +963,9 @@ public sealed class FunctionHttpGateway(
     private Task WriteCompletionMeterAsync(
         FunctionMeterDimensions dimensions,
         string invocationId,
-        CompletedFunctionAttemptStatus completed)
+        CompletedFunctionAttemptStatus completed,
+        DateTimeOffset completedAtUtc,
+        TimeSpan seenByServer)
     {
         var outcome = completed.Outcome switch
         {
@@ -960,7 +976,6 @@ public sealed class FunctionHttpGateway(
             FunctionAttemptOutcome.Cancelled => FunctionMeterOutcome.Cancelled,
             _ => FunctionMeterOutcome.PlatformFailure,
         };
-        var duration = Math.Max(0, (long)(completed.CompletedAtUtc - completed.StartedAtUtc).TotalMilliseconds);
         return TryWritePostStartMeterAsync(
             FunctionMeterEvent.CreateFact(
                 dimensions,
@@ -968,8 +983,8 @@ public sealed class FunctionHttpGateway(
                 attemptNumber: 1,
                 FunctionMeterEventPhase.Completed,
                 outcome,
-                duration,
-                completed.CompletedAtUtc));
+                FunctionExecutionTime.InMilliseconds(completed, seenByServer),
+                completedAtUtc));
     }
 
     private async Task ReleaseAdmissionBestEffortAsync(FunctionAdmissionLease admission)
