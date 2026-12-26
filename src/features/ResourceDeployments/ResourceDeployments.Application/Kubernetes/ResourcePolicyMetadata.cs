@@ -16,15 +16,10 @@ internal static class ResourcePolicyMetadata
 
     public static V1ObjectMeta Create(ResourcePolicyIdentity identity, string purpose) => new()
     {
-        Name = $"pole-{purpose}-{identity.ResourceDeploymentId}",
+        Name = Name(identity, purpose),
         NamespaceProperty = identity.KubernetesNamespace,
-        Labels = new Dictionary<string, string>(StringComparer.Ordinal)
+        Labels = new Dictionary<string, string>(OwnerLabels(identity), StringComparer.Ordinal)
         {
-            [PoleMetadataKeys.TenantId] = identity.TenantId,
-            [PoleMetadataKeys.RuntimeCellId] = identity.RuntimeCellId,
-            [PoleMetadataKeys.DeploymentTargetId] = identity.DeploymentTargetId,
-            [PoleMetadataKeys.ResourceId] = identity.ResourceId,
-            [PoleMetadataKeys.ResourceDeploymentId] = identity.ResourceDeploymentId,
             [PolicyPurposeLabel] = purpose,
         },
         Annotations = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -34,5 +29,44 @@ internal static class ResourcePolicyMetadata
             [TargetConfigurationRevisionAnnotation] = identity.TargetWorkloadConfigurationRevision.ToString(
                 CultureInfo.InvariantCulture),
         },
+    };
+
+    /// <summary>
+    ///     Selects the policies of exactly this deployment. Policies of connections and Private Access have no purpose.
+    /// </summary>
+    public static string Selector(ResourcePolicyIdentity identity) => string.Join(
+        ',',
+        OwnerLabels(identity).Select(label => $"{label.Key}={label.Value}").Append(PolicyPurposeLabel));
+
+    /// <summary>Whether the policy has the name that belongs to its purpose.</summary>
+    public static bool HasOwnName(V1NetworkPolicy policy, ResourcePolicyIdentity identity) =>
+        policy.Metadata.Name == Name(identity, policy.Metadata.Labels[PolicyPurposeLabel]);
+
+    public static bool IsClosed(V1NetworkPolicy policy) =>
+        policy.Spec is { Ingress: null or { Count: 0 }, Egress: null or { Count: 0 } };
+
+    /// <summary>The same policy without rules.</summary>
+    public static V1NetworkPolicy Closed(V1NetworkPolicy policy) => new()
+    {
+        ApiVersion = "networking.k8s.io/v1",
+        Kind = "NetworkPolicy",
+        Metadata = policy.Metadata,
+        Spec = new V1NetworkPolicySpec
+        {
+            PodSelector = policy.Spec.PodSelector,
+            PolicyTypes = policy.Spec.PolicyTypes,
+        },
+    };
+
+    private static string Name(ResourcePolicyIdentity identity, string purpose) =>
+        $"pole-{purpose}-{identity.ResourceDeploymentId}";
+
+    private static Dictionary<string, string> OwnerLabels(ResourcePolicyIdentity identity) => new(StringComparer.Ordinal)
+    {
+        [PoleMetadataKeys.TenantId] = identity.TenantId,
+        [PoleMetadataKeys.RuntimeCellId] = identity.RuntimeCellId,
+        [PoleMetadataKeys.DeploymentTargetId] = identity.DeploymentTargetId,
+        [PoleMetadataKeys.ResourceId] = identity.ResourceId,
+        [PoleMetadataKeys.ResourceDeploymentId] = identity.ResourceDeploymentId,
     };
 }

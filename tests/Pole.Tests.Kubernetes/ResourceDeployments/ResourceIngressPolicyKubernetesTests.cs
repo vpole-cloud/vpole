@@ -178,6 +178,26 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         // Reapplying the authoritative desired state restores traffic after revocation.
         await ApplyAsync(appRequest);
         await WaitForTrafficAsync("selected", app, 8080, allowed: true, ct, clients.Name);
+
+        // The application pod still runs while its policies are removed, one of them still open.
+        var remover = new KubernetesResourcePolicyRemover(
+            async (_, cancellationToken) =>
+            {
+                Assert.IsType<Unit>((await baseline.EnsureCreatedAsync(cell, cancellationToken)).Value);
+                return new RuntimeCellIngressBaselineReady();
+            },
+            provider);
+        Assert.IsType<ResourcePoliciesRemoved>(
+            (await remover.InvokeAsync(
+                KubernetesResourceIngressPolicyManager.Identity(appRequest),
+                ResourcePlacementState.Ready,
+                ct)).Value);
+        var remaining = await Kubernetes.NetworkingV1.ListNamespacedNetworkPolicyAsync(NamespaceName, cancellationToken: ct);
+        Assert.Equal(
+            ["pole-default-deny-egress", "pole-default-deny-ingress"],
+            remaining.Items.Select(policy => policy.Metadata.Name).Order(StringComparer.Ordinal));
+        await WaitForTrafficAsync("selected", app, 8080, allowed: false, ct, clients.Name);
+        await WaitForTrafficAsync("selected", solver, 8089, allowed: false, ct, clients.Name);
         return;
 
         async Task ApplyAsync(ResourceIngressPolicyRequest request)

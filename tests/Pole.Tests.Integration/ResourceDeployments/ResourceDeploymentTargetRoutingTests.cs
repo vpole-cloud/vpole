@@ -151,6 +151,7 @@ public sealed class ResourceDeploymentTargetRoutingTests(
                 egress.Add(request);
                 return Task.FromResult(egressOutcome);
             },
+            (_, _, _) => throw new InvalidOperationException("An apply must not remove network policies."),
             metrics,
             NullLogger<ResourceDeploymentReconciler>.Instance);
 
@@ -259,6 +260,7 @@ public sealed class ResourceDeploymentTargetRoutingTests(
             (request, ct) =>
                 Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()),
             (_, _) => Task.FromResult(egressOutcome),
+            (_, _, _) => throw new InvalidOperationException("An apply must not remove network policies."),
             metrics,
             NullLogger<ResourceDeploymentReconciler>.Instance);
 

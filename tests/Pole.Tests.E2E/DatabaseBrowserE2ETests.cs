@@ -526,23 +526,23 @@ public sealed partial class DatabaseBrowserE2ETests(
             fixture.Alpha,
             fixture.Alpha.DefaultTenantId);
         using var response = await fixture.Api.SendAsync(request, bounded.Token);
-        if (TestDeletion.IsComplete(response.StatusCode))
-            return;
-        await TestWait.UntilAsync(
-            async probeToken =>
-            {
-                using var read = fixture.CreateAuthenticatedRequest(
-                    HttpMethod.Get,
-                    $"/api/v1/{route}/{id}",
-                    fixture.Alpha,
-                    fixture.Alpha.DefaultTenantId);
-                using var remaining = await fixture.Api.SendAsync(read, probeToken);
-                return TestDeletion.IsComplete(remaining.StatusCode);
-            },
-            TimeSpan.FromMinutes(1),
-            "The browser database did not finish deletion.",
-            bounded.Token,
-            pollInterval: TimeSpan.FromSeconds(1));
+        if (!TestDeletion.IsComplete(response.StatusCode))
+            await TestWait.UntilAsync(
+                async probeToken =>
+                {
+                    using var read = fixture.CreateAuthenticatedRequest(
+                        HttpMethod.Get,
+                        $"/api/v1/{route}/{id}",
+                        fixture.Alpha,
+                        fixture.Alpha.DefaultTenantId);
+                    using var remaining = await fixture.Api.SendAsync(read, probeToken);
+                    return TestDeletion.IsComplete(remaining.StatusCode);
+                },
+                TimeSpan.FromMinutes(1),
+                "The browser database did not finish deletion.",
+                bounded.Token,
+                pollInterval: TimeSpan.FromSeconds(1));
+        await fixture.AssertNoResourcePoliciesAsync(id, bounded.Token);
     }
 
     private async Task DeleteGroupAsync(string id, CancellationToken token)

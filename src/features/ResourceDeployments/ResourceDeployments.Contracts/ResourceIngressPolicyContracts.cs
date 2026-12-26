@@ -37,7 +37,7 @@ public sealed record ResourceIngressPolicyCidrSource(
 ) : ResourceIngressPolicyNetworkSource;
 
 /// <summary>
-///     Both revisions advance independently. An empty port list leaves a deny tombstone.
+///     Both revisions advance independently. An empty port list closes an existing policy and creates none.
 ///     The registered provider definition resolves the source from the current target configuration.
 /// </summary>
 public sealed record ResourceIngressPolicyRequest(

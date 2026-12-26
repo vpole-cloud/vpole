@@ -35,6 +35,8 @@ internal sealed record ResolvedResourcePolicy(
 /// <summary>
 ///     Writes one policy of a resource deployment, unless it is already correct. The deployment generation and the
 ///     target configuration revision fence every write, so a late reconciliation never restores an older policy.
+///     A create has no stored version that could reject it. A new policy is therefore created without rules, and its
+///     rules follow in a second write, after the deployment was checked again.
 /// </summary>
 internal sealed class KubernetesResourcePolicyWriter(
     LoadPolicyDeployment loadDeployment,
@@ -106,21 +108,23 @@ internal sealed class KubernetesResourcePolicyWriter(
             {
                 if (!await StillCurrentAsync(identity, closing, targetRevision, allowTraffic, cancellationToken))
                     return ResourcePolicyWriteOutcome.StaleRevision;
-                try
+
+                desired.Metadata.ResourceVersion = null;
+                // A missing policy already allows nothing, so closing it needs no create.
+                var created = closing ? null : await TryCreateClosedAsync(kubernetes, desired, cancellationToken);
+                if (created is not null)
                 {
-                    await kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
-                        desired,
-                        identity.KubernetesNamespace,
-                        cancellationToken: cancellationToken);
-                    return ResourcePolicyWriteOutcome.Applied;
+                    if (!await StillCurrentAsync(identity, closing, targetRevision, allowTraffic, cancellationToken))
+                    {
+                        await RemoveIfDeletedAsync(kubernetes, identity, created, cancellationToken);
+                        return ResourcePolicyWriteOutcome.StaleRevision;
+                    }
+
+                    if (ResourcePolicyMetadata.IsClosed(desired))
+                        return ResourcePolicyWriteOutcome.Applied;
+                    desired.Metadata.ResourceVersion = created.Metadata.ResourceVersion;
                 }
-                catch (HttpOperationException exception) when
-                    (exception.Response?.StatusCode == HttpStatusCode.NotFound && closing)
-                {
-                    return ResourcePolicyWriteOutcome.Applied;
-                }
-                catch (HttpOperationException exception) when
-                    (exception.Response?.StatusCode == HttpStatusCode.Conflict)
+                else
                 {
                     StoredNetworkPolicy stored;
                     try
@@ -131,9 +135,11 @@ internal sealed class KubernetesResourcePolicyWriter(
                             identity.KubernetesNamespace,
                             cancellationToken);
                     }
-                    catch (HttpOperationException readException) when (readException.Response?.StatusCode ==
-                                                                       HttpStatusCode.NotFound)
+                    catch (HttpOperationException exception) when (exception.Response?.StatusCode ==
+                                                                   HttpStatusCode.NotFound)
                     {
+                        if (closing)
+                            return ResourcePolicyWriteOutcome.Applied;
                         continue;
                     }
 
@@ -148,22 +154,21 @@ internal sealed class KubernetesResourcePolicyWriter(
                         return ResourcePolicyWriteOutcome.StaleRevision;
                     if (stored.Matches(desired))
                         return ResourcePolicyWriteOutcome.Applied;
-                    try
-                    {
-                        await kubernetes.NetworkingV1.ReplaceNamespacedNetworkPolicyAsync(
-                            desired,
-                            desired.Metadata.Name,
-                            identity.KubernetesNamespace,
-                            cancellationToken: cancellationToken);
-                        return ResourcePolicyWriteOutcome.Applied;
-                    }
-                    catch (HttpOperationException replaceException) when (replaceException.Response?.StatusCode ==
-                                                                          HttpStatusCode.Conflict ||
-                                                                          replaceException.Response?.StatusCode ==
-                                                                          HttpStatusCode.NotFound)
-                    {
-                        desired.Metadata.ResourceVersion = null;
-                    }
+                }
+
+                try
+                {
+                    await kubernetes.NetworkingV1.ReplaceNamespacedNetworkPolicyAsync(
+                        desired,
+                        desired.Metadata.Name,
+                        identity.KubernetesNamespace,
+                        cancellationToken: cancellationToken);
+                    return ResourcePolicyWriteOutcome.Applied;
+                }
+                catch (HttpOperationException exception) when (exception.Response?.StatusCode is
+                                                                   HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+                {
+                    // Someone else changed or removed the policy. Check the deployment and read it again.
                 }
             }
         }
@@ -193,6 +198,42 @@ internal sealed class KubernetesResourcePolicyWriter(
         }
 
         return ResourcePolicyWriteOutcome.Unavailable;
+    }
+
+    /// <returns>The new policy, or null when the name is taken.</returns>
+    private static async Task<V1NetworkPolicy?> TryCreateClosedAsync(
+        IKubernetes kubernetes,
+        V1NetworkPolicy desired,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
+                ResourcePolicyMetadata.Closed(desired),
+                desired.Metadata.NamespaceProperty,
+                cancellationToken: cancellationToken);
+        }
+        catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.Conflict)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     Removes a policy that was created too late: the deletion may have looked for policies before it existed.
+    ///     While the deployment is still wanted, a newer reconciliation uses the closed policy.
+    /// </summary>
+    private async Task RemoveIfDeletedAsync(
+        IKubernetes kubernetes,
+        ResourcePolicyIdentity identity,
+        V1NetworkPolicy created,
+        CancellationToken cancellationToken)
+    {
+        if (await loadDeployment(identity, cancellationToken) is
+            { DesiredOperation: not ResourceDeploymentOperation.Delete, State: not DeletedResourceDeploymentState })
+            return;
+
+        await KubernetesResourcePolicyRemover.DeleteAsync(kubernetes, created, cancellationToken);
     }
 
     private async Task<bool> StillCurrentAsync(

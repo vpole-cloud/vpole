@@ -170,13 +170,15 @@ public sealed class ResourceIngressPolicyTests
                 Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()),
             new FixedClientProvider(kubernetes),
             Catalog());
-        Assert.IsType<ResourceIngressPolicyApplied>(
-            (await subject.InvokeAsync(Request("web-public", open ? [8080] : []))).Value);
+        await subject.InvokeAsync(Request("web-public", [8080]));
+        if (!open)
+            await subject.InvokeAsync(Request("web-public", []));
+        var setUp = api.Requests.Count(request => request.Method == "PUT");
 
         Assert.IsType<ResourceIngressPolicyApplied>(
             (await subject.InvokeAsync(Request("web-public", openRequested ? [8080] : []))).Value);
 
-        Assert.Equal(replacements, api.Requests.Count(request => request.Method == "PUT"));
+        Assert.Equal(replacements, api.Requests.Count(request => request.Method == "PUT") - setUp);
         var stored = api.Get<V1NetworkPolicy>(Namespace, $"pole-web-public-{DeploymentId}")!;
         Assert.Equal(openRequested ? 1 : 0, stored.Spec.Ingress?.Count ?? 0);
     }
@@ -247,10 +249,8 @@ public sealed class ResourceIngressPolicyTests
         {
             DeploymentDesiredGeneration = deployment.DesiredGeneration,
         };
-        using var handler = new PolicyApiHandler(Manifest(request, null), HttpStatusCode.NotFound);
-        using var kubernetes = new Kubernetes(
-            new KubernetesClientConfiguration { Host = "http://kubernetes.test" },
-            handler);
+        var api = new FakeKubernetesApi();
+        using var kubernetes = api.CreateClient();
         var subject = new KubernetesResourceIngressPolicyManager(
             (value, ct) => Task.FromResult<ResourceDeployment?>(deployment),
             (id, ct) => Task.FromResult<LookupDeploymentTargetOutcome>(Target(revision: 1, source: null)),
@@ -261,8 +261,7 @@ public sealed class ResourceIngressPolicyTests
         var result = await subject.InvokeAsync(request);
 
         Assert.IsType<ResourceIngressPolicyApplied>(result.Value);
-        Assert.Equal(1, handler.CreateRequests);
-        Assert.Equal(0, handler.ReadRequests);
+        Assert.DoesNotContain(api.Requests, item => item.Is("create", "networkpolicies"));
     }
 
     [Fact]
@@ -426,8 +425,7 @@ public sealed class ResourceIngressPolicyTests
     }
 
     private sealed class PolicyApiHandler(
-        V1NetworkPolicy existing,
-        HttpStatusCode createStatus = HttpStatusCode.Conflict
+        V1NetworkPolicy existing
     ) : DelegatingHandler
     {
         public int CreateRequests { get; private set; }
@@ -444,7 +442,7 @@ public sealed class ResourceIngressPolicyTests
             if (request.Method == HttpMethod.Post)
             {
                 CreateRequests++;
-                status = createStatus;
+                status = HttpStatusCode.Conflict;
                 body = Status(status);
             }
             else if (request.Method == HttpMethod.Get)

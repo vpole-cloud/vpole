@@ -176,7 +176,7 @@ public sealed partial class DatabaseBrowserE2ETests
         if (code is not ("RuntimeCellNotReady" or "SeaweedFSNotReady" or "SeaweedFSBucketsPending"
             or "SeaweedFSMetadataPending" or "SeaweedFSAccessClosing" or "SeaweedFSBucketCleanup"
             or "SeaweedFSRepairCleanup" or "SeaweedFSCleanup" or "SeaweedFSMetadataCleanup" or "SeaweedFSStorageCleanup"
-            or "SeaweedFSNetworkCleanup"))
+            or "SeaweedFSNetworkCleanup" or "NetworkPolicyRemovalPending"))
             throw new InvalidOperationException($"SeaweedFS reconciliation failed with {code}.");
         var id = placement.GetProperty("deploymentId").GetString();
         var revision = placement.GetProperty("deploymentRevision").GetInt64();
@@ -227,5 +227,6 @@ public sealed partial class DatabaseBrowserE2ETests
             "SeaweedFS was not purged by its retention job.",
             ct,
             pollInterval: TimeSpan.FromSeconds(3));
+        await fixture.AssertNoResourcePoliciesAsync(id, ct);
     }
 }

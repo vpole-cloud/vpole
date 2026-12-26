@@ -6,6 +6,7 @@ using k8s.Autorest;
 using Microsoft.Extensions.Logging;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Common;
+using Pole.Features.ResourceDeployments.Application.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
@@ -21,6 +22,7 @@ public sealed class ResourceDeploymentReconciler(
     LookupDeploymentTarget lookupDeploymentTarget,
     EnsureRuntimeCellIngressBaseline ensureRuntimeCellIngressBaseline,
     ReconcileResourceEgressPolicy reconcileResourceEgressPolicy,
+    RemoveResourcePolicies removeResourcePolicies,
     ResourceDeploymentMetrics metrics,
     ILogger<ResourceDeploymentReconciler> logger
 )
@@ -186,7 +188,7 @@ public sealed class ResourceDeploymentReconciler(
         {
             result = operation == ResourceDeploymentOperation.Apply
                 ? await ApplyAsync(adapter, context, cancellationToken)
-                : await DeleteAsync(adapter, context, cancellationToken);
+                : await DeleteAsync(adapter, context, runtimeCell.State, cancellationToken);
         }
         catch (DeploymentTargetUnavailableException exception)
         {
@@ -273,20 +275,39 @@ public sealed class ResourceDeploymentReconciler(
         return EgressFailure(egress) ?? await adapter.ApplyAsync(context, cancellationToken);
     }
 
-    // Pods may still need their addresses to stop cleanly, so the policy closes only after they are gone.
+    // Pods may still need their addresses to stop cleanly, so egress closes only after the workload is deleted.
     private async Task<ResourceDeploymentAdapterResult> DeleteAsync(
         IResourceDeploymentAdapter adapter,
         ResourceDeploymentReconciliationContext context,
+        ResourcePlacementState cellState,
         CancellationToken cancellationToken)
     {
         var deleted = await adapter.DeleteAsync(context, cancellationToken);
         if (deleted is not ResourceDeploymentAdapterResult.Succeeded)
             return deleted;
 
-        var egress = await reconcileResourceEgressPolicy(
-            ResourceEgressPolicyRequest.Create(context.Deployment, rules: null),
-            cancellationToken);
-        return EgressFailure(egress) ?? deleted;
+        var request = ResourceEgressPolicyRequest.Create(context.Deployment, rules: null);
+        var egress = await reconcileResourceEgressPolicy(request, cancellationToken);
+        if (EgressFailure(egress) is { } failure)
+            return failure;
+
+        switch (await removeResourcePolicies(request.Identity, cellState, cancellationToken))
+        {
+            case ResourcePoliciesRemoved:
+                return deleted;
+            case ResourcePoliciesLeftClosed left:
+                logger.LogWarning(
+                    "Closed network policies of deleted resource deployment {ResourceDeploymentId} stay in place, because its runtime cell cannot confirm the namespace baseline: {Reason}",
+                    context.Deployment.Id,
+                    left.Reason);
+                return deleted;
+            case ResourcePoliciesRemovalPending:
+                return ResourceDeploymentAdapterResult.Failed.Create(
+                    "NetworkPolicyRemovalPending",
+                    "The network policies of the deleted workload could not be removed yet.");
+            default:
+                throw new InvalidOperationException("The network policy removal returned no outcome.");
+        }
     }
 
     private static ResourceDeploymentAdapterResult? EgressFailure(ReconcileResourceEgressPolicyOutcome outcome) =>

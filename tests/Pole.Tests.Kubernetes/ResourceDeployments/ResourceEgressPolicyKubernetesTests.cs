@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using k8s;
+using k8s.Autorest;
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -138,10 +139,49 @@ public sealed class ResourceEgressPolicyKubernetesTests : KubernetesIntegrationT
             peer => peer.IpBlock?.Cidr == "0.0.0.0/0");
         await ExpectAsync([], ct);
 
+        var late = await Kubernetes.NetworkingV1.ReadNamespacedNetworkPolicyAsync(
+            $"pole-egress-{DeploymentId}",
+            NamespaceName,
+            cancellationToken: ct);
+        Assert.NotEmpty(late.Spec.Egress);
         deployment = deployment.RequestDeletion(DateTime.UtcNow.AddSeconds(1));
         await ApplyAsync(null);
         await ExpectAsync([], ct);
+
+        // The pods of the deployment still run, so only the baseline keeps their traffic closed from here on.
+        var remover = new KubernetesResourcePolicyRemover(
+            async (_, cancellationToken) =>
+            {
+                Assert.IsType<Unit>((await baseline.EnsureCreatedAsync(cell, cancellationToken)).Value);
+                return new RuntimeCellIngressBaselineReady();
+            },
+            provider);
+        Assert.IsType<ResourcePoliciesRemoved>(
+            (await remover.InvokeAsync(Identity(), ResourcePlacementState.Ready, ct)).Value);
+        // A replace that was on its way during the deletion names the removed object and must not create it again.
+        await Assert.ThrowsAsync<HttpOperationException>(() =>
+            Kubernetes.NetworkingV1.ReplaceNamespacedNetworkPolicyAsync(
+                late,
+                late.Metadata.Name,
+                NamespaceName,
+                cancellationToken: ct));
+        var remaining = await Kubernetes.NetworkingV1.ListNamespacedNetworkPolicyAsync(NamespaceName, cancellationToken: ct);
+        Assert.Equal(
+            ["pole-default-deny-egress", "pole-default-deny-ingress", "test-allow-ingress"],
+            remaining.Items.Select(policy => policy.Metadata.Name).Order(StringComparer.Ordinal));
+        await ExpectAsync([], ct);
         return;
+
+        ResourcePolicyIdentity Identity() => new(
+            TenantId,
+            ResourceTypeId.Create("pole/postgres"),
+            ResourceId,
+            DeploymentId,
+            CellId,
+            TargetId,
+            NamespaceName,
+            deployment.DesiredGeneration,
+            TargetWorkloadConfigurationRevision: 1);
 
         async Task ApplyAsync(ResourceEgressRules? rules)
         {
@@ -164,18 +204,7 @@ public sealed class ResourceEgressPolicyKubernetesTests : KubernetesIntegrationT
 
         async Task WriteAsync(ResourceEgressRules? rules) => Assert.IsType<ResourceEgressPolicyApplied>(
             (await subject.InvokeAsync(
-                new ResourceEgressPolicyRequest(
-                    new ResourcePolicyIdentity(
-                        TenantId,
-                        ResourceTypeId.Create("pole/postgres"),
-                        ResourceId,
-                        DeploymentId,
-                        CellId,
-                        TargetId,
-                        NamespaceName,
-                        deployment.DesiredGeneration,
-                        TargetWorkloadConfigurationRevision: 1),
-                    rules),
+                new ResourceEgressPolicyRequest(Identity(), rules),
                 ct)).Value);
 
         async Task ExpectAsync(IReadOnlyCollection<(string Host, int Port)> reachable, CancellationToken token)
