@@ -522,7 +522,7 @@ public sealed class WebServiceManifestTests
     [Fact]
     public void Longest_name_stays_within_the_limit_of_a_Service_name()
     {
-        var name = new string('a', WebServiceDeclarationRules.MaximumNameLength);
+        var name = new string('a', WebServiceName.MaximumLength);
 
         Assert.All(
             [

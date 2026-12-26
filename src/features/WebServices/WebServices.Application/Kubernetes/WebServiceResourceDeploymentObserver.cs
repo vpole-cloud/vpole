@@ -32,6 +32,10 @@ public sealed class WebServiceResourceDeploymentObserver(
         var resource = await loadResource(deployment.TenantId, deployment.ResourceId, cancellationToken);
         if (resource is null)
             return new ResourceDeploymentBoundObservation(null, new UnavailableWorkloadObservation("ResourceNotFound"));
+        if (!WebServiceInKubernetes.AcceptsName(resource.Name))
+            return new ResourceDeploymentBoundObservation(
+                null,
+                new UnavailableWorkloadObservation(WebServiceKubernetesResourceManager.InvalidNameCode));
         var identity = new WorkloadIdentityLabels(
             deployment.TenantId,
             deployment.ResourceGroupId,
@@ -121,6 +125,8 @@ public sealed class WebServiceResourceDeploymentObserver(
         var resource = await loadResource(deployment.TenantId, deployment.ResourceId, cancellationToken);
         if (resource is null)
             return new UnavailableWorkloadObservation("ResourceNotFound");
+        if (!WebServiceInKubernetes.AcceptsName(resource.Name))
+            return new UnavailableWorkloadObservation(WebServiceKubernetesResourceManager.InvalidNameCode);
         var identity = new WorkloadIdentityLabels(
             deployment.TenantId,
             deployment.ResourceGroupId,
@@ -155,7 +161,7 @@ public sealed class WebServiceResourceDeploymentObserver(
         if (deployment.ResourceType != WebServiceResourceDeployment.ResourceType)
             return null;
         var resource = await loadResource(deployment.TenantId, deployment.ResourceId, ct);
-        if (resource is null)
+        if (resource is null || !WebServiceInKubernetes.AcceptsName(resource.Name))
             return null;
         var identity = new WorkloadIdentityLabels(
             deployment.TenantId,

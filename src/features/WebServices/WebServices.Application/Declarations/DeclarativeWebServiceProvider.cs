@@ -67,7 +67,7 @@ internal sealed class DeclarativeWebServiceProvider(
         CancellationToken ct) => lifecycle.RemoveAsync(request, session, ct);
 
     public string Kind => WebServiceDeclarations.Kind;
-    public int MaximumNameLength => WebServiceDeclarationRules.MaximumNameLength;
+    public int MaximumNameLength => WebServiceName.MaximumLength;
 
     public string DescribeFailure(IDeclarationFailure failure) => WebServiceDeclarations.DescribeFailure(failure);
     public JsonElement NormalizeAndValidate(JsonElement spec) => WebServiceDeclarations.NormalizeAndValidate(spec);

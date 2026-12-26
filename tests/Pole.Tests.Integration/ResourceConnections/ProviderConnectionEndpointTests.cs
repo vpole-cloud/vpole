@@ -221,6 +221,21 @@ public sealed class ProviderConnectionEndpointTests(
         Assert.Empty(await lookup.LoadAvailableAsync(Data.TenantId, []));
     }
 
+    [Theory]
+    [InlineData("My App", false)]
+    [InlineData("a/b", false)]
+    [InlineData("api.v1", false)]
+    [InlineData("1api", true)]
+    public async Task WebCatalog_OffersNoEndpointForANameThatCannotBeAServiceName(string name, bool offered)
+    {
+        var web = Data.SeedWebService(Id()) with { Name = name };
+        await Fixture.Database.GetCollection<WebService>("WebServices").InsertOneAsync(web);
+
+        var found = await Destination("pole/web-service").LoadAvailableAsync(Data.TenantId, [web.Id]);
+
+        Assert.Equal(offered, Assert.Single(found).Value.Endpoints.Count > 0);
+    }
+
     private IResourceConnectionDestinationCapability Destination(string resourceType) => scope.ServiceProvider
         .GetServices<IResourceConnectionDestinationCapability>()
         .Single(capability => capability.ResourceType.Value == resourceType);

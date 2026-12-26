@@ -68,6 +68,32 @@ public sealed class WebServiceSpecValidationApiTests(
     }
 
     [Fact]
+    public async Task Create_accepts_only_technical_names()
+    {
+        await ApplyCurrentWebServiceSchema();
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var body = Data.CreateWebServiceRequest(group.Id).Body with { Exposure = WebServiceExposureMode.Private };
+
+        foreach (var name in new[]
+                 {
+                     "", "My App", "Api", "api_v1", "api.v1", "a/b", "..", "-api", "api-", "1api", "api\n",
+                     new string('a', 31),
+                 })
+        {
+            using var refused = await Client.PostAsJsonAsync("/api/v1/web-services", body with { Name = name });
+            await AssertValidationError(refused, "Body.Name");
+        }
+
+        Assert.Equal(
+            0,
+            await Fixture.Database.WebServices().CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+        using var accepted = await Client.PostAsJsonAsync(
+            "/api/v1/web-services",
+            body with { Name = new string('a', 30) });
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+    }
+
+    [Fact]
     public async Task Persisted_probe_boundaries_and_named_ports_are_accepted_on_create_and_update()
     {
         await ApplyCurrentWebServiceSchema();

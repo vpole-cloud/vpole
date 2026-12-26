@@ -112,17 +112,17 @@ public sealed class NameLocatorTests(
         var group = ObjectId.GenerateNewId().ToString();
         var otherGroup = ObjectId.GenerateNewId().ToString();
         var service = await DbContext.InsertWebServiceAsync(
-            Data.SeedWebService(group, Data.TenantId, "Orders.API", ObjectId.GenerateNewId().ToString()));
+            Data.SeedWebService(group, Data.TenantId, "orders-api", ObjectId.GenerateNewId().ToString()));
         await DbContext.InsertWebServiceAsync(
             Data.SeedWebService(group, OtherTenant, "foreign", ObjectId.GenerateNewId().ToString()));
         var located = new LocatedResource(service.Id, group);
 
-        Assert.Equal(located, await FindAsync<WebService>(TenantReadScope.AllGroups(Data.TenantId), "Orders.API"));
-        Assert.Equal(located, await FindAsync<WebService>(Selected(group), "orders.api"));
-        Assert.Null(await FindAsync<WebService>(Selected(group), "ordersxapi"));
+        Assert.Equal(located, await FindAsync<WebService>(TenantReadScope.AllGroups(Data.TenantId), "Orders-API"));
+        Assert.Equal(located, await FindAsync<WebService>(Selected(group), "orders-api"));
+        Assert.Null(await FindAsync<WebService>(Selected(group), "orders.api"));
         Assert.Null(await FindAsync<WebService>(Selected(group), "orders"));
-        Assert.Null(await FindAsync<WebService>(Selected(otherGroup), "orders.api"));
-        Assert.Null(await FindAsync<WebService>(Selected(), "orders.api"));
+        Assert.Null(await FindAsync<WebService>(Selected(otherGroup), "orders-api"));
+        Assert.Null(await FindAsync<WebService>(Selected(), "orders-api"));
         Assert.Null(await FindAsync<WebService>(TenantReadScope.AllGroups(Data.TenantId), "foreign"));
     }
 

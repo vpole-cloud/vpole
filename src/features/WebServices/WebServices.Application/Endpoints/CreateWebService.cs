@@ -429,7 +429,11 @@ public sealed class CreateWebServiceRequestBodyValidator : AbstractValidator<Cre
 {
     public CreateWebServiceRequestBodyValidator()
     {
-        RuleFor(body => body.Name).NotEmpty().MaximumLength(30);
+        RuleFor(body => body.Name)
+            .Must(WebServiceName.IsValid)
+            .WithMessage(
+                "Name must start with a lowercase letter, end with a letter or digit, and contain only lowercase " +
+                $"letters, digits and hyphens (maximum {WebServiceName.MaximumLength} characters).");
         RuleFor(body => body.CreationMode).IsInEnum();
         RuleFor(body => body)
             .Must(body =>

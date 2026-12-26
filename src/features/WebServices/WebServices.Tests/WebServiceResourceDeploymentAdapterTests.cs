@@ -865,6 +865,95 @@ public sealed class WebServiceResourceDeploymentAdapterTests
         Assert.Empty(reader.DeleteRequests);
     }
 
+    [Theory]
+    [InlineData("My App")]
+    [InlineData("api_v1")]
+    [InlineData("a/b")]
+    [InlineData("..")]
+    [InlineData("api\n")]
+    [InlineData("api.v1")]
+    [InlineData("1api")]
+    public async Task Apply_of_a_stored_service_with_an_invalid_name_fails_for_good_without_a_request(string name)
+    {
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
+
+        var result = await NamedAdapter(name, kubernetes).ApplyAsync(CreateContext(includeIngress: true));
+
+        var failed = Assert.IsType<ResourceDeploymentAdapterResult.Failed>(result);
+        Assert.Equal("WebServiceNameInvalid", failed.FailureCode);
+        Assert.False(failed.Retryable);
+        Assert.Empty(api.Requests);
+    }
+
+    [Theory]
+    [InlineData("My App")]
+    [InlineData("api_v1")]
+    [InlineData("a/b")]
+    [InlineData("..")]
+    [InlineData("api\n")]
+    [InlineData("api\n.v1")]
+    public async Task Delete_of_a_stored_service_whose_name_Kubernetes_refuses_succeeds_without_a_request(string name)
+    {
+        var api = CreateApi();
+        using var kubernetes = api.CreateClient();
+
+        var result = await NamedAdapter(name, kubernetes).DeleteAsync(CreateContext(includeIngress: true));
+
+        Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(result);
+        Assert.Empty(api.Requests);
+    }
+
+    /// <summary>Kubernetes accepts at least the ConfigMap of these names, so an earlier apply can have created it.</summary>
+    [Theory]
+    [InlineData("1api")]
+    [InlineData("api.v1")]
+    [InlineData("api-")]
+    public async Task Delete_of_a_stored_service_with_an_invalid_name_removes_what_Kubernetes_accepted(string name)
+    {
+        var api = CreateApi();
+        api.Seed(
+            new V1ConfigMap
+            {
+                Metadata = new V1ObjectMeta
+                {
+                    Name = $"web-{name}-config",
+                    NamespaceProperty = KubernetesNamespace,
+                    Labels = new Dictionary<string, string>(
+                        new WorkloadIdentityLabels(
+                            TenantId,
+                            ResourceGroupId,
+                            IsolationScopeId,
+                            RuntimeCellId,
+                            TargetId,
+                            "WebService",
+                            ResourceId,
+                            DeploymentId).ToDictionary()),
+                },
+            });
+        using var kubernetes = api.CreateClient();
+
+        var result = await NamedAdapter(name, kubernetes).DeleteAsync(CreateContext(includeIngress: true));
+
+        Assert.IsType<ResourceDeploymentAdapterResult.Succeeded>(result);
+        Assert.Null(api.Get<V1ConfigMap>(KubernetesNamespace, $"web-{name}-config"));
+    }
+
+    private static WebServiceResourceDeploymentAdapter NamedAdapter(string name, k8s.IKubernetes kubernetes)
+    {
+        var reader = new RecordingReader(CreateWebService() with { Name = name });
+        return new WebServiceResourceDeploymentAdapter(
+            reader.LoadSnapshot,
+            reader.LoadById,
+            reader.LoadExactDeployment,
+            UnexpectedRegistryAccess,
+            new FixedKubernetesClientProvider(kubernetes),
+            SuccessfulPolicy,
+            EmptyConnectionReferences,
+            EmptySecretReferences,
+            FixedHash);
+    }
+
     private static ResourceDeploymentReconciliationContext CreateContext(bool includeIngress)
     {
         var placement = new ResourceDeploymentResolvedPlacementSnapshot(

@@ -209,6 +209,20 @@ public sealed class ComputeProfileDomainTests
         Assert.True(profile.HasSameFixedValues(updated));
     }
 
+    [Theory]
+    [InlineData("gvisor.v1", true)]
+    [InlineData("gvisor\n.v1", false)]
+    [InlineData("Gvisor", false)]
+    public void RuntimeClassName_MustMatchTheDnsRuleCompletely(string name, bool valid)
+    {
+        var failure = Record.Exception(() => ComputeProfileTargetMapping.Create(FirstTargetId, runtimeClassName: name));
+
+        if (valid)
+            Assert.Null(failure);
+        else
+            Assert.IsType<ArgumentException>(failure);
+    }
+
     [Fact]
     public void Reconfigure_AddsAndRemovesMappings_ButRejectsAChangedOne()
     {

@@ -46,6 +46,7 @@
         <ProjectReference Include="..\..\..\shared\Database\Database.csproj"/>
         <ProjectReference Include="..\..\..\shared\Multitenancy\Multitenancy.csproj"/>
         <ProjectReference Include="..\..\..\shared\Kubernetes\Kubernetes.csproj"/>
+        <ProjectReference Include="..\..\..\shared\Kubernetes.Validation\Kubernetes.Validation.csproj"/>
         <ProjectReference Include="..\..\..\shared\Events\Events.csproj"/>
         <ProjectReference Include="..\..\..\shared\Request\Request.csproj"/>
         <ProjectReference Include="..\..\..\shared\Mediator\Mediator.csproj"/>

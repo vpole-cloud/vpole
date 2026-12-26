@@ -70,6 +70,11 @@ public sealed class WebServiceResourceDeploymentAdapter(
                 retryable: false);
 
         var webService = desired.WebService;
+        if (!WebServiceName.IsValid(webService.Name))
+            return ResourceDeploymentAdapterResult.Failed.Create(
+                WebServiceKubernetesResourceManager.InvalidNameCode,
+                "The name of this web service is not valid. Delete the web service and create it with a valid name.",
+                retryable: false);
         if (webService.Lifecycle is not ActiveWebServiceLifecycle || webService.Spec.Image.ResolvedImage is null)
             return ResourceDeploymentAdapterResult.Failed.Create(
                 "WebServiceArtifactUnavailable",
