@@ -629,9 +629,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
 }
-.web-service-editor {
-  max-width: 900px;
-}
 .web-service-form__fields {
   min-width: 0;
   padding: 0;

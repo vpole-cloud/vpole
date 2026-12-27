@@ -838,6 +838,10 @@ form:not([class]) > * + * {
 .disclosure[open] > summary {
   margin-bottom: var(--space-4);
 }
+.disclosure__closed {
+  display: block;
+  margin-top: var(--space-2);
+}
 /* A part of the page inside a panel needs no frame of its own. */
 .disclosure > .panel {
   margin-top: var(--space-6);

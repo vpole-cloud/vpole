@@ -121,7 +121,7 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: CreationMo
         const serviceId = accepted.serviceId
         if (command.mode === 'git') {
           phase = 'configuring'
-          dispatch({ type: 'created', command, serviceId })
+          dispatch({ type: 'created', command, accepted: { ...accepted, serviceId } })
           // Read before every resumed write: a response can be lost after server acceptance.
           const configurations = await fetchSourceBuildConfigurations(
             api.baseUrl,
@@ -160,7 +160,11 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: CreationMo
           guard()
           phase = 'queueing'
           const configurationId = accepted.configurationId
-          dispatch({ type: 'configured', command, serviceId, configurationId })
+          dispatch({
+            type: 'configured',
+            command,
+            accepted: { ...accepted, serviceId, configurationId },
+          })
           const jobs = await fetchSourceBuildJobs(
             api.baseUrl,
             serviceId,
@@ -194,7 +198,9 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: CreationMo
           phase,
           accepted,
           error,
-          rejected: error instanceof ApiError && error.status >= 400 && error.status < 500,
+          // A refusal to look for the service says nothing about the creation.
+          rejected:
+            !recover && error instanceof ApiError && error.status >= 400 && error.status < 500,
         })
         throw error
       }
@@ -206,11 +212,20 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: CreationMo
     error,
     accepted,
     locked: state.kind !== 'editing',
+    /**
+     * The creation stopped before its end, with a failure or without one: a change of the access cancels
+     * the work of this page, and then nobody knows how far the server came.
+     */
+    stopped: !busy && 'command' in state && state.kind !== 'completed',
+    /** Whether the reader may still do what the creation needs. */
+    permitted,
+    /** The name of the service in the request that was sent. */
+    name: 'command' in state ? state.command.input.name : '',
     submit: (input: NewWebService, mode: CreationMode, source?: SourceBuildCreation) =>
       execute(creationCommand(input, mode, source), {}, false),
     retry: () =>
-      state.kind === 'recoverable-failure'
-        ? execute(state.command, state.accepted, true)
+      'command' in state && state.kind !== 'completed'
+        ? execute(state.command, accepted, true)
         : Promise.resolve(),
   }
 }

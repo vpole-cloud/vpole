@@ -19,6 +19,8 @@ import {
   repositoryAnalysis,
   sourceRepository,
 } from './support/sourceBuilds'
+import { openCluster } from '../src/test/cluster'
+import { accessFor } from '../src/test/permissionCatalog'
 import { ada, alpha, groupMemberOf, memberOf } from './support/world'
 
 test.beforeEach(async ({ signIn }) => {
@@ -118,6 +120,7 @@ test('a service from an image needs a name and an image', async ({ page, api }) 
   accepts(api)
   await page.goto(newService)
   await expect(page.getByLabel('Resource group')).toHaveValue(group.id)
+  await expect(page.getByText('1 instance, Small profile, health check on /')).toBeVisible()
   await page.getByRole('button', { name: 'Create service' }).click()
   // The first field that needs the reader gets the focus.
   await expect(page.getByLabel('Registry')).toBeFocused()
@@ -235,7 +238,9 @@ test('a quota refusal opens "More settings" and goes away with another number', 
   await expect(page.getByLabel('Instances')).toHaveCount(0)
   await create(page).click()
   const refusal = page.getByText('This needs 2 instances. The tenant quota for instances is 1')
-  await expect(refusal).toBeVisible()
+  // At the number, and beside the button, which can be far from it.
+  await expect(page.locator('.field-error').and(refusal)).toBeVisible()
+  await expect(page.getByRole('alert').filter({ has: refusal })).toBeVisible()
   // The service does not exist, so the form stays, and the refusal is about the number that was sent.
   await expect(page.getByRole('radio', { name: 'Storefront.Web' })).toBeChecked()
   await page.getByLabel('Instances').fill('3')
@@ -259,6 +264,183 @@ test('a creation that stopped halfway goes on without a second service', async (
   expect(posts(api, '/api/v1/web-services')).toHaveLength(1)
   expect(posts(api, configurations)).toHaveLength(1)
   expect(posts(api, links)).toEqual([])
+})
+
+test('an unknown result says that the repository is connected and is never sent again', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  accepts(api)
+  api.on('POST', '/api/v1/web-services', () => ({
+    status: 504,
+    body: { title: 'No answer.', status: 504 },
+  }))
+  await page.goto(newService)
+  await chooseRepository(page)
+  await create(page).click()
+  await expect(page.getByRole('heading', { name: 'Is storefront created?' })).toBeVisible()
+  const stays = page.getByText(
+    'example-org/storefront is connected to the tenant now and stays connected.',
+  )
+  await expect(stays).toBeVisible()
+  await page.getByRole('button', { name: 'Look for the service' }).click()
+  await expect(page.getByText('A matching service exists.')).toBeVisible()
+  await expect(stays).toBeVisible()
+  expect(posts(api, '/api/v1/web-services')).toHaveLength(1)
+})
+
+test('a creation that a change of the access interrupted is not sent again', async ({
+  page,
+  api,
+  realtime,
+}) => {
+  world(api, { connected: true })
+  accepts(api)
+  let answer = () => {}
+  const held = new Promise<void>((done) => (answer = done))
+  api.on('POST', '/api/v1/web-services', async () => {
+    await held
+    return { status: 202, body: { webServiceId: service.id, placement: service.placement } }
+  })
+  const access = `/api/v1/tenants/${alpha.id}/access`
+  const owner = accessFor(alpha.id, 'Owner')
+  await realtime.enable()
+  await page.goto(newService)
+  await chooseRepository(page)
+  await create(page).click()
+  await expect.poll(() => posts(api, '/api/v1/web-services').length).toBe(1)
+
+  api.json('GET', access, {
+    ...owner,
+    resourceGroups: {
+      ...owner.resourceGroups,
+      all: owner.resourceGroups.all.filter((id) => !id.startsWith('pole/source-builds.')),
+    },
+  })
+  await realtime.change({ topic: 'tenant-access', resourceId: ada.subject })
+  await expect(page.getByRole('heading', { name: 'Is storefront created?' })).toBeVisible()
+  await expect(page.getByText('Your access changed')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Create|^Look/ })).toHaveCount(0)
+
+  // With the permission back, the page looks for the service and still sends no second request.
+  api.json('GET', access, owner)
+  await realtime.change({ topic: 'tenant-access', resourceId: ada.subject })
+  await page.getByRole('button', { name: 'Look for the service' }).click()
+  await expect(page.getByText('A matching service exists.')).toBeVisible()
+  answer()
+  expect(posts(api, '/api/v1/web-services')).toHaveLength(1)
+  expect(posts(api, configurations)).toEqual([])
+})
+
+test('a Dockerfile that the page no longer shows is not used', async ({ page, api }) => {
+  world(api, { connected: true })
+  accepts(api)
+  api.on('POST', analysis, () => ({ status: 502, body: { title: 'GitHub is away.', status: 502 } }))
+  await page.goto(newService)
+  await page.getByRole('radio', { name: 'Git repository' }).check()
+  await page.getByRole('combobox', { name: 'Repository' }).selectOption('example-org/storefront')
+  await page.getByRole('textbox', { name: 'Dockerfile' }).fill('FROM busybox')
+  api.on('POST', analysis, () => ({ body: repositoryAnalysis(repository, 'main') }))
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('vPole found 2 ways')).toBeVisible()
+
+  await create(page).click()
+  await expect(page.getByText('Select how to build it.')).toBeVisible()
+  expect(posts(api, '/api/v1/web-services')).toEqual([])
+  await page.getByRole('radio', { name: 'Storefront.Web' }).check()
+  await create(page).click()
+  await expect(page).toHaveURL(`/web-services/${service.id}/deployments`)
+  expect(posts(api, configurations)[0].body).toMatchObject({
+    recipe: { dockerfile: 'FROM scratch AS web' },
+  })
+})
+
+test('a repository is connected with the chosen branch and name', async ({ page, api }) => {
+  world(api)
+  accepts(api)
+  await page.goto(newService)
+  await chooseRepository(page)
+  await page.getByLabel('Branch').selectOption('next')
+  await page.getByRole('radio', { name: 'Storefront.Web' }).check()
+  await page.getByText('More settings').click()
+  await page.getByLabel('Repository technical name').fill('shop')
+  await create(page).click()
+  await expect
+    .poll(() => posts(api, links).map(({ body }) => body))
+    .toEqual([{ branch: 'next', technicalName: 'shop' }])
+})
+
+const fillImage = async (page: Page) => {
+  await page.getByLabel('Registry').fill('docker.io')
+  await page.getByLabel('Image', { exact: true }).fill('library/nginx')
+  await page.getByLabel('Name', { exact: true }).fill('storefront')
+}
+
+test('a choice without a default opens "More settings" again and gets the focus', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  accepts(api)
+  api.json('GET', '/api/v1/compute-profiles/available', [
+    { ...availableComputeProfile, isDefault: false },
+    { ...availableComputeProfile, id: 'large', displayName: 'Large', isDefault: false },
+  ])
+  await page.goto(newService)
+  await fillImage(page)
+  const profile = page.getByLabel('Compute profile')
+  await expect(profile).toBeVisible()
+  await page.getByText('More settings').click()
+  await expect(profile).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Create service' }).click()
+  await expect(profile).toBeFocused()
+  await expect(profile).toHaveAttribute('aria-invalid', 'true')
+  expect(posts(api, '/api/v1/web-services')).toEqual([])
+  await profile.selectOption('large')
+  await page.getByRole('button', { name: 'Create service' }).click()
+  await expect(page).toHaveURL(`/web-services/${service.id}`)
+  expect(posts(api, '/api/v1/web-services')[0].body).toMatchObject({
+    placement: { computeProfileId: 'large' },
+  })
+})
+
+test('nothing is created without a compute profile', async ({ page, api }) => {
+  world(api)
+  api.json('GET', '/api/v1/compute-profiles/available', [])
+  await page.goto(newService)
+  await expect(page.getByText('No compute profile is available for web services.')).toBeVisible()
+  await expect(page.getByText('Not possible yet. See: Compute profile.')).toBeVisible()
+  const button = page.getByRole('button', { name: 'Create service' })
+  await expect(button).toBeDisabled()
+
+  api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
+  await page.getByRole('button', { name: 'Refresh choices' }).click()
+  await expect(button).toBeEnabled()
+})
+
+test('only a public service is refused when the cluster has no public access', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  accepts(api)
+  api.json('GET', '/api/v1/cluster', { ...openCluster, publicAccess: false })
+  await page.goto(newService)
+  await fillImage(page)
+  const refusal = page.getByText('The cluster has no public access.')
+  await expect(refusal).toHaveCount(0)
+  await page.getByLabel('Who can open it').selectOption('Public')
+  await expect(refusal).toBeVisible()
+  await page.getByRole('button', { name: 'Create service' }).click()
+  await expect(page.getByLabel('Who can open it')).toBeFocused()
+  expect(posts(api, '/api/v1/web-services')).toEqual([])
+
+  await page.getByLabel('Who can open it').selectOption('Private')
+  await expect(refusal).toHaveCount(0)
+  await page.getByRole('button', { name: 'Create service' }).click()
+  await expect(page).toHaveURL(`/web-services/${service.id}`)
 })
 
 test('a branch without a known way to build needs a Dockerfile from the reader', async ({

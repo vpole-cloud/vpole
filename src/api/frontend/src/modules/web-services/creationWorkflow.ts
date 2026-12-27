@@ -49,8 +49,16 @@ export type CreationState =
     }
 export type CreationEvent =
   | { type: 'begin'; command: CreationCommand }
-  | { type: 'created'; command: CreationCommand; serviceId: string }
-  | { type: 'configured'; command: CreationCommand; serviceId: string; configurationId: string }
+  | {
+      type: 'created'
+      command: CreationCommand
+      accepted: AcceptedCreation & { serviceId: string }
+    }
+  | {
+      type: 'configured'
+      command: CreationCommand
+      accepted: AcceptedCreation & { serviceId: string; configurationId: string }
+    }
   | {
       type: 'completed'
       command: CreationCommand
@@ -70,17 +78,9 @@ export function creationReducer(_state: CreationState, event: CreationEvent): Cr
     case 'begin':
       return { kind: 'creating', command: event.command }
     case 'created':
-      return {
-        kind: 'configuring',
-        command: event.command,
-        accepted: { serviceId: event.serviceId },
-      }
+      return { kind: 'configuring', command: event.command, accepted: event.accepted }
     case 'configured':
-      return {
-        kind: 'queueing',
-        command: event.command,
-        accepted: { serviceId: event.serviceId, configurationId: event.configurationId },
-      }
+      return { kind: 'queueing', command: event.command, accepted: event.accepted }
     case 'completed':
       return { kind: 'completed', command: event.command, accepted: event.accepted }
     case 'failed':

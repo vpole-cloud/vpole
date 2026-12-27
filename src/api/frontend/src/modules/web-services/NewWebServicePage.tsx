@@ -4,6 +4,7 @@
 import { useRef, useState } from 'react'
 import { validationMessage } from '../../api'
 import { useResourceChoices } from '../../data/useResourceChoices'
+import { quotaRefusal } from '../../data/quotaRefusal'
 import type { Requirement } from '../../data/requirements'
 import { useAppServices } from '../../shell/AppContext'
 import { accessDenied, inAnyGroup } from '../../shell/permissions'
@@ -144,7 +145,7 @@ function NewWebServiceForm() {
   const createdId = creation.accepted.serviceId
   // A creation that stopped halfway shows what exists until it ends, also while it goes on.
   const [halfway, setHalfway] = useState(false)
-  if (creation.state.kind === 'recoverable-failure' && !halfway) setHalfway(true)
+  if (creation.stopped && !halfway) setHalfway(true)
   const dirty = Boolean(
     ownName ||
     groupId ||
@@ -243,7 +244,7 @@ function NewWebServiceForm() {
   }
 
   const submit = () => {
-    if (creation.busy || cluster.paused) return
+    if (creation.busy || creation.locked || cluster.paused) return
     setTried(true)
     const wrongInMore =
       moreSettings.some((item) => problems.settings[item]) ||
@@ -257,7 +258,7 @@ function NewWebServiceForm() {
       !choices.allowed ||
       noPublicAccess
     ) {
-      if (wrongInMore) setMoreOpen(true)
+      if (wrongInMore || needsMore) setMoreOpen(true)
       // The fields of a section that opens now exist only after this render.
       requestAnimationFrame(() =>
         form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
@@ -289,22 +290,42 @@ function NewWebServiceForm() {
       .catch(() => {})
   }
 
-  const failure = error instanceof Error ? error.message : ''
+  // The reason stands beside the button too: its field can be far away, most of all on a phone.
+  const failure = quotaRefusal(error, ['WorkloadInstances', 'CpuMillis', 'MemoryMi'])
+    ? errorOf(['instances']) || errorOf(['computeProfileId'])
+    : error instanceof Error
+      ? error.message
+      : ''
+  const connectedNow = connecting &&
+    (creation.accepted.sourceRepositoryId || code.connected) &&
+    (error || halfway) && (
+      <Notice>{connecting} is connected to the tenant now and stays connected.</Notice>
+    )
   if (halfway)
     return (
       <section className="panel create-more" aria-label="Creation">
         <h2 className="panel__title">
-          {createdId ? `${name.trim()} is created` : `Is ${name.trim()} created?`}
+          {createdId ? `${creation.name} is created` : `Is ${creation.name} created?`}
         </h2>
         <p>
           {createdId
             ? 'It does not run yet: vPole still has to connect the service with its code and start the first build.'
             : 'vPole did not get the answer to its request, so the service may exist or not. The request is not repeated.'}
         </p>
-        {creation.busy && <p role="status">Starting the first build…</p>}
+        {creation.busy && (
+          <p role="status">
+            {createdId ? 'Starting the first build…' : 'Looking for the service…'}
+          </p>
+        )}
         {failure && <Notice tone="error">{failure}</Notice>}
+        {connectedNow}
+        {!creation.permitted && (
+          <Notice tone="warning">
+            Your access changed and does not allow the rest of the creation.
+          </Notice>
+        )}
         <div className="row-actions">
-          {creation.state.kind === 'recoverable-failure' && (
+          {creation.permitted && (
             <Button
               variant="primary"
               disabled={creation.busy}
@@ -338,6 +359,16 @@ function NewWebServiceForm() {
           draft.variables.find((row) => row.id === id)?.name.trim(),
         ),
       )
+  const defaults = `${[
+    `${settings.instances} ${settings.instances === '1' ? 'instance' : 'instances'}`,
+    profile && `${profile.displayName} profile`,
+    `health check on ${settings.readinessPath}`,
+    settings.internetAccess
+      ? 'the application may call the internet'
+      : 'no internet access for the application',
+  ]
+    .filter(Boolean)
+    .join(', ')}.`
   return (
     <form
       ref={form}
@@ -396,7 +427,10 @@ function NewWebServiceForm() {
               <select
                 className="field__control"
                 value={group}
-                aria-invalid={mode === 'git' && Boolean(group) && !mayBuild}
+                aria-invalid={
+                  (mode === 'git' && Boolean(group) && !mayBuild) ||
+                  (tried && undecided(requirements.group, group))
+                }
                 onChange={(event) => {
                   setGroupId(event.target.value)
                   setIsolationScopeId('')
@@ -440,7 +474,7 @@ function NewWebServiceForm() {
             </Field>
           </div>
         </section>
-        <Disclosure title="More settings" open={moreOpen} onToggle={setMoreOpen}>
+        <Disclosure title="More settings" closed={defaults} open={moreOpen} onToggle={setMoreOpen}>
           <div className="create-more">
             <div className="field-pair">
               {text('Instances', ['instances'], { numeric: true })}
@@ -448,7 +482,10 @@ function NewWebServiceForm() {
                 <select
                   className="field__control"
                   value={computeProfile}
-                  aria-invalid={Boolean(errorOf(['computeProfileId']))}
+                  aria-invalid={
+                    Boolean(errorOf(['computeProfileId'])) ||
+                    (tried && undecided(requirements.compute, computeProfile))
+                  }
                   onChange={(event) => change({ computeProfileId: event.target.value })}
                 >
                   <RequirementPlaceholder state={requirements.compute} choose="Select a profile" />
@@ -473,6 +510,7 @@ function NewWebServiceForm() {
                 <select
                   className="field__control"
                   value={isolation}
+                  aria-invalid={tried && undecided(requirements.isolation, isolation)}
                   onChange={(event) => setIsolationScopeId(event.target.value)}
                 >
                   {!scopes.items.some((item) => item.id === isolation) && (
@@ -577,21 +615,6 @@ function NewWebServiceForm() {
             )}
           </div>
         </Disclosure>
-        {!moreOpen && (
-          <p className="field__hint">
-            {[
-              `${settings.instances} ${settings.instances === '1' ? 'instance' : 'instances'}`,
-              profile && `${profile.displayName} profile`,
-              `health check on ${settings.readinessPath}`,
-              settings.internetAccess
-                ? 'the application may call the internet'
-                : 'no internet access for the application',
-            ]
-              .filter(Boolean)
-              .join(', ')}
-            .
-          </p>
-        )}
       </fieldset>
       <section className="panel create-layout__summary" aria-label="What will be created">
         <h2 className="panel__title">What will be created</h2>
@@ -639,9 +662,7 @@ function NewWebServiceForm() {
           </div>
         </dl>
         {failure && <Notice tone="error">{failure}</Notice>}
-        {failure && connecting && code.connected && (
-          <Notice>{connecting} is connected to the tenant now and stays connected.</Notice>
-        )}
+        {connectedNow}
         <MissingRequirements fields={required} />
         {connects && (
           <p className="field__hint">

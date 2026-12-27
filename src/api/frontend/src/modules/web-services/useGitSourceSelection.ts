@@ -222,7 +222,6 @@ export function useGitSourceSelection(api: AppServices['api'], allowed = true, a
     repositoryStatus: repositories.status,
     branchStatus: branches.status,
     analysisStale,
-    sourcesCurrent: sources.resource !== null,
     busy: mutation.busy,
     /** Why the branch could not be analyzed. */
     analysisError: mutation.error instanceof Error ? mutation.error.message : '',

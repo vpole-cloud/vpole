@@ -59,7 +59,9 @@ export function useCode({
 
   const plan = analysis?.candidates.find((item) => item.candidateKey === candidateKey)
   const dockerfileKey = [connectionId, repositoryId, branch, candidateKey].join('\n')
-  const dockerfile = edits[dockerfileKey] ?? plan?.dockerfilePreview ?? ''
+  // While vPole offers ways to build and none is chosen, the page shows no Dockerfile, so there is none.
+  const undecided = Boolean(analysis?.candidates.length) && !plan
+  const dockerfile = undecided ? '' : (edits[dockerfileKey] ?? plan?.dockerfilePreview ?? '')
 
   // The page looks at a branch as soon as it is chosen, and once: after a failure the reader decides.
   const wanted = canUse && active && available && !analysis ? `${repositoryId}\n${branch}` : ''
