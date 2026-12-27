@@ -47,7 +47,7 @@ internal sealed class AuthorizedSecretBindings(
         throw new InvalidOperationException("The binding was not authorized in this scope.");
 }
 
-internal sealed class NamedSecretBindingTargets<TOperation>(
+internal abstract class NamedSecretBindingTargets<TOperation>(
     IMongoCollection<Secret> secrets,
     AuthorizedNames authorizedNames,
     IActorContext actors,
@@ -74,3 +74,19 @@ internal sealed class NamedSecretBindingTargets<TOperation>(
             : consumer;
     }
 }
+
+internal sealed class ConfigureSecretBindingTargets(
+    IMongoCollection<Secret> secrets,
+    AuthorizedNames authorizedNames,
+    IActorContext actors,
+    AuthorizedSecretBindings bindings,
+    SecretBindingConsumerTargets consumers
+) : NamedSecretBindingTargets<ConfigureSecretBinding>(secrets, authorizedNames, actors, bindings, consumers);
+
+internal sealed class RemoveSecretBindingTargets(
+    IMongoCollection<Secret> secrets,
+    AuthorizedNames authorizedNames,
+    IActorContext actors,
+    AuthorizedSecretBindings bindings,
+    SecretBindingConsumerTargets consumers
+) : NamedSecretBindingTargets<RemoveSecretBinding>(secrets, authorizedNames, actors, bindings, consumers);

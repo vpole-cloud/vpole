@@ -20,8 +20,8 @@ internal static class SecretCommandRegistration
         services.AddScoped<AuthorizedSecretBindings>();
         services.AddScoped<SecretBindingConsumerTargets>();
         return services.AddStoredResourceTargets<BindSecret, ManagedSecretTargets>()
-            .AddStoredResourceTargets<ConfigureSecretBinding, NamedSecretBindingTargets<ConfigureSecretBinding>>()
-            .AddStoredResourceTargets<RemoveSecretBinding, NamedSecretBindingTargets<RemoveSecretBinding>>();
+            .AddStoredResourceTargets<ConfigureSecretBinding, ConfigureSecretBindingTargets>()
+            .AddStoredResourceTargets<RemoveSecretBinding, RemoveSecretBindingTargets>();
     }
 
     internal static IServiceCollection AddSecretCommands(this IServiceCollection services) => services
