@@ -4,7 +4,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Button } from '../ui/components'
 import { useModalDialog } from '../ui/useModalDialog'
-import { findShellParts, type IntroductionStep, type ShellPart } from './introduction'
+import { findShellParts, type IntroductionStep, type ShellPart } from './introductionSteps'
 import './introduction.css'
 
 /** The space around the framed element, and between the frame and the card. */

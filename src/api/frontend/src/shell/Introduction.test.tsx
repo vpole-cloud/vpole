@@ -9,7 +9,7 @@ import { appRegistry } from '../modules'
 import { inMenu } from '../test/inMenu'
 import { AppShell } from './AppShell'
 import type { AppView } from './contracts'
-import { introductionSteps, useIntroductionStart } from './introduction'
+import { introductionSteps, useIntroductionStart } from './introductionSteps'
 import { createAppRegistry } from './moduleRegistry'
 import { useUnsavedChanges } from './useUnsavedChanges'
 

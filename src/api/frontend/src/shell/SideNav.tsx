@@ -4,7 +4,7 @@
 import { useId, type ReactNode } from 'react'
 import { LogoMark } from '../ui/Logo'
 import { navigationGroups, type AppServices, type AppView } from './contracts'
-import { shellPart } from './introduction'
+import { shellPart } from './introductionSteps'
 
 /** The entries of one group; a view within another one has none. */
 const entriesOf = (views: readonly AppView[], group: string) =>

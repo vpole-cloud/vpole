@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useIntroductionStart } from '../shell/introduction'
+import { useIntroductionStart } from '../shell/introductionSteps'
 import { Button } from '../ui/components'
 
 /** Offers the introduction until this user finishes or refuses it in this browser. */

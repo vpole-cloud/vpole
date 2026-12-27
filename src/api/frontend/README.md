@@ -253,7 +253,7 @@ others.
 The introduction explains the shell in a few steps. It starts only when a reader asks for it, on Overview or in the
 Guide, and it needs a tenant. It changes nothing and sends no request.
 
-- `shell/introduction.ts` holds the steps and remembers "Not now" and the end per user, in `localStorage`.
+- `shell/introductionSteps.ts` holds the steps and remembers "Not now" and the end per user, in `localStorage`.
 - A step names its element with `shellPart`, an identifier on the element itself. Keep it when you change the look or
   the words of the element. A step without its element is left out, so a lost identifier shows only in
   `ui-tests/introduction.spec.ts`.

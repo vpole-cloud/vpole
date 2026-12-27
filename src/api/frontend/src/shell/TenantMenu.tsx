@@ -5,7 +5,7 @@ import type { useTenants } from '../hooks/useTenants'
 import type { Tenant } from '../types'
 import { ChevronIcon } from '../ui/icons'
 import { Menu } from '../ui/Menu'
-import { shellPart } from './introduction'
+import { shellPart } from './introductionSteps'
 
 const describe = (tenant: Tenant) =>
   `${tenant.role ?? 'Selected groups'}${tenant.isDefault ? ' · Default' : ''}`

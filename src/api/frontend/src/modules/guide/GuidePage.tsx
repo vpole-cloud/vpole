@@ -3,7 +3,7 @@
 
 import { articleGroups, guideViewId } from '../../shell/articles'
 import { useAppServices } from '../../shell/AppContext'
-import { useIntroductionStart } from '../../shell/introduction'
+import { useIntroductionStart } from '../../shell/introductionSteps'
 import { firstPlatformView } from '../../shell/viewAccess'
 import { OverviewIcon } from '../../ui/icons'
 import { PageHeader } from '../../ui/ResourcePage'

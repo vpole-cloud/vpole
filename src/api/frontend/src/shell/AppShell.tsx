@@ -20,7 +20,7 @@ import { Button, ConfirmationDialog, EmptyState, Notice } from '../ui/components
 import { LogoMark } from '../ui/Logo'
 import type { AppRegistry, AppServices, AppView } from './contracts'
 import { Introduction } from './Introduction'
-import { IntroductionContext, shellPart, useIntroduction } from './introduction'
+import { IntroductionContext, shellPart, useIntroduction } from './introductionSteps'
 import { NoTenantPage } from './NoTenantPage'
 import type { PageRoute } from './routes'
 import { SearchPalette } from './SearchPalette'
