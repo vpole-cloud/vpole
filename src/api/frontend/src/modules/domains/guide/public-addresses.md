@@ -23,16 +23,21 @@ For an address that you give to others, reserve a zone. For example, if the doma
 
 1. On the **Domains** page, choose **Reserve zone** and enter the label of the zone, such as `shop`.
 2. Open the web service and go to its **Configuration** section.
-3. Select the zone and enter the first part of the address, such as `api`. Enter `@` to use the name of the zone itself.
-4. Choose **Attach alias**.
+3. Choose **Add an address**, enter the first part of the address, such as `api`, and choose the zone. Enter `@` to use
+   the name of the zone itself.
+4. Choose **Add address**. vPole saves it at once and rolls it out.
 
-Both forms also ask for a technical name. It identifies the zone or the address in vPole and cannot be changed later.
-A service can have several addresses. The generated one stays.
+Both forms also have a technical name, which vPole suggests for an address. Git declarations use it, and it cannot be
+changed later. A service can have several addresses. The generated one stays.
 
 ## When an address does not open
 
-The console shows whether vPole applied the address in the cluster. It does not check the DNS record or the certificate
-for HTTPS. If the deployment is healthy and the address still does not open, ask a platform administrator to check both.
+The **Configuration** section shows the state of each address. **Set up** means that the cluster has it,
+**Being set up** that its deployment still runs, and **Not set up** that the deployment failed. The **Deployments**
+section then says why.
+
+vPole does not check the DNS record or the certificate for HTTPS. If an address is set up and still does not open, ask a
+platform administrator to check both.
 
 ## Limits
 
