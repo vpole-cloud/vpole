@@ -21,10 +21,6 @@ internal static class BrowserWorkspaceReadiness
             .ToBeVisibleAsync();
         Assert.Equal(resourcePage, ConsoleAddress.Page(page.Url));
         if (section is not null)
-            await Assertions
-                .Expect(
-                    content.Locator("[data-testid='section-tabs']:visible")
-                        .GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = section, Exact = true }))
-                .ToHaveAttributeAsync("aria-selected", "true");
+            await page.ExpectServiceSectionAsync(section);
     }
 }

@@ -306,19 +306,24 @@ values; only the names of the keys stay. Another section or page clears them at 
 focus of the window clear them too. It compares clock times on return and before sending, because a browser slows
 down the timers of a hidden tab. The loss of focus does not cancel a request that is being sent.
 
-WebService has an independent catalog, one creation tab and multiple open resource tabs. Each
-resource offers Overview, Configuration, Dependencies, Deployments, Domains, Builds, Releases
-and Operations.
-Visited sections remain mounted so drafts survive switching sections and resources. Closing a
-dirty resource or creation tab asks for confirmation; successful saves clear the dirty marker.
-Source configuration and placement/alias drafts participate in the same guard. Viewer access
-remains read-only. A late creation completion refreshes the catalog without reopening a closed tab.
+Web services have a list, a creation page and one page per service (`pole/web-service`) with the sections Overview,
+Deployments, Logs, Connections, Configuration and Activity. `modules/web-services` holds:
 
-Successful image creation opens the resource's Overview and reports configuration acceptance.
-`Deployed` reports reconciliation, not observed application readiness. Restored resources are read
-directly by ID, independently of the first catalog page; missing/unavailable resources show an
-explicit retry state. All other overview, domain, Git integration and storage
-screens remain registered.
+- `changeModel.ts`: every word for a deployment. It turns a build with its release, or a release without a build,
+  into the three steps Build, Release and Rollout. A release that is not the newest one says only what was recorded.
+- `ChangeList.tsx` and `ChangePage.tsx`: the section Deployments and one deployment with its facts and the log of
+  its build. "Show older" follows the cursor of the server, because a page can be shorter than asked for.
+- `ReleaseActions.tsx`: the questions before a rollback and before the same configuration is deployed again. They
+  carry the revision that the reader saw. "Roll back to this" stands only on releases that the server would accept,
+  and the page of a deployment says why it is absent.
+- `pages.ts`: the sections, and where the sections of earlier addresses went. An address such as `/builds#build-<id>`
+  opens that deployment.
+
+Connections and Configuration still show the forms from before these pages. Both stay mounted after a visit, so a
+draft survives a look at another section, and leaving the service with a draft asks first.
+
+A created service opens on its page, one built from Git on its deployments. `Deployed` reports reconciliation, not
+observed application readiness, so the page of a service says "Ready" only from a fresh observation.
 
 Resource groups have a list, a creation page and one page per group (`pole/resource-group`) with the sections
 Overview, Resources, Isolation, Configuration and Activity. `modules/resource-groups` holds:
@@ -351,17 +356,12 @@ section Activity of each resource. "Recent changes" on an overview uses the same
 A resource that the reader may not see has no name, ID or link. Names of a GitOps source and its run are read only
 when a record is opened; a failed read leaves the recorded IDs.
 
-Workspace references are stored under `pole.web-services.workspace.v1.<user-id>.<tenant-id>`.
-Only resource IDs, selected sections and the active resource/catalog tab are saved (up to 50
-restored resources). Creation drafts, form contents, secrets and tokens stay in memory. Corrupt
-or unavailable browser storage falls back to the catalog. Reload after confirming draft loss
-loads the current server configuration.
+Redis, SeaweedFS and Domains still open resources in tabs. Their references are stored under
+`pole.<module>.workspace.v1.<user-id>.<tenant-id>`: only resource IDs, selected sections and the active tab (up to 50
+restored resources). Creation drafts, form contents, secrets and tokens stay in memory. The address selects the
+active tab, and the stored workspace restores only the other ones. References are never authorization.
 
-The address selects the active tab: `/web-services` the inventory, `/web-services/new` a fresh creation
-form, and `/web-services/<id>/configuration` one tab per resource. The stored workspace restores only
-the other open tabs. Resource IDs and section preferences remain references, never authorization.
-
-The catalog reads every requested page from the tenant API. `page`, `pageSize` (1–100, default 8)
+The list of web services reads every requested page from the tenant API. `page`, `pageSize` (1–100, default 8)
 and `search` survive reload/history. Search applies server-side to service name or exact service
 ID across all pages, rather than filtering the currently loaded page. Applying search or changing
 page size starts at page 1. Superseded reads are aborted and late responses ignored. Refresh/page
@@ -373,7 +373,7 @@ Creation uses named active isolation scopes from the selected resource group's t
 its opaque ID; changing groups clears the previous selection and aborts its pending read. Scope
 IDs are not entered manually. Default creation stays usable if additional scopes cannot load;
 the error and retry remain visible. Resource groups remain in primary navigation and the creation
-form, rather than an unrelated shortcut above the WebService workspace.
+form.
 
 Links between resources come from `navigation.resourceHref`, which finds the view of a registered
 resource type. The group catalog and group contents use real links that support copying and opening
@@ -463,7 +463,7 @@ that stands beside fields in `FieldAction`, which keeps it on the line of their 
 ## Verification
 
 The authenticated application owns a cookie-authenticated SignalR connection under `src/realtime`.
-The pilot covers source-build configuration/jobs, WebService inventory/details/releases, and
+The pilot covers source-build configuration/jobs, WebService inventory/details/deployments, and
 WebService or unfiltered durable Operations queries. HTTP reads still own cached metadata; change
 messages contain identities and versions rather than DTOs or log output. Subscription replacement
 is acknowledged before active queries resync. Bursts coalesce for 250 ms, preserve ongoing reads,
@@ -555,10 +555,9 @@ earlier pages.
 ### Operations and observed health
 
 Tenant overview and group Operations show paginated durable deployment state with whole-scope
-reconciliation totals and independently observed deployments. WebService, Redis and PostgreSQL have
-Operations sections; their overview also reports runtime readiness. Deployed and Ready are separate
-signals. WebServices additionally display retained build/release operations and existing trace and
-correlation identifiers. Owner-supported retries confirm one selected operation and carry its
+reconciliation totals and independently observed deployments. Redis and PostgreSQL have
+Operations sections, and a web service shows the same content in Logs; their overview also reports runtime readiness. Deployed and Ready are separate
+signals. The page of a deployment of a web service shows its trace and correlation identifiers. Owner-supported retries confirm one selected operation and carry its
 expected revision/operation. Closing observations does not cancel accepted server work; reload
 fetches durable state. Read errors mark previous evidence stale, unavailable deployments remain visible,
 and API/session/tenant changes cancel old reads. Token renewal retains ordinary data and drafts and supplies the latest credential to the next request. Database pod readiness does not establish
@@ -570,16 +569,7 @@ Replacement requires refreshed discovery and explicit selection; reconnect opens
 window and can overlap output. No runtime output enters browser storage or a platform archive.
 See [runtime diagnostics](../../features/ResourceDeployments/README.md#runtime-logs-and-kubernetes-diagnostics).
 
-The WebService Releases section owns paginated history and explicit redeploy/rollback recovery.
-It shows actor/time, per-target apply results, source-build/CI links and safe configuration counts.
-Pending releases refresh faster and survive reload; stale reads retain the loaded page and errors
-keep the recovery selection. Both mutations carry the confirmed active revision. Rollback is
-offered only for succeeded prior releases, with backend authority under races. Confirmations
-explain current placement/exposure/compute preservation and the limits around Secret values,
-database contents and movable image tags. Viewer has read-only history.
-
-Builds and Operations share an authorized build-log viewer. A build fragment link opens an exact
-job even outside the recent-build page. Follow and reconnect request only later persisted sequences;
+The page of a deployment and the source settings share an authorized build-log viewer. Follow and reconnect request only later persisted sequences;
 pause/close affect browser reads alone. Fixed transport errors retain the displayed prefix and
 cursor. The viewer marks server truncation, interrupted capture, expiry and unavailability, renders
 plain text, and limits its tail to 256 KiB/512 entries with an explicit discarded-range notice.

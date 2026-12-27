@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { AppRegistry, AppServices, ResourceIdentity } from './contracts'
 import {
   matchRoute,
+  movedPath,
   pageKey,
   readWorkspaceSearch,
   resourceRoute,
@@ -33,13 +34,13 @@ export function useConsoleNavigation(
   scopeKey: string,
   onLeave: () => void,
 ) {
-  const readLocation = useCallback(
-    () => ({
-      route: matchRoute(views, window.location.pathname, window.location.search),
-      search: window.location.search,
-    }),
-    [views],
-  )
+  const readLocation = useCallback(() => {
+    const { pathname, search, hash } = window.location
+    const moved = movedPath(views, pathname, hash)
+    // Before anything reads the address: the entry of the old one becomes that of the new one.
+    if (moved) window.history.replaceState(window.history.state, '', moved + search)
+    return { route: matchRoute(views, moved ?? pathname, search), search }
+  }, [views])
   const [location, setLocation] = useState(readLocation)
   const { route } = location
   const view = views.find(({ id }) => id === viewIdOf(route))
@@ -100,8 +101,10 @@ export function useConsoleNavigation(
         '',
         url,
       )
-      entry.current = { url: url.href, index }
-      setLocation(readLocation())
+      const next = readLocation()
+      // Not the requested address, which a moved section has replaced by now.
+      entry.current = { url: window.location.href, index }
+      setLocation(next)
       // The browser reports a changed fragment only for its own navigation.
       if (url.hash !== oldUrl.hash)
         window.dispatchEvent(

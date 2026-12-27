@@ -90,6 +90,11 @@ export interface ResourcePages {
      * each of its entries, at `<id>/<section>/<item>`.
      */
     sections: readonly { id: string; label: string; items?: boolean }[]
+    /**
+     * Where a section of an earlier address is now. The console opens the new place and replaces the
+     * address, so Back does not return to the old one.
+     */
+    moved?: (section: string, fragment: string) => { section: string; item?: string } | undefined
   }
 }
 
@@ -130,7 +135,7 @@ export interface AppCommand {
   surface?: 'palette' | 'both'
   available?: (
     context: Pick<AppServices, 'auth' | 'tenant' | 'resourceTypes'> & {
-      location: Pick<AppServices['navigation'], 'viewId' | 'search'>
+      location: Pick<AppServices['navigation'], 'viewId' | 'route' | 'search'>
     },
   ) => boolean
   run: (services: AppServices) => void

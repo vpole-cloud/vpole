@@ -583,7 +583,8 @@ function HostnameOwner({ item, active }: { item: DomainZoneBindingUsage; active:
               href={navigation.resourceHref({
                 resourceTypeId: item.binding.resourceType,
                 resourceId: item.binding.resourceId,
-                section: item.binding.resourceType === 'pole/web-service' ? 'domains' : undefined,
+                section:
+                  item.binding.resourceType === 'pole/web-service' ? 'configuration' : undefined,
               })}
             >
               {item.resourceDisplayName}

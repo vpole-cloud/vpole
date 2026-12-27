@@ -44,6 +44,7 @@ function Item({ id, section, item }: { id: string; section: string; item?: strin
       <a href={navigation.href('items', id, 'runs', 'run-1')}>Run 1</a>
       <a href={navigation.href('items', 'b')}>Next item</a>
       <a href="#details">Details</a>
+      <a href="/items/a/history">History</a>
       <button onClick={() => setFirstSearch(new URLSearchParams('page=2'))}>Filter</button>
       <button onClick={() => current.openPageIn('beta')}>Look in beta</button>
       <button
@@ -78,6 +79,10 @@ const registry = createAppRegistry([
               { id: 'settings', label: 'Settings' },
               { id: 'runs', label: 'Runs', items: true },
             ],
+            moved: (section, fragment) =>
+              section === 'history'
+                ? { section: 'runs', ...(fragment && { item: fragment }) }
+                : undefined,
           },
         },
         access: 'tenant',
@@ -187,6 +192,22 @@ it('gives an entry of a section its own page of the same resource', async () => 
   await travel(-1)
   expect(main()).toContain('Item a / overview / alpha / draft:typed')
   expect(container.querySelector('dialog')).toBeNull()
+})
+
+it('opens the new place of a moved section, also from a link, and Back passes the old one', async () => {
+  await open('/items/a/history?page=2#run-1')
+  expect(main()).toContain('Item a / runs (run-1)')
+  expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+    '/items/a/runs/run-1?page=2',
+  )
+  await click('Settings')
+  await click('History')
+  expect(window.location.pathname).toBe('/items/a/runs')
+  expect(main()).toContain('Item a / runs / alpha')
+  await travel(-1)
+  expect(window.location.pathname).toBe('/items/a/settings')
+  await travel(1)
+  expect(window.location.pathname).toBe('/items/a/runs')
 })
 
 it('asks before Back leaves a resource with a draft, and restores its address', async () => {

@@ -13,6 +13,3 @@ export function imageDescription(spec: WebServiceSpec): string {
     ? `${repository}@${spec.imageAuthority.digest}`
     : `${repository}:${spec.image.tag}`
 }
-
-export const hasBuildImageAuthority = (spec: WebServiceSpec) =>
-  Boolean(spec.imageAuthority && spec.imageAuthority.mode !== 'Direct')

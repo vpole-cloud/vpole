@@ -83,10 +83,7 @@ export type {
   WebServiceDeploymentEndpoint,
   WebServiceDeploymentIngress,
   WebServiceDeployment,
-  WebServiceReleaseDeployment,
-  WebServiceRelease,
   WebServiceRecoveryResponse,
-  WebServiceReleaseHistory,
   WebServiceInput,
   WebServiceScale,
 } from './modules/web-services/types'

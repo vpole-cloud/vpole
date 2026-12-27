@@ -138,24 +138,18 @@ public sealed class MultiClusterWebServiceE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
             await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
-            await page.GotoAsync(fixture.ConsoleUrl("web-services", webServiceB, "operations"));
+            await page.GotoAsync(fixture.ConsoleUrl("web-services", webServiceB, "logs"));
             var failedTarget = page.GetByTestId($"operation-row-{RequiredString(failedB, "deploymentId")}");
             await Assertions.Expect(failedTarget).ToHaveCountAsync(1);
             await Assertions.Expect(failedTarget).ToContainTextAsync("DeploymentTargetDisabled");
             Assert.Equal(1, await page.Locator("[data-testid^='operation-row-']:visible").CountAsync());
 
-            await failedTarget.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Retry this apply", Exact = true })
-                .ClickAsync();
-            var confirmation = page.GetByRole(AriaRole.Dialog);
-            await Assertions.Expect(confirmation).ToContainTextAsync(RequiredString(failedB, "deploymentId"));
             await SetTargetEnabledAsync(enabled: true, cancellationToken);
             targetEnabled = true;
+            // The notice above the sections names the failure and offers the only retry of the page.
             var retryResponse = await page.RunAndWaitForResponseAsync(
-                () => confirmation.GetByRole(
-                        AriaRole.Button,
-                        new LocatorGetByRoleOptions { Name = "Retry selected operation", Exact = true })
+                () => page.Locator("#app-content")
+                    .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Retry now", Exact = true })
                     .ClickAsync(),
                 response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath ==
                     $"/api/v1/resource-deployments/{RequiredString(failedB, "deploymentId")}/retry");

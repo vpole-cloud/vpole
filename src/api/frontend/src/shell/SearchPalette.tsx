@@ -30,7 +30,7 @@ export function SearchPalette({
         auth: services.auth,
         tenant: services.tenant,
         resourceTypes,
-        location: { viewId: navigation.viewId, search: navigation.search },
+        location: navigation,
       }) ??
         true) &&
       command.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),

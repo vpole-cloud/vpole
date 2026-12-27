@@ -94,7 +94,7 @@ and WebService rollout confirmation controls retention of previous Secret projec
 The full WebService delegates image ownership to `mixed-build`. GitOps can finish configuration in
 `AwaitingFirstArtifact`; placements and HTTP routes remain inert until an artifact is available.
 
-Open that WebService's Builds section and explicitly select **Build**. The job resolves the current
+Open that WebService's Configuration section and explicitly select **Build and deploy**. The job resolves the current
 application branch once, records its immutable SHA and Dockerfile/configuration input, then publishes
 and promotes an immutable digest through the existing build workflow. That application SHA is
 independent of the manifest commit. A newer build generation or changed association prevents a late

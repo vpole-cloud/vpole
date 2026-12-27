@@ -15,7 +15,6 @@ import {
   operation,
   registration,
   runtimeCell,
-  serviceRelease,
   storageProfile,
 } from '../ui-tests/support/resources'
 import { member } from '../ui-tests/support/members'
@@ -33,6 +32,7 @@ import {
   type SandboxResources,
 } from './resources'
 import type { SandboxState } from './state'
+import { changesOf } from './webServiceChanges'
 
 const v1 = '/api/v1'
 
@@ -405,19 +405,31 @@ export const tenantReads = (
   const services = `${v1}/web-services`
   api.on('GET', services, (request) => ({ body: listing(request, listed.services) }))
   byId(api, services, known.services)
+  const changes = (service: (typeof known.services)[number]) =>
+    changesOf(service, known.jobs, stateOf(state.deployments, service.id).release)
   byId(
     api,
     services,
     known.services,
     (service, request) => ({
-      activeRevision: service.activeRevision,
-      releases: listing(request, [
-        serviceRelease(service, { id: `${service.id}-release-2`, ...deployment.release }),
-        serviceRelease(service, { action: 'Create' }),
-      ]),
+      ...cursorListing(
+        request,
+        changes(service).map(({ change }) => change),
+      ),
+      buildsIncluded: true,
     }),
-    '/releases',
+    '/changes',
   )
+  api.on('GET', new RegExp(`^${services}/[^/]+/changes/[^/]+$`), (request) => {
+    const service = known.services.find(({ id }) => id === idAt(request, 4))
+    const wanted = idAt(request, 6)
+    const found =
+      service &&
+      changes(service).find(({ change }) =>
+        wanted === 'current' ? change.release?.isCurrent : change.id === wanted,
+      )
+    return found ? { body: found } : notFound
+  })
   byId(
     api,
     services,

@@ -33,7 +33,7 @@ export function PostgresConnect({
       )}
       <p className="field__hint">
         The address works only inside the cluster: for resources connected to this database and
-        through Private Access. Connect a web service to it in the Dependencies section of that
+        through Private Access. Connect a web service to it in the Connections section of that
         service.
       </p>
       {canReveal ? (

@@ -228,19 +228,21 @@ test('a created resource opens although nothing is stored', async ({ page }) => 
 
 test('the panel changes content, user and deployments', async ({ page }) => {
   await page.goto('/web-services')
-  await expect(page.getByText('3 services')).toBeVisible()
+  const names = page.getByTestId(/^resource-row-/)
+  await expect(names).toHaveCount(3)
 
   await select(page, 'Content', 'many')
-  await expect(page.getByText('63 services')).toBeVisible()
   await page.getByRole('main').getByRole('button', { name: 'Next page' }).click()
   await expect(page.getByRole('main').getByText('Page 2 of 8')).toBeVisible()
   await page.getByRole('main').getByPlaceholder('Find by name').fill('worker-60')
   await page.getByRole('main').getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(page.getByText('1 services')).toBeVisible()
+  await expect(names).toHaveCount(1)
 
   await select(page, 'User', 'viewer')
   await expectTenant(page, 'tenant-a')
-  await expect(page.getByRole('button', { name: 'New service' })).toHaveCount(0)
+  // The search stays in the address, so a reload keeps it.
+  await expect(names).toHaveCount(1)
+  await expect(page.getByRole('link', { name: 'New service' })).toHaveCount(0)
 
   await select(page, 'Deployments', 'failed')
   await page.goto('/postgres/pg-orders')
@@ -266,9 +268,10 @@ test('a failing API takes effect without a reload and keeps the console signed i
   page,
 }) => {
   await page.goto('/web-services')
-  await expect(page.getByText('3 services')).toBeVisible()
+  await expect(page.getByTestId(/^resource-row-/)).toHaveCount(3)
   await select(page, 'API', 'failing')
-  await page.getByRole('button', { name: 'Refresh web services' }).click()
+  await page.getByRole('main').getByPlaceholder('Find by name').fill('checkout')
+  await page.getByRole('main').getByRole('button', { name: 'Search', exact: true }).click()
   await expect(page.getByText('The sandbox API is set to fail.').first()).toBeVisible()
   await page.reload()
   await expectTenant(page, 'tenant-a')

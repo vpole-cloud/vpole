@@ -325,12 +325,15 @@ for (const [type, path] of [
     await expect(chosenGroup(page)).toHaveText('Applications')
   })
 
-test('the creation tab forgets its group when it is closed', async ({ page, api }) => {
+test('a creation page opened again without a group forgets the one before', async ({
+  page,
+  api,
+}) => {
   twoGroups(api)
   await page.goto(`/web-services/new?group=${group.id}`)
   await expect(chosenGroup(page)).toHaveText('Shop')
-  await page.getByRole('button', { name: 'Close New service' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Web services' }).click()
   await expect(page).toHaveURL('/web-services')
-  await page.getByRole('button', { name: 'New service' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'New service' }).click()
   await expect(chosenGroup(page)).toHaveText('Applications')
 })

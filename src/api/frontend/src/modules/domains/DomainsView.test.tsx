@@ -415,7 +415,7 @@ it('separates create and ownership, links resource/group and shows target failur
   const owner = [...container.querySelectorAll<HTMLAnchorElement>('a')].find(
     (item) => item.textContent === 'Application',
   )!
-  expect(owner.pathname).toMatch(/^\/web-services\/[^/]+\/domains$/)
+  expect(owner.pathname).toMatch(/^\/web-services\/[^/]+\/configuration$/)
   expect(
     [...container.querySelectorAll<HTMLButtonElement>('button')].find(
       (item) => item.textContent === 'Remove reservation',

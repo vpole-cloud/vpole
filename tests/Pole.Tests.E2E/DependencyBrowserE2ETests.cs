@@ -230,7 +230,7 @@ public sealed class DependencyBrowserE2ETests(
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
             await LoginAsync(page);
-            await page.GotoAsync(fixture.ConsoleUrl("web-services", appId, "dependencies"));
+            await page.GotoAsync(fixture.ConsoleUrl("web-services", appId, "connections"));
             var content = page.Locator("#app-content");
             await content.GetByRole(
                     AriaRole.Heading,
@@ -266,7 +266,7 @@ public sealed class DependencyBrowserE2ETests(
                 (await content.GetByLabel("Environment name")
                     .EvaluateAllAsync<string[]>("elements => elements.map(element => element.value)")).Order(
                     StringComparer.Ordinal));
-            await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Application dependencies", "Dependencies");
+            await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Application dependencies", "Connections");
 
             await WaitProbeAsync(groupId, appName, "ConnectionRejected", "ConnectionRejected", ct);
 
@@ -347,7 +347,7 @@ public sealed class DependencyBrowserE2ETests(
             await WaitProbeAsync(groupId, appName, "Succeeded", "Succeeded", ct);
             await ReloadDependenciesAsync(page, appId);
             await Assertions.Expect(content.GetByLabel("Environment name")).ToHaveCountAsync(8);
-            await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Application dependencies", "Dependencies");
+            await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Application dependencies", "Connections");
             await content.GetByRole(
                     AriaRole.Button,
                     new LocatorGetByRoleOptions { Name = "Disconnect network access", Exact = true })
@@ -600,7 +600,7 @@ public sealed class DependencyBrowserE2ETests(
     private static async Task ReloadDependenciesAsync(IPage page, string resourceId)
     {
         await page.ReloadAsync();
-        await BrowserWorkspaceReadiness.AssertAsync(page, resourceId, "Application dependencies", "Dependencies");
+        await BrowserWorkspaceReadiness.AssertAsync(page, resourceId, "Application dependencies", "Connections");
     }
 
     private static async Task AddSecretReferenceAsync(

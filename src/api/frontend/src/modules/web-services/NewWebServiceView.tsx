@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { hasHealthyCurrentQueryData, usableStatus } from '../../data/hasHealthyCurrentQueryData'
 import { fetchIsolationScopes } from '../../api'
 import { eligibilityKeys } from '../../data/queryKeys'
@@ -19,8 +19,6 @@ import type { LoadStatus, ResourceGroup, SourceRepository } from '../../types'
 import { ClusterPauseNotice } from '../../ui/ClusterPauseNotice'
 import { Button, EmptyState, Notice, Field } from '../../ui/components'
 import { GitSourcePicker } from './GitSourcePicker'
-import { createId } from './workspaceState'
-import type { ServiceSection } from './workspaceState'
 import { accessDenied } from '../../shell/permissions'
 import { gitProviderPermissions } from '../platform/permissions'
 import { resourceGroupPermissions } from '../resource-groups/permissions'
@@ -32,15 +30,13 @@ export function NewWebServiceView({
   groupsError,
   onRefreshGroups,
   onCreated,
-  onDirtyChange,
   active = true,
 }: {
   groups: ResourceGroup[]
   groupsStatus?: LoadStatus
   groupsError?: string
   onRefreshGroups?: () => Promise<unknown>
-  onCreated: (id: string, open: boolean, section?: ServiceSection) => void
-  onDirtyChange: (id: string, dirty: boolean) => void
+  onCreated: (id: string, section?: string) => void
   active?: boolean
 }) {
   const { api, notifications, navigation, tenant } = useAppServices()
@@ -91,22 +87,17 @@ export function NewWebServiceView({
   )
   const creation = useWebServiceCreation((id, mode) => {
     setDirty(false)
+    onCreated(id, mode === 'git' ? 'deployments' : undefined)
+    // Opening a page clears the last message.
     notifications.publish(
-      mode === 'git'
-        ? 'Git build queued. Inspect Builds for progress and Deployments for reconciliation results.'
-        : 'Service configuration accepted.',
+      mode === 'git' ? 'The first build was started.' : 'Service configuration accepted.',
     )
-    onCreated(id, true, mode === 'git' ? 'builds' : undefined)
   })
   const createdId = creation.accepted.serviceId
   const deliveryError = creation.error instanceof Error ? creation.error.message : ''
   const hasDraft =
     !createdId && (dirty || Boolean(source) || Boolean(technicalName) || Boolean(dockerfile))
   useUnsavedChanges(hasDraft, 'New service')
-  useEffect(() => {
-    onDirtyChange(createId, hasDraft)
-    return () => onDirtyChange(createId, false)
-  }, [hasDraft, onDirtyChange])
   return (
     <div className="web-service-editor">
       <section className="panel delivery-choice">
@@ -232,8 +223,11 @@ export function NewWebServiceView({
               </Button>
             )}
             {createdId && (
-              <Button disabled={creation.busy} onClick={() => onCreated(createdId, true, 'builds')}>
-                Open service builds
+              <Button
+                disabled={creation.busy}
+                onClick={() => onCreated(createdId, 'configuration')}
+              >
+                Open the service
               </Button>
             )}
           </div>

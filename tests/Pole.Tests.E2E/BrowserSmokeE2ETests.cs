@@ -211,7 +211,7 @@ public sealed class BrowserSmokeE2ETests(
                     response.Request.Method == HttpMethod.Get.Method && new Uri(response.Url).AbsolutePath.EndsWith(
                         "/isolation-scopes",
                         StringComparison.Ordinal));
-                await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New service", Exact = true })
+                await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "New service", Exact = true })
                     .ClickAsync();
                 var serviceName = $"{servicePrefix}-{name}";
                 await page.GetByLabel("Name", new PageGetByLabelOptions { Exact = true }).FillAsync(serviceName);
@@ -248,9 +248,7 @@ public sealed class BrowserSmokeE2ETests(
                 resources.Defer(
                     $"delete browser-created service '{serviceId}'",
                     token => DeleteWebServiceAsync(serviceId, tenantId, token));
-                await page.GetByRole(
-                        AriaRole.Heading,
-                        new PageGetByRoleOptions { Name = "Service overview", Exact = true })
+                await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Running now", Exact = true })
                     .WaitForAsync();
                 await fixture.WaitForNamespaceCreationAsync(resourceGroupId, cancellation.Token, tenantId: tenantId);
                 await WaitForImageDeploymentAsync(
@@ -259,38 +257,24 @@ public sealed class BrowserSmokeE2ETests(
                     serviceName,
                     tenantId,
                     cancellation.Token);
-                await page.GetByRole(
-                        AriaRole.Button,
-                        new PageGetByRoleOptions { Name = "Refresh service details", Exact = true })
-                    .ClickAsync();
-                await page.GetByText("Deployed", new PageGetByTextOptions { Exact = true }).WaitForAsync();
+                await Assertions.Expect(content.GetByTestId("deployment-status"))
+                    .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
                 await ExpectWorkspaceAsync(page, "overview", serviceId);
-                await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Deployments", Exact = true })
-                    .ClickAsync();
-                await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Deployment", Exact = true })
-                    .WaitForAsync();
+                await page.OpenServiceSectionAsync("Deployments");
+                await ExpectWorkspaceAsync(page, "deployments", serviceId);
                 Assert.Equal(
                     0,
                     await page.GetByRole(
                             AriaRole.Heading,
-                            new PageGetByRoleOptions { Name = "Service overview", Exact = true })
+                            new PageGetByRoleOptions { Name = "Running now", Exact = true })
                         .CountAsync());
-                await ExpectWorkspaceAsync(page, "deployments", serviceId);
-                await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Configuration", Exact = true })
-                    .ClickAsync();
+                await page.OpenServiceSectionAsync("Configuration");
                 await page.GetByLabel("Environment variables").FillAsync("UI_REVIEW=true");
                 var configurationUrl = page.Url;
                 Assert.Equal(fixture.ConsoleUrl("web-services", serviceId, "configuration"), configurationUrl);
                 await page.ExpectTenantAsync(tenantId);
-                var beforeRenewal = await page.RunAndWaitForResponseAsync(
-                    () => page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = "Refresh service details", Exact = true })
-                        .ClickAsync(),
-                    response => response.Request.Method == HttpMethod.Get.Method &&
-                        new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{serviceId}");
-                var priorAuthorization
-                    = (await beforeRenewal.Request.AllHeadersAsync()).GetValueOrDefault("authorization");
+                var priorAuthorization = await ReadDeploymentsAuthorizationAsync(page, serviceId);
+                await page.OpenServiceSectionAsync("Configuration");
                 // Force a real refresh through the Vite-served singleton; return no credentials.
                 var refreshResponse = await page.RunAndWaitForResponseAsync(
                     async () => Assert.True(
@@ -306,44 +290,23 @@ public sealed class BrowserSmokeE2ETests(
                 Assert.True(refreshResponse.Ok, "Browser token renewal failed.");
                 Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
                 Assert.Equal(configurationUrl, page.Url);
-                var afterRenewal = await page.RunAndWaitForResponseAsync(
-                    () => page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = "Refresh service details", Exact = true })
-                        .ClickAsync(),
-                    response => response.Request.Method == HttpMethod.Get.Method &&
-                        new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{serviceId}");
-                var renewedAuthorization
-                    = (await afterRenewal.Request.AllHeadersAsync()).GetValueOrDefault("authorization");
+                var renewedAuthorization = await ReadDeploymentsAuthorizationAsync(page, serviceId);
                 Assert.True(
                     !string.IsNullOrWhiteSpace(renewedAuthorization) && renewedAuthorization != priorAuthorization,
                     "The resource read did not use renewed browser credentials.");
+                await page.OpenServiceSectionAsync("Configuration");
                 Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
                 await page.GoBackAsync();
-                await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Deployment", Exact = true })
-                    .WaitForAsync();
+                await ExpectWorkspaceAsync(page, "deployments", serviceId);
                 await page.GoForwardAsync();
                 Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
                 Assert.Equal(configurationUrl, page.Url);
                 await ExpectWorkspaceAsync(page, "configuration", serviceId);
-                var workspaceTabs = page.GetByRole(
-                    AriaRole.Tablist,
-                    new PageGetByRoleOptions { Name = "Web service workspace", Exact = true });
-                var resourceTab = workspaceTabs.GetByRole(
-                    AriaRole.Tab,
-                    new LocatorGetByRoleOptions { Name = serviceName });
-                await resourceTab.FocusAsync();
-                await page.Keyboard.PressAsync("Home");
-                await workspaceTabs.GetByRole(
-                        AriaRole.Tab,
-                        new LocatorGetByRoleOptions { Name = "All services", Exact = true })
-                    .WaitForAsync();
-                await page.Keyboard.PressAsync("End");
-                Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
-                await page.Keyboard.PressAsync("Delete");
+                // Leaving the service, unlike opening another section, would lose the draft.
+                await page.OpenServiceListAsync();
                 var dirtyDialog = page.GetByRole(
                     AriaRole.Dialog,
-                    new PageGetByRoleOptions { Name = $"Discard changes to {serviceName}?", Exact = true });
+                    new PageGetByRoleOptions { Name = "Discard unsaved changes?", Exact = true });
                 await dirtyDialog.WaitForAsync();
                 Assert.True(
                     await dirtyDialog
@@ -351,6 +314,7 @@ public sealed class BrowserSmokeE2ETests(
                         .EvaluateAsync<bool>("element => element === document.activeElement"));
                 await page.Keyboard.PressAsync("Escape");
                 await dirtyDialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+                Assert.Equal(configurationUrl, page.Url);
                 Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
                 var updateResponse = await page.RunAndWaitForResponseAsync(
                     () => page.GetByRole(
@@ -360,7 +324,6 @@ public sealed class BrowserSmokeE2ETests(
                     response => response.Request.Method == HttpMethod.Put.Method &&
                         new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{serviceId}");
                 Assert.True(updateResponse.Ok, $"Browser configuration update returned HTTP {updateResponse.Status}.");
-                await resourceTab.WaitForAsync();
                 var acceptedUpdate = await updateResponse.JsonAsync() ??
                     throw new InvalidOperationException("Service update response was empty.");
                 await WaitForImageDeploymentAsync(
@@ -371,26 +334,15 @@ public sealed class BrowserSmokeE2ETests(
                     cancellation.Token,
                     acceptedUpdate.GetProperty("resourceRevision").GetInt64(),
                     new Dictionary<string, string> { ["UI_REVIEW"] = "true" });
-                await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Builds", Exact = true })
-                    .ClickAsync();
                 await page.GetByRole(
                         AriaRole.Heading,
                         new PageGetByRoleOptions { Name = "Source builds", Exact = true })
                     .WaitForAsync();
-                await ExpectWorkspaceAsync(page, "builds", serviceId);
-                await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "Configuration", Exact = true })
-                    .ClickAsync();
-                // The URL opens this resource even without stored workspace references.
-                await page.EvaluateAsync(
-                    "Object.keys(localStorage).filter(key => key.startsWith('pole.web-services.workspace.')).forEach(key => localStorage.removeItem(key))");
+                // The address alone opens this section of this service.
                 await page.ReloadAsync();
-                await page.GetByRole(
-                        AriaRole.Heading,
-                        new PageGetByRoleOptions { Name = "Service configuration", Exact = true })
-                    .WaitForAsync();
+                await ExpectWorkspaceAsync(page, "configuration", serviceId);
                 Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
-                await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "All services", Exact = true })
-                    .ClickAsync();
+                await page.OpenServiceListAsync();
                 await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
                     .WaitForAsync();
                 if (previousServiceName is not null)
@@ -399,19 +351,12 @@ public sealed class BrowserSmokeE2ETests(
                             AriaRole.Link,
                             new LocatorGetByRoleOptions { Name = previousServiceName, Exact = true })
                         .ClickAsync();
-                    Assert.Equal(3, await workspaceTabs.GetByRole(AriaRole.Tab).CountAsync());
-                    await page.GetByRole(
+                    await content.GetByRole(
                             AriaRole.Heading,
-                            new PageGetByRoleOptions { Name = "Service overview", Exact = true })
+                            new LocatorGetByRoleOptions { Name = previousServiceName, Exact = true })
                         .WaitForAsync();
-                    Assert.True(
-                        await workspaceTabs.EvaluateAsync<bool>(
-                            "element => { const tab = element.querySelector('[aria-selected=\"true\"]').parentElement.getBoundingClientRect(); const strip = element.getBoundingClientRect(); return tab.left >= strip.left - 1 && tab.right <= strip.right + 1; }"),
-                        "The active resource tab and its close control must stay within the tab strip.");
-                    await resourceTab.ClickAsync();
-                    Assert.Equal("UI_REVIEW=true", await page.GetByLabel("Environment variables").InputValueAsync());
-                    await page.GetByRole(AriaRole.Tab, new PageGetByRoleOptions { Name = "All services", Exact = true })
-                        .ClickAsync();
+                    await ExpectWorkspaceAsync(page, "overview");
+                    await page.OpenServiceListAsync();
                 }
 
                 await page.GotoAsync($"{fixture.ConsoleUrl("web-services")}?pageSize=1&search={servicePrefix}");
@@ -457,15 +402,14 @@ public sealed class BrowserSmokeE2ETests(
                     .ClickAsync();
                 await page.GetByRole(
                         AriaRole.Combobox,
-                        new PageGetByRoleOptions { Name = "Services per page", Exact = true })
+                        new PageGetByRoleOptions { Name = "Web services per page", Exact = true })
                     .SelectOptionAsync("8");
                 await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
                     .WaitForAsync();
                 await ExpectWorkspaceAsync(page, "catalog", ConsoleAddress.List);
-                var deleteButton = page.GetByRole(
-                    AriaRole.Button,
-                    new PageGetByRoleOptions { Name = $"Delete {serviceName}", Exact = true });
-                await deleteButton.ClickAsync();
+                await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
+                    .ClickAsync();
+                await page.ChooseServiceActionAsync("Delete service");
                 var dialog = page.GetByRole(
                     AriaRole.Dialog,
                     new PageGetByRoleOptions { Name = $"Delete {serviceName}?", Exact = true });
@@ -476,7 +420,7 @@ public sealed class BrowserSmokeE2ETests(
                         .EvaluateAsync<bool>("element => element === document.activeElement"));
                 await page.Keyboard.PressAsync("Escape");
                 await dialog.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
-                Assert.True(await deleteButton.EvaluateAsync<bool>("element => element === document.activeElement"));
+                await Assertions.Expect(page.ServiceActions()).ToBeFocusedAsync();
 
                 // The map on Overview names every resource of the group.
                 await page.GotoAsync(fixture.ConsoleUrl("resource-groups", resourceGroupId));
@@ -493,16 +437,10 @@ public sealed class BrowserSmokeE2ETests(
                     .ClickAsync();
                 await content.GetByRole(
                         AriaRole.Heading,
-                        new LocatorGetByRoleOptions { Name = "Service overview", Exact = true })
+                        new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
                     .WaitForAsync();
+                await ExpectWorkspaceAsync(page, "overview", serviceId);
                 Assert.Equal(fixture.ConsoleUrl("web-services", serviceId), page.Url);
-                Assert.Equal(
-                    1,
-                    await page.GetByRole(
-                            AriaRole.Tablist,
-                            new PageGetByRoleOptions { Name = "Web service workspace", Exact = true })
-                        .GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = serviceName, Exact = true })
-                        .CountAsync());
                 var native = await fixture.GetWebServiceDeploymentAsync(
                     resourceGroupId,
                     serviceName,
@@ -542,6 +480,16 @@ public sealed class BrowserSmokeE2ETests(
         });
     }
 
+    /// <summary>Opens the deployments, which reads them, and returns the credentials of that read.</summary>
+    private static async Task<string?> ReadDeploymentsAuthorizationAsync(IPage page, string serviceId)
+    {
+        var response = await page.RunAndWaitForResponseAsync(
+            () => page.OpenServiceSectionAsync("Deployments"),
+            response => response.Request.Method == HttpMethod.Get.Method &&
+                new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{serviceId}/changes");
+        return (await response.Request.AllHeadersAsync()).GetValueOrDefault("authorization");
+    }
+
     private static async Task ExpectWorkspaceAsync(
         IPage page,
         string section,
@@ -553,8 +501,8 @@ public sealed class BrowserSmokeE2ETests(
             "group-create" => "New resource group",
             "group-configuration" => "Edit resource group",
             "create" => "Create a web service",
-            "overview" => "Service overview",
-            "deployments" => "Deployment",
+            "overview" => "Running now",
+            "deployments" => "Create the service",
             "configuration" => "Service configuration",
             "builds" => "Source builds",
             _ => "Web services",
@@ -825,7 +773,8 @@ public sealed class BrowserSmokeE2ETests(
         JourneyService replacement;
         using (_timings.Measure("e2e.image.recreate"))
         {
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New service", Exact = true })
+            await page.GotoAsync(fixture.ConsoleUrl("web-services"));
+            await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "New service", Exact = true })
                 .ClickAsync();
             await page.GetByLabel("Name", new PageGetByLabelOptions { Exact = true }).FillAsync(mobile.Name);
             await page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Resource group" })
@@ -853,7 +802,7 @@ public sealed class BrowserSmokeE2ETests(
                 "delete recreated image service",
                 cleanup => DeleteWebServiceAsync(replacementId, tenantId, cleanup));
             Assert.NotEqual(mobile.Id, replacementId);
-            await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Service overview", Exact = true })
+            await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Running now", Exact = true })
                 .WaitForAsync();
             Assert.Equal(replacementId, ConsoleAddress.Page(page.Url));
             await page.ExpectTenantAsync(tenantId);
@@ -901,10 +850,8 @@ public sealed class BrowserSmokeE2ETests(
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        await page.GotoAsync(fixture.ConsoleUrl("web-services"));
-        await page.Locator("#app-content")
-            .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = $"Delete {name}", Exact = true })
-            .ClickAsync();
+        await page.GotoAsync(fixture.ConsoleUrl("web-services", id));
+        await page.ChooseServiceActionAsync("Delete service");
         var dialog = page.GetByRole(
             AriaRole.Dialog,
             new PageGetByRoleOptions { Name = $"Delete {name}?", Exact = true });

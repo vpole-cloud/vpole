@@ -132,6 +132,8 @@ export interface ObservedWorkloadPod {
   currentGeneration: boolean
   restartCount: number
   reasons: string[]
+  /** The release of a web service that the pod runs; null when it is not known. */
+  releaseId: string | null
 }
 
 export type WorkloadObservation =

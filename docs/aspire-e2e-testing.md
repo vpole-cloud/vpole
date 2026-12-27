@@ -45,8 +45,8 @@ The suite covers:
 - asynchronous default-tenant creation through MongoDB transactions and RabbitMQ;
 - tenant isolation and GitHub App installation/OAuth flows against the local stub;
 - browser login, tenant selection, resource-group and image-service creation, observed Kubernetes
-  replica availability, configuration updates, independent catalog/create/resource sections,
-  draft retention, tab keyboard controls, reload and confirmation-dialog focus at desktop and
+  replica availability, configuration updates, independent list/create/service pages and sections,
+  draft retention, reload and confirmation-dialog focus at desktop and
   mobile viewports;
   resource-group pages, confirmation before a draft is lost, direct URLs/reload, and typed resource
   links from group contents;
@@ -55,7 +55,7 @@ The suite covers:
   Dockerfile authoring, source-build service creation without a placeholder image, BuildKit
   build/push, Harbor artifacts, Kubernetes deployment, and a visible failed-build result;
 - tenant-scoped global search and contextual commands, keyboard selection, focus restoration,
-  and reuse of the existing resource tab after opening a search result.
+  and the page that a search result opens.
 - PostgreSQL browser catalog/create/details/configuration, readable single-target placement,
   CloudNativePG provisioning, compute update/reload and administrator credential UI.
   The backup API journey creates two real Barman copies, reads the catalog after source deletion, and
@@ -326,10 +326,10 @@ removing the resource group and its namespace.
 Alpha while retaining ownership of Beta. It proves read-only controls and an actual forbidden
 mutation, dirty-form cancellation/confirmed tenant switching, and cancellation/clearing of a
 real runtime follow stream. A narrowly intercepted, already fetched real Alpha API response is
-released after switching to Beta; it cannot populate Beta's workspace or persistence.
+released after switching to Beta; it cannot populate Beta's pages or persistence.
 `HealthBrowserE2ETests` injects a browser read failure, retains explicitly stale operation state,
 and restores it by reading the real API again. `MultiClusterWebServiceE2ETests` confirms the exact
-failed service's retry through Operations and verifies its request revision and the unchanged
+failed service's retry with "Retry now" on its page and verifies its request revision and the unchanged
 native release/generations of the other service. It also checks that a second cluster is refused. The runtime relay test
 covers a real transport outage of the cluster independently of this browser read injection.
 

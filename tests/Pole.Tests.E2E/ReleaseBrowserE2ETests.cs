@@ -94,62 +94,56 @@ public sealed class ReleaseBrowserE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
             await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
-            await page.GotoAsync(Url(id, "releases"));
+            await page.GotoAsync(Url(id, "deployments"));
             var content = page.Locator("#app-content");
-            await Assertions.Expect(
-                    content.GetByText("Current desired revision 2.", new LocatorGetByTextOptions { Exact = false }))
-                .ToBeVisibleAsync();
+            await Assertions.Expect(page.Release(2)).ToBeVisibleAsync();
             // This fixture's target is isolated in its disposable Mongo/API graph. Keep the real
             // release Pending during reload, then allow the existing server retry to finish it.
             targetRestorationRequired = true;
             await SetTargetEnabledAsync(targetId, false, ct);
-            await content.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Redeploy current revision", Exact = true })
-                .ClickAsync();
+            await page.ChooseServiceActionAsync("Deploy again");
             var dialog = page.GetByRole(AriaRole.Dialog);
             await Assertions.Expect(
                     dialog.GetByText(
-                        "Redeploy reapplies current configuration.",
+                        "This applies the current configuration again as a new release.",
                         new LocatorGetByTextOptions { Exact = false }))
                 .ToBeVisibleAsync();
-            await dialog.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Confirm redeploy", Exact = true })
+            await dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Deploy again", Exact = true })
                 .ClickAsync();
             await WaitForPlacementFailureAsync(id, ct);
             await page.ReloadAsync();
-            var redeploy = content.Locator("[aria-label='Release revision 3']");
-            await Assertions.Expect(redeploy.GetByTestId("release-status"))
-                .ToHaveTextAsync("Pending", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
+            var redeploy = page.Release(3);
+            await Assertions.Expect(redeploy)
+                .ToContainTextAsync("trying again", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
             await Assertions.Expect(
                     redeploy.GetByRole(
                         AriaRole.Heading,
-                        new LocatorGetByRoleOptions { Name = "Revision 3 · Redeploy", Exact = true }))
+                        new LocatorGetByRoleOptions { Name = "Deploy again", Exact = true }))
                 .ToBeVisibleAsync();
             await SetTargetEnabledAsync(targetId, true, ct);
             targetRestorationRequired = false;
             await WaitForReleaseAsync(id, 3, "Succeeded", ct);
+            // The list follows the server by itself; it has no button to read it again.
+            await Assertions.Expect(redeploy)
+                .ToContainTextAsync(
+                    "1 of 1 instances ready",
+                    new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
             await content.GetByRole(
                     AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Refresh releases", Exact = true })
+                    new LocatorGetByRoleOptions { Name = "Roll back to this: release 1", Exact = true })
                 .ClickAsync();
-            await Assertions.Expect(redeploy.GetByTestId("release-status"))
-                .ToHaveTextAsync("Succeeded", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
-            await content.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Rollback to revision 1", Exact = true })
-                .ClickAsync();
-            dialog = page.GetByRole(AriaRole.Dialog);
+            dialog = page.GetByRole(
+                AriaRole.Dialog,
+                new PageGetByRoleOptions { Name = "Roll back to release 1?", Exact = true });
             await Assertions.Expect(
                     dialog.GetByText(
-                        "Database contents and Secret values are not restored.",
+                        "Data in databases and the values of secrets do not change back.",
                         new LocatorGetByTextOptions { Exact = false }))
                 .ToBeVisibleAsync();
             var rollbackResponse = await page.RunAndWaitForResponseAsync(
                 () => dialog.GetByRole(
                         AriaRole.Button,
-                        new LocatorGetByRoleOptions { Name = "Confirm rollback", Exact = true })
+                        new LocatorGetByRoleOptions { Name = "Roll back", Exact = true })
                     .ClickAsync(),
                 response => response.Request.Method == "POST" && response.Url.EndsWith(
                     $"/web-services/{id}/rollback",
@@ -159,21 +153,19 @@ public sealed class ReleaseBrowserE2ETests(
             // than cancel its in-flight request and then wait for a release that never existed.
             await Assertions.Expect(dialog)
                 .ToBeHiddenAsync(new LocatorAssertionsToBeHiddenOptions { Timeout = 30_000 });
+            var rollback = page.Release(4);
             await Assertions
                 .Expect(
-                    content.GetByRole(
+                    rollback.GetByRole(
                         AriaRole.Heading,
-                        new LocatorGetByRoleOptions { Name = "Revision 4 · Rollback", Exact = true }))
+                        new LocatorGetByRoleOptions { Name = "Roll back", Exact = true }))
                 .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
             await page.ReloadAsync();
             await WaitForReleaseAsync(id, 4, "Succeeded", ct);
-            await content.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Refresh releases", Exact = true })
-                .ClickAsync();
-            var rollback = content.Locator("[aria-label='Release revision 4']");
-            await Assertions.Expect(rollback.GetByTestId("release-status"))
-                .ToHaveTextAsync("Succeeded", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
+            await Assertions.Expect(rollback)
+                .ToContainTextAsync(
+                    "1 of 1 instances ready",
+                    new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
             var restored = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{id}", null, ct);
             Assert.Equal(4, restored.GetProperty("activeRevision").GetInt64());
             Assert.Equal(
@@ -187,7 +179,7 @@ public sealed class ReleaseBrowserE2ETests(
             var placement = restored.GetProperty("placement");
             Assert.Equal(1, placement.GetProperty("fixedReplicas").GetInt32());
             await WaitForReadyAsync(id, ct);
-            await page.GotoAsync(Url(id, "operations"));
+            await page.GotoAsync(Url(id, "logs"));
             await Assertions.Expect(content.GetByTestId("readiness-status"))
                 .ToHaveTextAsync("Ready", new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
         });

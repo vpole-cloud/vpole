@@ -35,7 +35,10 @@ export function peopleIn(records: readonly PlatformAuditRecord[]): Person[] {
  * How to call a person: the part before `@`, or the whole address when it could mean somebody else.
  * Without a complete list of people nobody knows whether it could, so the address stays whole.
  */
-export function personNames({ items, complete }: People, records: readonly PlatformAuditRecord[]) {
+export function personNames(
+  { items, complete }: People,
+  records: readonly Pick<PlatformAuditRecord, 'actor'>[],
+) {
   const addresses = new Map<string, Set<string>>()
   for (const { actor } of records) {
     const email = userOf(actor)?.email

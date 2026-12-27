@@ -17,7 +17,6 @@ import type {
   WebServiceSpec,
   WebServiceDeployment,
   WebServiceScale,
-  WebServiceReleaseHistory,
   WebServiceRecoveryResponse,
 } from './types'
 
@@ -225,28 +224,6 @@ export function updateWebService(
   )
 }
 
-export async function fetchWebServiceReleases(
-  apiBaseUrl: string,
-  id: string,
-  token?: string,
-  tenantId?: string,
-  signal?: AbortSignal,
-  pagination: { pageNumber?: number; pageSize?: number } = {},
-) {
-  const query = new URLSearchParams({
-    pageNumber: String(pagination.pageNumber ?? 1),
-    pageSize: String(pagination.pageSize ?? 10),
-  })
-  return releaseRequest<WebServiceReleaseHistory>(
-    apiBaseUrl,
-    id,
-    `/releases?${query}`,
-    token,
-    tenantId,
-    signal,
-  )
-}
-
 async function releaseRequest<T>(
   base: string,
   id: string,
@@ -273,7 +250,7 @@ async function releaseRequest<T>(
       response.status === 404 && code === 'resource-connections.not-found'
         ? 'The selected release uses a connection that was removed or that you cannot access.'
         : response.status === 409
-          ? 'Release state changed or recovery is no longer eligible. Refresh and review the selection again.'
+          ? 'The service has changed since you opened this question. Close it and look at the deployments again.'
           : response.status === 403
             ? 'Your role cannot perform release recovery.'
             : response.status === 404

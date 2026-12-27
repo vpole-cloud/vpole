@@ -718,27 +718,12 @@
   overflow-wrap: anywhere;
 }
 
-/* Resource workspaces keep inactive drafts mounted, while showing one task at a time. */
-.web-service-workspace {
-  display: grid;
-  gap: var(--space-5);
-  min-width: 0;
-}
 /* Blocks one below another: a view with tabs, and the cards of one tab. */
 .ui-stack {
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
-}
-.web-service-catalog,
-.web-service-resource {
-  display: grid;
-  min-width: 0;
-  gap: var(--space-5);
-}
-.web-service-resource > [role='tabpanel'] {
-  min-width: 0;
 }
 .web-service-editor {
   max-width: 900px;
@@ -755,29 +740,12 @@
   margin: 0 0 var(--space-1) !important;
   font-size: var(--text-small) !important;
 }
-.web-service-target-summary {
-  display: grid;
-  gap: var(--space-2);
-  margin-top: var(--space-5);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--color-line);
-}
-.web-service-target-summary > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  font-size: var(--text-small);
-}
 @media (max-width: 1100px) {
   .resource-groups-layout--wide-form {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 640px) {
-  .web-service-resource .ui-page-header p {
-    overflow-wrap: anywhere;
-  }
   .ui-page-header {
     flex-direction: column;
     align-items: stretch;
@@ -1090,22 +1058,6 @@
 }
 .runtime-diagnostics-viewer :is(h3, p, code) {
   overflow-wrap: anywhere;
-}
-.web-service-releases {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.web-service-releases .panel__header {
-  flex-wrap: wrap;
-}
-.release-record :is(p, code, a, h3),
-.web-service-releases .field__hint {
-  overflow-wrap: anywhere;
-}
-.release-record details > summary {
-  cursor: pointer;
-  margin: var(--space-3) 0;
 }
 
 /* What the backups of a database can bring back */

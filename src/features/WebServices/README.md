@@ -58,13 +58,14 @@ contents nor Secret versions/values. Image digest is recorded provenance; render
 the image tag, which can point to different bytes later. Source-build provenance exposes job and
 repository IDs for navigation; recovery trace/correlation IDs come from its actual update event.
 
-The resource workspace's Releases section pages bounded history, distinguishes Pending/Succeeded/
-Failed/Superseded, and shows actor/time, image and configuration/reference counts.
-It hides values and native failure messages. A retryable failure keeps a release Pending, also when
-the release starts while the deployment waits for a retry; Operations shows the current failure. Viewer can read history, while recovery requires
-a writer, explicit confirmation and a fresh revision. Polling and reconnect refresh persisted
-history; read failures retain the loaded page as stale, scope changes cancel and clear it, and
-conflict keeps the selected context until an explicit refresh and new confirmation.
+The Deployments section of the service page shows this history as [changes](#changes), one page at a
+time: who made each change and when, its build, release and rollout, and why it stopped. It hides values
+and native failure messages. A retryable failure keeps a release Pending, also when the release starts
+while the deployment waits for a retry; a notice above the sections shows the current failure. Viewer
+can read history, while recovery requires a writer, explicit confirmation and a fresh revision. Polling
+and reconnect refresh persisted history; read failures retain the loaded page as stale, and scope
+changes cancel and clear it. A conflict refuses the open question, which has to be closed and asked
+again about the current release.
 
 A change of the desired state advances one logical resource revision and updates the one deployment in
 the same transaction. A deployment that is being deleted gets no new release. Configuration
@@ -131,7 +132,7 @@ For example, use `nginxinc/nginx-unprivileged` instead of the stock `nginx` imag
 
 ## Application dependencies
 
-The WebService Dependencies tab exposes three independent persisted steps: a directed network
+The WebService Connections section exposes three independent persisted steps: a directed network
 connection, an optional Secret binding, and explicitly chosen application environment references.
 Reload reconstructs completed steps. Retrying one step does not undo the others or delete a shared
 database or Secret. Network policy `Applied` and Secret projection `Ready` acknowledge their own

@@ -14,6 +14,8 @@ const sameResource = (id: unknown, event: RealtimeChange) =>
   !event.resourceId || id === event.resourceId
 const sameGroup = (id: unknown, groupId?: string) => !groupId || !id || id === groupId
 const metadataProviders = new Set(['web-services', 'postgres', 'redis', 'seaweedfs'])
+/** What is known about one web service: the service, the list of its changes and one change. */
+const webServiceReads = ['detail', 'changes', 'change']
 const providerResourceTypes = {
   postgres: 'pole/postgresql',
   redis: 'pole/redis',
@@ -126,7 +128,7 @@ export function matchesPilotQuery(
       )
     return (
       namespace === 'web-services' &&
-      ['detail', 'releases'].includes(String(kind)) &&
+      webServiceReads.includes(String(kind)) &&
       (!event.resourceId || resourceId === event.resourceId)
     )
   }
@@ -139,7 +141,7 @@ export function matchesPilotQuery(
       )
     return (
       metadataProviders.has(String(namespace)) &&
-      ['detail', ...(namespace === 'web-services' ? ['releases'] : [])].includes(String(kind)) &&
+      (namespace === 'web-services' ? webServiceReads : ['detail']).includes(String(kind)) &&
       sameResource(resourceId, event)
     )
   }
@@ -150,6 +152,6 @@ export function matchesPilotQuery(
     (namespace === 'overview' ||
       (namespace === 'web-services' &&
         (kind === 'inventory' ||
-          (['detail', 'releases'].includes(String(kind)) && sameResource(resourceId, event)))))
+          (webServiceReads.includes(String(kind)) && sameResource(resourceId, event)))))
   )
 }
