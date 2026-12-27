@@ -57,7 +57,8 @@ internal sealed class TelemetryTestSetup(
     internal async Task<FeatureTestHost> StartAsync(
         Func<TelemetryDestinationChange, bool>? failOutbox = null,
         Func<string, bool>? gitOwns = null,
-        bool failEffectiveChanges = false)
+        bool failEffectiveChanges = false,
+        Action<IServiceCollection>? configure = null)
     {
         var host = await FeatureTestHost.StartAsync(
             new ConfigurationBuilder().Build(),
@@ -94,6 +95,7 @@ internal sealed class TelemetryTestSetup(
                 services.AddSingleton(mongo.Client);
                 services.AddSingleton(mongo.Database);
                 services.AddFeatureMigrations("pole.telemetry", typeof(TelemetrySchemaMigration).Assembly);
+                configure?.Invoke(services);
                 if (gitOwns is not null)
                     GitOwnedResources.ReplaceIn(services, gitOwns);
                 if (failOutbox is null && !failEffectiveChanges)

@@ -21,7 +21,7 @@ public sealed class TelemetryExporterTurns(
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
     /// <summary>A change that may give the exporter another configuration.</summary>
-    /// <param name="urgent">Access to a credential was revoked, and the exporter must not keep it.</param>
+    /// <param name="urgent">Access to a credential was revoked, or the cluster settings changed.</param>
     /// <param name="ct">Cancels the write.</param>
     public Task RecordChangeAsync(bool urgent, CancellationToken ct) =>
         UpdateAsync(schedule => schedule.Change(urgent, Now), ct);

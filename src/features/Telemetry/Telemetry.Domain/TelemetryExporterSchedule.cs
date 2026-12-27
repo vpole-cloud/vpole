@@ -7,7 +7,7 @@ namespace Pole.Features.Telemetry.Domain;
 
 /// <summary>
 ///     When the exporter gets its next configuration. Every new configuration restarts the exporter that all tenants
-///     share, so changes are collected first. A revoked credential does not wait.
+///     share, so changes are collected first. Urgent ones do not wait.
 /// </summary>
 /// <param name="Id">There is only one schedule.</param>
 /// <param name="Revision">Changes with every write.</param>

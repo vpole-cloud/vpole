@@ -54,7 +54,8 @@ GET /api/v1/platform/telemetry/collector
 
 | Problem                    | What to do                                                                                                                               |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `ClusterNotConfigured`     | Connect a cluster                                                                                                                        |
+| `ClusterNotConfigured`     | Connect a cluster. vPole then starts the exporter by itself                                                                              |
+| `ClusterDisabled`          | Enable the cluster. While it is disabled or being removed, the exporter is stopped                                                       |
 | `NetworkSourceMissing`     | Add the network source `telemetry/collector`                                                                                             |
 | `NetworkPolicyNotEnforced` | Attest NetworkPolicy enforcement in the cluster settings, after you have checked it                                                      |
 | `ClusterUnavailable`       | Check the connection, and whether vPole may read the namespaces of the collector                                                         |
@@ -84,6 +85,7 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
   StatefulSet `vpole-telemetry-exporter`. Its volumes and the data that waits there go with it, and vPole creates it again.
 - **Changes** of destinations, bindings and credentials reach the exporter together, after ten quiet seconds and at most a
   minute after the first one. Its pods are replaced one at a time, at most every two minutes.
+- **Changed cluster settings**, such as the network source or an allowed address, take effect within seconds.
 - **Revoked access to a Secret** does not wait for the two minutes. The old configuration is deleted at once, and old pods that
   still run after five minutes are deleted too.
 - **Wrong settings.** When the collector does not start with a destination, vPole leaves that destination out and tries it

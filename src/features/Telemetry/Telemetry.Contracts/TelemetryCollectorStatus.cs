@@ -9,7 +9,11 @@ namespace Pole.Features.Telemetry.Contracts;
 [JsonConverter(typeof(JsonStringEnumConverter<TelemetryCollectorProblem>))]
 public enum TelemetryCollectorProblem
 {
+    /// <summary>vPole runs without a cluster. The exporter starts when one is connected.</summary>
     ClusterNotConfigured,
+
+    /// <summary>The cluster is disabled or is being removed, so the exporter is stopped.</summary>
+    ClusterDisabled,
 
     /// <summary>The cluster settings have no network source for the collector.</summary>
     NetworkSourceMissing,

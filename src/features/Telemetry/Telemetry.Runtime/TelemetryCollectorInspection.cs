@@ -46,6 +46,8 @@ public sealed class TelemetryCollectorInspection(
             return status with { Problems = [TelemetryCollectorProblem.ClusterNotConfigured] };
 
         var problems = new List<TelemetryCollectorProblem>();
+        if (!target.Enabled || target.DeletionRequested)
+            problems.Add(TelemetryCollectorProblem.ClusterDisabled);
         var collector
             = target.WorkloadConfiguration.NetworkSources.Get(TelemetryExporterReconciler.CollectorSourceName) as
                 DeploymentTargetPodNetworkSourceDto;

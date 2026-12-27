@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MassTransit;
+using Pole.Features.DeploymentTargets.Events;
 using Pole.Features.ResourceGroups.Events;
 using Pole.Features.Secrets.Events;
 using Pole.Features.Telemetry.Application.Bindings;
@@ -48,6 +49,20 @@ public sealed class ScheduleExporterOnResourceUnregistered(
         bindable.Contains(context.Message.ResourceType)
             ? turns.RecordChangeAsync(false, context.CancellationToken)
             : Task.CompletedTask;
+}
+
+/// <summary>
+///     A connected cluster gets its exporter. A closed address or enforcement that is no longer attested does not wait.
+/// </summary>
+public sealed class ScheduleExporterOnClusterChanged(
+    TelemetryExporterTurns turns
+) : IConsumer<DeploymentTargetCatalogChangedEvent>
+{
+    public Task Consume(ConsumeContext<DeploymentTargetCatalogChangedEvent> context) =>
+        Handle(context.CancellationToken);
+
+    public Task Handle(CancellationToken cancellationToken = default) =>
+        turns.RecordChangeAsync(true, cancellationToken);
 }
 
 /// <summary>The exporter must not keep a value that its destination may no longer read.</summary>

@@ -29,6 +29,8 @@ public sealed class TelemetryExporterReconcilerTests
     private List<TelemetryRoute> routes = [];
     private NetworkPolicyReadiness readiness = NetworkPolicyReadiness.EnforcementAttested;
     private bool installed = true;
+    private bool connected = true;
+    private bool enabled = true;
 
     public TelemetryExporterReconcilerTests() => cluster = new FakeKubernetesApi(clock).AddNamespace(Collector);
 
@@ -334,6 +336,29 @@ public sealed class TelemetryExporterReconcilerTests
     }
 
     [Fact]
+    public async Task Without_a_cluster_nothing_happens_until_one_is_connected()
+    {
+        routes = [Route(1, "one")];
+        connected = false;
+
+        // Settled: the next look is in minutes, unless a cluster is connected before.
+        Assert.Equal(new TelemetryExporterPassResult(false, true), await RunAsync());
+        var status = await InspectAsync();
+        Assert.Equal([TelemetryCollectorProblem.ClusterNotConfigured], status.Problems);
+        Assert.Equal(TelemetryCollectorInspection.ChartVersion, status.ExpectedChartVersion);
+        Assert.Empty(cluster.Requests);
+
+        connected = true;
+        Assert.Equal(new TelemetryExporterPassResult(true, false), await RunAsync());
+        Assert.Equal(2, StatefulSet().Spec.Replicas);
+
+        enabled = false;
+        await RunAsync();
+        Assert.Equal(0, StatefulSet().Spec.Replicas);
+        Assert.Equal(TelemetryCollectorProblem.ClusterDisabled, (await InspectAsync()).Problems[0]);
+    }
+
+    [Fact]
     public async Task The_installation_check_names_every_missing_step()
     {
         (readiness, installed) = (NetworkPolicyReadiness.EnforcementRequired, false);
@@ -386,7 +411,7 @@ public sealed class TelemetryExporterReconcilerTests
     {
         using var client = cluster.CreateClient();
         return await new TelemetryCollectorInspection(
-            _ => Task.FromResult<LookupDefaultDeploymentTargetOutcome>(Target()),
+            _ => Task.FromResult(DefaultTarget()),
             new Clients(client),
             Options.Create(new TelemetryExporterOptions()),
             () => "test-pole",
@@ -437,7 +462,7 @@ public sealed class TelemetryExporterReconcilerTests
     {
         using var client = cluster.CreateClient();
         var reconciler = new TelemetryExporterReconciler(
-            _ => Task.FromResult<LookupDefaultDeploymentTargetOutcome>(Target()),
+            _ => Task.FromResult(DefaultTarget()),
             new Clients(client),
             _ => Task.FromResult<IReadOnlyList<TelemetryRoute>>([.. routes]),
             Options.Create(new TelemetryExporterOptions()),
@@ -575,6 +600,10 @@ public sealed class TelemetryExporterReconcilerTests
         [],
         []);
 
+    private LookupDefaultDeploymentTargetOutcome DefaultTarget() => connected
+        ? Target()
+        : new DefaultDeploymentTargetLookupError(new DefaultDeploymentTargetNotConfigured());
+
     private DeploymentTargetLookupDto Target() => new(
         Id(3_000),
         "Cluster",
@@ -594,7 +623,7 @@ public sealed class TelemetryExporterReconcilerTests
                     : ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
             DeploymentTargetNetworkDestinationsDto.None),
         1,
-        true,
+        enabled,
         true,
         false,
         "Healthy",
