@@ -30,7 +30,6 @@ public sealed partial class ManagedSecretIntegrationTests
             Id(),
             owner.ResourceType,
             owner.ResourceId,
-            new AllSecretDeployments(),
             [],
             SecretBindingUsage.Bootstrap);
         var secret = SecretFactory.CreateMetadata(

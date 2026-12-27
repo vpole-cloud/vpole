@@ -210,7 +210,6 @@ export interface AdoptionCandidate {
     secret: { name: string; resourceId: string }
     consumer: ResourceIdentity
     usage: 'Runtime' | 'Bootstrap'
-    targetScope: { mode: 'All' | 'Selected'; deploymentIds: string[] }
   } | null
 }
 export type CandidateSearch =

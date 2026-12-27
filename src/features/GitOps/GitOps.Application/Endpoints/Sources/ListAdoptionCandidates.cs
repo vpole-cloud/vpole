@@ -30,16 +30,10 @@ public sealed record AdoptionConsumerView(
     string ResourceId
 );
 
-public sealed record AdoptionTargetScopeView(
-    string Mode,
-    IReadOnlyList<string> DeploymentIds
-);
-
 public sealed record AdoptionBindingView(
     AdoptionNamedResourceView Secret,
     AdoptionConsumerView Consumer,
-    string Usage,
-    AdoptionTargetScopeView TargetScope
+    string Usage
 );
 
 public sealed record AdoptionCandidateView(

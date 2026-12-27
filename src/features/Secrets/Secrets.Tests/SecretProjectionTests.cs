@@ -26,7 +26,6 @@ public sealed class SecretProjectionTests
         "412345678901234567890123",
         "pole/postgresql",
         "512345678901234567890123",
-        new AllSecretDeployments(),
         ImmutableDictionary<string, string>.Empty.Add("password", "PGPASSWORD"));
 
     [Fact]

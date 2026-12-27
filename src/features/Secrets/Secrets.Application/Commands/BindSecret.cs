@@ -102,7 +102,6 @@ internal sealed class BindSecretCommandHandler(
                 accepted.BindingId,
                 consumerType.Value,
                 accepted.Consumer.ResourceId,
-                new AllSecretDeployments(),
                 command.KeyMappings,
                 command.Usage) with
             {

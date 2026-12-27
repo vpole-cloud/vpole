@@ -21,16 +21,10 @@ public sealed record FindDeclarationAdoptionCandidatesRequest(
     DeclarationAdoptionCandidatePageRequest Page
 );
 
-public sealed record DeclarationAdoptionCandidateTargetScope(
-    string Mode,
-    IReadOnlyList<string> DeploymentIds
-);
-
 public sealed record DeclarationAdoptionBindingMetadata(
     GitLifecycleResourceReference Secret,
     GitLifecycleResourceReference Consumer,
-    string Usage,
-    DeclarationAdoptionCandidateTargetScope TargetScope
+    string Usage
 );
 
 public sealed record DeclarationAdoptionCandidate(

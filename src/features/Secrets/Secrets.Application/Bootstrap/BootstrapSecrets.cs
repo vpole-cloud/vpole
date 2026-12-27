@@ -43,8 +43,7 @@ internal sealed class BootstrapSecrets(
             binding.Consumer.ResourceId == request.Owner.ResourceId);
         if (source is null || !source.AllowsSharing || grant is null ||
             source.ResourceGroupId != request.Placement.ResourceGroupId ||
-            source.IsolationScopeId != request.Placement.IsolationScopeId ||
-            !SecretProjectionAuthority.IncludesDeployment(grant.Selection, request.Placement.DeploymentId))
+            source.IsolationScopeId != request.Placement.IsolationScopeId)
             return new BootstrapSecretUnavailable(ConsumerSecretReferenceError.SecretBindingUnavailable);
 
         if (!source.KeyNames.Contains(request.Source.Key) || !grant.IncludesKey(request.Source.Key))

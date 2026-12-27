@@ -32,7 +32,7 @@ internal sealed class ManagedProjectionFixture : IDisposable
         PostgresCluster cluster,
         string namespaceName)
     {
-        _binding = SecretBinding.Create(Id(), "pole/postgresql", cluster.Id, new AllSecretDeployments(), []);
+        _binding = SecretBinding.Create(Id(), "pole/postgresql", cluster.Id, []);
         _authority = SecretFactory.CreateManaged(
             Id(),
             cluster.TenantId,

@@ -70,7 +70,6 @@ internal sealed class ConsumerSecretAccess(
             ObjectId.GenerateNewId().ToString(),
             request.ConsumerType.Value,
             request.ConsumerId,
-            new AllSecretDeployments(),
             request.Keys.ToDictionary(key => key, key => key),
             capability.Usage);
         var updated = secret.Bind(grant, clock.GetUtcNow().UtcDateTime);

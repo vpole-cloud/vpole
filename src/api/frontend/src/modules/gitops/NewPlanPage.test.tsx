@@ -332,7 +332,6 @@ describe('adopting', () => {
             secret: { name: 'auth', resourceId: 'secret' },
             consumer: { kind: 'WebService', name: 'app', resourceId: 'app-id' },
             usage: 'Runtime',
-            targetScope: { mode: 'All', deploymentIds: [] },
           },
         }),
       ]

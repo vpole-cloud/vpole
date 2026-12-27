@@ -94,7 +94,7 @@ public sealed class SecretLifecycleTests(
     public async Task Secret_with_binding_is_blocked_without_cascade()
     {
         var secret = await Seed();
-        var binding = SecretBinding.Create(Id(), "pole/web-service", Id(), new AllSecretDeployments(), []);
+        var binding = SecretBinding.Create(Id(), "pole/web-service", Id(), []);
         secret = secret.Bind(binding, DateTime.UtcNow);
         await Secrets.ReplaceOneAsync(item => item.Id == secret.Id, secret);
         using var session = await Fixture.Client.StartSessionAsync();
@@ -116,11 +116,11 @@ public sealed class SecretLifecycleTests(
     public async Task Binding_removal_preserves_Secret_identity_and_other_bindings_and_rolls_back()
     {
         var secret = await Seed();
-        var binding = SecretBinding.Create(Id(), "pole/web-service", Id(), new AllSecretDeployments(), []) with
+        var binding = SecretBinding.Create(Id(), "pole/web-service", Id(), []) with
         {
             Name = "access",
         };
-        var other = SecretBinding.Create(Id(), "pole/web-service", Id(), new AllSecretDeployments(), []);
+        var other = SecretBinding.Create(Id(), "pole/web-service", Id(), []);
         secret = secret.Bind(binding, DateTime.UtcNow).Bind(other, DateTime.UtcNow);
         await Secrets.ReplaceOneAsync(item => item.Id == secret.Id, secret);
         var reference = new GitLifecycleResourceReference(new ResourceAddress("SecretBinding", "access"), binding.Id);
@@ -144,7 +144,7 @@ public sealed class SecretLifecycleTests(
     public async Task Unnamed_binding_read_allows_adoption_but_does_not_authorize_named_deletion()
     {
         var secret = await Seed();
-        var binding = SecretBinding.Create(Id(), "pole/web-service", Id(), new AllSecretDeployments(), []);
+        var binding = SecretBinding.Create(Id(), "pole/web-service", Id(), []);
         secret = secret.Bind(binding, DateTime.UtcNow);
         await Secrets.ReplaceOneAsync(item => item.Id == secret.Id, secret);
         var reference = new GitLifecycleResourceReference(new ResourceAddress("SecretBinding", "new-name"), binding.Id);

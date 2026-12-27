@@ -215,8 +215,7 @@ internal sealed class KubernetesSecretProjectionTarget(
             return false;
         // A newly authorized binding for the same consumer must survive old cleanup.
         if (!secret.Bindings.Any(binding =>
-                secret.AllowsBinding(binding) && SecretProjectionAuthority.MatchesConsumer(binding, projection) &&
-                SecretProjectionAuthority.IncludesDeployment(binding.Selection, projection.DeploymentId)))
+                secret.AllowsBinding(binding) && SecretProjectionAuthority.MatchesConsumer(binding, projection)))
             return false;
         var placement = await loadPlacement(
             new LoadExactResourceDeploymentRuntimePlacementRequest(

@@ -18,7 +18,7 @@ internal static class ConsumerSecretDeletionTestData
     {
         var id = ObjectId.GenerateNewId().ToString();
         var bindingId = ObjectId.GenerateNewId().ToString();
-        var binding = SecretBinding.Create(bindingId, type.Value, consumerId, new AllSecretDeployments(), []) with
+        var binding = SecretBinding.Create(bindingId, type.Value, consumerId, []) with
         {
             Name = "consumer-access-" + bindingId,
         };

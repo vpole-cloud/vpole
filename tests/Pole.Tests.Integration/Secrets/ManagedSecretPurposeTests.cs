@@ -200,12 +200,7 @@ public sealed partial class ManagedSecretIntegrationTests
             ManagedSecretSharingPolicy.OwnerOnly);
         await session.CommitTransactionAsync();
 
-        var attemptedBinding = SecretBinding.Create(
-            Id(),
-            consumer.ResourceType,
-            consumer.ResourceId,
-            new AllSecretDeployments(),
-            []);
+        var attemptedBinding = SecretBinding.Create(Id(), consumer.ResourceType, consumer.ResourceId, []);
         Assert.IsType<SecretBindingSharingDenied>(
             await new SecretUserCommands(Services, Data.User).BindAsync(
                 group.TenantId,

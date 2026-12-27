@@ -122,8 +122,7 @@ internal sealed class ConsumerSecretProjectionResolver(
         ResourceDeploymentRuntimePlacementDto placement,
         IEnumerable<ConsumerSecretKeyReference> references) => secret is not null && binding is not null &&
         placement.DesiredOperation != ResourceDeploymentDesiredOperation.Delete && secret.ResourceGroupId == groupId &&
-        secret.IsolationScopeId == placement.IsolationScopeId &&
-        SecretProjectionAuthority.IncludesDeployment(binding.Selection, placement.DeploymentId) &&
-        references.All(reference => secret.HasValue(reference.Key) &&
+        secret.IsolationScopeId == placement.IsolationScopeId && references.All(reference =>
+            secret.HasValue(reference.Key) &&
             ConsumerSecretReferenceAuthority.IncludesKey(secret, binding, reference.Key));
 }

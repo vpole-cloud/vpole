@@ -87,12 +87,7 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         Assert.Equal(1, (await Clusters.Find(item => item.Id == host.Cluster.Id).SingleAsync()).PlanningFence);
         Assert.IsType<SecretBindingSharingDenied>(
             credential.AddBinding(
-                    SecretBinding.Create(
-                        Id(),
-                        host.Owner.ResourceType,
-                        host.Owner.ResourceId,
-                        new AllSecretDeployments(),
-                        []),
+                    SecretBinding.Create(Id(), host.Owner.ResourceType, host.Owner.ResourceId, []),
                     DateTime.UtcNow)
                 .Value);
         session.StartTransaction();

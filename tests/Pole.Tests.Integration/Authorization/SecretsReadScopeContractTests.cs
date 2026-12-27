@@ -348,7 +348,6 @@ public sealed class SecretsReadScopeContractTests(
             bindingId ?? ObjectId.GenerateNewId().ToString(),
             consumerType,
             consumerId,
-            new AllSecretDeployments(),
             []);
         await Secrets.UpdateOneAsync(
             item => item.Id == secretId,

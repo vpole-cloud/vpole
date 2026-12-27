@@ -72,8 +72,6 @@ internal sealed class ConsumerSecretReferenceAdmission(
                         cancellationToken: ct)).Where(item => !item.DeletionRequested)
                     .ToArray();
                 if (placements.Count == 0 ||
-                    placements.Any(placement =>
-                        !SecretProjectionAuthority.IncludesDeployment(binding.Selection, placement.DeploymentId)) ||
                     await admitScope(
                         new AdmitResourceScopeReferenceRequest(
                             TenantId: request.TenantId,
@@ -92,7 +90,7 @@ internal sealed class ConsumerSecretReferenceAdmission(
                             DeploymentIds: []),
                         session: session,
                         cancellationToken: ct) is ResourceDeploymentReferenceUnavailable)
-                    return Unavailable(id, ConsumerSecretReferenceError.SecretDeploymentCoverageUnavailable);
+                    return Unavailable(id, ConsumerSecretReferenceError.SecretConsumerUnavailable);
             }
 
             if (current is null || binding is null)

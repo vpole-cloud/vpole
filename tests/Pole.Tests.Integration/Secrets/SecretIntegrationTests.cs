@@ -50,7 +50,7 @@ public sealed partial class SecretIntegrationTests(
         var secret = SecretFactory
             .Create(Id(), Data.TenantId, Id(), Id(), "current-bindings", "test", ["password", "user"], DateTime.UtcNow)
             .Bind(
-                SecretBinding.Create(Id(), "pole/web-service", Id(), new AllSecretDeployments(), [])
+                SecretBinding.Create(Id(), "pole/web-service", Id(), [])
                     .RequireKeysThroughRollout(["password"])
                     .RequireKeysThroughRollout(["user"]),
                 DateTime.UtcNow);
@@ -66,10 +66,10 @@ public sealed partial class SecretIntegrationTests(
 
     [Theory]
     [InlineData("key", ConsumerSecretReferenceError.SecretKeyUnavailable)]
-    [InlineData("coverage", ConsumerSecretReferenceError.SecretDeploymentCoverageUnavailable)]
+    [InlineData("unplaced", ConsumerSecretReferenceError.SecretConsumerUnavailable)]
     [InlineData("scope", ConsumerSecretReferenceError.SecretBindingUnavailable)]
     [InlineData("tenant", ConsumerSecretReferenceError.SecretBindingUnavailable)]
-    public async Task Consumer_references_reject_unauthorized_keys_incomplete_coverage_foreign_scope_or_tenant(
+    public async Task Consumer_references_reject_unauthorized_keys_an_unplaced_consumer_foreign_scope_or_tenant(
         string scenario,
         ConsumerSecretReferenceError reason)
     {
@@ -82,16 +82,9 @@ public sealed partial class SecretIntegrationTests(
                 "authority-refs",
                 new Dictionary<string, string> { ["password"] = "synthetic", ["other"] = "synthetic" }));
         var consumer = await Consumer(group);
-        var bound = Assert.IsType<Secret>(
-            await BindAsync(group.TenantId, secret.Id, consumer.ResourceId, ("password", "APP_PASSWORD")));
-        if (scenario == "coverage")
-        {
-            var limited = bound.Bindings[0] with { Selection = new SelectedSecretDeployments([consumer.Id]) };
-            await Fixture.Database
-                .GetCollection<Secret>("Secrets")
-                .ReplaceOneAsync(item => item.Id == secret.Id, bound with { Bindings = [limited] });
-            await DbContext.ResourceDeployments.InsertOneAsync(AdditionalDeployment(consumer));
-        }
+        Metadata(await BindAsync(group.TenantId, secret.Id, consumer.ResourceId, ("password", "APP_PASSWORD")));
+        if (scenario == "unplaced")
+            await DbContext.ResourceDeployments.DeleteOneAsync(item => item.Id == consumer.Id);
 
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();

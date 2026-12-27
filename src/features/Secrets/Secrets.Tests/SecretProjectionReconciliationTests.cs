@@ -152,12 +152,8 @@ public sealed class SecretProjectionReconciliationTests
 
         public Secret Secret = SecretFactory
             .Create("secret", "tenant", "group", "scope", "credentials", "tests", ["password"], DateTime.UtcNow)
-            .Bind(
-                SecretBinding.Create("binding-a", "pole/postgresql", "resource-a", new AllSecretDeployments(), []),
-                DateTime.UtcNow)
-            .Bind(
-                SecretBinding.Create("binding-b", "pole/postgresql", "resource-b", new AllSecretDeployments(), []),
-                DateTime.UtcNow);
+            .Bind(SecretBinding.Create("binding-a", "pole/postgresql", "resource-a", []), DateTime.UtcNow)
+            .Bind(SecretBinding.Create("binding-b", "pole/postgresql", "resource-b", []), DateTime.UtcNow);
 
         public Task Run() => new SecretProjectionReconciler(
             (

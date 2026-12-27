@@ -163,7 +163,6 @@ public sealed partial class ManagedSecretIntegrationTests
             Id(),
             owner.ResourceType,
             owner.ResourceId,
-            new AllSecretDeployments(),
             new Dictionary<string, string> { ["password"] = "password" },
             usage);
         await Services.GetRequiredService<IMongoCollection<Secret>>()

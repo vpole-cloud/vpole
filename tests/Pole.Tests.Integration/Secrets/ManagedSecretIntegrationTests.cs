@@ -257,7 +257,7 @@ public sealed partial class ManagedSecretIntegrationTests(
         await session.CommitTransactionAsync();
         var secret = Assert.IsType<Secret>(
             await Services.GetRequiredService<LoadManagedSecret>()(group.TenantId, owner, default));
-        var otherBinding = SecretBinding.Create(Id(), "pole/web-service", Id(), new AllSecretDeployments(), []);
+        var otherBinding = SecretBinding.Create(Id(), "pole/web-service", Id(), []);
         var other = SecretProjectionFactory.Create(secret, otherBinding, Id(), "cell", "target", "namespace").Applied();
         await Fixture.Database.GetCollection<SecretProjection>("SecretProjections").InsertOneAsync(other);
         var collection = new ServiceCollection().AddGitOpsFeature().AddSecretsFeature();
@@ -288,7 +288,7 @@ public sealed partial class ManagedSecretIntegrationTests(
     [Fact]
     public async Task Owner_recreation_cannot_reuse_previous_secret_projection_identity()
     {
-        var binding = SecretBinding.Create(Id(), "pole/postgresql", Id(), new AllSecretDeployments(), []);
+        var binding = SecretBinding.Create(Id(), "pole/postgresql", Id(), []);
         var original = SecretFactory.CreateManaged(
             Id(),
             Id(),

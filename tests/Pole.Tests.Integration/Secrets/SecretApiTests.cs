@@ -56,7 +56,6 @@ public sealed class SecretApiTests(
                     ObjectId.GenerateNewId().ToString(),
                     "pole/web-service",
                     ObjectId.GenerateNewId().ToString(),
-                    new AllSecretDeployments(),
                     []),
                 ObjectId.GenerateNewId().ToString(),
                 "cell",

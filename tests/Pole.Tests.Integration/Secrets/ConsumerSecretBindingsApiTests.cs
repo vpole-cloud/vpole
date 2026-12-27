@@ -268,7 +268,6 @@ public sealed class ConsumerSecretBindingsApiTests(
                 ObjectId.GenerateNewId().ToString(),
                 WebService,
                 consumer,
-                new AllSecretDeployments(),
                 mapping.ToImmutableDictionary(item => item.Key, item => item.Name))),
     };
 
@@ -317,7 +316,6 @@ public sealed class ConsumerSecretBindingsIndexTests(
                                     ObjectId.GenerateNewId().ToString(),
                                     "pole/web-service",
                                     index < 3 ? consumer : ObjectId.GenerateNewId().ToString(),
-                                    new AllSecretDeployments(),
                                     []),
                             ],
                         }));

@@ -20,7 +20,7 @@ public sealed class TenantApiDeploymentTargetTests
     /// </summary>
     private static readonly string[] OtherMeanings =
     [
-        "AdoptionBindingView.targetScope", "AutoscalingMetricDto.targetAverageUtilization",
+        "AutoscalingMetricDto.targetAverageUtilization",
         "BackupOperationDto.targetTime",
         "FunctionScalingPolicy.targetConcurrencyPerInstance", "PortMappingDto.targetPort",
         "ResourceConnectionDto.targets",

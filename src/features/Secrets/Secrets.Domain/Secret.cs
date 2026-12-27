@@ -10,26 +10,6 @@ using Pole.Multitenancy.Primitives;
 
 namespace Pole.Features.Secrets.Domain;
 
-[BsonDiscriminator(RootClass = true)]
-[BsonKnownTypes(typeof(AllSecretDeployments), typeof(SelectedSecretDeployments))]
-public abstract record SecretDeploymentSelection;
-
-public sealed record AllSecretDeployments : SecretDeploymentSelection;
-
-public sealed record SelectedSecretDeployments : SecretDeploymentSelection
-{
-    [BsonConstructor]
-    public SelectedSecretDeployments(ImmutableArray<string> deploymentIds)
-    {
-        if (deploymentIds.IsDefaultOrEmpty || deploymentIds.Length > 256 ||
-            deploymentIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() != deploymentIds.Length)
-            throw new ArgumentException("Select between 1 and 256 distinct deployments.", nameof(deploymentIds));
-        DeploymentIds = deploymentIds;
-    }
-
-    [BsonElement] public ImmutableArray<string> DeploymentIds { get; }
-}
-
 public sealed record SecretConsumerIdentity(
     string ResourceType,
     string ResourceId
@@ -67,7 +47,6 @@ public sealed record SecretBinding(
     string Id,
     string Name,
     SecretConsumerIdentity Consumer,
-    SecretDeploymentSelection Selection,
     ImmutableDictionary<string, string> KeyMappings,
     SecretKeyPins Pins,
     [property: BsonRepresentation(BsonType.String)]
@@ -88,8 +67,7 @@ public sealed record SecretBinding(
 
     public bool GrantsRuntimeProjection() => Usage switch
     {
-        SecretBindingUsage.Runtime => true,
-        SecretBindingUsage.BackupStorage => Selection is AllSecretDeployments,
+        SecretBindingUsage.Runtime or SecretBindingUsage.BackupStorage => true,
         SecretBindingUsage.Bootstrap or SecretBindingUsage.TelemetryExport => false,
         _ => throw new ArgumentOutOfRangeException(nameof(Usage)),
     };
@@ -101,13 +79,11 @@ public sealed record SecretBinding(
         string id,
         string consumerType,
         string consumerId,
-        SecretDeploymentSelection selection,
         IEnumerable<KeyValuePair<string, string>> keyMappings,
         SecretBindingUsage usage = SecretBindingUsage.Runtime) => new(
         id,
         id,
         new SecretConsumerIdentity(consumerType, consumerId),
-        selection,
         keyMappings.ToImmutableDictionary(),
         SecretKeyPins.Empty,
         Enum.IsDefined(usage) ? usage : throw new ArgumentOutOfRangeException(nameof(usage)));

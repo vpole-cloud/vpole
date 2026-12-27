@@ -24,7 +24,7 @@ public sealed class ConsumerSecretProjectionResolverTests
     public async Task Authority_is_checked_again_after_reconciliation(string change)
     {
         var type = ResourceTypeId.Create("pole/web-service");
-        var binding = SecretBinding.Create("binding", type.Value, "consumer", new AllSecretDeployments(), []);
+        var binding = SecretBinding.Create("binding", type.Value, "consumer", []);
         var current = SecretFactory.Create(
                 "secret",
                 "tenant",

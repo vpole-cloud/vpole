@@ -648,7 +648,7 @@ public sealed class SharedCredentialLifecycleTests(
     private async Task<string> InsertBindingAsync()
     {
         var credential = await CredentialAsync();
-        var binding = SecretBinding.Create(Id(), "pole/web-service", Id(), new AllSecretDeployments(), []);
+        var binding = SecretBinding.Create(Id(), "pole/web-service", Id(), []);
         await Secrets.ReplaceOneAsync(item => item.Id == credential.Id, credential.Bind(binding, DateTime.UtcNow));
         return binding.Id;
     }

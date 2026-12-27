@@ -296,7 +296,6 @@ public sealed class SecretWriteApiTests(
 
         var stored = Assert.Single((await StoredAsync()).Bindings);
         Assert.Equal("access", stored.Name);
-        Assert.IsType<AllSecretDeployments>(stored.Selection);
         Assert.Equal("APP_PASSWORD", Assert.Single(stored.KeyMappings).Value);
     }
 
@@ -460,7 +459,6 @@ public sealed class SecretWriteApiTests(
                 ObjectId.GenerateNewId().ToString(),
                 "pole/web-service",
                 ObjectId.GenerateNewId().ToString(),
-                new AllSecretDeployments(),
                 mappings.ToDictionary(item => item.Key, item => item.Target)) with
             {
                 Name = name,

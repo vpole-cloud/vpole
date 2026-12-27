@@ -10601,7 +10601,7 @@
         }
       },
       "AdoptionBindingView": {
-        "required": ["secret", "consumer", "usage", "targetScope"],
+        "required": ["secret", "consumer", "usage"],
         "type": "object",
         "properties": {
           "secret": {
@@ -10612,9 +10612,6 @@
           },
           "usage": {
             "type": "string"
-          },
-          "targetScope": {
-            "$ref": "#/components/schemas/AdoptionTargetScopeView"
           }
         }
       },
@@ -10713,21 +10710,6 @@
           },
           "resourceId": {
             "type": "string"
-          }
-        }
-      },
-      "AdoptionTargetScopeView": {
-        "required": ["mode", "deploymentIds"],
-        "type": "object",
-        "properties": {
-          "mode": {
-            "type": "string"
-          },
-          "deploymentIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         }
       },

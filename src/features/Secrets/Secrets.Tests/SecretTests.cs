@@ -38,7 +38,6 @@ public sealed class SecretTests
         id,
         "pole/web-service",
         consumer,
-        new AllSecretDeployments(),
         new Dictionary<string, string>
         {
             ["password"] = "PASSWORD",
@@ -110,8 +109,7 @@ public sealed class SecretTests
     [Fact]
     public async Task One_recovery_pass_can_release_independent_consumers_without_reusing_the_old_reference_fence()
     {
-        SecretBinding Retained(string id) => SecretBinding
-            .Create(id, "pole/web-service", id, new AllSecretDeployments(), [])
+        SecretBinding Retained(string id) => SecretBinding.Create(id, "pole/web-service", id, [])
             .RequireKeysThroughRollout(["password"])
             .RequireKeysThroughRollout(["user"]);
 
@@ -141,7 +139,7 @@ public sealed class SecretTests
     [Fact]
     public void Declaration_metadata_preserves_values_and_rejects_keys_protected_by_old_rollouts()
     {
-        var binding = SecretBinding.Create("binding", "pole/web-service", "consumer", new AllSecretDeployments(), [])
+        var binding = SecretBinding.Create("binding", "pole/web-service", "consumer", [])
             .RequireKeysThroughRollout(["password"])
             .RequireKeysThroughRollout(["user"]);
         var secret = NewSecret().Bind(binding, DateTime.UtcNow);
@@ -242,7 +240,7 @@ public sealed class SecretTests
     public void Mapped_and_pinned_keys_are_reported_with_the_binding_that_needs_them()
     {
         var now = DateTime.UtcNow;
-        var pinned = SecretBinding.Create("b", "pole/web-service", "two", new AllSecretDeployments(), []) with
+        var pinned = SecretBinding.Create("b", "pole/web-service", "two", []) with
         {
             Name = "worker-access",
         };
@@ -278,7 +276,7 @@ public sealed class SecretTests
     [Fact]
     public void Consecutive_reference_changes_retain_all_earlier_keys_until_release()
     {
-        var binding = SecretBinding.Create("a", "pole/web-service", "one", new AllSecretDeployments(), [])
+        var binding = SecretBinding.Create("a", "pole/web-service", "one", [])
             .RequireKeysThroughRollout(["first"])
             .RequireKeysThroughRollout(["second"])
             .RequireKeysThroughRollout(
@@ -307,11 +305,10 @@ public sealed class SecretTests
     }
 
     [Fact]
-    public void BindingRejectsDuplicateConsumerUnknownKeysAndAmbiguousSelection()
+    public void BindingRejectsDuplicateConsumerAndUnknownKeys()
     {
         var secret = NewSecret().Bind(Binding("a", "one"), DateTime.UtcNow);
         Assert.Throws<InvalidOperationException>(() => secret.Bind(Binding("b", "one"), DateTime.UtcNow));
-        Assert.Throws<ArgumentException>(() => new SelectedSecretDeployments([]));
         Assert.Throws<InvalidOperationException>(() => secret.Bind(
             Binding("b", "two") with
             {
@@ -364,19 +361,12 @@ public sealed class SecretTests
         {
             ["password"] = "PASSWORD",
         };
-        var ids = new[] { "deployment" };
         var now = DateTime.UtcNow;
         var secret = SecretFactory.Create("s", "t", "g", "i", " Name ", " purpose ", keys, now);
-        var binding = SecretBinding.Create(
-            "b",
-            "pole/web-service",
-            "c",
-            new SelectedSecretDeployments(ids.ToImmutableArray()),
-            mappings);
+        var binding = SecretBinding.Create("b", "pole/web-service", "c", mappings);
         var bound = secret.Bind(binding, now);
         keys[0] = "missing";
         mappings["missing"] = "NEW";
-        ids[0] = "other";
         Assert.Equal("Name", secret.Name);
         Assert.Equal("name", secret.NormalizedName);
         Assert.Equal(1, secret.CurrentVersion);
@@ -384,7 +374,6 @@ public sealed class SecretTests
         Assert.Equal(SecretLifecycle.Active, secret.Lifecycle);
         Assert.Contains("password", bound.KeyNames);
         Assert.False(Assert.Single(bound.Bindings).KeyMappings.ContainsKey("missing"));
-        Assert.Equal("deployment", Assert.Single(((SelectedSecretDeployments)binding.Selection).DeploymentIds));
         var rotatedKeys = new[] { "password", "token" };
         var rotated = bound.Rotate(rotatedKeys, now);
         rotatedKeys[0] = "changed";
@@ -392,23 +381,19 @@ public sealed class SecretTests
     }
 
     [Fact]
-    public void MongoRoundTripPreservesSelectionVariantsAndImmutableCollections()
+    public void MongoRoundTripPreservesImmutableCollections()
     {
-        var selectedBinding = SecretBinding.Create(
-            "selected",
+        var mapped = SecretBinding.Create(
+            "mapped",
             "pole/web-service",
             "two",
-            new SelectedSecretDeployments(["deployment"]),
             new Dictionary<string, string>
             {
                 ["user"] = "USER",
             });
-        var original = NewSecret().Bind(Binding("all", "one"), DateTime.UtcNow).Bind(selectedBinding, DateTime.UtcNow);
+        var original = NewSecret().Bind(Binding("all", "one"), DateTime.UtcNow).Bind(mapped, DateTime.UtcNow);
         var restored = BsonSerializer.Deserialize<Secret>(original.ToBson());
         Assert.Equal<string>(original.KeyNames, restored.KeyNames);
-        Assert.IsType<AllSecretDeployments>(restored.Bindings[0].Selection);
-        var selected = Assert.IsType<SelectedSecretDeployments>(restored.Bindings[1].Selection);
-        Assert.Equal("deployment", Assert.Single(selected.DeploymentIds));
         Assert.Equal("USER", restored.Bindings[1].KeyMappings["user"]);
         Assert.Throws<InvalidOperationException>(() => restored.Rotate(["password"], DateTime.UtcNow));
     }

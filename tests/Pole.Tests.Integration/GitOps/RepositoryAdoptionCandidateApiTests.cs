@@ -69,10 +69,6 @@ public sealed class RepositoryAdoptionCandidateApiTests(
         var secrets = scope.ServiceProvider.GetRequiredService<IMongoCollection<Secret>>();
         var secret = await secrets.Find(item => item.TenantId == Data.TenantId).SingleAsync();
         var binding = Assert.Single(secret.Bindings);
-        var placement = await Fixture.DbContext
-            .ResourceDeployments
-            .Find(item => item.TenantId == Data.TenantId)
-            .SingleAsync();
         await secrets.ReplaceOneAsync(
             item => item.Id == secret.Id,
             secret with
@@ -80,7 +76,7 @@ public sealed class RepositoryAdoptionCandidateApiTests(
                 Purpose = "private-purpose-not-for-candidates",
                 Bindings =
                 [
-                    binding with { Name = binding.Id, Selection = new SelectedSecretDeployments([placement.Id]) },
+                    binding with { Name = binding.Id },
                 ],
             });
         await scope.ServiceProvider
@@ -95,8 +91,6 @@ public sealed class RepositoryAdoptionCandidateApiTests(
         Assert.Equal(secret.Id, candidate.Binding!.Secret.ResourceId);
         Assert.Equal("demo-api", candidate.Binding.Consumer.Name);
         Assert.Equal("Runtime", candidate.Binding.Usage);
-        Assert.Equal("Selected", candidate.Binding.TargetScope.Mode);
-        Assert.Equal([placement.Id], candidate.Binding.TargetScope.DeploymentIds);
         Assert.Empty((await Candidates(source.Id, query + "&page=2&pageSize=1")).Items);
         var json = await (await Client.GetAsync($"{Root}/{source.Id}/adoption-candidates?{query}")).Content
             .ReadAsStringAsync();
@@ -204,7 +198,6 @@ public sealed class RepositoryAdoptionCandidateApiTests(
             ObjectId.GenerateNewId().ToString(),
             WebServiceResourceDeployment.ResourceType.Value,
             foreignConsumer.Id,
-            new AllSecretDeployments(),
             []);
         var foreignSecret = SecretFactory.CreateMetadata(
                 ObjectId.GenerateNewId().ToString(),

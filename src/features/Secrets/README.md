@@ -177,8 +177,7 @@ failures. `RemoveConsumerSecretBindings` owns retry-safe cleanup. HTTP metadata 
 endpoint boundary; persisted domain bindings are never serialized directly as API responses.
 
 `SecretFactory` owns normalization and initial lifecycle/version/revision. Aggregate key sets,
-bindings and mappings are immutable. Deployment selection has separate `AllSecretDeployments` and
-nonempty `SelectedSecretDeployments` variants. Every new binding covers all deployments.
+bindings and mappings are immutable. A binding covers every deployment of its consumer in the Secret's isolation scope.
 
 Expected conflicts have distinct problem codes: `secrets.name-already-exists`,
 `secrets.version-changed`, `secrets.version-required`, `secrets.mapped-keys-required`, `secrets.binding-limit-reached`,
