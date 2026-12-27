@@ -73,16 +73,17 @@ that the current checkout has passed the real-infrastructure checks.
 2. Open **Integrations** and connect the GitHub App installation with an immutable technical name.
    Public and private repositories both use this connection.
 3. Create a resource group, then open **New service → Git repository**. Select the application
-   repository and branch, and give the linked repository a technical name. Linking validates access
-   and the ref; it does not select or retain a build candidate.
-4. Optionally run **Analyze branch** and select a suggested build plan to populate the executable
-   Dockerfile. Inspect or edit that Dockerfile, or author it directly without analysis. The build
-   context is the application repository root. The linked repository owns its location; the build
-   configuration owns the recipe. Choose **Use this source** to save the named repository.
-5. Supply the build configuration's technical name, Dockerfile and WebService configuration. Use a
-   runnable recipe and matching ports/probes. Choose **Create service and build**. This creates an
-   inert service without a placeholder image, binds its build configuration, accepts the workload
-   configuration as `AwaitingFirstArtifact`, then explicitly queues the first Build.
+   repository and branch. vPole looks into the branch by itself; select one of the ways to build it.
+   The choice only fills the Dockerfile: neither vPole nor the linked repository retains it.
+4. Open **Dockerfile** and inspect or edit it, or write it when vPole found no way to build the
+   branch. The build context is the application repository root. The linked repository owns its
+   location; the build configuration owns the Dockerfile.
+5. Give the name and the resource group, and make the application port and the health check under
+   **More settings** match the application. The technical names of the repository and of the build
+   configuration are there too. Choose **Create and build**. This links the repository when the tenant
+   does not use it yet, creates an inert service without a placeholder image, binds its build
+   configuration, accepts the workload configuration as `AwaitingFirstArtifact`, then explicitly
+   queues the first build.
 6. Observe the job phases `queued`, `cloning`, `analyzing`, `building`, `pushing`, and `deploying`,
    followed by `succeeded`. The `analyzing` phase prepares the already accepted executable recipe;
    it does not choose a new analyzer candidate or replace the job's recipe.

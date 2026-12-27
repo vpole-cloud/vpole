@@ -80,25 +80,24 @@ public sealed class SourceBuildE2ETests(
             await page.MenuEntry("Web services").ClickAsync();
             await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "New service", Exact = true })
                 .ClickAsync();
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Git repository", Exact = true })
-                .ClickAsync();
+            await page.GetByRole(AriaRole.Radio, new PageGetByRoleOptions { Name = "Git repository", Exact = true })
+                .CheckAsync();
             await page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Repository" })
                 .SelectOptionAsync("9001");
             await page.GetByLabel("Branch").SelectOptionAsync("main");
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Analyze branch", Exact = true })
-                .ClickAsync();
-            var buildPlan = page.GetByLabel("Build plan");
-            var candidate = await buildPlan.Locator("option").Nth(1).GetAttributeAsync("value");
-            await buildPlan.SelectOptionAsync(candidate!);
+            // vPole looks into the branch by itself and offers what it found.
+            await page.GetByRole(AriaRole.Radiogroup, new PageGetByRoleOptions { Name = "How to build it" })
+                .GetByRole(AriaRole.Radio)
+                .First
+                .CheckAsync();
+            await page.Locator("summary", new PageLocatorOptions { HasText = "Dockerfile" }).ClickAsync();
             Assert.Contains(
                 "mcr.microsoft.com/dotnet/aspnet",
-                await page.GetByTestId("git-recipe-preview").TextContentAsync() ?? "",
+                await page.GetByRole(AriaRole.Textbox, new PageGetByRoleOptions { Name = "Dockerfile", Exact = true })
+                    .InputValueAsync(),
                 StringComparison.Ordinal);
-            await page.GetByLabel("Repository technical name").FillAsync($"browser-{Guid.NewGuid():N}");
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Use this source", Exact = true })
-                .ClickAsync();
-            var sourceId = await WaitForBrowserSourceSelectionAsync(page, token);
             var deliveryCleanup = resources.CreateCleanupSequence("browser source delivery dependencies");
+            string? sourceId = null;
             string? createdServiceId = null;
             string? createdConfigurationId = null;
             deliveryCleanup.Defer(
@@ -113,26 +112,35 @@ public sealed class SourceBuildE2ETests(
                     : DeleteAsync($"/api/v1/source-build-configurations/{createdConfigurationId}", cleanup));
             deliveryCleanup.Defer(
                 "unlink browser source",
-                cleanup => DeleteAsync($"/api/v1/source-repositories/{sourceId}", cleanup));
-            await page.GetByLabel("Linked source").SelectOptionAsync(sourceId);
+                cleanup => sourceId is null
+                    ? Task.CompletedTask
+                    : DeleteAsync($"/api/v1/source-repositories/{sourceId}", cleanup));
             var name = $"git-ui-{Guid.NewGuid():N}"[..20];
-            await page.GetByLabel("Build configuration technical name").FillAsync($"{name}-build");
             await page.GetByLabel("Name", new PageGetByLabelOptions { Exact = true }).FillAsync(name);
-            await page.GetByLabel("Resource group").SelectOptionAsync(groupId);
-            Assert.False(
-                string.IsNullOrWhiteSpace(
-                    await page.GetByRole(
-                            AriaRole.Textbox,
-                            new PageGetByRoleOptions { Name = "Dockerfile", Exact = true })
-                        .InputValueAsync()));
-            await page.GetByLabel("Probe path").FillAsync("/health");
-            await page.GetByLabel("Probe port").FillAsync("8080");
-            await page.GetByLabel("Container port").FillAsync("8080");
+            await page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Resource group" })
+                .SelectOptionAsync(groupId);
+            await page.GetByLabel("Application port").FillAsync("8080");
+            await page.OpenMoreSettingsAsync();
+            await page.GetByLabel("Path", new PageGetByLabelOptions { Exact = true }).FillAsync("/health");
+            await page.GetByLabel("Repository technical name").FillAsync($"browser-{Guid.NewGuid():N}");
+            await page.GetByLabel("Build configuration technical name").FillAsync($"{name}-build");
+            // One press connects the repository, creates the service and starts the first build.
+            var linkedResponse = page.WaitForResponseAsync(response => response.Request.Method == "POST" &&
+                new Uri(response.Url).AbsolutePath.EndsWith("/repositories/9001/links", StringComparison.Ordinal));
             var createdResponse = await page.RunAndWaitForResponseAsync(
-                () => page.GetByRole(
-                        AriaRole.Button,
-                        new PageGetByRoleOptions { Name = "Create service and build", Exact = true })
-                    .ClickAsync(),
+                async () =>
+                {
+                    await page.GetByRole(
+                            AriaRole.Button,
+                            new PageGetByRoleOptions { Name = "Create and build", Exact = true })
+                        .ClickAsync();
+                    var linked = await linkedResponse;
+                    Assert.True(linked.Ok, $"Repository linking returned HTTP {linked.Status}.");
+                    sourceId = RequiredString(
+                        await linked.JsonAsync() ??
+                        throw new InvalidOperationException("The linked repository was empty."),
+                        "id");
+                },
                 response => response.Request.Method == "POST" &&
                     new Uri(response.Url).AbsolutePath == "/api/v1/web-services");
             Assert.True(createdResponse.Ok, $"Git service creation returned HTTP {createdResponse.Status}.");
@@ -397,27 +405,6 @@ public sealed class SourceBuildE2ETests(
         return RequiredString(
             document.RootElement.EnumerateArray().Single(item => RequiredString(item, "webServiceId") == serviceId),
             "id");
-    }
-
-    private static async Task<string> WaitForBrowserSourceSelectionAsync(IPage page, CancellationToken token)
-    {
-        string? selected = null;
-        await TestWait.UntilAsync(
-            async phase =>
-            {
-                selected = await page.GetByLabel("Linked source").InputValueAsync().WaitAsync(phase);
-                if (!string.IsNullOrWhiteSpace(selected))
-                    return true;
-                var errors = page.GetByTestId("git-source-picker").GetByRole(AriaRole.Alert);
-                if (await errors.CountAsync().WaitAsync(phase) > 0)
-                    throw new InvalidOperationException("Browser source setup reported an error.");
-                return false;
-            },
-            TimeSpan.FromSeconds(30),
-            "Browser linked-source selection did not complete.",
-            token,
-            PollInterval);
-        return selected!;
     }
 
     private async Task<string> GetBrowserBuildIdAsync(string serviceId, CancellationToken token)
