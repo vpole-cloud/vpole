@@ -105,7 +105,6 @@ public sealed class GitLifecyclePreviewBuilder(
                 new GitResourceIdentity(unreadable.Kind, unreadable.Name, unreadable.ResourceId));
 
         var desired = snapshot?.Resources.ToDictionary(item => (item.Kind, item.Name)) ?? [];
-        var originalIds = owned.ToDictionary(item => (item.Kind, item.Name), item => item.ResourceId);
 
         switch (intent)
         {
@@ -204,6 +203,9 @@ public sealed class GitLifecyclePreviewBuilder(
                 return Reject(rejected.Failure, pending.Resource);
             }
 
+            if (lifecycleRead is GitLifecycleResourceSnapshot { OwnedBy: not null })
+                return Reject(new GitLifecycleUnsupported(), pending.Resource);
+
             var retainedBy = (lifecycleRead.Value as GitLifecycleResourceSnapshot)?.RetainedBy ?? [];
             var retainedByUnnamed = retainedBy.Count > 0;
             var sets = await resources.DependencySetsAsync(source.TenantId, pending.Resource, session, ct);
@@ -279,9 +281,14 @@ public sealed class GitLifecyclePreviewBuilder(
         }
 
         var pinned = new List<GitPreviewPinnedReference>();
-        if (snapshot is not null && await PinReferencesAsync(source, snapshot, originalIds, pinned, session, ct) is
-                { } unavailable)
-            return unavailable;
+        if (snapshot is not null)
+        {
+            var leaving = selected.Values
+                .Where(item => item.Action is GitLifecycleAction.Remove or GitLifecycleAction.Replace)
+                .ToDictionary(item => item.Resource.ResourceId, item => item.Resource);
+            if (await PinReferencesAsync(source, snapshot, owned, leaving, pinned, session, ct) is { } refused)
+                return refused;
+        }
 
         if (snapshot is not null)
         {
@@ -371,6 +378,8 @@ public sealed class GitLifecyclePreviewBuilder(
             if (read is GitLifecycleResourceAbsent && selectedItem.Action == GitLifecycleAction.Adopt)
                 return Reject(new DeclarationManagedResourceMissing(), resource);
             var current = read.Value as GitLifecycleResourceSnapshot;
+            if (current?.OwnedBy is not null && selectedItem.Action == GitLifecycleAction.Adopt)
+                return Reject(new GitLifecycleUnsupported(), resource);
             var warnings = Warnings(selectedItem.Action, current?.Protection);
             if (selectedItem.Action is GitLifecycleAction.Remove or GitLifecycleAction.Replace &&
                 providers.Find(resource.Kind) is IDeclarativeLifecycleWarningProvider warningProvider)
@@ -536,7 +545,8 @@ public sealed class GitLifecyclePreviewBuilder(
             GitLifecycleAction action,
             GitResourceIdentity? replacement) => selected[resource.ResourceId] = (resource, action, replacement);
 
-        bool IsDeclared(ManagedDeclaration owner) => desired.ContainsKey((owner.Kind, owner.Name));
+        bool IsDeclared(GitBlockingDependency item) =>
+            item.Owner is { } owner && desired.ContainsKey((owner.Kind, owner.Name));
     }
 
     private async Task<PreviewLifecycleAdoptionOutcome> PreviewAdoptionAsync(
@@ -599,15 +609,21 @@ public sealed class GitLifecyclePreviewBuilder(
             : new DeclarationReadBlocked(new DeclarationReplacementRequired());
     }
 
-    /// <summary>Adds the references outside the snapshot, or returns the refusal for the first unavailable one.</summary>
+    /// <summary>
+    ///     Adds the references outside the snapshot. Refuses the first unavailable one, and those to a resource whose owner
+    ///     is one of <paramref name="leaving" />, the resources that the plan removes or replaces.
+    /// </summary>
     private async Task<GitPreviewRejected?> PinReferencesAsync(
         RepositorySource source,
         GitAcceptedSnapshot snapshot,
-        IReadOnlyDictionary<(string Kind, string Name), string> originalIds,
+        IReadOnlyCollection<ManagedDeclaration> owned,
+        IReadOnlyDictionary<string, GitResourceIdentity> leaving,
         List<GitPreviewPinnedReference> result,
         IClientSessionHandle session,
         CancellationToken ct)
     {
+        var ownedByAddress = owned.ToDictionary(item => (item.Kind, item.Name));
+        var blocking = new List<GitBlockingDependency>();
         var internalAddresses = snapshot.Resources.Select(item => (item.Kind, item.Name)).ToHashSet();
         foreach (var item in snapshot.Resources)
         {
@@ -621,7 +637,8 @@ public sealed class GitLifecyclePreviewBuilder(
             foreach (var address in addresses.Where(address =>
                          !internalAddresses.Contains((address.Kind, address.Name))))
             {
-                var consumer = originalIds.GetValueOrDefault((item.Kind, item.Name)) ?? item.ResourceId;
+                var declared = ownedByAddress.GetValueOrDefault((item.Kind, item.Name));
+                var consumer = declared?.ResourceId ?? item.ResourceId;
                 var old = await references.Find(
                         session,
                         GitAcceptedReferenceFilters.Identity(
@@ -642,8 +659,19 @@ public sealed class GitLifecyclePreviewBuilder(
                     return Unavailable();
                 var resource = new GitResourceIdentity(address.Kind, address.Name, id);
                 var read = await resources.ReadAsync(source.TenantId, resource, session, ct);
-                if (read is not GitLifecycleResourceSnapshot found)
+                if (read is not GitLifecycleResourceSnapshot found || await IsOwnerDeletingAsync(
+                        source.TenantId,
+                        found.OwnedBy,
+                        owned,
+                        session,
+                        ct))
                     return Unavailable();
+                if (found.OwnedBy is { } ownerId && leaving.TryGetValue(ownerId, out var target))
+                    blocking.Add(
+                        new GitBlockingDependency(
+                            new GitResourceIdentity(item.Kind, item.Name, consumer),
+                            target,
+                            declared));
                 result.Add(
                     new GitPreviewPinnedReference(
                         item.ResourceId,
@@ -660,8 +688,22 @@ public sealed class GitLifecyclePreviewBuilder(
             }
         }
 
-        return null;
+        return blocking.Count == 0 ? null : await resources.RetainedAsync(source, blocking, _ => true, session, ct);
     }
+
+    /// <summary>
+    ///     Whether the owner of a resource belongs to the source and is already going away. The plan does not select such
+    ///     an owner again. A resource whose owner is deleted elsewhere stays when somebody still uses it.
+    /// </summary>
+    private async Task<bool> IsOwnerDeletingAsync(
+        string tenant,
+        string? ownerId,
+        IReadOnlyCollection<ManagedDeclaration> owned,
+        IClientSessionHandle session,
+        CancellationToken ct) => ownerId is not null &&
+        owned.FirstOrDefault(item => item.ResourceId == ownerId) is { } owner &&
+        await resources.ReadAsync(tenant, Identity(owner), session, ct) is GitLifecycleResourceAbsent
+            or GitLifecycleResourceSnapshot { Presence: GitLifecyclePresence.Deleting };
 
     private CompiledDeclaration Restore(AcceptedDeclaration item) => previewReferences.Restore(item) ??
         throw new InvalidOperationException("The snapshot was not checked before its declarations were read.");

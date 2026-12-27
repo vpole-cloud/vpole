@@ -234,8 +234,8 @@ public sealed class SharedCredentialLifecycleTests(
     {
         var cluster = await DeclareAsync();
         var binding = await DeclareBindingAsync();
-        ManifestFile[] files
-            = [.. PostgresSnapshot(size: resizeCluster ? 8 : 4), Service(), await CredentialBindingAsync()];
+        ManifestFile[] files =
+            [.. PostgresSnapshot(size: resizeCluster ? 8 : 4), Service(), await CredentialBindingAsync()];
 
         var detached = Assert.IsType<GitOperationPreview>(await PreviewAsync(files, new GitPreviewDetachSource()));
         Assert.All(detached.Operations, item => Assert.Equal(GitLifecycleAction.Detach, item.Action));
@@ -298,7 +298,12 @@ public sealed class SharedCredentialLifecycleTests(
             var blocker = Assert.Single(retained.Blockers!.Items);
             Assert.Equal(new ResourceAddress("SecretBinding", BindingName), blocker.Dependent.Address);
             Assert.Equal(cluster.Id, blocker.Required.ResourceId);
-            Assert.Equal(GitLifecycleBlockerManager.ThisSourceDeclared, blocker.ManagedBy);
+            // Only a plan with all changes of the source adopts the manual binding.
+            Assert.Equal(
+                (existing, change) == ("manual", "replace")
+                    ? GitLifecycleBlockerManager.Manual
+                    : GitLifecycleBlockerManager.ThisSourceDeclared,
+                blocker.ManagedBy);
             if (binding is not null)
                 Assert.Equal(binding, blocker.Dependent.ResourceId);
         }
@@ -350,6 +355,12 @@ public sealed class SharedCredentialLifecycleTests(
     {
         var cluster = await DeclareAsync();
         var binding = await ShareAsync();
+        // A generated name can be too long for a manifest, and the refusal must not depend on that.
+        await Secrets.UpdateOneAsync(
+            item => item.Management is ProviderManagedSecret && item.TenantId == Data.TenantId,
+            Builders<Secret>.Update
+                .Set(item => item.Name, "db-credential")
+                .Set(item => item.NormalizedName, "db-credential"));
         var credential = await CredentialAsync();
         ManifestFile[] files = [.. PostgresSnapshot(), Service(), Spare, Declared(credential.Name)];
 
@@ -416,10 +427,22 @@ public sealed class SharedCredentialLifecycleTests(
         var cluster = await DeclareAsync();
         var credential = await CredentialAsync();
         ManifestFile[] files = [.. Group, Service(), await CredentialBindingAsync()];
-        Assert.IsType<GitRunWaitingCleanup>(
-            (await ConfirmRemovalAsync([.. Group, Service(), Spare], "without-cluster")).State);
-        // From here the deletion is the same as one that a user started: no source knows the cluster.
+        ManifestFile[] withoutCluster = [.. Group, Service(), Spare];
+        var run = await ConfirmRemovalAsync(withoutCluster, "without-cluster");
+        var waiting = Assert.IsType<GitRunWaitingCleanup>(run.State);
+        await Services.GetRequiredService<IMongoCollection<GitReconciliationRun>>()
+            .ReplaceOneAsync(
+                item => item.Id == run.Id,
+                run with { State = waiting with { NextAttemptAtUtc = DateTime.UtcNow.AddMinutes(-1) } });
+        // The first pass ends the waiting run, the second one applies the later commit. Without its entry the cluster is
+        // one that a user deletes.
+        await Apply(withoutCluster, commit: "later");
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply(withoutCluster, commit: "later")).Status);
         await Inventory.DeleteManyAsync(item => item.ResourceId == cluster.Id);
+        Assert.IsNotType<ActivePostgresClusterLifecycle>(
+            (await PostgresResources.Find(item => item.Id == cluster.Id).SingleAsync()).Lifecycle);
 
         var preview = Assert.IsType<GitOperationPreview>(await PreviewAsync(files));
         Assert.Equal(["ResourceGroup/spare"], Removed(preview));
@@ -686,9 +709,7 @@ public sealed class SharedCredentialLifecycleTests(
         var current = await PostgresResources.Find(item => item.Id == cluster.Id).SingleAsync();
         Assert.IsType<ActivePostgresClusterLifecycle>(current.Lifecycle);
         Assert.Equal((cluster.Spec, cluster.Revision), (current.Spec, current.Revision));
-        Assert.Equal(
-            cluster.Id,
-            Assert.IsType<ProviderManagedSecret>((await CredentialAsync()).Management).ResourceId);
+        Assert.Equal(cluster.Id, Assert.IsType<ProviderManagedSecret>((await CredentialAsync()).Management).ResourceId);
         Assert.IsType<ActiveResourceGroupLifecycleState>(
             (await DbContext.ResourceGroups.Find(item => item.Id == cluster.ResourceGroupId).SingleAsync()).Lifecycle);
     }

@@ -220,8 +220,11 @@ access-key fields, belongs to the consumer feature. Secret values never enter ev
 6. While another consumer uses a managed credential, a GitOps plan that removes or replaces the owner of the
    credential or their resource group is refused. The refusal names the other binding and links to the credential.
    Remove that binding first; a binding that Git declares can leave in the same plan as the owner, but not as the
-   group. Plans that keep the owner and the group are not affected. A binding that appears after the removal of the
-   owner started does not stop it: the credential then stays as an ordinary Secret for its remaining consumers.
+   group. Plans that keep the owner and the group are not affected, also when the source declares or adopts a binding
+   to the credential. A plan never adopts, removes or replaces the credential itself. It also cannot refer to a
+   credential whose owner it removes or replaces, or whose owner in the same source is already being deleted. A
+   binding that appears after the removal of the owner started does not stop it: the credential then stays as an
+   ordinary Secret for its remaining consumers.
 
 Accepted creation, deletion, binding and detach from the API or GitOps, rotation from the API, and
 GitOps metadata and key-mapping changes append one `pole/secret` audit record in the same
