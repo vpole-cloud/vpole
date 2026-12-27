@@ -65,7 +65,8 @@ Every binding has a name, unique in the tenant through an index on the `Secrets`
 binding its own name. A binding made through the API or by another feature, such as the grant of a backup destination,
 carries its ID as its name. Adoption by GitOps replaces such a generated name once; a chosen name never changes.
 `SecretName` is the one rule for chosen names of Secrets and bindings. It accepts neither an ID nor the generated name of
-a provider credential, so nobody can take one. The API and GitOps do not enforce it yet (#349).
+a provider credential, so nobody can take one. A manifest must follow it; the API does not enforce it
+yet (#349).
 
 ## API and authorization
 

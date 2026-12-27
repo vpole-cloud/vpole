@@ -99,8 +99,12 @@ const manifestSentences: Record<string, string> = {
     'This manifest uses an apiVersion that vPole does not support. Use gitops.vpole.cloud/v1alpha1.',
   FieldRemoved: 'vPole no longer has this field. Remove it from the manifest.',
 }
-export const manifestSentence = (code: string) =>
-  Object.hasOwn(manifestSentences, code) ? manifestSentences[code] : undefined
+export const manifestSentence = (code: string) => {
+  // The kinds have different limits, so the code has the number.
+  const limit = /^NameLongerThan(\d+)$/.exec(code)?.[1]
+  if (limit) return `This name is longer than ${limit} characters.`
+  return Object.hasOwn(manifestSentences, code) ? manifestSentences[code] : undefined
+}
 
 /** Codes of the resource kinds. The first match counts, so the narrow patterns come first. */
 const kindSentences: readonly [RegExp, string][] = [

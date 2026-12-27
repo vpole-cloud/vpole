@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -209,6 +210,20 @@ public static class DeclarationJson
     }
 
     /// <summary>
+    ///     Refuses a name that its kind does not allow. The code of a longer one has the limit, because kinds differ and
+    ///     a diagnostic has no other text. So the length comes first: the general rule also refuses very long names.
+    /// </summary>
+    public static void RequireName([NotNull] string? name, int maximum)
+    {
+        if (name?.Length > maximum)
+            throw new DeclarationSchemaException(
+                DeclarationFieldPaths.MetadataName,
+                string.Create(CultureInfo.InvariantCulture, $"{DeclarationSchemaException.NameLongerThan}{maximum}"));
+        if (name is null || !DeclarationNames.Valid(name))
+            throw new DeclarationSchemaException(DeclarationFieldPaths.MetadataName);
+    }
+
+    /// <summary>
     ///     Refuses a field that a manifest could have before. Without this check it would be reported as an unknown
     ///     field, which does not name it.
     /// </summary>
@@ -248,6 +263,9 @@ public sealed class DeclarationSchemaException(
     public const string FieldRemoved = "FieldRemoved";
 
     public const string InvalidDeclaration = "InvalidDeclaration";
+
+    /// <summary>Followed by the limit, as in <c>NameLongerThan30</c>.</summary>
+    public const string NameLongerThan = "NameLongerThan";
 
     public string Code { get; } = code;
 

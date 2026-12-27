@@ -104,6 +104,43 @@ public sealed class ManifestSchemaTests(
         }
     }
 
+    /// <summary>The diagnostic is all that the author of a manifest sees, so it must have the field and the limit.</summary>
+    [Theory]
+    [InlineData("secret.yaml", 30)]
+    [InlineData("secret-binding-web.yaml", 30)]
+    [InlineData("postgres-cluster.yaml", 63)]
+    public void Name_longer_than_its_kind_allows_is_refused_with_the_limit(string example, int limit)
+    {
+        var file = ReadExample("full").Single(item => item.Path == $"manifests/{example}");
+        var declaration = Assert.Single(Compiler.Compile([file]).Declarations);
+        var spec = JsonNode.Parse(declaration.Spec.GetRawText())!;
+
+        Assert.True(Compile(declaration.Address.Kind, new string('a', limit), spec).Valid);
+        // 64 characters are too many for every kind.
+        foreach (var length in new[] { limit + 1, 64 })
+        foreach (var snapshot in new[]
+                 {
+                     Compile(declaration.Address.Kind, new string('a', length), spec),
+                     Restore(declaration.Address.Kind, new string('a', length), spec),
+                 })
+        {
+            var diagnostic = Assert.Single(snapshot.Diagnostics);
+            Assert.Equal(($"NameLongerThan{limit}", "metadata.name"), (diagnostic.Code, diagnostic.Field));
+        }
+    }
+
+    /// <summary>Provider credentials have generated names of up to 45 characters, and a manifest may bind them.</summary>
+    [Fact]
+    public void Binding_may_refer_to_a_Secret_with_a_longer_name()
+    {
+        var file = ReadExample("full").Single(item => item.Path == "manifests/secret-binding-web.yaml");
+        var declaration = Assert.Single(Compiler.Compile([file]).Declarations);
+        var spec = JsonNode.Parse(declaration.Spec.GetRawText())!;
+        spec["secret"] = new string('a', 45);
+
+        Assert.True(Compile(declaration.Address.Kind, declaration.Address.Name, spec).Valid);
+    }
+
     /// <summary>
     /// Damages every value of every example, so a new kind or field is covered as soon as an example contains it.
     /// </summary>
