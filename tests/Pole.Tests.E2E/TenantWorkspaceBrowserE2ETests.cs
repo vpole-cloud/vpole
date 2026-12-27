@@ -215,15 +215,9 @@ public sealed class TenantWorkspaceBrowserE2ETests(
                 if (switchingTenant && ReferenceEquals(request, followed))
                     canceled.TrySetResult();
             };
-            try
-            {
-                // The section follows a ready instance as soon as it opens.
-                await observation.RunAsync(() => page.OpenServiceSectionAsync("Logs"), TimeSpan.FromSeconds(30), ct);
-            }
-            finally
-            {
-                page.Request -= OnRequest;
-            }
+            // The section follows a ready instance as soon as it opens. A development build opens the stream twice and
+            // cancels the first one, so the handler stays: the last request is the one that the page follows.
+            await observation.RunAsync(() => page.OpenServiceSectionAsync("Logs"), TimeSpan.FromSeconds(30), ct);
 
             var output = page.GetByRole(AriaRole.Log, new PageGetByRoleOptions { Name = "Log output", Exact = true });
             await Assertions.Expect(output)
