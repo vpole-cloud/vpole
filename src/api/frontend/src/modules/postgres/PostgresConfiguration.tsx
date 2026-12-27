@@ -80,6 +80,19 @@ export function PostgresConfiguration({
   const fieldError = (field: string) => validationMessage(mutation.error, field)
   const instancesError =
     fieldError('Instances') || quotaRefusal(mutation.error, ['WorkloadInstances'], 'change')
+  const storageError =
+    fieldError('Storage') || quotaRefusal(mutation.error, ['StorageGb'], 'change')
+  // More instances alone need more disks, and then the refusal is about a size that nobody changed. The sentence goes
+  // away with the numbers that it is about.
+  const refusal = mutation.error instanceof ApiError ? mutation.error.quota : undefined
+  const newInstances = instances - cluster.spec.instances
+  const refusedDisks =
+    refusal?.key === 'StorageGb' &&
+    newInstances > 0 &&
+    storage === cluster.spec.storage &&
+    refusal.requested === newInstances * storage
+      ? `Each new instance needs its own disk of ${storage} GiB.`
+      : ''
   const computeError =
     fieldError('ComputeProfileId') ||
     quotaRefusal(mutation.error, ['CpuMillis', 'MemoryMi'], 'change')
@@ -237,9 +250,8 @@ export function PostgresConfiguration({
                 value={storage}
                 onChange={(event) => change('storage', Number(event.target.value))}
               />
-              {fieldError('Storage') && (
-                <span className="field-error">{fieldError('Storage')}</span>
-              )}
+              {storageError && <span className="field-error">{storageError}</span>}
+              {refusedDisks && <span className="field-error">{refusedDisks}</span>}
             </Field>
             <Field
               label="Compute profile"

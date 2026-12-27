@@ -8,6 +8,7 @@ import {
   fetchPostgresManagedDatabaseCandidates,
   validationMessage,
 } from '../../api'
+import { quotaRefusal } from '../../data/quotaRefusal'
 import {
   isResourceName,
   resourceNameMaximumLength,
@@ -153,6 +154,7 @@ export function NewSeaweedFSView({
     />
   )
   const error = (field: string) => validationMessage(mutation.error, field)
+  const sizeError = error('Storage.SizeGb') || quotaRefusal(mutation.error, ['StorageGb'])
   return (
     <section className="panel">
       <header className="ui-page-header">
@@ -378,9 +380,7 @@ export function NewSeaweedFSView({
                 value={size}
                 onChange={(event) => setSize(Number(event.target.value))}
               />
-              {error('Storage.SizeGb') && (
-                <span className="field-error">{error('Storage.SizeGb')}</span>
-              )}
+              {sizeError && <span className="field-error">{sizeError}</span>}
             </Field>
             <Field label="Storage profile" note={note('storage')}>
               <select

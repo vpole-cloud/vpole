@@ -103,6 +103,7 @@ beforeEach(() => {
       })
     if (path.endsWith('/managed-database-candidates'))
       return json(offersMetadataCluster ? [{ id: 'database', name: 'Shared HA database' }] : [])
+    if (path.endsWith('/seaweedfs/') && init?.method === 'POST') return command(init, url)
     if (path.endsWith('/seaweedfs/'))
       return json({ items: [instance], pageNumber: 1, pageSize: 20, totalCount: 1 })
     if (path.endsWith('/seaweedfs/media') || path.endsWith('/seaweedfs/media/restore'))
@@ -270,6 +271,38 @@ it('defaults to dedicated metadata and clears an existing cluster selection when
   await select('Deployment mode', 'Replicated')
   await select('Filer metadata storage', 'existing')
   expect(field('PostgreSQL cluster').value).toBe('')
+})
+
+it('says at the disk size which quota refused the instance', async () => {
+  command = () =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify({
+          code: 'quotas.reservation.exceeded',
+          title: 'Quota exceeded',
+          quota: 'StorageGb',
+          limit: 5,
+          requested: 6,
+        }),
+        { status: 422 },
+      ),
+    )
+  window.history.replaceState({}, '', '/seaweedfs/new')
+  await render('Owner')
+  const input = container.querySelector<HTMLInputElement>('.database-form input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'media')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () =>
+    input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  )
+  const size = [...container.querySelectorAll('label')].find((label) =>
+    label.textContent?.startsWith('Data disk per volume server (GiB)'),
+  )
+  // The amount includes the small disks of the system, as the total on the form does.
+  expect(size?.textContent).toContain('This needs 6 GiB. The tenant quota for storage is 5 GiB')
+  expect(container.textContent).toContain('6 GiB of storage')
 })
 
 it.each(['1media', '-media', 'media-', 'Media', 'a'.repeat(31)])(
