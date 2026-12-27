@@ -80,7 +80,13 @@ export function useScopedMutation(scopeKey: string) {
     cancel,
     clearError: () => {
       if (lifetime.current?.version === version && lifetime.current.scopeKey === scopeKey)
-        setState({ scopeKey, version, busy: false, error: null })
+        // A running request still blocks the next one, so the controls have to stay off.
+        setState((shown) => ({
+          scopeKey,
+          version,
+          busy: shown.scopeKey === scopeKey && shown.version === version && shown.busy,
+          error: null,
+        }))
     },
   }
 }
