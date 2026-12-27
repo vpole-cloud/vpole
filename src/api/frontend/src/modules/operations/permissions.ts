@@ -6,4 +6,5 @@ import { groupPermission } from '../../shell/permissions'
 // Mirrors the backend ResourceDeploymentsPermissions IDs; see shell/permissions.ts.
 export const resourceDeploymentPermissions = {
   write: groupPermission('pole/resource-deployments.write'),
+  readLogs: groupPermission('pole/resource-deployments.logs.read'),
 }

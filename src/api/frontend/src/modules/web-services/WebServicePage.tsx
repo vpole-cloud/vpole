@@ -21,19 +21,16 @@ import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { ChevronIcon } from '../../ui/icons'
 import { Menu } from '../../ui/Menu'
 import { PlacementFailure } from '../../ui/PlacementSummary'
-import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
-import { ResourceOperations } from '../../ui/ResourceOperations'
+import { LiveLog } from '../../ui/LiveLog'
 import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePage'
-import { RunningInstances } from '../../ui/RunningInstances'
-import { RecentChanges } from '../audit/RecentChanges'
 import { ResourceActivity } from '../audit/ResourceActivity'
 import { isUnsettled } from '../operations/deploymentStatus'
 import { resourceDeploymentPermissions } from '../operations/permissions'
 import { secretPermissions } from '../secrets/permissions'
 import { startSourceBuild } from './buildApi'
 import { ChangeList } from './ChangeList'
+import { failedRelease } from './changeModel'
 import { ChangePage } from './ChangePage'
-import { imageDescription } from './imageModel'
 import { invalidateWebServiceState } from './invalidate'
 import { DeployAgainQuestion } from './ReleaseActions'
 import { ServiceStatus } from './ServiceStatus'
@@ -45,6 +42,7 @@ import {
 } from './permissions'
 import type { WebService } from './types'
 import { WebServiceDependencies } from './WebServiceDependencies'
+import { WebServiceOverview } from './WebServiceOverview'
 import { WebServiceSettings } from './WebServiceSettings'
 import { useMayDeploy } from './useMayDeploy'
 import { useSourceBuildJobs } from './useSourceBuilds'
@@ -256,19 +254,19 @@ function Service({
         <>
           {canBuild && (
             <>
-              {builds.running && (
+              {builds.building && (
                 <a
                   id="running-build"
-                  href={navigation.href('web-services', id, 'deployments', builds.running.id)}
+                  href={navigation.href('web-services', id, 'deployments', builds.building.id)}
                 >
                   A build is running.
                 </a>
               )}
-              {/* Another build would make the running one fail. */}
+              {/* Another build would make this one fail. */}
               <Button
                 variant="primary"
-                disabled={mutation.busy || builds.isInitialLoading || Boolean(builds.running)}
-                aria-describedby={builds.running && 'running-build'}
+                disabled={mutation.busy || builds.isInitialLoading || Boolean(builds.building)}
+                aria-describedby={builds.building && 'running-build'}
                 onClick={build}
               >
                 Deploy latest commit
@@ -339,6 +337,11 @@ function Service({
               placement={placement}
               busy={mutation.busy}
               onRetry={can.retry ? retry : undefined}
+              failure={
+                placement.desiredOperation === 'Apply' && service.spec.image
+                  ? failedRelease(service.activeRevision, placement)
+                  : undefined
+              }
               newAttempt={
                 mayDeploy
                   ? 'Deploy the service again or change its configuration to start a new attempt.'
@@ -360,43 +363,7 @@ function Service({
       }))}
     >
       {section === 'overview' && (
-        <>
-          <div className="page-columns">
-            <section className="panel" aria-label="Running now">
-              <h2 className="panel__title">Running now</h2>
-              <WithPods placement={placement}>
-                {(pods) =>
-                  pods ? <RunningInstances pods={pods} /> : <p>This service does not run yet.</p>
-                }
-              </WithPods>
-              <dl className="web-service-facts">
-                <div>
-                  <dt>Image</dt>
-                  <dd>
-                    <code>{imageDescription(service.spec)}</code>
-                  </dd>
-                </div>
-                <div>
-                  <dt>Internet access</dt>
-                  <dd>{service.spec.internetAccess ? 'Allowed' : 'Blocked'}</dd>
-                </div>
-                {placement && (
-                  <div>
-                    <dt>Compute</dt>
-                    <dd>{placement.compute.displayName}</dd>
-                  </div>
-                )}
-              </dl>
-            </section>
-            <RecentChanges
-              resourceType={webServiceType}
-              resourceId={id}
-              resourceGroupId={resourceGroupId}
-              allHref={navigation.href('web-services', id, 'activity')}
-            />
-          </div>
-          <ResourceEndpoints resourceType={webServiceType} resourceId={id} />
-        </>
+        <WebServiceOverview service={service} canConfigure={canConfigure} onRefresh={onRefresh} />
       )}
       {section === 'deployments' && (
         <WithPods placement={placement}>
@@ -422,10 +389,9 @@ function Service({
         </WithPods>
       )}
       {section === 'logs' && (
-        <ResourceOperations
-          live
-          filter={{ resourceType: webServiceType, resourceId: id }}
-          onAccepted={afterWrite}
+        <Logs
+          service={service}
+          canRead={tenant.can(resourceDeploymentPermissions.readLogs, inGroup)}
         />
       )}
       {/* These two stay mounted, so a draft survives a look at another section. */}
@@ -507,4 +473,13 @@ function Service({
       )}
     </ResourcePage>
   )
+}
+
+function Logs({ service, canRead }: { service: WebService; canRead: boolean }) {
+  const { id, name, placement, spec } = service
+  if (!canRead)
+    return <EmptyState title="Your role does not include the logs of this resource group." />
+  // Before the first image nothing can run, so nothing can write.
+  if (!placement || !spec.image) return <EmptyState title="This service does not run yet." />
+  return <LiveLog placement={placement} resourceType={webServiceType} resourceId={id} name={name} />
 }

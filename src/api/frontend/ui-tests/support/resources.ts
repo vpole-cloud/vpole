@@ -3,6 +3,7 @@
 
 // Resources as the server sends them: every field its DTO requires, so fake answers pass the contract.
 // The Vitest fixtures in src/test/fixtures.ts only fill what the console's types need.
+import { runtimeDiagnostics, runtimeInstance, runtimeLogStream } from './runtime'
 import type { ResourceGroup, WebService, WebServiceDeployment } from '../../src/types'
 import type { FakePoleApi, RecordedRequest } from './fakePoleApi'
 import { member } from './members'
@@ -173,13 +174,15 @@ export const connectionEndpoints = (
   resourceType: string,
   resource: { id: string; name: string },
   endpoints: unknown[],
+  /** Whether the request names a source; the server compares places only then. */
+  withSource = true,
 ) => ({
   resourceType,
   resourceId: resource.id,
   displayName: resource.name,
   availability: 'Supported',
   endpoints,
-  topology: { status: 'Eligible', reasonCode: null },
+  topology: { status: withSource ? 'Eligible' : 'NotEvaluated', reasonCode: null },
 })
 
 /** The isolation scope every group starts with. */
@@ -294,7 +297,14 @@ export const running = (
     'GET',
     '/api/v1/resource-connections/endpoints',
     (request) => request.query.get('resourceId') === resource.id,
-    () => ({ body: connectionEndpoints(resourceType, resource, endpoints) }),
+    (request) => ({
+      body: connectionEndpoints(
+        resourceType,
+        resource,
+        endpoints,
+        request.query.has('sourceResourceId'),
+      ),
+    }),
   )
   for (const deployment of placements)
     api.json(
@@ -361,11 +371,8 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
     api.json('GET', `/api/v1/web-services/${service.id}/hostnames`, [
       { ...hostnameBinding(service, service.placement), gitOps: null },
     ])
-    api.json('GET', `/api/v1/web-services/${service.id}/changes`, {
-      items: [serviceChange(service)],
-      nextCursor: null,
-      buildsIncluded: true,
-    })
+    oneRelease(api, service)
+    writesLogs(api, 'pole/web-service', service)
   }
   api.on('GET', '/api/v1/audit-records/resource', (request) => {
     const id = request.query.get('resourceId')
@@ -384,6 +391,55 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.json('GET', '/api/v1/source-build-configurations', [])
   api.json('GET', '/api/v1/source-repositories', [])
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: page(request) }))
+}
+
+/** Two running instances whose log holds a few lines. */
+export const writesLogs = (
+  api: FakePoleApi,
+  resourceType: string,
+  { id, name, placement }: Pick<Service, 'id' | 'name' | 'placement'>,
+) => {
+  const path = `/api/v1/resource-deployments/${placement.deploymentId}`
+  const containers = [{ name, kind: 'Application', previousAvailable: false }]
+  api.json('GET', `${path}/diagnostics`, {
+    ...runtimeDiagnostics(resourceType, id, placement, {
+      kind: 'Available',
+      instances: [1, 2].map((number) =>
+        runtimeInstance(`${name}-${number}`, containers, `pod-uid-${number}`),
+      ),
+      instancesTruncated: false,
+      events: [],
+      eventsTruncated: false,
+      eventsUnavailableReason: null,
+    }),
+    deploymentRevision: placement.deploymentRevision,
+    desiredGeneration: placement.desiredGeneration,
+  })
+  api.on('GET', `${path}/runtime-logs`, () => ({
+    headers: { 'Content-Type': 'application/x-ndjson' },
+    text: runtimeLogStream('2026-12-26T20:41:07.000000000Z Listening on port 80\n', 'StreamEnded'),
+  }))
+}
+
+/** The deployments of a service that has only its first release. */
+export const oneRelease = (api: FakePoleApi, service: Service) => {
+  api.json('GET', `/api/v1/web-services/${service.id}/changes`, {
+    items: [serviceChange(service)],
+    nextCursor: null,
+    buildsIncluded: true,
+  })
+  api.json('GET', `/api/v1/web-services/${service.id}/changes/current`, {
+    change: serviceChange(service),
+    buildsIncluded: true,
+    externalSource: null,
+    externalBuildUrl: null,
+    variableCount: 0,
+    portCount: 1,
+    deploymentId: service.placement.deploymentId,
+    deploymentGeneration: service.placement.desiredGeneration,
+    traceId: null,
+    correlationId: null,
+  })
 }
 
 /** The release that `service` runs, as its list of deployments shows it. */

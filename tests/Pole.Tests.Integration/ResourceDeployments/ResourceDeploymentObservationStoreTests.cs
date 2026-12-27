@@ -186,6 +186,8 @@ public sealed partial class ResourceDeploymentObservationStoreTests(
         var shared = await Store().LoadFreshSnapshotAsync(seeded.Context);
         Assert.Equal(snapshot.ObservationVersion, shared!.ObservationVersion);
         Assert.Equal(snapshot.CheckedAtUtc, shared.CheckedAtUtc);
+        var observed = Assert.IsType<ObservedWorkload>(shared.Observation);
+        Assert.Equal("release-a", Assert.Single(observed.Pods).ReleaseId);
         var envelope = (await Fixture.DbContext.OutboxMessages.Find(item => item.EventType == EventName).ToListAsync())
             .Single(item => item.CorrelationId == "observation-store");
         Assert.Equal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", envelope.TraceId);
@@ -1184,7 +1186,7 @@ public sealed partial class ResourceDeploymentObservationStoreTests(
             1,
             1,
             false,
-            [new ObservedWorkloadPod("pod-a", "Running", true, true, 0, [])],
+            [new ObservedWorkloadPod("pod-a", "Running", true, true, 0, [], "release-a")],
             [],
             null))
     {

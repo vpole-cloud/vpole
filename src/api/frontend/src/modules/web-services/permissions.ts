@@ -16,6 +16,7 @@ export const sourceBuildPermissions = {
   delete: groupPermission('pole/source-builds.delete'),
 }
 export const resourceConnectionPermissions = {
+  read: groupPermission('pole/resource-connections.read'),
   write: groupPermission('pole/resource-connections.write'),
   delete: groupPermission('pole/resource-connections.delete'),
 }

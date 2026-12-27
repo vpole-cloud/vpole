@@ -23,7 +23,7 @@ const reasons: Record<string, string> = {
   Forbidden: 'Target credentials cannot read these diagnostics.',
   LogsUnavailable:
     'Output is unavailable for this container. It may not have started, or previous output may no longer exist.',
-  CapacityBusy: 'All runtime log readers are busy. Close another log view and reconnect.',
+  CapacityBusy: 'Too many logs are open now. Close one or try again in a moment.',
   Superseded: 'This deployment changed. Refresh operations and select its current instances.',
   Timeout: 'The target read timed out.',
   LifetimeLimit: 'The stream lifetime limit was reached. Reconnect to a new recent window.',
@@ -194,8 +194,11 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
     stop()
     setLogs(initial())
   }
+  // A hint makes the list older, not wrong, and turning a button off would lose a click made at that
+  // moment. The request names the instance and the revision, so the server refuses one that is gone.
+  const canRead = Boolean(authorized && identityExact && selectedContainer && healthyDiscovery)
   const start = (follow: boolean) => {
-    if (!authorized || !exact || !instance || !selectedContainer || !healthyDiscovery) return
+    if (!canRead || !value) return
     stop()
     const owner = Object.assign(new AbortController(), { uid, container })
     current.current = owner
@@ -302,13 +305,10 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
           }
         />
       )}
-      {value && !exact && (
+      {value && !identityExact && (
         <Notice tone="error">
           This deployment changed. Refresh operations before opening runtime diagnostics.
         </Notice>
-      )}
-      {identityExact && !details.snapshotCurrent && (
-        <Notice>Previous instance metadata is stale. Refresh before opening another read.</Notice>
       )}
       {unavailableReason && <Notice>{unavailableReason}</Notice>}
       {logs.reason && logs.reason !== unavailableReason && (
@@ -376,7 +376,7 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
           )}
           {instance && (
             <p className="field__hint">
-              {!details.snapshotCurrent
+              {!details.presentable
                 ? 'Stale instance metadata'
                 : instance.ready
                   ? 'Observed ready'
@@ -401,18 +401,12 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
             Previous terminated container output
           </label>
           <div className="row-actions">
-            <Button
-              disabled={!exact || !selectedContainer || !healthyDiscovery}
-              onClick={() => start(false)}
-            >
+            <Button disabled={!canRead} onClick={() => start(false)}>
               {logs.status === 'ended' || logs.status === 'error'
                 ? 'Reconnect recent logs'
                 : 'Read recent logs'}
             </Button>
-            <Button
-              disabled={!exact || !selectedContainer || previous || !healthyDiscovery}
-              onClick={() => start(true)}
-            >
+            <Button disabled={!canRead || previous} onClick={() => start(true)}>
               Follow runtime logs
             </Button>
             {(logs.status === 'opening' || logs.status === 'reading') && (
@@ -448,7 +442,7 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
             </Notice>
           )}
           {logs.text && (
-            <pre className="build-log-output" aria-label="Runtime log output">
+            <pre className="runtime-log-output" aria-label="Runtime log output">
               {logs.text}
             </pre>
           )}

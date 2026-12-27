@@ -1,7 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { ChangeRelease } from './changeTypes'
 import type { WebServiceSpec } from './types'
+
+/** The exact image of a release where vPole knows its digest. */
+export const imageAddress = ({ server, name, tag, digest }: NonNullable<ChangeRelease['image']>) =>
+  digest ? `${server}/${name}@${digest}` : `${server}/${name}:${tag}`
 
 export function imageDescription(spec: WebServiceSpec): string {
   if (!spec.image)

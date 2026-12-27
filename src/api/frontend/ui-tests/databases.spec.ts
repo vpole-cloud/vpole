@@ -334,8 +334,8 @@ test.describe('Redis runtime logs fit desktop and phone', () => {
   const redis = redisService('rd-sessions', group, { name: 'sessions-cache' })
   const deploymentId = redis.placement.deploymentId
   const instance = runtimeInstance(`sessions-cache-0-${'a'.repeat(30)}`, [
-    { name: 'redis', kind: 'Main', previousAvailable: false },
-    { name: 'metrics-exporter-with-a-long-name', kind: 'Main', previousAvailable: true },
+    { name: 'redis', kind: 'Application', previousAvailable: false },
+    { name: 'metrics-exporter-with-a-long-name', kind: 'Application', previousAvailable: true },
   ])
   const diagnostics = (body: Record<string, unknown>) =>
     runtimeDiagnostics('pole/redis', redis.id, redis.placement, body)

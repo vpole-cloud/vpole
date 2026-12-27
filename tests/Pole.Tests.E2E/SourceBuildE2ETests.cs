@@ -253,13 +253,15 @@ public sealed class SourceBuildE2ETests(
                         AriaRole.Button,
                         new PageGetByRoleOptions { Name = $"View logs for build {failedId}", Exact = true })
                     .ClickAsync();
-                var output = page.GetByLabel("Captured build output", new PageGetByLabelOptions { Exact = true });
+                var output = page.GetByRole(
+                    AriaRole.Log,
+                    new PageGetByRoleOptions { Name = "Build log output", Exact = true });
                 await Assertions.Expect(output)
                     .ToContainTextAsync(missingMarker, new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
                 await Assertions.Expect(output)
                     .ToContainTextAsync("not found", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
                 Assert.Contains(
-                    "Capture Completed",
+                    "This is the whole log.",
                     await page.GetByTestId($"build-log-viewer-{failedId}").InnerTextAsync(),
                     StringComparison.Ordinal);
                 await page.ReloadAsync();
@@ -274,7 +276,7 @@ public sealed class SourceBuildE2ETests(
                     savedLog.GetProperty("lastSequence").GetInt64(),
                     reloadedLog.GetProperty("lastSequence").GetInt64());
                 Assert.Equal(beforeFailure, await BuildDeploymentFingerprintAsync(groupId, name, serviceId, token));
-                await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Close logs", Exact = true })
+                await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Close log", Exact = true })
                     .ClickAsync();
                 // The failed build is a deployment of its own, with its step, its reason and its log.
                 await page.OpenServiceSectionAsync("Deployments");

@@ -263,7 +263,7 @@ it('separates Deployed from current readiness and preserves a failed sibling tar
     [...container.querySelectorAll('.status')].some((element) => element.textContent === 'Ready'),
   ).toBe(false)
   expect(text()).toContain('KubernetesApplyFailed')
-  expect(text()).toContain('cluster is unavailable')
+  expect(text()).toContain('The cluster is unavailable')
   expect(text()).toContain('Restarts')
   expect(text()).toContain('earlier generation')
   nativeReady = true

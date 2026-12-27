@@ -139,11 +139,11 @@ export function SourceBuildPanel({
           <div className="row-actions">
             <button
               className="button button--primary"
-              disabled={!canWrite || busy || manager.hasActiveBuild}
+              disabled={!canWrite || busy || manager.buildInProgress}
               onClick={() => void manager.start(configuration.id).catch(() => {})}
               type="button"
             >
-              {manager.hasActiveBuild ? 'Build in progress' : 'Build and deploy'}
+              {manager.buildInProgress ? 'Build in progress' : 'Build and deploy'}
             </button>
             <button
               className="button button--danger"

@@ -14,8 +14,10 @@ using Pole.Features.Events.Abstractions;
 using Pole.Features.GitProviders.Application;
 using Pole.Features.GitProviders.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceDeployments.Events;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.SourceBuilds.Application.Common;
 using Pole.Features.SourceBuilds.Application.Configurations;
 using Pole.Features.SourceBuilds.Contracts;
@@ -29,6 +31,7 @@ using Pole.Features.WebServices.Application.SourceDelivery;
 using Pole.Features.WebServices.Domain;
 using Pole.Features.WebServices.Events;
 using Pole.Tests.Integration.Infrastructure;
+using Pole.Tests.Integration.ResourceDeployments;
 using Xunit;
 
 namespace Pole.Tests.Integration.WebServices;
@@ -46,6 +49,7 @@ public sealed class WebServiceSourceBuildDeploymentTests(
     private readonly string ConfigurationId = ObjectId.GenerateNewId().ToString();
     private readonly string JobId = ObjectId.GenerateNewId().ToString();
     private readonly string RepositoryId = ObjectId.GenerateNewId().ToString();
+    private readonly string WorkerId = ObjectId.GenerateNewId().ToString();
 
     protected override void ConfigureServices(IServiceCollection services) =>
         services.AddGitProvidersFeature(new ConfigurationBuilder().Build());
@@ -276,6 +280,47 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         Assert.IsType<NoActiveSourceBuilds>((await CheckDeletionAsync(webService.Id)).Value);
     }
 
+    /// <summary>
+    ///     A deployment that fails again and again keeps its build open, so the next build is the way out of it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SourceBuildDeployment_ReplacesADeploymentThatKeepsRetrying(bool duringAnAttempt)
+    {
+        var webService = await SeedWebServiceAsync();
+        var placement = await SeedPlacementAsync(webService);
+        var service = CreateStoredPlacementService();
+        var first = Assert.IsType<SourceBuildDeploymentResult>(
+            (await service.DeployAsync(CreateRequest(webService.Id))).Value);
+        await RunAttemptsAsync(placement.Id, count: 3, duringAnAttempt);
+        Assert.IsType<DeployingSourceBuild>((await LoadJobAsync(JobId)).State);
+        var secondJobId = await SeedNextBuildAsync();
+
+        var request = CreateRequest(webService.Id);
+        var second = Assert.IsType<SourceBuildDeploymentResult>(
+            (await service.DeployAsync(
+                request with
+                {
+                    BuildJobId = secondJobId,
+                    Authority = request.Authority with { Generation = 2 },
+                })).Value);
+
+        var replaced = await LoadPlacementAsync(placement.Id);
+        // An attempt that runs is not cut off: the new release starts when it ends.
+        if (duringAnAttempt)
+            replaced = FailAttempt(replaced);
+        Assert.Equal(0, Assert.IsType<PendingResourceDeploymentState>(replaced.State).AttemptCount);
+        var release = await LoadReleaseAsync(second.ReleaseId);
+        Assert.Equal(
+            (release.Deployment.DeploymentGeneration, release.Deployment.ResourceRevision),
+            (replaced.DesiredGeneration, replaced.ResourceRevision));
+        var superseded = Assert.Single(await LoadEventsAsync<WebServiceReleaseSupersededEvent>(SupersededEvent));
+        Assert.Equal((first.ReleaseId, second.ReleaseId), (superseded.ReleaseId, superseded.SupersededByReleaseId));
+        await CreateSourceBuildConsumer().HandleAsync(superseded);
+        Assert.Equal("ReleaseSuperseded", Assert.IsType<FailedSourceBuild>((await LoadJobAsync(JobId)).State).Code);
+    }
+
     private Task<SourceBuildJob> LoadJobAsync(string jobId) =>
         DbContext.SourceBuildJobs.Find(item => item.Id == jobId).SingleAsync();
 
@@ -441,13 +486,108 @@ public sealed class WebServiceSourceBuildDeploymentTests(
         return webService;
     }
 
+    /// <summary>The service with the stored placement, as the server composes it.</summary>
+    private WebServiceSourceBuildDeploymentService CreateStoredPlacementService() => CreateService(
+        Services.GetRequiredService<LoadResourceDeploymentPlanningSnapshot>(),
+        Services.GetRequiredService<RequestResourceDeploymentSetApply>());
+
+    private async Task<ResourceDeployment> SeedPlacementAsync(WebService webService)
+    {
+        var createdAtUtc = DateTime.UtcNow;
+        var runtimeCell = RuntimeCellFactory.Create(
+                Data.TenantId,
+                webService.ResourceGroupId,
+                webService.IsolationScopeId,
+                TestData.DefaultDeploymentTargetId,
+                "retrying-deployment",
+                new RuntimeCellFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), createdAtUtc))
+            .MarkReady(expectedGeneration: 1, createdAtUtc);
+        await DbContext.RuntimeCells.InsertOneAsync(runtimeCell);
+        var placement = ResourceDeploymentFactory.Create(
+            Data.TenantId,
+            WebServiceResourceDeployment.ResourceType,
+            webService.Id,
+            webService.ResourceGroupId,
+            webService.IsolationScopeId,
+            ResolvedResourcePlacement.Create(
+                runtimeCell.Id,
+                TestData.DefaultDeploymentTargetId,
+                runtimeCell.KubernetesNamespace,
+                runtimeCellGeneration: 1,
+                targetWorkloadConfigurationRevision: 1,
+                ResolvedIngressConfiguration.Create("traefik", "letsencrypt-prod"),
+                storage: null,
+                ResourceDeploymentTestData.Compute(),
+                createdAtUtc),
+            ResourcePlacementCapability.SingleTarget,
+            runtimeCellReady: true,
+            ResourceDeploymentFactory.DefaultOptions with
+            {
+                Id = ObjectId.GenerateNewId().ToString(),
+                CreatedAtUtc = createdAtUtc,
+            });
+        await DbContext.ResourceDeployments.InsertOneAsync(placement);
+        return placement;
+    }
+
+    private Task<ResourceDeployment> LoadPlacementAsync(string deploymentId) =>
+        DbContext.ResourceDeployments.Find(item => item.Id == deploymentId).SingleAsync();
+
+    /// <summary>Fails every attempt but the last, which still runs or has failed as well.</summary>
+    private async Task RunAttemptsAsync(
+        string deploymentId,
+        int count,
+        bool lastStillRuns)
+    {
+        var placement = await LoadPlacementAsync(deploymentId);
+        for (var attempt = 1; attempt <= count; attempt++)
+        {
+            placement = placement.Start(
+                placement.DesiredGeneration,
+                placement.DesiredOperation,
+                WorkerId,
+                placement.UpdatedAtUtc,
+                placement.UpdatedAtUtc.AddMinutes(5));
+            if (attempt == count && lastStillRuns)
+                break;
+            placement = FailAttempt(placement);
+            if (attempt < count)
+                placement = placement.Retry(placement.UpdatedAtUtc);
+        }
+
+        await StorePlacementAsync(placement);
+    }
+
+    private ResourceDeployment FailAttempt(ResourceDeployment placement)
+    {
+        var running = Assert.IsType<ReconcilingResourceDeploymentState>(placement.State);
+        return placement.Fail(
+            running.Generation,
+            running.Operation,
+            WorkerId,
+            "KubernetesUnavailable",
+            "Kubernetes API is temporarily unavailable.",
+            retryable: true,
+            placement.UpdatedAtUtc,
+            placement.UpdatedAtUtc.AddMinutes(1));
+    }
+
+    private Task StorePlacementAsync(ResourceDeployment placement) =>
+        DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == placement.Id, placement);
+
+    private WebServiceSourceBuildDeploymentService CreateService(
+        IReadOnlyList<PlacementSummaryDto> deployments,
+        RequestResourceDeploymentSetApply requestSetApply) => CreateService(
+        new FixedSetQueryService(deployments).LoadAsync,
+        requestSetApply);
+
     private WebServiceSourceBuildDeploymentService
         CreateService(
-            IReadOnlyList<PlacementSummaryDto> deployments,
+            LoadResourceDeploymentPlanningSnapshot loadPlacements,
             RequestResourceDeploymentSetApply requestSetApply) => new(
         Services.GetRequiredService<LoadWebServiceForSourceBuild>(),
         Services.GetRequiredService<RunMongoOutcomeTransaction<DeploySourceBuildWebServiceOutcome>>(),
-        new FixedSetQueryService(deployments).LoadAsync,
+        loadPlacements,
         requestSetApply,
         Services.GetRequiredService<PersistWebServiceArtifactPromotion>(),
         Services.GetRequiredService<BeginSourceBuildPromotion>(),

@@ -21,6 +21,8 @@ let cacheClient: QueryClient
 let root: Root
 let container: HTMLDivElement
 let readFailure: boolean
+let buildStatus: string
+const saved: Blob[] = []
 let slowRead: Promise<Response> | null
 const json = (data: unknown) => Promise.resolve(new Response(JSON.stringify(data)))
 const requests = strictFetch()
@@ -83,6 +85,8 @@ beforeEach(() => {
   jobId = 'aaaaaaaaaaaaaaaaaaaaaaaa'
   pages = [page(1, 'first diagnostic\n')]
   readFailure = false
+  buildStatus = 'building'
+  saved.length = 0
   slowRead = null
   fetchMock.mockReset().mockImplementation((input) => {
     const url = new URL(String(input))
@@ -103,11 +107,17 @@ beforeEach(() => {
         webServiceId: 'service',
         branch: 'main',
         commitSha: 'abcdef1234',
-        state: { status: 'building' },
+        state: { status: buildStatus },
       })
     return requests.unhandled(input)
   })
   vi.stubGlobal('fetch', withTenantAccess(fetchMock))
+  URL.createObjectURL = (blob) => {
+    saved.push(blob as Blob)
+    return 'blob:log'
+  }
+  URL.revokeObjectURL = () => {}
+  HTMLAnchorElement.prototype.click = () => {}
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -149,26 +159,32 @@ async function click(label: string) {
 }
 const reads = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/logs?'))
 const text = () => container.querySelector('#app-content')!.textContent!
+const output = () => container.querySelector('.log__text')?.textContent ?? ''
+const button = (label: string) =>
+  [...container.querySelectorAll('button')].find(({ textContent }) => textContent === label)
+const wait = (milliseconds: number) =>
+  act(async () => void (await vi.advanceTimersByTimeAsync(milliseconds)))
+const lastCursor = () => new URL(String(reads().at(-1)![0])).searchParams.get('afterSequence')
+/** The next read of a log that is followed. */
+const follow = () => wait(2000)
 
-it('follows exact cursors without duplicate ranges, pauses and resumes, and renders untrusted text', async () => {
+it('follows the build without repeated lines, pauses and continues, and shows output as text', async () => {
   vi.useFakeTimers()
   pages = [page(1, '<script>untrusted()</script>\n'), page(2, 'next diagnostic\n')]
   await render()
-  expect(container.querySelector('pre')?.textContent).toContain('<script>untrusted()</script>')
-  expect(container.querySelector('pre script')).toBeNull()
-  await click('Pause follow')
+  expect(output()).toBe('<script>untrusted()</script>\n')
+  expect(container.querySelector('.log__text script')).toBeNull()
+  expect(text()).toContain('Following the build.')
+  await click('Pause')
+  expect(text()).toContain('Paused. New lines appear after Continue.')
   const count = reads().length
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(6000)
-  })
+  await wait(6000)
   expect(reads()).toHaveLength(count)
-  await click('Follow logs')
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(2000)
-  })
-  expect(new URL(String(reads().at(-1)![0])).searchParams.get('afterSequence')).toBe('1')
-  await click('Refresh logs')
-  expect(container.querySelector('pre')?.textContent?.match(/next diagnostic/g)).toHaveLength(1)
+  await click('Continue')
+  await wait(0)
+  expect(lastCursor()).toBe('1')
+  await follow()
+  expect(output().match(/next diagnostic/g)).toHaveLength(1)
   for (const [, init] of fetchMock.mock.calls)
     expect(init?.headers).toEqual(
       expect.objectContaining({ Authorization: 'Bearer token', 'X-Pole-Tenant-ID': 'active' }),
@@ -176,121 +192,193 @@ it('follows exact cursors without duplicate ranges, pauses and resumes, and rend
   expect(fetchMock.mock.calls.some(([, init]) => init?.method && init.method !== 'GET')).toBe(false)
 })
 
-it('preserves diagnostic words and lines split across captured ranges', async () => {
+it('joins lines that the server stored in two parts, and offers nothing to follow at the end', async () => {
   pages = [
     page(1, 'failure: missing-fi', { hasMore: true, lastSequence: 2 }),
     page(2, 'le.txt not found\n', { captureState: 'Completed' }),
   ]
   await render()
-  expect(container.querySelector('pre')?.textContent).toBe('failure: missing-file.txt not found\n')
-  expect(text()).toContain('Capture Completed')
+  expect(output()).toBe('failure: missing-file.txt not found\n')
+  expect(text()).toContain('This is the whole log. It is stored until')
+  expect(button('Pause')).toBeUndefined()
+  expect(button('Continue')).toBeUndefined()
 })
 
-it('retains output and cursor on outage and reconnects without reflecting server errors', async () => {
+it('keeps the lines when a read fails, reads on after Try again and shows no server error', async () => {
+  vi.useFakeTimers()
   await render()
   readFailure = true
-  await click('Refresh logs')
-  expect(text()).toContain('first diagnostic')
-  expect(text()).toContain('Previously displayed output is retained')
+  await follow()
+  expect(output()).toContain('first diagnostic')
   expect(text()).not.toContain('raw-private-problem-canary')
+  // A failed read does not repeat itself.
+  const count = reads().length
+  await wait(6000)
+  expect(reads()).toHaveLength(count)
   pages.push(page(2, 'recovered diagnostic\n', { captureState: 'Completed' }))
   readFailure = false
-  await click('Reconnect logs')
-  expect(new URL(String(reads().at(-1)![0])).searchParams.get('afterSequence')).toBe('1')
-  expect(text()).toContain('Capture Completed')
-  expect(text()).toContain('recovered diagnostic')
+  await click('Try again')
+  await wait(0)
+  expect(lastCursor()).toBe('1')
+  expect(output()).toBe('first diagnostic\nrecovered diagnostic\n')
+  expect(text()).toContain('This is the whole log.')
 })
 
-it('aborts closing reads without a build write and ignores their late success', async () => {
+it('stops its read when it closes and ignores the late answer', async () => {
   let complete!: (response: Response) => void
   slowRead = new Promise((resolve) => {
     complete = resolve
   })
   await render()
   const old = reads()[0]
-  await click('Close logs')
+  await click('Close log')
   expect(old[1]?.signal?.aborted).toBe(true)
   await act(async () => complete(new Response(JSON.stringify(page(1, 'late-closed-canary')))))
   expect(text()).toContain('Log view closed')
   expect(text()).not.toContain('late-closed-canary')
-  expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(
-    true,
-  )
 })
 
-it('clears tenant and job buffers and ignores stale successful responses', async () => {
+it('forgets the lines of another tenant and of another build, also when they arrive late', async () => {
+  vi.useFakeTimers()
   await render()
-  expect(text()).toContain('first diagnostic')
+  expect(output()).toContain('first diagnostic')
   let complete!: (response: Response) => void
   slowRead = new Promise((resolve) => {
     complete = resolve
   })
-  await act(async () =>
-    [...container.querySelectorAll('button')]
-      .find((button) => button.textContent === 'Refresh logs')!
-      .click(),
-  )
+  await follow()
   const old = reads().at(-1)!
   slowRead = null
   pages = [page(1, 'new-tenant-diagnostic')]
   await render('new')
+  await wait(0)
   expect(old[1]?.signal?.aborted).toBe(true)
-  expect(text()).not.toContain('first diagnostic')
-  expect(text()).toContain('new-tenant-diagnostic')
+  expect(output()).toBe('new-tenant-diagnostic')
   await act(async () => complete(new Response(JSON.stringify(page(2, 'foreign-tenant-canary')))))
   expect(text()).not.toContain('foreign-tenant-canary')
   jobId = 'bbbbbbbbbbbbbbbbbbbbbbbb'
   pages = [page(1, 'new-job-diagnostic')]
   await render('new')
-  expect(text()).not.toContain('new-tenant-diagnostic')
-  expect(text()).toContain('new-job-diagnostic')
+  await wait(0)
+  expect(output()).toBe('new-job-diagnostic')
 })
 
-it('explains truncation and interruption, bounds the displayed tail and purges it on expiry', async () => {
-  pages = Array.from({ length: 40 }, (_, i) =>
-    page(i + 1, `${i === 0 ? 'early-canary' : 'retained-marker'}${'x'.repeat(8100)}\n`, {
+const longLog = (options: Partial<SourceBuildLogs> = {}) =>
+  Array.from({ length: 40 }, (_, i) =>
+    page(i + 1, `${i === 0 ? 'early-canary' : `line-${i + 1}-`}${'x'.repeat(8100)}\n`, {
       hasMore: i < 39,
       lastSequence: 40,
-      captureState: 'Interrupted',
-      truncated: true,
+      captureState: 'Completed',
+      ...options,
     }),
   )
+
+it('keeps only the end of a long log on the page, and can show it from the beginning', async () => {
+  buildStatus = 'failed'
+  pages = longLog()
   await render()
-  expect(text()).toContain('retained prefix')
-  expect(text()).toContain('worker stopped renewing')
-  expect(text()).toContain('viewer keeps a bounded tail')
-  expect(container.querySelector('pre')?.textContent).not.toContain('early-canary')
-  expect(
-    new TextEncoder().encode(container.querySelector('pre')?.textContent ?? '').length,
-  ).toBeLessThan(270000)
-  pages = [page(40, '', { entries: [], captureState: 'Expired', lastSequence: 40 })]
-  await click('Refresh logs')
-  expect(text()).toContain('retention period expired')
-  expect(container.querySelector('pre')).toBeNull()
+  await vi.waitFor(() => expect(output()).toContain('line-40-'))
+  expect(text()).toContain('Older lines are not kept on this page.')
+  expect(output()).not.toContain('early-canary')
+  expect(output().length).toBeLessThan(270000)
+
+  await click('Show from the beginning')
+  await vi.waitFor(() => expect(output()).toContain('early-canary'))
+  expect(output()).not.toContain('line-2-')
+  expect(text()).toContain('There are more lines.')
+  await click('Show more lines')
+  await vi.waitFor(() => expect(output()).toContain('line-2-'))
+  expect(output()).not.toContain('line-3-')
+
+  await click('Continue')
+  await vi.waitFor(() => expect(output()).toContain('line-40-'))
+  expect(text()).toContain('This is the whole log.')
 })
 
-it('rejects missing or repeated ranges without silently advancing the displayed cursor', async () => {
+it('downloads every stored line, also those that the page dropped', async () => {
+  buildStatus = 'failed'
+  pages = longLog()
+  await render()
+  await vi.waitFor(() => expect(output()).toContain('line-40-'))
+  await click('Download the whole log')
+  await vi.waitFor(() => expect(saved).toHaveLength(1))
+  const file = await saved[0].text()
+  expect(file).toBe(pages.map(({ entries }) => entries[0].text).join(''))
+  // The page still shows what it showed.
+  expect(output()).not.toContain('early-canary')
+})
+
+it('says so when the download fails, and saves no part of the log', async () => {
+  pages = [page(1, 'only line\n', { captureState: 'Completed' })]
+  await render()
+  readFailure = true
+  await click('Download the whole log')
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain('Unable to download the build log.'),
+  )
+  expect(saved).toHaveLength(0)
+  expect(output()).toBe('only line\n')
+})
+
+it('says nothing about a download that the reader left', async () => {
+  pages = [page(1, 'only line\n', { captureState: 'Completed' })]
+  await render()
+  let abort = () => {}
+  slowRead = new Promise((_, reject) => {
+    abort = () => reject(new DOMException('Aborted', 'AbortError'))
+  })
+  await click('Download the whole log')
+  await click('Close log')
+  await act(async () => abort())
+  expect(text()).toContain('Log view closed.')
+  expect(document.body.textContent).not.toContain('Unable to download the build log.')
+  expect(saved).toHaveLength(0)
+})
+
+it.each([
+  ['Interrupted', 'building', {}, 'vPole stopped before the build ended'],
+  ['Unavailable', 'failed', {}, 'vPole could not store the rest of this log.'],
+  ['Unavailable', 'failed', { entries: [], lastSequence: 0 }, 'This build left no log.'],
+  ['Unavailable', 'queued', { entries: [], lastSequence: 0 }, 'has not written anything yet'],
+  ['Expired', 'failed', { entries: [] }, 'This log is no longer stored.'],
+  ['Completed', 'failed', { truncated: true }, 'The build wrote more than vPole stores.'],
+] as const)('says in words why a log is %s for a %s build', async (state, status, more, words) => {
+  buildStatus = status
+  pages = [page(1, 'stored line\n', { captureState: state, ...more } as Partial<SourceBuildLogs>)]
+  if ('entries' in more) pages[0].nextSequence = 0
+  await render()
+  await vi.waitFor(() => expect(text()).toContain(words))
+})
+
+it('removes the lines when the log expires while it is open', async () => {
+  vi.useFakeTimers()
+  await render()
+  expect(output()).toContain('first diagnostic')
+  pages = [page(1, '', { entries: [], captureState: 'Expired' })]
+  await follow()
+  expect(text()).toContain('This log is no longer stored.')
+  expect(output()).toBe('')
+})
+
+it('does not show lines after a gap, and reads the changed log from the beginning', async () => {
+  vi.useFakeTimers()
   await render()
   pages = [
-    page(2, 'gap-canary', {
-      entries: [
-        {
-          sequence: 3,
-          text: 'gap-canary',
-          stream: 'stdout',
-          recordedAtUtc: new Date().toISOString(),
-        },
-      ],
+    page(2, '', {
+      entries: [{ sequence: 3, text: 'gap-canary', stream: 'stdout', recordedAtUtc: '' }],
     }),
   ]
-  await click('Refresh logs')
-  expect(text()).toContain('retained log range changed')
+  await follow()
+  expect(text()).toContain('The stored log changed while it was read.')
   expect(text()).not.toContain('gap-canary')
-  await click('Reconnect logs')
-  expect(new URL(String(reads().at(-1)![0])).searchParams.get('afterSequence')).toBe('1')
+  pages = [page(1, 'another first line\n')]
+  await click('Read it from the beginning')
+  await wait(0)
+  expect(lastCursor()).toBe('0')
+  expect(output()).toBe('another first line\n')
 })
 
-it('keeps a slow log read alive across follow ticks and rejects a mismatched resource identity', async () => {
+it('waits for a slow read and refuses the log of another service', async () => {
   vi.useFakeTimers()
   let complete!: (response: Response) => void
   slowRead = new Promise((resolve) => {
@@ -298,9 +386,7 @@ it('keeps a slow log read alive across follow ticks and rejects a mismatched res
   })
   await render()
   const first = reads()[0]
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(10000)
-  })
+  await wait(10000)
   expect(reads()).toHaveLength(1)
   expect(first[1]?.signal?.aborted).toBe(false)
   await act(async () =>
@@ -310,11 +396,11 @@ it('keeps a slow log read alive across follow ticks and rejects a mismatched res
       ),
     ),
   )
-  expect(text()).toContain('returned build identity changed')
+  expect(text()).toContain('The stored log changed')
   expect(text()).not.toContain('wrong-resource-canary')
 })
 
-it('does not request or display output when an exact job belongs to another service', async () => {
+it('reads no log when the build belongs to another service', async () => {
   fetchMock.mockImplementation((input) =>
     String(input).includes('/source-build-jobs/')
       ? json({
@@ -327,21 +413,22 @@ it('does not request or display output when an exact job belongs to another serv
   )
   await render()
   expect(reads()).toHaveLength(0)
-  expect(text()).toContain('unavailable for the selected service')
+  expect(text()).toContain('This build could not be read.')
   expect(text()).not.toContain('foreign-branch-canary')
 })
 
-it('retains the displayed cursor across token rotation and keeps output outside shared caches', async () => {
+it('reads on after a new token and keeps the output outside the shared cache', async () => {
+  vi.useFakeTimers()
   await render()
-  const displayed = container.querySelector('pre')!.textContent
+  const displayed = output()
   await render('active', 'renewed-token')
-  expect(container.querySelector('pre')!.textContent).toBe(displayed)
+  expect(output()).toBe(displayed)
   pages = [page(2, 'next-window-canary')]
-  await click('Refresh logs')
-  const [url, init] = reads().at(-1)!
-  expect(new URL(String(url)).searchParams.get('afterSequence')).toBe('1')
+  await follow()
+  const [, init] = reads().at(-1)!
+  expect(lastCursor()).toBe('1')
   expect(init?.headers).toEqual(expect.objectContaining({ Authorization: 'Bearer renewed-token' }))
-  expect(container.querySelector('pre')!.textContent).toContain('next-window-canary')
+  expect(output()).toContain('next-window-canary')
   expect(
     JSON.stringify(
       cacheClient

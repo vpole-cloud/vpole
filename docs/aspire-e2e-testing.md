@@ -327,8 +327,9 @@ Alpha while retaining ownership of Beta. It proves read-only controls and an act
 mutation, dirty-form cancellation/confirmed tenant switching, and cancellation/clearing of a
 real runtime follow stream. A narrowly intercepted, already fetched real Alpha API response is
 released after switching to Beta; it cannot populate Beta's pages or persistence.
-`HealthBrowserE2ETests` injects a browser read failure, retains explicitly stale operation state,
-and restores it by reading the real API again. `MultiClusterWebServiceE2ETests` confirms the exact
+`HealthBrowserE2ETests` follows an unready release on Overview, then injects a browser read failure on
+the tenant's operations page, retains explicitly stale operation state, and restores it by reading the
+real API again. `MultiClusterWebServiceE2ETests` confirms the exact
 failed service's retry with "Retry now" on its page and verifies its request revision and the unchanged
 native release/generations of the other service. It also checks that a second cluster is refused. The runtime relay test
 covers a real transport outage of the cluster independently of this browser read injection.
@@ -453,7 +454,7 @@ around a held HTTP read. `TenantAccessRealtimeJourney` combines same-account ten
 with current roles, Viewer actions, held-read fencing and membership removal/restoration without
 relying on token rotation.
 `RealtimeObservationBrowserE2ETests` uses owned WebService Pod deletes with exact UID preconditions
-and journals write-start-to-visible old UID removal. Its twenty-sample upper bound is compared
+and journals the time from the write until the log view shows the old UID as gone. Its twenty-sample upper bound is compared
 with a five-second p95 budget; the verified stage 7 sample measured 3.1 s. That result is a specific
 WebService/native scenario, not a universal provider latency claim. The quiet metadata pilot's
 88.5% reduction likewise applies to its stated pending-release window and disconnected baseline,

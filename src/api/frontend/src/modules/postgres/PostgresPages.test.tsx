@@ -732,6 +732,24 @@ it('confirms deletion before issuing a tenant-scoped mutation', async () => {
   )
 })
 
+it('says in the open question why a deletion was refused', async () => {
+  await open()
+  const respond = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((url, init) =>
+    init?.method === 'DELETE'
+      ? Promise.resolve(new Response(null, { status: 409 }))
+      : respond(url, init),
+  )
+  await click('More actions')
+  await click('Delete database')
+  await click('Delete database')
+  // The page behind an open dialog cannot be read.
+  expect(container.querySelector('dialog [role=alert]')?.textContent).toBeTruthy()
+  expect(container.querySelectorAll('[role=alert]')).toHaveLength(1)
+  await click('Cancel')
+  expect(container.querySelector('[role=alert]')).toBeNull()
+})
+
 it('allows a writer to retry failed deletion without enabling configuration changes', async () => {
   cluster.lifecycle = 'Deleting'
   Object.assign(cluster.placement, {

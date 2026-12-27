@@ -138,11 +138,8 @@ public sealed class MultiClusterWebServiceE2ETests(
             var page = await BrowserEvidence.NewPageAsync(context);
             await fixture.SignInAsync(page, fixture.Alpha);
             await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
-            await page.GotoAsync(fixture.ConsoleUrl("web-services", webServiceB, "logs"));
-            var failedTarget = page.GetByTestId($"operation-row-{RequiredString(failedB, "deploymentId")}");
-            await Assertions.Expect(failedTarget).ToHaveCountAsync(1);
-            await Assertions.Expect(failedTarget).ToContainTextAsync("DeploymentTargetDisabled");
-            Assert.Equal(1, await page.Locator("[data-testid^='operation-row-']:visible").CountAsync());
+            await page.GotoAsync(fixture.ConsoleUrl("web-services", webServiceB, "overview"));
+            await Assertions.Expect(page.Locator("#app-content")).ToContainTextAsync("DeploymentTargetDisabled");
 
             await SetTargetEnabledAsync(enabled: true, cancellationToken);
             targetEnabled = true;

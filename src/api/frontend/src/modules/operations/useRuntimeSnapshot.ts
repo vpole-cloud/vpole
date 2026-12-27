@@ -1,10 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '../../api/transport'
+import type { ScopedQueryData } from '../../data/querySession'
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedQuery } from '../../data/useScopedQuery'
+import { useNow } from '../../hooks/useNow'
 import { useRealtime } from '../../realtime/context'
 import { useAppServices } from '../../shell/AppContext'
 import type {
@@ -23,9 +25,12 @@ interface Identity {
   active: boolean
 }
 interface Read<T> {
-  snapshot: T
+  /** Null while hints overtook every read so far. */
+  snapshot: T | null
   epoch?: number
 }
+/** A snapshot older than this says nothing about the present. */
+const staleAfter = 45000
 type Snapshot = ResourceDeploymentObservation | ResourceDeploymentDiagnostics
 
 function useSnapshot<T extends Snapshot>(
@@ -105,8 +110,14 @@ function useSnapshot<T extends Snapshot>(
           snapshot.observationVersion,
           signal,
         )
-      )
-        throw new DOMException('Aborted', 'AbortError')
+      ) {
+        // A hint overtook this read, and another read follows. The server did answer, so this is no
+        // failure, but the answer is no news either: the last accepted one stays, with its own age.
+        const accepted = origin.session.client.getQueryData<ScopedQueryData<Read<T>>>(
+          origin.key(key),
+        )
+        return accepted?.value ?? { snapshot: null }
+      }
       return { snapshot, epoch: started?.epoch }
     },
   })
@@ -121,9 +132,36 @@ function useSnapshot<T extends Snapshot>(
           ? state.floor === 0
           : resource.observationVersion >= state.floor))),
   )
+  const stale = useStale(resource?.checkedAtUtc, active)
   const refresh = query.refresh
   const refreshSnapshot = useCallback(async () => (await refresh())?.snapshot ?? null, [refresh])
-  return { ...query, resource, snapshotCurrent, refresh: refreshSnapshot }
+  return {
+    ...query,
+    resource,
+    status: query.resource && !resource ? ('loading' as const) : query.status,
+    /** Nothing newer is known: only such a snapshot may decide an action. */
+    snapshotCurrent,
+    /**
+     * Good enough to show. A hint says that something changed, not that the last snapshot was wrong, so
+     * it stays while the next read runs. A failed read or its age ends it.
+     */
+    presentable: Boolean(resource) && !query.error && !stale,
+    refresh: refreshSnapshot,
+  }
+}
+/** Whether the snapshot is too old. Its own timer ends it, also when no read ever answers again. */
+function useStale(checkedAtUtc: string | undefined, active: boolean) {
+  const now = useNow(active)
+  const [expired, setExpired] = useState<string>()
+  useEffect(() => {
+    if (!active || !checkedAtUtc) return
+    const left = Date.parse(checkedAtUtc) + staleAfter - Date.now()
+    const timer = window.setTimeout(() => setExpired(checkedAtUtc), Math.max(0, left))
+    return () => window.clearTimeout(timer)
+  }, [active, checkedAtUtc])
+  return Boolean(
+    checkedAtUtc && (expired === checkedAtUtc || now - Date.parse(checkedAtUtc) > staleAfter),
+  )
 }
 export function useRuntimeObservation(identity: Identity) {
   const { placement } = identity

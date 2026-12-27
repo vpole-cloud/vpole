@@ -14,12 +14,15 @@ export function ResourceEndpoints({
   source,
   active = true,
   live = false,
+  onlyWithContent = false,
 }: {
   resourceType: string
   resourceId: string
   active?: boolean
   /** For a page that updates itself: no refresh button, only "Try again" after a failed read. */
   live?: boolean
+  /** For a page where this is a side note: shows nothing while there is no endpoint to show. */
+  onlyWithContent?: boolean
   source?: { resourceType: string; resourceId: string }
 }) {
   const { api } = useAppServices()
@@ -48,6 +51,7 @@ export function ResourceEndpoints({
     SourceHasNoPlacements: 'The source has no current deployment.',
     DestinationHasNoPlacement: 'The destination has no deployment yet.',
   }
+  if (onlyWithContent && !discovery.error && !value?.endpoints.length) return null
   return (
     <section className="panel">
       <div className="panel__header">
@@ -117,7 +121,7 @@ export function ResourceEndpoints({
       {value?.topology.status === 'Eligible' && (
         <StatusBadge tone="done">Both sides are deployed</StatusBadge>
       )}
-      {value?.topology.status === 'NotEvaluated' && (
+      {!live && value?.topology.status === 'NotEvaluated' && (
         <p className="field__hint">
           Select a source resource when configuring a dependency to check whether both sides are
           deployed.
