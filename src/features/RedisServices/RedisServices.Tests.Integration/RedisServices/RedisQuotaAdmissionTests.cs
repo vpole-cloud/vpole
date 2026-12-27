@@ -96,6 +96,30 @@ public sealed class RedisQuotaAdmissionTests(
     }
 
     [Fact]
+    public async Task Storage_counts_until_the_deletion_and_refuses_what_does_not_fit()
+    {
+        await SeedPolicyAsync(RedisTestData.TenantId, [new QuotaValue(StorageQuota.QuotaKey, 9)]);
+        var resourceGroup = await DbContext.InsertResourceGroupAsync(RedisTestData.SeedResourceGroup());
+        _ = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name))).AssertSuccess();
+        Assert.Equal(5, await StorageAsync());
+
+        var refused = (await Mediator.Send(RedisTestData.CreateRedis(resourceGroup.Name, "redis-b")))
+            .AssertRefused<QuotaExecutionError>();
+        Assert.Equal(
+            new QuotaExceeded(StorageQuota.QuotaKey, 9, 5, 5),
+            Assert.IsType<QuotaReservationError>(refused.Value).Value);
+        _ = (await Mediator.Send(RedisTestData.ConfigureRedis("redis-main", "changed"))).AssertSuccess();
+        Assert.Equal(5, await StorageAsync());
+
+        _ = (await Mediator.Send(RedisTestData.DeleteRedis())).AssertSuccess();
+        Assert.Equal(0, await StorageAsync());
+
+        async Task<long> StorageAsync() => QuotaValues.GetValue(
+            (await GetUsageAsync(RedisTestData.TenantId)).Values,
+            StorageQuota.QuotaKey);
+    }
+
+    [Fact]
     public async Task UsageIsTenantScoped()
     {
         const string otherTenantId = "507f1f77bcf86cd799439022";
@@ -129,7 +153,7 @@ public sealed class RedisQuotaAdmissionTests(
             new ExecuteQuotaAdmissionRequest<RedisQuotaInput, TestQuotaOutcome>(
                 TenantId: RedisTestData.TenantId,
                 ResourceKey: QuotaResourceKey.Create("test", "typed-abort"),
-                Mutation: new CreateQuotaMutation<RedisQuotaInput>(new RedisQuotaInput(100, 128, 1)),
+                Mutation: new CreateQuotaMutation<RedisQuotaInput>(new RedisQuotaInput(100, 128, 10, 1)),
                 QuotaError: error => new TestQuotaOutcome(error),
                 MutationCallback: (transaction, _) => Task.FromResult(
                     transaction.Abort(new TestQuotaOutcome(new TestMutationRejected())))));

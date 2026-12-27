@@ -113,7 +113,8 @@ public sealed class RedisLifecycleTests(
         {
             Values = ImmutableList.Create(
                 new QuotaValue(CpuQuota.QuotaKey, 250),
-                new QuotaValue(RamQuota.QuotaKey, 256)),
+                new QuotaValue(RamQuota.QuotaKey, 256),
+                new QuotaValue(StorageQuota.QuotaKey, 100)),
         };
         await usages.InsertOneAsync(initial);
         var baselineEvents = await DbContext.OutboxMessages.CountDocumentsAsync(_ => true);
@@ -144,6 +145,7 @@ public sealed class RedisLifecycleTests(
         Assert.True(await DbContext.OutboxMessages.CountDocumentsAsync(_ => true) > baselineEvents);
         var released = await usages.Find(item => item.TenantId == Data.TenantId).SingleAsync();
         Assert.Equal(0, QuotaValues.GetValue(released.Values, CpuQuota.QuotaKey));
+        Assert.Equal(90, QuotaValues.GetValue(released.Values, StorageQuota.QuotaKey));
         var eventCount = await DbContext.OutboxMessages.CountDocumentsAsync(_ => true);
         session.StartTransaction();
         var pending = Assert.IsType<GitLifecycleResourceSnapshot>(

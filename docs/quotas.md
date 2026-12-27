@@ -9,6 +9,8 @@ A quota is identified by a stable, string-backed `QuotaKey`. The current shared 
 - `CpuMillis`: requested CPU in millicores across the workload's admitted instance count.
 - `MemoryMi`: requested memory in MiB across the workload's admitted instance count.
 - `WorkloadInstances`: the admitted instance count.
+- `StorageGb`: the requested size in GiB of all persistent volumes, in one number for every resource type and storage
+  profile. See [storage](#storage).
 
 Features may add their own definitions. RedisServices, WebServices, and Postgres currently add resource-count quotas. There is deliberately no central enum or resource-type switch: a new feature must not require editing a shared list of every possible quota.
 
@@ -16,7 +18,7 @@ All persisted quota quantities use `long`. Units belong to the quota definition,
 
 ## Definitions and profiles
 
-`Quota<TInput>` calculates one quota for a typed input. Shared CPU, RAM, and instance definitions consume `WorkloadQuotaInput`. A feature-specific quota input combines its logical scaling values with the resolved `ComputeProfile` requests; CPU and memory no longer come from WebService, Redis, or PostgreSQL domain specifications.
+`Quota<TInput>` calculates one quota for a typed input. Shared CPU, RAM, and instance definitions consume `WorkloadQuotaInput`. A feature-specific quota input combines its logical scaling values with the resolved `ComputeProfile` requests; CPU and memory no longer come from WebService, Redis, or PostgreSQL domain specifications. Storage does come from the specification of the resource; SeaweedFS stores its total with the instance when it is created.
 
 For example, `RedisQuotaProfile` combines the resolved per-instance CPU/memory request and the fixed request of the metrics exporter with one admitted Redis instance and `RedisServiceCountQuota`. PostgreSQL multiplies the resolved per-instance requests by its instance count exactly once. WebService admission uses the maximum admitted replica count. Handlers do not calculate quota vectors or know how admission persistence works.
 
@@ -43,6 +45,39 @@ snapshots, the transaction aborts its usage changes and the executor cancels any
 Retries must reload state before calculating a new delta. Kubernetes ResourceQuota and LimitRange
 are optional secondary safeguards outside this accounting path.
 
+## Storage
+
+`StorageGb` counts the size that Pole requests, not the size that a storage provider rounds up to:
+
+| Resource                                      | Volumes                                                                       | Charged            |
+| --------------------------------------------- | ----------------------------------------------------------------------------- | ------------------ |
+| Redis                                         | One data volume                                                               | `sizeGb`           |
+| PostgreSQL                                    | One data volume for each instance, which also holds the WAL                   | size × `instances` |
+| SeaweedFS, single node                        | Master 1 GiB, volume server `sizeGb`, filer 1 GiB                             | `sizeGb` + 2       |
+| SeaweedFS, replicated with its own PostgreSQL | Three masters of 1 GiB, three volume servers, three metadata volumes of 1 GiB | 3 × `sizeGb` + 6   |
+| SeaweedFS, replicated on an existing database | Three masters of 1 GiB, three volume servers                                  | 3 × `sizeGb` + 3   |
+
+A change of the size or of the number of PostgreSQL instances changes the usage. A restore from a backup creates a
+database and needs the same storage as one, with the instance count of the source. A managed database inside an existing
+cluster adds nothing, and backups are in object storage. The queue volumes of the telemetry exporter belong to the
+platform. Web services and functions have no persistent volumes.
+
+Storage is released when the data can no longer be restored:
+
+- Redis and PostgreSQL release it in the transaction that accepts the deletion, as they do for CPU and memory.
+- A deleted SeaweedFS can be restored until its retention time ends, so it stays charged until the purge has confirmed
+  that its volumes are gone. During this time it can also prevent new Redis and PostgreSQL resources.
+
+A volume can therefore exist in the cluster without being counted: while Kubernetes still removes it, while the cluster
+is unreachable, or for good when the storage class has the `Retain` reclaim policy. The platform storage page and
+`GET /api/v1/platform/storage/persistent-volumes` show such volumes with their status, former claim and reclaim policy.
+
+Pole does not check whether a storage class can expand volumes. When it cannot, a larger PostgreSQL size stays charged
+although the disk keeps its old size, and it cannot be set back, because a smaller size is refused.
+
+The manifest tests of the three features compare the sum of all requested volumes with the charged value. A feature that
+adds a volume must charge it.
+
 ## Admission lifecycle
 
 Handlers call `IQuotaAdmissionExecutor` with:
@@ -65,6 +100,11 @@ The executor is built on two steps that a command can also use directly through 
   It returns a `ReservedQuotaUsage` or the typed denial.
 - **Apply:** `ApplyAsync` commits the reservation and releases reduced usage in the caller's transaction. Call it in
   every attempt. Disposing the `ReservedQuotaUsage` after the transaction cancels a reservation that was not committed.
+
+A stopped server cannot cancel its reservation, which then counts until it expires. A resource is created only once, so
+a repeated creation, such as a retried restore or Git operation, cancels the active reservations of the same resource
+and takes their place. If the earlier attempt still runs, it finds its reservation cancelled and saves nothing. A
+repeated change of an existing resource waits for the expiry, because two different changes can be active together.
 
 A command that runs through `CommandTransactions` needs these steps, because the executor always opens its own
 transaction and refuses to run in a scope that joined another one. Growing usage in a joined scope also throws: its

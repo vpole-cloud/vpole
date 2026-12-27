@@ -36,29 +36,21 @@ public sealed class SeaweedFSServiceCountQuota : Quota<SeaweedFSQuotaInput>
     public override long Calculate(SeaweedFSQuotaInput input) => 1;
 }
 
-public sealed class SeaweedFSStorageGbQuota : Quota<SeaweedFSQuotaInput>
-{
-    public static QuotaKey QuotaKey { get; } = new("SeaweedFSStorageGb");
-    public override QuotaKey Key => QuotaKey;
-    public override string Unit => "GiB";
-    public override long Calculate(SeaweedFSQuotaInput input) => input.StorageGb;
-}
-
 public sealed class SeaweedFSQuotaProfile(
-    SeaweedFSServiceCountQuota count,
-    SeaweedFSStorageGbQuota storage
+    SeaweedFSServiceCountQuota count
 ) : QuotaProfile<SeaweedFSQuotaInput>
 {
     public override IReadOnlyCollection<QuotaKey> Keys { get; } =
     [
         CpuQuota.QuotaKey, RamQuota.QuotaKey, WorkloadInstancesQuota.QuotaKey, SeaweedFSServiceCountQuota.QuotaKey,
-        SeaweedFSStorageGbQuota.QuotaKey
+        StorageQuota.QuotaKey
     ];
 
     public override QuotaDelta Calculate(SeaweedFSQuotaInput input) => QuotaDelta.Create(
     [
         new(CpuQuota.QuotaKey, input.CpuMillis), new(RamQuota.QuotaKey, input.MemoryMi),
-        new(WorkloadInstancesQuota.QuotaKey, input.Instances), count.Measure(input), storage.Measure(input)
+        new(WorkloadInstancesQuota.QuotaKey, input.Instances), count.Measure(input),
+        new(StorageQuota.QuotaKey, input.StorageGb)
     ]);
 }
 

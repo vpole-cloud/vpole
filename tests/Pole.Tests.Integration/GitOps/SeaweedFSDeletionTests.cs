@@ -163,9 +163,13 @@ public sealed class SeaweedFSDeletionTests(
         await CleanUpConnectionsAsync(Requested);
         await ChangeAsync(service, "cleaned");
 
+        var usage = await UsageAsync();
+        Assert.NotEqual(0, usage["StorageGb"]);
         Saved(await SendAsync(new RestoreSeaweedFS(Data.TenantId, Requested)));
 
         Assert.IsType<ActiveSeaweedFSLifecycle>((await InstanceAsync(Requested)).Lifecycle);
+        // The deletion released nothing, so the restore charges nothing.
+        Assert.Equal(usage, await UsageAsync());
         Assert.Empty(await ConnectionsAsync());
         await ChangeAsync(service, "restored");
         await ConnectAsync("objects", new ResourceReference("WebService", service.Name));

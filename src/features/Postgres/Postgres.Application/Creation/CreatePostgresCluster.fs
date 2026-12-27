@@ -206,6 +206,7 @@ module private CreatePostgresClusterWorkflow =
                                 PostgresQuotaInput.create
                                     computeProfile.Requests.CpuMillis
                                     computeProfile.Requests.MemoryMi
+                                    (int64 cluster.Spec.Storage)
                                     (int64 cluster.Spec.Instances)
 
                             return

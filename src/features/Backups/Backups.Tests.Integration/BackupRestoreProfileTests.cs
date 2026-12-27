@@ -9,6 +9,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Application.Operations;
+using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.StorageProfiles.Domain;
@@ -145,6 +146,36 @@ public sealed class BackupRestoreProfileTests(
         Assert.Equal(HttpStatusCode.Conflict, otherStorage.StatusCode);
     }
 
+    /// <summary>The newer attempt takes the quota reservation of the older one, which is then refused.</summary>
+    [Fact]
+    public async Task An_attempt_that_lost_its_lease_cannot_end_the_restore_of_the_newer_attempt()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
+        var archive = await ArchiveAsync(host, client);
+        using var accepted = await RestoreAsync(client, archive, "retried", null, null);
+        var id = await IdAsync(accepted);
+        var provider = host.Services.GetRequiredService<TestBackupProvider>();
+        provider.CreateTarget = async (_, ct) =>
+        {
+            var claimed = await Operations.Find(operation => operation.Id == id).SingleAsync(ct);
+            var expired = claimed.Claim(new BackupLease("expired", DateTime.UtcNow.AddMinutes(-1)));
+            await Operations.UpdateOneAsync(
+                operation => operation.Id == id,
+                Builders<BackupOperation>.Update.Set(operation => operation.Work, expired.Work),
+                cancellationToken: ct);
+            provider.CreateTarget = null;
+            await ExecuteAsync(host, id);
+            return new BackupRestoreQuotaRejected();
+        };
+
+        await ExecuteAsync(host, id);
+
+        var operation = await Operations.Find(item => item.Id == id).SingleAsync();
+        Assert.Equal(BackupOperationState.Succeeded, operation.State);
+        Assert.Null(operation.FailureCode);
+    }
+
     private IMongoCollection<BackupOperation> Operations =>
         mongo.Database.GetCollection<BackupOperation>("BackupOperations");
 
@@ -273,13 +304,16 @@ public sealed class BackupRestoreProfileTests(
             storageProfileId,
         });
 
-    private static async Task ExecuteAsync(FeatureTestHost host, HttpResponseMessage accepted)
+    private static async Task ExecuteAsync(FeatureTestHost host, HttpResponseMessage accepted) =>
+        await ExecuteAsync(host, await IdAsync(accepted));
+
+    private static async Task ExecuteAsync(FeatureTestHost host, string operationId)
     {
         await using var scope = host.Services.CreateAsyncScope();
         Assert.True(
             await scope.ServiceProvider
                 .GetRequiredService<ExecuteBackupOperation>()
-                .ExecuteAsync(TestPlatformDefaults.TenantId, await IdAsync(accepted), default));
+                .ExecuteAsync(TestPlatformDefaults.TenantId, operationId, default));
     }
 
     private static void AssertRestoredWith(

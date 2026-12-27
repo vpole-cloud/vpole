@@ -6,13 +6,15 @@ using System.Text;
 using System.Text.Json;
 using k8s;
 using Pole.Features.Core.Kubernetes;
+using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.SeaweedFS.Application.Common;
 using Pole.Features.SeaweedFS.Application.Kubernetes;
 using Pole.Features.SeaweedFS.Domain;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Workloads;
 using Xunit;
-using SeaweedFSTelemetry = Pole.Features.SeaweedFS.Application.Common.SeaweedFSTelemetry;
+using SeaweedFSCredentials = Pole.Features.SeaweedFS.Application.Kubernetes.SeaweedFSCredentials;
 
 namespace Pole.Features.SeaweedFS.Tests;
 
@@ -54,6 +56,52 @@ public sealed class SeaweedFSClusterManifestsTests
         Assert.Equal("bootstrap", spec.GetProperty("s3").GetProperty("configSecret").GetProperty("name").GetString());
         Assert.Equal("filer", spec.GetProperty("filer").GetProperty("configSecret").GetProperty("name").GetString());
     }
+
+    [Theory]
+    [InlineData(SeaweedFSMode.SingleNode, false, 12)]
+    [InlineData(SeaweedFSMode.Replicated, false, 36)]
+    [InlineData(SeaweedFSMode.Replicated, true, 33)]
+    public void Manifests_request_exactly_the_storage_that_the_quota_charges(
+        SeaweedFSMode mode,
+        bool existingPostgres,
+        long expectedGb)
+    {
+        var options = Options(mode) with
+        {
+            ExistingMetadata = existingPostgres ? new SeaweedFSMetadataConnection("host", "database", "user") : null,
+        };
+        var manifests = SeaweedFSClusterManifests.Build(options);
+        var requested = Json(manifests.Seaweed)
+            .GetProperty("spec")
+            .EnumerateObject()
+            .Where(component => component.Value.ValueKind == JsonValueKind.Object &&
+                component.Value.TryGetProperty("replicas", out _))
+            .Sum(component => component.Value.GetProperty("replicas").GetInt32() *
+                VolumeSizesGb(component.Value, "storage").Sum());
+        if (manifests.MetadataCluster is not null)
+        {
+            var metadata = Json(manifests.MetadataCluster).GetProperty("spec");
+            requested += metadata.GetProperty("instances").GetInt32() * VolumeSizesGb(metadata, "size").Sum();
+        }
+
+        var totals = SeaweedFSTopology.Calculate(mode, 200, 256, options.VolumeSizeGb, existingPostgres);
+        var charged = new SeaweedFSQuotaProfile(new SeaweedFSServiceCountQuota()).Calculate(
+            new SeaweedFSQuotaInput(totals.CpuMillis, totals.MemoryMi, totals.WorkloadInstances, totals.StorageGb));
+
+        Assert.Equal(expectedGb, charged[StorageQuota.QuotaKey]);
+        Assert.Equal(charged[StorageQuota.QuotaKey], requested);
+    }
+
+    /// <summary>Finds every volume size of a component, so a new disk cannot be added unnoticed.</summary>
+    private static IEnumerable<long> VolumeSizesGb(JsonElement element, string property) => element.ValueKind switch
+    {
+        JsonValueKind.Object => element.EnumerateObject()
+            .SelectMany(item => item.Name == property && item.Value.ValueKind == JsonValueKind.String
+                ? [long.Parse(item.Value.GetString()!.Replace("Gi", ""))]
+                : VolumeSizesGb(item.Value, property)),
+        JsonValueKind.Array => element.EnumerateArray().SelectMany(item => VolumeSizesGb(item, property)),
+        _ => [],
+    };
 
     /// <summary>The operator names the containers and ports; the cluster test compares the names.</summary>
     [Fact]

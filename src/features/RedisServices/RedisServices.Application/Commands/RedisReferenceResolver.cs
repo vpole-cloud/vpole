@@ -29,7 +29,8 @@ internal sealed record SelectedRedisReferences(
     int StorageSizeGb
 )
 {
-    public RedisQuotaInput QuotaInput => RedisQuotaInput.Create(Compute.Requests.CpuMillis, Compute.Requests.MemoryMi);
+    public RedisQuotaInput QuotaInput =>
+        RedisQuotaInput.Create(Compute.Requests.CpuMillis, Compute.Requests.MemoryMi, StorageSizeGb);
 }
 
 internal union ResolveRedisReferencesOutcome(SelectedRedisReferences, RedisCommandError);

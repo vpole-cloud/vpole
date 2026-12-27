@@ -125,8 +125,14 @@ internal sealed class ConfigureRedisHandler(
             new RedisUsageChange(
                 redis,
                 new UpdateQuotaMutation<RedisQuotaInput>(
-                    RedisQuotaInput.Create(placement.Compute.Requests.CpuMillis, placement.Compute.Requests.MemoryMi),
-                    RedisQuotaInput.Create(compute.Requests.CpuMillis, compute.Requests.MemoryMi))),
+                    RedisQuotaInput.Create(
+                        placement.Compute.Requests.CpuMillis,
+                        placement.Compute.Requests.MemoryMi,
+                        redis.Spec.Storage.SizeGb),
+                    RedisQuotaInput.Create(
+                        compute.Requests.CpuMillis,
+                        compute.Requests.MemoryMi,
+                        redis.Spec.Storage.SizeGb))),
             async (session, token) =>
             {
                 if (await reloadRedis(redis, session, token) is not { } current)

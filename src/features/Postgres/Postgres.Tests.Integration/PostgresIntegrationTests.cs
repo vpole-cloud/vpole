@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FSharp.Core;
 using MongoDB.Bson;
@@ -258,6 +259,37 @@ public sealed class PostgresIntegrationTests(
             deployment.ResolvedPlacement.DeploymentTargetId,
             updatedDeployment.ResolvedPlacement.DeploymentTargetId);
         Assert.Equal(deployment.ResolvedPlacement.Compute, updatedDeployment.ResolvedPlacement.Compute);
+    }
+
+    /// <summary>The operator refuses to shrink a disk, so a smaller size would only release quota.</summary>
+    [Fact]
+    public async Task Update_refuses_a_smaller_disk_and_changes_nothing()
+    {
+        var (cluster, deployment) = await CreateClusterAsync();
+
+        var outcome = (await Mediator.Send(
+            new UpdatePostgresClusterRequest(
+                cluster.Id,
+                new UpdatePostgresClusterRequestBody(
+                    cluster.Revision,
+                    FSharpOption<int>.Some(3),
+                    FSharpOption<int>.Some(cluster.Spec.Storage - 1),
+                    FSharpOption<string>.None,
+                    null),
+                PostgresTestData.TenantId,
+                user: PostgresTestData.User))).AssertSuccess();
+
+        var rejected = Assert.IsType<UpdatePostgresClusterOutcome.UpdatePostgresClusterRejected>(outcome).Item;
+        var problem = PostgresHttpMappings.mapUpdateError(rejected);
+        Assert.Equal((int)HttpStatusCode.UnprocessableEntity, problem.StatusCode);
+        Assert.Equal("postgres.storage-shrink-unsupported", problem.Code);
+        Assert.Equal(cluster.Id, problem.Extensions["clusterId"]);
+        var saved = await DbContext.Postgres.Find(item => item.Id == cluster.Id).SingleAsync();
+        Assert.Equal(cluster.Revision, saved.Revision);
+        Assert.Equal(cluster.Spec.Instances, saved.Spec.Instances);
+        Assert.Equal(cluster.Spec.Storage, saved.Spec.Storage);
+        var placement = await DbContext.ResourceDeployments.Find(item => item.Id == deployment.Id).SingleAsync();
+        Assert.Equal(deployment.DesiredGeneration, placement.DesiredGeneration);
     }
 
     [Fact]

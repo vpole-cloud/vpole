@@ -16,14 +16,16 @@ public sealed class RedisQuotaProfileTests
             new CpuQuota(),
             new RamQuota(),
             new WorkloadInstancesQuota(),
+            new StorageQuota(),
             new RedisServiceCountQuota());
 
         var result = subject.Calculate(
-            RedisQuotaInput.Create(requestedCpuMillis: 375, requestedMemoryMi: 640, instances: 2));
+            RedisQuotaInput.Create(requestedCpuMillis: 375, requestedMemoryMi: 640, storageGb: 12, instances: 2));
 
         Assert.Equal(2 * (375 + 10), result[CpuQuota.QuotaKey]);
         Assert.Equal(2 * (640 + 32), result[RamQuota.QuotaKey]);
         Assert.Equal(2, result[WorkloadInstancesQuota.QuotaKey]);
+        Assert.Equal(2 * 12, result[StorageQuota.QuotaKey]);
         Assert.Equal(1, result[RedisServiceCountQuota.QuotaKey]);
     }
 }

@@ -315,8 +315,7 @@ public sealed class SeaweedFSHttpMappingTests(
                 "seaweedfs.fixed-after-creation"),
             Refused(new SeaweedFSGitOwnedConfiguration(Instance), 409, "seaweedfs.git-owned-configuration"),
             Refused(
-                new QuotaExecutionError(
-                    new QuotaReservationError(new QuotaExceeded(SeaweedFSStorageGbQuota.QuotaKey, 1, 2, 0))),
+                new QuotaExecutionError(new QuotaReservationError(new QuotaExceeded(StorageQuota.QuotaKey, 1, 2, 0))),
                 422,
                 "quotas.reservation.exceeded"),
             Refused(new TestDeclined(), 409, "actor.declined"),

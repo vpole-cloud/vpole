@@ -19,6 +19,8 @@ using Pole.Features.Postgres.Application.Declarations;
 using Pole.Features.Postgres.Application.Endpoints;
 using Pole.Features.Postgres.Application.Lifecycle;
 using Pole.Features.Postgres.Domain;
+using Pole.Features.Quotas.Contracts;
+using Pole.Features.Quotas.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.Secrets.Application.Values;
@@ -97,6 +99,42 @@ public sealed class PostgresDriftTests(
         Assert.DoesNotContain(
             record.Changes,
             change => change.Values?.After?.Contains("initial-private-value") == true);
+    }
+
+    [Fact]
+    public async Task Git_charges_the_disk_of_every_instance_and_a_refused_change_keeps_the_database()
+    {
+        await SeedPostgresPlanningCatalog();
+        await Fixture.Database
+            .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
+            .InsertOneAsync(
+                QuotaDomainFactory.CreatePolicy(
+                    Data.TenantId,
+                    QuotaDelta.From(StorageQuota.QuotaKey, 12),
+                    DateTime.UtcNow));
+        var resource = await InitializePostgres();
+        Assert.Equal(4, await StorageAsync());
+
+        var refused = await Apply(PostgresSnapshot(size: 5, instances: 3), commit: "too-large");
+        Assert.Equal(RepositoryPipelineStatus.Blocked, refused.Status);
+        Assert.Equal(4, await StorageAsync());
+        Assert.Equal(resource.Spec, (await PostgresResources.Find(item => item.Id == resource.Id).SingleAsync()).Spec);
+
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply(PostgresSnapshot(instances: 3), commit: "more-instances")).Status);
+        Assert.Equal(12, await StorageAsync());
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply(PostgresSnapshot(size: 5), commit: "larger-disk")).Status);
+        Assert.Equal(5, await StorageAsync());
+
+        async Task<long> StorageAsync() => QuotaValues.GetValue(
+            (await Fixture.Database
+                .GetCollection<TenantQuotaUsage>("TenantQuotaUsages")
+                .Find(item => item.TenantId == Data.TenantId)
+                .SingleAsync()).Values,
+            StorageQuota.QuotaKey);
     }
 
     [Fact]

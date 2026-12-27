@@ -293,6 +293,7 @@ type PostgresDeclarationLifecycle
                                         PostgresQuotaInput.create
                                             compute.Requests.CpuMillis
                                             compute.Requests.MemoryMi
+                                            (int64 current.Spec.Storage)
                                             (int64 current.Spec.Instances)
 
                                     do!

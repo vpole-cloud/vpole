@@ -10,17 +10,17 @@ folder owns and exposes.
 
 ## Module boundaries
 
-Quotas knows no workload type. It defines three shared quotas: `CpuMillis`, `MemoryMi` and
-`WorkloadInstances`. Each workload feature defines its own count quotas and one quota profile, and registers
+Quotas knows no workload type. It defines four shared quotas: `CpuMillis`, `MemoryMi`, `WorkloadInstances` and
+`StorageGb`. Redis, PostgreSQL and SeaweedFS charge [storage](../../../docs/quotas.md#storage). Each workload feature defines its own count quotas and one quota profile, and registers
 them in its own Application project:
 
-| Feature       | Own quota keys                                |
-| ------------- | --------------------------------------------- |
-| WebServices   | `WebServiceCount`                             |
-| RedisServices | `RedisServiceCount`                           |
-| Postgres      | `PostgresClusterCount`                        |
-| Functions     | `FunctionAppCount`                            |
-| SeaweedFS     | `SeaweedFSServiceCount`, `SeaweedFSStorageGb` |
+| Feature       | Own quota keys          |
+| ------------- | ----------------------- |
+| WebServices   | `WebServiceCount`       |
+| RedisServices | `RedisServiceCount`     |
+| Postgres      | `PostgresClusterCount`  |
+| Functions     | `FunctionAppCount`      |
+| SeaweedFS     | `SeaweedFSServiceCount` |
 
 `QuotaCatalog` collects these registrations. The host fails to start when two features register the same key
 or the same profile input, or when a profile names a key that nobody registered.
@@ -90,6 +90,7 @@ expiry time, before the TTL index removes it.
 
 - Usage comes from the desired state in Pole. It is not measured in the cluster, and Quotas creates no
   Kubernetes `ResourceQuota`.
+- Storage has one limit for all storage profiles. A limit for a single profile, such as only fast disks, is not possible.
 - A new limit applies to the next admission. It does not stop or shrink workloads that already run. While usage is above
   a limit, Pole refuses only changes that increase that quota; other quotas can still grow within their own limits.
 - The console has no page for quota limits or usage yet. Use the API.

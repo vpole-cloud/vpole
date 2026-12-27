@@ -100,7 +100,7 @@ The list uses the partial index `UX_SeaweedFS_Tenant_Name` and no group index wa
 
 ## Retention and cleanup
 
-Deleting an instance removes its connections and closes its S3 gateway during reconciliation. Deleting an individual bucket disables its managed identity and applies an explicit deny policy. Pole retains the data, names and disk quota until cleanup succeeds. Privileged operations performed directly on the native service can modify or destroy these data.
+Deleting an instance removes its connections and closes its S3 gateway during reconciliation. Deleting an individual bucket disables its managed identity and applies an explicit deny policy. Pole retains the data, names and quota until cleanup succeeds. The disks count toward the [storage quota](../../../docs/quotas.md#storage) that all services of the tenant share, so a deleted instance can prevent new databases during its retention. Privileged operations performed directly on the native service can modify or destroy these data.
 
 `SeaweedFS:DeletionRetention` in Pole.Server configuration defaults to seven days. Pole stores the deadline when deletion is requested. Restore the instance or bucket before that deadline to reopen access; connect an instance again after its restore. Secret bindings of an instance stay until its purge. Once purge begins, Pole waits for the operator, storage provisioner and any claimed metadata database to finish cleanup before releasing capacity and the name.
 

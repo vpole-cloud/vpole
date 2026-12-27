@@ -122,6 +122,7 @@ module private DeletePostgresClusterWorkflow =
                         PostgresQuotaInput.create
                             currentCompute.Compute.Requests.CpuMillis
                             currentCompute.Compute.Requests.MemoryMi
+                            (int64 cluster.Spec.Storage)
                             (int64 cluster.Spec.Instances)
 
                     return

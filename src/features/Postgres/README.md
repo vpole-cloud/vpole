@@ -88,11 +88,13 @@ storage profile; other updates repeat no storage profile checks. Delete and pass
 Configuration updates require a positive `expectedRevision` matching the logical database
 revision. A stale draft receives `409 postgres.update.concurrent-change` before quota admission
 or mutations; persistence also retains its transaction revision fence. Omitted `instances`,
-`storage`, and `computeProfileId` preserve the current server values. The browser submits only
+`storage`, and `computeProfileId` preserve the current server values. A smaller `storage` receives `422
+postgres.storage-shrink-unsupported`, because CloudNativePG cannot shrink a volume. The browser submits only
 changed fields and requires explicit review before reapplying a draft to a newer revision.
 
-Quota admission measures the resolved per-instance CPU and memory requests across the requested
-instance count. CloudNativePG supports resources, node selection, affinity, and tolerations.
+Quota admission measures the resolved per-instance CPU and memory requests and the disk size across the
+requested instance count, because every instance has its own disk. See [storage](../../../docs/quotas.md#storage).
+CloudNativePG supports resources, node selection, affinity, and tolerations.
 Its Cluster API rejects profiles that require a runtime class.
 
 The RuntimeCell baseline denies ingress before a PostgreSQL workload starts. Each deployment

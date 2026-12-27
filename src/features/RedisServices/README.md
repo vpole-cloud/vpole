@@ -18,7 +18,7 @@ CPU, memory, extended resources, and Kubernetes scheduling are resolved from a
 `ResourceDeployment` snapshot. Create uses the default profile when no name is supplied. Update
 without an ID, or with the ID already in use, preserves that snapshot; another ID selects that
 profile, which must be available. Quota
-admission uses resolved requests, and StatefulSet manifests are rendered from the persisted
+admission uses resolved requests and the volume size, and StatefulSet manifests are rendered from the persisted
 deployment snapshot.
 
 The pod restarts only when its template changes, for example with another compute profile. The generation and the

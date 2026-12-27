@@ -87,8 +87,10 @@ public sealed class SeaweedFSCommandParityTests(
         Assert.Equal(before, await CountsAsync());
     }
 
-    [Fact]
-    public async Task An_exhausted_quota_is_refused()
+    [Theory]
+    [InlineData("MemoryMi")]
+    [InlineData("StorageGb")]
+    public async Task An_exhausted_quota_is_refused(string quota)
     {
         await ApplyGroupsAsync();
         await Fixture.Database
@@ -96,10 +98,13 @@ public sealed class SeaweedFSCommandParityTests(
             .InsertOneAsync(
                 QuotaDomainFactory.CreatePolicy(
                     Data.TenantId,
-                    QuotaDelta.Create([new QuotaValue(RamQuota.QuotaKey, 1)]),
+                    QuotaDelta.From(new QuotaKey(quota), 1),
                     DateTime.UtcNow));
 
-        Assert.IsType<QuotaExecutionError>(Refused(await SendAsync(Creation())));
+        var error = Assert.IsType<QuotaExecutionError>(Refused(await SendAsync(Creation())));
+        Assert.Equal(
+            quota,
+            Assert.IsType<QuotaExceeded>(Assert.IsType<QuotaReservationError>(error.Value).Value).Quota.Value);
         await AssertBlockedAsync(await Apply(Declaration()), "QuotaUnavailable");
 
         await AssertNothingCreatedAsync();
