@@ -59,13 +59,11 @@ public sealed class ManifestCompiler(
                             continue;
                         }
 
-                        DeclarationJson.Require(
-                            DeclarationNames.Valid(envelope.Metadata?.Name),
-                            DeclarationFieldPaths.MetadataName);
                         var provider = providers.Find(envelope.Kind ?? "") ??
                             throw new DeclarationSchemaException(KindField);
-                        DeclarationJson.RequireNameLength(envelope.Metadata!.Name!, provider.MaximumNameLength);
-                        var address = new ResourceAddress(provider.Kind, envelope.Metadata!.Name!);
+                        var name = envelope.Metadata?.Name;
+                        DeclarationJson.RequireName(name, provider.MaximumNameLength);
+                        var address = new ResourceAddress(provider.Kind, name);
                         var spec = Normalize(provider, envelope.Spec);
                         var hash = System.Convert.ToHexString(
                             SHA256.HashData(Encoding.UTF8.GetBytes(spec.GetRawText())));
@@ -127,8 +125,7 @@ public sealed class ManifestCompiler(
             try
             {
                 var provider = providers.Find(item.Kind) ?? throw new DeclarationSchemaException(KindField);
-                DeclarationJson.Require(DeclarationNames.Valid(item.Name), DeclarationFieldPaths.MetadataName);
-                DeclarationJson.RequireNameLength(item.Name, provider.MaximumNameLength);
+                DeclarationJson.RequireName(item.Name, provider.MaximumNameLength);
                 var address = new ResourceAddress(item.Kind, item.Name);
                 var spec = Normalize(provider, JsonSerializer.Deserialize<JsonElement>(item.SpecJson));
                 var hash = System.Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(spec.GetRawText())));

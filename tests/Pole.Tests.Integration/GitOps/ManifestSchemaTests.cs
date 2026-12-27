@@ -106,23 +106,26 @@ public sealed class ManifestSchemaTests(
 
     /// <summary>The diagnostic is all that the author of a manifest sees, so it must have the field and the limit.</summary>
     [Theory]
-    [InlineData("secret.yaml")]
-    [InlineData("secret-binding-web.yaml")]
-    public void Name_longer_than_30_characters_is_refused_with_the_limit(string example)
+    [InlineData("secret.yaml", 30)]
+    [InlineData("secret-binding-web.yaml", 30)]
+    [InlineData("postgres-cluster.yaml", 63)]
+    public void Name_longer_than_its_kind_allows_is_refused_with_the_limit(string example, int limit)
     {
         var file = ReadExample("full").Single(item => item.Path == $"manifests/{example}");
         var declaration = Assert.Single(Compiler.Compile([file]).Declarations);
         var spec = JsonNode.Parse(declaration.Spec.GetRawText())!;
 
-        Assert.True(Compile(declaration.Address.Kind, new string('a', 30), spec).Valid);
+        Assert.True(Compile(declaration.Address.Kind, new string('a', limit), spec).Valid);
+        // 64 characters are too many for every kind.
+        foreach (var length in new[] { limit + 1, 64 })
         foreach (var snapshot in new[]
                  {
-                     Compile(declaration.Address.Kind, new string('a', 31), spec),
-                     Restore(declaration.Address.Kind, new string('a', 31), spec),
+                     Compile(declaration.Address.Kind, new string('a', length), spec),
+                     Restore(declaration.Address.Kind, new string('a', length), spec),
                  })
         {
             var diagnostic = Assert.Single(snapshot.Diagnostics);
-            Assert.Equal(("NameLongerThan30", "metadata.name"), (diagnostic.Code, diagnostic.Field));
+            Assert.Equal(($"NameLongerThan{limit}", "metadata.name"), (diagnostic.Code, diagnostic.Field));
         }
     }
 

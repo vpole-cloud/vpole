@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Globalization;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -210,15 +210,17 @@ public static class DeclarationJson
     }
 
     /// <summary>
-    ///     Refuses a name that is longer than its kind allows. The code has the limit, because kinds differ and a
-    ///     diagnostic has no other text.
+    ///     Refuses a name that its kind does not allow. The code of a longer one has the limit, because kinds differ and
+    ///     a diagnostic has no other text. So the length comes first: the general rule also refuses very long names.
     /// </summary>
-    public static void RequireNameLength(string name, int maximum)
+    public static void RequireName([NotNull] string? name, int maximum)
     {
-        if (name.Length > maximum)
+        if (name?.Length > maximum)
             throw new DeclarationSchemaException(
                 DeclarationFieldPaths.MetadataName,
                 string.Create(CultureInfo.InvariantCulture, $"{DeclarationSchemaException.NameLongerThan}{maximum}"));
+        if (name is null || !DeclarationNames.Valid(name))
+            throw new DeclarationSchemaException(DeclarationFieldPaths.MetadataName);
     }
 
     /// <summary>

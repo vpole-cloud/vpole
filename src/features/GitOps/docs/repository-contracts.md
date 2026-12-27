@@ -62,8 +62,8 @@ this phase-aware planning on every poll and Sync, including the same commit.
 Envelope: `apiVersion: gitops.vpole.cloud/v1alpha1`, `kind`, `metadata.name`, `spec`. Unknown properties are rejected.
 Another `apiVersion` is refused with the code `UnsupportedApiVersion`, and nothing of the snapshot is applied.
 A name that is longer than its kind allows is refused on `metadata.name` with a code that has the limit, such as
-`NameLongerThan30`. A Secret, a SecretBinding, a WebService, a RedisService, a SeaweedFS and a ResourceConnection allow
-30 characters, a ResourceGroup 20.
+`NameLongerThan30`. A Secret, a SecretBinding, a WebService, a RedisService, a SeaweedFSService and a
+ResourceConnection allow 30 characters, a ResourceGroup 20, and every other kind 63.
 
 Names are immutable technical names, unique by `(tenant, kind, name)`; group and isolation are admission
 constraints, not address qualifiers. References are tenant-local, may cross source ownership, and never
