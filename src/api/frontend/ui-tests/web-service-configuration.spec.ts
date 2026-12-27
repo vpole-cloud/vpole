@@ -389,6 +389,20 @@ test('the Dockerfile saves on its own and starts no rollout', async ({ page, api
   expect(api.requestsTo('PUT', address)).toEqual([])
 })
 
+test('a Dockerfile draft survives a look at another section', async ({ page, api }) => {
+  builtFromSource(api)
+  await page.goto(settingsPage)
+  await page.locator('summary', { hasText: 'Dockerfile' }).click()
+  const dockerfile = page.getByRole('textbox', { name: 'Dockerfile', exact: true })
+  await dockerfile.fill('FROM busybox')
+
+  const sections = page.getByTestId('section-links')
+  await sections.getByRole('link', { name: 'Deployments' }).click()
+  await expect(dockerfile).toHaveCount(0)
+  await sections.getByRole('link', { name: 'Configuration' }).click()
+  await expect(dockerfile).toHaveValue('FROM busybox')
+})
+
 test('a saved Dockerfile is not unsaved while the page still reads', async ({ page, api }) => {
   const configuration = builtFromSource(api)
   api.on('PUT', `/api/v1/source-build-configurations/${configuration.id}`, ({ body }) => {
