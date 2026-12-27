@@ -71,7 +71,7 @@ internal sealed class LifecycleEvidence : IAsyncDisposable
             $"GitOps lifecycle action completed for run (?<run>{Id}), operation (?<operation>[A-Za-z][A-Za-z0-9]{{0,63}}/{Id}), action (?<action>Adopt|Remove|Replace|Detach|Apply|Retain); completedAtUtc=(?<occurred>{Instant})"),
     ];
 
-    private static readonly Regex AspireEnvelope = new(
+    internal static readonly Regex AspireEnvelope = new(
         @"\A(?<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6,7}Z) (?<message>.*)\z",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.NonBacktracking);
 

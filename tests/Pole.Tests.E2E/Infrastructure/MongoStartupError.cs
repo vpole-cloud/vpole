@@ -11,11 +11,51 @@ internal sealed record MongoStartupError(
     string Cause
 )
 {
+    private const string Unavailable = "MongoDB native error details unavailable.";
+
+    // WiredTiger reports the number of the operating system's error in this event.
+    private const long StorageEngineError = 22435;
+
+    // A live log does not end by itself, so related errors get only a moment after the first one.
+    private static readonly TimeSpan RelatedErrors = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Waits up to the limit for the first error, because the log can arrive after the container has exited.</summary>
+    internal static async Task<string> DescribeAsync(IAsyncEnumerable<string> log, TimeSpan limit)
+    {
+        var errors = new List<MongoStartupError>();
+        using var timeout = new CancellationTokenSource(limit);
+        try
+        {
+            var inspected = 0;
+            await foreach (var line in log.WithCancellation(timeout.Token))
+            {
+                if (Parse(line) is { } error && !errors.Contains(error))
+                {
+                    errors.Add(error);
+                    if (errors.Count == 1)
+                        timeout.CancelAfter(RelatedErrors);
+                }
+
+                if (++inspected >= 2_000 || errors.Count >= 8)
+                    break;
+            }
+        }
+        catch (Exception)
+        {
+            // Diagnostic failure must neither hide the startup error nor expose exception payloads.
+        }
+
+        return errors.Count == 0 ? Unavailable : string.Join("; ", errors);
+    }
+
     // Resource logs can contain credentials. Only numeric IDs and fixed categories leave this parser.
     internal static MongoStartupError? Parse(string line)
     {
         if (line.Length > 16_384)
             return null;
+        var envelope = LifecycleEvidence.AspireEnvelope.Match(line);
+        if (envelope.Success)
+            line = envelope.Groups["message"].Value;
         try
         {
             using var document = JsonDocument.Parse(line, new JsonDocumentOptions { MaxDepth = 16 });
@@ -42,6 +82,17 @@ internal sealed record MongoStartupError(
                 else if (error.ValueKind == JsonValueKind.String)
                 {
                     cause = Classify(error.GetString()!);
+                }
+                else if (error.ValueKind == JsonValueKind.Number && error.TryGetInt32(out var number))
+                {
+                    code = number;
+                    if (eventId == StorageEngineError)
+                        cause = number switch
+                        {
+                            13 => "permission-denied",
+                            28 => "disk-full",
+                            _ => cause,
+                        };
                 }
             }
 

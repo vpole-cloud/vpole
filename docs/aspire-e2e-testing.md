@@ -405,6 +405,9 @@ exit code. When Keycloak does not become ready, the journal also has the last di
 without an answer. The wait ends early only when the container has stopped and Aspire does not start it
 again for 15 seconds.
 
+When MongoDB does not start, the failure names up to eight of its own errors with their event, code and known
+cause, never a log line. The fixture waits at most two seconds for the first one.
+
 ## CI
 
 The [Test workflow](../.github/workflows/kubernetes-lab.yml) runs the full lab and the complete

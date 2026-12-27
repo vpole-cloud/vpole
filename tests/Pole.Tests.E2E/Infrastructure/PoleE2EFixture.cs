@@ -362,9 +362,9 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
         }
 
         await using var keycloakStartup = new KeycloakStartup(TestPhaseJournal.Current);
-        keycloakStartup.Watch(
-            _application.ResourceNotifications,
-            _application.Services.GetRequiredService<ResourceLoggerService>());
+        var logs = _application.Services.GetRequiredService<ResourceLoggerService>();
+        keycloakStartup.Watch(_application.ResourceNotifications, logs);
+        var mongo = appHost.Resources.Single(resource => resource.Name == "pole-mongo");
         using (var startup = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token))
         {
             using var mongoWatch = CancellationTokenSource.CreateLinkedTokenSource(startup.Token);
@@ -383,7 +383,7 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
             var starting = StartApplicationAsync();
             var mongoExited = _application.ResourceNotifications.WaitForResourceAsync(
-                "pole-mongo",
+                mongo.Name,
                 KnownResourceStates.TerminalStates,
                 mongoWatch.Token);
             var serverReady = WaitForServerAsync();
@@ -409,7 +409,9 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
 
                 throw new InvalidOperationException(
                     $"Aspire startup failed. {DescribeStartupStates(startupResourceNames)} " +
-                    await GetMongoStartupErrorsAsync(),
+                    await MongoStartupError.DescribeAsync(
+                        LifecycleEvidence.ResourceLines(logs, mongo, live: true),
+                        TimeSpan.FromSeconds(2)),
                     exception);
             }
             finally
@@ -1698,31 +1700,6 @@ public sealed partial class PoleE2EFixture : IAsyncLifetime
                 throw new InvalidOperationException("MongoDB exited before the API was ready.");
             pending.Remove(completed);
         }
-    }
-
-    private async Task<string> GetMongoStartupErrorsAsync()
-    {
-        var errors = new List<MongoStartupError>();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        try
-        {
-            var logger = _application!.Services.GetRequiredService<ResourceLoggerService>();
-            var inspected = 0;
-            await foreach (var batch in logger.GetAllAsync("pole-mongo").WithCancellation(timeout.Token))
-            foreach (var line in batch)
-            {
-                if (MongoStartupError.Parse(line.Content) is { } error)
-                    errors.Add(error);
-                if (++inspected >= 2_000 || errors.Count >= 8)
-                    return string.Join("; ", errors);
-            }
-        }
-        catch (Exception)
-        {
-            // Diagnostic failure must neither hide the startup error nor expose exception payloads.
-        }
-
-        return errors.Count == 0 ? "MongoDB native error details unavailable." : string.Join("; ", errors);
     }
 
     private string DescribeStartupStates(IEnumerable<string> resourceNames)

@@ -39,6 +39,15 @@ PORT_TAKEN = re.compile(r"rootlessport listen tcp :[0-9]{1,5}: bind: address alr
                         r"|failed to bind host port for (?:0\.0\.0\.0|\[::\]):[0-9]{1,5}:[0-9.]+:[0-9]+/tcp: address already in use"
                         r"|failed to bind host port (?:0\.0\.0\.0|\[::\]):[0-9]{1,5}/tcp: address already in use"
                         r"|Bind for 0\.0\.0\.0:[0-9]{1,5} failed: port is already allocated")
+# The whole message of PoleE2EFixture for a MongoDB that did not start, with the causes of MongoStartupError.
+RESOURCE_STATE = r"[A-Za-z0-9-]{1,64}: (?:no snapshot|state=[A-Za-z]{1,20}, health=[A-Za-z]{1,20}, exit=(?:none|-?[0-9]{1,10}))"
+MONGO_ERROR = (r"MongoDB error: event=([0-9]{1,19}), code=(none|-?[0-9]{1,10}), "
+               r"cause=(address-in-use|address-unavailable|permission-denied|disk-full|unclassified)")
+MONGO_START = re.compile(
+    r"System\.InvalidOperationException : Aspire startup failed\. "
+    rf"(?:Resource states unavailable\.|{RESOURCE_STATE}(?:; {RESOURCE_STATE}){{0,31}}) "
+    rf"(?P<errors>{MONGO_ERROR}(?:; {MONGO_ERROR}){{0,7}})"
+    r"(?:\r?\n---- .*)?", re.DOTALL)
 
 
 def digest(value):
@@ -119,6 +128,12 @@ def safe_failure(message, stack):
     if category == "container.api" and PORT_TAKEN.search(message):
         category = "container.port-in-use"
     failure = {"category": category, "locations": locations}
+    mongo = MONGO_START.fullmatch(message or "")
+    if mongo:
+        failure["category"] = "mongo.startup"
+        failure["errors"] = [
+            {"event": int(event), **({} if code == "none" else {"code": int(code)}), "cause": cause}
+            for event, code, cause in re.findall(MONGO_ERROR, mongo["errors"])]
     status = {
         "kubernetes.http":
             r"k8s\.Autorest\.HttpOperationException\s*:\s*Operation returned an invalid status code '([A-Za-z]+)'",
