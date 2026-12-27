@@ -28,11 +28,13 @@ export function BuildRecipeForm({
   const [reviewing, setReviewing] = useState(false)
   const dirty = JSON.stringify(fields) !== saved
   const currentRecipe = JSON.stringify(configuration.recipe)
-  const conflict = dirty && currentRecipe !== serverRecipe
-  if (!dirty && currentRecipe !== serverRecipe) {
-    const fields = fieldsFor(configuration.recipe)
-    setFields(fields)
-    setSaved(JSON.stringify(fields))
+  const current = fieldsFor(configuration.recipe)
+  // A saved draft has nothing unsaved as soon as the server holds it, also while the page still reads.
+  const settled = !dirty || JSON.stringify(current) === JSON.stringify(fields)
+  const conflict = !settled && currentRecipe !== serverRecipe
+  if (settled && currentRecipe !== serverRecipe) {
+    setFields(current)
+    setSaved(JSON.stringify(current))
     setServerRecipe(currentRecipe)
   }
   useEffect(() => {
@@ -104,9 +106,8 @@ export function BuildRecipeForm({
           confirmLabel="Discard changes"
           onCancel={() => setDiscarding(false)}
           onConfirm={() => {
-            const fields = fieldsFor(configuration.recipe)
-            setFields(fields)
-            setSaved(JSON.stringify(fields))
+            setFields(current)
+            setSaved(JSON.stringify(current))
             setServerRecipe(currentRecipe)
             setFailure(null)
             setDiscarding(false)
@@ -121,7 +122,6 @@ export function BuildRecipeForm({
           confirmLabel="Keep my draft"
           onCancel={() => setReviewing(false)}
           onConfirm={() => {
-            const current = fieldsFor(configuration.recipe)
             const baseline = JSON.parse(saved) as typeof fields
             const rebased = { ...current }
             for (const field of Object.keys(fields) as Array<keyof typeof fields>)

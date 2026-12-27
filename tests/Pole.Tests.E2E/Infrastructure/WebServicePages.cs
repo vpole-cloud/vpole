@@ -31,6 +31,12 @@ internal static class WebServicePages
         .Expect(page.ServiceSection(name))
         .ToContainTextAsync("unsaved changes");
 
+    /// <summary>Waits until a section holds nothing unsaved: a deployment asks about unsaved changes first.</summary>
+    public static Task ExpectNoServiceDraftAsync(this IPage page, string name) => Assertions
+        .Expect(page.ServiceSection(name))
+        .Not
+        .ToContainTextAsync("unsaved changes");
+
     /// <summary>The value of a variable on the Configuration page.</summary>
     public static ILocator ServiceVariable(this IPage page, string name) => page.GetByLabel(
         $"Value of {name}",

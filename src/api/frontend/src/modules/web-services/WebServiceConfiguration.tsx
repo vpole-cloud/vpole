@@ -112,15 +112,20 @@ export function WebServiceConfiguration({
   const [draft, setDraft] = useState<ConfigurationDraft>(emptyDraft)
   const [seenRevision, setSeenRevision] = useState(service.activeRevision)
   const [acceptedRevision, setAcceptedRevision] = useState<number | null>(null)
-  if (service.activeRevision !== seenRevision) {
+  if (acceptedRevision !== null && service.activeRevision >= acceptedRevision) {
+    // The page can read the new version before or after the answer to the save arrives.
+    setAcceptedRevision(null)
     setSeenRevision(service.activeRevision)
-    const saved = acceptedRevision !== null && service.activeRevision >= acceptedRevision
-    setDraft(saved ? emptyDraft : withoutSettled(service, draft))
-    if (saved) setAcceptedRevision(null)
+    setDraft(emptyDraft)
+  } else if (service.activeRevision !== seenRevision) {
+    setSeenRevision(service.activeRevision)
+    setDraft(withoutSettled(service, draft))
   }
   // Without the permission nobody could save or discard the draft.
   if (!canConfigure && draft !== emptyDraft) setDraft(emptyDraft)
   const [tried, setTried] = useState(false)
+  /** What the last save sent: its refusal is about these values and not about later ones. */
+  const [sent, setSent] = useState<Settings | null>(null)
   const [discarding, setDiscarding] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [sourceDirty, setSourceDirty] = useState(false)
@@ -149,13 +154,18 @@ export function WebServiceConfiguration({
   const locked = mutation.busy || acceptedRevision !== null
   const change = (next: Partial<Settings>) =>
     setDraft((current) => changeSettings(service, current, next))
-  const refusal = (names: readonly SettingName[]) =>
-    names
-      .map((name) => serverFields[name] && validationMessage(mutation.error, serverFields[name]))
-      .find(Boolean) ||
-    (names[0] === 'instances' && quotaRefusal(mutation.error, ['WorkloadInstances'])) ||
-    (names[0] === 'computeProfileId' && quotaRefusal(mutation.error, ['CpuMillis', 'MemoryMi'])) ||
-    ''
+  const refusal = (names: readonly SettingName[]) => {
+    if (names.some((name) => sent?.[name] !== settings[name])) return ''
+    return (
+      names
+        .map((name) => serverFields[name] && validationMessage(mutation.error, serverFields[name]))
+        .find(Boolean) ||
+      (names[0] === 'instances' && quotaRefusal(mutation.error, ['WorkloadInstances'])) ||
+      (names[0] === 'computeProfileId' &&
+        quotaRefusal(mutation.error, ['CpuMillis', 'MemoryMi'])) ||
+      ''
+    )
+  }
   const errorOf = (names: readonly SettingName[]) =>
     names.map((name) => problems.settings[name]).find(Boolean) || refusal(names)
 
@@ -264,6 +274,7 @@ export function WebServiceConfiguration({
       return
     }
     const submitted = draft
+    setSent(settings)
     void mutation
       .run(
         (signal) =>
@@ -286,10 +297,6 @@ export function WebServiceConfiguration({
         async (accepted) => {
           setTried(false)
           setAcceptedRevision(accepted.resourceRevision)
-          if (service.activeRevision >= accepted.resourceRevision) {
-            setDraft(emptyDraft)
-            setAcceptedRevision(null)
-          }
           await invalidateWebServiceState(origin)
           await onChanged()
           if (origin.isCurrent())
@@ -327,8 +334,11 @@ export function WebServiceConfiguration({
   const fromImage = !authority || authority.mode === 'Direct'
   const hasSource =
     !fromImage || builds.configurations.some((item) => item.webServiceId === service.id)
-  const failure =
-    mutation.error instanceof Error && !isOutdated(mutation.error) ? mutation.error.message : ''
+  const failure = isOutdated(mutation.error)
+    ? 'Somebody else changed the service, so nothing was saved. Your changes are kept. Look at the page and save again.'
+    : mutation.error instanceof Error
+      ? mutation.error.message
+      : undefined
 
   const sections = (
     <>
@@ -596,7 +606,6 @@ export function WebServiceConfiguration({
           }}
         />
       </section>
-      {failure && <Notice tone="error">{failure}</Notice>}
       {dirty && (
         <SaveBar
           form={formId}
@@ -607,6 +616,7 @@ export function WebServiceConfiguration({
               ? 'Somebody changed the same settings. Choose a value at each of them.'
               : undefined
           }
+          failure={failure}
           saveLabel="Save and roll out"
           onDiscard={() => setDiscarding(true)}
         />

@@ -252,7 +252,9 @@ exiting its last active owner cancels it without interrupting other active consu
 
 Feature hooks own queries and mutations, `useWorkspaceController` owns tabs/history/persistence,
 and form models own baseline/draft/revision. Background reads do not replace dirty fields.
-WebService configuration and PostgreSQL updates send the draft's expected revision. Redis sends it as
+The WebService configuration keeps only what the reader changed, merges it into the latest revision that it
+read and sends that revision as the expected one. It asks only about a setting that both sides changed.
+PostgreSQL updates send the draft's expected revision. Redis sends it as
 `If-Match`, for a deletion too; after a 412 it loads the current revision, so the draft can be reviewed. PostgreSQL
 sends only changed fields and requires explicit discard or review/reapply against a newer revision.
 An accepted write whose refresh fails is not a failed write: retain the accepted state and retry

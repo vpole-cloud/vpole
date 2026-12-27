@@ -124,6 +124,53 @@ describe('the health check', () => {
     expect(hasOneHealthCheck(moved)).toBe(false)
   })
 
+  /** The port as the reader types it: every key is a change. */
+  const typed = (of: WebService, texts: string[], start = emptyDraft) =>
+    texts.reduce((draft, targetPort) => changeSettings(of, draft, { targetPort }), start)
+  const withChecksOn = (application: string, port: string): WebService => ({
+    ...service,
+    spec: {
+      ...spec,
+      config: {
+        ...spec.config,
+        portMappings: [{ ...spec.config.portMappings[0], targetPort: application }],
+      },
+      probes: {
+        startup: check('/', port, 1),
+        liveness: check('/', port, 1),
+        readiness: check('/', port, 1),
+      },
+    },
+  })
+
+  it('follows a port that is deleted and typed again', () => {
+    const draft = typed(service, ['808', '80', '8', '', '3', '30', '300', '3000'])
+    expect(editedSettings(service, draft).readinessPort).toBe('3000')
+  })
+
+  it('keeps its own port when the typed one looks the same for a moment', () => {
+    const saved = withChecksOn('8081', '80')
+    const draft = typed(saved, ['808', '80', '809', '8090'])
+    expect(Object.keys(draft.settings)).toEqual(['targetPort'])
+
+    // Also when the reader chose it in this draft.
+    const own = changeSettings(service, emptyDraft, {
+      startupPort: '80',
+      livenessPort: '80',
+      readinessPort: '80',
+    })
+    const moved = typed(service, ['808', '80', '809', '8090'], own)
+    expect(editedSettings(service, moved).readinessPort).toBe('80')
+  })
+
+  it('stays where the reader put it back, and follows again from the application port', () => {
+    const moved = changeSettings(service, emptyDraft, { targetPort: '3000' })
+    const back = changeSettings(service, moved, { readinessPort: '8080' })
+    expect(editedSettings(service, typed(service, ['3001'], back)).readinessPort).toBe('8080')
+    const joined = changeSettings(service, back, { readinessPort: '3000' })
+    expect(editedSettings(service, typed(service, ['3001'], joined)).readinessPort).toBe('3001')
+  })
+
   it('comes back when the application port does', () => {
     let draft = changeSettings(service, emptyDraft, { targetPort: '80801' })
     draft = changeSettings(service, draft, { targetPort: '8080' })

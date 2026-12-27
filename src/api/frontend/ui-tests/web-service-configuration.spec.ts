@@ -212,6 +212,80 @@ test('a quota refusal is shown at the number of instances and keeps the draft', 
   ).toBeVisible()
   await expect(page.getByLabel('Instances')).toHaveValue('9')
   await expect(saveButton(page)).toBeEnabled()
+
+  // The refusal is about nine instances, not about the next number.
+  await page.getByLabel('Instances').fill('4')
+  await expect(page.getByText('This needs 9 instances')).toHaveCount(0)
+})
+
+test('a refusal without a field is said at the save bar, and the page stays usable', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  api.on('PUT', address, () => ({
+    status: 409,
+    body: {
+      title: 'The service changed.',
+      status: 409,
+      code: 'web-services.update.concurrent-change',
+    },
+  }))
+  await page.goto(settingsPage)
+  await page.getByLabel('Instances').fill('3')
+  // Somebody else changes another setting, so there is nothing to choose between.
+  api.json('GET', address, {
+    ...checkout,
+    activeRevision: 2,
+    spec: { ...checkout.spec, internetAccess: true },
+  })
+  await saveButton(page).click()
+  const refusal = page.locator('.save-bar').getByRole('alert')
+  await expect(refusal).toContainText('Somebody else changed the service, so nothing was saved.')
+  await expect(refusal).toBeInViewport()
+  await expect(page.getByLabel('The application may call addresses on the internet')).toBeChecked()
+
+  accepts(api)
+  await saveButton(page).click()
+  await expect(saveButton(page)).toHaveCount(0)
+  expect(api.requestsTo('PUT', address).at(-1)!.body).toMatchObject({
+    expectedRevision: 2,
+    replicas: 3,
+    spec: { internetAccess: true },
+  })
+})
+
+test('the page is ready for the next change when it reads the new version before the answer', async ({
+  page,
+  api,
+  realtime,
+}) => {
+  world(api)
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  api.on('PUT', address, async () => {
+    api.json('GET', address, {
+      ...checkout,
+      activeRevision: 2,
+      placement: { ...checkout.placement, fixedReplicas: 3 },
+    })
+    await answered
+    return {
+      status: 202,
+      body: { id: checkout.id, resourceRevision: 2, placement: checkout.placement },
+    }
+  })
+  await realtime.enable()
+  await page.goto(settingsPage)
+  await page.getByLabel('Instances').fill('3')
+  await saveButton(page).click()
+  await expect.poll(() => api.requestsTo('PUT', address).length).toBe(1)
+  await realtime.change({ topic: 'web-services', tenantId: alpha.id, resourceId: checkout.id })
+  // The new version has nothing left to save, so the bar is gone although the answer is not here yet.
+  await expect(page.locator('.save-bar')).toHaveCount(0)
+  answer()
+  await expect(page.getByText('The changes of checkout are saved')).toBeVisible()
+  await expect(page.getByLabel('Instances')).toBeEnabled()
 })
 
 test('discarding asks first and names what is lost', async ({ page, api }) => {
@@ -313,6 +387,28 @@ test('the Dockerfile saves on its own and starts no rollout', async ({ page, api
   await page.getByRole('button', { name: 'Save Dockerfile' }).click()
   await expect(page.locator('.settings')).toContainText('revision 2')
   expect(api.requestsTo('PUT', address)).toEqual([])
+})
+
+test('a saved Dockerfile is not unsaved while the page still reads', async ({ page, api }) => {
+  const configuration = builtFromSource(api)
+  api.on('PUT', `/api/v1/source-build-configurations/${configuration.id}`, ({ body }) => {
+    const saved = { ...configuration, revision: 2, recipe: (body as typeof configuration).recipe }
+    api.json('GET', '/api/v1/source-build-configurations', [saved])
+    return { body: saved }
+  })
+  await page.goto(settingsPage)
+  await page.locator('summary', { hasText: 'Dockerfile' }).click()
+  await page.getByLabel('Dockerfile').fill('FROM busybox')
+  const section = page.getByTestId('section-links').getByRole('link', { name: 'Configuration' })
+  await expect(section).toContainText('unsaved changes')
+
+  const reads = api.holdReads()
+  await page.getByRole('button', { name: 'Save Dockerfile' }).click()
+  await expect.poll(reads.count).toBeGreaterThan(0)
+  await expect(section).not.toContainText('unsaved changes')
+  await expect(page.getByText('The saved Dockerfile changed')).toHaveCount(0)
+  reads.release()
+  await expect(page.locator('.settings')).toContainText('revision 2')
 })
 
 test('a deployment asks first while changes are not saved, and keeps them', async ({

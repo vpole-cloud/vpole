@@ -1247,6 +1247,13 @@ form:not([class]) > * + * {
   overflow: auto;
   overflow-wrap: anywhere;
 }
+/* The words start with a line of their own, so the changes and the buttons keep their places. */
+.save-bar > .save-bar__failure {
+  flex-basis: 100%;
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--color-sun);
+  color: var(--color-sidebar-text-strong);
+}
 .save-bar strong {
   margin-right: var(--space-2);
   color: var(--color-sidebar-text-strong);

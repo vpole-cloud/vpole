@@ -287,6 +287,7 @@ public sealed class SourceBuildE2ETests(
                     response => response.Request.Method == "PUT" && new Uri(response.Url).AbsolutePath ==
                         $"/api/v1/source-build-configurations/{configurationId}");
                 Assert.True(repaired.Ok, $"Recipe repair returned HTTP {repaired.Status}.");
+                await page.ExpectNoServiceDraftAsync("Configuration");
                 var recovery = await page.RunAndWaitForResponseAsync(
                     () => deploy.ClickAsync(),
                     response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath

@@ -50,10 +50,12 @@ export interface VariableEdit {
  */
 export interface ConfigurationDraft {
   settings: { [Name in SettingName]?: Edit<Settings[Name]> }
+  /** The checks that the reader gave another port than the application has; they stay on it. */
+  ownPorts: ProbeName[]
   variables: VariableEdit[]
 }
 
-export const emptyDraft: ConfigurationDraft = { settings: {}, variables: [] }
+export const emptyDraft: ConfigurationDraft = { settings: {}, ownPorts: [], variables: [] }
 
 export function savedSettings({ spec, exposure, placement }: WebService): Settings {
   const port = spec.config.portMappings.at(0)
@@ -100,13 +102,18 @@ export function changeSettings(
   change: Partial<Settings>,
 ): ConfigurationDraft {
   const saved = savedSettings(service)
-  const before = editedSettings(service, draft)
   const next = { ...change }
+  const targetPort = change.targetPort ?? editedSettings(service, draft).targetPort
+  const ownPorts = probeNames.filter((probe) => {
+    const port = change[`${probe}Port`]
+    return port === undefined ? draft.ownPorts.includes(probe) : port !== targetPort
+  })
   if (change.targetPort !== undefined)
-    // A check of the port that the application leaves would fail every rollout, so it moves along.
+    // A check of the port that the application leaves would fail every rollout, so it moves along. The
+    // saved ports decide: a port that is half typed can be empty, or look like the port of a check.
     for (const probe of probeNames) {
       const port = `${probe}Port` as const
-      if (before.targetPort !== '' && before[port] === before.targetPort && !(port in change))
+      if (saved[port] === saved.targetPort && !ownPorts.includes(probe) && !(port in change))
         next[port] = change.targetPort
     }
   const settings: Record<string, Edit<unknown>> = { ...draft.settings }
@@ -115,7 +122,7 @@ export function changeSettings(
     if (to === current) delete settings[name]
     else settings[name] = { from: settings[name]?.from ?? current, to }
   }
-  return { ...draft, settings: settings as ConfigurationDraft['settings'] }
+  return { ...draft, ownPorts, settings: settings as ConfigurationDraft['settings'] }
 }
 
 export interface VariableRow extends VariableEdit {
@@ -263,6 +270,7 @@ export function withoutSettled(service: WebService, draft: ConfigurationDraft): 
     rows.length === draft.variables.length
     ? draft
     : {
+        ...draft,
         settings: Object.fromEntries(settings) as ConfigurationDraft['settings'],
         variables: rows,
       }

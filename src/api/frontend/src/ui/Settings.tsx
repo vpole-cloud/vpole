@@ -61,6 +61,7 @@ export function SaveBar({
   form,
   busy,
   blocked,
+  failure,
   saveLabel,
   onDiscard,
 }: {
@@ -70,6 +71,8 @@ export function SaveBar({
   busy: boolean
   /** Why the changes cannot be saved yet. */
   blocked?: string
+  /** Why the last save did not work. */
+  failure?: string
   saveLabel: string
   onDiscard: () => void
 }) {
@@ -86,9 +89,14 @@ export function SaveBar({
     return () => {
       root.style.scrollPaddingBottom = ''
     }
-  }, [form, text])
+  }, [form, text, failure])
   return (
     <div className="save-bar" ref={bar}>
+      {failure && !blocked && (
+        <p className="save-bar__failure" role="alert">
+          {failure}
+        </p>
+      )}
       <p role="status">
         <strong>{changes.length === 1 ? '1 change' : `${changes.length} changes`}</strong> {text}
       </p>
