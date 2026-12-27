@@ -57,6 +57,27 @@ public sealed class QuotaApiTests(
     }
 
     [Fact]
+    public async Task Storage_has_one_limit_for_all_services_and_the_old_key_is_unknown()
+    {
+        Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
+        var path = $"/api/v1/platform/tenants/{Data.TenantId}/quota";
+
+        var updated = await Client.PutAsJsonAsync(
+            path,
+            new { limits = new[] { new { key = "StorageGb", value = 30 } } });
+        var old = await Client.PutAsJsonAsync(
+            path,
+            new { limits = new[] { new { key = "SeaweedFSStorageGb", value = 30 } } });
+
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, old.StatusCode);
+        using var usage = JsonDocument.Parse(await Client.GetStringAsync("/api/v1/tenant-quotas/usage"));
+        var text = usage.RootElement.GetRawText();
+        Assert.Contains("\"StorageGb\"", text);
+        Assert.DoesNotContain("SeaweedFSStorageGb", text);
+    }
+
+    [Fact]
     public async Task UsageRequiresTenantHeader()
     {
         Client.DefaultRequestHeaders.Remove(TenantHeaders.TenantId);

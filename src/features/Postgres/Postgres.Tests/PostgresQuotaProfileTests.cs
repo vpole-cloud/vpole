@@ -16,13 +16,15 @@ public sealed class PostgresQuotaProfileTests
             new CpuQuota(),
             new RamQuota(),
             new WorkloadInstancesQuota(),
+            new StorageQuota(),
             new PostgresClusterCountQuota());
 
-        var result = subject.Calculate(new PostgresQuotaInput(375, 640, 2));
+        var result = subject.Calculate(PostgresQuotaInputModule.create(375, 640, 25, 2));
 
         Assert.Equal(750, result[CpuQuota.QuotaKey]);
         Assert.Equal(1280, result[RamQuota.QuotaKey]);
         Assert.Equal(2, result[WorkloadInstancesQuota.QuotaKey]);
+        Assert.Equal(50, result[StorageQuota.QuotaKey]);
         Assert.Equal(1, result[PostgresClusterCountQuota.QuotaKey]);
     }
 }

@@ -171,7 +171,7 @@ public sealed partial class DatabaseBrowserE2ETests
             Assert.Equal(
                 MetadataQuota(baseline, "SeaweedFSServiceCount") + 1,
                 MetadataQuota(quota, "SeaweedFSServiceCount"));
-            Assert.Equal(MetadataQuota(baseline, "SeaweedFSStorageGb") + 6, MetadataQuota(quota, "SeaweedFSStorageGb"));
+            Assert.Equal(MetadataQuota(baseline, "StorageGb") + 6, MetadataQuota(quota, "StorageGb"));
             await AssertMetadataHostProtectedAsync(postgresId, ct);
             output.WriteLine("Dedicated role, database, credentials, capacity and host lifecycle protection verified.");
 
@@ -276,7 +276,7 @@ public sealed partial class DatabaseBrowserE2ETests
             var restoredQuota = await BackupApiAsync(HttpMethod.Get, "/api/v1/tenant-quotas/usage", null, ct);
             foreach (var key in new[]
                      {
-                         "WorkloadInstances", "SeaweedFSServiceCount", "SeaweedFSStorageGb",
+                         "WorkloadInstances", "SeaweedFSServiceCount", "StorageGb",
                          "CpuMillis", "MemoryMi"
                      })
                 Assert.Equal(MetadataQuota(baseline, key), MetadataQuota(restoredQuota, key));

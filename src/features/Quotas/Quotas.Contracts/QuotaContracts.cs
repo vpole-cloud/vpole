@@ -54,6 +54,26 @@ public sealed class WorkloadInstancesQuota : Quota<WorkloadQuotaInput>
     public override long Calculate(WorkloadQuotaInput input) => input.Instances;
 }
 
+/// <summary>Volumes of one size that a resource requests, for example one for each instance.</summary>
+public sealed record StorageQuotaInput(
+    long SizeGbPerVolume,
+    long Volumes
+);
+
+/// <summary>
+///     The requested size of all persistent volumes of a tenant, for every resource type and storage profile together. It
+///     follows the desired state, so it can differ from the disks that exist in the cluster.
+/// </summary>
+public sealed class StorageQuota : Quota<StorageQuotaInput>
+{
+    public static QuotaKey QuotaKey { get; } = new("StorageGb");
+
+    public override QuotaKey Key => QuotaKey;
+    public override string Unit => "GiB";
+
+    public override long Calculate(StorageQuotaInput input) => checked(input.SizeGbPerVolume * input.Volumes);
+}
+
 public interface IQuotaProfile
 {
     Type SpecType { get; }

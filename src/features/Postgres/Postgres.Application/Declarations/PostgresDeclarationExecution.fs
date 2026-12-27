@@ -261,6 +261,7 @@ type PostgresDeclarationExecution
             PostgresQuotaInput.create
                 compute.Requests.CpuMillis
                 compute.Requests.MemoryMi
+                (int64 spec.Storage.SizeGb)
                 (int64 (PostgresDeclarations.instances spec))
 
         let mutation: QuotaMutation<PostgresQuotaInput> =
@@ -273,6 +274,7 @@ type PostgresDeclarationExecution
                     PostgresQuotaInput.create
                         previous.Requests.CpuMillis
                         previous.Requests.MemoryMi
+                        (int64 current.Spec.Storage)
                         (int64 current.Spec.Instances),
                     nextQuota
                 )

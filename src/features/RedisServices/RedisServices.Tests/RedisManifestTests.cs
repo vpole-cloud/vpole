@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using k8s;
 using Pole.Features.Core.Kubernetes;
+using Pole.Features.Quotas.Contracts;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.RedisServices.Application.Kubernetes;
 using Pole.Features.RedisServices.Domain;
@@ -137,6 +138,25 @@ public sealed class RedisManifestTests
             Assert.Single(containers, container => container.Name == endpoint.Container).Ports,
             port => port.Name == endpoint.PortName);
         Assert.Equal(endpoint.Port, port.ContainerPort);
+    }
+
+    [Fact]
+    public void ToStatefulSet_RequestsExactlyTheStorageThatTheQuotaCharges()
+    {
+        var subject = CreateSubject();
+        var spec = subject.ToStatefulSet().Spec;
+        var requested = spec.Replicas!.Value *
+            spec.VolumeClaimTemplates.Sum(claim => claim.Spec.Resources.Requests["storage"].ToInt64());
+        var charged = new RedisQuotaProfile(
+                new CpuQuota(),
+                new RamQuota(),
+                new WorkloadInstancesQuota(),
+                new StorageQuota(),
+                new RedisServiceCountQuota())
+            .Calculate(RedisQuotaInput.Create(250, 256, subject.Redis.Spec.Storage.SizeGb));
+
+        Assert.Equal(12, charged[StorageQuota.QuotaKey]);
+        Assert.Equal(charged[StorageQuota.QuotaKey] * 1024 * 1024 * 1024, requested);
     }
 
     [Fact]

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.FSharp.Core;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
@@ -9,6 +10,7 @@ using Pole.Features.Core.Kubernetes;
 using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Postgres.Application.Kubernetes;
 using Pole.Features.Postgres.Domain;
+using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Secrets.Contracts;
 using Xunit;
@@ -240,6 +242,44 @@ public sealed class PostgresManifestTests
             20,
             PostgresReplicationMode.SynchronousHa));
     }
+
+    /// <summary>The operator creates every volume of the manifest once for each instance.</summary>
+    [Fact]
+    public void BuildCluster_RequestsExactlyTheStorageThatTheQuotaCharges()
+    {
+        var (cluster, settings) = CreateOperatorSubject();
+        var spec = JsonSerializer.SerializeToNode(
+            PostgresClusterKubernetesBuilder.buildCluster(
+                cluster,
+                Projection(),
+                "pole-data",
+                "fast-db",
+                MinimalCompute(),
+                Metadata(),
+                settings))!["spec"]!;
+        var requested = spec["instances"]!.GetValue<int>() * VolumeSizesGb(spec).Sum();
+        var charged = new PostgresQuotaProfile(
+            new CpuQuota(),
+            new RamQuota(),
+            new WorkloadInstancesQuota(),
+            new StorageQuota(),
+            new PostgresClusterCountQuota()).Calculate(
+            PostgresQuotaInputModule.create(250, 256, cluster.Spec.Storage, cluster.Spec.Instances));
+
+        Assert.Equal(40, charged[StorageQuota.QuotaKey]);
+        Assert.Equal(charged[StorageQuota.QuotaKey], requested);
+    }
+
+    /// <summary>Finds every volume size, so a separate WAL volume or a tablespace cannot be added unnoticed.</summary>
+    private static IEnumerable<long> VolumeSizesGb(JsonNode? node) => node switch
+    {
+        JsonObject item => item.SelectMany(property =>
+            property.Key == "size" && property.Value is JsonValue value
+                ? [long.Parse(value.GetValue<string>().Replace("Gi", ""))]
+                : VolumeSizesGb(property.Value)),
+        JsonArray items => items.SelectMany(VolumeSizesGb),
+        _ => [],
+    };
 
     [Theory]
     [InlineData("0123456789abcdef01234567", "pg-0123456789abcdef01234567")]

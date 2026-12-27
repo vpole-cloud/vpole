@@ -264,6 +264,7 @@ public sealed class SeaweedFSRetentionTests(
             .Find(x => x.TenantId == Case.TenantId)
             .SingleAsync();
         Assert.Contains(usage.Values, value => value.Key.Value == "CpuMillis" && value.Value == 3000);
+        Assert.Contains(usage.Values, value => value.Key.Value == "StorageGb" && value.Value == 18);
         metadataPurged = true;
         await retention.ProcessAsync(CancellationToken.None);
         service = await services.Find(x => x.Id == serviceId).SingleAsync();

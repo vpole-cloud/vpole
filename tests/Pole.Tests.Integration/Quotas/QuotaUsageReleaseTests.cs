@@ -43,6 +43,7 @@ public sealed class QuotaUsageReleaseTests(
         var released = await usages.Find(item => item.TenantId == initial.TenantId).SingleAsync();
         Assert.Equal(900, Value(released, CpuQuota.QuotaKey));
         Assert.Equal(1920, Value(released, RamQuota.QuotaKey));
+        Assert.Equal(45, Value(released, StorageQuota.QuotaKey));
         Assert.Equal(9, Value(released, RedisServiceCountQuota.QuotaKey));
         Assert.Equal(other.Values, (await usages.Find(item => item.TenantId == other.TenantId).SingleAsync()).Values);
     }
@@ -74,14 +75,16 @@ public sealed class QuotaUsageReleaseTests(
         var current = await usages.Find(item => item.TenantId == Data.TenantId).SingleAsync();
         Assert.Equal(800, Value(current, CpuQuota.QuotaKey));
         Assert.Equal(1792, Value(current, RamQuota.QuotaKey));
+        Assert.Equal(40, Value(current, StorageQuota.QuotaKey));
         Assert.Equal(8, Value(current, RedisServiceCountQuota.QuotaKey));
         Assert.Equal(2, current.AdmissionRevision);
     }
 
-    /// <summary>A service that is charged 100m CPU and 128 MiB, including its metrics exporter.</summary>
+    /// <summary>A service that is charged 100m CPU, 128 MiB and 5 GiB, including its metrics exporter.</summary>
     private static readonly RedisQuotaInput Released = RedisQuotaInput.Create(
         100 - RedisMetricsExporter.RequestedCpuMillis,
-        128 - RedisMetricsExporter.RequestedMemoryMi);
+        128 - RedisMetricsExporter.RequestedMemoryMi,
+        storageGb: 5);
 
     private static TenantQuotaUsage Seed(string tenant) => QuotaDomainFactory.CreateUsage(tenant, DateTime.UtcNow) with
     {
@@ -89,6 +92,7 @@ public sealed class QuotaUsageReleaseTests(
             new QuotaValue(CpuQuota.QuotaKey, 1000),
             new QuotaValue(RamQuota.QuotaKey, 2048),
             new QuotaValue(WorkloadInstancesQuota.QuotaKey, 10),
+            new QuotaValue(StorageQuota.QuotaKey, 50),
             new QuotaValue(RedisServiceCountQuota.QuotaKey, 10)),
     };
 

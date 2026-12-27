@@ -90,7 +90,10 @@ internal sealed class DeleteRedisHandler(
             new RedisUsageChange(
                 redis,
                 new DeleteQuotaMutation<RedisQuotaInput>(
-                    RedisQuotaInput.Create(placement.Compute.Requests.CpuMillis, placement.Compute.Requests.MemoryMi))),
+                    RedisQuotaInput.Create(
+                        placement.Compute.Requests.CpuMillis,
+                        placement.Compute.Requests.MemoryMi,
+                        redis.Spec.Storage.SizeGb))),
             async (session, token) =>
             {
                 if (await reloadRedis(redis, session, token) is not { } current)

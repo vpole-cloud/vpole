@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
+using Pole.Features.Postgres.Application.Common;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.Quotas.Domain;
 using Pole.Features.RedisServices.Application.Common;
@@ -248,6 +249,35 @@ public sealed class QuotaUsageReservationTests(
         Assert.All(reservations, item => Assert.IsType<ActiveQuotaReservationState>(item.State));
     }
 
+    /// <summary>The storage limit is one number for all resource types and storage profiles of a tenant.</summary>
+    [Fact]
+    public async Task Redis_and_PostgreSQL_cannot_exceed_the_shared_storage_limit_together()
+    {
+        await SeedStorageLimitAsync(Data.TenantId, 39);
+        var otherTenant = ObjectId.GenerateNewId().ToString();
+        await SeedStorageLimitAsync(otherTenant, 39);
+        using var otherScope = Services.CreateScope();
+
+        var outcomes = await Task.WhenAll(
+            TryReserveStorageAsync(Services, Data.TenantId, RedisQuotaInput.Create(100, 128, storageGb: 10)),
+            TryReserveStorageAsync(
+                otherScope.ServiceProvider,
+                Data.TenantId,
+                PostgresQuotaInputModule.create(250, 256, storageGb: 10, instances: 3)));
+
+        Assert.Single(outcomes, outcome => outcome is ReservedQuotaUsage);
+        var refused = Assert.Single(outcomes.Select(outcome => outcome.Value).OfType<QuotaReservationError>());
+        var exceeded = Assert.IsType<QuotaExceeded>(refused.Value);
+        Assert.Equal(StorageQuota.QuotaKey, exceeded.Quota);
+        Assert.Equal(39, exceeded.Limit);
+        Assert.Equal(40, exceeded.Requested + exceeded.Current);
+        Reserved(
+            await TryReserveStorageAsync(
+                Services,
+                otherTenant,
+                PostgresQuotaInputModule.create(250, 256, storageGb: 13, instances: 3)));
+    }
+
     [Fact]
     public async Task A_joined_scope_can_release_usage_but_cannot_reserve_it()
     {
@@ -347,7 +377,27 @@ public sealed class QuotaUsageReservationTests(
     /// <summary>The input of a service that is charged these totals, including its metrics exporter.</summary>
     private static RedisQuotaInput Charging(long cpu, long memory) => RedisQuotaInput.Create(
         cpu - RedisMetricsExporter.RequestedCpuMillis,
-        memory - RedisMetricsExporter.RequestedMemoryMi);
+        memory - RedisMetricsExporter.RequestedMemoryMi,
+        storageGb: 1);
+
+    private static Task<ReserveQuotaUsageOutcome> TryReserveStorageAsync<TSpec>(
+        IServiceProvider services,
+        string tenantId,
+        TSpec input) => services.GetRequiredService<IQuotaUsageReservation>()
+        .ReserveAsync(
+            new ReserveQuotaUsageRequest<TSpec>(
+                tenantId,
+                QuotaResourceKey.Create(typeof(TSpec).Name, "storage"),
+                new CreateQuotaMutation<TSpec>(input)),
+            default);
+
+    private Task SeedStorageLimitAsync(string tenantId, long limitGb) => Fixture.Database
+        .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")
+        .InsertOneAsync(
+            QuotaDomainFactory.CreatePolicy(
+                tenantId,
+                QuotaDelta.From(StorageQuota.QuotaKey, limitGb),
+                DateTime.UtcNow));
 
     private Task SeedLimitsAsync(long cpu, long memory) => Fixture.Database
         .GetCollection<TenantQuotaPolicy>("TenantQuotaPolicies")

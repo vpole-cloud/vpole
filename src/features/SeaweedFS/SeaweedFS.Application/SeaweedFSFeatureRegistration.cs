@@ -57,9 +57,7 @@ public static class SeaweedFSFeatureRegistration
             sp.GetRequiredService<MongoPersistCreatedSeaweedFS>().InvokeAsync);
         services.AddSeaweedFSCommands();
         services.TryAddSingleton<SeaweedFSServiceCountQuota>();
-        services.TryAddSingleton<SeaweedFSStorageGbQuota>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, SeaweedFSServiceCountQuota>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<Quota, SeaweedFSStorageGbQuota>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IQuotaProfile, SeaweedFSQuotaProfile>());
         services.AddScoped<SeaweedFSInstanceChanges>();
         services.AddScoped<SeaweedFSBucketMutations>();

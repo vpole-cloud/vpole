@@ -5,22 +5,25 @@ using Pole.Features.Quotas.Contracts;
 
 namespace Pole.Features.RedisServices.Application.Common;
 
-/// <summary>The requests of the Redis container. The profile adds those of the metrics exporter.</summary>
+/// <summary>The requests of the Redis container and its data volume. The profile adds those of the metrics exporter.</summary>
 public sealed record RedisQuotaInput(
     long RequestedCpuMillisPerInstance,
     long RequestedMemoryMiPerInstance,
+    long StorageGbPerInstance,
     long Instances
 )
 {
     public static RedisQuotaInput Create(
         long requestedCpuMillis,
         long requestedMemoryMi,
+        long storageGb,
         long instances = 1)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(requestedCpuMillis, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(requestedMemoryMi, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(storageGb, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(instances, 1);
-        return new RedisQuotaInput(requestedCpuMillis, requestedMemoryMi, instances);
+        return new RedisQuotaInput(requestedCpuMillis, requestedMemoryMi, storageGb, instances);
     }
 }
 
@@ -37,6 +40,7 @@ public sealed class RedisQuotaProfile(
     CpuQuota cpuQuota,
     RamQuota ramQuota,
     WorkloadInstancesQuota workloadInstancesQuota,
+    StorageQuota storageQuota,
     RedisServiceCountQuota serviceCountQuota
 ) : QuotaProfile<RedisQuotaInput>
 {
@@ -45,6 +49,7 @@ public sealed class RedisQuotaProfile(
         CpuQuota.QuotaKey,
         RamQuota.QuotaKey,
         WorkloadInstancesQuota.QuotaKey,
+        StorageQuota.QuotaKey,
         RedisServiceCountQuota.QuotaKey,
     ];
 
@@ -60,6 +65,7 @@ public sealed class RedisQuotaProfile(
             cpuQuota.Measure(workload),
             ramQuota.Measure(workload),
             workloadInstancesQuota.Measure(workload),
+            storageQuota.Measure(new StorageQuotaInput(input.StorageGbPerInstance, input.Instances)),
             serviceCountQuota.Measure(input),
         ]);
     }

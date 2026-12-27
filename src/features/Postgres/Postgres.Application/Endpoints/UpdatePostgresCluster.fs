@@ -201,6 +201,7 @@ module private UpdatePostgresClusterWorkflow =
                                 PostgresQuotaInput.create
                                     currentCompute.Compute.Requests.CpuMillis
                                     currentCompute.Compute.Requests.MemoryMi
+                                    (int64 cluster.Spec.Storage)
                                     (int64 cluster.Spec.Instances)
 
                             let (nextRequestsCpuMillis, nextRequestsMemoryMi, replacementDeploymentCompute) =
@@ -218,6 +219,7 @@ module private UpdatePostgresClusterWorkflow =
                                 PostgresQuotaInput.create
                                     nextRequestsCpuMillis
                                     nextRequestsMemoryMi
+                                    (int64 updatedCluster.Spec.Storage)
                                     (int64 updatedCluster.Spec.Instances)
 
                             return
