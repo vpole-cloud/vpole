@@ -156,7 +156,8 @@ and `SecretBindingWrites`.
 - **Values stay in one type.** `SecretValues` prints as redacted and refuses serialization, and only
   `EncryptSecretVersion` reveals it. An architecture test limits where the type may appear.
 - **A binding is addressed by its Secret and its name.** A user needs write access to the consumer too, also to change or
-  remove a stored binding. Removing a binding that a running workload uses is allowed, so that access can be revoked.
+  remove a stored binding. For a credential that a provider manages, a new binding and other keys for an existing one
+  need `pole/secrets.managed-bindings.write`; a removal does not. Removing a binding that a running workload uses is allowed, so that access can be revoked.
 - **Adoption is not a command.** `NameAdoptedSecretBinding` gives a binding its declared name inside the transaction of
   the adoption.
 

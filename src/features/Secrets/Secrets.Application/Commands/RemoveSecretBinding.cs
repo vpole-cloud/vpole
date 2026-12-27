@@ -37,6 +37,7 @@ public sealed record RemoveSecretBinding(
     ResourceCommandEffect ITenantResourceCommand.Effect => ResourceCommandEffect.Remove;
     string ITenantResourceByNameOperation.ResourceName => Secret;
     string INamedSecretBindingOperation.Binding => Name;
+    bool INamedSecretBindingOperation.GivesKeys => false;
 }
 
 internal sealed class RemoveSecretBindingHandler(

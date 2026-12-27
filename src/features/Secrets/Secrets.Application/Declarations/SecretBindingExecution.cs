@@ -75,13 +75,12 @@ internal sealed class SecretBindingExecution(
             return new SecretBindingDeclarationRejected(SecretBindingDeclarationError.SecretUnavailable);
 
         var consumer = new AuthorizedResource(consumers.Get(spec.Consumer.Kind).ResourceType.Value, consumerId);
-        var binding = secret.Bindings.SingleOrDefault(item => item.Id == operation.ResourceId);
-        // The consumer, the purpose and a chosen name never change, so the command does not repeat them for a binding
-        // that exists.
-        return binding is null || (binding.Usage == spec.Usage && binding.Name == operation.Declaration.Address.Name &&
-            binding.Consumer == new SecretConsumerIdentity(consumer.ResourceTypeName, consumer.ResourceId))
-            ? new AcceptedBindingDeclaration(secretId, consumer, binding is not null)
-            : new SecretBindingDeclarationRejected(SecretBindingDeclarationError.ImmutableBindingChange);
+        // A stored binding keeps its consumer and purpose, so the command does not repeat them. When they differ from the
+        // manifest, the checks of the plan refuse the command inside its transaction.
+        return new AcceptedBindingDeclaration(
+            secretId,
+            consumer,
+            secret.Bindings.Any(item => item.Id == operation.ResourceId));
     }
 
     private Task<string?> ResolveAsync(

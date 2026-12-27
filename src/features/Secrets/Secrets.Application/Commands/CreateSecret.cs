@@ -106,8 +106,10 @@ internal sealed class CreateSecretCommandHandler(
     private async Task<AcceptedSecretCreation?> ResolveAsync(CreateSecret command, CancellationToken cancellationToken)
     {
         if (authorizedNames.IdOf(command, actors.Current) is not { } groupId)
-            return command.Accepted ?? throw new InvalidOperationException(
-                "An automation actor creates a Secret only with the IDs that it accepted.");
+            return command.Values is not null
+                ? throw new InvalidOperationException("Only a user supplies the values of a Secret.")
+                : command.Accepted ?? throw new InvalidOperationException(
+                    "An automation actor creates a Secret only with the IDs that it accepted.");
         if (command.IsolationScope is { } name && !ResourceTechnicalName.IsValid(name))
             return null;
 

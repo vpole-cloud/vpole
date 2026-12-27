@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -12,6 +13,7 @@ using Pole.Actors;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Secrets.Application;
 using Pole.Features.Secrets.Application.Commands;
+using Pole.Features.Secrets.Application.Endpoints;
 using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Domain;
 using Pole.Mediator;
@@ -120,6 +122,14 @@ public sealed class SecretValueCommandTests(
         Assert.Equal("changed", (await SecretAsync(Declared)).Purpose);
         Assert.Equal(Secret.MetadataOnlyVersion, (await SecretAsync(Declared)).CurrentVersion);
         Assert.IsType<UserActorRequired>(Rejection(await SendAsync(supply, new Automation())));
+        var group = await DbContext.ResourceGroups.Find(item => item.Name == Group).SingleAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(
+            Creation(values: Values((Key, Marker))) with
+            {
+                Accepted = new AcceptedSecretCreation(Id(), group.Id, group.DefaultIsolationScopeId),
+            },
+            new Automation()));
+        Assert.Equal(0, await Secrets.CountDocumentsAsync(item => item.Name == Requested));
         await AssertNoValueAsync([]);
     }
 
@@ -175,6 +185,20 @@ public sealed class SecretValueCommandTests(
         await ApplyAsync(
             [.. ConsumerManifests(), SecretManifest($"{Key}, ADDED", "changed"), BindingManifest()],
             "changed");
+
+        // What a user reads about the consumer of both Secrets.
+        var bindings = Assert.IsType<ConsumerSecretBindingPage>(
+            Assert.IsType<ListConsumerSecretBindingsOutcome>(
+                    (await SendAsync(
+                        new ListConsumerSecretBindingsRequest(
+                            "pole/web-service",
+                            (await Service()).Id,
+                            After: null,
+                            PageSize: null,
+                            Data.TenantId))).Value)
+                .Value);
+        Assert.Equal(2, bindings.Items.Length);
+        results.Add(JsonSerializer.Serialize(bindings));
         await AssertNoValueAsync(results);
     }
 

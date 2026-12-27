@@ -36,6 +36,7 @@ public sealed record ConfigureSecretBinding(
     ResourceCommandEffect ITenantResourceCommand.Effect => ResourceCommandEffect.Apply;
     string ITenantResourceByNameOperation.ResourceName => Secret;
     string INamedSecretBindingOperation.Binding => Name;
+    bool INamedSecretBindingOperation.GivesKeys => true;
 }
 
 public sealed class ConfigureSecretBindingValidator : AbstractValidator<ConfigureSecretBinding>
@@ -96,10 +97,10 @@ internal sealed class ConfigureSecretBindingHandler(
                 SecretBindingKeysInUse error => new SecretCommandError(error),
                 Secret => throw new InvalidOperationException("The keys were mapped."),
             };
-        if (await writes.AdmitAsync(current, binding, session, cancellationToken) is not { } consumer)
-            return new SecretCommandError(new SecretConsumerUnavailable());
         if (updated == current)
             return new StoredSecretChange(current, null, Changed: false);
+        if (await writes.AdmitAsync(current, binding, session, cancellationToken) is not { } consumer)
+            return new SecretCommandError(new SecretConsumerUnavailable());
 
         await writes.StoreAsync(updated, new SecretBindingAdded(binding.Id), session, cancellationToken);
         return new StoredSecretChange(updated, SecretAudit.BindingUpdatedEntry(updated, binding, consumer));

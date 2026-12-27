@@ -17,6 +17,12 @@ namespace Pole.Features.Secrets.Application.Commands;
 public interface INamedSecretBindingOperation : ITenantResourceByNameOperation<Secret>, ITenantStoredTargetsOperation
 {
     string Binding { get; }
+
+    /// <summary>
+    ///     Whether the consumer can get more keys than before. For a credential that a provider manages this needs
+    ///     <see cref="SecretsPermissions.ManagedBindingsWrite" />, like a new binding.
+    /// </summary>
+    bool GivesKeys { get; }
 }
 
 /// <summary>
@@ -59,6 +65,12 @@ internal sealed class NamedSecretBindingTargets<TOperation>(
             .FirstOrDefaultAsync(cancellationToken);
         var binding = secret?.Bindings.FirstOrDefault(item => item.Name == operation.Binding);
         bindings.Record(operation, binding?.Id);
-        return binding is null ? [] : await consumers.OfAsync(operation.TenantId!, binding.Consumer, cancellationToken);
+        if (binding is null)
+            return [];
+
+        var consumer = await consumers.OfAsync(operation.TenantId!, binding.Consumer, cancellationToken);
+        return operation.GivesKeys && secret!.Management is ProviderManagedSecret
+            ? [ResourceTarget.Of<Secret>(secretId, SecretsPermissions.ManagedBindingsWrite), .. consumer]
+            : consumer;
     }
 }

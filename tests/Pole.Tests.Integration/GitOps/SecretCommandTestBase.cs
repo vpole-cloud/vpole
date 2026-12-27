@@ -136,15 +136,15 @@ public abstract class SecretCommandTestBase(
             keys: [{{keys}}]
           """);
 
-    private protected static ManifestFile BindingManifest(string mappings = "{}", string? name = null) => new(
+    private protected static ManifestFile BindingManifest(string mappings = "{}", string secret = Declared) => new(
         "binding.yaml",
         $$"""
           apiVersion: gitops.vpole.cloud/v1alpha1
           kind: SecretBinding
           metadata:
-            name: {{name ?? BindingOf(Declared)}}
+            name: {{BindingOf(Declared)}}
           spec:
-            secret: {{Declared}}
+            secret: {{secret}}
             consumer: { kind: WebService, name: {{Consumer}} }
             keyMappings: {{mappings}}
           """);

@@ -3,18 +3,20 @@
 
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Actors;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Application.Sources;
+using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
 using Pole.Features.Secrets.Application;
 using Pole.Features.Secrets.Application.Commands;
 using Pole.Features.Secrets.Domain;
-using Pole.Features.Secrets.Events;
+using Pole.Features.Secrets.Primitives;
 using Pole.Features.WebServices.Application;
 using Pole.Mediator;
 using Pole.Multitenancy.Primitives;
@@ -29,6 +31,18 @@ public sealed class SecretCommandTests(
     MongoReplicaSetFixture fixture
 ) : SecretCommandTestBase(fixture)
 {
+    private Func<GitOperation, Task>? _afterPlan;
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        var commands = services.Last(item => item.ServiceType == typeof(IGitOperationCommands)).ImplementationFactory!;
+        services.Replace(
+            ServiceDescriptor.Scoped<IGitOperationCommands>(provider => new CommandsAfterPlan(
+                (IGitOperationCommands)commands(provider),
+                operation => _afterPlan?.Invoke(operation) ?? Task.CompletedTask)));
+    }
+
     [Fact]
     public async Task Creation_ends_in_the_same_state()
     {
@@ -313,15 +327,103 @@ public sealed class SecretCommandTests(
                      new ConfigureSecret(Data.TenantId, Requested, "mine", [Key]),
                      await SupplyingAsync(Requested, Values((Key, "mine"))),
                      new DeleteSecret(Data.TenantId, Requested),
-                     Mapping((Key, "TOKEN")),
                      new RemoveSecretBinding(Data.TenantId, Requested, BindingOf(Requested)),
                  })
             Assert.IsType<SecretManagedByProvider>(Refused(await SendAsync(command)));
-        Assert.Equal(
-            SecretsPermissions.ManagedBindingsWrite,
-            Assert.IsType<TenantPermissionRequired>(Rejection(await SendAsync(Binding(name: "copy")))).Permission);
+        Assert.IsType<SecretManagedByProvider>(
+            Refused(await SendAsync(Mapping((Key, "TOKEN")), RoleIn(secret, TenantRole.Admin))));
 
         Assert.Equal(before, await CountsAsync());
+    }
+
+    /// <summary>
+    ///     Other keys for an existing consumer share the credential as much as a new binding does. The permission belongs to
+    ///     the command, so fewer or the same keys need it too. Only the removal, which takes the credential away, does not.
+    /// </summary>
+    [Fact]
+    public async Task Only_an_administrator_changes_the_keys_that_a_consumer_gets_from_a_provider_credential()
+    {
+        await ApplyAsync(ConsumerManifests());
+        var secret = await ProviderCredentialAsync();
+        Saved(
+            await SendAsync(
+                Binding() with { KeyMappings = Mapping((Key, Key), ("USER", "USER")).KeyMappings },
+                RoleIn(secret, TenantRole.Admin)));
+        var before = await CountsAsync();
+
+        foreach (var command in new IMediatorRequest<SecretCommandOutcome>[]
+                 {
+                     Mapping(), Mapping((Key, Key)), Mapping((Key, Key), ("USER", "USER")), Binding(name: "copy"),
+                 })
+            Assert.Equal(
+                SecretsPermissions.ManagedBindingsWrite,
+                Assert.IsType<TenantPermissionRequired>(
+                        Rejection(await SendAsync(command, RoleIn(secret, TenantRole.Member))))
+                    .Permission);
+        Assert.Equal(before, await CountsAsync());
+
+        Saved(await SendAsync(Mapping(), RoleIn(secret, TenantRole.Admin)));
+        Assert.Empty(Assert.Single((await SecretAsync(Requested)).Bindings).KeyMappings);
+        Saved(
+            await SendAsync(
+                new RemoveSecretBinding(Data.TenantId, Requested, BindingOf(Requested)),
+                RoleIn(secret, TenantRole.Member)));
+    }
+
+    /// <summary>Git has no role. What its source may change was approved with the source and its plan.</summary>
+    [Fact]
+    public async Task Git_changes_the_keys_of_its_own_binding_to_a_provider_credential()
+    {
+        await ApplyAsync(ConsumerManifests());
+        await ProviderCredentialAsync();
+
+        foreach (var (mappings, keys) in new[]
+                 {
+                     ($"{{ {Key}: {Key} }}", new[] { Key }),
+                     ($"{{ {Key}: {Key}, USER: USER }}", [Key, "USER"]),
+                     ("{ USER: USER }", ["USER"]),
+                 })
+        {
+            await ApplyAsync([.. ConsumerManifests(), BindingManifest(mappings, secret: Requested)], mappings);
+
+            var binding = Assert.Single((await SecretAsync(Requested)).Bindings);
+            Assert.Equal(BindingOf(Declared), binding.Name);
+            Assert.Equal(keys, binding.KeyMappings.Keys.Order(StringComparer.Ordinal));
+        }
+    }
+
+    /// <summary>
+    ///     The binding changes after the plan and keeps its version. The command names neither its consumer nor its purpose,
+    ///     so the checks of the plan, repeated in the command's transaction, must refuse it.
+    /// </summary>
+    [Theory]
+    [InlineData(true, nameof(DeclarationReplacementRequired))]
+    [InlineData(false, "ImmutableBindingChange")]
+    public async Task Git_does_not_change_the_consumer_or_the_purpose_of_a_binding(bool consumer, string blocker)
+    {
+        await ApplyAsync(Declaration());
+        var secret = await SecretAsync(Declared);
+        var binding = Assert.Single(secret.Bindings);
+        var changed = consumer
+            ? binding with { Consumer = binding.Consumer with { ResourceId = Id() } }
+            : binding with { Usage = SecretBindingUsage.Bootstrap };
+        _afterPlan = async operation =>
+        {
+            if (operation.ResourceId != binding.Id)
+                return;
+            _afterPlan = null;
+            await Secrets.ReplaceOneAsync(item => item.Id == secret.Id, secret with { Bindings = [changed] });
+        };
+
+        Assert.Contains(
+            blocker,
+            await BindingBlockersAsync(
+                [.. ConsumerManifests(), SecretManifest(), BindingManifest($"{{ {Key}: TOKEN }}")]));
+
+        Assert.Null(_afterPlan);
+        var stored = Assert.Single((await SecretAsync(Declared)).Bindings);
+        Assert.Equal((changed.Consumer, changed.Usage), (stored.Consumer, stored.Usage));
+        Assert.Empty(stored.KeyMappings);
     }
 
     [Theory]
@@ -497,9 +599,9 @@ public sealed class SecretCommandTests(
     }
 
     /// <summary>Applies the declared binding and returns why it was blocked.</summary>
-    private async Task<string?[]> BindingBlockersAsync()
+    private async Task<string?[]> BindingBlockersAsync(ManifestFile[]? files = null)
     {
-        var result = await Apply(Declaration(), commit: "binding");
+        var result = await Apply(files ?? Declaration(), commit: "binding");
         Assert.Equal(RepositoryPipelineStatus.Blocked, result.Status);
         return
         [
@@ -509,6 +611,30 @@ public sealed class SecretCommandTests(
         ];
     }
 
+    /// <summary>A shareable credential with two keys, whose provider uses it through a binding that is not shown here.</summary>
+    private async Task<Secret> ProviderCredentialAsync()
+    {
+        Saved(
+            await SendAsync(Creation(values: Values((Key, "value"), ("USER", "value"))) with { Keys = [Key, "USER"] }));
+        var secret = await SecretAsync(Requested);
+        await Secrets.ReplaceOneAsync(
+            item => item.Id == secret.Id,
+            secret with
+            {
+                Management = new ProviderManagedSecret(
+                    "pole/seaweedfs",
+                    Id(),
+                    "bucket",
+                    Id(),
+                    KubernetesSecretType.Opaque,
+                    ManagedSecretSharing.Shareable),
+            });
+        return secret;
+    }
+
+    private static ResourceGroupRoles RoleIn(Secret secret, TenantRole role) =>
+        new(new Dictionary<string, TenantRole> { [secret.ResourceGroupId] = role });
+
     private static bool SameDocument(Secret first, Secret second) => first.ToJson() == second.ToJson();
 
     private ConfigureSecretBinding Mapping(params (string Key, string Name)[] mappings) => new(
@@ -516,4 +642,19 @@ public sealed class SecretCommandTests(
         Requested,
         BindingOf(Requested),
         mappings.ToImmutableDictionary(item => item.Key, item => item.Name));
+
+    private sealed class CommandsAfterPlan(
+        IGitOperationCommands inner,
+        Func<GitOperation, Task> afterPlan
+    ) : IGitOperationCommands
+    {
+        public async Task<GitOperationResult> RunAsync(
+            GitOperation operation,
+            Func<CancellationToken, Task<GitOperationResult>> command,
+            CancellationToken ct)
+        {
+            await afterPlan(operation);
+            return await inner.RunAsync(operation, command, ct);
+        }
+    }
 }
