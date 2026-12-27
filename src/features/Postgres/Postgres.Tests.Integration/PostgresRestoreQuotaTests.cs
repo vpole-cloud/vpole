@@ -39,11 +39,17 @@ public sealed class PostgresRestoreQuotaTests(
         Assert.Equal(2, await ClustersInUseAsync());
     }
 
+    /// <summary>
+    ///     Another database asks for the quota, because a repeated attempt would replace the reservation before it expires.
+    /// </summary>
     [Fact]
     public async Task An_interrupted_restore_gives_its_quota_back_when_the_reservation_expires()
     {
         var source = await SourceWithRoomForOneMoreAsync();
         await ReserveAndStopAsync();
+        var other = ObjectId.GenerateNewId().ToString();
+        Assert.IsType<CreatePostgresClusterError.CreateQuota>(
+            Assert.IsType<PostgresCreationOutcome.Rejected>(await RestoreAsync(source, targetId: other)).Item);
         var reservations = await Reservations.Find(item => item.TenantId == PostgresTestData.TenantId).ToListAsync();
         var left = reservations.Single(reservation => reservation.State is ActiveQuotaReservationState);
         await Reservations.ReplaceOneAsync(
@@ -53,7 +59,7 @@ public sealed class PostgresRestoreQuotaTests(
                 State = new ActiveQuotaReservationState(DateTime.UtcNow.AddSeconds(-1), DateTime.UtcNow.AddHours(1)),
             });
 
-        var outcome = await RestoreAsync(source);
+        var outcome = await RestoreAsync(source, targetId: other);
 
         Assert.IsType<PostgresCreationOutcome.Created>(outcome);
         Assert.Equal(2, await ClustersInUseAsync());
@@ -123,11 +129,13 @@ public sealed class PostgresRestoreQuotaTests(
         Assert.IsAssignableFrom<ReservedQuotaUsage>(reserved.Value);
     }
 
-    private Task<PostgresCreationOutcome> RestoreAsync(PostgresCreationResult source, int instances = 1) => Services
-        .GetRequiredService<PostgresClusterCreator>()
+    private Task<PostgresCreationOutcome> RestoreAsync(
+        PostgresCreationResult source,
+        int instances = 1,
+        string? targetId = null) => Services.GetRequiredService<PostgresClusterCreator>()
         .CreateAsync(
             Command(
-                _targetId,
+                targetId ?? _targetId,
                 "restored",
                 source.Cluster.ResourceGroupId,
                 new PlacementRequest(source.Deployment.IsolationScopeId),

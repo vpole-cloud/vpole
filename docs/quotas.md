@@ -18,7 +18,7 @@ All persisted quota quantities use `long`. Units belong to the quota definition,
 
 ## Definitions and profiles
 
-`Quota<TInput>` calculates one quota for a typed input. Shared CPU, RAM, and instance definitions consume `WorkloadQuotaInput`. A feature-specific quota input combines its logical scaling values with the resolved `ComputeProfile` requests; CPU and memory no longer come from WebService, Redis, or PostgreSQL domain specifications.
+`Quota<TInput>` calculates one quota for a typed input. Shared CPU, RAM, and instance definitions consume `WorkloadQuotaInput`. A feature-specific quota input combines its logical scaling values with the resolved `ComputeProfile` requests; CPU and memory no longer come from WebService, Redis, or PostgreSQL domain specifications. Storage does come from the specification of the resource; SeaweedFS stores its total with the instance when it is created.
 
 For example, `RedisQuotaProfile` combines the resolved per-instance CPU/memory request and the fixed request of the metrics exporter with one admitted Redis instance and `RedisServiceCountQuota`. PostgreSQL multiplies the resolved per-instance requests by its instance count exactly once. WebService admission uses the maximum admitted replica count. Handlers do not calculate quota vectors or know how admission persistence works.
 
