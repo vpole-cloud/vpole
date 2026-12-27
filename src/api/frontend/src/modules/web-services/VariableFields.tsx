@@ -70,6 +70,7 @@ export function VariableFields({
                     <input
                       className="field__control"
                       aria-label={`Name${of}`}
+                      placeholder="Name"
                       aria-invalid={Boolean(problem)}
                       aria-describedby={problem ? problemId : undefined}
                       autoComplete="off"
@@ -100,6 +101,7 @@ export function VariableFields({
                     <textarea
                       className="field__control"
                       aria-label={`Value${of}`}
+                      placeholder="Value"
                       autoComplete="off"
                       spellCheck={false}
                       rows={Math.min(row.value.split('\n').length, 8)}
