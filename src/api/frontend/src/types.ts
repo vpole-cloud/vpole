@@ -106,7 +106,6 @@ export type {
   TenantAccess,
   ResourceRegistration,
   ComputeProfileSummary,
-  AvailableDeploymentTarget,
   Cluster,
   AvailableComputeProfile,
   PaginatedResponse,

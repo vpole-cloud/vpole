@@ -71,7 +71,6 @@ export const backupArchive = (id: string, changes = {}) => ({
   createdAt: at,
   supportsPointInTimeRecovery: true,
   storageGiB: 10,
-  deploymentTargetId: 'target-1',
   computeProfile: {
     id: availableComputeProfile.id,
     name: availableComputeProfile.displayName,

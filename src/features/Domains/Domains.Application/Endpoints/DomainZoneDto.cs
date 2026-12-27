@@ -9,7 +9,6 @@ namespace Pole.Features.Domains.Application.Endpoints;
 public sealed record DomainZoneDto(
     string Id,
     string TenantId,
-    string DeploymentTargetId,
     string Label,
     string Domain,
     string Kind,
@@ -23,7 +22,6 @@ public sealed record DomainZoneDto(
     public static DomainZoneDto FromSnapshot(TenantDomainZoneSnapshot snapshot, GitResourceStatus? ownership) => new(
         snapshot.Id,
         snapshot.TenantId,
-        snapshot.DeploymentTargetId,
         snapshot.Label,
         snapshot.Domain,
         snapshot.Kind,

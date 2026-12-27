@@ -81,7 +81,6 @@ public sealed class BackupRestoreProfileTests(
 
         var archive = Assert.Single((await client.GetFromJsonAsync<BackupArchiveDto[]>(Route + "/archives"))!);
 
-        Assert.Equal(Target, archive.DeploymentTargetId);
         Assert.Equal(
             created.ComputeProfile with { Name = "Database", CpuMillis = 250, MemoryMi = 256 },
             archive.ComputeProfile);

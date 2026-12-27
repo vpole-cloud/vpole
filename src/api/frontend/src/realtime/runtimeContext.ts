@@ -23,7 +23,7 @@ export function queryRuntimeContext(
 ): RuntimeContext | undefined {
   if (typeof tenantId !== 'string' || !tenantId || typeof key[1] !== 'string' || !key[1]) return
   const [revision, generation] =
-    key[0] === 'health' ? [key[2], key[3]] : key[0] === 'runtime-discovery' ? [key[5], key[6]] : []
+    key[0] === 'health' ? [key[2], key[3]] : key[0] === 'runtime-discovery' ? [key[4], key[5]] : []
   return positive(revision) && positive(generation)
     ? { tenantId, deploymentId: key[1], revision, generation }
     : undefined

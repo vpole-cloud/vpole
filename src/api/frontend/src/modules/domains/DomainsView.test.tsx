@@ -30,7 +30,6 @@ vi.mock('../../realtime/sessionApi', () => ({
 const zone: TenantDomainZone = {
   id: 'zone',
   tenantId: 'alpha',
-  deploymentTargetId: 'target',
   label: 'company',
   domain: 'company.apps.test',
   kind: 'managed-reservation',
@@ -43,7 +42,6 @@ const generated: HostnameBinding = {
   id: 'generated',
   tenantId: 'alpha',
   tenantDomainZoneId: 'generated-zone',
-  deploymentTargetId: 'target',
   resourceType: 'pole/web-service',
   resourceId: 'app',
   resourceDeploymentId: 'dep',
@@ -175,7 +173,6 @@ beforeEach(() => {
     exposure: { mode: 'Public' },
     placement: {
       deploymentId: 'dep',
-      deploymentTargetId: 'target',
       status: 'Applied',
       desiredOperation: 'Apply',
       desiredGeneration: 2,
@@ -214,26 +211,11 @@ beforeEach(() => {
     const tenantId = new Headers(init?.headers).get('X-Pole-Tenant-ID')
     if (
       tenantId === 'beta' &&
-      (url.pathname.endsWith('/domain-zones') ||
-        url.pathname.endsWith('/deployment-targets/available') ||
-        url.pathname.endsWith('/hostnames'))
+      (url.pathname.endsWith('/domain-zones') || url.pathname.endsWith('/hostnames'))
     )
       return json([])
     if (url.pathname.endsWith('/cluster'))
       return json(paused ? pausedCluster : { ...openCluster, publicAccess: targetAvailable })
-    if (url.pathname.endsWith('/deployment-targets/available'))
-      return json(
-        targetAvailable && !paused
-          ? [
-              {
-                id: 'target',
-                displayName: 'Local cluster',
-                hasPublicIngress: true,
-                publicBaseDomain: 'apps.test',
-              },
-            ]
-          : [],
-      )
     if (url.pathname.endsWith('/domain-zones')) {
       if (init?.method === 'POST')
         return createFails

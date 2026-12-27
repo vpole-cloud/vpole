@@ -100,7 +100,7 @@ internal static class WebServiceDeploymentWorkflow
         DeploymentTargetDisabled error => error,
         DeploymentTargetDeletionRequested error => error,
         DeploymentTargetNewWorkloadsDisabled error => error,
-        NoDeploymentTargetAcceptsPublicWorkloads error => error,
+        NoDeploymentTargetAcceptsWorkloads error => error,
         DeploymentTargetPublicIngressUnavailable error => error,
     };
 }

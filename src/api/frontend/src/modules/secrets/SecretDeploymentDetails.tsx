@@ -1,11 +1,10 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { fetchAvailableDeploymentTargets, fetchIsolationScopes } from '../../api'
+import { fetchIsolationScopes } from '../../api'
 import { eligibilityKeys } from '../../data/queryKeys'
-import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
-import type { AvailableDeploymentTarget, SecretMetadata } from '../../types'
+import type { SecretMetadata } from '../../types'
 import { DataTable, StatusBadge } from '../../ui/components'
 import { deliveryWords } from './delivery'
 import { useSecretQuery } from './queries'
@@ -23,8 +22,7 @@ export function SecretDeploymentDetails({
   resources: GroupResources
 }) {
   const { api } = useAppServices()
-  const { credential } = useApiScope(api)
-  const { id, resourceGroupId, isolationScopeId } = secret
+  const { resourceGroupId, isolationScopeId } = secret
   const scopes = useSecretQuery(
     eligibilityKeys.scopes(resourceGroupId),
     (token, signal) =>
@@ -32,27 +30,6 @@ export function SecretDeploymentDetails({
     { resourceGroupId },
   )
   const users = (deliveries.users ?? []).filter((user) => user.deliveries.length)
-  const types = [...new Set(users.map((user) => user.binding.consumerType))].sort()
-  const targets = useSecretQuery(
-    ['secrets', 'projection-targets', id, isolationScopeId, types],
-    async (_token, signal) => {
-      const result: AvailableDeploymentTarget[] = []
-      for (const type of types)
-        result.push(
-          ...(await fetchAvailableDeploymentTargets(
-            api.baseUrl,
-            isolationScopeId,
-            credential(),
-            api.tenantId,
-            signal,
-            false,
-            type,
-          )),
-        )
-      return result
-    },
-    { enabled: types.length > 0, resourceGroupId },
-  )
   const facts: [name: string, value: string | number][] = [
     [
       'Isolation scope',
@@ -113,16 +90,6 @@ export function SecretDeploymentDetails({
                   projection?.lastAttemptAtUtc
                     ? new Date(projection.lastAttemptAtUtc).toLocaleString()
                     : 'Not yet',
-              },
-              {
-                id: 'cluster',
-                label: 'Cluster',
-                render: ({ projection }) =>
-                  projection
-                    ? (targets.resource?.find(
-                        (target) => target.id === projection.deploymentTargetId,
-                      )?.displayName ?? projection.deploymentTargetId)
-                    : '—',
               },
               {
                 id: 'deployment',

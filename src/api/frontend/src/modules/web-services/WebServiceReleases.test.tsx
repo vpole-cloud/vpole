@@ -92,7 +92,6 @@ function release(revision: number): WebServiceRelease {
         : null,
     deployment: {
       resourceDeploymentId: 'deployment',
-      deploymentTargetId: 'target',
       resourceRevision: revision,
       deploymentGeneration: revision,
       outcome: revision === 12 ? 'Failed' : 'Succeeded',
@@ -144,7 +143,6 @@ beforeEach(() => {
     placement: {
       deploymentId: 'deployment',
       runtimeCellId: 'cell',
-      deploymentTargetId: 'target',
       desiredGeneration: 13,
       observedGeneration: 13,
       deploymentRevision: 13,

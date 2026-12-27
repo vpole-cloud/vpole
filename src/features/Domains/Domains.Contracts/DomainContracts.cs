@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Text.Json.Serialization;
 using MongoDB.Driver;
 using Pole.Workloads;
 
@@ -36,11 +37,15 @@ public sealed record TenantDomainZoneSnapshot(
     string? TechnicalName
 );
 
+/// <summary>
+///     A hostname of a workload. <paramref name="DeploymentTargetId" /> is for other features only; tenants do not see
+///     which cluster serves the name.
+/// </summary>
 public sealed record HostnameBindingSnapshot(
     string Id,
     string TenantId,
     string TenantDomainZoneId,
-    string DeploymentTargetId,
+    [property: JsonIgnore] string DeploymentTargetId,
     string ResourceType,
     string ResourceId,
     string ResourceDeploymentId,

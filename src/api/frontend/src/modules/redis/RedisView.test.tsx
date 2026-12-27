@@ -38,7 +38,6 @@ const initial: RedisService = {
     deploymentId: 'deployment',
     isolationScopeId: 'scope',
     runtimeCellId: 'cell',
-    deploymentTargetId: 'target',
     desiredGeneration: 1,
     observedGeneration: 1,
     status: 'Applied',
@@ -213,8 +212,6 @@ beforeEach(() => {
         },
       ])
     if (url.pathname.endsWith('/cluster')) return json(openCluster)
-    if (url.pathname.endsWith('/deployment-targets/available'))
-      return json([{ id: 'target', technicalName: 'local', displayName: 'Local cluster' }])
     if (url.pathname.endsWith('/compute-profiles/available'))
       return json([
         { id: 'small', technicalName: 'small-name', displayName: 'Small', isDefault: true },

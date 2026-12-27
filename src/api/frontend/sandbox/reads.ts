@@ -6,7 +6,6 @@ import { openCluster, pausedCluster } from '../src/test/cluster'
 import type { FakePoleApi, RecordedRequest } from '../ui-tests/support/fakePoleApi'
 import {
   availableComputeProfile,
-  availableDeploymentTarget,
   connectionEndpoints,
   defaultIsolationScope,
   deploymentTarget,
@@ -456,7 +455,6 @@ export const tenantReads = (
               generation: 1,
               targets: [
                 {
-                  targetId: 'target-1',
                   phase: 'Apply',
                   status: 'Applied',
                   host: `${orders.name}.${orders.resourceGroupId}.svc`,
@@ -547,7 +545,6 @@ export const tenantReads = (
       .map((cluster) => ({
         id: cluster.id,
         name: cluster.name,
-        deploymentTargetId: cluster.placement.deploymentTargetId,
         resourceGroupId: cluster.resourceGroupId,
         isolationScopeId: cluster.placement.isolationScopeId,
         instances: cluster.spec.instances,
@@ -737,11 +734,6 @@ export const tenantReads = (
   api.json('GET', `${v1}/compute-profiles/available`, [availableComputeProfile])
   const { requirements } = state
   api.json('GET', `${v1}/cluster`, requirements === 'no-target' ? pausedCluster : openCluster)
-  api.json(
-    'GET',
-    `${v1}/deployment-targets/available`,
-    requirements === 'no-target' ? [] : [availableDeploymentTarget],
-  )
   api.json(
     'GET',
     `${v1}/storage-profiles`,

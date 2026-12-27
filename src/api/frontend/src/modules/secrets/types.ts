@@ -54,7 +54,6 @@ export interface SecretUsage {
 export interface SecretProjection {
   resourceDeploymentId: string
   bindingId: string
-  deploymentTargetId: string
   desiredVersion: number
   appliedVersion: number | null
   health: 'Pending' | 'Ready' | 'Failed' | 'Deleted'

@@ -170,12 +170,12 @@ test('an F# option object rejects properties the server does not send', () => {
 })
 
 test('boolean query parameters are read as the server binds them', () => {
-  const targets = { method: 'GET', path: '/api/v1/deployment-targets/available', headers }
+  const capacity = { method: 'GET', path: '/api/v1/seaweedfs/capacity', headers }
   const query = (value: string) =>
-    new URLSearchParams(`resourceType=pole%2Fweb-service&requiresPublicIngress=${value}`)
-  expect(contract.checkRequest({ ...targets, query: query('false') })).toEqual([])
-  expect(contract.checkRequest({ ...targets, query: query('maybe') })).toEqual([
-    expect.stringContaining("query parameter 'requiresPublicIngress'"),
+    new URLSearchParams(`mode=Replicated&sizeGb=10&usesExistingPostgres=${value}`)
+  expect(contract.checkRequest({ ...capacity, query: query('false') })).toEqual([])
+  expect(contract.checkRequest({ ...capacity, query: query('maybe') })).toEqual([
+    expect.stringMatching(/query parameter 'usesExistingPostgres'/i),
   ])
 })
 

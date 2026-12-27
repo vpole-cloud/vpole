@@ -13,7 +13,7 @@ open Pole.Features.ResourceGroups.Contracts
 open Pole.Features.StorageProfiles.Contracts
 
 type CreatePostgresClusterStateError =
-    | PostgresClusterComputeRuntimeClassUnsupported of deploymentTargetId: string
+    | PostgresClusterComputeRuntimeClassUnsupported
     | PostgresClusterRestorePlacementChanged
     | PostgresClusterRestoreTargetAlreadyCreated
     | PostgresClusterRestoreOperationUnavailable

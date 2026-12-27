@@ -46,6 +46,7 @@ by their own feature are not shown.
 
 ```mermaid
 flowchart LR
+    DeploymentTargets --> ComputeProfiles
     ResourceDeployments --> Backups
     ResourceDeployments --> Functions
     ResourceDeployments --> Postgres
@@ -65,6 +66,7 @@ flowchart LR
 <!-- prettier-ignore -->
 | Event | Published by | Handled by |
 | --- | --- | --- |
+| `DeploymentTargetCatalogChangedEvent` | DeploymentTargets | ComputeProfiles |
 | `ResourceDeploymentAppliedEvent` | ResourceDeployments | Functions, Postgres, RedisServices, SeaweedFS, WebServices |
 | `ResourceDeploymentDeletedEvent` | ResourceDeployments | Backups, Functions, Postgres, RedisServices, SeaweedFS, WebServices |
 | `ResourceDeploymentDeletionRequestedEvent` | ResourceDeployments | Postgres, RedisServices, SeaweedFS, WebServices |

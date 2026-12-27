@@ -39,21 +39,18 @@ public static class StorageProfileContractHttpMappings
         StorageProfileDeploymentTargetNotConfigured mapping => Problem(
             HttpStatusCode.UnprocessableEntity,
             "storage-profiles.deployment-target-not-configured",
-            "Storage profile is not configured for the selected deployment target",
-            ("storageProfileId", mapping.StorageProfileId),
-            ("deploymentTargetId", mapping.DeploymentTargetId)),
+            "The storage profile is not configured for the cluster",
+            ("storageProfileId", mapping.StorageProfileId)),
         StorageProfileStorageClassUnavailable storageClass => Problem(
             HttpStatusCode.UnprocessableEntity,
             "storage-profiles.storage-class-unavailable",
             "Configured Kubernetes storage class is unavailable",
             ("storageProfileId", storageClass.StorageProfileId),
-            ("deploymentTargetId", storageClass.DeploymentTargetId),
             ("storageClassName", storageClass.StorageClassName)),
         StorageProfileDiscoveryUnavailable unavailable => Problem(
             HttpStatusCode.ServiceUnavailable,
             "storage-profiles.discovery-unavailable",
-            "Storage class discovery is unavailable",
-            ("deploymentTargetId", unavailable.DeploymentTargetId)),
+            "Storage class discovery is unavailable"),
     };
 
     public static HttpProblem MapNotFound(StorageProfileNotFound notFound) => Problem(

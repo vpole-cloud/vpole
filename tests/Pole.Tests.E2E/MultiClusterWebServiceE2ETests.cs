@@ -79,12 +79,8 @@ public sealed class MultiClusterWebServiceE2ETests(
             var webServiceB = await CreateServiceAsync(serviceNameB);
             var (deploymentNameA, deploymentNameB) = ($"web-{serviceNameA}", $"web-{serviceNameB}");
             foreach (var webServiceId in new[] { webServiceA, webServiceB })
-                Assert.Equal(
-                    targetId,
-                    RequiredString(
-                        await WaitForPlacementAsync(webServiceId, IsApplied, cancellationToken),
-                        "deploymentTargetId"));
-            var namespaceName = await WaitForRuntimeCellAsync(resourceGroupId, targetId, cancellationToken);
+                await WaitForPlacementAsync(webServiceId, IsApplied, cancellationToken);
+            var namespaceName = await WaitForRuntimeCellAsync(resourceGroupId, cancellationToken);
             namespaceCleanup.Defer(
                 $"wait for namespace '{namespaceName}'",
                 token => WaitForNamespaceDeletionAsync(client, namespaceName, token));
@@ -154,7 +150,6 @@ public sealed class MultiClusterWebServiceE2ETests(
                 .ClickAsync();
             var confirmation = page.GetByRole(AriaRole.Dialog);
             await Assertions.Expect(confirmation).ToContainTextAsync(RequiredString(failedB, "deploymentId"));
-            await Assertions.Expect(confirmation).ToContainTextAsync(targetId);
             await SetTargetEnabledAsync(enabled: true, cancellationToken);
             targetEnabled = true;
             var retryResponse = await page.RunAndWaitForResponseAsync(
@@ -338,10 +333,7 @@ public sealed class MultiClusterWebServiceE2ETests(
         }
     }
 
-    private async Task<string> WaitForRuntimeCellAsync(
-        string resourceGroupId,
-        string targetId,
-        CancellationToken cancellationToken)
+    private async Task<string> WaitForRuntimeCellAsync(string resourceGroupId, CancellationToken cancellationToken)
     {
         using var timing = _timings.Measure("e2e.readiness.WaitForRuntimeCellAsync");
         while (true)
@@ -356,7 +348,6 @@ public sealed class MultiClusterWebServiceE2ETests(
             {
                 // Both services share the group's only namespace.
                 var cell = Assert.Single(cells);
-                Assert.Equal(targetId, RequiredString(cell, "deploymentTargetId"));
                 return RequiredString(cell, "kubernetesNamespace");
             }
 

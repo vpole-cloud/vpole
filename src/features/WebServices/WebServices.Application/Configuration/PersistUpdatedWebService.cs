@@ -189,7 +189,7 @@ internal sealed class MongoPersistUpdatedWebService(
             ResourceConnectionSourceHasNoPlacements error => new WebServiceConnectionConflict(
                 current.Id,
                 error.ConnectionId),
-            ResourceConnectionDestinationTargetMissing error => new WebServiceConnectionConflict(
+            ResourceConnectionDestinationHasNoPlacement error => new WebServiceConnectionConflict(
                 current.Id,
                 error.ConnectionId),
             ResourceConnectionEndpointMissing error => new WebServiceConnectionConflict(current.Id, error.ConnectionId),

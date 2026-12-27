@@ -11,20 +11,17 @@ import { observationProblem, workloadReason } from './workloadReasons'
 export function ResourceHealth({
   placements,
   active,
-  targetNames = {},
   resourceType,
 }: {
   placements: ResourcePlacement[]
   active: boolean
-  targetNames?: Record<string, string>
   resourceType?: string
 }) {
   return (
     <section className="resource-health" aria-label="Observed resource health">
       <h2 className="panel__title">Runtime readiness</h2>
       <p className="field__hint">
-        Observed pod readiness is separate from reconciliation and application connectivity. Each
-        target is checked independently.
+        Observed pod readiness is separate from reconciliation and application connectivity.
       </p>
       {placements.length === 0 && <Notice>No current deployment is known.</Notice>}
       {active &&
@@ -33,7 +30,6 @@ export function ResourceHealth({
             key={placement.deploymentId}
             placement={placement}
             active={active}
-            targetName={targetNames[placement.deploymentTargetId]}
             resourceType={resourceType}
           />
         ))}
@@ -44,13 +40,11 @@ export function ResourceHealth({
 export function ResourceHealthTarget({
   placement,
   active,
-  targetName,
   resourceType,
   live = false,
 }: {
   placement: ResourcePlacement
   active: boolean
-  targetName?: string
   resourceType?: string
   /** For a page that updates itself: no refresh button, and the words of the status beside the name. */
   live?: boolean
@@ -67,10 +61,10 @@ export function ResourceHealthTarget({
     <article
       data-testid={`health-target-${placement.deploymentId}`}
       className="panel health-target"
-      aria-label={`Runtime target ${targetName ?? placement.deploymentTargetId}`}
+      aria-label="Pod readiness"
     >
       <div className="panel__header">
-        <h3 className="panel__title">{targetName ?? `Target ${placement.deploymentTargetId}`}</h3>
+        <h3 className="panel__title">Pod readiness</h3>
         <div className="row-actions">
           <StatusBadge
             data-testid="readiness-status"

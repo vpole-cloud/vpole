@@ -21,7 +21,6 @@ const identity = (archive: BackupArchive) =>
     archive.active,
     archive.storageGiB,
     archive.supportsPointInTimeRecovery,
-    archive.deploymentTargetId,
     archive.computeProfile.id,
     archive.storageProfile.id,
   ])

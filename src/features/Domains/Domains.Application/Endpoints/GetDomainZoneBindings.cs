@@ -133,9 +133,6 @@ public sealed class GetDomainZoneBindingsHandler(
                         DeploymentId: binding.ResourceDeploymentId),
                     cancellationToken: cancellationToken);
 
-            if (deployment?.DeploymentTargetId != binding.DeploymentTargetId)
-                deployment = null;
-
             items.Add(
                 new DomainZoneBindingUsage(
                     binding,

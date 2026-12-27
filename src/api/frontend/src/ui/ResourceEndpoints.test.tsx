@@ -75,7 +75,7 @@ it('renders custom provider metadata and sends both scoped resource identities',
   expect(container.textContent).toContain('Queue endpoint')
   expect(container.textContent).toContain('amqp · TCP')
   expect(container.textContent).toContain('Virtual host: /app')
-  expect(container.textContent).toContain('Deployment targets match')
+  expect(container.textContent).toContain('Both sides are deployed')
   const [url, init] = fetchMock.mock.calls[0]
   const query = new URL(url).searchParams
   expect(query.get('resourceType')).toBe('example/queue')
@@ -98,7 +98,7 @@ it.each(['empty', 'unsupported', 'unavailable', 'ineligible'])(
             availability: state === 'unsupported' ? 'Unsupported' : 'Supported',
             topology:
               state === 'ineligible'
-                ? { status: 'Ineligible', reasonCode: 'DestinationTargetMissing' }
+                ? { status: 'Ineligible', reasonCode: 'DestinationHasNoPlacement' }
                 : { status: 'NotEvaluated', reasonCode: null },
           }),
     )
@@ -108,7 +108,7 @@ it.each(['empty', 'unsupported', 'unavailable', 'ineligible'])(
         empty: 'publishes no connection endpoints',
         unsupported: 'does not support connection endpoints',
         unavailable: 'Endpoint discovery is unavailable',
-        ineligible: 'no deployment on the target of the source',
+        ineligible: 'The destination has no deployment yet',
       }[state]!,
     )
     if (state === 'unavailable')

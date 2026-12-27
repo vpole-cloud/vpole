@@ -109,21 +109,5 @@ public sealed class DeploymentTargetNetworkPolicyApiTests(
             .Find(DeploymentTargetFilters.AcceptingNewWorkloads())
             .ToListAsync();
         Assert.Equal(overridden.Id, Assert.Single(eligible).Id);
-
-        var response = await Client.GetAsync(
-            "/api/v1/deployment-targets/available?resourceType=pole/web-service&requiresPublicIngress=false");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var dto = Assert.Single((await response.Content.ReadFromJsonAsync<AvailableDeploymentTargetDto[]>())!);
-        Assert.Equal(overridden.Id, dto.Id);
-        Assert.Equal(NetworkPolicyReadiness.IsolationNotEnforced, dto.NetworkPolicy.Readiness);
-        var json = await response.Content.ReadAsStringAsync();
-        Assert.DoesNotContain(overridden.ClusterIdentity, json);
-        Assert.DoesNotContain("namespace", json, StringComparison.OrdinalIgnoreCase);
-        Client.DefaultRequestHeaders.Remove("X-Pole-Tenant-ID");
-        Assert.NotEqual(
-            HttpStatusCode.OK,
-            (await Client.GetAsync(
-                "/api/v1/deployment-targets/available?resourceType=pole/web-service&requiresPublicIngress=false"))
-            .StatusCode);
     }
 }

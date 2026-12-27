@@ -43,7 +43,7 @@ export function PlacementFailure({
       <Notice tone="error">
         Reconciliation failed: {placement.failureCode}. vPole does not retry this failure.{' '}
         {placement.desiredOperation === 'Delete'
-          ? 'The deletion has stopped. Ask a platform administrator to check the deployment target.'
+          ? 'The deletion has stopped. Ask a platform administrator to check the cluster.'
           : 'Change the configuration to start a new attempt.'}
       </Notice>
     )
@@ -56,7 +56,7 @@ export function PlacementFailure({
         : 'The next attempt is in progress.'}{' '}
       Failed attempts in a row: {placement.failedAttempts}.
       {persistent &&
-        ' vPole keeps trying, but the problem lasts. Check the configuration and the deployment target.'}
+        ' vPole keeps trying, but the problem lasts. Check the configuration and the state of the cluster.'}
       {onRetry && placement.retryable && (
         <>
           {' '}
@@ -99,12 +99,10 @@ export function ResourceStatus({
 
 export function PlacementSummary({
   placement,
-  targetName,
   onRetry,
   busy,
 }: {
   placement: ResourcePlacement
-  targetName?: string
   /** See `PlacementFailure`. */
   onRetry?: () => void
   busy?: boolean
@@ -126,10 +124,6 @@ export function PlacementSummary({
             <dd>{placement.status}</dd>
           </div>
         )}
-        <div>
-          <dt>Target</dt>
-          <dd>{targetName ?? placement.deploymentTargetId}</dd>
-        </div>
         <div>
           <dt>Compute</dt>
           <dd>

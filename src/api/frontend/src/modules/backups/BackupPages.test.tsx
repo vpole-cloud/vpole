@@ -138,7 +138,6 @@ const initial = () => ({
       createdAt: '2026-01-01T00:00:00Z',
       supportsPointInTimeRecovery: true,
       storageGiB: 10,
-      deploymentTargetId: 'target',
       computeProfile: { id: 'small', name: 'Small', cpuMillis: 250, memoryMi: 256 },
       storageProfile: { id: 'disk', name: 'Disk', mediaType: 'SSD', performanceTier: 'Standard' },
     },

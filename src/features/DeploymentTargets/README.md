@@ -43,22 +43,20 @@ POST   /api/v1/platform/deployment-targets/{id}/validate
 POST   /api/v1/platform/encryption/deployment-target-credentials/rewrap
 ```
 
-Tenants have two read-only routes: the state of the cluster, and the list of targets that the creation forms still use:
+Tenants have one read-only route, the state of the cluster:
 
 ```http
 GET /api/v1/cluster
-GET /api/v1/deployment-targets/available?resourceType=...&requiresPublicIngress=...
 X-Pole-Tenant-ID: <tenant-id>
 ```
 
-Both require `pole/deployment-targets.read`, which every tenant member has, including members of selected resource
-groups only. They never contain the cluster identity, connection, health details or network sources.
+It requires `pole/deployment-targets.read`, which every tenant member has, including members of selected resource
+groups only. It returns `acceptsWorkloads`, `publicAccess`, `publicBaseDomain` and `networkPolicy`, and never the
+cluster identity, connection, health details or network sources. During a pause it still returns public access, because
+existing services keep their hostnames, but not the cause. `networkPolicy` is then `null`, which means unknown: its
+value would reveal the cause.
 
-- `/cluster` returns `acceptsWorkloads`, `publicAccess`, `publicBaseDomain` and `networkPolicy`. During a pause it still
-  returns public access, because existing services keep their hostnames, but not the cause. `networkPolicy` is then
-  `null`, which means unknown: its value would reveal the cause.
-- `/deployment-targets/available` is empty during a pause. `resourceType` and the optional `isolationScopeId` are
-  validated, but they do not narrow the list today.
+No other tenant request, response or problem names the target. An architecture test checks the OpenAPI document for it.
 
 ## Contracts for other features
 

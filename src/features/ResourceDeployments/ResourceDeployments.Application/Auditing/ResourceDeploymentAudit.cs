@@ -27,7 +27,8 @@ internal static class ResourceDeploymentAudit
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
     /// <summary>
-    ///     A retry of <paramref name="deployment" />. An owner that is no longer registered is named by its ID.
+    ///     A retry of <paramref name="deployment" />, which has the name of its owner. An owner that is no longer registered
+    ///     is named by its ID.
     /// </summary>
     public static AppendTenantAuditRecordRequest RetryRecord(
         string tenantId,
@@ -47,7 +48,7 @@ internal static class ResourceDeploymentAudit
             new AuditSubject(
                 Namespace,
                 deployment.Id,
-                deployment.Placement.DeploymentTargetId,
+                owner?.DisplayName ?? deployment.ResourceId,
                 deployment.ResourceGroupId),
         ],
         [AuditChange.WithValues(OperationField, null, operation)]);

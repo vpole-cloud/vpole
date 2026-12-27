@@ -43,9 +43,11 @@ The client uses the returned service host and service port and supplies its own 
 
 Both resources must belong to the active tenant. Cross-resource-group and cross-isolation-scope
 connections are supported. A connectable resource has exactly one placement, so a connection joins one
-source deployment and one destination deployment, both on the same deployment target. A missing source or
-destination deployment rejects the whole declaration before any policy is written.
-No cross-cluster networking is synthesized.
+source deployment and one destination deployment, both in the only cluster. A missing source or
+destination deployment rejects the whole declaration before any policy is written
+(`resource-connections.source-has-no-placement`, `resource-connections.destination-has-no-placement`).
+The `targets` of a connection list the current location first and then old ones that are being cleaned up,
+without naming the cluster.
 
 Creation fences both resource registrations in deterministic order, resolves placements and the
 provider endpoint in one Mongo transaction, and inserts the connection with its outbox event.

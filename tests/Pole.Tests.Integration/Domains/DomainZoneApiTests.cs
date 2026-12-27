@@ -70,7 +70,7 @@ public sealed class DomainZoneApiTests(
         Assert.Equal("web-api", owner.ResourceDisplayName);
         Assert.Equal(group.Id, owner.ResourceGroupId);
         Assert.Equal(placement.DeploymentId, owner.Placement!.DeploymentId);
-        Assert.Equal(TestData.DefaultDeploymentTargetId, owner.Placement.DeploymentTargetId);
+        Assert.DoesNotContain(TestData.DefaultDeploymentTargetId, await first.Content.ReadAsStringAsync());
         Assert.Equal(ResourceDeploymentStatus.WaitingForRuntimeCell, owner.Placement.Status);
         Assert.DoesNotContain("foreign-canary", await first.Content.ReadAsStringAsync());
         using var second = await Client.GetAsync($"/api/v1/domain-zones/{zone.Id}/bindings?pageNumber=2&pageSize=1");
@@ -99,17 +99,16 @@ public sealed class DomainZoneApiTests(
     {
         using var created = await CreateAsync("company");
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var createdZone = await created.Content.ReadFromJsonAsync<TenantDomainZoneSnapshot>();
+        var createdZone = await created.Content.ReadFromJsonAsync<DomainZoneDto>();
         Assert.NotNull(createdZone);
 
         using var response = await Client.GetAsync($"/api/v1/domain-zones/{createdZone.Id}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var zone = await response.Content.ReadFromJsonAsync<TenantDomainZoneSnapshot>();
+        var zone = await response.Content.ReadFromJsonAsync<DomainZoneDto>();
         Assert.NotNull(zone);
         Assert.Equal(createdZone.Id, zone.Id);
         Assert.Equal(createdZone.TenantId, zone.TenantId);
-        Assert.Equal(createdZone.DeploymentTargetId, zone.DeploymentTargetId);
         Assert.Equal(createdZone.Domain, zone.Domain);
         Assert.Equal(createdZone.Revision, zone.Revision);
     }
@@ -236,7 +235,7 @@ public sealed class DomainZoneApiTests(
             problem =>
             {
                 Assert.Equal(zone.Id, problem.GetProperty("domainZoneId").GetString());
-                Assert.Equal(TestData.DefaultDeploymentTargetId, problem.GetProperty("deploymentTargetId").GetString());
+                Assert.False(problem.TryGetProperty("deploymentTargetId", out _));
             });
         Assert.True(await ZoneExistsAsync(zone.Id));
     }
@@ -282,10 +281,10 @@ public sealed class DomainZoneApiTests(
         using var response = await CreateAsync("company");
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var zone = await response.Content.ReadFromJsonAsync<TenantDomainZoneSnapshot>();
+        var zone = await response.Content.ReadFromJsonAsync<DomainZoneDto>();
         Assert.NotNull(zone);
         Assert.Equal(Data.TenantId, zone.TenantId);
-        Assert.Equal(TestData.DefaultDeploymentTargetId, zone.DeploymentTargetId);
+        Assert.DoesNotContain(TestData.DefaultDeploymentTargetId, await response.Content.ReadAsStringAsync());
         Assert.Equal("company.apps.test.local", zone.Domain);
         Assert.Equal(1L, await ZoneCountAsync());
     }
@@ -319,8 +318,7 @@ public sealed class DomainZoneApiTests(
         await AssertProblemAsync(
             response,
             "tag:vpole.cloud,2026:problem:deployment-targets.new-workloads-unavailable",
-            "deployment-targets.new-workloads-unavailable",
-            deploymentTargetId: null);
+            "deployment-targets.new-workloads-unavailable");
         Assert.Equal(0L, await ZoneCountAsync());
     }
 
@@ -438,16 +436,13 @@ public sealed class DomainZoneApiTests(
     private static async Task AssertProblemAsync(
         HttpResponseMessage response,
         string type,
-        string code,
-        string? deploymentTargetId)
+        string code)
     {
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(type, problem.RootElement.GetProperty("type").GetString());
         Assert.Equal(code, problem.RootElement.GetProperty("code").GetString());
-        Assert.Equal(
-            deploymentTargetId,
-            problem.RootElement.TryGetProperty("deploymentTargetId", out var target) ? target.GetString() : null);
+        Assert.False(problem.RootElement.TryGetProperty("deploymentTargetId", out _));
         Assert.Equal((int)response.StatusCode, problem.RootElement.GetProperty("status").GetInt32());
     }
 

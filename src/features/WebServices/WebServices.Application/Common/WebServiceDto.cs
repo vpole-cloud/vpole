@@ -46,7 +46,6 @@ public sealed record WebServiceReleaseDto(
 
 public sealed record WebServiceReleaseDeploymentDto(
     string ResourceDeploymentId,
-    string DeploymentTargetId,
     long ResourceRevision,
     long DeploymentGeneration,
     string Outcome,
@@ -224,7 +223,6 @@ public static class WebServiceDtoExtensions
 
     public static WebServiceReleaseDeploymentDto ToDto(this WebServiceReleaseDeployment deployment) => new(
         deployment.ResourceDeploymentId,
-        deployment.DeploymentTargetId,
         deployment.ResourceRevision,
         deployment.DeploymentGeneration,
         deployment.Outcome.ToString(),

@@ -39,24 +39,20 @@ module PostgresHttpMappings =
         )
 
     let private mapCreateState (error: CreatePostgresClusterStateError) =
-        match error with
-        | PostgresClusterRestoreTargetAlreadyCreated ->
-            problem HttpStatusCode.Conflict "postgres.restore-target-already-created" "The restore target was already created" null
-        | PostgresClusterRestoreOperationUnavailable ->
-            problem HttpStatusCode.Conflict "postgres.restore-operation-unavailable" "The restore operation is unavailable" null
-        | PostgresClusterRestorePlacementChanged ->
-            problem HttpStatusCode.Conflict "postgres.restore-placement-changed" "Restore placement revision changed" null
-        | CreatePostgresClusterStateError.PostgresClusterComputeRuntimeClassUnsupported targetId ->
-            let extensions = Dictionary<string, obj>()
-            extensions.Add("deploymentTargetId", targetId)
-
-            HttpProblem(
-                int HttpStatusCode.UnprocessableEntity,
-                PoleProblemTypeId.FromCode("postgres.compute.runtime-class-unsupported"),
-                "CloudNativePG compute profiles cannot specify a runtime class",
+        let status, code, title =
+            match error with
+            | PostgresClusterRestoreTargetAlreadyCreated ->
+                HttpStatusCode.Conflict, "postgres.restore-target-already-created", "The restore target was already created"
+            | PostgresClusterRestoreOperationUnavailable ->
+                HttpStatusCode.Conflict, "postgres.restore-operation-unavailable", "The restore operation is unavailable"
+            | PostgresClusterRestorePlacementChanged ->
+                HttpStatusCode.Conflict, "postgres.restore-placement-changed", "Restore placement revision changed"
+            | CreatePostgresClusterStateError.PostgresClusterComputeRuntimeClassUnsupported ->
+                HttpStatusCode.UnprocessableEntity,
                 "postgres.compute.runtime-class-unsupported",
-                extensions = extensions
-            )
+                "CloudNativePG compute profiles cannot specify a runtime class"
+
+        HttpProblem(int status, PoleProblemTypeId.FromCode(code), title, code)
 
     let private mapUpdateState (error: UpdatePostgresClusterStateError) =
         match error with

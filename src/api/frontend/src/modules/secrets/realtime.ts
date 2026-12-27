@@ -5,13 +5,7 @@ import type { RealtimeChange, RealtimeSubscription } from '../../realtime/types'
 
 // Values and reveal operations have no cache or realtime observer. Keep the metadata
 // allowlist explicit so a future sensitive adapter cannot inherit an interest.
-const details = new Set([
-  'detail',
-  'usage',
-  'projections',
-  'binding-placements',
-  'projection-targets',
-])
+const details = new Set(['detail', 'usage', 'projections', 'binding-placements'])
 const composites = new Set(['inventory', 'choices', 'consumer-bindings'])
 export function secretInterests(
   tenantId: string | undefined,

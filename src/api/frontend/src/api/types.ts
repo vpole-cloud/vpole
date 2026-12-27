@@ -73,15 +73,6 @@ export interface ComputeProfileSummary {
   }>
 }
 
-export interface AvailableDeploymentTarget {
-  id: string
-  technicalName: string
-  displayName: string
-  workloadConfigurationRevision: number
-  hasPublicIngress: boolean
-  publicBaseDomain?: string | null
-}
-
 /** What a tenant may know about the cluster. */
 export interface Cluster {
   /** False for every cause of a pause; the cause is for platform administrators. */

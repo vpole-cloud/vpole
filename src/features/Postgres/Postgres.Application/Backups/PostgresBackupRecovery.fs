@@ -189,7 +189,7 @@ type PostgresBackupRecovery
                 return RestoreBackupOutcome(BackupRestoreCredentialRejected())
             | PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestoreOperationUnavailable) ->
                 return RestoreBackupOutcome(BackupRestoreOperationUnavailable())
-            | PostgresCreationOutcome.Rejected(CreateState(PostgresClusterComputeRuntimeClassUnsupported _)) ->
+            | PostgresCreationOutcome.Rejected(CreateState CreatePostgresClusterStateError.PostgresClusterComputeRuntimeClassUnsupported) ->
                 return RestoreBackupOutcome(BackupRestoreComputeRejected())
             | PostgresCreationOutcome.Rejected(CreateState PostgresClusterRestorePlacementChanged)
             | PostgresCreationOutcome.Rejected(CreateDeployment _)

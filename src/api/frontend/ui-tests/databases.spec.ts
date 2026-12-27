@@ -17,7 +17,6 @@ import {
   auditPage,
   auditRecord,
   availableComputeProfile,
-  availableDeploymentTarget,
   observation,
   placement,
   postgresCluster,
@@ -189,7 +188,6 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     api.on('GET', '/api/v1/postgres', (request) => ({ body: pageOf(request, [postgres]) }))
     api.json('GET', `/api/v1/postgres/${postgres.id}`, postgres)
     api.json('GET', '/api/v1/postgres/supported-versions', { from: 15, to: 17 })
-    api.json('GET', '/api/v1/deployment-targets/available', [availableDeploymentTarget])
     api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
     api.on('GET', '/api/v1/redis-services', (request) => ({ body: pageOf(request, [redis]) }))
     api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
@@ -366,10 +364,10 @@ test.describe('Redis runtime logs fit desktop and phone', () => {
       stream: runtimeLogStream(output, 'EndOfWindow'),
       ready: 'Ready to accept connections',
     },
-    'a target outage while reading': {
+    'a cluster outage while reading': {
       diagnostics: available,
       stream: runtimeLogStream(output, 'TargetUnavailable'),
-      ready: 'This target could not be reached.',
+      ready: 'The cluster could not be reached.',
     },
     'unavailable discovery': {
       diagnostics: diagnostics({ kind: 'Unavailable', reason: 'TargetUnavailable' }),

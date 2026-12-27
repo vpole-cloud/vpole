@@ -87,7 +87,6 @@ beforeEach(() => {
       updatedAtUtc: new Date().toISOString(),
       placement: {
         deploymentId: 'placement',
-        deploymentTargetId: 'target',
         isolationScopeId: 'scope',
         runtimeCellId: 'cell',
         desiredGeneration: 2,
@@ -111,7 +110,6 @@ beforeEach(() => {
       },
     },
     resourceDisplayName: 'Application',
-    targetDisplayName: 'Local cluster',
     phase: 'Applied',
     attemptCount: 0,
     sinceUtc: new Date().toISOString(),
@@ -122,7 +120,6 @@ beforeEach(() => {
     deploymentId: 'placement',
     resourceType: 'pole/third-party',
     resourceId: 'resource',
-    targetId: 'target',
     deploymentRevision: 7,
     desiredGeneration: 2,
     checkedAtUtc: new Date().toISOString(),
@@ -296,7 +293,7 @@ it('closes and hides streams, clears output and discards late successful headers
   expect(old[1]?.signal?.aborted).toBe(true)
   await act(async () => complete(stream()))
   expect(canceled[1]).toBe(true)
-  expect(text()).not.toContain('Runtime diagnostics · Local cluster')
+  expect(container.querySelector('.runtime-diagnostics-viewer')).toBeNull()
   deferred = null
   await click('Runtime logs and events')
   await select('Instance', 'owned-uid')
@@ -305,7 +302,7 @@ it('closes and hides streams, clears output and discards late successful headers
   active = false
   await render('new')
   expect(canceled[2]).toBe(true)
-  expect(text()).not.toContain('Runtime diagnostics · Local cluster')
+  expect(container.querySelector('.runtime-diagnostics-viewer')).toBeNull()
 })
 
 it('explains replacement and reconnects with a fresh window rather than a retained cursor', async () => {
@@ -331,7 +328,7 @@ it('shows safe target outage and rejects mismatched discovery before opening log
   await open()
   failure = 'TargetUnavailable'
   await click('Read recent logs')
-  expect(text()).toContain('Other targets can be inspected independently')
+  expect(text()).toContain('The cluster could not be reached')
   expect(text()).not.toContain('raw-private-error-canary')
   failure = ''
   data = { ...data, resourceId: 'foreign-resource' }
@@ -450,5 +447,5 @@ it('clears the active stream immediately when the deployment revision is replace
   await render()
   expect(canceled[0]).toBe(true)
   expect(text()).not.toContain('superseded-output-canary')
-  expect(text()).not.toContain('Runtime diagnostics · Local cluster')
+  expect(container.querySelector('.runtime-diagnostics-viewer')).toBeNull()
 })

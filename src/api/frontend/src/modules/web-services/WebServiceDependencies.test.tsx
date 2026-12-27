@@ -61,7 +61,6 @@ const service = {
   },
   placement: {
     deploymentId: 'deployment',
-    deploymentTargetId: 'target',
     isolationScopeId: 'scope',
     status: 'Applied',
     desiredOperation: 'Apply',
@@ -82,7 +81,6 @@ const connection = {
   generation: 2,
   targets: [
     {
-      targetId: 'target',
       phase: 'Apply',
       status: 'Applied',
       host: 'orders.first.svc.cluster.local',
@@ -90,7 +88,6 @@ const connection = {
       failureCode: null,
     },
     {
-      targetId: 'other',
       phase: 'Apply',
       status: 'Failed',
       host: 'orders.second.svc.cluster.local',
@@ -204,11 +201,6 @@ beforeEach(() => {
       return json({ items: connectionItems, totalCount: connectionItems.length })
     if (path === '/api/v1/resource-groups')
       return json({ items: [{ id: 'group', name: 'Applications' }], totalCount: 1 })
-    if (path === '/api/v1/deployment-targets/available')
-      return json([
-        { id: 'target', displayName: 'Primary cluster' },
-        { id: 'other', displayName: 'Recovery cluster' },
-      ])
     if (path.endsWith('/resources'))
       return json({
         items: [
@@ -237,7 +229,6 @@ beforeEach(() => {
         {
           bindingId: 'binding',
           resourceDeploymentId: 'deployment',
-          deploymentTargetId: 'target',
           desiredVersion: 1,
           appliedVersion: 1,
           health: 'Ready',
@@ -333,16 +324,16 @@ async function configurationDraft() {
   await input(controls('Saved Secret')[0], 'secret')
   await input(controls('Source Secret key')[0], 'token')
 }
-it('reconstructs independent persisted steps and keeps failed targets beside successful targets', async () => {
+it('reconstructs independent persisted steps and keeps a failed location beside an applied one', async () => {
   await render()
   expect(container.textContent).toContain('Orders network')
   expect(container.textContent).toContain('PolicyApplyFailed')
   expect(container.textContent).toContain('Applied')
-  expect(container.textContent).toContain('Primary cluster')
-  expect(container.textContent).toContain('Recovery cluster')
+  expect(container.textContent).toContain('orders.first.svc.cluster.local:5672')
+  expect(container.textContent).toContain('orders.second.svc.cluster.local:5672')
   expect(container.textContent).toContain('Saved application bindings:')
   await click('Application key')
-  expect(container.textContent).toContain('Projected to target')
+  expect(container.textContent).toContain('Delivered')
   expect(container.textContent).toContain('No dependency references configured')
   expect(
     fetchMock.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET'),
@@ -566,12 +557,12 @@ it('keeps the selected Secret, binding and projections through a slow failed met
   await click('Refresh dependencies')
   expect(controls('Dependency Secret')[0].value).toBe('secret')
   expect(container.textContent).toContain('saved binding for every current deployment')
-  expect(container.textContent).toContain('Projected to target')
+  expect(container.textContent).toContain('Delivered')
   expect(button('Detach application binding').disabled).toBe(false)
   await act(async () => read.resolve(new Response('private-canary', { status: 503 })))
   expect(controls('Dependency Secret')[0].value).toBe('secret')
   expect(container.textContent).toContain('saved binding for every current deployment')
-  expect(container.textContent).toContain('Projected to target')
+  expect(container.textContent).toContain('Delivered')
   expect(container.textContent).not.toContain('private-canary')
   expect(button('Detach application binding').disabled).toBe(true)
 })

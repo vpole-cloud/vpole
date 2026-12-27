@@ -57,9 +57,6 @@ public static class DeploymentTargetPersistenceRegistration
         AddCapability<MongoResolveOnlyDeploymentTarget, ResolveOnlyDeploymentTarget>(
             services,
             implementation => implementation.InvokeAsync);
-        AddCapability<MongoLoadEligibleDeploymentTargets, LoadEligibleDeploymentTargets>(
-            services,
-            implementation => implementation.InvokeAsync);
         AddCapability<MongoPersistCreatedDeploymentTarget, PersistCreatedDeploymentTarget>(
             services,
             implementation => implementation.InvokeAsync);

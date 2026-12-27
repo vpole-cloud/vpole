@@ -102,7 +102,7 @@ public sealed class HostnameBindingGitOpsGlobalTests(
                     new AuditSubjectRecord(
                         "pole/resource-deployment",
                         binding.ResourceDeploymentId,
-                        TestData.DefaultDeploymentTargetId,
+                        service.Name,
                         service.ResourceGroupId,
                         null),
                     record.Subjects[1]);

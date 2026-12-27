@@ -327,7 +327,7 @@ the GitOps source and run, or the source-build configuration with its requesting
 are stored only for the image tag, replica counts, autoscaling bounds, compute profile names, internet access,
 hostnames and token names; other configuration changes, including environment variables and
 Secret references, are stored by field name. Deployment, hostname and token actions add a
-second subject; a deployment is named by its deployment target ID.
+second subject; a deployment has the name of its web service.
 
 A request of a user that changes nothing is recorded without changes. GitOps synchronizations and verifications
 that find nothing to change record nothing.

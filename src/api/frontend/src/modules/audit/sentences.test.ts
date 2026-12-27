@@ -185,11 +185,10 @@ it('falls back when a record does not hold what its sentence needs', () => {
 })
 
 it('never shows the ID of a cluster as the name of a deployment', () => {
-  expect(
-    text(
-      record('pole/resource-deployment.retried', [subject('pole/resource-deployment', 'target-1')]),
-    ),
-  ).toBe('ada: “Retried”, deployment')
+  const retried = (name: string) =>
+    text(record('pole/resource-deployment.retried', [subject('pole/resource-deployment', name)]))
+  expect(retried('507f1f77bcf86cd799439018')).toBe('ada: “Retried”, deployment')
+  expect(retried('checkout')).toBe('ada repeated the deployment of checkout')
 })
 
 it('makes a sentence for every action, whatever the record holds', () => {

@@ -25,7 +25,6 @@ const defaultService: WebService = {
   lifecycle: 'Active',
   placement: {
     deploymentId: 'deployment',
-    deploymentTargetId: 'target',
     runtimeCellId: 'cell',
     desiredGeneration: 1,
     observedGeneration: 0,

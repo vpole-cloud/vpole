@@ -41,14 +41,11 @@ public static class DeploymentTargetEndpoints
         }
 
         /// <summary>
-        ///     The server composes this group separately from platform administration so tenant
-        ///     authorization and the active tenant header apply to placement discovery.
+        ///     The state of the cluster for tenants. The server composes this group separately from platform
+        ///     administration, so tenant authorization and the active tenant header apply.
         /// </summary>
-        public IEndpointRouteBuilder MapDeploymentTargetAvailabilityEndpoints()
+        public IEndpointRouteBuilder MapClusterEndpoints()
         {
-            app.MapGroup("/deployment-targets")
-                .WithTags("DeploymentTargets")
-                .MapGetAvailableDeploymentTargetsEndpoint();
             app.MapGroup("/cluster").WithTags("Cluster").MapGetClusterEndpoint();
 
             return app;

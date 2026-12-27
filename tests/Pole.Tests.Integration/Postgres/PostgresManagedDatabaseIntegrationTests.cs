@@ -399,7 +399,6 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
             new PostgresManagedDatabaseCandidate(
                 eligible.Cluster.Id,
                 "eligible",
-                TestData.DefaultDeploymentTargetId,
                 eligible.Group.Id,
                 eligible.Group.DefaultIsolationScopeId,
                 3,

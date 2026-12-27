@@ -38,7 +38,7 @@ public sealed class DeploymentTargetApiTests(
     }
 
     [Fact]
-    public async Task ListEndpoints_ReturnEligibleCreatedTarget()
+    public async Task ListEndpoint_ReturnsTheCreatedTarget()
     {
         SetPlatformAdmin();
         var created = await CreateTargetAsync();
@@ -48,18 +48,11 @@ public sealed class DeploymentTargetApiTests(
             new UpdateDeploymentTargetNetworkPolicyBody(NetworkPolicyEnforcement.Supported, false, created.Revision));
         Assert.Equal(HttpStatusCode.OK, attestResponse.StatusCode);
         var platformResponse = await Client.GetAsync("/api/v1/platform/deployment-targets/");
-        var availableResponse = await Client.GetAsync(
-            "/api/v1/deployment-targets/available?resourceType=pole/web-service&requiresPublicIngress=false");
 
         Assert.Equal(HttpStatusCode.OK, platformResponse.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, availableResponse.StatusCode);
         var targets = await platformResponse.Content.ReadFromJsonAsync<IReadOnlyCollection<DeploymentTargetDto>>();
-        var availableTargets = await availableResponse.Content
-            .ReadFromJsonAsync<IReadOnlyCollection<AvailableDeploymentTargetDto>>();
         Assert.NotNull(targets);
-        Assert.NotNull(availableTargets);
         Assert.Contains(targets, target => target.Id == created.Id);
-        Assert.Contains(availableTargets, target => target.Id == created.Id);
     }
 
     [Fact]
@@ -343,13 +336,10 @@ public sealed class DeploymentTargetApiTests(
                 false,
                 configured.Revision));
         Assert.Equal(HttpStatusCode.OK, attestResponse.StatusCode);
-        var availableResponse = await Client.GetAsync(
-            "/api/v1/deployment-targets/available?resourceType=pole/web-service&requiresPublicIngress=false");
-        Assert.Equal(HttpStatusCode.OK, availableResponse.StatusCode);
-        var availableJson = await availableResponse.Content.ReadAsStringAsync();
-        Assert.Contains(configured.Id, availableJson, StringComparison.Ordinal);
-        Assert.DoesNotContain("ingress-system", availableJson, StringComparison.Ordinal);
-        Assert.DoesNotContain("192.0.2.9", availableJson, StringComparison.Ordinal);
+        var cluster = await Client.GetStringAsync("/api/v1/cluster");
+        Assert.DoesNotContain(configured.Id, cluster, StringComparison.Ordinal);
+        Assert.DoesNotContain("ingress-system", cluster, StringComparison.Ordinal);
+        Assert.DoesNotContain("192.0.2.9", cluster, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -1,11 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import {
-  fetchAvailableDeploymentTargets,
-  fetchAvailableStorageProfiles,
-  fetchIsolationScopes,
-} from '../../api'
+import { fetchAvailableStorageProfiles, fetchIsolationScopes } from '../../api'
 import { eligibilityKeys } from '../../data/queryKeys'
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedQuery } from '../../data/useScopedQuery'
@@ -18,7 +14,7 @@ import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
 import { ObservedPodDetails } from '../../ui/ResourceHealth'
 import { postgresType } from './pages'
 
-/** Where and how the database is deployed. Mount it only while it is open: it needs more reads. */
+/** How the database is deployed. Mount it only while it is open: it needs more reads. */
 export function PostgresDeploymentDetails({
   cluster,
   pods,
@@ -43,21 +39,6 @@ export function PostgresDeploymentDetails({
     load: (signal) =>
       fetchIsolationScopes(api.baseUrl, resourceGroupId, origin.credential(), api.tenantId, signal),
   })
-  const targets = useScopedQuery({
-    ...shared,
-    key: eligibilityKeys.targets(postgresType, placement.isolationScopeId, false),
-    realtime: [...realtime, { topic: 'deployment-target-eligibility', tenantId: api.tenantId }],
-    load: (signal) =>
-      fetchAvailableDeploymentTargets(
-        api.baseUrl,
-        placement.isolationScopeId ?? undefined,
-        origin.credential(),
-        api.tenantId,
-        signal,
-        false,
-        postgresType,
-      ),
-  })
   const storage = useScopedQuery({
     ...shared,
     key: eligibilityKeys.storage(postgresType),
@@ -72,11 +53,6 @@ export function PostgresDeploymentDetails({
       ),
   })
   const facts: [name: string, value: string | number | null | undefined][] = [
-    [
-      'Cluster',
-      targets.resource?.find((target) => target.id === placement.deploymentTargetId)?.displayName ??
-        placement.deploymentTargetId,
-    ],
     [
       'Isolation scope',
       scopes.resource?.find((scope) => scope.id === placement.isolationScopeId)?.name ??

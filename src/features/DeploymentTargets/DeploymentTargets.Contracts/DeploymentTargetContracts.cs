@@ -169,20 +169,6 @@ public sealed record DeploymentTargetAdmissionRequest(
 );
 
 /// <summary>
-///     Safe target information suitable for a tenant placement picker. It intentionally excludes
-///     cluster identity, credentials, connection state, and provider diagnostics.
-/// </summary>
-public sealed record AvailableDeploymentTargetDto(
-    string Id,
-    string DisplayName,
-    long WorkloadConfigurationRevision,
-    bool HasPublicIngress,
-    string? PublicBaseDomain,
-    string TechnicalName,
-    DeploymentTargetNetworkPolicyDto NetworkPolicy
-);
-
-/// <summary>
 ///     Immutable ingress configuration resolved for admission. Consumers snapshot this value instead
 ///     of reloading mutable target configuration while creating their own aggregate.
 /// </summary>
@@ -247,8 +233,6 @@ public delegate Task<AdmitDeploymentTargetForNewWorkloadOutcome> AdmitDeployment
     DeploymentTargetAdmissionRequest request,
     CancellationToken cancellationToken = default);
 
-public sealed record NoDeploymentTargetAcceptsPublicWorkloads;
-
 public sealed record DeploymentTargetPublicIngressUnavailable(
     string DeploymentTargetId
 );
@@ -259,7 +243,7 @@ public union DeploymentTargetPublicIngressAdmissionResult(
     DeploymentTargetDisabled,
     DeploymentTargetDeletionRequested,
     DeploymentTargetNewWorkloadsDisabled,
-    NoDeploymentTargetAcceptsPublicWorkloads,
+    NoDeploymentTargetAcceptsWorkloads,
     DeploymentTargetPublicIngressUnavailable);
 
 public union DeploymentTargetPublicIngressAdmissionError(
@@ -267,7 +251,7 @@ public union DeploymentTargetPublicIngressAdmissionError(
     DeploymentTargetDisabled,
     DeploymentTargetDeletionRequested,
     DeploymentTargetNewWorkloadsDisabled,
-    NoDeploymentTargetAcceptsPublicWorkloads,
+    NoDeploymentTargetAcceptsWorkloads,
     DeploymentTargetPublicIngressUnavailable);
 
 public union DeploymentTargetDomainReservationAdmissionError(

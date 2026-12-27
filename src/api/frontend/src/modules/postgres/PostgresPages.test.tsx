@@ -61,7 +61,6 @@ const initial: PostgresCluster = {
     deploymentId: 'deployment',
     isolationScopeId: 'scope',
     runtimeCellId: 'cell',
-    deploymentTargetId: 'target',
     desiredGeneration: 1,
     observedGeneration: 1,
     status: 'Applied',
@@ -252,8 +251,6 @@ beforeEach(() => {
         },
       ])
     if (url.pathname.endsWith('/cluster')) return json(openCluster)
-    if (url.pathname.endsWith('/deployment-targets/available'))
-      return json([{ id: 'target', displayName: 'Local cluster' }])
     if (url.pathname.endsWith('/compute-profiles/available'))
       return json([
         {
@@ -1086,13 +1083,12 @@ it('shows the address, and the user and the password only after a click', async 
 it('reads names and endpoints only for open deployment details', async () => {
   const reads = () =>
     fetchMock.mock.calls.filter(([url]) =>
-      /isolation-scopes|deployment-targets|storage-profiles|resource-connections/.test(String(url)),
+      /isolation-scopes|storage-profiles|resource-connections/.test(String(url)),
     ).length
   await open()
   expect(reads()).toBe(0)
   await toggle('Deployment details')
-  expect(reads()).toBe(4)
-  expect(text()).toContain('Local cluster')
+  expect(reads()).toBe(3)
   expect(text()).toContain('Production')
   expect(text()).toContain('Standard disk')
   expect(text()).toContain('1 of 1 applied')

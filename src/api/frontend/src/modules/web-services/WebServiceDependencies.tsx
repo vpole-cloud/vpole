@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { eligibilityKeys } from '../../data/queryKeys'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import {
   resourceNameMaximumLength,
@@ -18,7 +17,6 @@ import {
   bindSecret,
   createResourceConnection,
   detachSecret,
-  fetchAvailableDeploymentTargets,
   fetchResourceConnections,
   fetchResourceEndpoints,
   fetchResourceGroupResources,
@@ -62,8 +60,7 @@ import { resourceConnectionPermissions } from './permissions'
 const sourceType = 'pole/web-service'
 const discoveryReasons: Record<string, string> = {
   SourceHasNoPlacements: 'Deploy this application before creating network access.',
-  DestinationTargetMissing:
-    'The destination has no deployment on the target of this application. Cross-target transport is unavailable.',
+  DestinationHasNoPlacement: 'The destination has no deployment yet.',
   SourceUnsupported: 'This resource cannot initiate connections.',
   DestinationUnsupported: 'This resource does not publish connection endpoints.',
 }
@@ -100,28 +97,6 @@ export function WebServiceDependencies({
   const apiScope = useApiScope(api)
   const { credential } = apiScope
   const scope = `${apiScope.identity}:${service.id}`
-  const targets = useWebServiceQuery(
-    eligibilityKeys.targets('pole/web-service', service.isolationScopeId, false),
-    (signal) =>
-      fetchAvailableDeploymentTargets(
-        api.baseUrl,
-        service.isolationScopeId ?? undefined,
-        credential(),
-        api.tenantId,
-        signal,
-        false,
-      ),
-    {
-      active,
-      realtime: [
-        ...groupInterests(api.tenantId, service.resourceGroupId),
-        { topic: 'deployment-target-eligibility', tenantId: api.tenantId },
-      ],
-      resourceGroupId: service.resourceGroupId,
-    },
-  )
-  const targetName = (id: string) =>
-    targets.resource?.find((target) => target.id === id)?.displayName ?? 'Unavailable target'
   const groups = useWebServiceQuery(
     ['resource-groups', 'choices'],
     async (signal) => {
@@ -382,15 +357,10 @@ export function WebServiceDependencies({
                 Endpoint {connection.endpointId} · generation {connection.generation}
               </p>
               <DataTable
-                label={`${connection.name} network targets`}
+                label={`${connection.name} network access`}
                 items={connection.targets}
-                itemKey={(target) => `${target.targetId}:${target.phase}:${target.host}`}
+                itemKey={(target) => String(connection.targets.indexOf(target))}
                 columns={[
-                  {
-                    id: 'target',
-                    label: 'Target',
-                    render: (target) => targetName(target.targetId),
-                  },
                   { id: 'phase', label: 'Operation', render: (target) => target.phase },
                   {
                     id: 'status',
@@ -594,7 +564,6 @@ export function WebServiceDependencies({
         unavailable={Boolean(secrets.error)}
         canBind={can.bindSecrets}
         canBindManaged={can.bindManagedSecrets}
-        targetName={targetName}
       />
       <DependencyConfiguration
         key={service.id}
@@ -629,7 +598,6 @@ function DependencySecretAccess({
   unavailable,
   canBind,
   canBindManaged,
-  targetName,
 }: {
   active: boolean
   service: WebService
@@ -638,7 +606,6 @@ function DependencySecretAccess({
   unavailable: boolean
   canBind: boolean
   canBindManaged: boolean
-  targetName: (id: string) => string
 }) {
   const { api, navigation } = useAppServices()
   const [selected, setSelected] = useState('')
@@ -893,11 +860,6 @@ function DependencySecretAccess({
               itemKey={(item) => item.resourceDeploymentId}
               columns={[
                 {
-                  id: 'target',
-                  label: 'Target',
-                  render: (item) => targetName(item.deploymentTargetId),
-                },
-                {
                   id: 'state',
                   label: 'Secret projection',
                   render: (item) => (
@@ -912,7 +874,7 @@ function DependencySecretAccess({
                     >
                       {item.health === 'Ready'
                         ? item.appliedVersion === secret.currentVersion
-                          ? 'Projected to target'
+                          ? 'Delivered'
                           : 'Waiting for current version'
                         : item.health}
                     </StatusBadge>
@@ -1271,7 +1233,7 @@ function DependencyConfiguration({
                           })
                         }
                       >
-                        <option value="Host">Host for this deployment target</option>
+                        <option value="Host">Host of the destination</option>
                         <option value="Port">Service port</option>
                         <option value="Configuration">Provider configuration field</option>
                       </select>
@@ -1395,7 +1357,7 @@ function DependencyConfiguration({
       {Boolean(mutation.error) && (
         <Notice tone="error">
           Dependency configuration was rejected or its result is unavailable. Refresh the service
-          and review binding, key and target coverage before retrying. Your draft remains.
+          and review binding and key coverage before retrying. Your draft remains.
         </Notice>
       )}
       {dirty && draftRevision !== service.activeRevision && (

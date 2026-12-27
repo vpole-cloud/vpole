@@ -5,8 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using Pole.Features.ComputeProfiles.Application.Auditing;
 using Pole.Features.ComputeProfiles.Application.Catalog;
+using Pole.Features.ComputeProfiles.Application.Common;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Contracts;
 
@@ -14,6 +14,10 @@ namespace Pole.Features.ComputeProfiles.Application.Bootstrap;
 
 public delegate Task BootstrapComputeProfiles(CancellationToken cancellationToken = default);
 
+/// <summary>
+///     Creates the default profile once a cluster is connected. It runs at every start and after every change of
+///     the cluster, so a state that only an administrator can change is logged and never ends the server.
+/// </summary>
 public sealed class ComputeProfileBootstrapper(
     IServiceScopeFactory serviceScopeFactory,
     TimeProvider timeProvider,
@@ -30,8 +34,10 @@ public sealed class ComputeProfileBootstrapper(
         var lookupDefaultDeploymentTarget = scope.ServiceProvider.GetRequiredService<LookupDefaultDeploymentTarget>();
         var targetResult = await lookupDefaultDeploymentTarget(cancellationToken);
         if (targetResult is not DeploymentTargetLookupDto target)
-            throw new InvalidOperationException(
-                "The default compute profile cannot be bootstrapped because no default deployment target is configured.");
+        {
+            logger.LogInformation("The default compute profile is created when a cluster is connected.");
+            return;
+        }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var profile = ComputeProfileFactory.Create(
@@ -57,10 +63,10 @@ public sealed class ComputeProfileBootstrapper(
             isDefault: true,
             new ComputeProfileFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), now));
 
-        var persistCreated = scope.ServiceProvider.GetRequiredService<PersistCreatedComputeProfile>();
+        var persistCreated = scope.ServiceProvider.GetRequiredService<PersistBuiltInComputeProfile>();
         try
         {
-            var persisted = await persistCreated(profile, ComputeProfileAudit.Bootstrap, cancellationToken);
+            var persisted = await persistCreated(profile, cancellationToken);
             if (persisted is ComputeProfile)
             {
                 logger.LogInformation(
@@ -69,6 +75,19 @@ public sealed class ComputeProfileBootstrapper(
                     target.Id);
                 return;
             }
+
+            // An administrator, another replica or another delivery can be first.
+            if (await loadDefault(cancellationToken) is not null)
+                return;
+            if (persisted is ComputeProfileTechnicalNameConflict)
+                logger.LogWarning(
+                    "There is no default compute profile, and the name {TechnicalName} belongs to another profile. Make one of the profiles the default.",
+                    profile.TechnicalName);
+            else
+                logger.LogInformation(
+                    "The default compute profile is created when deployment target {DeploymentTargetId} accepts workloads.",
+                    target.Id);
+            return;
         }
         catch (MongoException exception) when (IsDuplicateKey(exception))
         {

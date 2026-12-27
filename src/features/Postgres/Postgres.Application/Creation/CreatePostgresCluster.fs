@@ -154,7 +154,6 @@ module private CreatePostgresClusterWorkflow =
                             PostgresCreationOutcome.Rejected(
                                 CreateState(
                                     CreatePostgresClusterStateError.PostgresClusterComputeRuntimeClassUnsupported
-                                        target.Id
                                 )
                             )
                         )

@@ -40,7 +40,7 @@ public static class MapApi
             .MapResourceGroupEndpoints()
             .MapContainerRegistryEndpoints()
             .MapDeploymentTargetEndpoints()
-            .MapDeploymentTargetAvailabilityEndpoints()
+            .MapClusterEndpoints()
             .MapDeploymentTargetEncryptionEndpoints()
             .MapGitProviderEndpoints()
             .MapSourceBuildEndpoints()

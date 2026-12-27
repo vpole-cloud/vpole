@@ -34,7 +34,6 @@ vi.mock('../realtime/sessionApi', () => ({
 const http = strictFetch()
 const initialPlacement: ResourcePlacement = {
   deploymentId: 'deployment',
-  deploymentTargetId: 'target',
   isolationScopeId: 'scope',
   runtimeCellId: 'cell',
   desiredGeneration: 2,
@@ -129,7 +128,6 @@ beforeEach(() => {
     deploymentId: 'deployment',
     resourceType: 'pole/web-service',
     resourceId: 'app',
-    targetId: 'target',
     deploymentRevision: 7,
     desiredGeneration: 2,
     observationVersion: 1,
@@ -372,7 +370,7 @@ it('coalesces exact deployment snapshot hints, keeps held HTTP alive and fences 
   const diagKey = scopedQueryKey(
     session,
     ['/api', 'alpha'],
-    ['runtime-discovery', 'deployment', 'pole/web-service', 'app', 'target', 7, 2],
+    ['runtime-discovery', 'deployment', 'pole/web-service', 'app', 7, 2],
   )
   const held = deferred<Response>()
   const heldD = deferred<Response>()
@@ -593,7 +591,7 @@ it('normalizes a missing wire revision consistently in snapshot keys, hint match
   const key = scopedQueryKey(
     session,
     ['/api', 'alpha'],
-    ['runtime-discovery', 'deployment', 'pole/web-service', 'app', 'target', 1, 2],
+    ['runtime-discovery', 'deployment', 'pole/web-service', 'app', 1, 2],
   )
   expect(JSON.stringify(session.client.getQueryData(key))).toContain('"observationVersion":2')
 })
@@ -752,7 +750,7 @@ it.each(['replacement', 'removal', 'container'] as const)(
     const key = scopedQueryKey(
       session,
       ['/api', 'alpha'],
-      ['runtime-discovery', 'deployment', 'pole/web-service', 'app', 'target', 7, 2],
+      ['runtime-discovery', 'deployment', 'pole/web-service', 'app', 7, 2],
     )
     let reading!: Promise<void>
     await act(async () => {
@@ -831,7 +829,7 @@ it.each(['replacement', 'removal', 'container'] as const)(
       health = { ...health, observationVersion: 3 }
       await hint(3)
       await tick(500)
-      expect(container.textContent).toContain('Other targets can be inspected independently')
+      expect(container.textContent).toContain('The cluster could not be reached')
       expect(container.textContent).toContain(reason)
     }
     expect(
@@ -866,7 +864,7 @@ it('does not mistake transient Unavailable discovery for proof that a selected U
   health = { ...health, observationVersion: 2 }
   await hint(2)
   await tick(500)
-  expect(container.textContent).toContain('Other targets can be inspected independently')
+  expect(container.textContent).toContain('The cluster could not be reached')
   expect(container.textContent).not.toContain('The selected instance no longer exists.')
   expect(container.textContent).not.toContain('The selected container is unavailable.')
   expect(streamSignal?.aborted).toBe(true)
@@ -883,7 +881,7 @@ it('does not mistake transient Unavailable discovery for proof that a selected U
   )!
   expect(selected.value).toBe('app')
   expect(reads('runtime-logs')).toBe(1)
-  expect(container.textContent).toContain('Other targets can be inspected independently')
+  expect(container.textContent).toContain('The cluster could not be reached')
   expect(container.textContent).not.toContain('Reading runtime logs')
   await click('Reconnect recent logs')
   expect(reads('runtime-logs')).toBe(2)
@@ -918,7 +916,7 @@ it.each(['replacement', 'unavailable'] as const)(
     expect(oldSignal?.aborted).toBe(true)
     const reason =
       change === 'unavailable'
-        ? 'Other targets can be inspected independently'
+        ? 'The cluster could not be reached'
         : 'The selected instance no longer exists.'
     expect(container.textContent).toContain(reason)
     let canceled = false
@@ -1065,14 +1063,14 @@ it.each(['ended', 'errored'] as const)(
     health = { ...health, observationVersion: 2 }
     await hint(2)
     await tick(500)
-    expect(container.textContent).toContain('Other targets can be inspected independently')
+    expect(container.textContent).toContain('The cluster could not be reached')
     expect(container.textContent).not.toContain(oldOutput)
     diagnostic = { ...available, observationVersion: 3 }
     health = { ...health, observationVersion: 3 }
     await hint(3)
     await tick(500)
     expect(container.textContent).not.toContain(oldOutput)
-    expect(container.textContent).toContain('Other targets can be inspected independently')
+    expect(container.textContent).toContain('The cluster could not be reached')
     expect(container.textContent).not.toContain('No output was available in this window.')
     expect(instances().value).toBe('owned-uid')
     const selected = [...container.querySelectorAll<HTMLSelectElement>('select')].find((item) =>
@@ -1335,7 +1333,7 @@ it('keeps a current replacement selectable for Follow while an unfenced backgrou
   const key = scopedQueryKey(
     session,
     ['/api', 'alpha'],
-    ['runtime-discovery', 'deployment', 'pole/web-service', 'app', 'target', 7, 2],
+    ['runtime-discovery', 'deployment', 'pole/web-service', 'app', 7, 2],
   )
   let reading!: Promise<void>
   await act(async () => {
@@ -1390,7 +1388,7 @@ it('rejects Follow with retained instance data after a failed discovery refresh 
   const key = scopedQueryKey(
     session,
     ['/api', 'alpha'],
-    ['runtime-discovery', 'deployment', 'pole/web-service', 'app', 'target', 7, 2],
+    ['runtime-discovery', 'deployment', 'pole/web-service', 'app', 7, 2],
   )
   const accepted = session.client.getQueryData(key)
   heldDiagnostics = Promise.resolve(new Response(null, { status: 503 }))

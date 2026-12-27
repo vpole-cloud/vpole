@@ -296,8 +296,7 @@ function ReleaseHistory({
             <details>
               <summary>Deployment result</summary>
               <p className="field__hint">
-                Target <code>{release.deployment.deploymentTargetId}</code> · generation{' '}
-                {release.deployment.deploymentGeneration} · {release.deployment.outcome}
+                Generation {release.deployment.deploymentGeneration} · {release.deployment.outcome}
                 {release.deployment.failureCode && ` · ${release.deployment.failureCode}`}
               </p>
               {release.deployment.failureCode && (

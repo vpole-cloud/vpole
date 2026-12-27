@@ -138,15 +138,6 @@ public static class DeploymentTargetDtoExtensions
         TechnicalName: target.TechnicalName,
         NetworkPolicy: target.ToNetworkPolicyDto());
 
-    public static AvailableDeploymentTargetDto ToAvailableDto(this DeploymentTarget target) => new(
-        target.Id,
-        target.DisplayName,
-        target.WorkloadConfiguration.Revision,
-        target.WorkloadConfiguration.Ingress?.PublicBaseDomain is not null,
-        target.WorkloadConfiguration.Ingress?.PublicBaseDomain,
-        TechnicalName: target.TechnicalName,
-        NetworkPolicy: target.ToNetworkPolicyDto());
-
     public static DeploymentTargetNetworkSourcesDto ToDto(this DeploymentTargetNetworkSources sources) => new(
         sources.Entries.ToImmutableDictionary(
             entry => entry.Key,

@@ -76,7 +76,6 @@ public sealed class RealtimeObservationBrowserE2ETests(
                 page,
                 fixture.Alpha.DefaultTenantId,
                 owned.Id,
-                Text(placement, "deploymentTargetId"),
                 deploymentId,
                 revision,
                 generation);
@@ -352,7 +351,6 @@ public sealed class RealtimeObservationBrowserE2ETests(
         private readonly HttpReadJournal<IRequest> reads = new();
         private readonly long revision;
         private readonly string serviceId;
-        private readonly string targetId;
 
         private readonly string tenantId;
         private int connections;
@@ -365,14 +363,12 @@ public sealed class RealtimeObservationBrowserE2ETests(
             IPage page,
             string tenantId,
             string serviceId,
-            string targetId,
             string deploymentId,
             long revision,
             long generation)
         {
             this.tenantId = tenantId;
             this.serviceId = serviceId;
-            this.targetId = targetId;
             this.deploymentId = deploymentId;
             this.revision = revision;
             this.generation = generation;
@@ -463,7 +459,6 @@ public sealed class RealtimeObservationBrowserE2ETests(
                 if (value is not { } snapshot || OptionalText(snapshot, "deploymentId") != deploymentId ||
                     OptionalText(snapshot, "resourceType") != "pole/web-service" ||
                     OptionalText(snapshot, "resourceId") != serviceId ||
-                    OptionalText(snapshot, "targetId") != targetId ||
                     Number(snapshot, "deploymentRevision") != revision ||
                     Number(snapshot, "desiredGeneration") != generation ||
                     !snapshot.TryGetProperty("checkedAtUtc", out var checkedAt) ||

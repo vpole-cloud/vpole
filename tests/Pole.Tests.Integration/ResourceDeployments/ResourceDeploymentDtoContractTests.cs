@@ -81,6 +81,8 @@ public sealed class ResourceDeploymentDtoContractTests
         var json = JsonSerializer.Serialize(placement, options);
         var restored = JsonSerializer.Deserialize<PlacementSummaryDto>(json, options)!;
         using var document = JsonDocument.Parse(json);
+        // Tenants receive this record, so the cluster it runs in stays inside the server.
+        Assert.False(document.RootElement.TryGetProperty("deploymentTargetId", out _));
         Assert.Equal("Prepared", document.RootElement.GetProperty("status").GetString());
         Assert.Equal("Apply", document.RootElement.GetProperty("desiredOperation").GetString());
         Assert.Equal(ResourceDeploymentStatus.Prepared, restored.Status);

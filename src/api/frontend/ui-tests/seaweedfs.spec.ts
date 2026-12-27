@@ -11,7 +11,6 @@ import {
   running,
   serviceWorkspace,
   availableComputeProfile,
-  availableDeploymentTarget,
 } from './support/resources'
 import {
   s3Endpoint,
@@ -352,13 +351,11 @@ test('a replicated instance can keep its filer metadata on an existing PostgreSQ
   api,
 }) => {
   world(api, [])
-  api.json('GET', '/api/v1/deployment-targets/available', [availableDeploymentTarget])
   api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
   api.json('GET', '/api/v1/postgres/managed-database-candidates', [
     {
       id: 'pg-shared',
       name: 'shared-ha',
-      deploymentTargetId: availableDeploymentTarget.id,
       resourceGroupId: group.id,
       isolationScopeId: group.defaultIsolationScopeId,
       instances: 3,

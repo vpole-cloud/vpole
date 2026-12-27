@@ -154,8 +154,8 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
 
     [Theory]
     [InlineData(false, true, "SourceHasNoPlacements")]
-    [InlineData(true, true, "DestinationTargetMissing")]
-    [InlineData(true, false, "DestinationTargetMissing")]
+    [InlineData(false, false, "SourceHasNoPlacements")]
+    [InlineData(true, false, "DestinationHasNoPlacement")]
     public async Task Reports_fixed_topology_reasons(
         bool withSource,
         bool withDestination,
@@ -173,7 +173,7 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
     }
 
     [Fact]
-    public async Task Stale_cross_group_and_scope_discovery_cannot_admit_a_source_that_moved_to_another_target()
+    public async Task Stale_cross_group_and_scope_discovery_cannot_admit_a_source_that_lost_its_placement()
     {
         var source = await SeedAsync(SourceType);
         var destination = await SeedAsync(DestinationType);
@@ -185,7 +185,6 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
         Assert.Equal("Eligible", discovered!.Topology.Status);
         Assert.NotEqual(source.Group.DefaultIsolationScopeId, destination.Group.DefaultIsolationScopeId);
         await Fixture.DbContext.ResourceDeployments.DeleteOneAsync(item => item.ResourceId == source.Id);
-        await PlaceAsync(source, SourceType, Id());
         var sourceName = (await Fixture.Database
             .GetCollection<WebService>("WebServices")
             .Find(item => item.Id == source.Id)
@@ -213,7 +212,7 @@ public sealed class ResourceConnectionEndpointDiscoveryApiTests(
                 Data.TenantId,
                 "pole.resource-connections/v1/resource-connection-created"));
         var latest = await Client.GetFromJsonAsync<ResourceConnectionEndpointsDto>(UriFor(destination.Id, source.Id));
-        Assert.Equal("DestinationTargetMissing", latest!.Topology.ReasonCode);
+        Assert.Equal("SourceHasNoPlacements", latest!.Topology.ReasonCode);
     }
 
     [Theory]

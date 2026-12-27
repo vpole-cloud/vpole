@@ -12,7 +12,7 @@ namespace Pole.Features.ResourceConnections.Application.Topology;
 internal union ResolveConnectionPlacementsOutcome(
     ConnectionTargetSnapshot,
     ConnectionSourceHasNoPlacements,
-    ConnectionDestinationTargetMissing);
+    ConnectionDestinationHasNoPlacement);
 
 /// <summary>Resolves the one placement of each end, for a new connection and for a changed placement or endpoint.</summary>
 internal sealed class ResourceConnectionPlacements(
@@ -29,10 +29,8 @@ internal sealed class ResourceConnectionPlacements(
     {
         if (await LoadCurrentAsync(tenantId, source, session, cancellationToken) is not { } from)
             return new ConnectionSourceHasNoPlacements();
-        var to = await LoadCurrentAsync(tenantId, destination, session, cancellationToken);
-        if (to is null || ResourceConnectionTopology.Evaluate(from.DeploymentTargetId, to.DeploymentTargetId) !=
-            ConnectionTopologyKind.Eligible)
-            return new ConnectionDestinationTargetMissing(from.DeploymentTargetId);
+        if (await LoadCurrentAsync(tenantId, destination, session, cancellationToken) is not { } to)
+            return new ConnectionDestinationHasNoPlacement();
 
         return ConnectionTargetSnapshot.Create(
             to.DeploymentTargetId,

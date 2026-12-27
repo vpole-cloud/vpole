@@ -67,8 +67,7 @@ public static class ResourceDeploymentContractHttpMappings
         ResourceDeploymentTargetConfigurationChanged changed => Problem(
             HttpStatusCode.Conflict,
             "resource-deployments.target-changed",
-            "Deployment target configuration changed",
-            ("deploymentTargetIds", changed.DeploymentTargetIds)),
+            "The configuration of the cluster changed"),
         ResourceDeploymentComputeConfigurationChanged changed => Problem(
             HttpStatusCode.Conflict,
             "resource-deployments.compute-profile-changed",
@@ -92,8 +91,7 @@ public static class ResourceDeploymentContractHttpMappings
         ResourcePlacementDeleting deleting => Problem(
             HttpStatusCode.Conflict,
             "resource-deployments.placement-deleting",
-            "Resource placement is being deleted",
-            ("deploymentTargetId", deleting.DeploymentTargetId)),
+            "Resource placement is being deleted"),
     };
 
     public static HttpProblem MapMutationError(ResourceDeploymentMutationError error) => error switch

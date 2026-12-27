@@ -37,22 +37,14 @@ public static class DomainHttpMappings
     public static HttpProblem
         MapManagedDomainZoneDeploymentTargetChanged(ManagedDomainZoneDeploymentTargetChanged changed) => Problem(
         HttpStatusCode.Conflict,
-        "Deployment target changed during reservation",
-        "domains.zone.deployment-target-changed",
-        new Dictionary<string, object>
-        {
-            ["deploymentTargetId"] = changed.DeploymentTargetId,
-        });
+        "The cluster changed during the reservation",
+        "domains.zone.deployment-target-changed");
 
     public static HttpProblem MapManagedDomainZoneReferenceRejected(ManagedDomainZoneReferenceRejected rejected) =>
         Problem(
             HttpStatusCode.Conflict,
-            "Deployment target rejected the domain reservation",
-            "domains.zone.deployment-target-reference-rejected",
-            new Dictionary<string, object>
-            {
-                ["deploymentTargetId"] = rejected.DeploymentTargetId,
-            });
+            "The cluster does not accept the domain reservation",
+            "domains.zone.deployment-target-reference-rejected");
 
     public static HttpProblem MapGeneratedDomainZoneDeletionRejected(GeneratedDomainZoneDeletionRejected generated) =>
         Problem(
@@ -92,12 +84,11 @@ public static class DomainHttpMappings
     public static HttpProblem
         MapManagedDomainZoneReferenceRemovalRejected(ManagedDomainZoneReferenceRemovalRejected rejected) => Problem(
         HttpStatusCode.Conflict,
-        "Deployment target rejected domain zone deletion",
+        "The cluster does not accept the deletion of the domain zone",
         "domains.zone.delete.reference-removal-rejected",
         new Dictionary<string, object>
         {
             ["domainZoneId"] = rejected.ZoneId,
-            ["deploymentTargetId"] = rejected.DeploymentTargetId,
         });
 
     public static HttpProblem MapDomainZoneNotFound(DomainZoneNotFound notFound) => Problem(
@@ -125,12 +116,11 @@ public static class DomainHttpMappings
             }),
         CustomHostnameBindingTargetMismatch mismatch => Problem(
             HttpStatusCode.Conflict,
-            "Domain zone belongs to another deployment target",
+            "The domain zone cannot be used with this cluster",
             "domains.hostname.zone-target-mismatch",
             new Dictionary<string, object>
             {
                 ["domainZoneId"] = mismatch.TenantDomainZoneId,
-                ["deploymentTargetId"] = mismatch.DeploymentTargetId,
             }),
         CustomHostnameBindingNameConflict conflict => Problem(
             HttpStatusCode.Conflict,

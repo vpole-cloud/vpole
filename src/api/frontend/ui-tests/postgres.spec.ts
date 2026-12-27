@@ -6,7 +6,6 @@ import type { FakePoleApi } from './support/fakePoleApi'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
 import {
   availableComputeProfile,
-  availableDeploymentTarget,
   availableStorageProfile,
   observation,
   placement,
@@ -60,7 +59,6 @@ const world = (api: FakePoleApi, role: 'Owner' | 'Viewer' = 'Owner') => {
     },
   }))
   api.json('GET', '/api/v1/postgres/supported-versions', { from: 15, to: 17 })
-  api.json('GET', '/api/v1/deployment-targets/available', [availableDeploymentTarget])
   api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
   api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
   const become = (changes: Record<string, unknown>, pods: Record<string, unknown> = workload) => {

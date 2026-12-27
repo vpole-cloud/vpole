@@ -28,8 +28,7 @@ public sealed record FunctionAppDto(
 
 public sealed record FunctionPlacementDto(
     string ResourceDeploymentId,
-    string RuntimeCellId,
-    string DeploymentTargetId
+    string RuntimeCellId
 );
 
 public sealed record FunctionRevisionDto(
@@ -53,10 +52,7 @@ public static class FunctionAppDtoExtensions
         app.Id,
         app.TenantId,
         app.ResourceGroupId,
-        new FunctionPlacementDto(
-            app.Placement.ResourceDeploymentId,
-            app.Placement.RuntimeCellId,
-            app.Placement.DeploymentTargetId),
+        new FunctionPlacementDto(app.Placement.ResourceDeploymentId, app.Placement.RuntimeCellId),
         app.Name,
         app.FunctionRoute,
         app.ActiveRevisionId,

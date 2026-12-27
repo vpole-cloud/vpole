@@ -87,7 +87,7 @@ export function PostgresListPage() {
   return (
     <div className="page">
       <PageHeader title="PostgreSQL databases" actions={create}>
-        Each database is one CloudNativePG cluster on one deployment target.
+        Each database is one CloudNativePG cluster.
       </PageHeader>
       <ResourceList
         kind={databases}

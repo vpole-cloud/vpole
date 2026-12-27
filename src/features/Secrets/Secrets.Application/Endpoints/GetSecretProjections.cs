@@ -20,7 +20,6 @@ namespace Pole.Features.Secrets.Application.Endpoints;
 public sealed record SecretProjectionStatusDto(
     string ResourceDeploymentId,
     string BindingId,
-    string DeploymentTargetId,
     long DesiredVersion,
     long? AppliedVersion,
     string Health,
@@ -31,7 +30,6 @@ public sealed record SecretProjectionStatusDto(
     public static SecretProjectionStatusDto From(SecretProjection projection) => new(
         projection.DeploymentId,
         projection.BindingId,
-        projection.DeploymentTargetId,
         projection.DesiredVersion,
         projection.AppliedVersion,
         projection.State switch

@@ -19,8 +19,7 @@ const reasons: Record<string, string> = {
   InstanceReplaced:
     'The selected instance was replaced. Refresh and explicitly select its replacement.',
   ContainerUnavailable: 'The selected container is unavailable.',
-  TargetUnavailable:
-    'This target could not be reached. Other targets can be inspected independently.',
+  TargetUnavailable: 'The cluster could not be reached.',
   Forbidden: 'Target credentials cannot read these diagnostics.',
   LogsUnavailable:
     'Output is unavailable for this container. It may not have started, or previous output may no longer exist.',
@@ -42,7 +41,7 @@ export function ResourceRuntimeDiagnostics({
   const { api } = useAppServices()
   const deployment = operation.deployment
   const { identity } = useApiScope(api)
-  const scope = `${identity}:${deployment.id}:${deployment.resourceType}:${deployment.resourceId}:${deployment.placement.deploymentTargetId}:${deployment.placement.deploymentRevision}:${deployment.placement.desiredGeneration}`
+  const scope = `${identity}:${deployment.id}:${deployment.resourceType}:${deployment.resourceId}:${deployment.placement.deploymentRevision}:${deployment.placement.desiredGeneration}`
   return <DiagnosticsToggle key={scope} operation={operation} active={active} />
 }
 function DiagnosticsToggle({
@@ -124,7 +123,6 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
     value.deploymentId === deployment.id &&
     value.resourceType === deployment.resourceType &&
     value.resourceId === deployment.resourceId &&
-    value.targetId === deployment.placement.deploymentTargetId &&
     value.deploymentRevision === (deployment.placement.deploymentRevision ?? 1) &&
     value.desiredGeneration === deployment.placement.desiredGeneration
   const exact = identityExact && details.snapshotCurrent
@@ -272,7 +270,7 @@ function DiagnosticsContent({ operation }: { operation: ResourceDeploymentOperat
       aria-label="Runtime logs and Kubernetes events"
     >
       <h3 ref={heading} tabIndex={-1} className="panel__title">
-        Runtime diagnostics · {operation.targetDisplayName ?? 'Selected target'}
+        Runtime diagnostics
       </h3>
       <p className="field__hint">
         Instance output and Kubernetes warning events are separate from reconciliation, readiness

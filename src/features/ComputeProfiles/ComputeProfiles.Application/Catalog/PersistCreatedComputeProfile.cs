@@ -28,6 +28,14 @@ public delegate Task<PersistCreatedComputeProfileOutcome> PersistCreatedComputeP
     AuditActor actor,
     CancellationToken cancellationToken = default);
 
+/// <summary>
+///     Creates the built-in default profile. It never demotes another default: the unique index refuses the
+///     profile when one exists, so a default that an administrator just created stays.
+/// </summary>
+public delegate Task<PersistCreatedComputeProfileOutcome> PersistBuiltInComputeProfile(
+    ComputeProfile profile,
+    CancellationToken cancellationToken = default);
+
 internal sealed class MongoPersistCreatedComputeProfile(
     IMongoCollection<ComputeProfile> computeProfiles,
     ApplyDeploymentTargetReferenceChanges applyTargetReferenceChanges,
@@ -39,7 +47,25 @@ internal sealed class MongoPersistCreatedComputeProfile(
     public Task<PersistCreatedComputeProfileOutcome> InvokeAsync(
         ComputeProfile profile,
         AuditActor actor,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => PersistAsync(
+        profile,
+        actor,
+        replacesDefault: true,
+        cancellationToken);
+
+    public Task<PersistCreatedComputeProfileOutcome> InvokeBuiltInAsync(
+        ComputeProfile profile,
+        CancellationToken cancellationToken = default) => PersistAsync(
+        profile,
+        ComputeProfileAudit.Bootstrap,
+        replacesDefault: false,
+        cancellationToken);
+
+    private Task<PersistCreatedComputeProfileOutcome> PersistAsync(
+        ComputeProfile profile,
+        AuditActor actor,
+        bool replacesDefault,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(actor);
@@ -57,7 +83,7 @@ internal sealed class MongoPersistCreatedComputeProfile(
                     return transaction.Abort(error);
 
                 var demotedProfiles = new List<(ComputeProfile Before, ComputeProfile After)>();
-                if (profile.IsDefault)
+                if (profile.IsDefault && replacesDefault)
                 {
                     var demoted = await ComputeProfileDefaultPersistence.DemoteOtherDefaultsAsync(
                         computeProfiles,

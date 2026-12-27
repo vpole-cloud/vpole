@@ -42,9 +42,7 @@ export function useDomainQuery<T>(
   const realtime =
     key[0] === 'resource-groups'
       ? groupInterests(api.tenantId, typeof key[2] === 'string' ? key[2] : undefined)
-      : key[0] === 'eligibility' && key[1] === 'deployment-targets'
-        ? [{ topic: 'deployment-target-eligibility' as const, tenantId: api.tenantId }]
-        : domainInterests(api.tenantId)
+      : domainInterests(api.tenantId)
   return useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key,

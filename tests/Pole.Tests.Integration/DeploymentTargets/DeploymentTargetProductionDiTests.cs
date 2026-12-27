@@ -262,7 +262,6 @@ public sealed class DeploymentTargetProductionDiTests(
         AssertResolved<EnsureNoOverlappingDeploymentTargetPublicBaseDomain>(scope.ServiceProvider);
         AssertResolved<EnsureNoDeploymentTargetPublicBaseDomainReferences>(scope.ServiceProvider);
         AssertResolved<LoadDeploymentTargets>(scope.ServiceProvider);
-        AssertResolved<LoadEligibleDeploymentTargets>(scope.ServiceProvider);
         AssertResolved<PersistCreatedDeploymentTarget>(scope.ServiceProvider);
         AssertResolved<PersistUpdatedDeploymentTarget>(scope.ServiceProvider);
         AssertResolved<PersistRotatedDeploymentTargetConnection>(scope.ServiceProvider);

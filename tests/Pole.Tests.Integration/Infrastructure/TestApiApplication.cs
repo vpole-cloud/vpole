@@ -374,7 +374,7 @@ public sealed class TestApiApplication : IAsyncDisposable
             .MapResourceGroupEndpoints()
             .MapContainerRegistryEndpoints()
             .MapDeploymentTargetEndpoints()
-            .MapDeploymentTargetAvailabilityEndpoints()
+            .MapClusterEndpoints()
             .MapDeploymentTargetEncryptionEndpoints()
             .MapWebServiceEndpoints()
             .MapRedisServiceEndpoints()

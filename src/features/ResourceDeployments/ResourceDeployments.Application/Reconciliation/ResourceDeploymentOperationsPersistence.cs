@@ -122,7 +122,7 @@ public sealed class ResourceDeploymentOperationsPersistence(
                         ResourceDeploymentIsolationProjection.FromPolicy(
                             target?.NetworkPolicy ?? DeploymentTargetNetworkPolicyDto.Unknown)) with
                     {
-                        OperationGeneration = deployment.State.Generation, TargetDisplayName = target?.DisplayName,
+                        OperationGeneration = deployment.State.Generation,
                     });
         }
 

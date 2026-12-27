@@ -45,7 +45,6 @@ public static class RecordDataConstructionLegacy
         "src/features/ResourceDeployments/ResourceDeployments.Contracts/ResourceDeploymentObservationContracts.cs|Pole.Features.ResourceDeployments.Contracts.ResourceDeploymentObserverDescriptor|ChangeSourceType|extra-property",
         "src/features/ResourceDeployments/ResourceDeployments.Contracts/ResourceDeploymentObservationContracts.cs|Pole.Features.ResourceDeployments.Contracts.ResourceDeploymentObserverDescriptor|DiagnosticsType|extra-property",
         "src/features/ResourceDeployments/ResourceDeployments.Contracts/ResourceDeploymentObservationContracts.cs|Pole.Features.ResourceDeployments.Contracts.ResourceDeploymentOperationDto|OperationGeneration|extra-property",
-        "src/features/ResourceDeployments/ResourceDeployments.Contracts/ResourceDeploymentObservationContracts.cs|Pole.Features.ResourceDeployments.Contracts.ResourceDeploymentOperationDto|TargetDisplayName|extra-property",
         "src/features/ResourceDeployments/ResourceDeployments.Events/ResourceDeploymentEvents.cs|Pole.Features.ResourceDeployments.Events.ResourceDeploymentAppliedEvent|EventCore|extra-property",
         "src/features/ResourceDeployments/ResourceDeployments.Events/ResourceDeploymentEvents.cs|Pole.Features.ResourceDeployments.Events.ResourceDeploymentAppliedEvent|ResourceGroupId|extra-property",
         "src/features/ResourceDeployments/ResourceDeployments.Events/ResourceDeploymentEvents.cs|Pole.Features.ResourceDeployments.Events.ResourceDeploymentDeletedEvent|EventCore|extra-property",

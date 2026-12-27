@@ -95,8 +95,8 @@ name. Each source has a JSON `kind` discriminator: `Pod` with `namespace` and `p
 or `Cidr` with `cidr`. Pod namespace and labels form one conjunctive Kubernetes policy peer;
 they are not alternate identities. CIDR sources identify addresses visible to the CNI, which
 may differ from the original sender after NAT. Configure only the addresses actually required
-by the cluster's routing path. Tenant available-target metadata reports readiness, not these
-platform source identities.
+by the cluster's routing path. The [answer for tenants](../src/features/DeploymentTargets/README.md#api-and-tenant-boundary) reports readiness,
+not these platform source identities.
 
 ### Telemetry collector
 
@@ -227,7 +227,7 @@ Other services in the same cluster may stay unreachable.
 Tenants cannot see or change destinations. A tenant may choose the endpoint of a backup destination, but backups reach
 it only when the operator lists its address here.
 
-Set `DeploymentTargets:Bootstrap:Enabled=false` only for specialized test or recovery hosts that intentionally start without a default target.
+With `DeploymentTargets:Bootstrap:Enabled=false` the server starts without a cluster. Tenants see that new applications are paused until a platform administrator connects the cluster with `POST /api/v1/platform/deployment-targets/`. The [default compute profile](../src/features/ComputeProfiles/README.md) follows shortly after, without a restart.
 
 #### Upgrade from a version without egress isolation
 
@@ -358,7 +358,7 @@ and unknown targets fail closed, including transaction admission fences and plac
 Changes advance target and workload configuration revisions, so stale placement admissions
 cannot silently use earlier settings.
 
-Platform target details, tenant-safe available-target metadata, and tenant-scoped deployment
+Platform target details, the state of the cluster for tenants, and tenant-scoped deployment
 placement reads expose the current readiness. Deployment reads resolve current target metadata,
 so revoking an attestation appears on the next read without waiting for workload reconciliation.
 Reasons never contain provider errors, namespace names, or other tenants' workload identities.

@@ -73,14 +73,11 @@ internal static class WebServiceAudit
         service.Name,
         service.ResourceGroupId);
 
-    /// <summary>A deployment is named by its deployment target, which identifies it within the WebService.</summary>
-    public static AuditSubject DeploymentSubject(
-        WebService service,
-        string deploymentId,
-        string deploymentTargetId) => new(
+    /// <summary>A WebService has one deployment, so the deployment has the name of the WebService.</summary>
+    public static AuditSubject DeploymentSubject(WebService service, string deploymentId) => new(
         DeploymentSubjectType,
         deploymentId,
-        deploymentTargetId,
+        service.Name,
         service.ResourceGroupId);
 
     public static AuditSubject TokenSubject(WebServiceDeploymentToken token) =>
@@ -128,7 +125,7 @@ internal static class WebServiceAudit
         actionId,
         actor,
         changes,
-        DeploymentSubject(service, deployment.DeploymentId, deployment.DeploymentTargetId));
+        DeploymentSubject(service, deployment.DeploymentId));
 
     /// <summary>Initial image tag, internet access, replica count and compute profile of a new WebService.</summary>
     public static IReadOnlyList<AuditChange> CreationChanges(

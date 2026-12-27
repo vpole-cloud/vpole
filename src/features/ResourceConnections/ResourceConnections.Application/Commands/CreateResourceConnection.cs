@@ -116,7 +116,7 @@ internal sealed class CreateResourceConnectionHandler(
                     ConnectionEndpointUnsupported error => Refused(error),
                     ConnectionSourceHasNoPlacements error => Refused(error),
                     ConnectionPlacementDeleting error => Refused(error),
-                    ConnectionDestinationTargetMissing error => Refused(error),
+                    ConnectionDestinationHasNoPlacement error => Refused(error),
                     ConnectionNameAlreadyExists error => Refused(error),
                 },
             declined => new ResourceConnectionCommandError(declined),
