@@ -31,34 +31,10 @@ internal sealed class BindSecretTargets(
 }
 
 /// <summary>
-///     Detaching a binding changes its consumer, so it requires that consumer's write permission in its group. The
-///     route names only the binding; its consumer comes from the stored Secret. An unknown binding has no target,
-///     and the handler reports it. A consumer that no longer exists (its cleanup is asynchronous) is not a target
-///     either: bindings are admitted only within the Secret's group and groups never change, so the Secret's own
-///     write permission, already checked, covers the stale binding. A stored consumer type without a named locator
-///     is a server error, never a validation problem: every registrable resource type registers one.
-/// </summary>
-internal sealed class DetachSecretBindingTargets(
-    IMongoCollection<Secret> secrets,
-    SecretBindingConsumerTargets consumers
-) : IStoredResourceTargets<DetachSecretBindingRequest>
-{
-    public async Task<IReadOnlyList<ResourceTarget>> ResolveAsync(
-        DetachSecretBindingRequest operation,
-        CancellationToken cancellationToken)
-    {
-        var secret = await secrets.Find(SecretFilters.Identity(operation.TenantId, operation.Id))
-            .FirstOrDefaultAsync(cancellationToken);
-        var bindingId = SecretIdentity.ObjectId(operation.BindingId);
-        return secret?.Bindings.FirstOrDefault(binding => binding.Id == bindingId) is { } binding
-            ? await consumers.OfAsync(operation.TenantId, binding.Consumer, cancellationToken)
-            : [];
-    }
-}
-
-/// <summary>
-///     The consumer of a stored binding, which a user must be allowed to change. A consumer that no longer exists needs no
-///     check, so its binding can still be removed.
+///     The consumer of a stored binding, which a user must be allowed to change. A consumer that no longer exists (its
+///     cleanup is asynchronous) needs no check, so its binding can still be removed: a binding never leaves the group of
+///     its Secret, whose own write permission covers it. A stored type without a named locator is a server error, because
+///     every registrable resource type registers one.
 /// </summary>
 internal sealed class SecretBindingConsumerTargets(
     ResourceGroupLocators locators,

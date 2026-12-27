@@ -517,9 +517,11 @@ public sealed class BackupApiTests(
                 input.CredentialSecretId,
                 [input.AccessKeyIdKey, input.SecretAccessKeyKey]);
             Assert.IsType<ConsumerSecretValues>((await use(access, default)).Value);
-            using var rotated = await client.PostAsJsonAsync(
-                "/api/v1/secrets/" + input.CredentialSecretId + "/versions",
-                new { expectedVersion = 1, values = new { id = "rotated-id", key = "rotated-test-key" } });
+            using var secret = await client.GetAsync("/api/v1/secrets/" + input.CredentialSecretId);
+            using var rotation = new HttpRequestMessage(HttpMethod.Put, "/api/v1/secrets/storage/values");
+            rotation.Headers.IfMatch.Add(secret.Headers.ETag!);
+            rotation.Content = JsonContent.Create(new { values = new { id = "rotated-id", key = "rotated-test-key" } });
+            using var rotated = await client.SendAsync(rotation);
             rotated.EnsureSuccessStatusCode();
             var newKeys = Assert.IsType<ConsumerSecretValues>((await use(access, default)).Value);
             Assert.Equal("rotated-id", newKeys.Values[input.AccessKeyIdKey]);

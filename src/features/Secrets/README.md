@@ -70,7 +70,7 @@ yet (#349).
 
 ## API and authorization
 
-The routes are under `/api/v1/secrets`, except `GET /api/v1/secret-bindings`. All of them require authentication and `X-Pole-Tenant-ID`, and use the
+All routes are under `/api/v1/secrets`, require authentication and `X-Pole-Tenant-ID`, and use the
 standard tenant Mediator authorization pipeline. Reads require `pole/secrets.read` (Viewer);
 create, update, bind and unbind require `pole/secrets.write` and deletion `pole/secrets.delete`
 (Member). Binding a provider-managed Secret, such as a database or bucket credential, to another
@@ -83,7 +83,8 @@ Every permission applies in a resource group, following the
 
 - The list declares `ITenantReadScopedOperation`; `LoadSecretPage` takes `ReadScopeFor(request)` and
   pages by cursor over the `TenantId`/`_id` index. It has no group filter.
-- Every route under `/{id}` declares `ITenantResourceByIdOperation<Secret>`. `SecretGroupLocator`
+- Reads and new bindings address a Secret by ID (`ITenantResourceByIdOperation<Secret>`); every other change names it
+  (`ITenantResourceByNameOperation<Secret>`). `SecretGroupLocator`
   answers 404 `secrets.not-found` outside the scope; a missing permission in the Secret's group is 403.
   Usage and projections are read through the Secret; bindings only name consumers in its group.
   Creation declares `ITenantResourceGroupTarget`.
@@ -94,10 +95,10 @@ Every permission applies in a resource group, following the
   example `pole/web-services.write`) in the consumer's group, found through the named locator of
   `consumerType`. A hidden consumer is that resource's 404, and an unregistered type is a 400
   validation problem on `Body.ConsumerType`. Every resource type the console can offer as a consumer
-  registers a named locator (an architecture test checks each declared resource type). Detaching
-  resolves the binding's consumer from the stored Secret (`DetachSecretBindingTargets`) and requires the
+  registers a named locator (an architecture test checks each declared resource type). Removing a binding
+  resolves its consumer from the stored Secret (`NamedSecretBindingTargets`) and requires the
   same; a consumer that no longer exists, because its cleanup is asynchronous, adds no target, so
-  `pole/secrets.write` alone detaches its binding and the Secret can then be deleted. A stored consumer
+  `pole/secrets.write` alone removes its binding and the Secret can then be deleted. A stored consumer
   type without a named locator is a server error rather than a validation problem.
   `BindSecretTargets` adds `pole/secrets.managed-bindings.write` in the Secret's group for a
   provider-managed Secret; a Secret never becomes provider-managed after creation, so the handler
@@ -108,27 +109,32 @@ Every permission applies in a resource group, following the
 - Secret writes derive from the stored document and never change its group. Projection, rollout and
   consumer cleanup paths stay tenant-scoped.
 
-| Method | Route                        | Behavior                                                                           |
-| ------ | ---------------------------- | ---------------------------------------------------------------------------------- |
-| POST   | `/`                          | Create from `resourceGroupId`, `isolationScopeId`, `name`, `purpose`, `values`     |
-| GET    | `/?after=&pageSize=`         | Metadata page `{ items, nextCursor }`, default 50, maximum 200                     |
-| GET    | `/?ownerType=&ownerId=`      | The same page with only the credentials that this resource manages                 |
-| GET    | `/{id}`                      | Metadata with current version and lifecycle                                        |
-| POST   | `/{id}/versions`             | Rotate with `expectedVersion` and a complete replacement `values` map              |
-| DELETE | `/{id}`                      | Delete metadata and all versions; 409 while bindings remain                        |
-| POST   | `/{id}/bindings`             | Attach one consumer with a deployment selection and optional key mapping           |
-| DELETE | `/{id}/bindings/{bindingId}` | Idempotently detach exactly one binding                                            |
-| GET    | `/{id}/usage`                | Bindings plus currently affected deployment IDs                                    |
-| GET    | `/{id}/projections`          | Per-deployment desired/applied version, health, last attempt and safe failure code |
+| Method | Route                         | Behavior                                                                           |
+| ------ | ----------------------------- | ---------------------------------------------------------------------------------- |
+| POST   | `/`                           | Create from `resourceGroupId`, `isolationScopeId`, `name`, `purpose`, `values`     |
+| GET    | `/?after=&pageSize=`          | Metadata page `{ items, nextCursor }`, default 50, maximum 200                     |
+| GET    | `/?ownerType=&ownerId=`       | The same page with only the credentials that this resource manages                 |
+| GET    | `/{id}`                       | Metadata with current version and lifecycle; its `ETag` is the version for a change |
+| PUT    | `/{name}`                     | Change `purpose` and `keys`                                                        |
+| PUT    | `/{name}/values`              | Replace all `values`; needs `If-Match`                                             |
+| DELETE | `/{name}`                     | Delete metadata and all versions; 409 while bindings remain                        |
+| POST   | `/{id}/bindings`              | Attach one consumer with a deployment selection and optional key mapping           |
+| DELETE | `/{name}/bindings/{binding}`  | Remove the binding with this name                                                  |
+| GET    | `/{id}/usage`                 | Bindings plus currently affected deployment IDs                                    |
+| GET    | `/{id}/projections`           | Per-deployment desired/applied version, health, last attempt and safe failure code |
 
 `GET /api/v1/secret-bindings?consumerType=&consumerId=&after=&pageSize=` lists the Secrets that one resource may
 use: `{ items: [{ secret, binding, projections }], nextCursor }`, default 50, maximum 200. It is a route of its own,
 because `bindings` is also a valid name of a Secret. An item has only the binding of that consumer, and the page of a
 web service reads it instead of the usage of every Secret.
 
-Create returns metadata (201), other mutations return metadata (200), and deletion returns 204. Missing Secret IDs return
-404; stale rotation, duplicate names/consumer bindings, used-key removal and bound deletion return
-409; unavailable or foreign references return 422. Values are limited to 64 keys and 64 KiB total
+Create returns metadata (201) and a new binding too (200). A change by name returns the ID and the new revision (200), and
+a deletion or a removed binding 204. A missing Secret or binding is 404; duplicate names or consumers, keys in use and a
+deletion while bindings remain are 409; unavailable or foreign references are 422.
+
+A change by name follows the [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions): with
+`If-Match`, another version is 412. Only values require it. A request without a version, or with `*`, is 428, because
+nobody can read the old values to restore them. A new or removed binding changes the version too. Values are limited to 64 keys and 64 KiB total
 UTF-8 value bytes; keys use ASCII letters/digits, `_`, `-`, `.` and at most 128 bytes. Secrets support
 up to 256 consumer bindings, and a selection supports up to 256 unique deployment IDs.
 
@@ -136,17 +142,18 @@ A binding body contains `consumerType` (for example `pole/web-service`), `consum
 `allDeployments`, `deploymentIds`, and `keyMappings`. An empty mapping selects the current key set;
 a mapping selects source key names and their consumer-facing names. With `allDeployments: true`,
 `deploymentIds` must be empty and later same-scope deployments are included dynamically. Otherwise,
-the nonempty explicit ID list remains fixed. Read usage to obtain binding IDs for detach. A consumer
-has at most one binding per Secret; detach and reattach to change its selection.
+the nonempty explicit ID list remains fixed. A binding made here gets its
+ID as its name, and usage shows that ID. A consumer has at most one binding per Secret; remove it and bind again to change
+its selection.
 
 ## Commands
 
 `Secrets.Application/Commands` holds one command for each change of a Secret: `CreateSecret`, `ConfigureSecret`,
 `SupplySecretValues`, `DeleteSecret`, `BindSecret`, `ConfigureSecretBinding` and `RemoveSecretBinding`. A command names
 its Secret, binding and consumer; the Mediator authorizes those names, and the handler changes exactly the resources that
-were authorized. It never looks a name up again. GitOps sends the commands with the actor of its operation. The endpoints
-below still use their own writes and move to the commands next (#349); both use the same steps, such as `SecretRotation`
-and `SecretBindingWrites`.
+were authorized. It never looks a name up again. GitOps sends the commands with the actor of its operation, and the
+endpoints send them for a user. Creation and new bindings in REST still use their own writes and move to the commands next
+(#349); both use the same steps, such as `SecretCreation` and `SecretBindingWrites`.
 
 - **Only a user supplies values.** `SupplySecretValues` is not a command that an automation actor can send, so the
   pipeline refuses it for GitOps. A manifest declares the keys, and the Secret waits for its values.
@@ -159,7 +166,8 @@ and `SecretBindingWrites`.
   `EncryptSecretVersion` reveals it. An architecture test limits where the type may appear.
 - **A binding is addressed by its Secret and its name.** A user needs write access to the consumer too, also to change or
   remove a stored binding. For a credential that a provider manages, a new binding and other keys for an existing one
-  need `pole/secrets.managed-bindings.write`; a removal does not. Removing a binding that a running workload uses is allowed, so that access can be revoked.
+  need `pole/secrets.managed-bindings.write`; a removal does not. Removing a binding that a running workload uses is
+  allowed, so that access can be revoked.
 - **Adoption is not a command.** `NameAdoptedSecretBinding` gives a binding its declared name inside the transaction of
   the adoption.
 
@@ -178,7 +186,7 @@ nonempty `SelectedSecretDeployments` variants. HTTP accepts the existing selecti
 them into those valid domain states after request validation.
 
 Expected conflicts have distinct problem codes: `secrets.name-already-exists`,
-`secrets.version-conflict`, `secrets.mapped-keys-required`, `secrets.binding-limit-reached`,
+`secrets.version-changed`, `secrets.version-required`, `secrets.mapped-keys-required`, `secrets.binding-limit-reached`,
 `secrets.consumer-already-bound`, `secrets.unknown-keys`, and `secrets.bindings-remain`.
 Clients can identify the correction needed without parsing a generic conflict message.
 

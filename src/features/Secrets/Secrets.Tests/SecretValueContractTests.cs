@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using Pole.ASP.Helpers;
-using Pole.Features.Secrets.Application.Endpoints;
+using Pole.Features.Secrets.Application.Commands;
+using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Contracts;
 using Xunit;
 
@@ -10,12 +10,8 @@ namespace Pole.Features.Secrets.Tests;
 
 public sealed class SecretValueContractTests
 {
-    private static bool Valid(Dictionary<string, string> values) => new RotateSecretValidator().Validate(
-            new RotateSecretRequest(
-                "507f1f77bcf86cd799439011",
-                new RotateSecretBody(0, values),
-                "507f1f77bcf86cd799439012",
-                new CurrentUser("test-user", null)))
+    private static bool Valid(Dictionary<string, string> values) => new SupplySecretValuesValidator()
+        .Validate(new SupplySecretValues("507f1f77bcf86cd799439012", "name", new SecretValues(values), []))
         .IsValid;
 
     [Theory]

@@ -119,33 +119,9 @@ public sealed class SecretApiTests(
         Assert.Single(nextPage.Items);
         Assert.Null(nextPage.NextCursor);
         Assert.NotEqual(firstPage.Items[0].Id, nextPage.Items[0].Id);
-        var rotated = await Client.PostAsJsonAsync(
-            $"/api/v1/secrets/{metadata.Id}/versions",
-            new
-            {
-                expectedVersion = 1,
-                values = new
-                {
-                    password = "synthetic-rotated-password",
-                },
-            });
-        Assert.Equal(HttpStatusCode.OK, rotated.StatusCode);
-        Assert.DoesNotContain("synthetic-rotated-password", await rotated.Content.ReadAsStringAsync());
-        var stale = await Client.PostAsJsonAsync(
-            $"/api/v1/secrets/{metadata.Id}/versions",
-            new
-            {
-                expectedVersion = 1,
-                values = new
-                {
-                    password = "synthetic-rotated-password",
-                },
-            });
-        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        await AssertProblemCode(stale, "secrets.version-conflict");
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.GetAsync("/api/v1/secrets/bad-id")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.GetAsync("/api/v1/secrets/?pageSize=0")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await Client.DeleteAsync($"/api/v1/secrets/{metadata.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Client.DeleteAsync("/api/v1/secrets/one")).StatusCode);
     }
 
     [Fact]
@@ -260,7 +236,7 @@ public sealed class SecretApiTests(
         Assert.Equal(HttpStatusCode.Conflict, deletion.StatusCode);
         Client.DefaultRequestHeaders.Remove(TenantHeaders.TenantId);
         Client.DefaultRequestHeaders.Add(TenantHeaders.TenantId, group.TenantId.ToUpperInvariant());
-        var deletedSecret = await Client.DeleteAsync($"/api/v1/secrets/{secret.Id.ToUpperInvariant()}");
+        var deletedSecret = await Client.DeleteAsync("/api/v1/secrets/canonical");
         Assert.Equal(HttpStatusCode.NoContent, deletedSecret.StatusCode);
         Assert.False(await Fixture.DbContext.ResourceRegistrations.Find(x => x.ResourceId == secret.Id).AnyAsync());
         Client.DefaultRequestHeaders.Remove(TenantHeaders.TenantId);
@@ -328,19 +304,10 @@ public sealed class SecretApiTests(
                 },
             });
         Assert.Equal(HttpStatusCode.OK, bound.StatusCode);
-        var removeMappedKey = await Client.PostAsJsonAsync(
-            $"/api/v1/secrets/{secret.Id}/versions",
-            new
-            {
-                expectedVersion = 1,
-                values = new
-                {
-                    other = "replacement",
-                },
-            });
+        var removeMappedKey = await Client.SupplySecretValuesAsync(secret.Id, ("other", "replacement"));
         Assert.Equal(HttpStatusCode.Conflict, removeMappedKey.StatusCode);
         await AssertProblemCode(removeMappedKey, "secrets.mapped-keys-required");
-        var boundDeletion = await Client.DeleteAsync($"/api/v1/secrets/{secret.Id}");
+        var boundDeletion = await Client.DeleteAsync("/api/v1/secrets/canonical-binding");
         Assert.Equal(HttpStatusCode.Conflict, boundDeletion.StatusCode);
         await AssertProblemCode(boundDeletion, "secrets.bindings-remain");
         var usage = await Client.GetFromJsonAsync<SecretUsage[]>($"/api/v1/secrets/{secret.Id}/usage");

@@ -32,7 +32,7 @@ public static class SecretFeature
     /// <summary>
     ///     The feature's permissions, how the Mediator finds the group of a targeted Secret (also by its resource type,
     ///     for other features' multi-resource operations) and the stored targets of binding changes: the consumer of a
-    ///     detached binding and the managed-binding permission.
+    ///     stored binding and the managed-binding permission.
     /// </summary>
     public static IServiceCollection AddSecretsAuthorization(this IServiceCollection services) => services
         .AddTenantPermissions(SecretsPermissions.Set)
@@ -44,7 +44,6 @@ public static class SecretFeature
                 SecretsPermissions.Write,
                 "Secret"))
         .AddStoredResourceTargets<BindSecretRequest, BindSecretTargets>()
-        .AddStoredResourceTargets<DetachSecretBindingRequest, DetachSecretBindingTargets>()
         .AddSecretCommandAuthorization();
 
     public static IServiceCollection AddSecretsFeature(this IServiceCollection services)
@@ -97,10 +96,11 @@ public static class SecretFeature
             .MapCreateSecretEndpoint()
             .MapListSecretsEndpoint()
             .MapGetSecretEndpoint()
-            .MapRotateSecretEndpoint()
+            .MapUpdateSecretEndpoint()
+            .MapSupplySecretValuesEndpoint()
             .MapDeleteSecretEndpoint()
             .MapBindSecretEndpoint()
-            .MapDetachSecretBindingEndpoint()
+            .MapRemoveSecretBindingEndpoint()
             .MapGetSecretUsageEndpoint()
             .MapGetSecretProjectionsEndpoint();
         // Not under /secrets: "bindings" is also a valid name of a Secret.

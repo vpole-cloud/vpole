@@ -27,7 +27,10 @@ public sealed class SecretsReadScopeContractTests(
 ) : ResourceGroupReadScopeContractTestBase(fixture)
 {
     private const string Route = "/api/v1/secrets";
-    private const long StaleVersion = 999;
+    private const string StaleVersion = "\"000000000000000000000000.1\"";
+
+    // Changes and deletions address the Secret by its name.
+    private readonly Dictionary<string, string> _names = [];
 
     protected override string CollectionRoute => Route;
 
@@ -50,6 +53,7 @@ public sealed class SecretsReadScopeContractTests(
             ["token"],
             DateTime.UtcNow);
         await Secrets.InsertOneAsync(secret);
+        _names.Add(secret.Id, name);
         return secret.Id;
     }
 
@@ -73,24 +77,37 @@ public sealed class SecretsReadScopeContractTests(
     protected override IEnumerable<GuardedAction> Writes(string resourceId) =>
     [
         ProbeWrite(resourceId),
-        new GuardedAction("delete", "DELETE", $"{Route}/{resourceId}", SecretsPermissions.Delete, TenantRole.Member),
+        new GuardedAction(
+            "delete",
+            "DELETE",
+            $"{Route}/{_names[resourceId]}",
+            SecretsPermissions.Delete,
+            TenantRole.Member),
+        new GuardedAction(
+            "update",
+            "PUT",
+            $"{Route}/{_names[resourceId]}",
+            SecretsPermissions.Write,
+            TenantRole.Member,
+            new { purpose = "changed", keys = new[] { "token" } }),
         Bind(resourceId, "pole/web-service", ObjectId.GenerateNewId().ToString()),
         new GuardedAction(
-            "detach",
+            "remove binding",
             "DELETE",
-            $"{Route}/{resourceId}/bindings/{ObjectId.GenerateNewId()}",
+            $"{Route}/{_names[resourceId]}/bindings/missing",
             SecretsPermissions.Write,
             TenantRole.Member),
     ];
 
-    // A stale expected version is a conflict once the caller is authorized; it changes nothing.
+    // Another version is refused once the caller is authorized; it changes nothing.
     protected override GuardedAction ProbeWrite(string resourceId) => new(
-        "rotate",
-        "POST",
-        $"{Route}/{resourceId}/versions",
+        "supply values",
+        "PUT",
+        $"{Route}/{_names[resourceId]}/values",
         SecretsPermissions.Write,
         TenantRole.Member,
-        new { expectedVersion = StaleVersion, values = new Dictionary<string, string> { ["token"] = "synthetic" } });
+        new { values = new Dictionary<string, string> { ["token"] = "synthetic" } },
+        StaleVersion);
 
     protected override GuardedAction Create(string resourceGroupId) => new(
         "create",
@@ -234,7 +251,7 @@ public sealed class SecretsReadScopeContractTests(
     }
 
     [Fact]
-    public async Task Detaching_needs_write_access_to_the_stored_consumer()
+    public async Task Removing_a_binding_needs_write_access_to_the_stored_consumer()
     {
         GroupAccess.Grant(
             Data.TenantId,
@@ -245,25 +262,26 @@ public sealed class SecretsReadScopeContractTests(
         var binding = await AddBindingAsync(secret, "pole/seaweedfs", consumer.Id);
         var before = await StoredStateAsync(Data.TenantId, secret);
 
-        await AssertForbiddenAsync(Detach(secret, binding) with { Permission = SeaweedFSPermissions.Write });
+        await AssertForbiddenAsync(Remove(_names[secret], binding) with { Permission = SeaweedFSPermissions.Write });
 
         Assert.Equal(before, await StoredStateAsync(Data.TenantId, secret));
     }
 
     /// <summary>
-    ///     A consumer's cleanup is asynchronous, so its binding may outlive it. Detaching it needs only the Secret's
+    ///     A consumer's cleanup is asynchronous, so its binding may outlive it. Removing it needs only the Secret's
     ///     write permission, and the Secret can then be deleted.
     /// </summary>
     [Fact]
-    public async Task A_binding_whose_consumer_is_gone_detaches_and_the_secret_can_then_be_deleted()
+    public async Task A_binding_whose_consumer_is_gone_is_removed_and_the_secret_can_then_be_deleted()
     {
+        const string name = "orphaned-binding";
         var created = await Client.PostAsJsonAsync(
             Route,
             new
             {
                 resourceGroupId = VisibleA.Id,
                 isolationScopeId = VisibleA.DefaultIsolationScopeId,
-                name = "orphaned-binding",
+                name,
                 purpose = "tests",
                 values = new Dictionary<string, string> { ["token"] = "synthetic" },
             });
@@ -271,15 +289,15 @@ public sealed class SecretsReadScopeContractTests(
         var secret = (await created.Content.ReadFromJsonAsync<SecretMetadata>())!.Id;
         var binding = await AddBindingAsync(secret, "pole/redis", ObjectId.GenerateNewId().ToString());
 
-        using (var refused = await Client.DeleteAsync($"{Route}/{secret}"))
+        using (var refused = await Client.DeleteAsync($"{Route}/{name}"))
             Assert.True(
                 refused.StatusCode == HttpStatusCode.Conflict,
                 $"{refused.StatusCode} {await refused.Content.ReadAsStringAsync()}");
-        using (var detached = await Client.DeleteAsync($"{Route}/{secret}/bindings/{binding}"))
+        using (var removed = await Client.DeleteAsync($"{Route}/{name}/bindings/{binding}"))
             Assert.True(
-                detached.StatusCode == HttpStatusCode.OK,
-                $"{detached.StatusCode} {await detached.Content.ReadAsStringAsync()}");
-        using (var deleted = await Client.DeleteAsync($"{Route}/{secret}"))
+                removed.StatusCode == HttpStatusCode.NoContent,
+                $"{removed.StatusCode} {await removed.Content.ReadAsStringAsync()}");
+        using (var deleted = await Client.DeleteAsync($"{Route}/{name}"))
             Assert.True(
                 deleted.StatusCode == HttpStatusCode.NoContent,
                 $"{deleted.StatusCode} {await deleted.Content.ReadAsStringAsync()}");
@@ -312,7 +330,7 @@ public sealed class SecretsReadScopeContractTests(
         await Secrets.InsertOneAsync(managed);
         await AddBindingAsync(managed.Id, "pole/seaweedfs", owner.Id, bindingId);
 
-        using var response = await Client.DeleteAsync($"{Route}/{managed.Id}/bindings/{bindingId}");
+        using var response = await Client.DeleteAsync($"{Route}/{managed.Name}/bindings/{bindingId}");
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{response.StatusCode} {body}");
@@ -338,10 +356,11 @@ public sealed class SecretsReadScopeContractTests(
         return binding.Id;
     }
 
-    private static GuardedAction Detach(string secretId, string bindingId) => new(
-        "detach",
+    /// <summary>A binding without a chosen name has its ID as its name.</summary>
+    private static GuardedAction Remove(string secret, string binding) => new(
+        "remove binding",
         "DELETE",
-        $"{Route}/{secretId}/bindings/{bindingId}",
+        $"{Route}/{secret}/bindings/{binding}",
         SecretsPermissions.Write,
         TenantRole.Member);
 

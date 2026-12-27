@@ -64,7 +64,8 @@ public static class GetSecretEndpoint
                     IMediator mediator, [AsParameters] GetSecretRequest request,
                     CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
                 {
-                    SecretMetadata metadata => Results.Ok(metadata),
+                    SecretMetadata metadata => Results.Ok(metadata)
+                        .WithETag(new ResourceVersion(metadata.Id, metadata.Revision)),
                     SecretMissing error => MapMissing(error),
                 }))
             .WithName("GetSecret")

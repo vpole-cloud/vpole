@@ -20,7 +20,8 @@ public sealed record GuardedAction(
     string Route,
     string Permission,
     TenantRole MinimumRole,
-    object? Body = null
+    object? Body = null,
+    string? IfMatch = null
 )
 {
     public override string ToString() => Name;

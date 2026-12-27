@@ -18,6 +18,9 @@ internal sealed class SecretLeakProbe : ILoggerProvider, ILogger
 
     private readonly ConcurrentQueue<string> _lines = new();
 
+    /// <summary>What was logged, for a test that must first prove that a failure reached the log.</summary>
+    public IEnumerable<string> Lines => _lines;
+
     /// <param name="database">The database whose documents are searched.</param>
     /// <param name="results">What callers got back.</param>
     /// <param name="searched">The log and the collections that must have content, so that the search proves something.</param>
