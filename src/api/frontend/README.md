@@ -17,13 +17,13 @@ run the [Aspire graph](../../../docs/aspire-local-development.md).
 
 The **Sandbox** panel in the corner selects what the console meets:
 
-| Option       | Values                                                                                                                                                        |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Content      | typical, empty, many (lists with several pages)                                                                                                               |
-| User         | owner of Alpha who also views the empty Beta, viewer of Alpha, a user without a tenant, platform administrator                                                |
-| Deployments  | healthy, creating, starting, not ready, progressing, retrying, retrying for long, failed                                                                      |
-| Requirements | what create forms can choose from: complete, no storage profile, storage profile on another target, no deployment target; empty content has no resource group |
-| API          | normal, slow (two seconds per answer), failing (only the sign-in reads still work)                                                                            |
+| Option       | Values                                                                                                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Content      | typical, empty, many (lists with several pages)                                                                                              |
+| User         | owner of Alpha who also views the empty Beta, viewer of Alpha, a user without a tenant, platform administrator                               |
+| Deployments  | healthy, creating, starting, not ready, progressing, retrying, retrying for long, failed                                                     |
+| Requirements | what create forms can choose from: complete, no storage profile, no cluster that takes new applications; empty content has no resource group |
+| API          | normal, slow (two seconds per answer), failing (only the sign-in reads still work)                                                           |
 
 `/sandbox/components` shows the shared components in their states, side by side in both themes.
 
@@ -51,23 +51,23 @@ target selects storage-class/PV/PVC inventory. Profile edits preserve other targ
 send the saved profile revision; changing target, profile or view protects unsaved drafts.
 
 Domains uses separate zone catalog, reservation and ownership tabs. Zone details link exact
-hostname owners and resource groups and show persisted target apply state. WebService Domains
-owns per-target attach, change and confirmed detach, with generated hostname protection, public
+hostname owners and resource groups and show the persisted state of each deployment. WebService Domains
+owns attach, change and confirmed detach, with generated hostname protection, public
 ingress prerequisites, scoped cancellation and safe conflict messages. Replacement uses two
 existing durable API writes; failed or unconfirmed detach preserves recovery through refreshed
 ownership. Applied ingress configuration is distinct from external DNS, TLS and reachability.
 
 WebService Dependencies separates network declarations, optional Secret authorization and explicit
 environment references into independent steps. Saved connections and bindings survive reload;
-partial target failures remain visible alongside successful targets. Provider endpoint metadata
-supplies choices without a database-specific switch. Connection fields resolve separately on each
-target; Secret keys use server-owned native references. Configuration requires confirmation and
+a failed network location remains visible beside an applied one. Provider endpoint metadata
+supplies choices without a database-specific switch. Connection fields resolve in the
+cluster; Secret keys use server-owned native references. Configuration requires confirmation and
 the draft's expected revision. Conflicts preserve the draft and require review before adopting
 a newer revision. Disconnect and detach confirmations identify their effects on shared resources.
 See [WebService dependencies](../../features/WebServices/README.md#application-dependencies).
 
 Redis owns a paginated/searchable catalog and URL-backed create, overview and configuration tabs.
-Its single-target forms use backend-eligible storage/compute profiles and send `spec.storage` and
+Its forms use backend-eligible storage/compute profiles and send `spec.storage` and
 tags. Updates preserve the existing compute snapshot unless a replacement profile is selected.
 Deletion is confirmed, deleting resources are read-only, and failed reconciliation can be retried.
 The Redis dialog lists the connections that go with the service, and only counts those in groups the
@@ -287,7 +287,7 @@ transport. Test fixtures use `strictFetch` and verify unexpected requests after 
 PostgreSQL contributes its own list, creation and resource pages (`pole/postgresql`) and scoped
 inventory, connection-string and password-rotation requests. CloudNativePG provides the workload.
 The owner receives the administrative connection to the `postgres` database as `postgres` and
-manages application databases and roles. Name, version, group, target and storage profile are fixed
+manages application databases and roles. Name, version, group and storage profile are fixed
 after creation. Operator-managed storage can grow; updates preserve the resolved compute profile
 unless the user selects a replacement. Readiness comes from the current deployment generation.
 
@@ -399,8 +399,7 @@ Builds supports source configuration, latest-commit analysis, recipe inspection/
 history, failure codes and linked deployment results. Recipe drafts stay in memory and remain
 guarded across refresh, tab/navigation and close. Completed jobs keep their immutable inputs;
 editing a recipe affects future builds. Eligible profile loading/empty/error states block invalid
-creation; a sole eligible profile or the target default supplies the ordinary path, with explicit
-multi-target controls still available. Reconciliation is refreshed while pending; it is separate
+creation; a sole eligible profile or the default supplies the ordinary path. Reconciliation is refreshed while pending; it is separate
 from build completion and observed application readiness.
 The recipe editor changes the executable Dockerfile and manifest path. The source directory,
 detected build commands and start command are reference metadata; command changes belong in the
@@ -556,17 +555,17 @@ earlier pages.
 ### Operations and observed health
 
 Tenant overview and group Operations show paginated durable deployment state with whole-scope
-reconciliation totals and independently observed targets. WebService, Redis and PostgreSQL have
+reconciliation totals and independently observed deployments. WebService, Redis and PostgreSQL have
 Operations sections; their overview also reports runtime readiness. Deployed and Ready are separate
 signals. WebServices additionally display retained build/release operations and existing trace and
 correlation identifiers. Owner-supported retries confirm one selected operation and carry its
 expected revision/operation. Closing observations does not cancel accepted server work; reload
-fetches durable state. Read errors mark previous evidence stale, unavailable targets remain visible,
+fetches durable state. Read errors mark previous evidence stale, unavailable deployments remain visible,
 and API/session/tenant changes cancel old reads. Token renewal retains ordinary data and drafts and supplies the latest credential to the next request. Database pod readiness does not establish
 application connectivity. Each deployment also offers opt-in runtime logs and Kubernetes warning
 events through the shared viewer. Discovery supplies verified instance UIDs and regular/init
 container choices; the browser never supplies a namespace or arbitrary pod name. Reads are bounded
-and cancel on close, hidden section, tenant, target or deployment revision/generation changes. Token renewal keeps the current bounded buffer; subsequent requests obtain current credentials.
+and cancel on close, hidden section, tenant or deployment revision/generation changes. Token renewal keeps the current bounded buffer; subsequent requests obtain current credentials.
 Replacement requires refreshed discovery and explicit selection; reconnect opens a new recent
 window and can overlap output. No runtime output enters browser storage or a platform archive.
 See [runtime diagnostics](../../features/ResourceDeployments/README.md#runtime-logs-and-kubernetes-diagnostics).
