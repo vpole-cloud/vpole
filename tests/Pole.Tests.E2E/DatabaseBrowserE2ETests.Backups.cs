@@ -14,6 +14,8 @@ namespace Pole.Tests.E2E;
 
 public sealed partial class DatabaseBrowserE2ETests
 {
+    private const string ArchiveCredential = "archive-access";
+
     [Fact]
     [RequiresDataPlane]
     public async Task Tenant_can_restore_an_older_copy_and_a_selected_time_after_deleting_the_source()
@@ -63,7 +65,7 @@ public sealed partial class DatabaseBrowserE2ETests
                 "/api/v1/secrets",
                 new
                 {
-                    name = "archive-access", purpose = "Barman archive", resourceGroupId = group,
+                    name = ArchiveCredential, purpose = "Barman archive", resourceGroupId = group,
                     isolationScopeId = scope,
                     values = new Dictionary<string, string> { ["access"] = s3.AccessKey, ["secret"] = s3.SecretKey },
                 },
@@ -71,7 +73,7 @@ public sealed partial class DatabaseBrowserE2ETests
             var secretId = access.GetProperty("id").GetString();
             resources.Defer(
                 "delete archive credential",
-                token => DeleteBackupResourceAsync($"/api/v1/secrets/{secretId}", token));
+                token => DeleteBackupResourceAsync($"/api/v1/secrets/{ArchiveCredential}", token));
             var dest = await BackupApiAsync(
                 HttpMethod.Post,
                 "/api/v1/backups/destinations",
@@ -125,7 +127,7 @@ public sealed partial class DatabaseBrowserE2ETests
                 password,
                 archiveId,
                 secretId!,
-                access.GetProperty("currentVersion").GetInt64(),
+                version: 1,
                 s3,
                 catalogPath,
                 ct);
@@ -266,16 +268,29 @@ public sealed partial class DatabaseBrowserE2ETests
     {
         async Task<long> RotateAsync(long expected, string key)
         {
-            var result = await BackupApiAsync(
-                HttpMethod.Post,
-                $"/api/v1/secrets/{secretId}/versions",
-                new
-                {
-                    expectedVersion = expected,
-                    values = new Dictionary<string, string> { ["access"] = s3.AccessKey, ["secret"] = key },
-                },
-                ct);
-            var current = result.GetProperty("currentVersion").GetInt64();
+            var route = $"/api/v1/secrets/{secretId}";
+            using var read = fixture.CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                route,
+                fixture.Alpha,
+                fixture.Alpha.DefaultTenantId);
+            using var state = await fixture.Api.SendAsync(read, ct);
+            state.EnsureSuccessStatusCode();
+            Assert.Equal(
+                expected,
+                (await state.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("currentVersion").GetInt64());
+            using var supply = fixture.CreateAuthenticatedRequest(
+                HttpMethod.Put,
+                $"/api/v1/secrets/{ArchiveCredential}/values",
+                fixture.Alpha,
+                fixture.Alpha.DefaultTenantId);
+            supply.Headers.IfMatch.Add(state.Headers.ETag!);
+            supply.Content = JsonContent.Create(
+                new { values = new Dictionary<string, string> { ["access"] = s3.AccessKey, ["secret"] = key } });
+            using var supplied = await fixture.Api.SendAsync(supply, ct);
+            supplied.EnsureSuccessStatusCode();
+            var current = (await BackupApiAsync(HttpMethod.Get, route, null, ct)).GetProperty("currentVersion")
+                .GetInt64();
             await fixture.WaitForBackupCredentialVersionAsync(group, archiveId, current, ct);
             return current;
         }
