@@ -34,17 +34,26 @@ export interface SecretInput {
   values: Record<string, string>
 }
 
+/** What a change of a secret answers. */
+export interface SavedSecret {
+  id: string
+  revision: number
+}
+
 export interface SecretBindingInput {
-  consumerType: string
-  consumerId: string
-  allDeployments: boolean
-  deploymentIds: string[]
+  name: string
+  consumer: { kind: string; name: string }
   keyMappings: Record<string, string>
 }
 
 export interface SecretUsage {
-  binding: SecretBindingInput & {
+  binding: {
     id: string
+    /** The ID when nobody named the binding. */
+    name: string
+    consumerType: string
+    consumerId: string
+    keyMappings: Record<string, string>
     usage: 'Runtime' | 'Bootstrap' | 'BackupStorage' | 'TelemetryExport'
     gitOps?: GitOpsStatus | null
   }

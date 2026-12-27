@@ -24,7 +24,7 @@ import { blankService } from './modules/web-services/newService'
 describe('shared inventory API', () => {
   it.each([
     JSON.stringify({
-      code: 'secrets.version-conflict',
+      code: 'secrets.version-changed',
       detail: 'private-canary',
       errors: { 'Body.Values': ['private-canary'] },
     }),

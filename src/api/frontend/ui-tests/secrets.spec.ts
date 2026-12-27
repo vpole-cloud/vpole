@@ -148,6 +148,8 @@ test.describe('every Secret and domain zone screen fits desktop and phone', () =
 const apps = resourceGroup('group-apps', { name: 'Applications' })
 const checkout = webService('svc-checkout', apps, { name: 'checkout' })
 const root = '/api/v1/secrets/secret-db'
+/** A change names the secret; only reads use its ID. */
+const named = '/api/v1/secrets/database'
 
 /** A tenant with one Secret that checkout uses; `become` changes what the API answers from then on. */
 const world = (api: FakePoleApi, changes: Record<string, unknown> = {}) => {
@@ -172,13 +174,17 @@ const world = (api: FakePoleApi, changes: Record<string, unknown> = {}) => {
   }))
   api.json('GET', '/api/v1/audit-records/resource', auditPage([]))
   api.on('POST', '/api/v1/secrets', () => ({ status: 201, body: secret }))
-  api.on('POST', `${root}/versions`, () => {
-    secret = { ...secret, currentVersion: secret.currentVersion + 1, missingValueKeys: [] }
-    return { body: secret }
-  })
-  api.on('DELETE', `${root}/bindings/binding-1`, () => {
+  const save = (changes: Record<string, unknown> = {}) => {
+    secret = { ...secret, ...changes, revision: secret.revision + 1 }
+    return { id: secret.id, revision: secret.revision }
+  }
+  api.on('PUT', `${named}/values`, () => ({
+    body: save({ currentVersion: secret.currentVersion + 1, missingValueKeys: [] }),
+  }))
+  api.on('DELETE', `${named}/bindings/checkout-database`, () => {
     usage = []
-    return { body: secret }
+    save()
+    return { status: 204 }
   })
   return {
     deliver: (changes: Record<string, unknown>) => (projection = changes),
@@ -316,7 +322,7 @@ test('values copied one by one from another window stay, but not longer than fiv
   await main.getByRole('button', { name: 'Replace values' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Replace values' }).click()
   await expect(page.getByText('Version 2 was saved.')).toBeVisible()
-  expect(api.requestsTo('POST', `${root}/versions`)[0].body).toMatchObject({
+  expect(api.requestsTo('PUT', `${named}/values`)[0].body).toMatchObject({
     values: { DATABASE_PASSWORD: 'not-a-real-value', DATABASE_USER: 'not-a-real-user' },
   })
 
@@ -335,32 +341,61 @@ test('values replaced by somebody else must be checked before they are replaced 
   api,
 }) => {
   const { become } = world(api)
-  api.problem('POST', `${root}/versions`, 409, {
-    code: 'secrets.version-conflict',
+  api.problem('PUT', `${named}/values`, 412, {
+    code: 'secrets.version-changed',
     detail: 'The version changed.',
   })
   const main = page.getByRole('main')
   await page.goto('/secrets/secret-db/values')
   await main.getByLabel('Value 1', { exact: true }).fill('not-a-real-value')
   await main.getByRole('button', { name: 'Replace values' }).click()
-  become({ currentVersion: 5 })
+  become({ currentVersion: 5, revision: 7 })
   await page.getByRole('dialog').getByRole('button', { name: 'Replace values' }).click()
   await expect(main.getByText('The secret was changed after you opened this form.')).toBeVisible()
   await expect(main.getByRole('button', { name: 'Replace values' })).toBeDisabled()
 
-  api.on('POST', `${root}/versions`, () => ({
-    body: tenantSecret('secret-db', apps, { name: 'database', currentVersion: 6 }),
-  }))
+  api.on('PUT', `${named}/values`, () => {
+    become({ currentVersion: 6, revision: 8 })
+    return { body: { id: 'secret-db', revision: 8 } }
+  })
   await main.getByRole('button', { name: 'Load the current version' }).click()
   await expect(main.getByText('This is version 5 now')).toBeVisible()
   await main.getByRole('button', { name: 'Replace values' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Replace values' }).click()
   await expect(page.getByText('Version 6 was saved.')).toBeVisible()
   expect(
-    api
-      .requestsTo('POST', `${root}/versions`)
-      .map(({ body }) => (body as { expectedVersion: number }).expectedVersion),
-  ).toEqual([1, 5])
+    api.requestsTo('PUT', `${named}/values`).map(({ headers }) => headers['if-match']),
+  ).toEqual(['"secret-db.1"', '"secret-db.7"'])
+})
+
+test('a new user of the secret does not cost the entries of somebody else', async ({
+  page,
+  api,
+}) => {
+  const { become } = world(api)
+  api.problem('PUT', `${named}/values`, 412, {
+    code: 'secrets.version-changed',
+    detail: 'The version changed.',
+  })
+  const main = page.getByRole('main')
+  await page.goto('/secrets/secret-db/values')
+  await main.getByLabel('Value 1', { exact: true }).fill('not-a-real-value')
+  await main.getByRole('button', { name: 'Replace values' }).click()
+  become({ revision: 2 })
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace values' }).click()
+  await expect(main.getByText('The stored values are the same')).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Load the current version' })).toHaveCount(0)
+
+  api.on('PUT', `${named}/values`, () => {
+    become({ currentVersion: 2, revision: 3 })
+    return { body: { id: 'secret-db', revision: 3 } }
+  })
+  await main.getByRole('button', { name: 'Replace values' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace values' }).click()
+  await expect(page.getByText('Version 2 was saved.')).toBeVisible()
+  expect(
+    api.requestsTo('PUT', `${named}/values`).map(({ headers }) => headers['if-match']),
+  ).toEqual(['"secret-db.1"', '"secret-db.2"'])
 })
 
 test('a secret from Git asks only for the values of its declared keys', async ({ page, api }) => {
@@ -392,7 +427,7 @@ test('access is removed with the keyboard on a phone, and then the secret can be
   api,
 }) => {
   world(api)
-  api.on('DELETE', root, () => ({ status: 204 }))
+  api.on('DELETE', named, () => ({ status: 204 }))
   await page.setViewportSize(mobile)
   const main = page.getByRole('main')
   await page.goto('/secrets/secret-db/used-by')

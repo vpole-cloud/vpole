@@ -6,6 +6,7 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
+using Pole.Features.Secrets.Application;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.WebServices.Application.Common;
@@ -109,6 +110,30 @@ public sealed class OperationAccessArchitectureTests
             type => Assert.True(
                 Locators.FindNamed(type) is not null,
                 $"Secret consumer type '{type}' has no named resource-group locator."));
+    }
+
+    /// <summary>
+    ///     A binding stays in the group of its Secret and its name often contains the name of the consumer. The usage of
+    ///     a Secret returns that name to every reader of the Secret, so each of them must be able to read the consumer.
+    /// </summary>
+    [Fact]
+    public void Every_reader_of_a_secret_can_read_the_resources_that_use_it()
+    {
+        var consumers = DeclaredResourceTypes().Select(type => Locators.FindNamed(type)!.Named!).ToArray();
+
+        Assert.NotEmpty(consumers);
+        Assert.Equal(TenantPermissionScope.ResourceGroup, Catalog.ScopeOf(SecretsPermissions.Read));
+        Assert.All(
+            consumers,
+            consumer =>
+            {
+                Assert.Equal(TenantPermissionScope.ResourceGroup, Catalog.ScopeOf(consumer.ReadPermission));
+                Assert.All(
+                    Enum.GetValues<TenantRole>().Where(role => Catalog.Grants(role, SecretsPermissions.Read)),
+                    role => Assert.True(
+                        Catalog.Grants(role, consumer.ReadPermission),
+                        $"{role} reads a Secret but not its consumer '{consumer.Name}'."));
+            });
     }
 
     /// <summary>

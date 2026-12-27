@@ -239,6 +239,20 @@ public sealed class SecretWriteApiTests(
         Assert.Equal("APP_PASSWORD", Assert.Single(stored.KeyMappings).Value);
     }
 
+    /// <summary>So whoever reads the Secret may read each resource that the name of a binding mentions.</summary>
+    [Fact]
+    public async Task A_resource_of_another_group_never_gets_the_Secret()
+    {
+        await InsertAsync();
+        var elsewhere = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("elsewhere"));
+        var consumer = new { kind = "WebService", name = await InsertConsumerAsync(elsewhere.Id) };
+
+        using var refused = await SendAsync(HttpMethod.Post, $"{Name}/bindings", new { name = "access", consumer });
+
+        await AssertProblemAsync(refused, 422, "secrets.consumer-unavailable");
+        Assert.Empty((await StoredAsync()).Bindings);
+    }
+
     /// <summary>Names of bindings are unique in the tenant, like in manifests.</summary>
     [Fact]
     public async Task A_binding_name_belongs_to_one_Secret_of_the_tenant()

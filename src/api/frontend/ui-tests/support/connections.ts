@@ -164,6 +164,7 @@ export function connectionsOf(
   const binding = (secret: Secret) => ({
     ...secretUsage(first).binding,
     id: `binding-${secret.id}`,
+    name: `access-${secret.id}`,
   })
   api.on('GET', '/api/v1/secret-bindings', () => ({
     body: {
@@ -192,13 +193,13 @@ export function connectionsOf(
   })
   for (const secret of secrets) {
     api.json('GET', `/api/v1/secrets/${secret.id}`, secret)
-    api.on('POST', `/api/v1/secrets/${secret.id}/bindings`, () => {
+    api.on('POST', `/api/v1/secrets/${secret.name}/bindings`, () => {
       state.bound.push(secret.id)
-      return { status: 200, body: secret }
+      return { status: 200, body: { id: secret.id, revision: secret.revision + 1 } }
     })
-    api.on('DELETE', `/api/v1/secrets/${secret.id}/bindings/binding-${secret.id}`, () => {
+    api.on('DELETE', `/api/v1/secrets/${secret.name}/bindings/access-${secret.id}`, () => {
       state.bound = state.bound.filter((id) => id !== secret.id)
-      return { status: 200, body: secret }
+      return { status: 204 }
     })
   }
   const deletes = (item: Network) =>

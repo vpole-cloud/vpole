@@ -146,7 +146,7 @@ public sealed class PublicServiceBindingsJourney(
                 "The browser write must use its real Keycloak bearer token.");
             var browserToken = authorization!["Bearer ".Length..];
             var secret = (await accepted.JsonAsync())!.Value.GetProperty("id").GetString()!;
-            resources.Defer("detach and delete browser Secret", cleanup => CleanupSecretAsync(secret, cleanup));
+            resources.Defer("detach and delete browser Secret", cleanup => CleanupSecretAsync(secret, name, cleanup));
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = name, Exact = true })
                 .WaitForAsync();
             await AssertPageExcludesCredentialsAsync(page, secret, [initialValue, browserToken], token);
@@ -326,7 +326,10 @@ public sealed class PublicServiceBindingsJourney(
         return deploymentId!;
     }
 
-    private async Task CleanupSecretAsync(string id, CancellationToken token)
+    private async Task CleanupSecretAsync(
+        string id,
+        string name,
+        CancellationToken token)
     {
         using var request = fixture.CreateAuthenticatedRequest(
             HttpMethod.Get,
@@ -339,12 +342,11 @@ public sealed class PublicServiceBindingsJourney(
         response.EnsureSuccessStatusCode();
         var usage = await response.Content.ReadFromJsonAsync<JsonElement>(token);
         foreach (var row in usage.EnumerateArray())
-            await SendAsync(
-                HttpMethod.Delete,
-                $"/api/v1/secrets/{id}/bindings/{row.GetProperty("binding").GetProperty("id").GetString()}",
-                null,
+            await DeleteAsync(
+                $"/api/v1/secrets/{name}/bindings/{row.GetProperty("binding").GetProperty("name").GetString()}",
                 token);
-        await DeleteResourceAsync("secrets", id, token);
+        // Only this secret has the name, and its deletion is finished with the answer.
+        await DeleteAsync($"/api/v1/secrets/{name}", token);
     }
 
     private async Task CleanupPublicServiceAsync(string id, CancellationToken ct)

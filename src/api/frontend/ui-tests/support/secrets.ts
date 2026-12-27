@@ -35,11 +35,10 @@ export const secretUsage = (
 ) => ({
   binding: {
     id: 'binding-1',
+    name: 'checkout-database',
     consumerType: 'pole/web-service',
     consumerId: service.id,
     usage: 'Runtime',
-    allDeployments: true,
-    deploymentIds: [] as string[],
     keyMappings: (variable ? { DATABASE_PASSWORD: variable } : {}) as Record<string, string>,
     ...changes,
   },

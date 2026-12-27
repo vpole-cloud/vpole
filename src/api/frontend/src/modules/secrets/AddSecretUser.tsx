@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import { bindSecret, fetchResourceDeploymentSet } from '../../api'
+import { bindSecret, fetchResourceDeploymentSet, SecretApiError } from '../../api'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
+import { isResourceName, resourceNameRule } from '../../data/resourceName'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import type { SecretMetadata } from '../../types'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
-import { deploymentStatus } from '../operations/deploymentStatus'
 import type { SecretUser } from './delivery'
-import { bindingKeyMappings, liveBindingPlacements } from './model'
-import { secretType } from './pages'
+import { accessNameOf, bindingKeyMappings, consumerKinds, runsInScope } from './model'
 import { useSecretQuery, useSecretScope } from './queries'
 import type { GroupResources } from './useSecretDeliveries'
 
@@ -33,15 +32,15 @@ export function AddSecretUser({
   const { api, resourceTypes } = useAppServices()
   const origin = useSecretScope(secret.resourceGroupId)
   const [selected, setSelected] = useState('')
-  const [all, setAll] = useState(true)
-  const [deploymentIds, setDeploymentIds] = useState<string[]>([])
+  /** Null until the person changes the proposed name. */
+  const [ownName, setOwnName] = useState<string | null>(null)
   const [mapping, setMapping] = useState(false)
   const [aliases, setAliases] = useState<Record<string, string>>({})
   const [moreOpen, setMoreOpen] = useState(false)
   const [validation, setValidation] = useState('')
   const choices = (resources.resource ?? []).filter(
     (item) =>
-      item.resourceTypeId !== secretType &&
+      Object.hasOwn(consumerKinds, item.resourceTypeId) &&
       !users.some(
         ({ binding }) =>
           binding.consumerType === item.resourceTypeId && binding.consumerId === item.resourceId,
@@ -63,13 +62,20 @@ export function AddSecretUser({
         : Promise.resolve([]),
     { enabled: Boolean(consumer), interval: 60000 },
   )
-  const { live, eligible: matchesScope } = liveBindingPlacements(
-    placements.resource ?? [],
-    secret.isolationScopeId,
-  )
   const eligible =
-    hasHealthyCurrentQueryData(resources) && hasHealthyCurrentQueryData(placements) && matchesScope
+    hasHealthyCurrentQueryData(resources) &&
+    hasHealthyCurrentQueryData(placements) &&
+    runsInScope(placements.resource ?? [], secret.isolationScopeId)
+  const accessName = ownName ?? (consumer ? accessNameOf(consumer.displayName, secret.name) : '')
   const mutation = useScopedMutation(`${origin.writeIdentity}:${secret.id}:add`)
+  const nameTaken =
+    mutation.error instanceof SecretApiError && mutation.error.code === 'secrets.binding-name-taken'
+  const [shownError, setShownError] = useState<unknown>(null)
+  if (mutation.error !== shownError) {
+    setShownError(mutation.error)
+    if (nameTaken) setMoreOpen(true)
+  }
+  const nameInvalid = Boolean(consumer) && !isResourceName(accessName)
   return (
     <form
       className="panel"
@@ -83,13 +89,9 @@ export function AddSecretUser({
           setValidation('Select a resource that is deployed in the isolation scope of this secret.')
           return
         }
-        if (
-          !all &&
-          (!deploymentIds.length ||
-            deploymentIds.some((id) => !live.some((item) => item.deploymentId === id)))
-        ) {
+        if (nameInvalid) {
           setMoreOpen(true)
-          setValidation('Select at least one deployment.')
+          setValidation('Correct the name of the access.')
           return
         }
         if (
@@ -110,12 +112,13 @@ export function AddSecretUser({
             (signal) =>
               bindSecret(
                 api.baseUrl,
-                secret.id,
+                secret.name,
                 {
-                  consumerType: consumer.resourceTypeId,
-                  consumerId: consumer.resourceId,
-                  allDeployments: all,
-                  deploymentIds: all ? [] : deploymentIds,
+                  name: accessName,
+                  consumer: {
+                    kind: consumerKinds[consumer.resourceTypeId],
+                    name: consumer.displayName,
+                  },
                   keyMappings,
                 },
                 origin.credential(),
@@ -151,7 +154,7 @@ export function AddSecretUser({
             value={selected}
             onChange={(event) => {
               setSelected(event.target.value)
-              setDeploymentIds([])
+              mutation.clearError()
               setValidation('')
             }}
           >
@@ -159,7 +162,7 @@ export function AddSecretUser({
               {resources.resource
                 ? choices.length
                   ? 'Select a resource'
-                  : 'No other resource in this group'
+                  : 'No other resource of this group can use it'
                 : 'Loading resources…'}
             </option>
             {choices.map((item) => (
@@ -181,36 +184,26 @@ export function AddSecretUser({
             More settings
           </summary>
           <div className="ui-stack">
-            <Field label="Deployments">
-              <select
-                className="field__control"
-                value={all ? 'all' : 'selected'}
-                onChange={(event) => setAll(event.target.value === 'all')}
-              >
-                <option value="all">All, also later ones</option>
-                <option value="selected">Only selected ones</option>
-              </select>
-            </Field>
-            {!all && eligible && (
-              <fieldset className="plain-fieldset">
-                <legend>Deployments that get the secret</legend>
-                {live.map((item) => (
-                  <label className="toggle-row" key={item.deploymentId}>
-                    <input
-                      type="checkbox"
-                      checked={deploymentIds.includes(item.deploymentId)}
-                      onChange={(event) =>
-                        setDeploymentIds(
-                          event.target.checked
-                            ? [...deploymentIds, item.deploymentId]
-                            : deploymentIds.filter((id) => id !== item.deploymentId),
-                        )
-                      }
-                    />
-                    {deploymentStatus(item).label} · {item.deploymentId.slice(0, 8)}
-                  </label>
-                ))}
-              </fieldset>
+            {consumer && (
+              <Field label="Name of the access" hint={resourceNameRule} required>
+                <input
+                  className="field__control"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={accessName}
+                  aria-invalid={nameInvalid || nameTaken}
+                  onChange={(event) => {
+                    mutation.clearError()
+                    setValidation('')
+                    setOwnName(event.target.value)
+                  }}
+                />
+                {nameTaken && (
+                  <span className="field-error">
+                    Another access has this name. Enter another one.
+                  </span>
+                )}
+              </Field>
             )}
             <Field label="Keys">
               <select
@@ -241,14 +234,15 @@ export function AddSecretUser({
         </details>
         {!moreOpen && (
           <p className="field__hint">
-            {all && !mapping ? 'Defaults' : 'Settings'}:{' '}
-            {all ? 'all deployments, also later ones' : 'selected deployments'},{' '}
-            {mapping ? 'selected keys' : 'all keys with their names'}.
+            {consumer && `The access is called ${accessName}. `}
+            {mapping ? 'Selected keys' : 'All keys with their names'}.
           </p>
         )}
       </fieldset>
       {validation && <Notice tone="error">{validation}</Notice>}
-      {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
+      {!nameTaken && mutation.error instanceof Error && (
+        <Notice tone="error">{mutation.error.message}</Notice>
+      )}
       {resources.error && (
         <Notice tone="error">
           The resources of this group could not be loaded.{' '}

@@ -4,6 +4,7 @@
 import { ApiError, buildHeaders, request } from '../../api/transport'
 import type {
   ConsumerSecretBinding,
+  SavedSecret,
   SecretMetadata,
   SecretInput,
   SecretBindingInput,
@@ -21,9 +22,18 @@ const secretProblems: Record<string, string> = {
     'The selected resource, group or isolation scope is no longer available. Select another one.',
   'secrets.encryption-unavailable':
     'vPole cannot encrypt values at the moment. Nothing was saved. Try again later.',
-  'secrets.version-conflict': 'The secret was changed after you opened this form.',
-  'secrets.mapped-keys-required':
-    'Keep every key that a resource uses. When Git declares the keys, also add no others.',
+  'secrets.version-changed': 'The secret was changed in the meantime. Check it and try again.',
+  'secrets.update-conflict': 'The secret was changed at the same moment. Try again.',
+  'secrets.mapped-keys-required': 'Keep every key that a resource uses.',
+  'secrets.declared-keys-required': 'Git declares the keys. Give a value for exactly these keys.',
+  'secrets.registration-unavailable':
+    'The group of this secret accepts no changes at the moment. Try again later.',
+  'secrets.binding-name-taken': 'Another access has this name.',
+  'secrets.binding-not-found': 'This access was removed already.',
+  'secrets.sharing-denied': 'Only the resource that manages this secret can use it.',
+  'secrets.consumer-unsupported': 'This kind of resource cannot use a secret.',
+  'secrets.consumer-unavailable':
+    'This resource is no longer available, or it is in another group or isolation scope.',
   'secrets.binding-limit-reached': 'No more resources can use this secret.',
   'secrets.consumer-already-bound': 'This resource already uses the secret.',
   'secrets.unknown-keys': 'The secret no longer has one of the selected keys.',
@@ -56,6 +66,7 @@ async function secretRequest<T>(
   signal?: AbortSignal,
   method = 'GET',
   body?: unknown,
+  version?: string,
 ): Promise<T> {
   let response: Response
   try {
@@ -66,6 +77,7 @@ async function secretRequest<T>(
         headers: {
           ...buildHeaders(token, tenantId),
           ...(body ? { 'Content-Type': 'application/json' } : {}),
+          ...(version ? { 'If-Match': version } : {}),
         },
         cache: 'no-store',
         signal,
@@ -177,31 +189,45 @@ export const createSecret = (
   tenantId?: string,
   signal?: AbortSignal,
 ) => secretRequest<SecretMetadata>(base, '/', token, tenantId, signal, 'POST', input)
-export const rotateSecret = (
+/** The version of a secret that a person saw, as a condition of a change: another one answers 412. */
+type ReadSecret = Pick<SecretMetadata, 'id' | 'name' | 'revision'>
+const versionOf = ({ id, revision }: ReadSecret) => `"${id}.${revision}"`
+
+export const supplySecretValues = (
   base: string,
-  id: string,
-  expectedVersion: number,
+  secret: ReadSecret,
   values: Record<string, string>,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) =>
-  secretRequest<SecretMetadata>(
+  secretRequest<SavedSecret>(
     base,
-    `/${encodeURIComponent(id)}/versions`,
+    `/${encodeURIComponent(secret.name)}/values`,
     token,
     tenantId,
     signal,
-    'POST',
-    { expectedVersion, values },
+    'PUT',
+    { values },
+    versionOf(secret),
   )
 export const deleteSecret = (
   base: string,
-  id: string,
+  secret: ReadSecret,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
-) => secretRequest<void>(base, `/${encodeURIComponent(id)}`, token, tenantId, signal, 'DELETE')
+) =>
+  secretRequest<void>(
+    base,
+    `/${encodeURIComponent(secret.name)}`,
+    token,
+    tenantId,
+    signal,
+    'DELETE',
+    undefined,
+    versionOf(secret),
+  )
 export const fetchSecretUsage = (
   base: string,
   id: string,
@@ -225,34 +251,36 @@ export const fetchSecretProjections = (
   )
 export const bindSecret = (
   base: string,
-  id: string,
+  secret: string,
   input: SecretBindingInput,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) =>
-  secretRequest<SecretMetadata>(
+  secretRequest<SavedSecret>(
     base,
-    `/${encodeURIComponent(id)}/bindings`,
+    `/${encodeURIComponent(secret)}/bindings`,
     token,
     tenantId,
     signal,
     'POST',
     input,
   )
-export const detachSecret = (
+export const removeSecretBinding = (
   base: string,
-  id: string,
-  bindingId: string,
+  secret: ReadSecret,
+  binding: string,
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) =>
-  secretRequest<SecretMetadata>(
+  secretRequest<void>(
     base,
-    `/${encodeURIComponent(id)}/bindings/${encodeURIComponent(bindingId)}`,
+    `/${encodeURIComponent(secret.name)}/bindings/${encodeURIComponent(binding)}`,
     token,
     tenantId,
     signal,
     'DELETE',
+    undefined,
+    versionOf(secret),
   )

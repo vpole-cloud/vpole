@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { StatusTone } from '../../ui/components'
-import { isResourceName, resourceNameMaximumLength } from '../../data/resourceName'
+import { pairName } from '../../data/resourceName'
 import type { ConsumerSecretBinding, SecretMetadata } from '../secrets/types'
 import type { ResourceEndpointDiscovery } from '../operations/types'
 import type { ResourceConnection } from './connectionTypes'
@@ -150,10 +150,12 @@ export interface ConnectionState {
   incomplete?: true
 }
 
-export function connectionState(
-  { type, networks, secrets, variables }: ServiceConnection,
-  placement: Pick<NonNullable<WebService['placement']>, 'deploymentId'> | null,
-): ConnectionState {
+export function connectionState({
+  type,
+  networks,
+  secrets,
+  variables,
+}: ServiceConnection): ConnectionState {
   if (networks.some(({ status }) => status === 'Deleting'))
     return { label: 'Disconnecting', tone: 'neutral' }
   if (type !== secretType && !networks.length)
@@ -184,19 +186,6 @@ export function connectionState(
       label: 'Waits for values',
       tone: 'warning',
       detail: `${missing.map(({ secret }) => secret.name).join(', ')} has keys without a value.`,
-    }
-  const uncovered = secrets.some(
-    ({ binding }) =>
-      placement &&
-      !binding.allDeployments &&
-      !binding.deploymentIds.includes(placement.deploymentId),
-  )
-  if (uncovered)
-    return {
-      label: 'Not connected',
-      tone: 'danger',
-      detail:
-        'The access to the secret does not include this service. Disconnect it and connect again.',
     }
   const deliveries = secrets.flatMap(({ projections, secret }) =>
     projections.map((delivery) => ({ ...delivery, secret })),
@@ -375,27 +364,8 @@ export function withVariables(
   }
 }
 
-/** A valid name of a connection. Two long names share the room, and the end tells apart what is cut to the same. */
-export function connectionNameOf(service: string, resource: string) {
-  const full = asName(`${service}-${resource}`)
-  const name =
-    full.length <= resourceNameMaximumLength
-      ? full
-      : [asName(service.slice(0, 12)), asName(resource.slice(0, 12)), shortHash(full)].join('-')
-  const valid = name.replace(/^[^a-z]+/, '')
-  return isResourceName(valid) ? valid : 'connection'
-}
-const asName = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-/** Four characters that depend only on the text. */
-const shortHash = (text: string) => {
-  let hash = 0
-  for (const character of text) hash = (hash * 31 + character.charCodeAt(0)) % 36 ** 4
-  return hash.toString(36).padStart(4, '0')
-}
+export const connectionNameOf = (service: string, resource: string) =>
+  pairName(service, resource, 'connection')
 
 /** Whether two lists name the same variables with the same values. */
 export const sameVariables = (left: readonly VariableRow[], right: readonly VariableRow[]) => {

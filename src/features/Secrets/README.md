@@ -106,22 +106,25 @@ Every permission applies in a resource group, following the
 - `AddSecretsAuthorization` also registers the Secret as the named type `pole/secret`, so a backup
   or telemetry destination can require write access to its credentials. Every Secret consumer type must have a named
   locator; an architecture test enforces it.
+- Usage returns the name of a binding, which often contains the name of its consumer, to every reader of the Secret.
+  That reader can read the consumer too: both are in one group, and `OperationAccessArchitectureTests` requires that
+  each role with `pole/secrets.read` has the read permission of every resource type.
 - Secret writes derive from the stored document and never change its group. Projection, rollout and
   consumer cleanup paths stay tenant-scoped.
 
-| Method | Route                         | Behavior                                                                           |
-| ------ | ----------------------------- | ---------------------------------------------------------------------------------- |
-| POST   | `/`                           | Create from `resourceGroupId`, `isolationScopeId`, `name`, `purpose`, `values`     |
-| GET    | `/?after=&pageSize=`          | Metadata page `{ items, nextCursor }`, default 50, maximum 200                     |
-| GET    | `/?ownerType=&ownerId=`       | The same page with only the credentials that this resource manages                 |
-| GET    | `/{id}`                       | Metadata with current version and lifecycle; its `ETag` is the version for a change |
-| PUT    | `/{name}`                     | Change `purpose` and `keys`                                                        |
-| PUT    | `/{name}/values`              | Replace all `values`; needs `If-Match`                                             |
-| DELETE | `/{name}`                     | Delete metadata and all versions; 409 while bindings remain                        |
-| POST   | `/{name}/bindings`            | Bind one consumer, with a name for the binding and optional key mappings           |
-| DELETE | `/{name}/bindings/{binding}`  | Remove the binding with this name                                                  |
-| GET    | `/{id}/usage`                 | Bindings plus currently affected deployment IDs                                    |
-| GET    | `/{id}/projections`           | Per-deployment desired/applied version, health, last attempt and safe failure code |
+| Method | Route                        | Behavior                                                                            |
+| ------ | ---------------------------- | ----------------------------------------------------------------------------------- |
+| POST   | `/`                          | Create from `resourceGroupId`, `isolationScopeId`, `name`, `purpose`, `values`      |
+| GET    | `/?after=&pageSize=`         | Metadata page `{ items, nextCursor }`, default 50, maximum 200                      |
+| GET    | `/?ownerType=&ownerId=`      | The same page with only the credentials that this resource manages                  |
+| GET    | `/{id}`                      | Metadata with current version and lifecycle; its `ETag` is the version for a change |
+| PUT    | `/{name}`                    | Change `purpose` and `keys`                                                         |
+| PUT    | `/{name}/values`             | Replace all `values`; needs `If-Match`                                              |
+| DELETE | `/{name}`                    | Delete metadata and all versions; 409 while bindings remain                         |
+| POST   | `/{name}/bindings`           | Bind one consumer, with a name for the binding and optional key mappings            |
+| DELETE | `/{name}/bindings/{binding}` | Remove the binding with this name                                                   |
+| GET    | `/{id}/usage`                | Bindings plus currently affected deployment IDs                                     |
+| GET    | `/{id}/projections`          | Per-deployment desired/applied version, health, last attempt and safe failure code  |
 
 `GET /api/v1/secret-bindings?consumerType=&consumerId=&after=&pageSize=` lists the Secrets that one resource may
 use: `{ items: [{ secret, binding, projections }], nextCursor }`, default 50, maximum 200. It is a route of its own,

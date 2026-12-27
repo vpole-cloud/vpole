@@ -112,23 +112,22 @@ public sealed record SecretUsage(
     string[] AffectedDeploymentIds
 );
 
+/// <param name="Name">The name that a removal uses; the ID of the binding when nobody named it.</param>
 public sealed record SecretBindingDto(
     string Id,
+    string Name,
     string ConsumerType,
     string ConsumerId,
     string Usage,
-    bool AllDeployments,
-    string[] DeploymentIds,
     ImmutableDictionary<string, string> KeyMappings,
     GitResourceStatus? GitOps = null
 )
 {
     public static SecretBindingDto From(SecretBinding binding) => new(
         binding.Id,
+        binding.Name,
         binding.Consumer.ResourceType,
         binding.Consumer.ResourceId,
         binding.Usage.ToString(),
-        binding.Selection is AllSecretDeployments,
-        binding.Selection is SelectedSecretDeployments selected ? selected.DeploymentIds.ToArray() : [],
         binding.KeyMappings);
 }

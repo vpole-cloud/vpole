@@ -13,3 +13,28 @@ export const resourceNameRule =
 const resourceName = new RegExp(`^${resourceNamePattern}$`)
 export const isResourceName = (value: string) =>
   value.length <= resourceNameMaximumLength && resourceName.test(value)
+
+/**
+ * A valid name for what joins two resources. Two long names share the room, and the end tells apart what is cut to
+ * the same.
+ */
+export function pairName(first: string, second: string, fallback: string) {
+  const full = asName(`${first}-${second}`)
+  const name =
+    full.length <= resourceNameMaximumLength
+      ? full
+      : [asName(first.slice(0, 12)), asName(second.slice(0, 12)), shortHash(full)].join('-')
+  const valid = name.replace(/^[^a-z]+/, '')
+  return isResourceName(valid) ? valid : fallback
+}
+const asName = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+/** Four characters that depend only on the text. */
+const shortHash = (text: string) => {
+  let hash = 0
+  for (const character of text) hash = (hash * 31 + character.charCodeAt(0)) % 36 ** 4
+  return hash.toString(36).padStart(4, '0')
+}

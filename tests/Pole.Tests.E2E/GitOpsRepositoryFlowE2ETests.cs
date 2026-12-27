@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -207,13 +208,16 @@ public sealed partial class GitOpsRepositoryFlowE2ETests(
         HttpMethod method,
         string path,
         object? body,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? ifMatch = null)
     {
         using var request = fixture.CreateAuthenticatedRequest(
             method,
             path,
             fixture.Alpha,
             fixture.Alpha.DefaultTenantId);
+        if (ifMatch is not null)
+            request.Headers.IfMatch.Add(new EntityTagHeaderValue(ifMatch));
         if (body is not null)
             request.Content = JsonContent.Create(body);
         using var response = await fixture.Api.SendAsync(request, ct);

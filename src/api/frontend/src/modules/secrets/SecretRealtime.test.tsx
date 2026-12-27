@@ -130,11 +130,10 @@ beforeEach(() => {
               {
                 binding: {
                   id: 'binding',
+                  name: 'checkout-application-keys',
                   consumerType: 'pole/web-service',
                   consumerId: 'checkout',
                   usage: 'Runtime',
-                  allDeployments: true,
-                  deploymentIds: [],
                   keyMappings: {},
                 },
                 affectedDeploymentIds: ['deployment'],

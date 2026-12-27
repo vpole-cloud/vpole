@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import { detachSecret } from '../../api'
+import { removeSecretBinding } from '../../api'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import type { SecretMetadata } from '../../types'
@@ -93,8 +93,8 @@ export function SecretUsers({
                 </div>
                 <div>
                   {userKeys(user)}
-                  {!user.binding.allDeployments && (
-                    <p className="field__hint">Only for selected deployments</p>
+                  {user.binding.name !== user.binding.id && (
+                    <p className="field__hint">Access {user.binding.name}</p>
                   )}
                   {user.binding.usage === 'BackupStorage' && (
                     <p className="field__hint">For backup storage</p>
@@ -134,10 +134,10 @@ export function SecretUsers({
             void mutation
               .run(
                 (signal) =>
-                  detachSecret(
+                  removeSecretBinding(
                     api.baseUrl,
-                    secret.id,
-                    removing.binding.id,
+                    secret,
+                    removing.binding.name,
                     origin.credential(),
                     api.tenantId,
                     signal,
@@ -147,7 +147,8 @@ export function SecretUsers({
                   await onChanged()
                 },
               )
-              .catch(() => {})
+              // Something else may have changed; the next press then uses the current version.
+              .catch(() => void origin.invalidate([['secrets']]))
           }}
         >
           <p>

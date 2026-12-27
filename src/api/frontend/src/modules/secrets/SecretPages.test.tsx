@@ -137,7 +137,7 @@ beforeEach(() => {
             items: [secret],
             nextCursor: url.searchParams.has('after') ? null : 'next-cursor',
           })
-    if (url.pathname.endsWith('/secrets/secret') && init?.method === 'DELETE')
+    if (url.pathname.endsWith('/secrets/application-keys') && init?.method === 'DELETE')
       return Promise.resolve(
         refusal
           ? new Response(JSON.stringify({ code: refusal.code }), { status: refusal.status })
@@ -158,29 +158,32 @@ beforeEach(() => {
             }
           : secret,
       )
-    if (url.pathname.endsWith('/versions')) {
+    if (url.pathname.endsWith('/secrets/application-keys/values')) {
       if (conflict) {
-        secret.currentVersion = 2
+        secret = { ...secret, currentVersion: 2, revision: 2 }
         return Promise.resolve(
           new Response(
-            JSON.stringify({ code: 'secrets.version-conflict', detail: 'private-canary' }),
-            { status: 409 },
+            JSON.stringify({ code: 'secrets.version-changed', detail: 'private-canary' }),
+            { status: 412 },
           ),
         )
       }
-      secret = { ...secret, currentVersion: secret.currentVersion + 1 }
-      return json(secret)
+      secret = {
+        ...secret,
+        currentVersion: secret.currentVersion + 1,
+        revision: secret.revision + 1,
+      }
+      return json({ id: secret.id, revision: secret.revision })
     }
     if (url.pathname.endsWith('/usage'))
       return json([
         {
           binding: {
             id: managed ? 'owner' : 'binding',
+            name: managed ? 'owner' : 'consumer-keys',
             consumerType: 'test/stateful',
             usage: bindingUsage,
             consumerId: 'consumer',
-            allDeployments: true,
-            deploymentIds: [],
             keyMappings: {},
           },
           affectedDeploymentIds: affected,
@@ -220,8 +223,14 @@ beforeEach(() => {
           {
             registrationId: 'registration',
             resourceId: 'new-consumer',
-            resourceTypeId: 'test/stateful',
-            displayName: 'Custom workload',
+            resourceTypeId: 'pole/web-service',
+            displayName: 'checkout',
+          },
+          {
+            registrationId: 'unsupported',
+            resourceId: 'cache',
+            resourceTypeId: 'pole/redis',
+            displayName: 'cache',
           },
         ],
         totalCount: 1,
@@ -237,7 +246,12 @@ beforeEach(() => {
           lifecycle: 'active',
         },
       ])
-    if (url.pathname.endsWith('/bindings')) return json(secret)
+    if (url.pathname.endsWith('/bindings'))
+      return refusal
+        ? Promise.resolve(
+            new Response(JSON.stringify({ code: refusal.code }), { status: refusal.status }),
+          )
+        : json({ id: 'secret', revision: 2 })
     // Whoever acted in the activity is named after the members of the tenant.
     if (url.pathname.endsWith('/members')) return json([])
     if (url.pathname.endsWith('/audit-records/resource'))
@@ -381,7 +395,8 @@ const wait = (time: number) => act(async () => vi.advanceTimersByTimeAsync(time)
 /** Time passes without any timer, as in a sleeping computer. */
 const sleep = (time: number) => vi.setSystemTime(Date.now() + time)
 const awayNotice = 'The values were cleared because you were away from this window for 5 minutes.'
-const writes = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')
+const writes = () =>
+  fetchMock.mock.calls.filter(([, init]) => ['POST', 'PUT'].includes(init?.method ?? ''))
 async function open(section = 'Overview') {
   await render()
   await click('application-keys')
@@ -437,21 +452,57 @@ it('requires explicit current-version review after a conflict and clears values 
   conflict = true
   await click('Replace values')
   expect(text()).not.toContain('private-canary')
-  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1)
   expect(container.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(true)
   await click('Load the current version')
   expect(text()).toContain('This is version 2 now')
   conflict = false
   await submit()
   await click('Replace values')
-  const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').at(-1)!
-  expect(JSON.parse(last[1]!.body as string).expectedVersion).toBe(2)
+  const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT').at(-1)!
+  expect(new Headers(last[1]!.headers).get('If-Match')).toBe('"secret.2"')
   expect(field('Value 1').value).toBe('')
   await fill('Value 1', 'discard-me')
   await click('Overview')
   await click('Values')
   expect(field('Value 1').value).toBe('')
 })
+
+it.each(['before', 'after'])(
+  'keeps the entries when only a user of the secret was added %s the values are sent',
+  async (moment) => {
+    await open('Values')
+    await fill('Value 1', 'private-canary')
+    const added = () => {
+      secret = { ...secret, revision: 2 }
+    }
+    if (moment === 'before') {
+      added()
+      await act(async () => querySession.client.refetchQueries())
+    } else {
+      const baseline = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation((input, init) => {
+        if (!String(input).endsWith('/values') || secret.revision === 2)
+          return baseline(input, init)
+        added()
+        return Promise.resolve(
+          new Response(JSON.stringify({ code: 'secrets.version-changed' }), { status: 412 }),
+        )
+      })
+      await submit()
+      await click('Replace values')
+    }
+    expect(text()).toContain('The stored values are the same, and your entries are still here.')
+    expect(text()).not.toContain('Load the current version')
+    expect(field('Value 1').value).toBe('private-canary')
+    await submit()
+    await click('Replace values')
+    const last = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT').at(-1)!
+    expect(new Headers(last[1]!.headers).get('If-Match')).toBe('"secret.2"')
+    expect(text()).toContain('Version 2 was saved.')
+    expect(text()).not.toContain('The stored values are the same')
+  },
+)
 
 it('shows secret activity with the version change and key names by name only', async () => {
   await open('Activity')
@@ -513,20 +564,21 @@ it('allows new sharing bindings for shareable managed credentials', async () => 
   ).toBe(true)
 })
 
-it('uses generic consumer inventory and rejects deployments spanning isolation scopes', async () => {
+it('offers resources that can use a secret and rejects deployments spanning isolation scopes', async () => {
   await open('Used by')
   await click('Add resource')
   await fill('Resource', 'registration')
-  expect(text()).toContain('Custom workload')
+  expect(field('Resource').textContent).toContain('checkout')
+  expect(field('Resource').textContent).not.toContain('cache')
+  expect(text()).toContain('The access is called checkout-application-keys.')
   await click('Give access')
   const post = fetchMock.mock.calls.find(
     ([url, init]) => String(url).endsWith('/bindings') && init?.method === 'POST',
   )!
-  expect(JSON.parse(post[1]!.body as string)).toMatchObject({
-    consumerType: 'test/stateful',
-    consumerId: 'new-consumer',
-    allDeployments: true,
-    deploymentIds: [],
+  expect(String(post[0])).toContain('/secrets/application-keys/bindings')
+  expect(JSON.parse(post[1]!.body as string)).toEqual({
+    name: 'checkout-application-keys',
+    consumer: { kind: 'WebService', name: 'checkout' },
     keyMappings: {},
   })
   await click('Add resource')
@@ -548,12 +600,52 @@ it('preserves a successful delivery beside a failed one and does not promise tha
   expect(text()).toContain('other resources may need a restart')
 })
 
-it('supports an explicit deployment and source-key alias without configuring the workload', async () => {
+it('asks for another name of the access at its field when the name is taken', async () => {
+  refusal = { status: 409, code: 'secrets.binding-name-taken' }
   await open('Used by')
   await click('Add resource')
   await fill('Resource', 'registration')
-  await fill('Deployments', 'selected')
-  await act(async () => container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+  await click('Give access')
+  expect(field('Name of the access').getAttribute('aria-invalid')).toBe('true')
+  expect(text()).toContain('Another access has this name.')
+  await fill('Name of the access', 'Not valid')
+  await click('Give access')
+  expect(text()).toContain('Correct the name of the access.')
+  refusal = undefined
+  await fill('Name of the access', 'payments')
+  await click('Give access')
+  const posts = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/bindings'))
+  expect(posts.map(([, init]) => JSON.parse(init!.body as string).name)).toEqual([
+    'checkout-application-keys',
+    'payments',
+  ])
+})
+
+it('removes an access by its name and only from the version that was read', async () => {
+  withResources([{ resourceId: 'consumer', displayName: 'checkout' }])
+  await open('Used by')
+  expect(text()).toContain('Access consumer-keys')
+  const baseline = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((input, init) =>
+    init?.method === 'DELETE'
+      ? Promise.resolve(new Response(null, { status: 204 }))
+      : baseline(input, init),
+  )
+  await click('Remove access of checkout')
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>('dialog button')]
+      .find((button) => button.textContent === 'Remove access')!
+      .click(),
+  )
+  const [url, init] = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')!
+  expect(String(url)).toContain('/secrets/application-keys/bindings/consumer-keys')
+  expect(new Headers(init!.headers).get('If-Match')).toBe('"secret.1"')
+})
+
+it('supports a source-key alias without configuring the workload', async () => {
+  await open('Used by')
+  await click('Add resource')
+  await fill('Resource', 'registration')
   await fill('Keys', 'mapped')
   await fill('Name of password in the resource', 'APP_PASSWORD')
   await click('Give access')
@@ -561,8 +653,6 @@ it('supports an explicit deployment and source-key alias without configuring the
     ([url, init]) => String(url).endsWith('/bindings') && init?.method === 'POST',
   )!
   expect(JSON.parse(post[1]!.body as string)).toMatchObject({
-    deploymentIds: ['deployment'],
-    allDeployments: false,
     keyMappings: { password: 'APP_PASSWORD' },
   })
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0)
@@ -604,7 +694,7 @@ it('keeps token rotation outside metadata identity and never caches submitted va
   ).toEqual(initialKeys)
   await submit()
   await click('Replace values')
-  const post = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').at(-1)!
+  const post = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT').at(-1)!
   expect(new Headers(post[1]?.headers).get('Authorization')).toBe('Bearer refreshed-token')
   expect(
     JSON.stringify(
@@ -627,13 +717,13 @@ it('does not resume a completed rotation after leaving its permission scope', as
   })
   const original = fetchMock.getMockImplementation()!
   fetchMock.mockImplementation((input, init) =>
-    String(input).endsWith('/versions') ? response : original(input, init),
+    String(input).endsWith('/values') ? response : original(input, init),
   )
   await click('Replace values')
   await render('Viewer')
   const count = fetchMock.mock.calls.length
   await act(async () => {
-    complete(new Response(JSON.stringify({ ...secret, currentVersion: 2 })))
+    complete(new Response(JSON.stringify({ id: 'secret', revision: 2 })))
   })
   expect(fetchMock.mock.calls).toHaveLength(count)
   expect(container.querySelector('input[type=password]')).toBeNull()
@@ -708,9 +798,9 @@ it('allows first values for Git-owned metadata while keeping deletion unavailabl
   await submit()
   await click('Replace values')
   const write = fetchMock.mock.calls.find(
-    ([url, init]) => String(url).endsWith('/versions') && init?.method === 'POST',
+    ([url, init]) => String(url).endsWith('/values') && init?.method === 'PUT',
   )!
-  expect(JSON.parse(write[1]!.body as string).expectedVersion).toBe(0)
+  expect(new Headers(write[1]!.headers).get('If-Match')).toBe('"secret.1"')
   expect(field('password').value).toBe('')
 })
 
@@ -738,13 +828,14 @@ const withResources = (items: { resourceId: string; displayName: string }[]) => 
   )
 }
 
-it('tells that a resource exists without revealing one the reader cannot see', async () => {
+it('tells that a resource exists without the ID of one the reader cannot see', async () => {
   await openPage('/secrets/secret/used-by')
   expect(text()).toContain('You cannot see it, or it was just deleted.')
+  expect(text()).toContain('Access consumer-keys')
   await click('More actions')
   await click('Delete secret')
   expect(text()).toContain('1 resource that you cannot see uses this secret.')
-  expect(container.innerHTML).not.toContain('consumer')
+  expect(container.innerHTML.replaceAll('consumer-keys', '')).not.toContain('consumer')
   expect(button('Delete secret').disabled).toBe(true)
 })
 
@@ -1051,7 +1142,7 @@ it.each(['accepted', 'refused', 'failed'])(
       answer = resolve
     })
     fetchMock.mockImplementation((input, init) =>
-      String(input).endsWith('/versions') ? held : baseline(input, init),
+      String(input).endsWith('/values') ? held : baseline(input, init),
     )
     await click('Replace values')
     await leaveWindow(true)
@@ -1063,9 +1154,9 @@ it.each(['accepted', 'refused', 'failed'])(
     await act(async () =>
       answer(
         result === 'accepted'
-          ? new Response(JSON.stringify(secret))
+          ? new Response(JSON.stringify({ id: 'secret', revision: 2 }))
           : result === 'refused'
-            ? new Response(JSON.stringify({ code: 'secrets.version-conflict' }), { status: 409 })
+            ? new Response(JSON.stringify({ code: 'secrets.version-changed' }), { status: 412 })
             : new Response(JSON.stringify({ code: 'secrets.encryption-unavailable' }), {
                 status: 503,
               }),
@@ -1082,7 +1173,7 @@ it.each(['accepted', 'refused', 'failed'])(
     expect(text()).toContain(awayNotice)
     expect(text()).toContain(
       result === 'refused'
-        ? 'The secret was changed after you opened this form.'
+        ? 'The secret was changed in the meantime.'
         : 'vPole cannot encrypt values at the moment.',
     )
   },

@@ -151,14 +151,17 @@ const actions: Record<
       api.json('GET', `/api/v1/secrets/${secret.id}/usage`, [])
       api.json('GET', `/api/v1/secrets/${secret.id}/projections`, [])
       api.json('GET', '/api/v1/resource-deployments', [service.placement])
-      api.json('POST', `/api/v1/secrets/${secret.id}/bindings`, secret)
+      api.json('POST', `/api/v1/secrets/${secret.name}/bindings`, {
+        id: secret.id,
+        revision: secret.revision + 1,
+      })
     },
     prepare: async (page) => {
       await page.getByRole('button', { name: 'Add resource' }).click()
       await page.getByLabel('Resource', { exact: true }).selectOption(`registration-${service.id}`)
     },
     button: (page) => page.getByRole('button', { name: 'Give access' }),
-    sends: ['POST', `/api/v1/secrets/${secret.id}/bindings`],
+    sends: ['POST', `/api/v1/secrets/${secret.name}/bindings`],
   },
   // This form also needs a current storage inventory, so it waits for the refresh before sending.
   'creating a storage profile': {

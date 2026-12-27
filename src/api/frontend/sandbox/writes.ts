@@ -369,16 +369,24 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
 
     ['POST', '/secrets', 201, (r) => ({ ...secret, ...echo(r, 'name') })],
     [
-      'POST',
-      '/secrets/*/versions',
+      'PUT',
+      '/secrets/*/values',
       200,
       (r) => ({
-        ...updated(at(known.secrets, r)),
-        currentVersion: at(known.secrets, r).currentVersion + 1,
+        id: at(known.secrets, r).id,
+        revision: at(known.secrets, r).revision + 1,
       }),
     ],
-    ['POST', '/secrets/*/bindings', 200, (r) => updated(at(known.secrets, r))],
-    ['DELETE', '/secrets/*/bindings/*', 200, (r) => updated(at(known.secrets, r))],
+    [
+      'POST',
+      '/secrets/*/bindings',
+      200,
+      (r) => ({
+        id: at(known.secrets, r).id,
+        revision: at(known.secrets, r).revision + 1,
+      }),
+    ],
+    ['DELETE', '/secrets/*/bindings/*', 204],
     ['DELETE', '/secrets/*', 204],
     ['POST', '/domain-zones', 201, (r) => ({ ...zone, ...echo(r, 'label', 'domain') })],
     ['DELETE', '/domain-zones/*', 204],

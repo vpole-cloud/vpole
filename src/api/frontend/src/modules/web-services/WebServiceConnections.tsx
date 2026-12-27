@@ -172,10 +172,7 @@ export function WebServiceConnections({
           {connections.length > 0 ? (
             <ul className="service-connections__list" aria-label="Connected resources">
               {connections.map((connection) => {
-                const { label, tone, detail, incomplete } = connectionState(
-                  connection,
-                  service.placement,
-                )
+                const { label, tone, detail, incomplete } = connectionState(connection)
                 const parts = removable(connection)
                 const called = connection.name ?? connection.id
                 const git =

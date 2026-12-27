@@ -307,7 +307,7 @@ public sealed class SecretApiTests(
         var binding = Assert.Single(usage).Binding;
         Assert.Equal("pole/web-service", binding.ConsumerType);
         Assert.Equal(consumer.WebServiceId, binding.ConsumerId);
-        Assert.True(binding.AllDeployments);
+        Assert.Equal("access", binding.Name);
         var duplicate = await Client.PostAsJsonAsync(
             "/api/v1/secrets/canonical-binding/bindings",
             new
