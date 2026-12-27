@@ -109,6 +109,7 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
   } = useConsoleNavigation(registry, scopeKey, clearNotification)
   const introduction = useIntroduction(auth.userId, `${scopeKey}:${page}`)
   const introducing = Boolean(introduction.shown)
+  const showsMenu = introduction.shown?.steps[introduction.shown.index].inMenu
   const selectTenant = (id: string, keepPage = false) => {
     if (id === activeTenant?.id) return
     runGuarded(() => {
@@ -245,7 +246,10 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
 
   return (
     <AppContext.Provider value={services}>
-      <div className={`app-shell${menu ? '' : ' app-shell--no-menu'}`} onClick={openLink}>
+      <div
+        className={`app-shell${menu ? '' : ' app-shell--no-menu'}${showsMenu ? ' app-shell--show-menu' : ''}`}
+        onClick={openLink}
+      >
         <a className="skip-link" href="#app-content">
           Skip to content
         </a>

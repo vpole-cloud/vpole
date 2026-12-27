@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { IntroductionOffer } from './IntroductionOffer'
 import { SummaryPanel } from './SummaryPanel'
 import { ResourceGroupList } from './ResourceGroupList'
 import { WebServiceList } from './WebServiceList'
@@ -29,6 +30,7 @@ export function OverviewPage({ overview }: OverviewPageProps) {
     ['loading', 'failed'].includes(listState(overview, value)) ? '—' : String(value)
   return (
     <div className="overview-page">
+      <IntroductionOffer />
       <section className="hero-panel hero-panel--plain">
         <div className="hero-panel__main">
           <p className="hero-panel__eyebrow">Overview</p>

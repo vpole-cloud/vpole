@@ -19,6 +19,10 @@
 .introduction::backdrop {
   background: none;
 }
+/* The place of the card is not known before the dialog is open. The focus is already in it. */
+.introduction--opening {
+  opacity: 0;
+}
 .introduction--no-frame {
   background: var(--color-backdrop);
 }
@@ -33,7 +37,8 @@
   position: absolute;
   width: 330px;
   max-width: calc(100% - 24px);
-  max-height: calc(100% - 24px);
+  /* Never over the top band, which holds two of the elements. */
+  max-height: calc(100% - 80px);
   padding: var(--space-4);
   overflow-y: auto;
   border: 1px solid var(--color-control);
@@ -64,4 +69,16 @@
   display: flex;
   justify-content: end;
   gap: var(--space-2);
+}
+@media (max-width: 640px) {
+  .introduction .introduction__card {
+    inset: auto 12px 12px;
+    width: auto;
+    height: auto;
+    max-width: none;
+    margin: 0;
+  }
+  .introduction__shortcut {
+    display: none;
+  }
 }

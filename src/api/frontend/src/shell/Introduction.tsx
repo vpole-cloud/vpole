@@ -20,26 +20,33 @@ interface Placement {
   card?: { left: number; top: number }
 }
 
-/** Scrolls a low menu until the element is in sight above `bottom`. The page itself does not move. */
-function reveal(menu: HTMLElement, element: HTMLElement, bottom: number) {
+/** Scrolls a low menu until the element is in sight above `limit`. The page itself does not move. */
+function reveal(menu: HTMLElement, element: HTMLElement, limit: number) {
   const box = element.getBoundingClientRect()
-  if (box.top < cardEdge) menu.scrollTop += box.top - cardEdge
-  else if (box.bottom > bottom - cardEdge && box.height <= bottom - 2 * cardEdge)
-    menu.scrollTop += box.bottom - bottom + cardEdge
+  if (box.top < edge) menu.scrollTop += box.top - edge
+  else if (box.bottom > limit) {
+    // The whole menu can be higher than the space for it; then its beginning has to be in sight.
+    const fits = box.height <= limit - edge
+    if (fits || box.top > limit / 2) menu.scrollTop += Math.min(box.bottom - limit, box.top - edge)
+  }
 }
 
-function place(part: ShellPart, card: HTMLElement): Placement | null {
+/** Undefined until the dialog is open, and null when the element of the step is gone. */
+function place(part: ShellPart, card: HTMLElement): Placement | null | undefined {
+  const cardBox = card.getBoundingClientRect()
+  if (!cardBox.height) return undefined
   const element = [...findShellParts(part)].find((item) => item.getClientRects().length > 0)
   if (!element) return null
   const menu = element.closest<HTMLElement>('[data-shell-part="menu"]')
-  const cardBox = card.getBoundingClientRect()
   const narrow = window.matchMedia('(max-width: 640px)').matches
-  if (menu) reveal(menu, element, narrow ? cardBox.top : window.innerHeight)
+  // The card must not cover the element.
+  const limit = narrow ? cardBox.top - 2 * edge : window.innerHeight - edge
+  if (menu) reveal(menu, element, limit - framePadding)
   const box = element.getBoundingClientRect()
   const left = Math.max(edge, box.left - framePadding)
   const top = Math.max(edge, box.top - framePadding)
   const right = Math.min(window.innerWidth - edge, box.right + framePadding)
-  const bottom = Math.min(window.innerHeight - edge, box.bottom + framePadding)
+  const bottom = Math.min(limit, box.bottom + framePadding)
   const within = (value: number, size: number, available: number) =>
     Math.max(cardEdge, Math.min(value, available - size - cardEdge))
   return {
@@ -59,7 +66,7 @@ function place(part: ShellPart, card: HTMLElement): Placement | null {
  * that scrolls, so its place is read in every frame while the introduction is open.
  */
 function usePlacement(part: ShellPart, card: RefObject<HTMLElement | null>) {
-  const [placement, setPlacement] = useState<Placement | null>(null)
+  const [placement, setPlacement] = useState<Placement | null>()
   useLayoutEffect(() => {
     let request = 0
     const measure = () => {
@@ -93,6 +100,11 @@ export function Introduction({
   const textId = useId()
   const { part, title, text, shortcut } = steps[index]
   const last = index === steps.length - 1
+  useLayoutEffect(() => {
+    // The steps can scroll a low menu, which then returns to where it was.
+    const menus = [...findShellParts('menu')].map((menu) => ({ menu, top: menu.scrollTop }))
+    return () => menus.forEach(({ menu, top }) => (menu.scrollTop = top))
+  }, [])
   const placement = usePlacement(part, card)
   useModalDialog(dialog, next)
   useEffect(
@@ -110,7 +122,7 @@ export function Introduction({
   return (
     <dialog
       ref={dialog}
-      className={`introduction${placement ? '' : ' introduction--no-frame'}`}
+      className={`introduction${placement ? '' : placement === null ? ' introduction--no-frame' : ' introduction--opening'}`}
       aria-label="How the console works"
       aria-describedby={textId}
       onCancel={(event) => {

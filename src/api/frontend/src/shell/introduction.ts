@@ -16,6 +16,8 @@ export const findShellParts = (part: ShellPart) =>
 
 export interface IntroductionStep {
   part: ShellPart
+  /** The element is in the menu, which a narrow screen shows only for such a step. */
+  inMenu?: boolean
   title: string
   text: string
   /** Said only where a keyboard is likely. */
@@ -26,16 +28,19 @@ export interface IntroductionStep {
 export const introductionSteps: readonly IntroductionStep[] = [
   {
     part: 'tenant-menu',
+    inMenu: true,
     title: 'Tenant',
     text: 'A workspace with its own members, groups and resources. If you belong to several tenants, switch between them here.',
   },
   {
     part: 'navigation',
+    inMenu: true,
     title: 'Menu',
     text: 'The menu lists resources by type, from all the groups that you have access to.',
   },
   {
     part: 'view-resource-groups',
+    inMenu: true,
     title: 'Resource groups',
     text: 'A resource group keeps the parts of one application together. Every resource belongs to one group.',
   },
@@ -48,7 +53,7 @@ export const introductionSteps: readonly IntroductionStep[] = [
   {
     part: `view-${guideViewId}`,
     title: 'Guide',
-    text: 'Articles about each part of vPole. You can start this introduction here again.',
+    text: 'Articles that explain how vPole works. You can start this introduction again from there.',
   },
 ]
 

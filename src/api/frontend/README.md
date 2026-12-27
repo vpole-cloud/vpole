@@ -248,6 +248,20 @@ Write what the console does today, in plain English, and check every statement i
 control or changes a rule also changes the article that names it. State a limit in one article and link to it from the
 others.
 
+## Introduction
+
+The introduction explains the shell in a few steps. It starts only when a reader asks for it, on Overview or in the
+Guide, and it needs a tenant. It changes nothing and sends no request.
+
+- `shell/introduction.ts` holds the steps and remembers "Not now" and the end per user, in `localStorage`.
+- A step names its element with `shellPart`, an identifier on the element itself. Keep it when you change the look or
+  the words of the element. A step without its element is left out, so a lost identifier shows only in
+  `ui-tests/introduction.spec.ts`.
+- `shell/Introduction.tsx` is the dialog. It reads the place of the element in every frame while it is open.
+- A step of the menu has `inMenu`: on a narrow screen the shell then shows the menu under the dialog.
+
+A new modal dialog opens, closes and returns the focus through `ui/useModalDialog.ts`.
+
 ## Query, draft and mutation lifetimes
 
 Server metadata uses TanStack Query v5 through `src/data/useScopedQuery.ts`. Each authenticated
