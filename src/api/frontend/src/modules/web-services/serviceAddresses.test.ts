@@ -50,6 +50,7 @@ it.each([
 const service = (placement: object, lifecycle = 'Active') =>
   ({
     lifecycle,
+    exposure: { mode: 'Public' },
     placement: {
       desiredOperation: 'Apply',
       status: 'Reconciling',
@@ -86,6 +87,15 @@ it('says which address a failed release did not bring', () => {
   const failed = service({ status: 'Failed' })
   expect(addressState(old, failed, rollout)?.label).toBe('Set up')
   expect(addressState(added, failed, rollout)?.label).toBe('Not set up')
+})
+
+it('does not call an address of a private service set up, whatever its release came to', () => {
+  const own = (placement: object) => ({
+    ...service(placement),
+    exposure: { ...service({}).exposure, mode: 'Private' as const },
+  })
+  for (const placement of [{}, { status: 'Failed' }, { observedGeneration: 3 }])
+    expect(addressState(old, own(placement), rollout)?.label).toBe('Being removed')
 })
 
 it('says nothing that it does not know', () => {

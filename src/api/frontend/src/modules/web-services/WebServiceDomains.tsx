@@ -95,7 +95,10 @@ export function WebServiceDomains({
     },
   )
 
-  const mutation = useWebServiceMutation(`domains:${id}`, mayChange)
+  // Two, because an address can leave the list with the question about it: its refusal must not end up in the form.
+  const adding = useWebServiceMutation(`domains:${id}`, mayChange)
+  const removal = useWebServiceMutation(`domains:remove:${id}`, mayChange)
+  const busy = adding.busy || removal.busy
   const [draft, setDraft] = useState<AddressDraft | null>(null)
   const [tried, setTried] = useState(false)
   // Without the permission nobody could add or discard the draft.
@@ -141,7 +144,7 @@ export function WebServiceDomains({
   const close = () => {
     setDraft(null)
     setTried(false)
-    mutation.clearError()
+    adding.clearError()
     lostFocus.current = true
   }
   const afterChange = async (guard: () => void) => {
@@ -152,12 +155,8 @@ export function WebServiceDomains({
     guard()
     await invalidateWebServiceState(scope, [['domains']])
   }
-  /** A request without an answer can still have changed the addresses. */
-  const afterFailure = () => {
-    if (isCurrent()) void addresses.refresh()
-  }
   const add = (address: ReturnType<typeof editedAddress>) =>
-    void mutation
+    void adding
       .run(
         (signal) =>
           addWebServiceHostnameBinding(
@@ -182,9 +181,12 @@ export function WebServiceDomains({
           await afterChange(guard)
         },
       )
-      .catch(afterFailure)
+      // A request without an answer can still have changed the addresses.
+      .catch(() => {
+        if (isCurrent()) void addresses.refresh()
+      })
   const remove = (address: HostnameBinding) =>
-    void mutation
+    void removal
       .run(
         (signal) =>
           deleteWebServiceHostnameBinding(
@@ -202,7 +204,13 @@ export function WebServiceDomains({
           lostFocus.current = true
         },
       )
-      .catch(afterFailure)
+      .catch(async () => {
+        const left = isCurrent() ? await addresses.refresh() : null
+        // Somebody else removed it, or the answer to this request got lost.
+        if (!left || !isCurrent() || left.some(({ id }) => id === address.id)) return
+        notifications.publish(`${address.hostname} is removed from ${serviceName}.`)
+        lostFocus.current = true
+      })
   const staying = listed.filter((address) => address.id !== removing?.id)
 
   return (
@@ -243,9 +251,9 @@ export function WebServiceDomains({
                   {removable(address) && (
                     <Button
                       aria-label={`Remove ${address.hostname}`}
-                      disabled={mutation.busy}
+                      disabled={busy}
                       onClick={() => {
-                        mutation.clearError()
+                        removal.clearError()
                         setRemovingId(address.id)
                       }}
                     >
@@ -278,13 +286,12 @@ export function WebServiceDomains({
             zones={choices}
             listed={listed}
             tried={tried}
-            busy={mutation.busy}
-            // The question about a removal shows its own refusal.
-            error={removing ? null : mutation.error}
+            busy={busy}
+            error={adding.error}
             obstacle={obstacle}
             zonesPage={canReserve ? zonesPage : null}
             onChange={(next) => {
-              mutation.clearError()
+              adding.clearError()
               setDraft({ ...draft, ...next })
             }}
             onAdd={(address) => {
@@ -301,7 +308,7 @@ export function WebServiceDomains({
               ref={addButton}
               type="button"
               className="button"
-              disabled={loading || mutation.busy}
+              disabled={loading || busy}
               onClick={() => setDraft(emptyAddress)}
             >
               Add an address
@@ -313,10 +320,10 @@ export function WebServiceDomains({
         <ConfirmationDialog
           title={`Remove ${removing.hostname}?`}
           confirmLabel="Remove address"
-          busy={mutation.busy}
-          failure={mutation.error instanceof Error ? mutation.error.message : null}
+          busy={removal.busy}
+          failure={removal.error instanceof Error ? removal.error.message : null}
           onCancel={() => {
-            mutation.clearError()
+            removal.clearError()
             setRemovingId(null)
           }}
           onConfirm={() => remove(removing)}

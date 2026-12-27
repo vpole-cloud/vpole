@@ -46,12 +46,14 @@ export const isAddressName = (name: string) =>
  */
 export function addressState(
   { createdAtUtc }: Pick<HostnameBinding, 'createdAtUtc'>,
-  { lifecycle, placement }: Pick<WebService, 'lifecycle' | 'placement'>,
+  { lifecycle, placement, exposure }: Pick<WebService, 'lifecycle' | 'placement' | 'exposure'>,
   changes: Pick<WebServiceChangePage, 'items' | 'nextCursor'> | null,
 ): { label: string; tone: StatusTone } | null {
   if (lifecycle === 'AwaitingFirstArtifact')
     return { label: 'Waits for the first build', tone: 'neutral' }
   if (!placement || placement.desiredOperation === 'Delete') return null
+  // The list keeps the address until the private release has succeeded, but the cluster loses it before.
+  if (exposure.mode === 'Private') return { label: 'Being removed', tone: 'info' }
   const { kind, label } = deploymentStatus(placement)
   if (label === 'Deployed') return { label: 'Set up', tone: 'done' }
   if (!changes) return null

@@ -273,6 +273,76 @@ test('right after an address is added, no press on another one gets lost', async
   await expect.poll(() => api.requestsTo('DELETE', `${changes}/${own.id}`).length).toBe(1)
 })
 
+for (const draft of ['with', 'without'] as const)
+  test(`a removal that somebody else was faster with leaves no error behind, ${draft} a new address`, async ({
+    page,
+    api,
+  }) => {
+    world(api)
+    api.on('DELETE', `${changes}/${own.id}`, () => {
+      api.json('GET', list, [generated])
+      return {
+        status: 404,
+        body: { title: 'Not found', status: 404, code: 'domains.hostname.not-found' },
+      }
+    })
+    await page.goto(settingsPage)
+    if (draft === 'with') {
+      await addButton(page).click()
+      await nameField(page).fill('pay')
+    }
+    await page.getByRole('button', { name: `Remove ${own.hostname}` }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove address' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByText(`${own.hostname} is removed from checkout.`)).toBeVisible()
+    if (draft === 'without') await addButton(page).click()
+    await expect(nameField(page)).toHaveValue(draft === 'with' ? 'pay' : '')
+    await expect(domains(page).getByRole('alert')).toHaveCount(0)
+
+    // The next refusal of an address is shown again.
+    await nameField(page).fill('pay')
+    api.on('POST', changes, () => ({
+      status: 409,
+      body: { title: 'Taken', status: 409, code: 'domains.hostname.already-bound' },
+    }))
+    await nameField(page).press('Enter')
+    await expect(nameField(page)).toHaveAttribute('aria-invalid', 'true')
+  })
+
+test('a new address goes away with the permission to add it', async ({ page, api, realtime }) => {
+  world(api)
+  await realtime.enable()
+  await page.goto(settingsPage)
+  await addButton(page).click()
+  await nameField(page).fill('pay')
+  const sections = page.getByTestId('section-links')
+  await expect(sections).toContainText('unsaved changes')
+
+  memberOf(api, { ...alpha, role: 'Viewer' })
+  await realtime.change({ topic: 'tenant-access', resourceId: ada.subject })
+  await expect(newAddress(page)).toHaveCount(0)
+  await expect(addButton(page)).toHaveCount(0)
+  await expect(row(page, own.hostname)).toBeVisible()
+  await expect(sections).not.toContainText('unsaved changes')
+})
+
+for (const [what, path] of [
+  ['zones', '/api/v1/domain-zones'],
+  ['addresses', list],
+] as const)
+  test(`a failed read of the ${what} is shown and can be repeated`, async ({ page, api }) => {
+    world(api)
+    api.problem('GET', path, 503, { detail: 'Not now.' })
+    await page.goto(settingsPage)
+    const again = domains(page).getByRole('button', { name: 'Try again' })
+    await expect(again).toBeVisible()
+    world(api)
+    await again.click()
+    await expect(again).toHaveCount(0)
+    await expect(row(page, own.hostname)).toBeVisible()
+    await expect(addButton(page)).toBeEnabled()
+  })
+
 test('the question about the only address says that none stays', async ({ page, api }) => {
   world(api, { addresses: [own] })
   await page.goto(settingsPage)
