@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using System.Net;
 using k8s;
 using k8s.Models;
@@ -39,6 +40,12 @@ public sealed class ResourceDeploymentDeletionTests(
     private const string DeploymentId = "507f1f77bcf86cd799439068";
     private const string Namespace = "pole-deletion-test";
     private const string PolicyName = $"pole-egress-{DeploymentId}";
+    private const string MetricsPolicyName = $"pole-telemetry-metrics-{DeploymentId}";
+
+    private static readonly DeploymentTargetNetworkSourceDto Collector = new DeploymentTargetPodNetworkSourceDto(
+        "telemetry",
+        ImmutableDictionary<string, string>.Empty.Add("app.kubernetes.io/component", "agent"));
+
     private static readonly ResourceTypeId Type = ResourceTypeId.Create("pole/test-resource");
 
     private readonly FakeKubernetesApi _api = new FakeKubernetesApi().AddNamespace(Namespace);
@@ -47,6 +54,7 @@ public sealed class ResourceDeploymentDeletionTests(
     private readonly ResourceDeploymentMetrics _metrics = new();
     private readonly ResourceDeploymentSettings _settings = new();
     private EnsureRuntimeCellIngressBaselineOutcome _baseline = new RuntimeCellIngressBaselineReady();
+    private DeploymentTargetNetworkSourceDto? _collector = Collector;
     private long _targetRevision = 1;
     private k8s.Kubernetes _kubernetes = null!;
     private ServiceProvider _services = null!;
@@ -105,6 +113,7 @@ public sealed class ResourceDeploymentDeletionTests(
     {
         await ReconcileAsync();
         Assert.NotEmpty(Policy()!.Spec.Egress);
+        Assert.NotEmpty(MetricsPolicy()!.Spec.Ingress);
         await RequestDeletionAsync();
         _api.Fail(request => request.Is("delete", "networkpolicies"), HttpStatusCode.InternalServerError);
 
@@ -119,14 +128,53 @@ public sealed class ResourceDeploymentDeletionTests(
 
         Assert.IsType<DeletedResourceDeploymentState>((await LoadAsync()).State);
         Assert.Null(Policy());
+        Assert.Null(MetricsPolicy());
+    }
+
+    [Fact]
+    public async Task CollectorAddedToTheTarget_ReachesARunningDeploymentWithItsNextCheck()
+    {
+        _collector = null;
+        await ReconcileAsync();
+        Assert.IsType<AppliedResourceDeploymentState>((await LoadAsync()).State);
+        Assert.Null(MetricsPolicy());
+
+        _collector = Collector;
+        _targetRevision = 2;
+        await RecoverAsync();
+        await ReconcileAsync();
+
+        Assert.Equal("9187", Assert.Single(Assert.Single(MetricsPolicy()!.Spec.Ingress).Ports).Port.Value);
+    }
+
+    [Fact]
+    public async Task Workload_IsNotAppliedWhenItsMetricsPolicyBelongsToSomebodyElse()
+    {
+        await _kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
+            new V1NetworkPolicy
+            {
+                Metadata = new V1ObjectMeta { Name = MetricsPolicyName },
+                Spec = new V1NetworkPolicySpec { PodSelector = new V1LabelSelector(), PolicyTypes = ["Ingress"] },
+            },
+            Namespace);
+
+        await ReconcileAsync();
+
+        var failed = Assert.IsType<FailedResourceDeploymentState>((await LoadAsync()).State);
+        Assert.Equal("MetricsPolicyReconciliationFailed", failed.FailureCode);
+        Assert.False(failed.Retryable);
+        Assert.Equal(0, _adapter.Applied);
     }
 
     /// <summary>A server loses its claim while its write is on its way, and another one finishes the deletion.</summary>
     [Theory]
-    [InlineData("create")]
-    [InlineData("update")]
-    [InlineData("replace-existing")]
-    public async Task WriteThatArrivesAfterTheWholeDeletion_NeitherOpensNorLeavesAPolicy(string write)
+    [InlineData("create", PolicyName)]
+    [InlineData("update", PolicyName)]
+    [InlineData("replace-existing", PolicyName)]
+    [InlineData("create", MetricsPolicyName)]
+    [InlineData("update", MetricsPolicyName)]
+    [InlineData("replace-existing", MetricsPolicyName)]
+    public async Task WriteThatArrivesAfterTheWholeDeletion_NeitherOpensNorLeavesAPolicy(string write, string policy)
     {
         if (write == "replace-existing")
         {
@@ -136,7 +184,9 @@ public sealed class ResourceDeploymentDeletionTests(
         }
 
         var applied = _adapter.Applied;
-        var gate = _api.Gate(request => request.Is(write == "create" ? "create" : "update", "networkpolicies"));
+        var gate = _api.Gate(request =>
+            request.Is(write == "create" ? "create" : "update", "networkpolicies") &&
+            (string?)request.Json!["metadata"]!["name"] == policy);
         var late = ReconcileAsync();
         await gate.Reached.WaitAsync(TimeSpan.FromSeconds(20));
         await RequestDeletionAsync();
@@ -144,11 +194,13 @@ public sealed class ResourceDeploymentDeletionTests(
         await ReconcileAsync();
         Assert.IsType<DeletedResourceDeploymentState>((await LoadAsync()).State);
         Assert.Null(Policy());
+        Assert.Null(MetricsPolicy());
 
         gate.Release();
         await late;
 
         Assert.Null(Policy());
+        Assert.Null(MetricsPolicy());
         Assert.Equal(applied, _adapter.Applied);
         Assert.IsType<DeletedResourceDeploymentState>((await LoadAsync()).State);
     }
@@ -203,6 +255,8 @@ public sealed class ResourceDeploymentDeletionTests(
 
     private V1NetworkPolicy? Policy() => _api.Get<V1NetworkPolicy>(Namespace, PolicyName);
 
+    private V1NetworkPolicy? MetricsPolicy() => _api.Get<V1NetworkPolicy>(Namespace, MetricsPolicyName);
+
     private Task<ResourceDeployment> LoadAsync() =>
         Fixture.DbContext.ResourceDeployments.Find(item => item.Id == DeploymentId).SingleAsync();
 
@@ -238,6 +292,9 @@ public sealed class ResourceDeploymentDeletionTests(
                 session, writes,
                 ct) => Fixture.StoreOutboxWrites(session, writes, ct));
         EnsureRuntimeCellIngressBaseline baseline = (_, _) => Task.FromResult(_baseline);
+        LoadPolicyDeployment loadDeployment
+            = new MongoLoadPolicyDeployment(Fixture.DbContext.ResourceDeployments).InvokeAsync;
+        LookupDeploymentTarget lookupTarget = (id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target(id));
         return new ResourceDeploymentReconciler(
             new ClaimResourceDeploymentOperation(
                 Fixture.DbContext.ResourceDeployments,
@@ -252,14 +309,16 @@ public sealed class ResourceDeploymentDeletionTests(
                 _clock).InvokeAsync,
             _scope.ServiceProvider.GetRequiredService<LoadResourcePlacement>(),
             _ => (_adapter, ResourcePlacementCapability.SingleTarget),
-            (id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target(id)),
+            lookupTarget,
             baseline,
             new KubernetesResourceEgressPolicyManager(
-                new KubernetesResourcePolicyWriter(
-                    new MongoLoadPolicyDeployment(Fixture.DbContext.ResourceDeployments).InvokeAsync,
-                    (id, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target(id)),
-                    baseline,
-                    provider)).InvokeAsync,
+                new KubernetesResourcePolicyWriter(loadDeployment, lookupTarget, baseline, provider)).InvokeAsync,
+            new KubernetesResourceIngressPolicyManager(
+                loadDeployment,
+                lookupTarget,
+                baseline,
+                provider,
+                new ResourceIngressPolicyCatalog([])).InvokeMetricsAsync,
             new KubernetesResourcePolicyRemover(baseline, provider).InvokeAsync,
             _metrics,
             NullLogger<ResourceDeploymentReconciler>.Instance);
@@ -272,7 +331,16 @@ public sealed class ResourceDeploymentDeletionTests(
         {
             Id = id,
             Enabled = true,
-            WorkloadConfiguration = target.WorkloadConfiguration with { Revision = _targetRevision },
+            WorkloadConfiguration = target.WorkloadConfiguration with
+            {
+                Revision = _targetRevision,
+                NetworkSources = new DeploymentTargetNetworkSourcesDto(
+                    _collector is null
+                        ? ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty
+                        : ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty.Add(
+                            "telemetry/collector",
+                            _collector)),
+            },
             NetworkPolicy = new DeploymentTargetNetworkPolicyDto(
                 NetworkPolicyEnforcementStatus.Supported,
                 NetworkPolicyReadiness.EnforcementAttested,
@@ -298,6 +366,11 @@ public sealed class ResourceDeploymentDeletionTests(
             ResourceDeploymentReconciliationContext context,
             CancellationToken cancellationToken = default) => Task.FromResult(
             ResourceEgressRules.None with { PeerTcpPorts = [NetworkPort.Create(5432)] });
+
+        public Task<ImmutableList<NetworkPort>> ResolveMetricsPortsAsync(
+            ResourceDeploymentReconciliationContext context,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<ImmutableList<NetworkPort>>([NetworkPort.Create(9187)]);
 
         public Task<ResourceDeploymentAdapterResult> ApplyAsync(
             ResourceDeploymentReconciliationContext context,

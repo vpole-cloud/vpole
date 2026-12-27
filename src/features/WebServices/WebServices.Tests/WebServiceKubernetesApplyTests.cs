@@ -76,6 +76,53 @@ public sealed class WebServiceKubernetesApplyTests
         Assert.DoesNotContain(api.Requests.Skip(before), request => request.Verb is "delete" or "deletecollection");
     }
 
+    /// <summary>The cluster refuses a Service without ports; a service without ports and metrics waits for #427.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Removing_the_metrics_setting_removes_its_path_and_port_from_the_Service(bool hasPortMappings)
+    {
+        var api = CreateApi();
+        using var client = api.CreateClient();
+        var subject = Subject();
+        var spec = subject.WebService.Spec;
+        var with = WithMetrics(new WebServiceMetrics(9464, WebServiceMetrics.DefaultPath));
+        Assert.IsType<WebServiceKubernetesApplied>(
+            (await WebServiceKubernetesResourceManager.ApplyAsync(client, with, Metadata("release-1"))).Value);
+        var before = api.Get<V1Service>(Namespace, with.ServiceName)!;
+        Assert.Equal(WebServiceMetrics.DefaultPath, before.Metadata.Annotations[PoleMetadataKeys.MetricsPath]);
+        Assert.Equal(hasPortMappings ? 80 : 9464, Assert.Single(before.Spec.Ports).Port);
+
+        Assert.IsType<WebServiceKubernetesApplied>(
+            (await WebServiceKubernetesResourceManager.ApplyAsync(client, WithMetrics(null), Metadata("release-2")))
+            .Value);
+
+        var after = api.Get<V1Service>(Namespace, with.ServiceName)!;
+        Assert.DoesNotContain(PoleMetadataKeys.MetricsPath, after.Metadata.Annotations?.Keys ?? []);
+        Assert.Equal(hasPortMappings ? [80] : [], (after.Spec.Ports ?? []).Select(port => port.Port));
+        return;
+
+        WebServiceInKubernetes WithMetrics(WebServiceMetrics? metrics)
+        {
+            // Only a private service may have no port mappings.
+            return subject with
+            {
+                IngressConfiguration = hasPortMappings ? subject.IngressConfiguration : null,
+                WebService = subject.WebService with
+                {
+                    Exposure = hasPortMappings
+                        ? subject.WebService.Exposure
+                        : WebServiceExposure.Create(WebServiceExposureMode.Private),
+                    Spec = spec with
+                    {
+                        Metrics = metrics,
+                        Config = hasPortMappings ? spec.Config : spec.Config with { PortMappings = [] },
+                    },
+                },
+            };
+        }
+    }
+
     [Fact]
     public async Task Unreachable_target_fails_without_touching_the_healthy_target_and_a_retry_succeeds()
     {

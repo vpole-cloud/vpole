@@ -45,6 +45,14 @@ public interface IResourceDeploymentAdapter
         ResourceDeploymentReconciliationContext context,
         CancellationToken cancellationToken = default) => Task.FromResult(ResourceEgressRules.None);
 
+    /// <summary>
+    ///     The TCP ports with metrics that this deployment declares. The telemetry collector of the target reaches them,
+    ///     and nobody else does. The default suits a workload without metrics.
+    /// </summary>
+    Task<ImmutableList<NetworkPort>> ResolveMetricsPortsAsync(
+        ResourceDeploymentReconciliationContext context,
+        CancellationToken cancellationToken = default) => Task.FromResult(ImmutableList<NetworkPort>.Empty);
+
     Task<ResourceDeploymentAdapterResult> ApplyAsync(
         ResourceDeploymentReconciliationContext context,
         CancellationToken cancellationToken = default);

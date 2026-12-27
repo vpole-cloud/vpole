@@ -59,7 +59,7 @@ After envelope-encryption initialization and database migrations, startup runs a
 
 Bootstrap network sources are explicit under `DeploymentTargets:Bootstrap:WorkloadConfiguration:NetworkSources`.
 `Pods` maps each provider-owned source name (for example, `public-ingress`,
-`functions/gateway`, `seaweedfs/operator`, or `postgres/operator`) to a required namespace and nonempty pod-label map.
+`functions/gateway`, `seaweedfs/operator`, `postgres/operator`, or `telemetry/collector`) to a required namespace and nonempty pod-label map.
 `Cidrs` maps source names to a canonical
 IPv4 or IPv6 CIDR; validation rejects the unrestricted `/0` prefix, and the administrator
 must limit the range to the required CNI-visible source addresses. A purpose may occur in
@@ -97,6 +97,41 @@ they are not alternate identities. CIDR sources identify addresses visible to th
 may differ from the original sender after NAT. Configure only the addresses actually required
 by the cluster's routing path. Tenant available-target metadata reports readiness, not these
 platform source identities.
+
+### Telemetry collector
+
+The network source `telemetry/collector` names the pods that scrape metrics, which are the agent of the
+[collector chart](../infrastructure/telemetry-collector/README.md):
+
+```json
+{
+    "telemetry/collector": {
+        "Namespace": "vpole-telemetry",
+        "PodLabels": {
+            "app.kubernetes.io/instance": "vpole-telemetry",
+            "app.kubernetes.io/component": "agent"
+        }
+    }
+}
+```
+
+vPole then writes one more NetworkPolicy for each deployment with metrics. It opens these TCP ports to that source and
+to nobody else:
+
+| Resource    | Ports                                                                                              |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| PostgreSQL  | 9187                                                                                               |
+| Redis       | 9121                                                                                               |
+| SeaweedFS   | 9324 (master), 9325 (volume), 9326 (filer), 9327 (S3 gateway)                                      |
+| Web service | The port of its [metrics setting](../src/features/WebServices/README.md#metrics-and-opentelemetry) |
+| Function    | None                                                                                               |
+
+The policy selects all pods of the deployment, so the four SeaweedFS ports are open on every SeaweedFS pod. The internal
+PostgreSQL cluster of a replicated SeaweedFS does not listen on them, and its own metrics port stays closed.
+
+Without the source, vPole creates no such policy, and deployments work as before. When you add, change or remove the
+source, each running deployment follows with its next regular check, after about five minutes. A removed source is
+therefore not cut off at once.
 
 ### Network destinations
 

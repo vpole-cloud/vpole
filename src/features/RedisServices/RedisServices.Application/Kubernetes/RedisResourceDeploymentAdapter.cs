@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.RedisServices.Application.Common;
@@ -8,6 +9,7 @@ using Pole.Features.RedisServices.Application.Services;
 using Pole.Features.RedisServices.Contracts;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Workloads;
 
 namespace Pole.Features.RedisServices.Application.Kubernetes;
 
@@ -16,6 +18,10 @@ public sealed class RedisResourceDeploymentAdapter(
     IKubernetesClientProvider kubernetesClientProvider
 ) : IResourceDeploymentAdapter
 {
+    public Task<ImmutableList<NetworkPort>> ResolveMetricsPortsAsync(
+        ResourceDeploymentReconciliationContext context,
+        CancellationToken cancellationToken = default) => Task.FromResult(RedisTelemetry.Resource.Sources.MetricsPorts);
+
     public async Task<ResourceDeploymentAdapterResult> ApplyAsync(
         ResourceDeploymentReconciliationContext context,
         CancellationToken cancellationToken = default)

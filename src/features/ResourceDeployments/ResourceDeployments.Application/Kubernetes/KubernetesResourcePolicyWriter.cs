@@ -27,9 +27,11 @@ internal enum ResourcePolicyWriteOutcome
 
 /// <param name="Policy">The policy to write, carrying the target revision that it was resolved from.</param>
 /// <param name="AllowsTraffic">Whether the policy opens anything; a closed policy needs no ready cell.</param>
+/// <param name="CreatesClosed">Whether a missing policy is created although it opens nothing.</param>
 internal sealed record ResolvedResourcePolicy(
     V1NetworkPolicy Policy,
-    bool AllowsTraffic
+    bool AllowsTraffic,
+    bool CreatesClosed = true
 );
 
 /// <summary>
@@ -72,7 +74,8 @@ internal sealed class KubernetesResourcePolicyWriter(
         if (identity.TargetWorkloadConfigurationRevision > targetRevision)
             return ResourcePolicyWriteOutcome.StaleRevision;
 
-        var (desired, allowTraffic) = resolve(deployment, target);
+        var (desired, allowTraffic, createsClosed) = resolve(deployment, target);
+        var mayBeMissing = closing || (!allowTraffic && !createsClosed);
         if (allowTraffic)
         {
             if (!target.NetworkPolicy.AllowsWorkloads)
@@ -111,7 +114,7 @@ internal sealed class KubernetesResourcePolicyWriter(
 
                 desired.Metadata.ResourceVersion = null;
                 // A missing policy already allows nothing, so closing it needs no create.
-                var created = closing ? null : await TryCreateClosedAsync(kubernetes, desired, cancellationToken);
+                var created = mayBeMissing ? null : await TryCreateClosedAsync(kubernetes, desired, cancellationToken);
                 if (created is not null)
                 {
                     if (!await StillCurrentAsync(identity, closing, targetRevision, allowTraffic, cancellationToken))
@@ -138,7 +141,7 @@ internal sealed class KubernetesResourcePolicyWriter(
                     catch (HttpOperationException exception) when (exception.Response?.StatusCode ==
                                                                    HttpStatusCode.NotFound)
                     {
-                        if (closing)
+                        if (mayBeMissing)
                             return ResourcePolicyWriteOutcome.Applied;
                         continue;
                     }

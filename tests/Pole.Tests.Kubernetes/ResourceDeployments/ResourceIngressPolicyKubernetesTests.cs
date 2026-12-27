@@ -6,6 +6,7 @@ using k8s;
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.ResourceDeployments.Application.Common;
 using Pole.Features.ResourceDeployments.Application.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
@@ -74,7 +75,7 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
     public async Task BaselineAndPublicPolicies_EnforceSelectedSourcesAndPorts_AndRevokeTraffic()
     {
         using var timing = Timings.Measure("kubernetes.policy.scenario");
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(6));
         var ct = timeout.Token;
         var peer = new PeerNamespace(clusterFixture, Timings);
         await using var peerCleanup = Timings.MeasureDisposal(peer, "kubernetes.peer.dispose");
@@ -86,6 +87,12 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         await CreatePodAsync(
             "spoofed",
             new Dictionary<string, string> { ["test-source"] = "selected" },
+            null,
+            ct,
+            peer.Name);
+        await CreatePodAsync(
+            "spoofed-agent",
+            new Dictionary<string, string> { ["test-source"] = "agent" },
             null,
             ct,
             peer.Name);
@@ -113,6 +120,12 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
             null,
             ct,
             clients.Name);
+        await CreatePodAsync(
+            "agent",
+            new Dictionary<string, string> { ["test-source"] = "agent" },
+            null,
+            ct,
+            clients.Name);
         var app = await CreatePodAsync(
             "application",
             new Dictionary<string, string>
@@ -122,7 +135,8 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
                 ["vpole.cloud/resource-deployment-id"] = DeploymentId,
             },
             8080,
-            ct);
+            ct,
+            otherPorts: [9324, 9325, 9999]);
         var solver = await CreatePodAsync(
             "solver",
             new Dictionary<string, string>
@@ -142,6 +156,11 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         }
 
         await WaitForTrafficAsync("spoofed", app, 8080, allowed: true, ct, peer.Name);
+        foreach (var metricsPort in new[] { 9324, 9325, 9999 })
+        {
+            await WaitForTrafficAsync("agent", app, metricsPort, allowed: true, ct, clients.Name);
+            await WaitForTrafficAsync("spoofed-agent", app, metricsPort, allowed: true, ct, peer.Name);
+        }
 
         var provider = new FixedClientProvider(Kubernetes);
         var baseline = new KubernetesRuntimeCellNamespaceManager(provider);
@@ -154,7 +173,10 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         var source = new DeploymentTargetPodNetworkSourceDto(
             clients.Name,
             ImmutableDictionary<string, string>.Empty.Add("test-source", "selected"));
-        var target = TargetConfiguration(source);
+        var collector = new DeploymentTargetPodNetworkSourceDto(
+            clients.Name,
+            ImmutableDictionary<string, string>.Empty.Add("test-source", "agent"));
+        var target = TargetConfiguration(source, collector);
         var writer = new KubernetesResourceIngressPolicyManager(
             (_, _) => Task.FromResult<ResourceDeployment?>(deployment),
             (_, _) => Task.FromResult<LookupDeploymentTargetOutcome>(target),
@@ -189,7 +211,26 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         await ApplyAsync(appRequest);
         await WaitForTrafficAsync("selected", app, 8080, allowed: true, ct, clients.Name);
 
-        // The application pod still runs while its policies are removed, one of them still open.
+        // The telemetry collector reaches every metrics port and nothing else, and nobody else reaches them.
+        await ApplyMetricsAsync(9324, 9325);
+        foreach (var metricsPort in new[] { 9324, 9325 })
+        {
+            await WaitForTrafficAsync("agent", app, metricsPort, allowed: true, ct, clients.Name);
+            await WaitForTrafficAsync("selected", app, metricsPort, allowed: false, ct, clients.Name);
+            await WaitForTrafficAsync("spoofed-agent", app, metricsPort, allowed: false, ct, peer.Name);
+        }
+
+        await WaitForTrafficAsync("agent", app, 9999, allowed: false, ct, clients.Name);
+        await WaitForTrafficAsync("agent", app, 8080, allowed: false, ct, clients.Name);
+        await ApplyMetricsAsync(9325);
+        await WaitForTrafficAsync("agent", app, 9324, allowed: false, ct, clients.Name);
+        await WaitForTrafficAsync("agent", app, 9325, allowed: true, ct, clients.Name);
+        await ApplyMetricsAsync();
+        await WaitForTrafficAsync("agent", app, 9325, allowed: false, ct, clients.Name);
+        await ApplyMetricsAsync(9324, 9325);
+        await WaitForTrafficAsync("agent", app, 9324, allowed: true, ct, clients.Name);
+
+        // The application pod still runs while its policies are removed, two of them still open.
         var remover = new KubernetesResourcePolicyRemover(
             async (_, cancellationToken) =>
             {
@@ -209,7 +250,14 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
             remaining.Items.Select(policy => policy.Metadata.Name).Order(StringComparer.Ordinal));
         await WaitForTrafficAsync("selected", app, 8080, allowed: false, ct, clients.Name);
         await WaitForTrafficAsync("selected", solver, 8089, allowed: false, ct, clients.Name);
+        await WaitForTrafficAsync("agent", app, 9324, allowed: false, ct, clients.Name);
         return;
+
+        async Task ApplyMetricsAsync(params int[] ports) => Assert.IsType<ResourceIngressPolicyApplied>(
+            (await writer.InvokeMetricsAsync(
+                deployment.ToReconciliationSnapshot(),
+                [.. ports.Select(NetworkPort.Create)],
+                ct)).Value);
 
         async Task ApplyAsync(ResourceIngressPolicyRequest request)
         {
@@ -227,12 +275,15 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
         Dictionary<string, string> labels,
         int? port,
         CancellationToken ct,
-        string? kubernetesNamespace = null)
+        string? kubernetesNamespace = null,
+        params int[] otherPorts)
     {
         using var timing = Timings.Measure("kubernetes.pod.create-and-ready");
         var podNamespace = kubernetesNamespace ?? NamespaceName;
         var command = port is { } number
-            ? $"mkdir -p /tmp/www; echo pole-network-test >/tmp/www/index.html; exec httpd -f -p {number} -h /tmp/www"
+            ? "mkdir -p /tmp/www; echo pole-network-test >/tmp/www/index.html; " +
+            string.Concat(otherPorts.Select(other => $"httpd -p {other} -h /tmp/www; ")) +
+            $"exec httpd -f -p {number} -h /tmp/www"
             : "exec sleep 600";
         await Kubernetes.CoreV1.CreateNamespacedPodAsync(
             new V1Pod
@@ -366,7 +417,8 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
             CreatedAtUtc = DateTime.UtcNow,
         });
 
-    private static DeploymentTargetLookupDto TargetConfiguration(DeploymentTargetNetworkSourceDto source) => new(
+    private static DeploymentTargetLookupDto
+        TargetConfiguration(DeploymentTargetNetworkSourceDto source, DeploymentTargetNetworkSourceDto collector) => new(
         TargetId,
         "Target",
         "cluster",
@@ -376,7 +428,9 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
             1,
             new DeploymentTargetIngressConfigurationLookupDto("traefik", "issuer", "example.test"),
             new DeploymentTargetNetworkSourcesDto(
-                ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty.Add("public-ingress", source)),
+                ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty
+                    .Add("public-ingress", source)
+                    .Add("telemetry/collector", collector)),
             DeploymentTargetNetworkDestinationsDto.None),
         1,
         true,

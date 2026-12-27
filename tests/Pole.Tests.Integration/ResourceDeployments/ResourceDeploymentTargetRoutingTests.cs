@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Hangfire;
+using Hangfire.Storage;
 using k8s;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,6 +16,8 @@ using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.ResourceGroups.Domain;
+using Pole.Features.Telemetry.Application;
+using Pole.Features.Telemetry.Contracts;
 using Pole.Tests.Integration.DeploymentTargets;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -153,6 +157,9 @@ public sealed class ResourceDeploymentTargetRoutingTests(
             },
             (
                 _, _,
+                _) => Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied()),
+            (
+                _, _,
                 _) => throw new InvalidOperationException("An apply must not remove network policies."),
             metrics,
             NullLogger<ResourceDeploymentReconciler>.Instance);
@@ -279,6 +286,9 @@ public sealed class ResourceDeploymentTargetRoutingTests(
             (_, _) => Task.FromResult(egressOutcome),
             (
                 _, _,
+                _) => Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied()),
+            (
+                _, _,
                 _) => throw new InvalidOperationException("An apply must not remove network policies."),
             metrics,
             NullLogger<ResourceDeploymentReconciler>.Instance);
@@ -299,6 +309,37 @@ public sealed class ResourceDeploymentTargetRoutingTests(
             1L,
             await Fixture.DbContext.CountAllOutboxMessagesAsync(
                 "pole.resource-deployments/v1/resource-deployment-failed"));
+    }
+
+    /// <summary>The collector scrapes the declared ports, so an adapter that opens others leaves metrics out.</summary>
+    [Fact]
+    public async Task Adapters_OpenTheDeclaredMetricsPorts()
+    {
+        await using var services = TestServiceProviderFactory.Create(
+            Fixture,
+            registrations => registrations.AddSingleton<JobStorage, UnusedJobStorage>());
+        // The startup check, with the registrations of all service kinds.
+        services.ValidateTelemetrySources();
+        await using var scope = services.CreateAsyncScope();
+        var resolve = scope.ServiceProvider.GetRequiredService<ResolveResourceDeploymentAdapter>();
+        var opened = new Dictionary<string, int[]>();
+        foreach (var resource in services.GetServices<BindableTelemetryResource>())
+        {
+            if (resource.Sources.Metrics is not FixedMetricsEndpoints)
+                continue;
+            // The answer of these types does not depend on the deployment.
+            var ports = await resolve(resource.ResourceType.Value).Adapter.ResolveMetricsPortsAsync(null!);
+            opened[resource.DeclarationKind] = [.. ports.Select(port => port.Value)];
+        }
+
+        Assert.Equal(
+            new Dictionary<string, int[]>
+            {
+                ["PostgresCluster"] = [9187],
+                ["RedisService"] = [9121],
+                ["SeaweedFSService"] = [9324, 9325, 9326, 9327],
+            },
+            opened);
     }
 
     private static Task<LookupDeploymentTargetOutcome> LookupTarget(
@@ -350,6 +391,13 @@ public sealed class ResourceDeploymentTargetRoutingTests(
         {
             Host = $"http://{host}",
         });
+
+    /// <summary>The SeaweedFS adapter needs a storage for its locks, but does not take one here.</summary>
+    private sealed class UnusedJobStorage : JobStorage
+    {
+        public override IMonitoringApi GetMonitoringApi() => throw new NotSupportedException();
+        public override IStorageConnection GetConnection() => throw new NotSupportedException();
+    }
 
     private sealed record ReconciliationCapabilities(
         ClaimResourceDeployment Claim,

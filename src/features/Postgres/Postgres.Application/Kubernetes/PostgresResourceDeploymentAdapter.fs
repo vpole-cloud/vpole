@@ -5,6 +5,7 @@ namespace Pole.Features.Postgres.Application.Kubernetes
 
 open System
 open System.Collections.Immutable
+open System.Threading.Tasks
 open Pole.Features.Core.Kubernetes
 open Pole.Features.DeploymentTargets.Contracts
 open Pole.Features.Postgres.Domain
@@ -181,6 +182,9 @@ type PostgresResourceDeploymentAdapter
                         false
                     )
             }
+
+        member _.ResolveMetricsPortsAsync(_, _) =
+            Task.FromResult PostgresTelemetry.Resource.Sources.MetricsPorts
 
         member _.ApplyAsync(context, cancellationToken) =
             task {

@@ -1,10 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Placements;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Workloads;
 
 namespace Pole.Features.ResourceDeployments.Application.Kubernetes;
 
@@ -22,11 +24,25 @@ internal sealed class KubernetesResourceIngressPolicyManager(
         ensureRuntimeCellIngressBaseline,
         kubernetesClientProvider);
 
-    public async Task<ReconcileResourceIngressPolicyOutcome> InvokeAsync(
+    public Task<ReconcileResourceIngressPolicyOutcome> InvokeAsync(
         ResourceIngressPolicyRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        InvokeAsync(request, catalog.Resolve(request), cancellationToken);
+
+    /// <summary>The <see cref="ReconcileResourceMetricsPolicy" /> contract.</summary>
+    public Task<ReconcileResourceIngressPolicyOutcome> InvokeMetricsAsync(
+        ResourceDeploymentReconciliationSnapshot deployment,
+        ImmutableList<NetworkPort> ports,
+        CancellationToken cancellationToken = default) => InvokeAsync(
+        ResourceMetricsPolicy.Request(deployment, ports),
+        ResourceMetricsPolicy.Definition(deployment.ResourceType),
+        cancellationToken);
+
+    private async Task<ReconcileResourceIngressPolicyOutcome> InvokeAsync(
+        ResourceIngressPolicyRequest request,
+        ResourceIngressPolicyDefinition definition,
+        CancellationToken cancellationToken)
     {
-        var definition = catalog.Resolve(request);
         ValidateRequest(request, definition);
 
         var closing = request.AllowedTcpPorts.Count == 0;
@@ -49,14 +65,16 @@ internal sealed class KubernetesResourceIngressPolicyManager(
                 };
                 return new ResolvedResourcePolicy(
                     ResourceIngressPolicyManifestBuilder.Build(current, allowTraffic ? source : null, definition),
-                    allowTraffic);
+                    allowTraffic,
+                    CreatesClosed: !definition.SourceIsOptional);
             },
             cancellationToken);
 
         return written switch
         {
             ResourcePolicyWriteOutcome.Applied when publicStateChanged => new ResourceIngressPolicyStaleRevision(),
-            ResourcePolicyWriteOutcome.Applied when sourceUnavailable => new ResourceIngressPolicySourceUnavailable(),
+            ResourcePolicyWriteOutcome.Applied when sourceUnavailable && !definition.SourceIsOptional =>
+                new ResourceIngressPolicySourceUnavailable(),
             ResourcePolicyWriteOutcome.Applied => new ResourceIngressPolicyApplied(),
             ResourcePolicyWriteOutcome.StaleRevision => new ResourceIngressPolicyStaleRevision(),
             ResourcePolicyWriteOutcome.PlacementMismatch => new ResourceIngressPolicyPlacementMismatch(),

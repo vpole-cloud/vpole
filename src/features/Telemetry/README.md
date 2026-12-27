@@ -77,12 +77,12 @@ declares it once, with the constants of its manifests:
   identity labels of the SeaweedFS service, but it is an internal part: neither its logs nor its metrics port 9187 are
   declared. The Redis exporter's logs, the backup sidecar and the setup jobs of PostgreSQL, and the repair job of a
   replicated SeaweedFS are left out too.
-- The declaration opens nothing. NetworkPolicies still close every metrics port that a service does not publish itself.
+- The declaration opens nothing by itself. The deployment adapter of a type answers `ResolveMetricsPortsAsync`, and vPole
+  opens these ports to the [telemetry collector](../../../docs/deployment-targets.md#telemetry-collector) alone.
 
-A type whose endpoints differ per resource declares `MetricsEndpointsPerResource` and registers an
-`ITelemetryMetricsEndpointProvider` as a singleton. WebServices reads the desired setting there, so a new path never
-changes a pod. The server does not start when a type or a manifest kind is registered twice, or when a provider and its
-declaration do not match.
+A type whose endpoints differ per resource declares `MetricsEndpointsPerResource`. The collector finds the port by its
+name in the pod, and the path in the annotation `vpole.cloud/metrics-path` of the Service, so a new path never changes a
+pod. The server does not start when a type or a manifest kind is registered twice.
 
 ## Contracts
 
@@ -91,7 +91,6 @@ user authorization:
 
 - `LoadEffectiveTelemetryDestinations`: the effective result for each registered resource of the request whose type
   can be bound.
-- `LoadTelemetryMetricsEndpoints`: the current metrics endpoints of each registered resource of the request.
 - `LoadTelemetryDestination`: endpoint, protocol, TLS mode and header names, without Secret values.
 - `ReadTelemetryDestinationCredentials`: header values and the certificate. `ToString` does not print them. `Denied`
   means the grant is gone and old values must not be used; `Unavailable` means retry.

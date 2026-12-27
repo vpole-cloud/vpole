@@ -44,6 +44,20 @@ public sealed class WebServiceResourceDeploymentAdapter(
         return ResourceEgressRules.None with { InternetAccess = desired?.WebService.Spec.InternetAccess == true };
     }
 
+    public async Task<ImmutableList<NetworkPort>> ResolveMetricsPortsAsync(
+        ResourceDeploymentReconciliationContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var desired = await loadDeploymentSnapshot(
+            context.Deployment.TenantId,
+            context.Deployment.ResourceId,
+            context.Deployment.Id,
+            context.Deployment.ResourceRevision,
+            context.Deployment.DesiredGeneration,
+            cancellationToken);
+        return desired?.WebService.Spec.Metrics is { } metrics ? [NetworkPort.Create(metrics.Port)] : [];
+    }
+
     public async Task<ResourceDeploymentAdapterResult> ApplyAsync(
         ResourceDeploymentReconciliationContext context,
         CancellationToken cancellationToken = default)

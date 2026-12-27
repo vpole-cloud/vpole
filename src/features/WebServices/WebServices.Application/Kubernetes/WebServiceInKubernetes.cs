@@ -280,6 +280,11 @@ public readonly record struct WebServiceInKubernetes(
 
     private static string PortName(int index, PortMapping mapping) => $"p{index}-{mapping.ServicePort}";
 
+    /// <summary>
+    ///     A service with metrics but no port mapping gets a Service with only the metrics port, because the collector finds
+    ///     the pods and the path of a web service through it. The connection endpoints come from the port mappings, so other
+    ///     resources still cannot connect to it.
+    /// </summary>
     public V1Service ToService() => new()
     {
         ApiVersion = "v1",
@@ -289,13 +294,29 @@ public readonly record struct WebServiceInKubernetes(
             Name = ServiceName,
             NamespaceProperty = Namespace,
             Labels = IdentityLabels(),
-            Annotations = _defaultAnnotations,
+            // Not on the pods, so that a new path keeps them.
+            Annotations = WebService.Spec.Metrics is { } metrics
+                ? _defaultAnnotations.SetItem(PoleMetadataKeys.MetricsPath, metrics.Path)
+                : _defaultAnnotations,
         },
         Spec = new V1ServiceSpec
         {
             Type = "ClusterIP",
             Selector = IdentityLabels(),
-            Ports = WebService.Spec
+            Ports = ServicePorts(),
+        },
+    };
+
+    private List<V1ServicePort> ServicePorts() =>
+        WebService.Spec.Config.PortMappings.Count == 0 && WebService.Spec.Metrics is { } metrics
+            ?
+            [
+                new V1ServicePort
+                {
+                    Name = MetricsPortName, Port = metrics.Port, TargetPort = metrics.Port, Protocol = "TCP",
+                },
+            ]
+            : WebService.Spec
                 .Config
                 .PortMappings
                 .Select((p, idx) => new V1ServicePort
@@ -305,9 +326,7 @@ public readonly record struct WebServiceInKubernetes(
                     TargetPort = p.TargetPort,
                     Protocol = p.Protocol,
                 })
-                .ToList(),
-        },
-    };
+                .ToList();
 
     public V1Secret? ToImagePullSecret(string username = "", string password = "")
     {

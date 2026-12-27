@@ -10,11 +10,14 @@ using k8s;
 using k8s.Models;
 using MongoDB.Bson;
 using Pole.Features.Core.Kubernetes;
+using Pole.Features.ResourceDeployments.Application.Kubernetes;
+using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Application.Kubernetes;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Runtime;
 using Pole.Testing;
+using Pole.Workloads;
 using Xunit;
 
 namespace Pole.Tests.Kubernetes.Telemetry;
@@ -143,6 +146,9 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             ct);
         await WaitForExporterAsync(export, ct);
         Record(Fact.Installed, 1);
+
+        await AllowMetricsAsync(cellA, a, collector, release, ct);
+        await AllowMetricsAsync(cellB, b, collector, release, ct);
 
         var otlp = $"http://{release}-receiver.{collector}.svc:4318";
         await CreateScriptAsync(cellA, "workload.py", ct);
@@ -333,11 +339,46 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             ObjectId.GenerateNewId().ToString(),
             name,
             RuntimeCellFactory.DefaultOptions);
-        return await CreateNamespaceAsync(
-            cleanup,
+        await CreateNamespaceAsync(cleanup, name, RuntimeCellNamespaceManifestBuilder.Build(cell).Metadata.Labels, ct);
+        // Only ingress: vPole does not open the way from a workload to the receiver yet.
+        await Kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
+            RuntimeCellNetworkPolicyManifestBuilder.Build(cell)
+                .Single(policy => policy.Metadata.Name == RuntimeCellNetworkPolicyManifestBuilder.Name),
             name,
-            RuntimeCellNamespaceManifestBuilder.Build(cell).Metadata.Labels,
-            ct);
+            cancellationToken: ct);
+        return name;
+    }
+
+    /// <summary>The policy that vPole writes for a deployment when the target names the agent as its collector.</summary>
+    private Task AllowMetricsAsync(
+        string cell,
+        Workload workload,
+        string collectorNamespace,
+        string release,
+        CancellationToken ct)
+    {
+        var type = ResourceTypeId.Create("pole/web-service");
+        var request = new ResourceIngressPolicyRequest(
+            workload.TenantId,
+            type,
+            workload.ResourceId,
+            workload.DeploymentId,
+            workload.CellId,
+            ObjectId.GenerateNewId().ToString(),
+            cell,
+            ResourceMetricsPolicy.Purpose,
+            1,
+            1,
+            [NetworkPort.Create(9090)]);
+        var agent = new ResourceIngressPolicyPodSource(
+            collectorNamespace,
+            ImmutableDictionary<string, string>.Empty
+                .Add("app.kubernetes.io/instance", release)
+                .Add("app.kubernetes.io/component", "agent"));
+        return Kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
+            ResourceIngressPolicyManifestBuilder.Build(request, agent, ResourceMetricsPolicy.Definition(type)),
+            cell,
+            cancellationToken: ct);
     }
 
     private async Task<string> CreateNamespaceAsync(
@@ -812,6 +853,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         string TenantId,
         string ResourceId,
         string DeploymentId,
+        string CellId,
         string ResourceType = "WebService"
     )
     {
@@ -821,11 +863,13 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 [PoleMetadataKeys.TenantId] = TenantId,
                 [PoleMetadataKeys.ResourceId] = ResourceId,
                 [PoleMetadataKeys.ResourceDeploymentId] = DeploymentId,
+                [PoleMetadataKeys.RuntimeCellId] = CellId,
                 [PoleMetadataKeys.ResourceType] = ResourceType,
             };
 
         public static Workload Create(string tenantId) => new(
             tenantId,
+            ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString(),
             ObjectId.GenerateNewId().ToString());
     }

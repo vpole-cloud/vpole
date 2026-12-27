@@ -34,5 +34,8 @@ public static class PoleMetadataKeys
     /// </summary>
     public const string ReleaseId = Prefix + "release-id";
 
+    /// <summary>An annotation of a Service: the path of the Prometheus metrics on the pods behind it.</summary>
+    public const string MetricsPath = Prefix + "metrics-path";
+
     public const string DeploymentRequestedAt = Prefix + "deployment-requested-at";
 }

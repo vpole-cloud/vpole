@@ -22,6 +22,7 @@ public sealed class ResourceDeploymentReconciler(
     LookupDeploymentTarget lookupDeploymentTarget,
     EnsureRuntimeCellIngressBaseline ensureRuntimeCellIngressBaseline,
     ReconcileResourceEgressPolicy reconcileResourceEgressPolicy,
+    ReconcileResourceMetricsPolicy reconcileResourceMetricsPolicy,
     RemoveResourcePolicies removeResourcePolicies,
     ResourceDeploymentMetrics metrics,
     ILogger<ResourceDeploymentReconciler> logger
@@ -272,7 +273,17 @@ public sealed class ResourceDeploymentReconciler(
         var egress = await reconcileResourceEgressPolicy(
             ResourceEgressPolicyRequest.Create(context.Deployment, rules),
             cancellationToken);
-        return EgressFailure(egress) ?? await adapter.ApplyAsync(context, cancellationToken);
+        if (EgressFailure(egress) is { } failure)
+            return failure;
+
+        var metricsPorts = await adapter.ResolveMetricsPortsAsync(context, cancellationToken);
+        var metricsAccess = await reconcileResourceMetricsPolicy(context.Deployment, metricsPorts, cancellationToken);
+        return metricsAccess is ResourceIngressPolicyApplied
+            ? await adapter.ApplyAsync(context, cancellationToken)
+            : ResourceDeploymentAdapterResult.Failed.Create(
+                "MetricsPolicyReconciliationFailed",
+                "Kubernetes could not reconcile the network policy of the metrics ports.",
+                retryable: metricsAccess is not ResourceIngressPolicyOwnershipConflict);
     }
 
     // Pods may still need their addresses to stop cleanly, so egress closes only after the workload is deleted.

@@ -51,6 +51,11 @@ internal sealed class SeaweedFSDeploymentAdapter(
             InternetAccess: false);
     }
 
+    public Task<ImmutableList<NetworkPort>> ResolveMetricsPortsAsync(
+        ResourceDeploymentReconciliationContext context,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(SeaweedFSTelemetry.Resource.Sources.MetricsPorts);
+
     public async Task<ResourceDeploymentAdapterResult> ApplyAsync(
         ResourceDeploymentReconciliationContext context,
         CancellationToken cancellationToken = default)

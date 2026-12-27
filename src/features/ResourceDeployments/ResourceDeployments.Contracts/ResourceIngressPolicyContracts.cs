@@ -6,7 +6,10 @@ using Pole.Workloads;
 
 namespace Pole.Features.ResourceDeployments.Contracts;
 
-/// <summary>A provider-owned ingress path resolved by resource type and purpose.</summary>
+/// <summary>
+///     A provider-owned ingress path resolved by resource type and purpose. When its source is optional, a target without
+///     it keeps the path closed, and that is not a failure.
+/// </summary>
 public sealed record ResourceIngressPolicyDefinition(
     ResourceTypeId ResourceType,
     string Purpose,
@@ -14,7 +17,8 @@ public sealed record ResourceIngressPolicyDefinition(
     Func<ImmutableList<NetworkPort>, bool> AllowsPorts,
     Func<ResourceIngressPolicyRequest, ImmutableDictionary<string, string>> DestinationPodLabels,
     Func<ResourceIngressPolicyRequest, ResourceIngressPolicyTargetSources, ResourceIngressPolicyNetworkSource?>
-        ResolveSource
+        ResolveSource,
+    bool SourceIsOptional = false
 );
 
 public sealed record ResourceIngressPolicyTargetSources(
@@ -76,4 +80,13 @@ public union ReconcileResourceIngressPolicyOutcome(
 
 public delegate Task<ReconcileResourceIngressPolicyOutcome> ReconcileResourceIngressPolicy(
     ResourceIngressPolicyRequest request,
+    CancellationToken cancellationToken = default);
+
+/// <summary>
+///     Lets the telemetry collector of the target reach the metrics ports of a deployment. Without ports or without a
+///     collector the path is closed.
+/// </summary>
+public delegate Task<ReconcileResourceIngressPolicyOutcome> ReconcileResourceMetricsPolicy(
+    ResourceDeploymentReconciliationSnapshot deployment,
+    ImmutableList<NetworkPort> ports,
     CancellationToken cancellationToken = default);
