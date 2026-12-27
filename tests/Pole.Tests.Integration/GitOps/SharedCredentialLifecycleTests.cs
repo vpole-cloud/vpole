@@ -68,6 +68,7 @@ public sealed class SharedCredentialLifecycleTests(
         await AssertKeptAsync(cluster, binding);
     }
 
+    /// <summary>A binding is shown under its chosen name. A generated name says nothing, so the credential stands for it.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -75,8 +76,16 @@ public sealed class SharedCredentialLifecycleTests(
     {
         var cluster = await DeclareAsync();
         var binding = await ShareAsync();
+        var shared = await CredentialAsync();
+        var name = shared.Bindings.Single(item => item.Id == binding).Name;
         if (!groupInSource)
+        {
             await ReleaseGroupAsync();
+            name = shared.Name;
+            var unnamed = shared.Bindings.Select(item => item.Id == binding ? item with { Name = item.Id } : item);
+            await Secrets.ReplaceOneAsync(item => item.Id == shared.Id, shared with { Bindings = [.. unnamed] });
+        }
+
         ManifestFile[] kept = groupInSource ? [.. Group, Service(), Spare] : [Spare];
         ManifestFile[] all = groupInSource ? [.. PostgresSnapshot(), Service(), Spare] : [.. Cluster(), Spare];
 
@@ -97,7 +106,7 @@ public sealed class SharedCredentialLifecycleTests(
                 Assert.IsType<GitPreviewRejected>(outcome).Failure);
             var blocker = Assert.Single(retained.Blockers!.Items, item => item.Required.ResourceId == cluster.Id);
             Assert.Equal(binding, blocker.Dependent.ResourceId);
-            Assert.Equal(new ResourceAddress("SecretBinding", credential.Name), blocker.Dependent.Address);
+            Assert.Equal(new ResourceAddress("SecretBinding", name), blocker.Dependent.Address);
             Assert.Equal(GitLifecycleBlockerManager.Manual, blocker.ManagedBy);
             Assert.Equal(new GitLifecycleManagingResource(SecretResourceType.Id, credential.Id), blocker.ManagedOn);
         }
@@ -186,12 +195,10 @@ public sealed class SharedCredentialLifecycleTests(
         else
         {
             Assert.IsType<Secret>(
-                (await Services.GetRequiredService<RemoveSecretBinding>()(
+                await new SecretUserCommands(Services, Data.User).RemoveBindingAsync(
                     Data.TenantId,
                     credential.Id,
-                    binding,
-                    Data.Actor,
-                    default)).Value);
+                    binding));
         }
 
         var withoutCluster = Assert.IsType<GitOperationPreview>(
@@ -624,20 +631,17 @@ public sealed class SharedCredentialLifecycleTests(
                         default)).Value)
             .Items;
 
-    /// <summary>Binds the credential to the web service with the operation that the API uses.</summary>
+    /// <summary>Binds the credential to the web service with the command that the API sends.</summary>
     private async Task<string> ShareAsync(string? name = null)
     {
         var service = await WebServices.Find(item => item.TenantId == Data.TenantId).SingleAsync();
-        var binding = SecretBinding.Create(Id(), "pole/web-service", service.Id, new AllSecretDeployments(), []);
-        binding = binding with { Name = name ?? binding.Name };
-        Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistSecretBinding>()(
+        var shared = Assert.IsType<Secret>(
+            await new SecretUserCommands(Services, Data.User).BindNamedAsync(
                 Data.TenantId,
                 (await CredentialAsync()).Id,
-                binding,
-                Data.Actor,
-                default)).Value);
-        return binding.Id;
+                service.Id,
+                name));
+        return shared.Bindings.Single(item => item.Consumer.ResourceId == service.Id).Id;
     }
 
     /// <summary>Adds a binding without the admission, which would also change the version of the group.</summary>

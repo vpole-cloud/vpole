@@ -46,15 +46,12 @@ public sealed class SecretAdoptionExecutionTests(
         const string syntheticValue = "synthetic-adoption-fixture";
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("manual-group"));
         var secret = Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistCreatedSecret>()(
+            await new SecretUserCommands(Services, Data.User).CreateAsync(
                 group.TenantId,
                 group.Id,
                 group.DefaultIsolationScopeId,
                 "manual-secret",
-                "test purpose",
-                new Dictionary<string, string> { ["token"] = syntheticValue },
-                Data.Actor,
-                default)).Value);
+                new Dictionary<string, string> { ["token"] = syntheticValue }));
         var secrets = Fixture.Database.GetCollection<Secret>("Secrets");
         secret = await secrets.Find(item => item.Id == secret.Id).SingleAsync();
         var versions = Fixture.Database.GetCollection<SecretVersion>("SecretVersions");

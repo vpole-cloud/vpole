@@ -42,17 +42,9 @@ public sealed partial class ManagedSecretIntegrationTests
                 new EnsureConsumerSecretBindingRemovalRequest(group.TenantId, type, owner.ResourceId),
                 deletion,
                 default)).Value);
-        var binding = SecretBinding.Create(Id(), type.Value, owner.ResourceId, new AllSecretDeployments(), []) with
-        {
-            Name = "late-binding",
-        };
-        Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistSecretBinding>()(
-                group.TenantId,
-                secret.Id,
-                binding,
-                Data.Actor,
-                default)).Value);
+        var bound = Assert.IsType<Secret>(
+            await new SecretUserCommands(Services, Data.User).BindAsync(group.TenantId, secret.Id, owner.ResourceId));
+        var binding = Assert.Single(bound.Bindings);
         await OwnBinding(group.TenantId, binding);
         var fence = Services.GetRequiredService<FenceRegisteredResource>();
         var conflict = await Assert.ThrowsAsync<MongoCommandException>(() => fence(

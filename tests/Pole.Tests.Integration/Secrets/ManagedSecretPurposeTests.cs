@@ -43,12 +43,10 @@ public sealed partial class ManagedSecretIntegrationTests
             Assert.Equal(prepared.Owner.Purpose, Assert.IsType<ProviderManagedSecret>(secret.Management).Purpose);
             Assert.Equal(prepared.Owner.Purpose, SecretMetadata.From(secret).ManagedBy!.Purpose);
             Assert.IsType<SecretManagedByProvider>(
-                (await Services.GetRequiredService<RemoveSecretBinding>()(
+                await new SecretUserCommands(Services, Data.User).RemoveBindingAsync(
                     group.TenantId,
                     secret.Id,
-                    Assert.Single(secret.Bindings).Id,
-                    Data.Actor,
-                    default)).Value);
+                    Assert.Single(secret.Bindings).Id));
         }
 
         Assert.IsType<ManagedSecretUnavailable>((await read(Id(), bucket, default)).Value);
@@ -208,13 +206,11 @@ public sealed partial class ManagedSecretIntegrationTests
             consumer.ResourceId,
             new AllSecretDeployments(),
             []);
-        Assert.IsType<SecretReferenceRejected>(
-            (await Services.GetRequiredService<PersistSecretBinding>()(
+        Assert.IsType<SecretBindingSharingDenied>(
+            await new SecretUserCommands(Services, Data.User).BindAsync(
                 group.TenantId,
                 prepared.SecretId,
-                attemptedBinding,
-                Data.Actor,
-                default)).Value);
+                consumer.ResourceId));
         var original = Assert.IsType<Secret>(
             await Services.GetRequiredService<LoadManagedSecret>()(group.TenantId, admin, default));
         Assert.Single(original.Bindings);

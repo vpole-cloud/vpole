@@ -33,13 +33,11 @@ public sealed partial class ManagedSecretIntegrationTests
         }
 
         Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistRotatedSecret>()(
+            await new SecretUserCommands(Services, Data.User).SupplyAsync(
                 request.TenantId,
                 request.Source.SecretId,
                 1,
-                new Dictionary<string, string> { ["password"] = "later-private-value" },
-                Data.Actor,
-                default)).Value);
+                new Dictionary<string, string> { ["password"] = "later-private-value" }));
         using (var session = await Fixture.Client.StartSessionAsync())
         {
             session.StartTransaction();
@@ -91,13 +89,11 @@ public sealed partial class ManagedSecretIntegrationTests
         }
 
         Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistRotatedSecret>()(
+            await new SecretUserCommands(Services, Data.User).SupplyAsync(
                 request.TenantId,
                 request.Source.SecretId,
                 1,
-                new Dictionary<string, string> { ["password"] = "concurrent-value" },
-                Data.Actor,
-                default)).Value);
+                new Dictionary<string, string> { ["password"] = "concurrent-value" }));
         using (var session = await Fixture.Client.StartSessionAsync())
         {
             session.StartTransaction();
@@ -157,15 +153,12 @@ public sealed partial class ManagedSecretIntegrationTests
         }
 
         var source = Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistCreatedSecret>()(
+            await new SecretUserCommands(Services, Data.User).CreateAsync(
                 group.TenantId,
                 group.Id,
                 group.DefaultIsolationScopeId,
                 "bootstrap-input",
-                "test",
-                new Dictionary<string, string> { ["password"] = "initial-private-value" },
-                Data.Actor,
-                default)).Value);
+                new Dictionary<string, string> { ["password"] = "initial-private-value" }));
         var binding = SecretBinding.Create(
             Id(),
             owner.ResourceType,
@@ -173,13 +166,8 @@ public sealed partial class ManagedSecretIntegrationTests
             new AllSecretDeployments(),
             new Dictionary<string, string> { ["password"] = "password" },
             usage);
-        Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistSecretBinding>()(
-                group.TenantId,
-                source.Id,
-                binding,
-                Data.Actor,
-                default)).Value);
+        await Services.GetRequiredService<IMongoCollection<Secret>>()
+            .ReplaceOneAsync(item => item.Id == source.Id, source.Bind(binding, DateTime.UtcNow));
         return new BootstrapSecretRequest(
             group.TenantId,
             owner,

@@ -13,19 +13,4 @@ internal static class SecretIdentity
     // provider IDs; retain those as nonmatching identities rather than failing delivery.
     internal static string ObjectId(string value) =>
         MongoDB.Bson.ObjectId.TryParse(value, out var id) ? id.ToString() : value;
-
-    internal static SecretBinding Binding(SecretBinding binding) => binding with
-    {
-        Id = ObjectId(binding.Id),
-        Consumer = new SecretConsumerIdentity(
-            ResourceTypeId.Create(binding.Consumer.ResourceType).Value,
-            ObjectId(binding.Consumer.ResourceId)),
-        Selection = binding.Selection switch
-        {
-            AllSecretDeployments => new AllSecretDeployments(),
-            SelectedSecretDeployments selected => new SelectedSecretDeployments(
-                selected.DeploymentIds.Select(ObjectId).ToImmutableArray()),
-            _ => throw new InvalidOperationException("Unknown deployment selection."),
-        },
-    };
 }

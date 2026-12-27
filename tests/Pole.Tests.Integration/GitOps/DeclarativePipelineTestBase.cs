@@ -188,14 +188,12 @@ public abstract partial class DeclarativePipelineTestBase(
     private protected async Task Supply(string value = "")
     {
         var secret = await Secrets.Find(ScenarioFilter<Secret>(item => item.TenantId)).SingleAsync();
-        var result = await Services.GetRequiredService<PersistRotatedSecret>()(
+        var result = await new SecretUserCommands(Services, Data.User).SupplyAsync(
             secret.TenantId,
             secret.Id,
             secret.CurrentVersion,
-            secret.KeyNames.ToDictionary(key => key, _ => value),
-            Data.Actor,
-            default);
-        Assert.IsType<Secret>(result.Value);
+            secret.KeyNames.ToDictionary(key => key, _ => value));
+        Assert.IsType<Secret>(result);
     }
 
     private protected Task<long> Releases() => Fixture.Database

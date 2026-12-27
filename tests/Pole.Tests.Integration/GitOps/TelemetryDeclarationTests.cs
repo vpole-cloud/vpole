@@ -440,14 +440,12 @@ public sealed class TelemetryDeclarationTests(
     private async Task SupplyTelemetryAsync(params string[] keys)
     {
         var secret = await TelemetrySecretAsync();
-        var result = await Services.GetRequiredService<PersistRotatedSecret>()(
+        var result = await new SecretUserCommands(Services, Data.User).SupplyAsync(
             Data.TenantId,
             secret.Id,
             secret.CurrentVersion,
-            keys.ToDictionary(key => key, _ => "test-value"),
-            Data.Actor,
-            default);
-        Assert.IsType<Secret>(result.Value);
+            keys.ToDictionary(key => key, _ => "test-value"));
+        Assert.IsType<Secret>(result);
     }
 
     private async Task AssertAppliedAsync(ManifestFile[] files)

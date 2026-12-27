@@ -80,24 +80,14 @@ internal static class SecretPersistenceRegistration
         services.AddScoped<MongoLoadConsumerSecretPage>();
         services.AddScoped<LoadConsumerSecretPage>(sp =>
             sp.GetRequiredService<MongoLoadConsumerSecretPage>().InvokeAsync);
-        services.AddScoped<MongoPersistCreatedSecret>();
-        services.AddScoped<PersistCreatedSecret>(sp => sp.GetRequiredService<MongoPersistCreatedSecret>().InvokeAsync);
-        services.AddScoped<MongoPersistRotatedSecret>();
-        services.AddScoped<PersistRotatedSecret>(sp => sp.GetRequiredService<MongoPersistRotatedSecret>().InvokeAsync);
         services.AddScoped<ConsumerSecretAccess>();
         services.AddScoped<GrantConsumerSecretAccess>(sp => sp.GetRequiredService<ConsumerSecretAccess>().GrantAsync);
         services.AddScoped<ReleaseConsumerSecretAccess>(sp =>
             sp.GetRequiredService<ConsumerSecretAccess>().ReleaseAsync);
         services.AddScoped<ReadConsumerSecretValues>(sp => sp.GetRequiredService<ConsumerSecretAccess>().ReadAsync);
-        services.AddScoped<MongoPersistSecretBinding>();
-        services.AddScoped<PersistSecretBinding>(sp => sp.GetRequiredService<MongoPersistSecretBinding>().InvokeAsync);
-        services.AddScoped<MongoRemoveSecretBinding>();
-        services.AddScoped<RemoveSecretBinding>(sp => sp.GetRequiredService<MongoRemoveSecretBinding>().InvokeAsync);
         services.AddScoped<MongoNameAdoptedSecretBinding>();
         services.AddScoped<NameAdoptedSecretBinding>(sp =>
             sp.GetRequiredService<MongoNameAdoptedSecretBinding>().InvokeAsync);
-        services.AddScoped<MongoDeleteStoredSecret>();
-        services.AddScoped<DeleteStoredSecret>(sp => sp.GetRequiredService<MongoDeleteStoredSecret>().InvokeAsync);
         services.AddScoped<MongoRemoveConsumerSecretBindings>();
         services.AddScoped<RemoveConsumerSecretBindings>(sp =>
             sp.GetRequiredService<MongoRemoveConsumerSecretBindings>().InvokeAsync);

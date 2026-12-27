@@ -72,20 +72,16 @@ public sealed partial class ManagedSecretIntegrationTests(
             await Services.GetRequiredService<LoadManagedSecret>()(group.TenantId, owner, default));
         Assert.Single(secret.Bindings);
         Assert.IsType<SecretManagedByProvider>(
-            (await Services.GetRequiredService<RemoveSecretBinding>()(
+            await new SecretUserCommands(Services, Data.User).RemoveBindingAsync(
                 group.TenantId,
                 secret.Id,
-                secret.Bindings[0].Id,
-                Data.Actor,
-                default)).Value);
+                secret.Bindings[0].Id));
         Assert.IsType<SecretManagedByProvider>(
-            (await Services.GetRequiredService<PersistRotatedSecret>()(
+            await new SecretUserCommands(Services, Data.User).SupplyAsync(
                 group.TenantId,
                 secret.Id,
                 1,
-                new Dictionary<string, string> { ["password"] = "bypass" },
-                Data.Actor,
-                default)).Value);
+                new Dictionary<string, string> { ["password"] = "bypass" }));
         var values = Assert.IsType<ManagedSecretValues>(
             (await Services.GetRequiredService<ReadManagedSecret>()(group.TenantId, owner, default)).Value);
         Assert.Equal("private-value", values.Values["password"]);
@@ -111,13 +107,11 @@ public sealed partial class ManagedSecretIntegrationTests(
         Assert.IsType<UnmanagedSecret>(retained.Management);
         Assert.Empty(retained.Bindings);
         Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistRotatedSecret>()(
+            await new SecretUserCommands(Services, Data.User).SupplyAsync(
                 group.TenantId,
                 retained.Id,
                 1,
-                new Dictionary<string, string> { ["password"] = "fallback-rotated" },
-                Data.Actor,
-                default)).Value);
+                new Dictionary<string, string> { ["password"] = "fallback-rotated" }));
     }
 
     [Fact]
@@ -196,17 +190,10 @@ public sealed partial class ManagedSecretIntegrationTests(
         await session.CommitTransactionAsync();
         if (shared)
             Assert.IsType<Secret>(
-                (await Services.GetRequiredService<PersistSecretBinding>()(
+                await new SecretUserCommands(Services, Data.User).BindAsync(
                     group.TenantId,
                     prepared.SecretId,
-                    SecretBinding.Create(
-                        Id(),
-                        consumer.ResourceType,
-                        consumer.ResourceId,
-                        new AllSecretDeployments(),
-                        []),
-                    Data.Actor,
-                    default)).Value);
+                    consumer.ResourceId));
         session.StartTransaction();
         Assert.IsType<ManagedSecretMutationSucceeded>(
             (await Services.GetRequiredService<ReleaseManagedSecret>()(
@@ -221,13 +208,11 @@ public sealed partial class ManagedSecretIntegrationTests(
             Assert.IsType<UnmanagedSecret>(secret.Management);
             Assert.Equal(consumer.ResourceId, Assert.Single(secret.Bindings).Consumer.ResourceId);
             Assert.IsType<Secret>(
-                (await Services.GetRequiredService<PersistRotatedSecret>()(
+                await new SecretUserCommands(Services, Data.User).SupplyAsync(
                     group.TenantId,
                     secret.Id,
                     1,
-                    new Dictionary<string, string> { ["password"] = "now-ordinary" },
-                    Data.Actor,
-                    default)).Value);
+                    new Dictionary<string, string> { ["password"] = "now-ordinary" }));
         }
         else
         {
@@ -523,6 +508,10 @@ public sealed partial class ManagedSecretIntegrationTests(
         ManagedSecretOwner owner,
         IClientSessionHandle session)
     {
+        // A command finds a web service by its name, so it must exist; the other consumers are only registered.
+        if (owner.ResourceType == "pole/web-service")
+            await DbContext.InsertWebServiceAsync(
+                Data.SeedWebService(group.Id, group.TenantId, "web-" + owner.ResourceId, owner.ResourceId));
         Assert.IsType<RegisteredResource>(
             (await Services.GetRequiredService<IResourceRegistrar>()
                 .RegisterAsync(
