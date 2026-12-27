@@ -164,12 +164,23 @@ public sealed partial class TelemetryCollectorKubernetesTests
         Assert.Equal(rolledOut.Count(RevokedToken), last.Count(RevokedToken));
 
         Record(Fact.RequestsToAllowedAddress, last.Count(KeptToken));
+        Record(Fact.SecondsUntilRevokedValueWasGone, (long)Math.Max(0, last.Last(RevokedToken) - revokedAt));
+        // What has arrived decides. The errors of the exporter below only explain it.
+        var arrived = last.Count(ClosedToken) + last.Count(RedirectedToClosedToken);
+        Record(Fact.RequestsToClosedAddresses, arrived);
+        var waits = 0;
+        for (var index = 0; index < TelemetryExporterManifest.Replicas; index++)
+            waits += (await ReadLogAsync(
+                    export,
+                    $"{TelemetryExporterManifest.Name}-{index}",
+                    TelemetryExporterManifest.NetworkContainer,
+                    ct)).Split('\n')
+                .Count(line => line.StartsWith("Waiting: ", StringComparison.Ordinal));
+        Record(Fact.WaitsForNetworkPolicy, waits);
+        Assert.Equal(0, arrived);
         // Also the pods that started while data was waiting for them.
         attempts += await AssertNeverConnectedAsync(export, closedRoutes, ct);
         Record(Fact.FailedConnectionsToClosedAddresses, attempts);
-        Record(Fact.RequestsToClosedAddresses, last.Count(ClosedToken) + last.Count(RedirectedToClosedToken));
-        Record(Fact.SecondsUntilRevokedValueWasGone, (long)Math.Max(0, last.Last(RevokedToken) - revokedAt));
-        Assert.Equal(0, last.Count(ClosedToken) + last.Count(RedirectedToClosedToken));
 
         // Without the network source the exporter does not run, and nothing keeps the credentials.
         target = target with
@@ -432,6 +443,9 @@ public sealed partial class TelemetryCollectorKubernetesTests
     /// <summary>
     ///     The exporter names the last address that it called, also after a redirect. Every error for a closed destination
     ///     has to come from opening the connection: an answer or a failed TLS handshake means that something was reached.
+    ///     After ten seconds the exporter gives up without saying what it waited for. The two addresses that do not count
+    ///     requests answer or close a connection sooner: the API server begins with TLS, and the DNS server waits for two
+    ///     seconds.
     /// </summary>
     /// <returns>The number of connections that failed.</returns>
     private async Task<int> AssertNeverConnectedAsync(
@@ -460,8 +474,14 @@ public sealed partial class TelemetryCollectorKubernetesTests
                         ": dial tcp: lookup ",
                         StringComparison.Ordinal))
                 .ToArray();
-            Assert.All(failed, item => Assert.Matches(NotConnected(), item.Error));
-            if (failed.Select(item => item.DestinationId).Distinct(StringComparer.Ordinal).Count() == ids.Count)
+            var kinds = failed.Aggregate(ConnectionErrors.None, (all, item) => all | Kind(item.Error));
+            var unexpected = (kinds & ~(ConnectionErrors.Refused | ConnectionErrors.Timeout)) != 0;
+            var complete = failed.Select(item => item.DestinationId).Distinct(StringComparer.Ordinal).Count() ==
+                ids.Count;
+            if (unexpected || complete)
+                Record(Fact.ErrorsOfClosedAddresses, (long)kinds);
+            Assert.False(unexpected, $"The exporter reached a closed address: {kinds}.");
+            if (complete)
                 return failed.Length;
             await Task.Delay(TimeSpan.FromSeconds(2), ct);
         }
@@ -487,6 +507,20 @@ public sealed partial class TelemetryCollectorKubernetesTests
     [GeneratedRegex(
         "\"otelcol\\.component\\.id\": \"otlp_http/([0-9a-f]{24})\".*?\"error\": \"((?:[^\"\\\\]|\\\\.)*)\"")]
     private static partial Regex ExporterError();
+
+    private static ConnectionErrors Kind(string error) => error switch
+    {
+        _ when NotConnected().IsMatch(error) => ConnectionErrors.Refused,
+        _ when error.EndsWith("(Client.Timeout exceeded while awaiting headers)", StringComparison.Ordinal) =>
+            ConnectionErrors.Timeout,
+        _ when error.Contains("tls: ", StringComparison.Ordinal) || error.Contains("x509: ", StringComparison.Ordinal)
+            => ConnectionErrors.Tls,
+        _ when error.EndsWith("EOF", StringComparison.Ordinal) || error.EndsWith(
+            "connection reset by peer",
+            StringComparison.Ordinal) => ConnectionErrors.ClosedByServer,
+        _ when error.Contains("HTTP", StringComparison.Ordinal) => ConnectionErrors.Answer,
+        _ => ConnectionErrors.Other,
+    };
 
     [GeneratedRegex(": dial tcp \\S+: (?:connect: connection refused|i/o timeout)$")]
     private static partial Regex NotConnected();

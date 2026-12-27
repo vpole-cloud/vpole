@@ -29,6 +29,7 @@ public sealed class TelemetryCollectorInspection(
 
     private const string ChartSelector = "app.kubernetes.io/name=vpole-telemetry";
     private static readonly TimeSpan LongestCheck = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan LongestNetworkWait = TimeSpan.FromMinutes(1);
 
     /// <summary>The <see cref="InspectTelemetryCollector" /> contract.</summary>
     public async Task<TelemetryCollectorStatus> InspectAsync(CancellationToken ct)
@@ -138,7 +139,9 @@ public sealed class TelemetryCollectorInspection(
         var pods = new TelemetryCollectorPods(
             TelemetryExporterManifest.Replicas,
             statefulSet?.Spec.Replicas > 0 ? statefulSet.Status?.ReadyReplicas ?? 0 : 0);
-        if (pods.Ready < pods.Wanted || !state.Ready)
+        if (statefulSet is not null && (await cluster.ListPodsAsync(ct)).Any(WaitsForNetwork))
+            problems.Add(TelemetryCollectorProblem.ExporterNetworkOpen);
+        else if (pods.Ready < pods.Wanted || !state.Ready)
             problems.Add(TelemetryCollectorProblem.ExporterNotReady);
         if (state.Rejected.Count > 0)
             problems.Add(TelemetryCollectorProblem.DestinationsLeftOut);
@@ -155,4 +158,8 @@ public sealed class TelemetryCollectorInspection(
                         .Select(group => new TelemetryDestinationsLeftOut(group.Key, group.Count())),
                 ]);
     }
+
+    private bool WaitsForNetwork(V1Pod pod) => pod.Status?.InitContainerStatuses?.Any(status =>
+        status.Name == TelemetryExporterManifest.NetworkContainer &&
+        status.State?.Running?.StartedAt + LongestNetworkWait <= time.GetUtcNow().UtcDateTime) == true;
 }

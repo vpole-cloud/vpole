@@ -55,21 +55,22 @@ GET /api/v1/platform/telemetry/collector
 
 `problems` is empty when everything works. Otherwise it lists what to do, in the order of the installation:
 
-| Problem                    | What to do                                                                                                                               |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `ClusterNotConfigured`     | Connect a cluster. vPole then starts the exporter by itself                                                                              |
-| `ClusterDisabled`          | Enable the cluster. While it is disabled or being removed, the exporter is stopped                                                       |
-| `NetworkSourceMissing`     | Add the network source `telemetry/collector`                                                                                             |
-| `NetworkPolicyNotEnforced` | Attest NetworkPolicy enforcement in the cluster settings, after you have checked it                                                      |
-| `ClusterUnavailable`       | Check the connection, and whether vPole may read the namespaces of the collector                                                         |
-| `ChartNotInstalled`        | Install this chart in the namespace that the network source names                                                                        |
-| `ChartVersionDiffers`      | Upgrade the chart to `expectedChartVersion`                                                                                              |
-| `NamespacePrefixDiffers`   | Set `namespacePrefix` to `expectedNamespacePrefix`                                                                                       |
-| `CertificatesMissing`      | Wait a minute. If it stays, delete a Secret of the same name that vPole did not write                                                    |
-| `AgentNotReady`            | Look at the pods of the DaemonSet                                                                                                        |
-| `ReceiverNotReady`         | Look at the pods of the receiver                                                                                                         |
-| `ExporterNotReady`         | Wait for a rollout to end, then look at the pods in `vpole-telemetry-export` and at the log of vPole                                     |
-| `DestinationsLeftOut`      | `exporter.leftOut` counts destinations without data by reason. For `NoCapacity`, see [storage](#exporter), the rest is up to the tenants |
+| Problem                    | What to do                                                                                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ClusterNotConfigured`     | Connect a cluster. vPole then starts the exporter by itself                                                                                                                                            |
+| `ClusterDisabled`          | Enable the cluster. While it is disabled or being removed, the exporter is stopped                                                                                                                     |
+| `NetworkSourceMissing`     | Add the network source `telemetry/collector`                                                                                                                                                           |
+| `NetworkPolicyNotEnforced` | Attest NetworkPolicy enforcement in the cluster settings, after you have checked it                                                                                                                    |
+| `ClusterUnavailable`       | Check the connection, and whether vPole may read the namespaces of the collector                                                                                                                       |
+| `ChartNotInstalled`        | Install this chart in the namespace that the network source names                                                                                                                                      |
+| `ChartVersionDiffers`      | Upgrade the chart to `expectedChartVersion`                                                                                                                                                            |
+| `NamespacePrefixDiffers`   | Set `namespacePrefix` to `expectedNamespacePrefix`                                                                                                                                                     |
+| `CertificatesMissing`      | Wait a minute. If it stays, delete a Secret of the same name that vPole did not write                                                                                                                  |
+| `AgentNotReady`            | Look at the pods of the DaemonSet                                                                                                                                                                      |
+| `ReceiverNotReady`         | Look at the pods of the receiver                                                                                                                                                                       |
+| `ExporterNetworkOpen`      | Look at the log of the init container `wait-for-network-policy`. Mostly the API server has a public address: list it as a [network destination](../../docs/deployment-targets.md#network-destinations) |
+| `ExporterNotReady`         | Wait for a rollout to end, then look at the pods in `vpole-telemetry-export` and at the log of vPole                                                                                                   |
+| `DestinationsLeftOut`      | `exporter.leftOut` counts destinations without data by reason. For `NoCapacity`, see [storage](#exporter), the rest is up to the tenants                                                               |
 
 ## Exporter
 
@@ -103,6 +104,9 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
   the exporter reaches them there, and so can every tenant. List these addresses as
   [network destinations](../../docs/deployment-targets.md#network-destinations): that closes them for the exporter, unless the
   name begins with `telemetry-endpoint/`.
+- **Start.** The collector starts when its network policy is in effect: the DNS server answers, and the API server is closed
+  three times in a row. Otherwise the pod waits, and an old one keeps working. This is a check at the start only. When a policy
+  is removed or not enforced later, a running pod does not notice it.
 - **Certificates** are renewed 30 days before they end, and the collector reads them again by itself. The authority is valid
   for ten years. To replace it, delete the Secret `vpole-telemetry-exporter-authority` and restart the pods of all three parts
   when vPole has written the new Secrets.

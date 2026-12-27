@@ -9,7 +9,7 @@ using Pole.Features.Core.Kubernetes;
 namespace Pole.Features.Telemetry.Runtime;
 
 /// <param name="Image">OpenTelemetry Collector, the Kubernetes distribution.</param>
-/// <param name="CleanupImage">An image with a shell. The collector image has none.</param>
+/// <param name="CleanupImage">An image with a shell, for the init containers. The collector image has none.</param>
 /// <param name="Namespace">Belongs to vPole alone.</param>
 /// <param name="StorageClassName">Null uses the default class of the cluster.</param>
 /// <param name="StorageGib">Size of the volume of each pod. It decides how many destinations fit.</param>
@@ -63,10 +63,35 @@ public static class TelemetryExporterManifest
                                            done
                                            """;
 
+    /// <summary>
+    ///     The collector starts when the network policy of the pod is in effect. The API server shows it: it always listens,
+    ///     and the policy does not allow it. If it still answers, for example because its public address is not in the
+    ///     cluster settings, the exporter does not start. The answer of the DNS server proves that the network of the pod
+    ///     works, so that a closed port means the policy. It is asked for a name of the cluster, which it knows itself.
+    /// </summary>
+    private const string NetworkScript = """
+                                         set -eu
+                                         name=$(awk '$1 == "search" { print $2; exit }' /etc/resolv.conf)
+                                         closed=0
+                                         while [ "$closed" -lt 3 ]; do
+                                           if ! nslookup "${name:-cluster.local}" | grep -q '^Server:'; then
+                                             closed=0
+                                             echo "Waiting: the DNS server does not answer."
+                                           elif nc -z -w 2 "$KUBERNETES_SERVICE_HOST" "$KUBERNETES_SERVICE_PORT"; then
+                                             closed=0
+                                             echo "Waiting: the API server is still reachable."
+                                           else
+                                             closed=$((closed + 1))
+                                           fi
+                                           sleep 1
+                                         done
+                                         """;
+
     /// <summary>On the Secrets and the StatefulSet: which revision they belong to.</summary>
     public const string RevisionKey = PoleMetadataKeys.Prefix + "telemetry-exporter-revision";
 
     internal const string CollectorContainer = "collector";
+    internal const string NetworkContainer = "wait-for-network-policy";
     internal const string QueueVolume = "queue";
 
     /// <summary>On every object of the exporter. An object without them is not touched.</summary>
@@ -236,6 +261,14 @@ public static class TelemetryExporterManifest
                         new V1VolumeMount
                             { Name = "queue-list", MountPath = QueueListDirectory, ReadOnlyProperty = true },
                     ],
+                },
+                new V1Container
+                {
+                    Name = NetworkContainer,
+                    Image = settings.CleanupImage,
+                    Command = ["sh", "-c", NetworkScript],
+                    SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+                    Resources = Resources("10m", "16Mi", "64Mi"),
                 },
             ],
             Containers =

@@ -207,7 +207,7 @@ public sealed class TelemetryExporterImageTests
             .Template
             .Spec
             .InitContainers
-            .Single();
+            .Single(item => item.Name == "remove-unused-queues");
         ContainerRuntimeBootstrap.ConfigureFromLabStateIfAvailable();
         await using var container = new ContainerBuilder(cleanup.Image).WithTestOwnership(TestRunIdentity.Create())
             .WithTmpfsMount(TelemetryExporterConfiguration.StateDirectory)
@@ -241,6 +241,61 @@ public sealed class TelemetryExporterImageTests
         Assert.NotEqual(0, (await container.ExecAsync(command, timeout.Token)).ExitCode);
         left = await container.ExecAsync(["ls", TelemetryExporterConfiguration.StateDirectory], timeout.Token);
         Assert.Equal(kept.Length, left.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+    }
+
+    [Fact]
+    public async Task The_collector_waits_until_the_api_server_is_closed()
+    {
+        var waiting = TelemetryExporterManifest.BuildStatefulSet(
+                new TelemetryExporterOptions().ToSettings(),
+                1,
+                TelemetryExporterConfiguration.Create([], 1L << 30, TelemetryExporterHistory.None))
+            .Spec
+            .Template
+            .Spec
+            .InitContainers
+            .Single(item => item.Name == TelemetryExporterManifest.NetworkContainer);
+        ContainerRuntimeBootstrap.ConfigureFromLabStateIfAvailable();
+        await using var container = new ContainerBuilder(waiting.Image).WithTestOwnership(TestRunIdentity.Create())
+            .WithEnvironment("KUBERNETES_SERVICE_HOST", "127.0.0.1")
+            .WithEnvironment("KUBERNETES_SERVICE_PORT", "6443")
+            .WithResourceMapping(Encoding.ASCII.GetBytes(waiting.Command[2]), FilePath.Of("/wait.sh"))
+            .WithResourceMapping(Encoding.ASCII.GetBytes("cluster.example 192.0.2.1\n"), FilePath.Of("/dns.conf"))
+            .WithCommand("sleep", "120")
+            .Build();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        await container.StartAsync(ct);
+        await ShellAsync("printf 'search a.svc.cluster.example\\nnameserver 127.0.0.1\\n' > /etc/resolv.conf");
+
+        // Without DNS a closed port proves nothing.
+        Assert.Equal((143, "Waiting: the DNS server does not answer."), await WaitAsync(6));
+
+        // It never closes.
+        await ShellAsync("dnsd -c /dns.conf >/dev/null 2>&1 & nc -lk -p 6443 -e true >/dev/null 2>&1 & sleep 1");
+        Assert.Equal((143, "Waiting: the API server is still reachable."), await WaitAsync(6));
+
+        // It closes while the pod waits.
+        await ShellAsync("(sleep 3; killall nc) >/dev/null 2>&1 &");
+        Assert.Equal((0, "Waiting: the API server is still reachable."), await WaitAsync(30));
+
+        // Closed from the beginning, and an address that drops everything.
+        Assert.Equal((0, ""), await WaitAsync(30));
+        Assert.Equal((0, ""), await WaitAsync(30, "KUBERNETES_SERVICE_HOST=192.0.2.1 "));
+
+        async Task<string> ShellAsync(string command)
+        {
+            var result = await container.ExecAsync(["sh", "-c", command], ct);
+            Assert.True(result.ExitCode == 0, result.Stderr);
+            return result.Stdout;
+        }
+
+        async Task<(long? ExitCode, string Lines)> WaitAsync(int seconds, string environment = "")
+        {
+            var result = await container.ExecAsync(["sh", "-c", $"{environment}timeout {seconds} sh /wait.sh"], ct);
+            return (result.ExitCode,
+                string.Join('\n', result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Distinct()));
+        }
     }
 
     [Fact]

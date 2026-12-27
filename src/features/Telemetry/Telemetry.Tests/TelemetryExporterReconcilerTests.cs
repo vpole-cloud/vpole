@@ -447,6 +447,38 @@ public sealed class TelemetryExporterReconcilerTests
         await RollOutAsync();
         Assert.Empty((await InspectAsync()).Problems);
 
+        cluster.Seed(
+            new V1Pod
+            {
+                Metadata = new V1ObjectMeta
+                {
+                    Name = "waiting",
+                    NamespaceProperty = Exporter,
+                    Labels = new Dictionary<string, string>(TelemetryExporterManifest.Labels),
+                },
+                Spec = new V1PodSpec { Containers = [new V1Container { Name = "collector" }] },
+                Status = new V1PodStatus
+                {
+                    InitContainerStatuses =
+                    [
+                        new V1ContainerStatus
+                        {
+                            Name = TelemetryExporterManifest.NetworkContainer,
+                            Image = "",
+                            ImageID = "",
+                            State = new V1ContainerState
+                            {
+                                Running = new V1ContainerStateRunning { StartedAt = clock.GetUtcNow().UtcDateTime },
+                            },
+                        },
+                    ],
+                },
+            });
+        clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.Empty((await InspectAsync()).Problems);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal([TelemetryCollectorProblem.ExporterNetworkOpen], (await InspectAsync()).Problems);
+
         cluster.Disconnect();
         Assert.Equal([TelemetryCollectorProblem.ClusterUnavailable], (await InspectAsync()).Problems);
     }

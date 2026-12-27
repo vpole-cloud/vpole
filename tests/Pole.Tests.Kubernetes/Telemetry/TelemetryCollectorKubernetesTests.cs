@@ -10,6 +10,7 @@ using k8s;
 using k8s.Models;
 using MongoDB.Bson;
 using Pole.Features.Core.Kubernetes;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Application.Kubernetes;
@@ -114,6 +115,18 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             StorageGib(destinations.Length));
         var exporterHost = $"{TelemetryExporterManifest.Name}.{export}.svc";
         var cluster = new TelemetryExporterCluster(Kubernetes, exporter);
+        await cluster.EnsureNetworkPolicyAsync(
+            TelemetryExporterNetworkPolicy.Build(
+                exporter,
+                collector,
+                new DeploymentTargetNetworkDestinationsDto(
+                    ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto>.Empty.Add(
+                        TelemetryExporterNetworkPolicy.AllowedDestinationPrefix + "sink",
+                        new DeploymentTargetPodNetworkDestinationDto(
+                            NamespaceName,
+                            ImmutableDictionary<string, string>.Empty.Add("app", "sink"),
+                            [8080])))),
+            ct);
         var now = DateTimeOffset.UtcNow;
         var authority = await cluster.EnsureAuthorityAsync(now, ct);
         foreach (var (namespaceName, secret, names) in ((string, string, IReadOnlyCollection<string>)[])
@@ -873,6 +886,22 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         ClosedAddressesReachedByOthers = 25,
         SecondsUntilRevokedValueWasGone = 26,
         FailedConnectionsToClosedAddresses = 27,
+
+        /// <summary>A sum of <see cref="ConnectionErrors" />.</summary>
+        ErrorsOfClosedAddresses = 28,
+        WaitsForNetworkPolicy = 29,
+    }
+
+    [Flags]
+    private enum ConnectionErrors
+    {
+        None = 0,
+        Refused = 1,
+        Timeout = 2,
+        Tls = 4,
+        ClosedByServer = 8,
+        Answer = 16,
+        Other = 32,
     }
 
     private sealed record Workload(

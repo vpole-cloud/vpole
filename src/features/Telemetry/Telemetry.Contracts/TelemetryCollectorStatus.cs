@@ -35,6 +35,10 @@ public enum TelemetryCollectorProblem
 
     AgentNotReady,
     ReceiverNotReady,
+
+    /// <summary>A pod of the exporter waits for more than a minute until its network policy is in effect.</summary>
+    ExporterNetworkOpen,
+
     ExporterNotReady,
     DestinationsLeftOut,
 }
