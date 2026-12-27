@@ -15,12 +15,12 @@ export async function fetchDomainZones(
 }
 
 const domainProblems: Record<string, string> = {
-  'domains.hostname.invalid-name': 'The hostname is invalid or too long for this zone.',
-  'domains.hostname.git-owned': 'This hostname binding is managed by GitOps.',
+  'domains.hostname.invalid-name': 'This name is not valid, or it is too long for this zone.',
+  'domains.hostname.git-owned': 'This address is managed by GitOps. Change its declaration in Git.',
   'domains.zone.git-owned': 'This reservation is managed by GitOps. Change its managing source.',
   'domains.zone.name-conflict': 'This technical name is already used in the active tenant.',
   'domains.hostname.name-conflict':
-    'This hostname binding technical name is already used in the active tenant.',
+    'Another address of this tenant has this technical name. Choose another one.',
   'domains.zone.not-found': 'This zone is unavailable in the active tenant. Refresh the catalog.',
   'domains.zone.already-reserved': 'This zone label is already reserved. Choose another label.',
   'domains.zone.delete.generated':
@@ -31,22 +31,21 @@ const domainProblems: Record<string, string> = {
   'domains.zone.delete.reference-removal-rejected':
     'The cluster could not release this reservation. Refresh and retry.',
   'domains.hostname.already-bound':
-    'This hostname is already reserved in the configured routing scope. Choose another name. Other owners are not disclosed.',
+    'This address is taken already. Choose another name. vPole does not say who has it.',
   'domains.hostname.zone-target-mismatch':
     'This zone cannot be used with the cluster. Choose another zone.',
-  'domains.hostname.zone-not-found':
-    'The selected zone is unavailable in this tenant. Refresh zones.',
+  'domains.hostname.zone-not-found': 'This zone does not exist any more. Choose another zone.',
   'domains.hostname.zone-unavailable':
-    'The selected zone is unavailable. Refresh zones before retrying.',
+    'This zone cannot be used now. Choose another zone or try again later.',
   'domains.hostname.zone-changed':
-    'The zone changed during the update. Refresh hostnames and retry.',
-  'domains.hostname.not-found':
-    'This alias has already been removed or is unavailable. Refresh hostnames.',
+    'The zone changed at the same moment, so nothing was saved. Try again.',
+  'domains.hostname.not-found': 'This address is removed already.',
   'domains.hostname.delete.generated':
-    'Generated hostnames are removed with their deployment. Detach only custom aliases here.',
-  'domains.hostname.delete.conflict': 'The alias changed. Refresh hostnames before retrying.',
+    'vPole made this address, and it stays while the service is open to the internet.',
+  'domains.hostname.delete.conflict':
+    'The address changed at the same moment, so nothing was removed. Try again.',
   'web-services.private-hostname-unavailable':
-    'Enable public exposure in Configuration before attaching a hostname.',
+    'The service is not open to the internet, so it cannot get an address.',
   'deployment-targets.public-ingress-unavailable':
     'The cluster has no public access. A platform administrator can configure it.',
   'deployment-targets.new-workloads-unavailable':
@@ -62,7 +61,7 @@ export class DomainApiError extends ApiError {
           ? 'Your tenant role cannot perform this domain action.'
           : status === 400
             ? 'Check the zone and hostname labels. Use valid DNS labels.'
-            : 'The domain request failed. Refresh ownership and deployment state before retrying.'),
+            : 'The request failed. Look at the current state before you try again.'),
       status,
     )
     this.code = code

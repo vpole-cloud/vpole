@@ -88,7 +88,6 @@ export function WebServiceConfiguration({
   })
   const mutation = useScopedMutation(`${origin.identity}:${service.id}:${canConfigure}`)
   const formId = useId()
-  const domainsId = useId()
   const form = useRef<HTMLDivElement>(null)
 
   const [draft, setDraft] = useState<ConfigurationDraft>(emptyDraft)
@@ -238,8 +237,13 @@ export function WebServiceConfiguration({
       )
       // The fields of a section that opens now exist only after this render.
       requestAnimationFrame(() =>
-        form.current
-          ?.querySelector<HTMLElement>('[aria-invalid="true"], .setting-conflict button')
+        // A new address is not part of this save.
+        [
+          ...(form.current?.querySelectorAll<HTMLElement>(
+            '[aria-invalid="true"], .setting-conflict button',
+          ) ?? []),
+        ]
+          .find((field) => !field.closest('.service-domains'))
           ?.focus(),
       )
       return
@@ -428,6 +432,13 @@ export function WebServiceConfiguration({
           </>
         )}
       </SettingsSection>
+      <WebServiceDomains
+        key={`${origin.identity}:${service.id}`}
+        service={service}
+        active={active}
+        onDirtyChange={setDomainsDirty}
+        onChanged={onChanged}
+      />
       <SettingsSection
         title="Variables"
         description="The application reads them when an instance starts."
@@ -546,37 +557,21 @@ export function WebServiceConfiguration({
             onDirtyChange={setSourceDirty}
           />
         )}
-        {canConfigure ? (
-          <form
-            id={formId}
-            className="settings__form"
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault()
-              save()
-            }}
-          >
-            <fieldset className="settings__fields" disabled={locked}>
-              {sections}
-            </fieldset>
-          </form>
-        ) : (
-          <div className="settings__form">{sections}</div>
-        )}
-      </div>
-      <section className="web-service-configuration__domains" aria-labelledby={domainsId}>
-        <h2 id={domainsId}>Domains</h2>
-        <p>A hostname saves on its own, with its button below, and not with the settings above.</p>
-        <WebServiceDomains
-          key={`${origin.identity}:${service.id}`}
-          service={service}
-          active={active}
-          onDirtyChange={setDomainsDirty}
-          onChanged={async () => {
-            await onChanged()
+        {/* One element for every reader, so an address that somebody types survives the first build. */}
+        <form
+          id={formId}
+          className="settings__form"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault()
+            save()
           }}
-        />
-      </section>
+        >
+          <fieldset className="settings__fields" disabled={locked}>
+            {sections}
+          </fieldset>
+        </form>
+      </div>
       {dirty && (
         <SaveBar
           form={formId}

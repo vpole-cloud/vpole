@@ -1099,7 +1099,7 @@ it('allows a viewer to inspect each section without showing mutation forms', asy
   expect(button('More actions')).toBeUndefined()
   await click('Configuration')
   expect(visibleText()).toContain('Your access does not allow changing these settings.')
-  expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
+  expect([...container.querySelectorAll('.settings :is(input, select, textarea)')]).toEqual([])
   expect(visibleText()).toContain('Compute profile')
   expect(visibleText()).not.toContain('Retry now')
 })
@@ -1784,7 +1784,7 @@ it('keeps Git-owned configuration read-only with source and blocker information'
   expect(visibleText()).toContain('Git manages this configuration')
   expect(visibleText()).toContain('SecretValuesMissing')
   expect(button('Save and roll out')).toBeUndefined()
-  expect([...container.querySelectorAll('form')].filter(visible)).toHaveLength(0)
+  expect([...container.querySelectorAll('.settings :is(input, select, textarea)')]).toEqual([])
   expect(visibleText()).toMatch(/Source\s+source/)
   expect(container.querySelector('a[href="https://github.com/lsbV/example"]')).toBeNull()
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
@@ -1854,7 +1854,9 @@ it('allows manual Build for a Git-owned service awaiting an artifact while confi
   await click('Configuration')
   expect(button('Deploy latest commit').disabled).toBe(false)
   expect(button('Remove build configuration')).toBeUndefined()
-  expect(container.querySelector('form.settings__form')).toBeNull()
+  expect([...container.querySelectorAll('.settings__form :is(input, select, textarea)')]).toEqual(
+    [],
+  )
 })
 
 it('shows by itself that an automatic retry succeeded', async () => {

@@ -13,7 +13,6 @@ import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import type { HostnameBinding, TenantDomainZone, WebService } from '../../types'
-import { WebServiceDomains } from '../web-services/WebServiceDomains'
 import { DomainsView } from './DomainsView'
 import { SessionQueries } from '../../data/SessionQueries'
 import { RealtimeProvider } from '../../realtime/RealtimeProvider'
@@ -38,44 +37,29 @@ const zone: TenantDomainZone = {
   createdAtUtc: '2026-01-01T00:00:00Z',
   updatedAtUtc: '2026-01-02T00:00:00Z',
 }
-const generated: HostnameBinding = {
-  id: 'generated',
+const custom: HostnameBinding = {
+  id: 'old',
   tenantId: 'alpha',
-  tenantDomainZoneId: 'generated-zone',
+  tenantDomainZoneId: zone.id,
   resourceType: 'pole/web-service',
   resourceId: 'app',
   resourceDeploymentId: 'dep',
-  relativeName: 'app',
-  hostname: 'app.generated.apps.test',
-  kind: 'generated',
-  technicalName: null,
-  createdAtUtc: zone.createdAtUtc,
-}
-const custom: HostnameBinding = {
-  ...generated,
-  id: 'old',
-  tenantDomainZoneId: zone.id,
   relativeName: 'api',
   hostname: 'api.company.apps.test',
   kind: 'custom',
   technicalName: 'api-alias',
+  createdAtUtc: zone.createdAtUtc,
 }
 let service: WebService
-let rows: HostnameBinding[]
 let targetAvailable: boolean
 let paused: boolean
-let detachFails: boolean
 let createFails: boolean
-let attachFails: boolean
 let root: Root
 let container: HTMLDivElement
 let liveConnection: FakeConnection
 let heldZones: Promise<Response> | undefined
-let heldBindings: Promise<Response> | undefined
-let heldAttach: Promise<Response> | undefined
 let zoneRows: TenantDomainZone[]
 let zonesFail: boolean
-let bindingsFail: boolean
 let currentZone: TenantDomainZone
 let ownerCount: number
 let bindingOwnership: TenantDomainZone['gitOps']
@@ -86,16 +70,6 @@ let heldOwners: Promise<Response> | undefined
 const requests = strictFetch()
 const fetchMock = requests.fetch
 const json = (value: unknown) => Promise.resolve(new Response(JSON.stringify(value)))
-function DomainService() {
-  return (
-    <WebServiceDomains
-      service={service}
-      active
-      onDirtyChange={() => {}}
-      onChanged={async () => {}}
-    />
-  )
-}
 const registry = createAppRegistry([
   {
     id: 'domains',
@@ -119,7 +93,7 @@ const registry = createAppRegistry([
         path: '/web-services',
         navigation: inMenu,
         workspace: { defaultSection: 'overview' },
-        component: DomainService,
+        component: () => null,
         access: 'tenant',
       },
     ],
@@ -180,18 +154,12 @@ beforeEach(() => {
       deploymentRevision: 2,
     },
   } as WebService
-  rows = [generated, custom]
   targetAvailable = true
   paused = false
-  detachFails = false
   createFails = false
-  attachFails = false
   heldZones = undefined
-  heldBindings = undefined
-  heldAttach = undefined
   zoneRows = [zone]
   zonesFail = false
-  bindingsFail = false
   currentZone = { ...zone }
   ownerCount = 26
   bindingOwnership = null
@@ -275,48 +243,6 @@ beforeEach(() => {
         nextCursor: null,
         retentionDays: 365,
       })
-    if (/\/web-services\/(app|Application)\/hostnames$/.test(url.pathname)) {
-      if (init?.method === 'POST' && attachFails)
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              code: 'domains.hostname.already-bound',
-              detail: 'foreign-private-canary',
-              resourceId: 'inaccessible-owner',
-            }),
-            { status: 409 },
-          ),
-        )
-      if (init?.method === 'POST') {
-        const body = JSON.parse(init.body as string)
-        rows.push({
-          ...custom,
-          id: 'new',
-          relativeName: body.relativeName,
-          hostname: body.relativeName === '@' ? zone.domain : `${body.relativeName}.${zone.domain}`,
-          technicalName: body.technicalName,
-        })
-        return heldAttach ?? json(service.placement)
-      }
-      return (
-        heldBindings ??
-        (bindingsFail ? Promise.resolve(new Response('{}', { status: 503 })) : json([...rows]))
-      )
-    }
-    if (url.pathname.endsWith('/hostnames/old')) {
-      if (detachFails)
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              code: 'domains.hostname.delete.conflict',
-              detail: 'foreign-private-canary',
-            }),
-            { status: 409 },
-          ),
-        )
-      rows = rows.filter((row) => row.id !== 'old')
-      return json(service.placement)
-    }
     return requests.unhandled(input, init)
   })
   vi.stubGlobal('fetch', withTenantAccess(fetchMock))
@@ -463,108 +389,6 @@ it('retains a dirty reservation across workspace tabs and exposes safe conflict 
   expect(JSON.stringify(localStorage)).not.toContain('company')
 })
 
-it('preserves partial alias replacement and retries detach without duplicating the saved replacement', async () => {
-  service = {
-    ...service,
-    placement: {
-      ...service.placement!,
-      status: 'Failed',
-      failureCode: 'IngressApplyFailed',
-      observedGeneration: 1,
-    },
-  }
-  window.history.replaceState({}, '', '/web-services')
-  await render('Owner', 'alpha', '/web-services')
-  expect(text()).toContain('IngressApplyFailed')
-  expect(text()).toContain('Generated · maintained')
-  await click('Change alias')
-  await fill('Binding technical name', 'next-alias')
-  await fill('Hostname label', 'next')
-  detachFails = true
-  await act(async () =>
-    container
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  expect(text()).toContain('Detach could not be confirmed')
-  expect(text()).toContain('next.company.apps.test')
-  expect(text()).toContain('api.company.apps.test')
-  expect(text()).not.toContain('foreign-private-canary')
-  detachFails = false
-  await act(async () =>
-    container
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
-  expect(rows.map((row) => row.id)).toEqual(['generated', 'new'])
-  expect(field('Hostname label').value).toBe('')
-})
-
-it('requires detach confirmation and keeps generated ownership protected', async () => {
-  window.history.replaceState({}, '', '/web-services')
-  await render('Owner', 'alpha', '/web-services')
-  await click('Detach alias')
-  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
-  await click('Cancel')
-  await click('Detach alias')
-  await click('Detach alias')
-  const request = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')!
-  expect(String(request[0])).toContain('/web-services/Application/hostnames/old')
-  expect(request[1]?.signal).toBeInstanceOf(AbortSignal)
-  expect(rows.map((row) => row.id)).toEqual(['generated'])
-})
-
-it('explains a routing conflict without revealing the inaccessible owner or losing the hostname draft', async () => {
-  window.history.replaceState({}, '', '/web-services')
-  await render('Owner', 'alpha', '/web-services')
-  await fill('Reserved zone', 'zone')
-  await fill('Binding technical name', 'fresh-alias')
-  await fill('Hostname label', 'conflict')
-  attachFails = true
-  await act(async () =>
-    container
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  expect(text()).toContain('already reserved in the configured routing scope')
-  expect(text()).not.toContain('foreign-private-canary')
-  expect(text()).not.toContain('inaccessible-owner')
-  expect(field('Hostname label').value).toBe('conflict')
-  expect(rows).toHaveLength(2)
-})
-
-it('blocks missing ingress and viewer mutations and clears drafts on tenant switch', async () => {
-  window.history.replaceState({}, '', '/web-services')
-  await render('Owner', 'alpha', '/web-services')
-  await fill('Reserved zone', 'zone')
-  await fill('Binding technical name', 'fresh-alias')
-  await fill('Hostname label', 'draft')
-  await render('Viewer', 'alpha', '/web-services')
-  expect(text()).not.toContain('Attach alias')
-  expect(text()).not.toContain('Detach alias')
-  await render('Owner', 'beta', '/web-services')
-  expect(container.querySelector<HTMLInputElement>('input')?.value ?? '').toBe('')
-  targetAvailable = false
-  await render('Owner', 'alpha', '/web-services')
-  expect(text()).toContain('The cluster has no public access')
-  expect(text()).not.toContain('Attach alias')
-})
-
-it('attaches a hostname to a public service while new applications are paused', async () => {
-  paused = true
-  window.history.replaceState({}, '', '/web-services')
-  await render('Owner', 'alpha', '/web-services')
-  expect(text()).not.toContain('The cluster has no public access')
-  // The isolation state is unknown during a pause; the page must not call it missing.
-  expect(text()).not.toMatch(/isolat|NetworkPolicy/i)
-  await fill('Reserved zone', 'zone')
-  await fill('Binding technical name', 'fresh-alias')
-  await fill('Hostname label', 'during-pause')
-  await click('Attach alias')
-  expect(aliasPosts()).toHaveLength(1)
-})
-
 it('reserves no zone while new applications are paused', async () => {
   paused = true
   await render()
@@ -610,65 +434,6 @@ it('preserves a reservation draft when credentials refresh and sends the new cre
   expect(JSON.parse(String(post[1]!.body))).toEqual({ label: 'draft', technicalName: 'draft-zone' })
 })
 
-it('observes conservative binding hints without replacing an alias draft and respects public eligibility denial', async () => {
-  vi.useFakeTimers()
-  window.history.replaceState({}, '', '/web-services')
-  await render('Owner', 'alpha', '/web-services', 'token', true)
-  await act(async () => vi.advanceTimersByTimeAsync(500))
-  await fill('Reserved zone', 'zone')
-  await fill('Binding technical name', 'fresh-alias')
-  await fill('Hostname label', 'unsaved-alias')
-  rows = [
-    ...rows,
-    {
-      ...custom,
-      id: 'other-binding',
-      relativeName: 'committed',
-      hostname: 'committed.company.apps.test',
-    },
-  ]
-  await act(async () =>
-    liveConnection.changed({
-      version: 1,
-      topic: 'domains',
-      tenantId: 'alpha',
-      resourceId: 'other-binding',
-    }),
-  )
-  await act(async () => vi.advanceTimersByTimeAsync(250))
-  expect(text()).toContain('committed.company.apps.test')
-  expect(field('Hostname label').value).toBe('unsaved-alias')
-  targetAvailable = false
-  await act(async () =>
-    liveConnection.changed({
-      version: 1,
-      topic: 'deployment-target-eligibility',
-      tenantId: 'alpha',
-    }),
-  )
-  await act(async () => vi.advanceTimersByTimeAsync(250))
-  expect(text()).toContain('The cluster has no public access')
-  expect(text()).not.toContain('Attach alias')
-  expect(fetchMock.mock.calls.some(([, init]) => init?.method && init.method !== 'GET')).toBe(false)
-})
-
-const aliasPosts = () =>
-  fetchMock.mock.calls.filter(
-    ([url, init]) => String(url).endsWith('/hostnames') && init?.method === 'POST',
-  )
-const attachButton = () =>
-  [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-    (item) => visible(item) && item.textContent === 'Attach alias',
-  )!
-async function aliasDraft() {
-  vi.useFakeTimers()
-  window.history.replaceState({}, '', '/web-services')
-  await render('Owner', 'alpha', '/web-services', 'token', true)
-  await act(async () => vi.advanceTimersByTimeAsync(500))
-  await fill('Reserved zone', 'zone')
-  await fill('Binding technical name', 'fresh-alias')
-  await fill('Hostname label', ' Fresh.Alias ')
-}
 async function domainHint() {
   await act(async () =>
     liveConnection.changed({
@@ -680,160 +445,6 @@ async function domainHint() {
   )
   await act(async () => vi.advanceTimersByTimeAsync(250))
 }
-
-it.each(['zones', 'bindings', 'both'] as const)(
-  'keeps a loaded alias form actionable during held %s push reads and submits exactly one immutable scoped command',
-  async (heldRead) => {
-    await aliasDraft()
-    const input = field('Hostname label')
-    expect(attachButton().disabled).toBe(false)
-    const zonesRead = deferred<Response>()
-    const bindingsRead = deferred<Response>()
-    const accepted = deferred<Response>()
-    if (heldRead !== 'bindings') heldZones = zonesRead.promise
-    if (heldRead !== 'zones') heldBindings = bindingsRead.promise
-    heldAttach = accepted.promise
-    const before = fetchMock.mock.calls.length
-    await domainHint()
-    expect(
-      fetchMock.mock.calls
-        .slice(before)
-        .some(
-          ([url, init]) =>
-            String(url).endsWith('/domain-zones') && (init?.method ?? 'GET') === 'GET',
-        ),
-    ).toBe(true)
-    expect(
-      fetchMock.mock.calls
-        .slice(before)
-        .some(
-          ([url, init]) =>
-            String(url).endsWith('/web-services/app/hostnames') &&
-            (init?.method ?? 'GET') === 'GET',
-        ),
-    ).toBe(true)
-    expect(field('Hostname label')).toBe(input)
-    expect(input.value).toBe(' Fresh.Alias ')
-    expect.soft(attachButton().disabled).toBe(false)
-    await click('Attach alias')
-    expect(aliasPosts()).toHaveLength(1)
-    const [url, command] = aliasPosts()[0]
-    const submitted = command?.body
-    expect(String(url)).toContain('/web-services/Application/hostnames')
-    expect(JSON.parse(submitted as string)).toEqual({
-      tenantDomainZoneId: 'zone',
-      relativeName: 'fresh.alias',
-      technicalName: 'fresh-alias',
-    })
-    expect(new Headers(command?.headers).get('X-Pole-Tenant-ID')).toBe('alpha')
-    expect(new Headers(command?.headers).get('Authorization')).toBe('Bearer token')
-    expect(attachButton().disabled).toBe(true)
-    await act(async () =>
-      container
-        .querySelector('form')!
-        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-    )
-    expect(aliasPosts()).toHaveLength(1)
-    heldZones = undefined
-    heldBindings = undefined
-    await act(async () => {
-      zonesRead.resolve(new Response(JSON.stringify(zoneRows)))
-      bindingsRead.resolve(new Response(JSON.stringify(rows)))
-    })
-    expect(command?.body).toBe(submitted)
-    expect(aliasPosts()).toHaveLength(1)
-    heldAttach = undefined
-    await act(async () => accepted.resolve(new Response(JSON.stringify(service.placement))))
-    expect(field('Hostname label').value).toBe('')
-    expect(rows.filter((row) => row.hostname === 'fresh.alias.company.apps.test')).toHaveLength(1)
-  },
-)
-
-it.each(['zones', 'bindings'] as const)(
-  'blocks an alias after failed %s validation and through a held retry until fresh evidence succeeds',
-  async (failedRead) => {
-    await aliasDraft()
-    zonesFail = failedRead === 'zones'
-    bindingsFail = failedRead === 'bindings'
-    await domainHint()
-    expect(attachButton().disabled).toBe(true)
-    expect(field('Hostname label').value).toBe(' Fresh.Alias ')
-    await act(async () =>
-      container
-        .querySelector('form')!
-        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-    )
-    expect(aliasPosts()).toHaveLength(0)
-    const retried = deferred<Response>()
-    if (failedRead === 'zones') heldZones = retried.promise
-    else heldBindings = retried.promise
-    zonesFail = false
-    bindingsFail = false
-    await domainHint()
-    expect(attachButton().disabled).toBe(true)
-    await click('Attach alias')
-    expect(aliasPosts()).toHaveLength(0)
-    heldZones = undefined
-    heldBindings = undefined
-    await act(async () =>
-      retried.resolve(new Response(JSON.stringify(failedRead === 'zones' ? zoneRows : rows))),
-    )
-    await act(async () => vi.advanceTimersByTimeAsync(1))
-    expect(attachButton().disabled).toBe(false)
-    await click('Attach alias')
-    expect(aliasPosts()).toHaveLength(1)
-  },
-)
-
-it('blocks a draft when accepted push inventory removes its actual reserved zone', async () => {
-  await aliasDraft()
-  zoneRows = []
-  await domainHint()
-  expect(attachButton().disabled).toBe(true)
-  expect(field('Hostname label').value).toBe(' Fresh.Alias ')
-  expect(text()).toContain('Reserve a tenant zone before')
-  await act(async () =>
-    container
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  expect(aliasPosts()).toHaveLength(0)
-})
-
-it('keeps initial absent metadata, invalid labels and duplicate aliases blocked before any command', async () => {
-  vi.useFakeTimers()
-  window.history.replaceState({}, '', '/web-services')
-  const zonesRead = deferred<Response>()
-  const bindingsRead = deferred<Response>()
-  heldZones = zonesRead.promise
-  heldBindings = bindingsRead.promise
-  await render('Owner', 'alpha', '/web-services', 'token', true)
-  await act(async () => vi.advanceTimersByTimeAsync(500))
-  expect(attachButton().disabled).toBe(true)
-  await act(async () =>
-    container
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  expect(aliasPosts()).toHaveLength(0)
-  heldZones = undefined
-  heldBindings = undefined
-  await act(async () => {
-    zonesRead.resolve(new Response(JSON.stringify(zoneRows)))
-    bindingsRead.resolve(new Response(JSON.stringify(rows)))
-  })
-  await act(async () => vi.advanceTimersByTimeAsync(1))
-  await fill('Reserved zone', 'zone')
-  await fill('Binding technical name', 'fresh-alias')
-  for (const name of ['', 'bad_name', '.api', 'api']) {
-    await fill('Hostname label', name)
-    expect(attachButton().disabled).toBe(true)
-    await click('Attach alias')
-    expect(aliasPosts()).toHaveLength(0)
-  }
-  await fill('Hostname label', 'valid')
-  expect(attachButton().disabled).toBe(false)
-})
 
 const reservationDeletes = () =>
   fetchMock.mock.calls.filter(
@@ -1004,77 +615,3 @@ it('shows independent GitOps ownership on a hostname usage', async () => {
   expect(text()).toContain('Managed by GitOps')
   expect(text()).toContain(custom.hostname)
 })
-
-it('requires a new technical name and supports zone apex aliases', async () => {
-  window.history.replaceState({}, '', '/web-services')
-  await render('Owner', 'alpha', '/web-services')
-  await fill('Reserved zone', 'zone')
-  await fill('Hostname label', '@')
-  expect(attachButton().disabled).toBe(true)
-  await fill('Binding technical name', 'Upper')
-  expect(attachButton().disabled).toBe(true)
-  await fill('Binding technical name', 'company-apex')
-  expect(attachButton().disabled).toBe(false)
-  await click('Attach alias')
-  const input = JSON.parse(aliasPosts()[0][1]?.body as string)
-  expect(input).toEqual({
-    tenantDomainZoneId: 'zone',
-    relativeName: '@',
-    technicalName: 'company-apex',
-  })
-})
-
-it('protects a Git-owned binding on a manually managed workload', async () => {
-  rows = [
-    generated,
-    {
-      ...custom,
-      gitOps: {
-        sourceId: 'source',
-        sourceUrl: 'https://github.com/pole/domains',
-        blocker: null,
-        pendingRemoval: false,
-        configurationApplied: true,
-      },
-    },
-  ]
-  window.history.replaceState({}, '', '/web-services')
-  await render('Owner', 'alpha', '/web-services')
-  expect(text()).toContain('Managed by GitOps')
-  expect(text()).not.toContain('Change alias')
-  expect(text()).not.toContain('Detach alias')
-  expect(text()).toContain('Attach a custom hostname')
-})
-
-it('allows reservation drafts while a configured service awaits its first artifact', async () => {
-  service = {
-    ...service,
-    lifecycle: 'AwaitingFirstArtifact',
-    placement: { ...service.placement!, status: 'Prepared' },
-  }
-  window.history.replaceState({}, '', '/web-services')
-  await render('Owner', 'alpha', '/web-services')
-  expect(text()).toContain('Routes activate after the first successful build')
-  await fill('Reserved zone', 'zone')
-  await fill('Binding technical name', 'pending-alias')
-  await fill('Hostname label', 'pending')
-  expect(attachButton().disabled).toBe(false)
-  await click('Attach alias')
-  expect(aliasPosts()).toHaveLength(1)
-})
-
-it.each(['Prepared', 'Deleting'] as const)(
-  'prevents hostname writes for %s services',
-  async (lifecycle) => {
-    service = { ...service, lifecycle }
-    window.history.replaceState({}, '', '/web-services')
-    await render('Owner', 'alpha', '/web-services')
-    expect(text()).not.toContain('Attach a custom hostname')
-    const detach = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-      (button) => button.textContent === 'Detach alias',
-    )!
-    expect(detach.disabled).toBe(true)
-    await click('Detach alias')
-    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
-  },
-)

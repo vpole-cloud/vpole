@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { validationMessage } from '../../api'
+import { ApiError, validationMessage } from '../../api'
 import { quotaRefusal } from '../../data/quotaRefusal'
 import type { SettingName, Settings } from './configurationDraft'
 
@@ -28,6 +28,11 @@ const quotas: Partial<Record<SettingName, string[]>> = {
   computeProfileId: ['CpuMillis', 'MemoryMi'],
 }
 
+const addressesStay = (error: unknown) =>
+  error instanceof ApiError && error.problem?.reasonCode === 'CustomHostnamesRequirePublicExposure'
+    ? 'The service has addresses that somebody added. Remove them under Domains first.'
+    : ''
+
 /**
  * Why the server refused one of the settings that a field stands for, or nothing. The refusal is about the
  * values that were sent, so it goes away when the field changes. For `asked` see `quotaRefusal`.
@@ -45,6 +50,7 @@ export const settingRefusal = (
         .flatMap((name) => serverFields[name] ?? [])
         .map((field) => validationMessage(error, field))
         .find(Boolean) ||
+      (names.includes('exposure') && addressesStay(error)) ||
       quotaRefusal(
         error,
         names.flatMap((name) => quotas[name] ?? []),

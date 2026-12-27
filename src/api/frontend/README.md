@@ -51,11 +51,12 @@ target selects storage-class/PV/PVC inventory. Profile edits preserve other targ
 send the saved profile revision; changing target, profile or view protects unsaved drafts.
 
 Domains uses separate zone catalog, reservation and ownership tabs. Zone details link exact
-hostname owners and resource groups and show the persisted state of each deployment. WebService Domains
-owns attach, change and confirmed detach, with generated hostname protection, public
-ingress prerequisites, scoped cancellation and safe conflict messages. Replacement uses two
-existing durable API writes; failed or unconfirmed detach preserves recovery through refreshed
-ownership. Applied ingress configuration is distinct from external DNS, TLS and reachability.
+hostname owners and resource groups and show the persisted state of each deployment. The section
+Domains of a web service adds and removes its addresses (`WebServiceDomains.tsx`). Each one is saved on
+its own and not with the settings around it. An address comes with a release, so `serviceAddresses.ts`
+compares it with the last successful release: "Set up" means that the cluster has the address, and
+vPole does not check DNS or the certificate. To replace an address, add the new one and then remove the
+old one. The service has to be public, and the address that vPole makes cannot be removed.
 
 WebService Dependencies separates network declarations, optional Secret authorization and explicit
 environment references into independent steps. Saved connections and bindings survive reload;
