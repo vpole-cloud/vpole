@@ -1532,6 +1532,67 @@
         }
       }
     },
+    "/api/v1/secret-bindings": {
+      "get": {
+        "tags": ["Secrets"],
+        "summary": "Lists the Secrets that one resource may use.",
+        "operationId": "ListConsumerSecretBindings",
+        "parameters": [
+          {
+            "name": "ConsumerType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ConsumerId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "After",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumerSecretBindingPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/private-access/grants": {
       "post": {
         "tags": ["PrivateAccess"],
@@ -2149,6 +2210,20 @@
               "type": ["integer", "string"],
               "format": "int32",
               "default": 20
+            }
+          },
+          {
+            "name": "Search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceType",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -12088,6 +12163,39 @@
             "type": "string"
           },
           "configurationKey": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "ConsumerSecretBinding": {
+        "required": ["secret", "binding", "projections"],
+        "type": "object",
+        "properties": {
+          "secret": {
+            "$ref": "#/components/schemas/SecretMetadata"
+          },
+          "binding": {
+            "$ref": "#/components/schemas/SecretBindingDto"
+          },
+          "projections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretProjectionStatusDto"
+            }
+          }
+        }
+      },
+      "ConsumerSecretBindingPage": {
+        "required": ["items", "nextCursor"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsumerSecretBinding"
+            }
+          },
+          "nextCursor": {
             "type": ["null", "string"]
           }
         }

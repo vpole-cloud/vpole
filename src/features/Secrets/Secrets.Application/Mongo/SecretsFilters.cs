@@ -153,6 +153,14 @@ internal static class SecretProjectionFilters
         Builders<SecretProjection>.Filter.Eq(x => x.TenantId, SecretIdentity.ObjectId(tenantId)) &
         Builders<SecretProjection>.Filter.Eq(x => x.SecretId, SecretIdentity.ObjectId(secretId));
 
+    public static FilterDefinition<SecretProjection> ForBindings(
+        string tenantId,
+        IReadOnlyCollection<string> secretIds,
+        IReadOnlyCollection<string> bindingIds) =>
+        Builders<SecretProjection>.Filter.Eq(x => x.TenantId, SecretIdentity.ObjectId(tenantId)) &
+        Builders<SecretProjection>.Filter.In(x => x.SecretId, secretIds) &
+        Builders<SecretProjection>.Filter.In(x => x.BindingId, bindingIds);
+
     public static FilterDefinition<SecretProjection> Revision(long revision) =>
         Builders<SecretProjection>.Filter.Eq(x => x.StorageRevision, revision);
 

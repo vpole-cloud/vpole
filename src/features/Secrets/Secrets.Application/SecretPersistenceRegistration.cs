@@ -57,6 +57,8 @@ internal static class SecretPersistenceRegistration
         services.AddScoped<MongoLoadSecretProjections>();
         services.AddScoped<LoadSecretProjections>(sp =>
             sp.GetRequiredService<MongoLoadSecretProjections>().InvokeAsync);
+        services.AddScoped<LoadBindingProjections>(sp =>
+            sp.GetRequiredService<MongoLoadSecretProjections>().LoadForBindingsAsync);
         services.AddScoped<MongoLoadSecretVersion>();
         services.AddScoped<LoadSecretVersion>(sp => sp.GetRequiredService<MongoLoadSecretVersion>().InvokeAsync);
         services.AddScoped<MongoLoadSecretProjectionCandidates>();
@@ -75,6 +77,9 @@ internal static class SecretPersistenceRegistration
         services.AddScoped<LoadSecretById>(sp => sp.GetRequiredService<MongoLoadSecretById>().InvokeAsync);
         services.AddScoped<MongoLoadSecretPage>();
         services.AddScoped<LoadSecretPage>(sp => sp.GetRequiredService<MongoLoadSecretPage>().InvokeAsync);
+        services.AddScoped<MongoLoadConsumerSecretPage>();
+        services.AddScoped<LoadConsumerSecretPage>(sp =>
+            sp.GetRequiredService<MongoLoadConsumerSecretPage>().InvokeAsync);
         services.AddScoped<MongoPersistCreatedSecret>();
         services.AddScoped<PersistCreatedSecret>(sp => sp.GetRequiredService<MongoPersistCreatedSecret>().InvokeAsync);
         services.AddScoped<MongoPersistRotatedSecret>();

@@ -80,6 +80,9 @@ Every permission applies in a resource group, following the
   answers 404 `secrets.not-found` outside the scope; a missing permission in the Secret's group is 403.
   Usage and projections are read through the Secret; bindings only name consumers in its group.
   Creation declares `ITenantResourceGroupTarget`.
+- `GET /api/v1/secret-bindings` starts from the consumer: it needs `pole/secrets.read` and the read permission
+  of the consumer's type in the consumer's group. A hidden consumer is that resource's 404, like a missing one.
+  The Secrets are filtered by the caller's read scope as well, although a binding never leaves its group.
 - Binding declares the consumer as an additional target: the write permission its type registers (for
   example `pole/web-services.write`) in the consumer's group, found through the named locator of
   `consumerType`. A hidden consumer is that resource's 404, and an unregistered type is a 400
@@ -109,6 +112,11 @@ Every permission applies in a resource group, following the
 | DELETE | `/{id}/bindings/{bindingId}` | Idempotently detach exactly one binding                                            |
 | GET    | `/{id}/usage`                | Bindings plus currently affected deployment IDs                                    |
 | GET    | `/{id}/projections`          | Per-deployment desired/applied version, health, last attempt and safe failure code |
+
+`GET /api/v1/secret-bindings?consumerType=&consumerId=&after=&pageSize=` lists the Secrets that one resource may
+use: `{ items: [{ secret, binding, projections }], nextCursor }`, default 50, maximum 200. It is a route of its own,
+because `bindings` is also a valid name of a Secret. An item has only the binding of that consumer, and the page of a
+web service reads it instead of the usage of every Secret.
 
 Create returns metadata (201), other mutations return metadata (200), and deletion returns 204. Missing Secret IDs return
 404; stale rotation, duplicate names/consumer bindings, used-key removal and bound deletion return
