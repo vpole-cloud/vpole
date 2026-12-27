@@ -164,6 +164,7 @@ export function useSourceBuildsManager({
     error: configurations.error || sources.error,
     jobsError: jobs.error,
     actionError: mutation.error instanceof Error ? mutation.error.message : '',
+    clearActionError: mutation.clearError,
     hasActiveBuild,
     buildInProgress: Boolean(jobs.building),
     refresh: () =>

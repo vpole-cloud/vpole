@@ -6,6 +6,7 @@ import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
 import { invitation, member } from './support/members'
+import { expectReasonInQuestion, refused } from './support/refusals'
 import { resourceGroup } from './support/resources'
 import { ada, alpha, memberOf, noResourceGroups, page as groupPage } from './support/world'
 
@@ -209,6 +210,9 @@ test('a save refused by the server is shown in the dialog', async ({ page, api }
   await expect(
     dialog.getByText('A role can be granted only in an available resource group.'),
   ).toBeVisible()
+  await expect(
+    page.getByText('A role can be granted only in an available resource group.'),
+  ).toHaveCount(1)
   await expect(dialog.getByLabel('Group 1', { exact: true })).toHaveValue(payments.id)
 })
 
@@ -420,3 +424,34 @@ for (const theme of ['light', 'dark'] as const)
     await expectFitsViewport(page)
     await expectReadableText(page.getByRole('main'))
   })
+
+test('a refused removal of a member is explained in the question', async ({ page, api }) => {
+  memberOf(api, alpha)
+  directory(api)
+  api.on('DELETE', `${members}/${grace.id}`, refused('Grace still owns a resource group.'))
+  await page.goto(view)
+  await expectReasonInQuestion(page, {
+    open: () =>
+      page.getByTestId(`tenant-member-${grace.id}`).getByRole('button', { name: 'Remove' }).click(),
+    confirm: 'Remove member',
+    reason: 'Grace still owns a resource group.',
+  })
+})
+
+test('a question does not repeat why an earlier action was refused', async ({ page, api }) => {
+  memberOf(api, alpha)
+  directory(api)
+  const reason = 'This address already has an invitation.'
+  api.on('POST', invitations, refused(reason))
+  await page.goto(view)
+  const row = page.getByTestId(`tenant-member-${grace.id}`)
+  for (const name of ['Remove', `Edit access of ${grace.email}`]) {
+    await page.getByLabel('Email address').fill('linus@example.com')
+    await page.getByRole('button', { name: 'Send invitation' }).click()
+    await expect(page.getByText(reason)).toBeVisible()
+    await row.getByRole('button', { name }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByText(reason)).toHaveCount(0)
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  }
+})

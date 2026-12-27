@@ -120,6 +120,7 @@ function MembersContent({
     if (strandedFor) strandedHeading.current?.focus()
   }, [strandedFor])
   const openEditor = (next: Editing | null) => {
+    mutation.clearError()
     setEditFailure(null)
     setEditing(next)
   }
@@ -364,12 +365,8 @@ function MembersContent({
     <section>
       <h1>Members</h1>
       {members.error && <Notice tone="error">{members.error}</Notice>}
-      {Boolean(mutation.error) && (
-        <Notice tone="error">
-          {mutation.error instanceof Error
-            ? mutation.error.message
-            : 'The action could not be completed.'}
-        </Notice>
+      {Boolean(mutation.error) && !removal && !editing && (
+        <Notice tone="error">{failureText(mutation.error)}</Notice>
       )}
       {stranded && (
         <section aria-labelledby="stranded-grants-title">
@@ -460,7 +457,10 @@ function MembersContent({
                     <Button
                       variant="danger"
                       disabled={mutation.busy || !healthy || lastOwner}
-                      onClick={() => setRemoval(member)}
+                      onClick={() => {
+                        mutation.clearError()
+                        setRemoval(member)
+                      }}
                     >
                       Remove
                     </Button>
@@ -625,7 +625,11 @@ function MembersContent({
           title="Remove tenant member?"
           confirmLabel="Remove member"
           busy={mutation.busy}
-          onCancel={() => setRemoval(null)}
+          failure={mutation.error ? failureText(mutation.error) : null}
+          onCancel={() => {
+            mutation.clearError()
+            setRemoval(null)
+          }}
           onConfirm={() => changeMember(removal, 'remove')}
         >
           <p>{removal.email} will lose access to this tenant. Their account remains available.</p>

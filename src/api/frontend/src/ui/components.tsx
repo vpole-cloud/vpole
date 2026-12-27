@@ -261,6 +261,7 @@ export function ConfirmationDialog({
   confirmVariant = 'danger',
   busy = false,
   confirmDisabled = false,
+  failure,
   onCancel,
   onConfirm,
 }: {
@@ -271,6 +272,8 @@ export function ConfirmationDialog({
   confirmVariant?: 'primary' | 'danger'
   busy?: boolean
   confirmDisabled?: boolean
+  /** Why the action was refused. Nothing behind an open question can be read, so do not show it there. */
+  failure?: string | null
   onCancel: () => void
   onConfirm: () => void
 }) {
@@ -287,6 +290,10 @@ export function ConfirmationDialog({
       previousFocus?.focus()
     }
   }, [])
+  useEffect(() => {
+    // A button that is disabled while the action runs loses the focus, and the next Tab would leave the page.
+    if (!busy && !dialog.current!.contains(document.activeElement)) cancel.current?.focus()
+  }, [busy])
   return (
     <dialog
       className="ui-dialog"
@@ -298,7 +305,10 @@ export function ConfirmationDialog({
       }}
     >
       <h2 id={titleId}>{title}</h2>
-      <div>{children}</div>
+      <div>
+        {children}
+        {failure && <Notice tone="error">{failure}</Notice>}
+      </div>
       <div className="ui-dialog__actions">
         <button className="button" ref={cancel} disabled={busy} onClick={onCancel} type="button">
           Cancel

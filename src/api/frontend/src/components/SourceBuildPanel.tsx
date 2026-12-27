@@ -92,6 +92,8 @@ export function SourceBuildPanel({
     !webService.gitOps
   const canConfigure = canWrite && !configuration?.gitOps
   const busy = manager.actionStatus === 'loading'
+  const askingRemoval = removing && Boolean(configuration)
+  const actionError = askingRemoval ? '' : manager.actionError
   const dirty = (!configuration && Boolean(selectedSource)) || recipeDirty
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -114,8 +116,8 @@ export function SourceBuildPanel({
         </div>
       </div>
 
-      {(manager.error || manager.actionError || manager.jobsError) && (
-        <Notice tone="error">{manager.actionError || manager.error || manager.jobsError}</Notice>
+      {(manager.error || actionError || manager.jobsError) && (
+        <Notice tone="error">{actionError || manager.error || manager.jobsError}</Notice>
       )}
 
       {sourcesDenied && (
@@ -148,7 +150,10 @@ export function SourceBuildPanel({
             <button
               className="button button--danger"
               disabled={!canConfigure || configurationBound || busy || manager.hasActiveBuild}
-              onClick={() => setRemoving(true)}
+              onClick={() => {
+                manager.clearActionError()
+                setRemoving(true)
+              }}
               type="button"
             >
               Remove configuration
@@ -306,7 +311,11 @@ export function SourceBuildPanel({
           title="Remove source configuration?"
           confirmLabel="Remove configuration"
           busy={busy}
-          onCancel={() => setRemoving(false)}
+          failure={manager.actionError}
+          onCancel={() => {
+            manager.clearActionError()
+            setRemoving(false)
+          }}
           onConfirm={() =>
             void manager
               .remove(configuration.id)

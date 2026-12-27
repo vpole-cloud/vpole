@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
+import { expectReasonInQuestion, refused } from './support/refusals'
 import {
   placement,
   resourceGroup,
@@ -434,4 +435,95 @@ test('a realtime change refreshes the open instance once provisioning finishes',
 
   await expect(page.getByRole('button', { name: 'Create bucket' })).toBeVisible()
   await expect(page.getByText('Configuration is pending.')).toHaveCount(0)
+})
+
+const retired = instance('retired', {
+  revision: 3,
+  lifecycle: 'Deleting',
+  deletionDeadlineUtc: retainedUntil,
+})
+for (const [action, item, method, address, button, confirm] of [
+  [
+    'key rotation',
+    media,
+    'POST',
+    path(media, `/buckets/${assets.id}/rotate-credentials`),
+    'Rotate key',
+    'Rotate key',
+  ],
+  [
+    'bucket deletion',
+    media,
+    'DELETE',
+    path(media, `/buckets/${assets.id}`),
+    'Delete bucket',
+    'Delete',
+  ],
+  [
+    'bucket restore',
+    media,
+    'POST',
+    path(media, `/buckets/${archive.id}/restore`),
+    'Restore bucket',
+    'Restore',
+  ],
+  ['instance restore', retired, 'POST', named(retired, '/restore'), 'Restore instance', 'Restore'],
+] as const)
+  test(`a refused ${action} is explained in the question`, async ({ page, api }) => {
+    world(api, [item], { [media.id]: [assets, archive] })
+    api.on(method, address, refused('Another change of the store still runs.'))
+    await page.goto(workspace(item))
+    await expectReasonInQuestion(page, {
+      open: () => page.getByRole('button', { name: button }).click(),
+      confirm,
+      reason: 'Another change of the store still runs.',
+    })
+  })
+
+test('a question does not repeat why an earlier action was refused', async ({ page, api }) => {
+  world(api, [media], { [media.id]: [assets] })
+  api.on('POST', path(media, '/buckets'), refused('This bucket name is taken.'))
+  await page.goto(workspace(media))
+  await page.getByLabel('Bucket name').fill('another')
+  await page.getByRole('button', { name: 'Create bucket' }).click()
+  const failure = page.getByText('The request failed. Refresh the instance before retrying.')
+  await expect(failure).toBeVisible()
+  await page.getByRole('button', { name: 'Rotate key' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveCount(0)
+  await expect(failure).toHaveCount(0)
+})
+
+test('a bucket that somebody else changed is loaded again before the next attempt', async ({
+  page,
+  api,
+}) => {
+  world(api, [media], { [media.id]: [assets] })
+  const address = path(media, `/buckets/${assets.id}/rotate-credentials`)
+  api.on('POST', address, () => {
+    api.json('GET', path(media, '/buckets'), [
+      { ...assets, revision: assets.revision + 1 },
+      archive,
+    ])
+    return {
+      status: 409,
+      body: { title: 'Changed', status: 409, code: 'seaweedfs.revision-conflict' },
+    }
+  })
+  await page.goto(workspace(media))
+  const rotate = async () => {
+    await page.getByRole('button', { name: 'Rotate key' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Rotate key' }).click()
+  }
+  await rotate()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('The bucket changed after this page loaded it')).toBeVisible()
+  // The next attempt sends the revision that the page has. The other bucket shows that it has the new one.
+  await expect(page.getByRole('heading', { name: archive.name, exact: true })).toBeVisible()
+  await rotate()
+  await expect.poll(() => api.requestsTo('POST', address).length).toBe(2)
+  expect(api.requestsTo('POST', address).map((request) => request.body)).toEqual([
+    { expectedRevision: assets.revision },
+    { expectedRevision: assets.revision + 1 },
+  ])
 })
