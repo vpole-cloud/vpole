@@ -120,7 +120,7 @@ const fields: Record<string, readonly [name: string, format?: Format]> = {
   'limits.postgresClusterCount': ['databases', limit(plain)],
   'limits.redisServiceCount': ['Redis services', limit(plain)],
   'limits.seaweedFSServiceCount': ['SeaweedFS instances', limit(plain)],
-  'limits.seaweedFSStorageGb': ['SeaweedFS storage', limit(gibibytes)],
+  'limits.storageGb': ['storage', limit(gibibytes)],
   'limits.webServiceCount': ['web services', limit(plain)],
   'limits.workloadInstances': ['instances', limit(plain)],
   manifestDirectory: ['directory'],

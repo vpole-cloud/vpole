@@ -190,6 +190,37 @@ test('two storage profiles without a default need a choice, and every setting of
   })
 })
 
+test('a refused amount of storage is explained at the field and keeps the draft', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  api.on('POST', '/api/v1/postgres', () => ({
+    status: 422,
+    body: {
+      title: 'Quota exceeded',
+      status: 422,
+      code: 'quotas.reservation.exceeded',
+      quota: 'StorageGb',
+      limit: 30,
+      requested: 36,
+    },
+  }))
+  const main = page.getByRole('main')
+  await page.goto('/postgres/new')
+  await main.getByLabel('Name', { exact: true }).fill('orders')
+  await main.getByRole('radio', { name: 'High availability' }).check()
+  await main.getByLabel('Storage per instance (GiB)').fill('12')
+  await main.getByRole('button', { name: 'Create database' }).click()
+
+  await expect(
+    main.getByText('This needs 36 GiB. The tenant quota for storage is 30 GiB'),
+  ).toBeVisible()
+  await expect(main.getByText('3 instances with 12 GiB each need 36 GiB.')).toBeVisible()
+  await expect(main.getByLabel('Storage per instance (GiB)')).toHaveValue('12')
+  await expectFitsViewport(page)
+})
+
 test('every state of the instances says in words what they do', async ({ page, api }) => {
   const { become } = world(api)
   const main = page.getByRole('main')

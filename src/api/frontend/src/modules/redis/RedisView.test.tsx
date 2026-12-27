@@ -63,6 +63,7 @@ let container: HTMLDivElement
 let redis: RedisService
 let deletion: ResourceDeletionConnections
 let deletionRefusal: { status: number; code: string; title: string } | undefined
+let creationRefusal: Record<string, unknown> | undefined
 let failUpdate: boolean
 let failList: boolean
 let pendingDetails: Promise<Response> | undefined
@@ -97,6 +98,7 @@ beforeEach(() => {
   redis = structuredClone(initial)
   deletion = { confirmation: null, visible: [], hiddenCount: 0 }
   deletionRefusal = undefined
+  creationRefusal = undefined
   failUpdate = false
   failList = false
   pendingDetails = undefined
@@ -129,7 +131,10 @@ beforeEach(() => {
         retentionDays: 365,
       })
     if (url.pathname.endsWith('/redis-services/')) {
-      if (init?.method === 'POST') return json({ redisId: redis.id, placement: redis.placement })
+      if (init?.method === 'POST')
+        return creationRefusal
+          ? Promise.resolve(new Response(JSON.stringify(creationRefusal), { status: 422 }))
+          : json({ redisId: redis.id, placement: redis.placement })
       if (failList) return Promise.resolve(new Response('Catalog unavailable', { status: 503 }))
       return json({
         items: [redis],
@@ -388,6 +393,29 @@ it('creates the backend Redis shape with the default profiles and normalized tag
       expect.objectContaining({ Authorization: 'Bearer token', 'X-Pole-Tenant-ID': 'alpha' }),
     )
   }
+})
+
+it('says at the size which quota refused the service', async () => {
+  creationRefusal = {
+    code: 'quotas.reservation.exceeded',
+    title: 'Quota exceeded',
+    quota: 'StorageGb',
+    limit: 10,
+    requested: 12,
+  }
+  await render()
+  await click('New Redis')
+  await fill('Name', 'new-cache')
+  await fill('Storage (GiB)', '12')
+  await act(async () =>
+    field('Name')
+      .closest('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  )
+  expect(field('Storage (GiB)').closest('label')!.textContent).toContain(
+    'This needs 12 GiB. The tenant quota for storage is 10 GiB',
+  )
+  expect(field('Name').value).toBe('new-cache')
 })
 
 it.each(['1cache', '-cache', 'cache-', 'Cache', 'cache_1', 'a'.repeat(31)])(

@@ -7,6 +7,7 @@ const quotas: Record<string, { name: string; unit: string }> = {
   CpuMillis: { name: 'CPU', unit: 'mCPU' },
   MemoryMi: { name: 'memory', unit: 'MiB' },
   WorkloadInstances: { name: 'instances', unit: 'instances' },
+  StorageGb: { name: 'storage', unit: 'GiB' },
   PostgresClusterCount: { name: 'PostgreSQL databases', unit: 'databases' },
 }
 

@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import { createPostgresCluster, fetchPostgresCapabilities, validationMessage } from '../../api'
+import {
+  ApiError,
+  createPostgresCluster,
+  fetchPostgresCapabilities,
+  validationMessage,
+} from '../../api'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { quotaRefusal } from '../../data/quotaRefusal'
 import { isBlocking, requirement, type Requirement } from '../../data/requirements'
@@ -167,6 +172,13 @@ function NewPostgresForm() {
     const message = validationMessage(mutation.error, field) || quotaRefusal(mutation.error, quotas)
     return message && <span className="field-error">{message}</span>
   }
+  // Every instance has its own disk, so the refused amount is not the number in the field. The sentence goes away with
+  // the numbers that it is about.
+  const refusal = mutation.error instanceof ApiError ? mutation.error.quota : undefined
+  const refusedDisks =
+    refusal?.key === 'StorageGb' && instances > 1 && refusal.requested === instances * size
+      ? `${instances} instances with ${size} GiB each need ${refusal.requested} GiB.`
+      : ''
   const note = (field: RequirementName, chosen: string) =>
     requirements[field].kind === 'ready' && !chosen ? (
       <span className="field-missing">There is no default. Select one.</span>
@@ -345,7 +357,8 @@ function NewPostgresForm() {
                 value={size}
                 onChange={(event) => setSize(Number(event.target.value))}
               />
-              {fieldError('Storage')}
+              {fieldError('Storage', ['StorageGb'])}
+              {refusedDisks && <span className="field-error">{refusedDisks}</span>}
             </Field>
             <Field label="Compute profile" note={note('compute', computeProfile)}>
               <select

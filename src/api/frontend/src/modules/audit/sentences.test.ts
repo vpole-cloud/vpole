@@ -199,3 +199,12 @@ it('makes a sentence for every action, whatever the record holds', () => {
       expect(shown, action).not.toMatch(/[{}[\]]|undefined|null/)
     }
 })
+
+it('names the storage limit of a tenant', () => {
+  const limit = record(
+    'pole/tenant-quota.updated',
+    [subject('pole/tenant', 'Alpha')],
+    [change('limits.storageGb', '50', '100')],
+  )
+  expect(text(limit)).toContain('changed the limits of Alpha: storage from 50 to 100 GiB')
+})

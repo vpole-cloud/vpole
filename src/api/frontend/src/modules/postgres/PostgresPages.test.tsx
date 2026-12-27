@@ -574,6 +574,49 @@ it('says at the field which quota refused the database', async () => {
   expect(field('Name').value).toBe('orders')
 })
 
+it('explains a refused storage of several instances until the numbers change', async () => {
+  refusal = {
+    code: 'quotas.reservation.exceeded',
+    title: 'Quota exceeded',
+    quota: 'StorageGb',
+    limit: 30,
+    requested: 36,
+  }
+  await render()
+  await click('New database')
+  await fill('Name', 'orders')
+  await choose('High availability')
+  await fill('Storage per instance (GiB)', '12')
+  await submit('Name')
+  const storage = () => field('Storage per instance (GiB)').closest('label')!.textContent
+  expect(storage()).toContain('This needs 36 GiB. The tenant quota for storage is 30 GiB')
+  expect(storage()).toContain('3 instances with 12 GiB each need 36 GiB.')
+  await fill('Storage per instance (GiB)', '10')
+  expect(storage()).not.toContain('instances with')
+})
+
+it('says at the storage that more instances need more disks', async () => {
+  await open()
+  await section('Configuration')
+  await fill('Instances', '3')
+  refusal = {
+    code: 'quotas.reservation.exceeded',
+    title: 'Quota exceeded',
+    quota: 'StorageGb',
+    limit: 2,
+    requested: 2,
+  }
+  await submit('Instances')
+  const storage = () => field('Storage per instance (GiB)').closest('label')!.textContent
+  expect(storage()).toContain(
+    'This needs 2 GiB more than now. The tenant quota for storage is 2 GiB',
+  )
+  expect(storage()).toContain('Each new instance needs its own disk of 1 GiB.')
+  expect(field('Instances').value).toBe('3')
+  await fill('Instances', '2')
+  expect(storage()).not.toContain('Each new instance')
+})
+
 it('says how much more a refused change needs', async () => {
   await open()
   await section('Configuration')
