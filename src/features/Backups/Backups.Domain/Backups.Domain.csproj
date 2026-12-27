@@ -10,5 +10,6 @@
         <PackageReference Include="MongoDB.Driver"/>
         <ProjectReference Include="../../../shared/Multitenancy.Primitives/Multitenancy.Primitives.csproj"/>
         <ProjectReference Include="../../../shared/Scheduling/Scheduling.csproj"/>
+        <ProjectReference Include="../../../shared/Workloads/Workloads.csproj"/>
     </ItemGroup>
 </Project>

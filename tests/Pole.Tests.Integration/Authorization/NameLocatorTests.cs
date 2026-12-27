@@ -4,6 +4,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Backups.Domain;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Postgres.Domain;
 using Pole.Features.Functions.Domain;
@@ -163,6 +164,70 @@ public sealed class NameLocatorTests(
         Assert.Null(await FindAsync<Secret>(Selected(), "database"));
         Assert.Null(await FindAsync<Secret>(TenantReadScope.AllGroups(Data.TenantId), "foreign"));
         Assert.Null(await FindAsync<Secret>(TenantReadScope.AllGroups(Data.TenantId), "missing"));
+    }
+
+    [Fact]
+    public async Task A_backup_destination_is_found_by_name_within_the_read_scope()
+    {
+        var group = ObjectId.GenerateNewId().ToString();
+        var otherGroup = ObjectId.GenerateNewId().ToString();
+        var destination = await DbContext.InsertBackupDestinationAsync(Data.TenantId, group, "archives");
+        await DbContext.InsertBackupDestinationAsync(OtherTenant, group, "foreign");
+        var located = new LocatedResource(destination.Id, group);
+
+        Assert.Equal(located, await FindAsync<BackupDestination>(TenantReadScope.AllGroups(Data.TenantId), "archives"));
+        Assert.Equal(located, await FindAsync<BackupDestination>(Selected(group), "archives"));
+        Assert.Null(await FindAsync<BackupDestination>(Selected(otherGroup), "archives"));
+        Assert.Null(await FindAsync<BackupDestination>(Selected(), "archives"));
+        Assert.Null(await FindAsync<BackupDestination>(TenantReadScope.AllGroups(Data.TenantId), "foreign"));
+        Assert.Null(await FindAsync<BackupDestination>(TenantReadScope.AllGroups(Data.TenantId), "missing"));
+    }
+
+    [Fact]
+    public async Task A_backup_policy_is_found_by_name_also_while_it_stops()
+    {
+        var group = ObjectId.GenerateNewId().ToString();
+        var otherGroup = ObjectId.GenerateNewId().ToString();
+        var policy = await InsertBackupPolicyAsync(Data.TenantId, group, "nightly");
+        await InsertBackupPolicyAsync(OtherTenant, group, "foreign");
+        var located = new LocatedResource(policy.Id, group);
+
+        Assert.Equal(located, await FindAsync<BackupPolicy>(TenantReadScope.AllGroups(Data.TenantId), "nightly"));
+        Assert.Equal(located, await FindAsync<BackupPolicy>(Selected(group), "nightly"));
+        Assert.Null(await FindAsync<BackupPolicy>(Selected(otherGroup), "nightly"));
+        Assert.Null(await FindAsync<BackupPolicy>(Selected(), "nightly"));
+        Assert.Null(await FindAsync<BackupPolicy>(TenantReadScope.AllGroups(Data.TenantId), "foreign"));
+        Assert.Null(await FindAsync<BackupPolicy>(TenantReadScope.AllGroups(Data.TenantId), "missing"));
+
+        await Fixture.Database
+            .BackupPolicies()
+            .ReplaceOneAsync(
+                item => item.Id == policy.Id,
+                policy.BeginStopping(policy.Dispatch.Origin, DateTime.UtcNow));
+        Assert.Equal(located, await FindAsync<BackupPolicy>(Selected(group), "nightly"));
+    }
+
+    private async Task<BackupPolicy> InsertBackupPolicyAsync(
+        string tenant,
+        string group,
+        string name)
+    {
+        var policy = BackupPolicyFactory.Create(
+            ObjectId.GenerateNewId().ToString(),
+            tenant,
+            group,
+            name,
+            "pole/postgresql",
+            ObjectId.GenerateNewId().ToString(),
+            ObjectId.GenerateNewId().ToString(),
+            ObjectId.GenerateNewId().ToString(),
+            "0 2 * * *",
+            false,
+            30,
+            new("origin-trace", "origin-correlation"),
+            DateTime.UtcNow);
+        await Fixture.Database.BackupPolicies().InsertOneAsync(policy);
+        return policy;
     }
 
     private async Task<Secret> InsertSecretAsync(

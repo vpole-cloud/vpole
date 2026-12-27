@@ -6,6 +6,7 @@ import { openCluster, pausedCluster } from '../../test/cluster'
 import { act, useLayoutEffect, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { resourceNameMaximumLength } from '../../data/resourceName'
 import { scopedQueryKey, useQuerySession, type QuerySession } from '../../data/querySession'
 import type { AppView } from '../../shell/contracts'
 import { createAppRegistry } from '../../shell/moduleRegistry'
@@ -943,6 +944,15 @@ it('sets up backups for a database and opens its page', async () => {
   expect(window.location.pathname).toBe('/backups/staging-id')
 })
 
+it('proposes a policy name that fits the limit, also for a long database name', async () => {
+  // The limit falls right after a hyphen, which must not be doubled.
+  server.clusters.find((item) => item.id === 'staging-id')!.name = 'orders-of-the-big-web-shop'
+  await open('/backups/new?database=staging-id')
+  await fill('Storage', 'offsite')
+  await submit()
+  expect(writes[0].body.name).toBe('orders-of-the-big-web-backups')
+})
+
 it('offers only a storage in the group and the isolation scope of the database', async () => {
   const [storage] = server.destinations
   server.destinations.push(
@@ -1093,6 +1103,7 @@ it('tells the two runs of the repeated hour of a clock change apart', async () =
 it('connects a storage with the group and the scope of its secret', async () => {
   answers['POST /destinations'] = () => jsonResponse({ ...server.destinations[0], id: 'new-one' })
   await open('/backups/storage/new')
+  expect((field('Name') as HTMLInputElement).maxLength).toBe(resourceNameMaximumLength)
   await fill('Name', 'second')
   await fill('S3 endpoint', 'https://s3.example.org')
   await fill('Bucket', 'more-copies')

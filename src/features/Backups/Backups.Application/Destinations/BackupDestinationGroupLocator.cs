@@ -16,7 +16,7 @@ namespace Pole.Features.Backups.Application.Destinations;
 /// </summary>
 internal sealed class BackupDestinationGroupLocator(
     IMongoCollection<BackupDestination> destinations
-) : IResourceGroupLocator<BackupDestination>
+) : IResourceNameLocator<BackupDestination>
 {
     public static ResourceNotFoundProblem NotFound { get; } = new(
         "backups.not-found",
@@ -35,5 +35,13 @@ internal sealed class BackupDestinationGroupLocator(
         CancellationToken cancellationToken) => destinations
         .Find(BackupDestinationFilters.VisibleById(scope, resourceId))
         .Project(destination => (string?)destination.ResourceGroupId)
+        .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<LocatedResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken) => await destinations
+        .Find(BackupDestinationFilters.VisibleByName(scope, name))
+        .Project(destination => new LocatedResource(destination.Id, destination.ResourceGroupId))
         .FirstOrDefaultAsync(cancellationToken);
 }

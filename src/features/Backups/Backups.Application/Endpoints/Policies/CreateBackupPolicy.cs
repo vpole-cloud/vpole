@@ -85,9 +85,7 @@ public sealed class CreateBackupPolicyValidator : AbstractValidator<CreateBackup
             r => r.Body is not null,
             () =>
             {
-                RuleFor(r => r.Body.Name)
-                    .Must(BackupInputRules.ValidName)
-                    .WithMessage("Use a lowercase resource name of at most 63 characters.");
+                RuleFor(r => r.Body.Name).NewBackupName();
                 RuleFor(r => r.Body.ResourceType)
                     .Must(value => ResourceTypeId.TryCreate(value, out _))
                     .WithMessage("Use a valid resource type.");

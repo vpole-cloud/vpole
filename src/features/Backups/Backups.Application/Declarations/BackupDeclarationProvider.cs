@@ -47,6 +47,7 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
     where T : class, IBackupConfigurationDocument
 {
     public abstract string Kind { get; }
+    public int MaximumNameLength => BackupName.MaximumLength;
     public abstract JsonElement NormalizeAndValidate(JsonElement spec);
     public abstract DeclarationFacts Facts(JsonElement spec);
     public abstract IReadOnlyList<DeclarationStep> Steps(ResourceAddress address, JsonElement spec);

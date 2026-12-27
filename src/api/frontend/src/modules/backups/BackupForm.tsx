@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useEffect, useState, type ReactNode } from 'react'
+import {
+  isResourceName,
+  resourceNameMaximumLength,
+  resourceNamePattern,
+  resourceNameRule,
+} from '../../data/resourceName'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
@@ -19,13 +25,18 @@ import type { BackupPolicyInput } from './types'
 import { useBackupWrites } from './useBackupWrites'
 import { useBackupClient, useDestinations } from './useProtection'
 
+const policySuffix = '-backups'
+
 /** A name that the API accepts, made from the name of the database. */
-const policyName = (database: string) =>
-  `${database
+const policyName = (database: string) => {
+  const start = database
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^[^a-z]+|-+$/g, '')
-    .slice(0, 50)}-backups`.replace(/^-/, '')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, resourceNameMaximumLength - policySuffix.length)
+    .replace(/-+$/, '')
+  return `${start}${policySuffix}`.replace(/^-/, '')
+}
 
 /** Backups for a database that has none. */
 export function NewBackupForm({
@@ -62,7 +73,7 @@ export function NewBackupForm({
         event.preventDefault()
         if (writes.busy || !database) return
         // A closed panel has no field that the browser could point at.
-        if (!name.trim()) return setMoreOpen(true)
+        if (!isResourceName(name.trim())) return setMoreOpen(true)
         writes.run(
           (signal) =>
             client.savePolicy(
@@ -126,12 +137,13 @@ export function NewBackupForm({
         <Disclosure title="More settings" open={moreOpen} onToggle={setMoreOpen}>
           <Field
             label="Policy name"
-            hint="The name of these backups for Git and the API: lowercase letters, digits and hyphens. It cannot change later."
+            hint={`The name of these backups for Git and the API. ${resourceNameRule} It cannot change later.`}
           >
             <input
               className="field__control"
               required
-              maxLength={63}
+              maxLength={resourceNameMaximumLength}
+              pattern={resourceNamePattern}
               value={name}
               onChange={(event) => setOwnName(event.target.value)}
             />
