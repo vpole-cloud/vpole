@@ -512,9 +512,13 @@ test('a bucket that somebody else changed is loaded again before the next attemp
     await page.getByRole('button', { name: 'Rotate key' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Rotate key' }).click()
   }
+  const buckets = () => api.requestsTo('GET', path(media, '/buckets')).length
+  const before = buckets()
   await rotate()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText('The bucket changed after this page loaded it')).toBeVisible()
+  // The next attempt sends the revision of the page, so the page has to know the new one.
+  await expect.poll(buckets).toBeGreaterThan(before)
   await rotate()
   await expect.poll(() => api.requestsTo('POST', address).length).toBe(2)
   expect(api.requestsTo('POST', address).map((request) => request.body)).toEqual([
