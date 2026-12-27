@@ -657,6 +657,30 @@ test('a secret that only its resource may use, or of another scope, is not offer
   ).toBeDisabled()
 })
 
+test('two resources with long names are connected without naming the connections', async ({
+  page,
+  api,
+}) => {
+  const long = { ...base, name: 'payments-gateway-of-the-region' }
+  const databases = [
+    { ...orders, name: 'orders-database-of-the-shop-eu' },
+    { ...reports, name: 'orders-database-of-the-shop-us' },
+  ]
+  memberOf(api, alpha)
+  serviceWorkspace(api, group, [long])
+  connectionsOf(api, group, long, { databases })
+  for (const { id, name } of databases) {
+    await page.goto(`${list}/new?type=pole%2Fpostgresql&resource=${id}`)
+    await form(page, name).getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect(row(page, name)).toBeVisible()
+  }
+  const names = api
+    .requestsTo('POST', connections)
+    .map(({ body }) => (body as { name: string }).name)
+  expect(new Set(names).size).toBe(2)
+  expect(names.filter((name) => name.length > 30)).toEqual([])
+})
+
 test('a password without network access is finished under the name of its database', async ({
   page,
   api,

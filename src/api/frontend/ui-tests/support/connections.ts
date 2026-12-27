@@ -222,7 +222,7 @@ export function connectionsOf(
         body: { title: 'The destination was not found', status: 404 },
       }
     const created = network(
-      'network-new',
+      state.networks.some(({ id }) => id === 'network-new') ? 'network-new-2' : 'network-new',
       first,
       { ...to, group: group.id },
       { name, endpointId: endpoint, status: 'Pending', targets: [] },

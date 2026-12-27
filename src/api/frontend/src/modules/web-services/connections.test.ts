@@ -168,7 +168,15 @@ it('replaces only the variables of one connection', () => {
 
 it('names a connection after both ends', () => {
   expect(connectionNameOf('Shop', 'orders.db')).toBe('shop-orders-db')
-  expect(connectionNameOf('a'.repeat(80), 'b')).toMatch(/^a+$/)
+  // Both names have 30 characters, and so has the limit of the server.
+  const long = 'payments-gateway-of-the-region'
+  const names = ['orders-database-of-the-shop-eu', 'orders-database-of-the-shop-us'].map((name) =>
+    connectionNameOf(long, name),
+  )
+  expect(names[0]).toMatch(/^payments-gat-orders-datab-[a-z0-9]{4}$/)
+  expect(names[1]).toMatch(/^payments-gat-orders-datab-[a-z0-9]{4}$/)
+  expect(names[0]).not.toBe(names[1])
+  expect(names.every((name) => name.length <= 30)).toBe(true)
   expect(connectionNameOf('1', '2')).toBe('connection')
 })
 

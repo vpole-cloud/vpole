@@ -375,14 +375,26 @@ export function withVariables(
   }
 }
 
-/** A valid name of a connection. Two long names can get the same one, which the server then refuses. */
+/** A valid name of a connection. Two long names share the room, and the end tells apart what is cut to the same. */
 export function connectionNameOf(service: string, resource: string) {
-  const text = `${service}-${resource}`
+  const full = asName(`${service}-${resource}`)
+  const name =
+    full.length <= resourceNameMaximumLength
+      ? full
+      : [asName(service.slice(0, 12)), asName(resource.slice(0, 12)), shortHash(full)].join('-')
+  const valid = name.replace(/^[^a-z]+/, '')
+  return isResourceName(valid) ? valid : 'connection'
+}
+const asName = (text: string) =>
+  text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .slice(0, resourceNameMaximumLength)
-    .replace(/^[^a-z]+|-+$/g, '')
-  return isResourceName(text) ? text : 'connection'
+    .replace(/^-+|-+$/g, '')
+/** Four characters that depend only on the text. */
+const shortHash = (text: string) => {
+  let hash = 0
+  for (const character of text) hash = (hash * 31 + character.charCodeAt(0)) % 36 ** 4
+  return hash.toString(36).padStart(4, '0')
 }
 
 /** Whether two lists name the same variables with the same values. */
