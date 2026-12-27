@@ -128,11 +128,13 @@ objects.
 time:
 
 - **When.** Consumers only note a change in `TelemetryExporterSchedules`. The schedule joins changes, keeps two minutes
-  between rollouts and gives one server a lease for each turn. A full turn every five minutes finds what no event announced.
+  between rollouts, or one after an urgent change, and gives one server a lease for each turn. A revision has five minutes to
+  become ready before the next one, so that a tenant cannot stop the exporter with changes without end. A full turn every five
+  minutes finds what no event announced.
 - **State.** The Secret `vpole-telemetry-exporter-state` has the number of the revision and the destinations in it. It is
   written before the revision: the write fails when another server was faster.
 - **A revision that does not start.** The last output of the collector names the exporter that stopped it. Only destinations
-  that changed since the last working revision can be left out. Without a name, all of these are left out and tried again one
+  that changed since the last working revision can be left out. Without a name, all of these are left out and tested again one
   by one. Nothing of this output is logged, because it can contain credentials.
 - **Unreadable credentials** are not revoked ones: a destination that did not change keeps the settings that the exporter has.
 - **Deny by default.** The NetworkPolicy is written before anything else in the namespace. Without the network source or the

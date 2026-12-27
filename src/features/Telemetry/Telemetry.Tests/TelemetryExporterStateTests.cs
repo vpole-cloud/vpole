@@ -33,7 +33,7 @@ public sealed class TelemetryExporterStateTests
         Assert.Equal(Destinations[1..], first.LeftOut.Keys);
         Assert.Same(first, first.Retest(Now.AddMinutes(19)));
 
-        // The next failure has only one possible reason, which is then not tested again.
+        // The second failure alone makes it the reason, and it is not tested again.
         var again = Start(first, Destinations[..1]).Break("fatal error", Now.AddMinutes(12));
         Assert.True(again.LeftOut[Destinations[0]].Confirmed);
         Assert.False(again.LeftOut[Destinations[1]].Confirmed);
@@ -43,6 +43,23 @@ public sealed class TelemetryExporterStateTests
                 again.LeftOut.Keys.Except(Start(again, []).BecomeReady().Retest(Now.AddDays(1)).LeftOut.Keys)));
     }
 
+    [Theory]
+    [InlineData("fatal error")]
+    [InlineData("Error: open /var/lib/vpole-telemetry/exporter_otlp_http_000000000000000000000003_logs: timeout")]
+    public void A_single_suspect_without_its_name_gets_another_chance(string message)
+    {
+        var state = Start(Start(TelemetryExporterState.Initial, Destinations[2..]).BecomeReady(), Destinations[1..]);
+
+        var ready = Start(state.Break(message, Now), Destinations[2..]).BecomeReady();
+        Assert.False(ready.LeftOut[Destinations[1]].Confirmed);
+
+        var retested = ready.Retest(Now.AddMinutes(10));
+        Assert.Empty(retested.LeftOut);
+        Assert.Empty(Start(retested, Destinations[1..]).BecomeReady().LeftOut);
+        Assert.True(
+            Start(retested, Destinations[1..]).Break(message, Now.AddMinutes(12)).LeftOut[Destinations[1]].Confirmed);
+    }
+
     [Fact]
     public void Settings_that_have_worked_are_never_left_out()
     {
@@ -50,7 +67,9 @@ public sealed class TelemetryExporterStateTests
 
         var restarted = Start(ready, Destinations);
 
-        Assert.Same(restarted, restarted.Break($"Error: otlp_http/{Destinations[0]}", Now));
+        var broken = restarted.Break($"Error: otlp_http/{Destinations[0]}", Now);
+        Assert.Equal(restarted with { Unexplained = true }, broken);
+        Assert.Same(broken, broken.Break("again", Now));
     }
 
     [Theory]
@@ -135,6 +154,5 @@ public sealed class TelemetryExporterStateTests
             destinations.ToImmutableSortedDictionary(
                 id => id,
                 id => new AppliedTelemetryDestination(1, "fingerprint " + id)),
-            false,
             Now);
 }

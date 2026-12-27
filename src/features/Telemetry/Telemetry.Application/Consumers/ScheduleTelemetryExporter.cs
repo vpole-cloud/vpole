@@ -76,7 +76,8 @@ public sealed class ScheduleExporterOnSecretAccessRevoked(
 
     public async Task Handle(SecretChangedEvent message, CancellationToken cancellationToken = default)
     {
-        if (message.Change is SecretBindingRemoved && await destinations.AnyUsesSecretAsync(
+        // A binding that is replaced by one with fewer keys is announced as an added one.
+        if (message.Change is SecretBindingRemoved or SecretBindingAdded && await destinations.AnyUsesSecretAsync(
                 message.EventCore.TenantId,
                 message.ResourceGroupId,
                 message.SecretId,

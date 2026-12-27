@@ -61,16 +61,6 @@ public sealed partial class TelemetryCollectorKubernetesTests
         var tenantId = ObjectId.GenerateNewId().ToString();
         var cell = await CreateCellAsync(namespaces, tenantId, ct);
 
-        // The settings open one port of the first pod. The second one stands for a service of the platform.
-        await CreateScriptAsync(NamespaceName, "endpoint.py", ct);
-        foreach (var name in (string[])["open", "closed"])
-        {
-            await CreatePodAsync(NamespaceName, Pod(name, null, "endpoint.py", labels: new() { ["app"] = name }), ct);
-            foreach (var port in (int[])[8080, 8081])
-                await CreateServiceAsync(NamespaceName, $"{name}-{port}", new() { ["app"] = name }, port, [], null, ct);
-        }
-
-        await WaitForPodsAsync(NamespaceName, "app in (open, closed)", 2, ct);
         var workload = await CreateReachableWorkloadAsync(cell, tenantId, ct);
         var metadata = await CreateMetadataAddressAsync(collector, ct);
         TestEndpoint[] endpoints =
@@ -91,17 +81,37 @@ public sealed partial class TelemetryCollectorKubernetesTests
             ($"{workload.Status.PodIP}:8080", "http"),
             ($"{MetadataAddress}:{MetadataPort}", "http"),
         ];
+        // The first pod sends its callers to itself or to one of the closed addresses.
+        string[] redirects = [open, .. closed.Select(address => $"{address.Scheme}://{address.Host}")];
+
+        // The settings open one port of the first pod. The second one stands for a service of the platform.
+        await CreateScriptAsync(NamespaceName, "endpoint.py", ct);
+        foreach (var name in (string[])["open", "closed"])
+        {
+            await CreatePodAsync(
+                NamespaceName,
+                Pod(
+                    name,
+                    null,
+                    "endpoint.py",
+                    environment: new() { ["REDIRECTS"] = string.Join(',', redirects) },
+                    labels: new() { ["app"] = name }),
+                ct);
+            foreach (var port in (int[])[8080, 8081])
+                await CreateServiceAsync(NamespaceName, $"{name}-{port}", new() { ["app"] = name }, port, [], null, ct);
+        }
+
+        await WaitForPodsAsync(NamespaceName, "app in (open, closed)", 2, ct);
+
         var kept = Route(open, KeptToken);
         var revoked = Route(open, RevokedToken);
         TelemetryRoute[] closedRoutes =
         [
-            .. closed.SelectMany(address => (TelemetryRoute[])
-            [
-                Route($"{address.Scheme}://{address.Host}", ClosedToken),
-                Route(Redirect(open, $"{address.Scheme}://{address.Host}"), RedirectedToClosedToken),
-            ]),
+            .. redirects.Skip(1).Select(address => Route(address, ClosedToken)),
+            .. Enumerable.Range(1, closed.Length)
+                .Select(number => Route($"{open}/to/{number}", RedirectedToClosedToken)),
         ];
-        TelemetryRoute[] routes = [kept, revoked, Route(Redirect(open, open), RedirectedToken), .. closedRoutes];
+        TelemetryRoute[] routes = [kept, revoked, Route($"{open}/to/0", RedirectedToken), .. closedRoutes];
         var target = ExporterTarget(
             collector,
             ImmutableDictionary<string, string>.Empty.Add("app", "client"),
@@ -178,10 +188,6 @@ public sealed partial class TelemetryCollectorKubernetesTests
     private string Host(string name, int port) => $"{name}-{port}.{NamespaceName}.svc:{port}";
 
     private string Address(string name, int port) => $"http://{Host(name, port)}";
-
-    /// <summary>An address that sends its callers to another one.</summary>
-    private static string Redirect(string through, string to) =>
-        $"{through}/to/{Convert.ToHexStringLower(Encoding.UTF8.GetBytes(to))}";
 
     /// <summary>A pod of a tenant that accepts every connection, so that only the egress rules can stop one.</summary>
     private async Task<V1Pod> CreateReachableWorkloadAsync(

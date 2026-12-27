@@ -106,7 +106,8 @@ public sealed class TelemetryExporterReconciler(
         var broken = !observed.LeftOut.Equals(stored.State.LeftOut);
         if (observed != stored.State)
             stored = await cluster.WriteStateAsync(stored, observed, ct);
-        if (stored.State.Ready)
+        // After a revocation also here: the turn that started the revision may have ended before it deleted anything.
+        if (stored.State.Ready || stored.State.Revoked)
             await cluster.DeleteConfigurationBeforeAsync(stored.State.Revision, ct);
 
         if (!pass.MayReplaceConfiguration && !broken)
@@ -148,13 +149,13 @@ public sealed class TelemetryExporterReconciler(
         if (state.Content is null || statefulSet is null || !HasRevision(statefulSet, state.Revision))
             return state;
         if (IsRolledOut(statefulSet))
-            return state.Ready ? state : state.BecomeReady();
+            return state is { Ready: true, Revoked: false } ? state : state.BecomeReady();
         // A pod that restarts later, for example on another node, does not make the revision a new one.
         if (state.Ready)
             return state;
 
         // The new pods do not start or a node does not answer, and an old pod still sends with the revoked value.
-        if (state.RevokedAt + RevokedValueLimit <= now)
+        if (state.Revoked && state.StartedAt + RevokedValueLimit <= now)
             await cluster.DeletePodsOfOtherRevisionsAsync(statefulSet, ct);
 
         if (state.StartedAt + BrokenAfter > now)
@@ -167,15 +168,19 @@ public sealed class TelemetryExporterReconciler(
             return state;
         var next = state.Break(failure, now);
         if (next.LeftOut.Equals(state.LeftOut))
-            logger.LogError(
-                "Revision {Revision} of the telemetry exporter does not start, and no destination is the reason.",
-                state.Revision);
+        {
+            if (next != state)
+                logger.LogError(
+                    "Revision {Revision} of the telemetry exporter does not start, and no destination is the reason.",
+                    state.Revision);
+        }
         else
             // The message can contain credentials and stays out of the log.
             logger.LogWarning(
                 "Revision {Revision} of the telemetry exporter does not start. Left out: {Destinations}.",
                 state.Revision,
                 string.Join(", ", next.LeftOut.Keys));
+
         return next;
     }
 
@@ -191,7 +196,6 @@ public sealed class TelemetryExporterReconciler(
         var routes = await loadRoutes(ct);
         var destinations = new List<TelemetryExporterDestination>();
         var revisions = new Dictionary<string, long>(StringComparer.Ordinal);
-        var revoked = false;
         foreach (var route in routes)
         {
             var id = route.Destination.DestinationId;
@@ -204,11 +208,8 @@ public sealed class TelemetryExporterReconciler(
                 case TelemetryDestinationCredentialsUnavailable:
                     credentials = null;
                     break;
-                case TelemetryDestinationCredentialsDenied:
-                    // Its queue goes too: whatever waits there was meant for access that no longer exists.
-                    revoked |= state.Applied.ContainsKey(id);
-                    continue;
                 default:
+                    // Denied. Its queue goes too: whatever waits there was meant for access that no longer exists.
                     continue;
             }
 
@@ -227,6 +228,7 @@ public sealed class TelemetryExporterReconciler(
                         route.TraceResourceIds)));
         }
 
+        state = state.Revoke(revisions.Keys);
         var storage = StorageBytes(statefulSet, settings);
         var configuration = TelemetryExporterConfiguration.Create(
             destinations,
@@ -256,6 +258,8 @@ public sealed class TelemetryExporterReconciler(
         {
             if (state != stored.State)
                 await cluster.WriteStateAsync(stored, state, ct);
+            if (state.Revoked)
+                await cluster.DeleteConfigurationBeforeAsync(state.Revision, ct);
             await RepairAsync(cluster, settings, state, configuration, statefulSet, ct);
             return new TelemetryExporterPassResult(false, state.Ready);
         }
@@ -265,7 +269,6 @@ public sealed class TelemetryExporterReconciler(
             configuration.Entries.ToImmutableSortedDictionary(
                 entry => entry.Key,
                 entry => new AppliedTelemetryDestination(revisions[entry.Key], entry.Value.Fingerprint())),
-            revoked,
             now);
         // First of all: the write fails when another server has started a revision.
         await cluster.WriteStateAsync(stored, state, ct);
@@ -277,7 +280,7 @@ public sealed class TelemetryExporterReconciler(
             statefulSet,
             ct);
         // A pod of the old revision that restarts now cannot read its configuration. It waits until it is replaced.
-        if (state.RevokedAt is not null)
+        if (state.Revoked)
             await cluster.DeleteConfigurationBeforeAsync(state.Revision, ct);
         logger.LogInformation(
             "Revision {Revision} of the telemetry exporter is starting with {Destinations} destinations, {Rejected} left out.",

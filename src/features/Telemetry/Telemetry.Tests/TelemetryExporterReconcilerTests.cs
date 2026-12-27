@@ -277,6 +277,50 @@ public sealed class TelemetryExporterReconcilerTests
     }
 
     [Fact]
+    public async Task An_interrupted_turn_deletes_a_revoked_value_later()
+    {
+        routes = [Route(1, "revoked-value"), Route(2, "two")];
+        await RollOutAsync();
+        routes = [Route(1, new TelemetryDestinationCredentialsDenied()), Route(2, "two")];
+        cluster.Fail(
+            request => request is { Verb: "update", Resource: "statefulsets" },
+            HttpStatusCode.InternalServerError);
+        await Assert.ThrowsAsync<HttpOperationException>(() => RunAsync());
+
+        await RunAsync(mayReplace: false);
+
+        Assert.False(Knows("revoked-value"));
+        await RunAsync();
+        Assert.Equal(2, Revision());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_value_that_only_an_older_revision_knows_is_revoked_too(bool removed)
+    {
+        routes = [Route(1, "revoked-value"), Route(2, "two")];
+        await RollOutAsync();
+        SeedPod("old", "old");
+        // The next revision does not contain the destination, and it does not become ready.
+        routes = [Route(1, "bad\n"), Route(2, "two")];
+        await RunAsync();
+        cluster.Modify<V1StatefulSet>(
+            Exporter,
+            Name,
+            item => item.Status = new V1StatefulSetStatus { Replicas = 2, UpdateRevision = "new" });
+        Assert.True(Knows("revoked-value"));
+
+        routes = removed ? [Route(2, "two")] : [Route(1, new TelemetryDestinationCredentialsDenied()), Route(2, "two")];
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await RunAsync();
+        Assert.False(Knows("revoked-value"));
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await RunAsync(mayReplace: false);
+        Assert.Null(cluster.Get<V1Pod>(Exporter, "old"));
+    }
+
+    [Fact]
     public async Task An_interrupted_turn_is_completed_with_the_same_revision()
     {
         routes = [Route(1, "one")];

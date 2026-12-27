@@ -55,13 +55,40 @@ public sealed class TelemetryExporterScheduleTests
     }
 
     [Fact]
-    public void A_revoked_credential_waits_for_nothing_but_the_current_turn()
+    public void An_urgent_change_waits_only_for_the_current_turn_and_a_rollout()
     {
-        var rolledOut = Idle.Claim(At(0)).CompleteFull(null, true, false, At(0));
+        Assert.Equal(TelemetryExporterTurn.Full, Idle.Change(true, At(0)).Change(false, At(0)).DueAt(At(0)));
+        Assert.Equal(TelemetryExporterTurn.None, Idle.Claim(At(0)).Change(true, At(1)).DueAt(At(2)));
 
-        var revoked = rolledOut.Change(true, At(1)).Change(false, At(2));
-        Assert.Equal(TelemetryExporterTurn.Full, revoked.DueAt(At(2)));
-        Assert.Equal(TelemetryExporterTurn.None, rolledOut.Claim(At(1)).Change(true, At(2)).DueAt(At(3)));
+        var rolledOut = Idle.Claim(At(0)).CompleteFull(null, true, false, At(0)).Change(true, At(1));
+        var settled = rolledOut.Claim(At(30)).CompleteObservation(true, At(30));
+        Assert.Equal(TelemetryExporterTurn.None, settled.DueAt(At(59)));
+        Assert.Equal(TelemetryExporterTurn.Full, settled.DueAt(At(60)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Changes_without_end_leave_each_revision_five_minutes_to_become_ready(bool urgent)
+    {
+        var schedule = Idle;
+        var rollouts = new List<int>();
+        for (var second = 0; second < 1_000; second += 5)
+        {
+            schedule = schedule.Change(urgent, At(second));
+            var turn = schedule.DueAt(At(second));
+            if (turn == TelemetryExporterTurn.None)
+                continue;
+            var claimed = schedule.Claim(At(second));
+            if (turn == TelemetryExporterTurn.Full)
+                rollouts.Add(second);
+            schedule = turn == TelemetryExporterTurn.Full
+                ? claimed.CompleteFull(claimed.Changes, true, false, At(second))
+                : claimed.CompleteObservation(false, At(second));
+        }
+
+        Assert.All(rollouts.Zip(rollouts.Skip(1)), pair => Assert.InRange(pair.Second - pair.First, 300, 310));
+        Assert.True(rollouts.Count >= 3);
     }
 
     [Fact]
@@ -71,7 +98,7 @@ public sealed class TelemetryExporterScheduleTests
         var during = begun.Claim(At(1)).Change(true, At(2));
 
         Assert.Null(begun.Claim(At(1)).CompleteFull(begun.Changes, true, true, At(3)).Changes);
-        Assert.Equal(TelemetryExporterTurn.Full, during.CompleteFull(begun.Changes, true, true, At(3)).DueAt(At(3)));
+        Assert.Equal(TelemetryExporterTurn.Full, during.CompleteFull(begun.Changes, true, true, At(3)).DueAt(At(63)));
     }
 
     [Fact]

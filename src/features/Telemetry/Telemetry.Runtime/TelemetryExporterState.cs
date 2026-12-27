@@ -15,7 +15,10 @@ internal sealed record AppliedTelemetryDestination(
 );
 
 /// <param name="Fingerprint">The settings that are left out. Other settings of the destination get a new chance.</param>
-/// <param name="Confirmed">False when the destination is only one of several that may have stopped the exporter.</param>
+/// <param name="Confirmed">
+///     True when the collector has named the destination, or when it failed again as the only new one. Others are tested
+///     again.
+/// </param>
 internal sealed record LeftOutTelemetryDestination(
     string Fingerprint,
     bool Confirmed
@@ -29,23 +32,29 @@ internal sealed record LeftOutTelemetryDestination(
 /// <param name="Content">Identifies the content of the revision. Null when the exporter is stopped.</param>
 /// <param name="StartedAt">When the revision was started.</param>
 /// <param name="Ready">All pods have run with the revision.</param>
-/// <param name="RevokedAt">Since when a pod of an older revision may know a credential that was revoked.</param>
+/// <param name="Revoked">A pod of an older revision may know credentials that it must not use any more.</param>
 /// <param name="Applied">The destinations of the revision.</param>
+/// <param name="Exposed">The destinations of every revision that a pod may still run.</param>
 /// <param name="Proven">Fingerprints of the last revision that became ready.</param>
 /// <param name="LeftOut">Destinations with settings that stopped the exporter.</param>
 /// <param name="Rejected">Every destination that the revision does not contain, with the reason.</param>
 /// <param name="RetestAt">When the next destination that is not confirmed gets another chance.</param>
+/// <param name="Retested">The destination that has its second chance now.</param>
+/// <param name="Unexplained">The revision does not start, and no destination is the reason.</param>
 internal sealed record TelemetryExporterState(
     long Revision,
     string? Content,
     DateTimeOffset StartedAt,
     bool Ready,
-    DateTimeOffset? RevokedAt,
+    bool Revoked,
     ImmutableSortedDictionary<string, AppliedTelemetryDestination> Applied,
+    ImmutableSortedSet<string> Exposed,
     ImmutableSortedDictionary<string, string> Proven,
     ImmutableSortedDictionary<string, LeftOutTelemetryDestination> LeftOut,
     ImmutableSortedDictionary<string, TelemetryDestinationProblem> Rejected,
-    DateTimeOffset RetestAt
+    DateTimeOffset RetestAt,
+    string? Retested,
+    bool Unexplained
 )
 {
     private static readonly TimeSpan BetweenRetests = TimeSpan.FromMinutes(10);
@@ -55,40 +64,55 @@ internal sealed record TelemetryExporterState(
         null,
         DateTimeOffset.UnixEpoch,
         false,
-        null,
+        false,
         ImmutableSortedDictionary<string, AppliedTelemetryDestination>.Empty,
+        ImmutableSortedSet<string>.Empty,
         ImmutableSortedDictionary<string, string>.Empty,
         ImmutableSortedDictionary<string, LeftOutTelemetryDestination>.Empty,
         ImmutableSortedDictionary<string, TelemetryDestinationProblem>.Empty,
-        DateTimeOffset.UnixEpoch);
+        DateTimeOffset.UnixEpoch,
+        null,
+        false);
 
     public TelemetryExporterState Start(
         string content,
         ImmutableSortedDictionary<string, AppliedTelemetryDestination> applied,
-        bool revoked,
         DateTimeOffset now) => this with
     {
         Revision = checked(Revision + 1),
         Content = content,
         StartedAt = now,
         Ready = false,
-        RevokedAt = RevokedAt ?? (revoked ? now : null),
         Applied = applied,
+        Exposed = Exposed.Union(applied.Keys),
+        Unexplained = false,
     };
+
+    /// <summary>
+    ///     Notes when a pod may still know the credentials of a destination that is gone or lost its access. The last
+    ///     revision does not have to contain it: a pod of an older one can still run.
+    /// </summary>
+    /// <param name="destinations">All destinations that may have credentials in the exporter.</param>
+    public TelemetryExporterState Revoke(IEnumerable<string> destinations) =>
+        !Revoked && Exposed.Except(destinations).Count > 0 ? this with { Revoked = true } : this;
 
     public TelemetryExporterState Stop() => this with
     {
         Content = null,
         Ready = false,
-        RevokedAt = null,
+        Revoked = false,
         Applied = Initial.Applied,
+        Exposed = Initial.Exposed,
         Rejected = Initial.Rejected,
     };
 
     public TelemetryExporterState BecomeReady() => this with
     {
         Ready = true,
-        RevokedAt = null,
+        Revoked = false,
+        Exposed = [.. Applied.Keys],
+        Retested = null,
+        Unexplained = false,
         Proven = Applied.ToImmutableSortedDictionary(item => item.Key, item => item.Value.Fingerprint),
     };
 
@@ -98,17 +122,18 @@ internal sealed record TelemetryExporterState(
     /// </summary>
     /// <param name="message">The last output of a pod that does not start.</param>
     /// <param name="now">The current time.</param>
-    /// <returns>The same instance when the settings of tenants are not the reason.</returns>
+    /// <returns>Without another destination left out when the settings of tenants are not the reason.</returns>
     public TelemetryExporterState Break(string message, DateTimeOffset now)
     {
         var suspects = Applied
             .Where(item => !Proven.TryGetValue(item.Key, out var proven) || proven != item.Value.Fingerprint)
             .ToArray();
         if (suspects.Length == 0)
-            return this;
+            return Unexplained ? this : this with { Unexplained = true };
         var named = TelemetryExporterLog.DestinationIds(message).ToHashSet(StringComparer.Ordinal);
         var guilty = suspects.Where(item => named.Contains(item.Key)).ToArray();
-        var confirmed = guilty.Length > 0 || suspects.Length == 1;
+        // A single suspect may be innocent too, for example when a node or a volume is the reason.
+        var confirmed = guilty.Length > 0 || (suspects.Length == 1 && suspects[0].Key == Retested);
         return this with
         {
             LeftOut = LeftOut.SetItems(
@@ -116,13 +141,17 @@ internal sealed record TelemetryExporterState(
                     item.Key,
                     new LeftOutTelemetryDestination(item.Value.Fingerprint, confirmed)))),
             RetestAt = now + BetweenRetests,
+            Retested = null,
         };
     }
 
-    /// <summary>Gives one destination that is not confirmed another chance. If it is the reason, it is then the only one.</summary>
-    public TelemetryExporterState Retest(DateTimeOffset now) =>
-        Ready && RetestAt <= now && LeftOut.FirstOrDefault(item => !item.Value.Confirmed).Key is { } destination
-            ? this with { LeftOut = LeftOut.Remove(destination), RetestAt = now + BetweenRetests }
+    /// <summary>Gives one destination that is not confirmed another chance, alone. If it fails again, it is the reason.</summary>
+    public TelemetryExporterState Retest(DateTimeOffset now) => Ready && RetestAt <= now &&
+        LeftOut.FirstOrDefault(item => !item.Value.Confirmed).Key is { } destination
+            ? this with
+            {
+                LeftOut = LeftOut.Remove(destination), RetestAt = now + BetweenRetests, Retested = destination,
+            }
             : this;
 }
 

@@ -85,14 +85,21 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
   StatefulSet `vpole-telemetry-exporter`. Its volumes and the data that waits there go with it, and vPole creates it again.
 - **Changes** of destinations, bindings and credentials reach the exporter together, after ten quiet seconds and at most a
   minute after the first one. Its pods are replaced one at a time, at most every two minutes.
-- **Changed cluster settings**, such as the network source or an allowed address, take effect within seconds.
-- **Revoked access to a Secret** does not wait for the two minutes. The old configuration is deleted at once, and old pods that
-  still run after five minutes are deleted too.
-- **Wrong settings.** When the collector does not start with a destination, vPole leaves that destination out and tries it
-  again every ten minutes. The old pod keeps working meanwhile.
+- **Urgent changes** skip the ten seconds and need only one minute between rollouts: changed cluster settings, such as the
+  network source or an allowed address, and revoked access to a Secret.
+- **A slow rollout** gets up to five minutes before the next one starts, also before an urgent one.
+- **Credentials that must go.** When a destination is removed or loses its access, the next revision deletes the old
+  configuration at once. Old pods that still run five minutes later are deleted too.
+- **Wrong settings.** When the collector does not start and names a destination, vPole leaves that destination out until its
+  settings change. When it names none, vPole leaves out all destinations that changed since the last working revision and tests
+  them one by one, every ten minutes. One that fails twice stays out. The old pod keeps working meanwhile.
 - **Internal addresses.** The exporter reaches public IPv4 addresses and nothing in private ranges. The network destinations
   `telemetry-endpoint/<name>` in the cluster settings [open an address](../../docs/deployment-targets.md#network-destinations)
   to it, and so to the telemetry destinations of every tenant.
+- **Public addresses of the cluster.** If the nodes, the API server or other internal services have public IPv4 addresses,
+  the exporter reaches them there, and so can every tenant. List these addresses as
+  [network destinations](../../docs/deployment-targets.md#network-destinations): that closes them for the exporter, unless the
+  name begins with `telemetry-endpoint/`.
 - **Certificates** are renewed 30 days before they end, and the collector reads them again by itself. The authority is valid
   for ten years. To replace it, delete the Secret `vpole-telemetry-exporter-authority` and restart the pods of all three parts
   when vPole has written the new Secrets.

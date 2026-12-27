@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An address inside the cluster. It counts requests by the token that they carry, on each of its PORTS.
 
-POST /to/<address in hexadecimal>/... answers with a redirect to that address.
+POST /to/<n>/... answers with a redirect to number n of the addresses in REDIRECTS.
 """
 import http.server
 import json
@@ -12,6 +12,8 @@ import time
 
 lock = threading.Lock()
 requests = {}
+redirects = os.environ.get("REDIRECTS", "").split(",")
+PATHS = {f"/v1/{signal}" for signal in ("logs", "metrics", "traces")}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -27,15 +29,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.rfile.read(int(self.headers.get("content-length", 0)))
-        parts = self.path.split("/", 3)
-        redirected = parts[1] == "to"
+        target = next((f"{address}{path}" for number, address in enumerate(redirects) for path in PATHS
+                       if self.path == f"/to/{number}{path}"), None)
+        redirected = target is not None
         with lock:
             seen = requests.setdefault((self.headers.get("x-token", ""), redirected), [0, 0])
             seen[0] += 1
             seen[1] = time.time()
         if redirected:
             # 307 keeps the method and the body.
-            self.answer(307, headers=[("location", f"{bytes.fromhex(parts[2]).decode()}/{parts[3]}")])
+            self.answer(307, headers=[("location", target)])
         else:
             # An empty answer is a valid one in protobuf.
             self.answer(200)
