@@ -196,6 +196,10 @@ export function unansweredProbe(observed: Observed | null, probe: { path: string
  * tries again the release is pending, and the notice above the sections names that failure.
  */
 const rolloutFailures: Record<string, string> = {
+  ConnectionConfigurationUnavailable:
+    'A variable names a connection that is not there any more. Look at Connections.',
+  SecretConfigurationUnavailable:
+    'A variable names a secret or a key that the service may not use any more. Look at Connections.',
   RegistryCredentialMismatch:
     'The saved registry credential does not belong to the registry of the image.',
   PublicIngressTargetPortUnavailable: 'The service has no port for its public address.',

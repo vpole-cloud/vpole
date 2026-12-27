@@ -26,7 +26,6 @@ import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePag
 import { ResourceActivity } from '../audit/ResourceActivity'
 import { isUnsettled } from '../operations/deploymentStatus'
 import { resourceDeploymentPermissions } from '../operations/permissions'
-import { secretPermissions } from '../secrets/permissions'
 import { startSourceBuild } from './buildApi'
 import { ChangeList } from './ChangeList'
 import { failedRelease } from './changeModel'
@@ -35,13 +34,9 @@ import { invalidateWebServiceState } from './invalidate'
 import { DeployAgainQuestion } from './ReleaseActions'
 import { ServiceStatus } from './ServiceStatus'
 import { webServiceSections, webServicesTitle, webServiceType } from './pages'
-import {
-  resourceConnectionPermissions,
-  sourceBuildPermissions,
-  webServicePermissions,
-} from './permissions'
+import { sourceBuildPermissions, webServicePermissions } from './permissions'
 import type { WebService } from './types'
-import { WebServiceDependencies } from './WebServiceDependencies'
+import { WebServiceConnections } from './WebServiceConnections'
 import { WebServiceOverview } from './WebServiceOverview'
 import { WebServiceConfiguration } from './WebServiceConfiguration'
 import { useMayDeploy } from './useMayDeploy'
@@ -177,6 +172,9 @@ function Service({
   const mayDeploy = useMayDeploy(service)
   const [visited, setVisited] = useState<readonly string[]>([section])
   if (!visited.includes(section)) setVisited([...visited, section])
+  // The entry of Connections that was open last, for the time when another section is shown.
+  const [connectionItem, setConnectionItem] = useState<string | undefined>()
+  if (section === 'connections' && connectionItem !== item) setConnectionItem(item)
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [connectionsDirty, setConnectionsDirty] = useState(false)
   useUnsavedChanges(settingsDirty || connectionsDirty, service.name)
@@ -407,17 +405,10 @@ function Service({
       {/* These two stay mounted, so a draft survives a look at another section. */}
       {visited.includes('connections') && (
         <div hidden={section !== 'connections'}>
-          <WebServiceDependencies
-            active={section === 'connections'}
+          <WebServiceConnections
             service={service}
-            can={{
-              configure: canConfigure,
-              connect: tenant.can(resourceConnectionPermissions.write, inGroup) && editable,
-              disconnect: tenant.can(resourceConnectionPermissions.delete, inGroup) && editable,
-              bindSecrets: tenant.can(secretPermissions.write, inGroup) && editable,
-              bindManagedSecrets:
-                tenant.can(secretPermissions.managedBindingsWrite, inGroup) && editable,
-            }}
+            item={section === 'connections' ? item : connectionItem}
+            active={section === 'connections'}
             onDirtyChange={setConnectionsDirty}
             onChanged={afterWrite}
           />

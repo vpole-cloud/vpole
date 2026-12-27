@@ -6,10 +6,7 @@ import { eligibilityKeys } from '../data/queryKeys'
 import { matchesPilotQuery } from './pilotQueries'
 import { groupContentInterests, groupInterests, operationInterests } from './resourceInterests'
 import type { RealtimeChange } from './types'
-import {
-  endpointInterests,
-  endpointCompositeInterests,
-} from '../modules/operations/endpointRealtime'
+import { endpointInterests } from '../modules/operations/endpointRealtime'
 import { secretInterests } from '../modules/secrets/realtime'
 
 it('targets Secret metadata by Secret ID, refreshes composite dependencies broadly and excludes sensitive reads', () => {
@@ -260,7 +257,6 @@ it('refreshes conservative hostname ownership and connection composites without 
   for (const key of [
     ['connections', 'source', 'app'],
     ['resource-groups', 'connections', 'group'],
-    ['endpoints', 'dependency-fields', 'app', 'declaration:2'],
     ['endpoints', 'pole/postgresql', 'database', 'pole/web-service', 'app'],
   ])
     expect(matchesPilotQuery(key, connection)).toBe(true)
@@ -338,29 +334,6 @@ it('maps endpoint declarations and topology to exact source/destination metadata
   ])
   expect(
     endpointInterests('alpha', { resourceType: 'custom/provider', resourceId: 'custom' }),
-  ).toEqual([])
-  const dependencies = [
-    { resourceType: 'pole/postgresql', resourceId: 'database' },
-    { resourceType: 'pole/redis', resourceId: 'cache' },
-  ]
-  const fields = ['endpoints', 'dependency-fields', 'app', 'connection:2', dependencies]
-  expect(matchesPilotQuery(fields, { version: 1, topic: 'postgres', resourceId: 'database' })).toBe(
-    true,
-  )
-  expect(matchesPilotQuery(fields, { version: 1, topic: 'redis', resourceId: 'cache' })).toBe(true)
-  expect(matchesPilotQuery(fields, { version: 1, topic: 'postgres', resourceId: 'cache' })).toBe(
-    false,
-  )
-  expect(matchesPilotQuery(fields, { version: 1, topic: 'workspace-inventory' })).toBe(true)
-  expect(
-    endpointCompositeInterests('alpha', dependencies, true).map((value) => value.topic),
-  ).toEqual(['workspace-inventory', 'resource-connections', 'postgres', 'redis'])
-  expect(
-    endpointCompositeInterests(
-      'alpha',
-      [...dependencies, { resourceType: 'custom/provider', resourceId: 'queue' }],
-      true,
-    ),
   ).toEqual([])
 })
 

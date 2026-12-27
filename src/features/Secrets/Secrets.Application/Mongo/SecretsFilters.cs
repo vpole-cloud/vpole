@@ -27,9 +27,8 @@ internal static class ManagedSecretFilters
 
     /// <summary>The credentials that one resource manages. The filter follows the index of their owners.</summary>
     public static FilterDefinition<Secret> ManagedBy(SecretOwnerIdentity owner) => SecretFilters.ProviderManaged &
+        Builders<Secret>.Filter.Eq(x => ((ProviderManagedSecret)x.Management).ResourceType, owner.ResourceType.Value) &
         Builders<Secret>.Filter.Eq(
-            x => ((ProviderManagedSecret)x.Management).ResourceType,
-            owner.ResourceType.Value) & Builders<Secret>.Filter.Eq(
             x => ((ProviderManagedSecret)x.Management).ResourceId,
             SecretIdentity.ObjectId(owner.ResourceId));
 

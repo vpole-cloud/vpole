@@ -230,134 +230,134 @@ public sealed class DependencyBrowserE2ETests(
             await using var contextDisposal = _timings.MeasureDisposal(context, "e2e.browser.context.dispose");
             var page = await BrowserEvidence.NewPageAsync(context);
             await LoginAsync(page);
-            await page.GotoAsync(fixture.ConsoleUrl("web-services", appId, "connections"));
             var content = page.Locator("#app-content");
-            await content.GetByRole(
-                    AriaRole.Heading,
-                    new LocatorGetByRoleOptions { Name = "Application dependencies", Exact = true })
-                .WaitForAsync();
-            await content.GetByLabel("Dependency Secret").SelectOptionAsync(secretId);
-            var bind = content.GetByRole(
-                AriaRole.Button,
-                new LocatorGetByRoleOptions
-                    { Name = "Authorize Secret for all application deployments", Exact = true });
-            await Assertions.Expect(bind).ToBeEnabledAsync();
-            await bind.ClickAsync();
-            await content.GetByText(
-                    "This application has a saved binding for every current deployment.",
-                    new LocatorGetByTextOptions { Exact = true })
-                .WaitForAsync();
-            var usage = await SendAsync(HttpMethod.Get, $"/api/v1/secrets/{secretId}/usage", null, ct);
-            var bindingId = usage.EnumerateArray()
-                .Single(item => Text(item.GetProperty("binding"), "consumerId") == appId)
-                .GetProperty("binding")
-                .GetProperty("id")
-                .GetString()!;
+
+            // The saved addresses alone open nothing.
+            await WaitProbeAsync(groupId, appName, "MissingConfiguration", "ConnectionRejected", ct);
+
+            // A connection that stopped halfway: the password is shared and used, and the network is still closed.
+            await SendAsync(
+                HttpMethod.Post,
+                $"/api/v1/secrets/{secretId}/bindings",
+                new
+                {
+                    consumerType = "pole/web-service",
+                    consumerId = appId,
+                    allDeployments = true,
+                    deploymentIds = Array.Empty<string>(),
+                    keyMappings = new { },
+                },
+                ct);
+            var shared = await SendAsync(HttpMethod.Get, $"/api/v1/secrets/{secretId}/usage", null, ct);
+            var bindingId = Text(
+                shared.EnumerateArray()
+                    .Select(item => item.GetProperty("binding"))
+                    .Single(item => Text(item, "consumerId") == appId),
+                "id");
             resources.Defer(
                 "detach dependency credential sharing",
                 cleanup => DeleteIfPresentAsync($"/api/v1/secrets/{secretId}/bindings/{bindingId}", cleanup));
-            await AddSecretReferenceAsync(content, "PGUSER", secretId, "username");
-            await AddSecretReferenceAsync(content, "PGPASSWORD", secretId, "password");
-            await ApplyConfigurationAsync(page, content, appId);
-            await ReloadDependenciesAsync(page, appId);
-            await Assertions.Expect(content.GetByLabel("Environment name")).ToHaveCountAsync(2);
-            Assert.Equal(
-                new[] { "PGPASSWORD", "PGUSER" },
-                (await content.GetByLabel("Environment name")
-                    .EvaluateAllAsync<string[]>("elements => elements.map(element => element.value)")).Order(
-                    StringComparer.Ordinal));
-            await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Application dependencies", "Connections");
-
-            await WaitProbeAsync(groupId, appName, "ConnectionRejected", "ConnectionRejected", ct);
-
-            await ReloadDependenciesAsync(page, appId);
-            var groupInventory = await SendAsync(
-                HttpMethod.Get,
-                $"/api/v1/resource-groups/{groupId}/resources?pageNumber=1&pageSize=50",
-                null,
-                ct);
-            var pgRegistrationId = Text(
-                groupInventory.GetProperty("items")
-                    .EnumerateArray()
-                    .Single(item =>
-                        Text(item, "resourceId") == pgId && Text(item, "resourceTypeId") == "pole/postgresql"),
-                "registrationId");
-            var redisRegistrationId = Text(
-                groupInventory.GetProperty("items")
-                    .EnumerateArray()
-                    .Single(item =>
-                        Text(item, "resourceId") == redisId && Text(item, "resourceTypeId") == "pole/redis"),
-                "registrationId");
-            var pgConnectionId = await DeclareNetworkAsync(
-                page,
-                content,
+            await UpdateConfigurationAsync(
                 appId,
-                pgRegistrationId,
-                "postgres",
-                $"postgres-{suffix}");
-            resources.Defer(
-                "delete PostgreSQL network declaration",
-                cleanup => DeleteIfPresentAsync($"/api/v1/resource-connections/postgres-{suffix}", cleanup));
-            // Persisted partial success must not create another PostgreSQL declaration.
-            await ReloadDependenciesAsync(page, appId);
-            await content.GetByText($"postgres-{suffix}", new LocatorGetByTextOptions { Exact = true }).WaitForAsync();
-            var redisConnectionId = await DeclareNetworkAsync(
-                page,
-                content,
-                appId,
-                redisRegistrationId,
-                "redis",
-                $"redis-{suffix}");
-            resources.Defer(
-                "delete Redis network declaration",
-                cleanup => DeleteIfPresentAsync($"/api/v1/resource-connections/redis-{suffix}", cleanup));
-            await WaitProbeAsync(groupId, appName, "Succeeded", "Succeeded", ct);
-            // Remove the test's bootstrapped literal addresses before explicitly choosing provider-owned references.
-            var latest = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{appId}", null, ct);
-            var spec = JsonSerializer.Deserialize<JsonObject>(latest.GetProperty("spec").GetRawText())!;
-            spec["config"]!["environmentVariables"] = new JsonObject();
-            var artifact = latest.GetProperty("spec").GetProperty("imageAuthority");
-            Assert.Equal("DeliveredSourceBuild", Text(artifact, "mode"));
-            await SendAsync(
-                HttpMethod.Put,
-                $"/api/v1/web-services/{appId}",
-                new
+                config => config["secretEnvironmentReferences"] = new JsonObject
                 {
-                    spec,
-                    tags = new[] { "e2e" },
-                    exposure = "Private",
-                    replicas = 1,
-                    expectedRevision = latest.GetProperty("activeRevision").GetInt64(),
+                    ["PGUSER"] = new JsonObject { ["secretId"] = secretId, ["key"] = "username" },
+                    ["PGPASSWORD"] = new JsonObject { ["secretId"] = secretId, ["key"] = "password" },
                 },
                 ct);
+            await WaitProbeAsync(groupId, appName, "ConnectionRejected", "ConnectionRejected", ct);
+
+            await page.GotoAsync(fixture.ConsoleUrl("web-services", appId, "connections"));
+            await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Connections", "Connections");
+            var postgres = Connection(content, pgName);
+            await Assertions.Expect(postgres).ToContainTextAsync("Not complete");
+            await Assertions.Expect(Variables(postgres)).ToHaveCountAsync(2);
+            await postgres.GetByRole(
+                    AriaRole.Link,
+                    new LocatorGetByRoleOptions { Name = $"Finish {pgName}", Exact = true })
+                .ClickAsync();
+            // Only the network: the application still reads the literal addresses.
+            var pgConnection = $"postgres-{suffix}";
+            await NameConnectionAsync(content, pgName, pgConnection);
+            resources.Defer(
+                "delete PostgreSQL network declaration",
+                cleanup => DeleteIfPresentAsync($"/api/v1/resource-connections/{pgConnection}", cleanup));
+            await ConnectAsync(page, content, "Connect", pgName);
+            await WaitProbeAsync(groupId, appName, "Succeeded", "ConnectionRejected", ct);
+
+            await content.GetByRole(
+                    AriaRole.Link,
+                    new LocatorGetByRoleOptions { Name = "Connect a resource", Exact = true })
+                .ClickAsync();
+            await content.GetByLabel("Find by name").FillAsync(redisName);
+            await content.GetByRole(AriaRole.Radio, new LocatorGetByRoleOptions { Name = redisName }).CheckAsync();
+            await FillVariablesAsync(content, redisName, ("Host", ""), ("Port", ""), ("Database index", ""));
+            var redisConnection = $"redis-{suffix}";
+            await NameConnectionAsync(content, redisName, redisConnection);
+            resources.Defer(
+                "delete Redis network declaration",
+                cleanup => DeleteIfPresentAsync($"/api/v1/resource-connections/{redisConnection}", cleanup));
+            await ConnectAsync(page, content, "Connect", redisName);
+            await WaitProbeAsync(groupId, appName, "Succeeded", "Succeeded", ct);
+
+            // Remove the literal addresses before the connections give theirs under the same names.
+            var latest = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{appId}", null, ct);
+            var artifact = latest.GetProperty("spec").GetProperty("imageAuthority");
+            Assert.Equal("DeliveredSourceBuild", Text(artifact, "mode"));
+            await UpdateConfigurationAsync(appId, config => config["environmentVariables"] = new JsonObject(), ct);
             var updated = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{appId}", null, ct);
             var updatedSpec = updated.GetProperty("spec");
             Assert.Equal(JsonValueKind.Object, updatedSpec.GetProperty("image").ValueKind);
             Assert.Equal(Text(artifact, "digest"), Text(updatedSpec.GetProperty("imageAuthority"), "digest"));
-            await ReloadDependenciesAsync(page, appId);
-            await AddConnectionReferenceAsync(content, "PGHOST", pgConnectionId, "Host");
-            await AddConnectionReferenceAsync(content, "PGPORT", pgConnectionId, "Port");
-            await AddConnectionReferenceAsync(content, "PGDATABASE", pgConnectionId, "Configuration", "database");
-            await AddConnectionReferenceAsync(content, "REDISHOST", redisConnectionId, "Host");
-            await AddConnectionReferenceAsync(content, "REDISPORT", redisConnectionId, "Port");
-            await AddConnectionReferenceAsync(content, "REDISDB", redisConnectionId, "Configuration", "database");
-            await ApplyConfigurationAsync(page, content, appId);
+
+            await ReloadConnectionsAsync(page, appId);
+            await EditAsync(content, pgName);
+            await FillVariablesAsync(
+                content,
+                pgName,
+                ("Host", "PGHOST"),
+                ("Port", "PGPORT"),
+                ("Database", "PGDATABASE"));
+            await ConnectAsync(page, content, "Save and roll out", pgName);
+            await EditAsync(content, redisName);
+            await FillVariablesAsync(
+                content,
+                redisName,
+                ("Host", "REDISHOST"),
+                ("Port", "REDISPORT"),
+                ("Database index", "REDISDB"));
+            await ConnectAsync(page, content, "Save and roll out", redisName);
             await WaitForLogicalEnvironmentAsync(groupId, appName, ct);
             await fixture.WaitForWebServiceReadyAsync(groupId, appName, ct);
             await WaitProbeAsync(groupId, appName, "Succeeded", "Succeeded", ct);
-            await ReloadDependenciesAsync(page, appId);
-            await Assertions.Expect(content.GetByLabel("Environment name")).ToHaveCountAsync(8);
-            await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Application dependencies", "Connections");
-            await content.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Disconnect network access", Exact = true })
-                .First
-                .ClickAsync();
-            await page.GetByRole(
-                    AriaRole.Button,
-                    new PageGetByRoleOptions { Name = "Disconnect network", Exact = true })
-                .ClickAsync();
-            await WaitProbeAsync(groupId, appName, "ConnectionRejected", "Succeeded", ct);
+
+            await ReloadConnectionsAsync(page, appId);
+            foreach (var (name, count) in new[] { (pgName, 5), (redisName, 3) })
+            {
+                await Assertions.Expect(Connection(content, name))
+                    .ToContainTextAsync("Connected", new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
+                await Assertions.Expect(Variables(Connection(content, name))).ToHaveCountAsync(count);
+            }
+
+            await DisconnectAsync(page, content, redisName);
+            await WaitProbeAsync(groupId, appName, "Succeeded", "MissingConfiguration", ct);
+            // The address alone does not bring the access back.
+            await UpdateConfigurationAsync(
+                appId,
+                config => config["environmentVariables"] = new JsonObject
+                {
+                    ["REDISHOST"] = literal["REDISHOST"],
+                    ["REDISPORT"] = literal["REDISPORT"],
+                    ["REDISDB"] = literal["REDISDB"],
+                },
+                ct);
+            await WaitProbeAsync(groupId, appName, "Succeeded", "ConnectionRejected", ct);
+            await DisconnectAsync(page, content, pgName);
+            await WaitProbeAsync(groupId, appName, "MissingConfiguration", "ConnectionRejected", ct);
+            var usage = await SendAsync(HttpMethod.Get, $"/api/v1/secrets/{secretId}/usage", null, ct);
+            Assert.DoesNotContain(
+                usage.EnumerateArray(),
+                item => Text(item.GetProperty("binding"), "consumerId") == appId);
             Assert.Equal(
                 "Active",
                 Text(await SendAsync(HttpMethod.Get, $"/api/v1/postgres/{pgId}", null, ct), "lifecycle"));
@@ -597,90 +597,109 @@ public sealed class DependencyBrowserE2ETests(
         await page.SelectTenantAsync(fixture.Alpha.DefaultTenantId);
     }
 
-    private static async Task ReloadDependenciesAsync(IPage page, string resourceId)
+    /// <summary>Saves the service with another configuration, as a client of the API does.</summary>
+    private async Task UpdateConfigurationAsync(
+        string app,
+        Action<JsonNode> change,
+        CancellationToken ct)
+    {
+        var current = await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{app}", null, ct);
+        var spec = JsonSerializer.Deserialize<JsonObject>(current.GetProperty("spec").GetRawText())!;
+        change(spec["config"]!);
+        await SendAsync(
+            HttpMethod.Put,
+            $"/api/v1/web-services/{app}",
+            new
+            {
+                spec,
+                tags = new[] { "e2e" },
+                exposure = "Private",
+                replicas = 1,
+                expectedRevision = current.GetProperty("activeRevision").GetInt64(),
+            },
+            ct);
+    }
+
+    private static async Task ReloadConnectionsAsync(IPage page, string resourceId)
     {
         await page.ReloadAsync();
-        await BrowserWorkspaceReadiness.AssertAsync(page, resourceId, "Application dependencies", "Connections");
+        await BrowserWorkspaceReadiness.AssertAsync(page, resourceId, "Connections", "Connections");
     }
 
-    private static async Task AddSecretReferenceAsync(
+    private static ILocator Connection(ILocator content, string name) => content
+        .GetByRole(AriaRole.List, new LocatorGetByRoleOptions { Name = "Connected resources", Exact = true })
+        .Locator("> li")
+        .Filter(
+            new LocatorFilterOptions
+            {
+                Has = content.Page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = name, Exact = true }),
+            });
+
+    private static ILocator Variables(ILocator connection) => connection.GetByRole(
+            AriaRole.List,
+            new LocatorGetByRoleOptions { Name = "Variables", Exact = true })
+        .GetByRole(AriaRole.Listitem);
+
+    private static ILocator ConnectionForm(ILocator content, string name) => content.GetByRole(
+        AriaRole.Form,
+        new LocatorGetByRoleOptions { Name = $"Connection to {name}", Exact = true });
+
+    private static Task EditAsync(ILocator content, string name) => Connection(content, name)
+        .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = $"Edit {name}", Exact = true })
+        .ClickAsync();
+
+    private static async Task FillVariablesAsync(
         ILocator content,
         string name,
-        string secret,
-        string key)
+        params (string Value, string Variable)[] variables)
     {
-        await content.GetByRole(
-                AriaRole.Button,
-                new LocatorGetByRoleOptions { Name = "Add Secret reference", Exact = true })
-            .ClickAsync();
-        await content.GetByLabel("Environment name", new LocatorGetByLabelOptions { Exact = true })
-            .Last
-            .FillAsync(name);
-        await content.GetByLabel("Saved Secret").Last.SelectOptionAsync(secret);
-        await content.GetByLabel("Source Secret key").Last.SelectOptionAsync(key);
+        foreach (var (value, variable) in variables)
+            await ConnectionForm(content, name)
+                .GetByLabel(value, new LocatorGetByLabelOptions { Exact = true })
+                .FillAsync(variable);
     }
 
-    private static async Task AddConnectionReferenceAsync(
+    private static async Task NameConnectionAsync(
         ILocator content,
-        string name,
-        string connection,
-        string kind,
-        string? field = null)
-    {
-        await content.GetByRole(
-                AriaRole.Button,
-                new LocatorGetByRoleOptions { Name = "Add connection reference", Exact = true })
-            .ClickAsync();
-        await content.GetByLabel("Environment name", new LocatorGetByLabelOptions { Exact = true })
-            .Last
-            .FillAsync(name);
-        await content.GetByLabel("Saved network connection").Last.SelectOptionAsync(connection);
-        await content.GetByLabel("Connection field").Last.SelectOptionAsync(kind);
-        if (field is not null)
-            await content.GetByLabel("Provider configuration field").Last.SelectOptionAsync(field);
-    }
-
-    private static async Task ApplyConfigurationAsync(
-        IPage page,
-        ILocator content,
-        string app)
-    {
-        await content.GetByRole(
-                AriaRole.Button,
-                new LocatorGetByRoleOptions { Name = "Apply dependency configuration", Exact = true })
-            .ClickAsync();
-        var response = await page.RunAndWaitForResponseAsync(
-            () => page.GetByRole(
-                    AriaRole.Button,
-                    new PageGetByRoleOptions { Name = "Apply configuration", Exact = true })
-                .ClickAsync(),
-            response => response.Request.Method == "PUT" &&
-                new Uri(response.Url).AbsolutePath == $"/api/v1/web-services/{app}");
-        Assert.Equal(202, response.Status);
-    }
-
-    private static async Task<string> DeclareNetworkAsync(
-        IPage page,
-        ILocator content,
-        string app,
-        string destinationRegistrationId,
-        string endpoint,
+        string resource,
         string name)
     {
-        await content.GetByLabel("Destination resource", new LocatorGetByLabelOptions { Exact = true })
-            .SelectOptionAsync(destinationRegistrationId);
-        await content.GetByLabel("Connection endpoint").SelectOptionAsync(endpoint);
-        await content.GetByLabel("Connection name").FillAsync(name);
-        var create = content.GetByRole(
-            AriaRole.Button,
-            new LocatorGetByRoleOptions { Name = "Create network access", Exact = true });
-        await Assertions.Expect(create).ToBeEnabledAsync();
-        var response = await page.RunAndWaitForResponseAsync(
-            () => create.ClickAsync(),
-            response => response.Request.Method == "POST" &&
-                new Uri(response.Url).AbsolutePath.TrimEnd('/') == "/api/v1/resource-connections");
-        Assert.Equal(202, response.Status);
-        return Text((await response.JsonAsync())!.Value, "id");
+        var form = ConnectionForm(content, resource);
+        await form.Locator("details summary").ClickAsync();
+        await form.GetByLabel("Name of the connection").FillAsync(name);
+    }
+
+    /// <summary>Submits the form and waits for the list that follows an accepted connection.</summary>
+    private static async Task ConnectAsync(
+        IPage page,
+        ILocator content,
+        string action,
+        string name)
+    {
+        await ConnectionForm(content, name)
+            .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = action, Exact = true })
+            .ClickAsync();
+        await Assertions.Expect(page.GetByText($"{name} is connected"))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+        await Assertions.Expect(Connection(content, name)).ToBeVisibleAsync();
+    }
+
+    private static async Task DisconnectAsync(
+        IPage page,
+        ILocator content,
+        string name)
+    {
+        await content.GetByRole(
+                AriaRole.Button,
+                new LocatorGetByRoleOptions { Name = $"Disconnect {name}", Exact = true })
+            .ClickAsync();
+        await page.GetByRole(AriaRole.Dialog)
+            .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Disconnect", Exact = true })
+            .ClickAsync();
+        await Assertions.Expect(page.GetByText($"{name} is disconnected from"))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+        await Assertions.Expect(Connection(content, name))
+            .ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
     }
 
     private static object Probe() => new

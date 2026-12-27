@@ -3,6 +3,7 @@
 
 import { ApiError, buildHeaders, request } from '../../api/transport'
 import type {
+  ConsumerSecretBinding,
   SecretMetadata,
   SecretInput,
   SecretBindingInput,
@@ -58,16 +59,19 @@ async function secretRequest<T>(
 ): Promise<T> {
   let response: Response
   try {
-    response = await request(`${base}/api/v1/secrets${path}`, {
-      method,
-      headers: {
-        ...buildHeaders(token, tenantId),
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
+    response = await request(
+      `${base}/api/v1/${path.startsWith('secret-bindings') ? '' : 'secrets'}${path}`,
+      {
+        method,
+        headers: {
+          ...buildHeaders(token, tenantId),
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        cache: 'no-store',
+        signal,
+        ...(body ? { body: JSON.stringify(body) } : {}),
       },
-      cache: 'no-store',
-      signal,
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    })
+    )
   } catch {
     if (signal?.aborted) throw new DOMException('Request cancelled', 'AbortError')
     throw new SecretApiError(0, '')
@@ -113,6 +117,51 @@ export function fetchSecrets(
     tenantId,
     signal,
   )
+}
+/** The credentials that a resource manages, such as the password of a database. */
+export const fetchResourceCredentials = (
+  base: string,
+  owner: { type: string; id: string },
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  // One resource has few of them, far below the largest page.
+  secretRequest<{ items: SecretMetadata[] }>(
+    base,
+    `/?${new URLSearchParams({ ownerType: owner.type, ownerId: owner.id, pageSize: '200' })}`,
+    token,
+    tenantId,
+    signal,
+  ).then(({ items }) => items)
+/** Every Secret that one resource may use. */
+export async function fetchConsumerSecretBindings(
+  base: string,
+  consumer: { type: string; id: string },
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  const items: ConsumerSecretBinding[] = []
+  let after: string | null = null
+  do {
+    const query: URLSearchParams = new URLSearchParams({
+      consumerType: consumer.type,
+      consumerId: consumer.id,
+      pageSize: '200',
+      ...(after && { after }),
+    })
+    const page: { items: ConsumerSecretBinding[]; nextCursor: string | null } = await secretRequest(
+      base,
+      `secret-bindings?${query}`,
+      token,
+      tenantId,
+      signal,
+    )
+    items.push(...page.items)
+    after = page.nextCursor
+  } while (after)
+  return items
 }
 export const fetchSecret = (
   base: string,

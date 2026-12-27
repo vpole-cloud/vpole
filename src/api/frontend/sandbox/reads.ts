@@ -19,7 +19,7 @@ import {
 } from '../ui-tests/support/resources'
 import { member } from '../ui-tests/support/members'
 import { runtimeDiagnostics, runtimeInstance, runtimeLogStream } from '../ui-tests/support/runtime'
-import { s3Endpoint, seaweedFSStorageProfile } from '../ui-tests/support/seaweedfs'
+import { seaweedFSStorageProfile } from '../ui-tests/support/seaweedfs'
 import { secretProjection, secretUsage } from '../ui-tests/support/secrets'
 import { buildLog, gitConnection, offeredRepository } from '../ui-tests/support/sourceBuilds'
 import { alpha, beta, gitOpsPage, page } from '../ui-tests/support/world'
@@ -301,7 +301,17 @@ export const tenantReads = (
     api,
     `${v1}/resource-groups`,
     known.groups,
-    (group, request) => listing(request, registrationsOf(group.id)),
+    (group, request) => {
+      const search = (parameter(request, 'search') ?? '').toLowerCase()
+      const type = parameter(request, 'resourceType')
+      return listing(
+        request,
+        registrationsOf(group.id).filter(
+          ({ displayName, resourceTypeId }) =>
+            displayName.toLowerCase().includes(search) && (!type || type === resourceTypeId),
+        ),
+      )
+    },
     '/resources',
   )
 
@@ -464,8 +474,8 @@ export const tenantReads = (
               destinationResourceType: 'pole/postgresql',
               destinationResourceId: orders.id,
               destinationResourceGroupId: orders.resourceGroupId,
-              endpointId: 'primary',
-              status: 'Active',
+              endpointId: 'postgres',
+              status: 'Applied',
               generation: 1,
               targets: [
                 {
@@ -594,7 +604,14 @@ export const tenantReads = (
   }))
 
   // Secrets and domains
-  api.on('GET', `${v1}/secrets`, (request) => ({ body: cursorListing(request, listed.secrets) }))
+  api.on('GET', `${v1}/secrets`, (request) => {
+    const owner = parameter(request, 'ownerId')
+    const ofOwner = (secret: object) =>
+      'managedBy' in secret && (secret.managedBy as { resourceId: string }).resourceId === owner
+    return {
+      body: cursorListing(request, owner ? known.secrets.filter(ofOwner) : listed.secrets),
+    }
+  })
   byId(api, `${v1}/secrets`, known.secrets)
   const [database, , unsupplied, managed] = known.secrets
   // Each delivery follows the selected state of the deployments.
@@ -612,26 +629,31 @@ export const tenantReads = (
               ),
             ]
           : []
-  byId(api, `${v1}/secrets`, known.secrets, (secret) => usedBy(secret.id), '/usage')
-  byId(
-    api,
-    `${v1}/secrets`,
-    known.secrets,
-    (secret) =>
-      usedBy(secret.id).map(({ binding }) =>
-        secretProjection(
-          binding.consumerId === checkout.id ? checkout.placement : known.postgres[0].placement,
-          {
-            bindingId: binding.id,
-            ...(secret.currentVersion
-              ? deliveryOf(state.deployments, secret.currentVersion)
-              : { health: 'Failed', failureCode: 'SecretValuesMissing', appliedVersion: null }),
-            desiredVersion: secret.currentVersion,
-          },
-        ),
+  const projectionsOf = (secret: (typeof known.secrets)[number]) =>
+    usedBy(secret.id).map(({ binding }) =>
+      secretProjection(
+        binding.consumerId === checkout.id ? checkout.placement : known.postgres[0].placement,
+        {
+          bindingId: binding.id,
+          ...(secret.currentVersion
+            ? deliveryOf(state.deployments, secret.currentVersion)
+            : { health: 'Failed', failureCode: 'SecretValuesMissing', appliedVersion: null }),
+          desiredVersion: secret.currentVersion,
+        },
       ),
-    '/projections',
-  )
+    )
+  byId(api, `${v1}/secrets`, known.secrets, (secret) => usedBy(secret.id), '/usage')
+  api.on('GET', `${v1}/secret-bindings`, (request) => ({
+    body: cursorListing(
+      request,
+      known.secrets.flatMap((secret) =>
+        usedBy(secret.id)
+          .filter(({ binding }) => binding.consumerId === parameter(request, 'consumerId'))
+          .map(({ binding }) => ({ secret, binding, projections: projectionsOf(secret) })),
+      ),
+    ),
+  }))
+  byId(api, `${v1}/secrets`, known.secrets, projectionsOf, '/projections')
   api.json('GET', `${v1}/domain-zones`, listed.zones)
   byId(api, `${v1}/domain-zones`, known.zones)
   byId(
@@ -803,28 +825,27 @@ export const tenantReads = (
 }
 
 const endpoints = (resourceType: string) => {
-  if (resourceType === 'pole/seaweedfs')
-    return [{ ...s3Endpoint, configuration: [host('media-store')] }]
-  const ports: Record<string, [protocol: string, port: number]> = {
-    'pole/web-service': ['http', 80],
-    'pole/postgresql': ['postgresql', 5432],
-    'pole/redis': ['redis', 6379],
+  const field = (key: string, displayName: string, value: string) => ({ key, displayName, value })
+  // What each provider really publishes, because the console makes variables of it.
+  const known: Record<string, ReturnType<typeof endpoint>> = {
+    'pole/web-service': endpoint('http', 'http', 'tcp', 80),
+    'pole/postgresql': endpoint('postgres', 'PostgreSQL read/write', 'postgresql', 5432, [
+      field('database', 'Database', 'postgres'),
+    ]),
+    'pole/redis': endpoint('redis', 'Redis', 'redis', 6379, [
+      field('database', 'Database index', '0'),
+    ]),
+    'pole/seaweedfs': endpoint('s3', 'S3', 'http', 8333),
   }
-  const known = ports[resourceType]
-  if (!known) return []
-  const [protocol, port] = known
-  return [
-    {
-      id: 'primary',
-      displayName: 'Primary endpoint',
-      protocol,
-      transport: 'TCP',
-      port,
-      configuration: [host('primary')],
-    },
-  ]
+  return Object.hasOwn(known, resourceType) ? [known[resourceType]] : []
 }
-const host = (name: string) => ({ key: 'host', displayName: 'Host', value: `${name}.group.svc` })
+const endpoint = (
+  id: string,
+  displayName: string,
+  protocol: string,
+  port: number,
+  configuration: { key: string; displayName: string; value: string }[] = [],
+) => ({ id, displayName, protocol, transport: 'TCP', port, configuration })
 
 /** What only a platform administrator reads. Its requests carry no tenant. */
 export const platformReads = (api: FakePoleApi, resources: SandboxResources) => {

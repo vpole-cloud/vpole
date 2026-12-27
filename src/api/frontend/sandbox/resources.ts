@@ -256,13 +256,27 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     return { ...webService(id, applications, { activeRevision, ...changes }), placement }
   }
   const repository = sourceRepository()
+  const checkoutSpec = webService('svc-checkout', applications).spec
   const checkout = service('svc-checkout', {
     name: 'checkout',
     tags: ['production', 'public'],
     // A release for each successful build after the one that created the service.
     activeRevision: count(40) + 2,
     spec: {
-      ...webService('svc-checkout', applications).spec,
+      ...checkoutSpec,
+      config: {
+        ...checkoutSpec.config,
+        connectionEnvironmentReferences: {
+          ORDERS_HOST: {
+            connectionId: 'connection-orders',
+            valueKind: 'Host' as const,
+            configurationKey: null,
+          },
+        },
+        secretEnvironmentReferences: {
+          ORDERS_PASSWORD: { secretId: 'secret-db', key: 'DATABASE_PASSWORD' },
+        },
+      },
       imageAuthority: {
         mode: 'DeliveredSourceBuild',
         configurationId: 'build-config-1',
@@ -429,6 +443,18 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       managedBy: {
         resourceType: 'pole/postgresql',
         resourceId: postgres[0].id,
+        bindingId: 'binding-owner',
+        purpose: 'credentials',
+        sharingPolicy: 'Shareable',
+      },
+    }),
+    tenantSecret('secret-checkout-db', applications, {
+      name: 'checkout-db-app',
+      purpose: 'Administrator of the database',
+      keyNames: ['password', 'username'],
+      managedBy: {
+        resourceType: 'pole/postgresql',
+        resourceId: 'pg-checkout',
         bindingId: 'binding-owner',
         purpose: 'credentials',
         sharingPolicy: 'Shareable',

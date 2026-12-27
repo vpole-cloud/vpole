@@ -7,9 +7,11 @@ import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, ConfirmationDialog, Notice } from '../../ui/components'
 import type { WebServiceChange } from './changeTypes'
+import { isVariablesRefusal } from './settingErrors'
 import type { WebService } from './types'
 import { useMayDeploy } from './useMayDeploy'
 import { useWebServiceMutation } from './useWebServiceMutation'
+import { VariablesRefusal } from './VariablesRefusal'
 
 /** Returns to an earlier release: only where the server would accept it. */
 export function RollbackAction({
@@ -165,7 +167,15 @@ function ReleaseQuestion({
           The service has another release now. Close this and look at its deployments again.
         </Notice>
       )}
-      {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
+      {mutation.error instanceof Error && (
+        <Notice tone="error">
+          {isVariablesRefusal(mutation.error) ? (
+            <VariablesRefusal service={service} error={mutation.error} />
+          ) : (
+            mutation.error.message
+          )}
+        </Notice>
+      )}
     </ConfirmationDialog>
   )
 }

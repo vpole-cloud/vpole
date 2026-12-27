@@ -1511,29 +1511,6 @@ it('retains the creation draft after a definitive rejection and never repeats an
   ).toHaveLength(2)
 })
 
-it.each([
-  ['Connections', 'Configuration'],
-  ['Configuration', 'Connections'],
-])('shares private target choices across %s and %s', async (first, second) => {
-  created = true
-  const baseline = fetchMock.getMockImplementation()!
-  fetchMock.mockImplementation((input, init) => {
-    const path = new URL(String(input), 'http://localhost').pathname
-    if (path.endsWith('/resource-connections/')) return json(page([]))
-    if (path.endsWith('/secrets/')) return json({ items: [], nextCursor: null })
-    if (path.endsWith('/resource-groups/group/resources')) return json(page([]))
-    return baseline(input, init)
-  })
-  await act(async () => render())
-  await click('sample')
-  await click(first)
-  await click(second)
-  await click(first)
-  expect(container.textContent).toContain('Compute profile')
-  expect(container.textContent).not.toContain('Unable to render this view')
-  expect(container.textContent).toContain('Application dependencies')
-})
-
 const scaleForm = async () => {
   created = true
   const baseline = fetchMock.getMockImplementation()!

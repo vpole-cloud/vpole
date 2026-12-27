@@ -56,3 +56,9 @@ export const settingRefusal = (
         names.flatMap((name) => quotas[name] ?? []),
         asked,
       )
+
+/** Whether the server refused a change because of a variable from a connection or a Secret. */
+export const isVariablesRefusal = (error: unknown) =>
+  error instanceof ApiError &&
+  error.code === 'web-services.dependency-unavailable' &&
+  error.problem?.reasonCode !== 'CustomHostnamesRequirePublicExposure'

@@ -30,11 +30,12 @@ import {
   type Settings,
 } from './configurationDraft'
 import { invalidateWebServiceState } from './invalidate'
-import { settingRefusal } from './settingErrors'
+import { isVariablesRefusal, settingRefusal } from './settingErrors'
 import type { WebService } from './types'
 import { useSourceBuildsManager } from './useSourceBuilds'
 import { useWebServiceEligibility } from './useWebServiceEligibility'
 import { VariableFields } from './VariableFields'
+import { VariablesRefusal } from './VariablesRefusal'
 import { WebServiceDomains } from './WebServiceDomains'
 import { WebServiceSource } from './WebServiceSource'
 
@@ -309,11 +310,13 @@ export function WebServiceConfiguration({
   const fromImage = !authority || authority.mode === 'Direct'
   const hasSource =
     !fromImage || builds.configurations.some((item) => item.webServiceId === service.id)
-  const failure = isOutdated(mutation.error)
-    ? 'Somebody else changed the service, so nothing was saved. Your changes are kept. Look at the page and save again.'
-    : mutation.error instanceof Error
-      ? mutation.error.message
-      : undefined
+  const failure = isOutdated(mutation.error) ? (
+    'Somebody else changed the service, so nothing was saved. Your changes are kept. Look at the page and save again.'
+  ) : isVariablesRefusal(mutation.error) ? (
+    <VariablesRefusal service={service} error={mutation.error} />
+  ) : mutation.error instanceof Error ? (
+    mutation.error.message
+  ) : undefined
 
   const sections = (
     <>

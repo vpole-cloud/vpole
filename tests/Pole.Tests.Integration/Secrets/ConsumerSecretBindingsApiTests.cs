@@ -149,8 +149,12 @@ public sealed class ConsumerSecretBindingsApiTests(
     public void The_caller_also_needs_to_read_the_consumer()
     {
         var consumer = ObjectId.GenerateNewId().ToString();
-        ITenantMultiResourceOperation request
-            = new ListConsumerSecretBindingsRequest(WebService, consumer, null, null, Data.TenantId);
+        ITenantMultiResourceOperation request = new ListConsumerSecretBindingsRequest(
+            WebService,
+            consumer,
+            null,
+            null,
+            Data.TenantId);
 
         Assert.Equal(
             ResourceTarget.Named(WebService, consumer, ResourceAccess.Read, "consumerType"),
@@ -220,7 +224,10 @@ public sealed class ConsumerSecretBindingsApiTests(
     private static string OwnedBy(string type, string owner) =>
         $"/api/v1/secrets/?ownerType={Uri.EscapeDataString(type)}&ownerId={owner}";
 
-    private static Secret Manage(Secret secret, string type, string owner) => secret with
+    private static Secret Manage(
+        Secret secret,
+        string type,
+        string owner) => secret with
     {
         Management = new ProviderManagedSecret(
             type,
