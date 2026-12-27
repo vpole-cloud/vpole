@@ -149,7 +149,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
                 seen.Count(RedirectedToken) >= 10 && seen.Count(RedirectedToClosedToken, redirected: true) >= 10,
             ct);
         Record(Fact.ClosedAddressesReachedByOthers, await WaitForControlsAsync(collector, closed.Length, ct));
-        var attempts = await AssertNeverConnectedAsync(export, closedRoutes, ct);
+        var errors = await ReadClosedErrorsAsync(export, closedRoutes, ct);
 
         routes[1] = revoked with { Credentials = new TelemetryDestinationCredentialsDenied() };
         var revokedAt = (await ReadEndpointsAsync(endpoints, ct)).Now;
@@ -176,8 +176,8 @@ public sealed partial class TelemetryCollectorKubernetesTests
         Record(Fact.OpenChecksAfterFirstClosed, waits.Sum(wait => wait.OpenAfterClosed));
         Assert.Equal(0, arrived);
         // Also the pods that started while data was waiting for them.
-        attempts += await AssertNeverConnectedAsync(export, closedRoutes, ct);
-        Record(Fact.FailedConnectionsToClosedAddresses, attempts);
+        var laterErrors = await ReadClosedErrorsAsync(export, closedRoutes, ct);
+        Record(Fact.FailedConnectionsToClosedAddresses, errors.Count + laterErrors.Count);
 
         // Without the network source the exporter does not run, and nothing keeps the credentials.
         target = target with
@@ -191,6 +191,10 @@ public sealed partial class TelemetryCollectorKubernetesTests
         await reconciler.RunAsync(new TelemetryExporterPass(true), ct);
         await WaitForNoPodsAsync(export, ct);
         Assert.False(await AnySecretContainsAsync(export, KeptToken, ct));
+
+        // At the end, so that one run on a cluster shows the result of every step.
+        AssertNeverConnected(errors, closedRoutes.Length);
+        AssertNeverConnected(laterErrors, closedRoutes.Length);
     }
 
     private string Host(string name, int port) => $"{name}-{port}.{NamespaceName}.svc:{port}";
@@ -438,23 +442,20 @@ public sealed partial class TelemetryCollectorKubernetesTests
     }
 
     /// <summary>
-    ///     The exporter names the last address that it called, also after a redirect. Every error for a closed destination
-    ///     has to come from opening the connection: an answer or a failed TLS handshake means that something was reached.
-    ///     After ten seconds the exporter gives up without saying what it waited for. The two addresses that do not count
-    ///     requests answer or close a connection sooner: the API server begins with TLS, and the DNS server waits for two
-    ///     seconds.
+    ///     What the exporter says about the closed destinations, when it has tried each of them or the test has waited long
+    ///     enough. It names the last address that it called, also after a redirect.
     /// </summary>
-    /// <returns>The number of connections that failed.</returns>
-    private async Task<int> AssertNeverConnectedAsync(
+    private async Task<IReadOnlyList<ClosedError>> ReadClosedErrorsAsync(
         string namespaceName,
-        IReadOnlyCollection<TelemetryRoute> closed,
+        TelemetryRoute[] closed,
         CancellationToken ct)
     {
-        var ids = closed.Select(route => route.Destination.DestinationId).ToHashSet(StringComparer.Ordinal);
+        var positions = closed.Select((route, index) => (route.Destination.DestinationId, Position: index + 1))
+            .ToDictionary(item => item.DestinationId, item => item.Position, StringComparer.Ordinal);
         var started = Stopwatch.GetTimestamp();
-        while (Stopwatch.GetElapsedTime(started) < Patience)
+        while (true)
         {
-            var errors = new List<(string DestinationId, string Error)>();
+            var errors = new List<ClosedError>();
             for (var index = 0; index < TelemetryExporterManifest.Replicas; index++)
                 errors.AddRange(
                     ExporterError()
@@ -464,26 +465,41 @@ public sealed partial class TelemetryCollectorKubernetesTests
                                 $"{TelemetryExporterManifest.Name}-{index}",
                                 TelemetryExporterManifest.CollectorContainer,
                                 ct))
-                        .Select(match => (match.Groups[1].Value, match.Groups[2].Value)));
-            // A name that was not resolved says nothing about the address.
-            var failed = errors.Where(item =>
-                    ids.Contains(item.DestinationId) && !item.Error.Contains(
-                        ": dial tcp: lookup ",
-                        StringComparison.Ordinal))
-                .ToArray();
-            var kinds = failed.Aggregate(ConnectionErrors.None, (all, item) => all | Kind(item.Error));
-            var unexpected = (kinds & ~(ConnectionErrors.Refused | ConnectionErrors.Timeout)) != 0;
-            var complete = failed.Select(item => item.DestinationId).Distinct(StringComparer.Ordinal).Count() ==
-                ids.Count;
-            if (unexpected || complete)
-                Record(Fact.ErrorsOfClosedAddresses, (long)kinds);
-            Assert.False(unexpected, $"The exporter reached a closed address: {kinds}.");
-            if (complete)
-                return failed.Length;
-            await Task.Delay(TimeSpan.FromSeconds(2), ct);
-        }
+                        // A name that was not resolved says nothing about the address.
+                        .Where(match => positions.ContainsKey(match.Groups[1].Value) && !match.Groups[2]
+                            .Value
+                            .Contains(": dial tcp: lookup ", StringComparison.Ordinal))
+                        .Select(match => new ClosedError(
+                            positions[match.Groups[1].Value],
+                            Kind(match.Groups[2].Value),
+                            Hints(match.Groups[2].Value))));
+            if (errors.Select(error => error.Position).Distinct().Count() < closed.Length &&
+                Stopwatch.GetElapsedTime(started) < Patience)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                continue;
+            }
 
-        throw await CreateTimeoutExceptionAsync("The exporter did not try every closed address.");
+            Record(
+                Fact.ErrorsOfClosedAddresses,
+                (long)errors.Aggregate(ConnectionErrors.None, (all, error) => all | error.Kind));
+            foreach (var error in errors.Where(error => !error.IsExpected).Distinct())
+                Record(Fact.UnexpectedErrorOfClosedAddress, error.Code);
+            return errors;
+        }
+    }
+
+    /// <summary>
+    ///     Every error for a closed destination has to come from opening the connection, or from a timeout. A timeout alone
+    ///     does not prove that nothing was reached: a server that takes the connection and stays silent can give the same
+    ///     text. The addresses that count requests show it themselves. The other two answer or close a connection long
+    ///     before the ten seconds of the exporter are over: the API server begins with TLS, and the DNS server waits for two
+    ///     seconds.
+    /// </summary>
+    private static void AssertNeverConnected(IReadOnlyList<ClosedError> errors, int destinations)
+    {
+        Assert.Empty(errors.Where(error => !error.IsExpected).Select(error => error.Code).Distinct());
+        Assert.Equal(Enumerable.Range(1, destinations), errors.Select(error => error.Position).Distinct().Order());
     }
 
     /// <summary>How each pod of the exporter waited for its network policy.</summary>
@@ -532,22 +548,58 @@ public sealed partial class TelemetryCollectorKubernetesTests
         "\"otelcol\\.component\\.id\": \"otlp_http/([0-9a-f]{24})\".*?\"error\": \"((?:[^\"\\\\]|\\\\.)*)\"")]
     private static partial Regex ExporterError();
 
+    /// <summary>
+    ///     The texts of <see cref="ConnectionErrors.NotOpened" /> and <see cref="ConnectionErrors.Timeout" /> are exactly
+    ///     those that the pinned collector image gave for an address that is refused, not routed or dropped, also after a
+    ///     redirect. They begin with "failed to make an HTTP request", so these words are no sign of an answer.
+    /// </summary>
     private static ConnectionErrors Kind(string error) => error switch
     {
-        _ when NotConnected().IsMatch(error) => ConnectionErrors.Refused,
-        _ when error.EndsWith("(Client.Timeout exceeded while awaiting headers)", StringComparison.Ordinal) =>
-            ConnectionErrors.Timeout,
+        _ when NotOpened().IsMatch(error) => ConnectionErrors.NotOpened,
+        _ when TimedOut().IsMatch(error) => ConnectionErrors.Timeout,
+        _ when error.EndsWith(
+            "net/http: request canceled (Client.Timeout exceeded while awaiting headers)",
+            StringComparison.Ordinal) => ConnectionErrors.Silent,
         _ when error.Contains("tls: ", StringComparison.Ordinal) || error.Contains("x509: ", StringComparison.Ordinal)
             => ConnectionErrors.Tls,
         _ when error.EndsWith("EOF", StringComparison.Ordinal) || error.EndsWith(
             "connection reset by peer",
             StringComparison.Ordinal) => ConnectionErrors.ClosedByServer,
-        _ when error.Contains("HTTP", StringComparison.Ordinal) => ConnectionErrors.Answer,
+        _ when error.Contains("responded with HTTP Status Code ", StringComparison.Ordinal) => ConnectionErrors.Answer,
         _ => ConnectionErrors.Other,
     };
 
-    [GeneratedRegex(": dial tcp \\S+: (?:connect: connection refused|i/o timeout)$")]
-    private static partial Regex NotConnected();
+    [GeneratedRegex(": dial tcp [^ ]+: connect: (?:connection refused|no route to host)$")]
+    private static partial Regex NotOpened();
+
+    // The client adds the text in parentheses only when its own timer is faster than the deadline of the request.
+    [GeneratedRegex(
+        ": (?:context deadline exceeded|(?:context deadline exceeded|net/http: request canceled while waiting for connection) " +
+        "\\(Client\\.Timeout exceeded while awaiting headers\\))$")]
+    private static partial Regex TimedOut();
+
+    /// <summary>Which of these words the error has, as bits. The text itself can contain a token or an address.</summary>
+    private static int Hints(string error) => ((string[])
+        [
+            "dial tcp", "read tcp", "write tcp", "connect: ", "lookup", "context ", "canceled", "timeout", "tls",
+            "http2",
+        ]).Select((word, bit) => error.Contains(word, StringComparison.OrdinalIgnoreCase) ? 1 << bit : 0)
+        .Sum();
+
+    /// <param name="Position">The place of the destination in the list of closed ones, from 1. Redirects come second.</param>
+    /// <param name="Kind">One of <see cref="ConnectionErrors" />.</param>
+    /// <param name="Hints">The words that an unknown text has.</param>
+    private sealed record ClosedError(
+        int Position,
+        ConnectionErrors Kind,
+        int Hints
+    )
+    {
+        public bool IsExpected => Kind is ConnectionErrors.NotOpened or ConnectionErrors.Timeout;
+
+        /// <summary>Position, three digits for the kind and four for the hints.</summary>
+        public long Code => (Position * 10_000_000L) + ((long)Kind * 10_000) + Hints;
+    }
 
     private async Task<Endpoints> WaitForEndpointsAsync(
         IReadOnlyList<TestEndpoint> endpoints,

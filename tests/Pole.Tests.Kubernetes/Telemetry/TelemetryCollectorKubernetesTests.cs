@@ -893,18 +893,22 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         LongestSecondsUntilNetworkPolicy = 30,
         MostChecksUntilFirstClosed = 31,
         OpenChecksAfterFirstClosed = 32,
+
+        /// <summary>The <see cref="ClosedError.Code" /> of an error that the test does not accept.</summary>
+        UnexpectedErrorOfClosedAddress = 33,
     }
 
     [Flags]
     private enum ConnectionErrors
     {
         None = 0,
-        Refused = 1,
+        NotOpened = 1,
         Timeout = 2,
         Tls = 4,
         ClosedByServer = 8,
         Answer = 16,
         Other = 32,
+        Silent = 64,
     }
 
     private sealed record Workload(
