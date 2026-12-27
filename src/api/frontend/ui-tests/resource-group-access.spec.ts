@@ -9,6 +9,7 @@ import {
   serviceWorkspace,
   webService,
 } from './support/resources'
+import { buildConfiguration, sourceRepository } from './support/sourceBuilds'
 import { ada, alpha, groupMemberOf, page as pageOf } from './support/world'
 
 const apps = resourceGroup('group-apps', { name: 'Applications' })
@@ -123,14 +124,33 @@ test('builds stay available without the repositories of the whole tenant', async
   api,
 }) => {
   const service = webService('svc-own', apps, { name: 'checkout' })
-  serviceWorkspace(api, apps, [service])
-  api.json('GET', '/api/v1/source-build-configurations', [])
+  const configuration = buildConfiguration(service, sourceRepository(), {
+    recipe: { dockerfile: 'FROM scratch' },
+  })
+  serviceWorkspace(api, apps, [
+    {
+      ...service,
+      spec: {
+        ...service.spec,
+        imageAuthority: {
+          mode: 'DeliveredSourceBuild',
+          configurationId: configuration.id,
+          jobId: null,
+          generation: 1,
+          digest: null,
+        },
+      },
+    },
+  ])
+  api.json('GET', '/api/v1/source-build-configurations', [configuration])
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: pageOf(request) }))
 
   await page.goto(`/web-services/${service.id}/configuration`)
 
-  await expect(page.getByText('Repositories belong to the whole tenant')).toBeVisible()
-  await expect(page.getByText('No builds have run for this service.')).toBeVisible()
+  const settings = page.locator('.settings')
+  await expect(settings.getByText('Not shown to you')).toHaveCount(2)
+  await expect(settings).toContainText(configuration.technicalName)
+  await expect(page.getByRole('button', { name: 'Deploy latest commit' })).toBeEnabled()
   await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
   expect(api.requestsTo('GET', '/api/v1/source-repositories')).toHaveLength(0)
 })
