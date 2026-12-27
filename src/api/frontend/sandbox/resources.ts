@@ -139,7 +139,7 @@ const deploymentStates = {
     },
     operation: { phase: 'Failed', attemptCount: 1 },
     workload: brokenWorkload,
-    release: { outcome: 'Failed', failureMessage: 'The target rejected the new configuration.' },
+    release: { outcome: 'Failed', failureMessage: 'The cluster rejected the new configuration.' },
     restarted: true,
   }),
 } satisfies Record<Deployments, () => DeploymentExample>
