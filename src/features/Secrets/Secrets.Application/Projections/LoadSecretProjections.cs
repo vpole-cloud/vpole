@@ -12,6 +12,13 @@ public delegate Task<IReadOnlyList<SecretProjection>> LoadSecretProjections(
     string secretId,
     CancellationToken ct);
 
+/// <summary>The projections of the given bindings. The Secrets that own them narrow the search.</summary>
+public delegate Task<IReadOnlyList<SecretProjection>> LoadBindingProjections(
+    string tenantId,
+    IReadOnlyCollection<string> secretIds,
+    IReadOnlyCollection<string> bindingIds,
+    CancellationToken ct);
+
 internal sealed class MongoLoadSecretProjections(
     IMongoCollection<SecretProjection> projections
 )
@@ -22,4 +29,14 @@ internal sealed class MongoLoadSecretProjections(
         CancellationToken ct) => await projections
         .Find(SecretProjectionFilters.ForSecret(tenantId, secretId))
         .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<SecretProjection>> LoadForBindingsAsync(
+        string tenantId,
+        IReadOnlyCollection<string> secretIds,
+        IReadOnlyCollection<string> bindingIds,
+        CancellationToken ct) => bindingIds.Count == 0
+        ? []
+        : await projections.Find(SecretProjectionFilters.ForBindings(tenantId, secretIds, bindingIds))
+            .SortBy(projection => projection.Id)
+            .ToListAsync(ct);
 }

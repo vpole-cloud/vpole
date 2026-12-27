@@ -100,6 +100,8 @@ public static class SecretFeature
             .MapDetachSecretBindingEndpoint()
             .MapGetSecretUsageEndpoint()
             .MapGetSecretProjectionsEndpoint();
+        // Not under /secrets: "bindings" is also a valid name of a Secret.
+        app.MapGroup("/secret-bindings").WithTags("Secrets").MapListConsumerSecretBindingsEndpoint();
 
         return app;
     }

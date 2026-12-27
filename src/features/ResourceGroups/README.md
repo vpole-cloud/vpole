@@ -97,7 +97,8 @@ GET /api/v1/resource-groups/{resourceGroupId}/resources?pageNumber=1&pageSize=20
 X-Pole-Tenant-ID: <tenant-id>
 ```
 
-The endpoint returns a tenant-scoped page ordered by resource type and resource ID. Registration
+The endpoint returns a tenant-scoped page ordered by resource type and resource ID. `search` keeps the names that
+contain the text, without regard to case, and `resourceType` keeps one type; the total counts what matches. Registration
 mutation APIs are intentionally not exposed.
 
 `deployment` is the state of the resource's deployment, read through the ResourceDeployments contract with one

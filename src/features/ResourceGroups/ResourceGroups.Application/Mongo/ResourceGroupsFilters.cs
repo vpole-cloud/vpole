@@ -180,6 +180,23 @@ internal static class ResourceRegistrationFilters
             Builders<ResourceRegistration>.Filter.ForTenant(tenantId),
             Builders<ResourceRegistration>.Filter.Eq(registration => registration.ResourceGroupId, resourceGroupId));
 
+    /// <summary>The resources of one group, optionally of one type and with a fragment of the name.</summary>
+    public static FilterDefinition<ResourceRegistration> Search(
+        string tenantId,
+        string resourceGroupId,
+        string? search,
+        ResourceTypeId? type)
+    {
+        var filter = ByResourceGroup(tenantId, resourceGroupId);
+        if (type is { } selected)
+            filter &= Builders<ResourceRegistration>.Filter.Eq(item => item.ResourceTypeId, selected.Value);
+        if (!string.IsNullOrWhiteSpace(search))
+            filter &= Builders<ResourceRegistration>.Filter.Regex(
+                item => item.DisplayName,
+                new BsonRegularExpression(Regex.Escape(search.Trim()), "i"));
+        return filter;
+    }
+
     public static FilterDefinition<ResourceRegistration> ByResourceGroups(
         string tenantId,
         IReadOnlyCollection<string> resourceGroupIds) => Builders<ResourceRegistration>.Filter.And(
