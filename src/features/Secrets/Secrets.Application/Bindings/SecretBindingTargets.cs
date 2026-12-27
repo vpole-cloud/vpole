@@ -40,8 +40,7 @@ internal sealed class BindSecretTargets(
 /// </summary>
 internal sealed class DetachSecretBindingTargets(
     IMongoCollection<Secret> secrets,
-    ResourceGroupLocators locators,
-    IServiceProvider services
+    SecretBindingConsumerTargets consumers
 ) : IStoredResourceTargets<DetachSecretBindingRequest>
 {
     public async Task<IReadOnlyList<ResourceTarget>> ResolveAsync(
@@ -51,22 +50,34 @@ internal sealed class DetachSecretBindingTargets(
         var secret = await secrets.Find(SecretFilters.Identity(operation.TenantId, operation.Id))
             .FirstOrDefaultAsync(cancellationToken);
         var bindingId = SecretIdentity.ObjectId(operation.BindingId);
-        if (secret?.Bindings.FirstOrDefault(binding => binding.Id == bindingId) is not { } binding)
-            return [];
+        return secret?.Bindings.FirstOrDefault(binding => binding.Id == bindingId) is { } binding
+            ? await consumers.OfAsync(operation.TenantId, binding.Consumer, cancellationToken)
+            : [];
+    }
+}
 
-        var consumer = binding.Consumer;
+/// <summary>
+///     The consumer of a stored binding, which a user must be allowed to change. A consumer that no longer exists needs no
+///     check, so its binding can still be removed.
+/// </summary>
+internal sealed class SecretBindingConsumerTargets(
+    ResourceGroupLocators locators,
+    IServiceProvider services
+)
+{
+    public async Task<IReadOnlyList<ResourceTarget>> OfAsync(
+        string tenantId,
+        SecretConsumerIdentity consumer,
+        CancellationToken cancellationToken)
+    {
         var locator = locators.FindNamed(consumer.ResourceType) ?? throw new InvalidOperationException(
             $"Secret binding consumer type '{consumer.ResourceType}' has no named resource-group locator.");
-        var exists = await locator.Locate(
+        return await locator.Locate(
             services,
-            TenantReadScope.AllGroups(operation.TenantId),
+            TenantReadScope.AllGroups(tenantId),
             consumer.ResourceId,
-            cancellationToken) is not null;
-        return exists
-            ?
-            [
-                ResourceTarget.KnownNamed(consumer.ResourceType, consumer.ResourceId, ResourceAccess.Write),
-            ]
-            : [];
+            cancellationToken) is null
+            ? []
+            : [ResourceTarget.KnownNamed(consumer.ResourceType, consumer.ResourceId, ResourceAccess.Write)];
     }
 }

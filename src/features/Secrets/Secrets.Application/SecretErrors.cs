@@ -26,3 +26,10 @@ public sealed record SecretBindingsRemain;
 public sealed record SecretManagedByProvider;
 
 public sealed record SecretGitOwned;
+
+public sealed record SecretScopeUnavailable;
+
+public sealed record SecretRegistrationUnavailable;
+
+/// <summary>A repository declares the keys of the Secret, and the supplied values have other keys.</summary>
+public sealed record SecretDeclaredKeysRequired;

@@ -10,9 +10,7 @@ using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Application.Bindings;
 using Pole.Features.Secrets.Application.Mongo;
 using Pole.Features.Secrets.Application.References;
-using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Domain;
-using Pole.Features.Secrets.Events;
 using Pole.Workloads;
 
 namespace Pole.Features.Secrets.Application.Declarations;
@@ -23,7 +21,7 @@ internal sealed class SecretBindingAdoption(
     IGitOpsMutations git,
     LoadIsolationScopePlanningSnapshot loadPlanningScope,
     SecretBindingPlanning planning,
-    StoreSecretChange publish,
+    NameAdoptedSecretBinding nameBinding,
     TimeProvider clock
 )
 {
@@ -62,7 +60,7 @@ internal sealed class SecretBindingAdoption(
                 SecretFilters.DeclarationBindingName(request.TenantId, request.Declaration.Address.Name))
             .FirstOrDefaultAsync(ct);
         if (named?.Bindings.Any(item => item.Name == request.Declaration.Address.Name && item.Id != binding.Id) == true)
-            return SecretBindingPlanning.BindingPlanningBlocked(SecretBindingDeclarationError.ImmutableBindingChange);
+            return SecretBindingPlanning.BindingPlanningBlocked(SecretBindingDeclarationError.BindingNameTaken);
 
         var scope = await loadPlanningScope(
             new IsolationScopePlanningRequest(request.TenantId, secret.ResourceGroupId, secret.IsolationScopeId),
@@ -78,17 +76,10 @@ internal sealed class SecretBindingAdoption(
                 item.State == ResourceDeploymentPlanningState.Deleting))
             return SecretBindingPlanning.BindingPlanningBlocked(SecretBindingDeclarationError.BindingScopeUnavailable);
 
-        var desired = SecretBinding.Create(
+        if (secret.MapBindingKeys(
                 binding.Id,
-                binding.Consumer.ResourceType,
-                consumerId,
-                new AllSecretDeployments(),
-                spec.KeyMappings,
-                spec.Usage) with
-            {
-                Name = request.Declaration.Address.Name,
-            };
-        if (secret.DeclareBinding(desired, clock.GetUtcNow().UtcDateTime) is not Secret)
+                spec.KeyMappings.ToImmutableDictionary(StringComparer.Ordinal),
+                clock.GetUtcNow().UtcDateTime) is not Secret)
             return SecretBindingPlanning.BindingPlanningBlocked(SecretBindingDeclarationError.SecretKeysInUse);
 
         var versions = new DeclarationVersionToken(
@@ -146,24 +137,18 @@ internal sealed class SecretBindingAdoption(
         if (fenced is DeclarationPreconditionsChanged changed)
             return changed;
 
-        if (binding.Name == operation.Declaration.Address.Name)
-            return new GitLifecycleResourceAdopted();
-
-        var current = await secrets.Find(session, SecretFilters.Identity(operation.Context.TenantId, read.Secret.Id))
-            .SingleAsync(ct);
-        var updated = current.NameBinding(
-            binding.Id,
-            operation.Declaration.Address.Name,
-            clock.GetUtcNow().UtcDateTime);
-        var replaced = await secrets.ReplaceOneAsync(
-            session,
-            SecretFilters.AtPlanningVersion(current),
-            updated,
-            cancellationToken: ct);
-        if (replaced.ModifiedCount != 1)
-            return new DeclarationPreconditionsChanged();
-
-        await publish(session, updated, new SecretBindingAdded(binding.Id), ct);
-        return new GitLifecycleResourceAdopted();
+        return await nameBinding(
+                new NameAdoptedSecretBindingRequest(
+                    operation.Context.TenantId,
+                    read.Secret.Id,
+                    binding.Id,
+                    operation.Declaration.Address.Name),
+                session,
+                ct) switch
+            {
+                SecretBindingNamed => new GitLifecycleResourceAdopted(),
+                SecretBindingNameTaken => SecretBindingPlanning.BindingPlanningBlocked(
+                    SecretBindingDeclarationError.BindingNameTaken),
+            };
     }
 }

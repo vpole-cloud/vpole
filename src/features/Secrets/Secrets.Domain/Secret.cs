@@ -149,7 +149,6 @@ public sealed record Secret(
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
     long ReferenceFence,
-    bool DeclaredKeys,
     ImmutableArray<string> SuppliedKeys
 ) : IResourceGroupOwned
 {
@@ -164,8 +163,27 @@ public sealed record Secret(
         owner.Sharing == ManagedSecretSharing.Shareable || (binding.Id == owner.BindingId &&
             binding.Consumer.ResourceType == owner.ResourceType && binding.Consumer.ResourceId == owner.ResourceId);
 
-    public bool HasValue(string key) => CurrentVersion >= FirstValueVersion &&
-        (DeclaredKeys ? SuppliedKeys.Contains(key) : KeyNames.Contains(key));
+    /// <summary>Whether this is the binding through which the provider itself uses the credential that it manages.</summary>
+    public bool IsProvidersOwn(SecretBinding binding) =>
+        Management is ProviderManagedSecret owner && owner.BindingId == binding.Id;
+
+    public bool HasValue(string key) => CurrentVersion >= FirstValueVersion && SuppliedKeys.Contains(key);
+
+    /// <summary>The keys that a binding maps or its consumer still uses, and that <paramref name="keys" /> leaves out.</summary>
+    public ImmutableArray<SecretKeyUse> KeysInUseWithout(IEnumerable<string> keys)
+    {
+        var kept = keys.ToHashSet(StringComparer.Ordinal);
+        return
+        [
+            .. Bindings.SelectMany(binding => binding.KeyMappings
+                .Keys
+                .Concat(binding.Pins.ProtectedKeys)
+                .Distinct(StringComparer.Ordinal)
+                .Where(key => !kept.Contains(key))
+                .Order(StringComparer.Ordinal)
+                .Select(key => new SecretKeyUse(key, binding.Name))),
+        ];
+    }
 
     public UpdateDeclaredSecretOutcome UpdateDeclaredMetadata(
         string purpose,
@@ -173,66 +191,75 @@ public sealed record Secret(
         DateTime now)
     {
         var desired = keys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToImmutableArray();
+        purpose = purpose.Trim();
         if (Purpose == purpose && KeyNames.SequenceEqual(desired))
             return this;
-        if (Bindings.Any(binding => binding.Pins.ProtectedKeys.Concat(binding.KeyMappings.Keys).Except(desired).Any()))
-            return new SecretDeclaredKeysInUse();
+        if (KeysInUseWithout(desired) is { IsEmpty: false } uses)
+            return new SecretKeysInUse(uses);
         return this with
         {
             Purpose = purpose,
             KeyNames = desired,
-            DeclaredKeys = true,
             Revision = checked(Revision + 1),
             UpdatedAtUtc = now,
         };
     }
 
-    public DeclareSecretBindingOutcome DeclareBinding(SecretBinding binding, DateTime now)
+    public AddSecretBindingOutcome AddBinding(SecretBinding binding, DateTime now)
     {
         if (!AllowsSharing)
             return new SecretBindingSharingDenied();
-        var current = Bindings.SingleOrDefault(item => item.Id == binding.Id);
-        if (current is not null && current.Usage != binding.Usage)
-            return new SecretBindingUsageChanged();
-        if (current is not null && (current.Consumer.ResourceType != binding.Consumer.ResourceType ||
-                current.Consumer.ResourceId != binding.Consumer.ResourceId))
-            return new SecretBindingConsumerChanged(current.Consumer, binding.Consumer);
-        if (current is null && Bindings.Any(item =>
+        if (Bindings.Any(item =>
                 item.Consumer.ResourceType == binding.Consumer.ResourceType &&
                 item.Consumer.ResourceId == binding.Consumer.ResourceId))
             return new SecretBindingConsumerConflict(binding.Consumer);
-        if (Bindings.Any(item => item.Id != binding.Id && item.Name == binding.Name))
+        if (Bindings.Any(item => item.Name == binding.Name))
             return new SecretBindingNameTaken(binding.Name);
-        var unknownKeys = binding.KeyMappings.Keys.Except(KeyNames).Order(StringComparer.Ordinal).ToImmutableArray();
-        if (!unknownKeys.IsEmpty)
-            return new UnknownSecretBindingKeys(unknownKeys);
-        if (current is null && Bindings.Length >= MaximumBindings)
+        if (UnknownKeys(binding.KeyMappings) is { } unknown)
+            return unknown;
+        if (Bindings.Length >= MaximumBindings)
             return new SecretBindingCapacityExceeded(MaximumBindings);
-        if (current is not null)
-        {
-            if (current.KeyMappings
-                .OrderBy(pair => pair.Key)
-                .SequenceEqual(binding.KeyMappings.OrderBy(pair => pair.Key)))
-                return this;
-            binding = binding with { Pins = current.Pins };
-            var changedKeys = current.Pins
-                .ProtectedKeys
-                .Where(key => !binding.IncludesKey(key) || current.ProjectedKey(key) != binding.ProjectedKey(key))
-                .Order(StringComparer.Ordinal)
-                .ToImmutableArray();
-            if (!changedKeys.IsEmpty)
-                return new SecretBindingKeysInUse(changedKeys);
-        }
 
-        return this with
-        {
-            Bindings = current is null
-                ? [.. Bindings, binding]
-                : Bindings.Select(item => item.Id == current.Id ? binding : item).ToImmutableArray(),
-            Revision = checked(Revision + 1),
-            UpdatedAtUtc = now,
-        };
+        return Bind(binding, now);
     }
+
+    /// <summary>
+    ///     Changes which keys the consumer of a binding gets. The binding keeps its consumer, purpose and name; a key that
+    ///     a running workload still uses keeps its mapping.
+    /// </summary>
+    public MapSecretBindingKeysOutcome MapBindingKeys(
+        string bindingId,
+        ImmutableDictionary<string, string> keyMappings,
+        DateTime now)
+    {
+        if (!AllowsSharing)
+            return new SecretBindingSharingDenied();
+        var current = Bindings.Single(item => item.Id == bindingId);
+        if (UnknownKeys(keyMappings) is { } unknown)
+            return unknown;
+        if (current.KeyMappings.Count == keyMappings.Count && !current.KeyMappings.Except(keyMappings).Any())
+            return this;
+
+        var mapped = current with { KeyMappings = keyMappings };
+        var changedKeys = current.Pins
+            .ProtectedKeys
+            .Where(key => !mapped.IncludesKey(key) || current.ProjectedKey(key) != mapped.ProjectedKey(key))
+            .Order(StringComparer.Ordinal)
+            .ToImmutableArray();
+        return changedKeys.IsEmpty
+            ? this with
+            {
+                Bindings = Bindings.Select(item => item.Id == bindingId ? mapped : item).ToImmutableArray(),
+                Revision = checked(Revision + 1),
+                UpdatedAtUtc = now,
+            }
+            : new SecretBindingKeysInUse(changedKeys);
+    }
+
+    private UnknownSecretBindingKeys? UnknownKeys(ImmutableDictionary<string, string> keyMappings) =>
+        keyMappings.Keys.Except(KeyNames).Order(StringComparer.Ordinal).ToImmutableArray() is { IsEmpty: false } keys
+            ? new UnknownSecretBindingKeys(keys)
+            : null;
 
     /// <summary>Gives a binding with a generated name the one from its manifest.</summary>
     public Secret NameBinding(
@@ -263,13 +290,12 @@ public sealed record Secret(
 
     public Secret Rotate(IEnumerable<string> keys, DateTime now)
     {
-        var ownedKeys = keys.ToImmutableArray();
-        if (Bindings.Any(binding =>
-                binding.KeyMappings.Keys.Concat(binding.Pins.ProtectedKeys).Except(ownedKeys).Any()))
+        var ownedKeys = keys.Order(StringComparer.Ordinal).ToImmutableArray();
+        if (!KeysInUseWithout(ownedKeys).IsEmpty)
             throw new InvalidOperationException("Rotation must retain keys used by bindings.");
         return this with
         {
-            KeyNames = DeclaredKeys ? KeyNames : ownedKeys,
+            KeyNames = ownedKeys,
             SuppliedKeys = ownedKeys,
             CurrentVersion = checked(CurrentVersion + 1),
             Revision = checked(Revision + 1),
@@ -322,7 +348,7 @@ public static class SecretFactory
         IEnumerable<string> keys,
         DateTime now) => Create(id, tenantId, groupId, scopeId, name, purpose, keys, now) with
     {
-        CurrentVersion = Secret.MetadataOnlyVersion, DeclaredKeys = true, SuppliedKeys = [],
+        CurrentVersion = Secret.MetadataOnlyVersion, SuppliedKeys = [],
     };
 
     public static Secret Create(
@@ -383,37 +409,41 @@ public static class SecretFactory
         string purpose,
         IEnumerable<string> keys,
         SecretManagement management,
-        DateTime now) => new(
-        id,
-        tenantId,
-        resourceGroupId,
-        isolationScopeId,
-        name.Trim(),
-        name.Trim().ToLowerInvariant(),
-        purpose.Trim(),
-        keys.Order().ToImmutableArray(),
-        Secret.FirstValueVersion,
-        1,
-        SecretLifecycle.Active,
-        [],
-        management,
-        now,
-        now,
-        0,
-        false,
-        []);
+        DateTime now)
+    {
+        var keyNames = keys.Order(StringComparer.Ordinal).ToImmutableArray();
+        return new Secret(
+            id,
+            tenantId,
+            resourceGroupId,
+            isolationScopeId,
+            name.Trim(),
+            name.Trim().ToLowerInvariant(),
+            purpose.Trim(),
+            keyNames,
+            Secret.FirstValueVersion,
+            1,
+            SecretLifecycle.Active,
+            [],
+            management,
+            now,
+            now,
+            0,
+            keyNames);
+    }
 }
 
-public sealed record SecretDeclaredKeysInUse;
-
-public union UpdateDeclaredSecretOutcome(Secret, SecretDeclaredKeysInUse);
-
-public sealed record SecretBindingConsumerChanged(
-    SecretConsumerIdentity Current,
-    SecretConsumerIdentity Desired
+/// <summary>A key of a Secret and the name of a binding that needs it.</summary>
+public sealed record SecretKeyUse(
+    string Key,
+    string Binding
 );
 
-public sealed record SecretBindingUsageChanged;
+public sealed record SecretKeysInUse(
+    ImmutableArray<SecretKeyUse> Uses
+);
+
+public union UpdateDeclaredSecretOutcome(Secret, SecretKeysInUse);
 
 public sealed record SecretBindingConsumerConflict(
     SecretConsumerIdentity Consumer
@@ -437,13 +467,16 @@ public sealed record SecretBindingNameTaken(
     string Name
 );
 
-public union DeclareSecretBindingOutcome(
-    SecretBindingSharingDenied,
+public union AddSecretBindingOutcome(
     Secret,
-    SecretBindingConsumerChanged,
-    SecretBindingUsageChanged,
+    SecretBindingSharingDenied,
     SecretBindingConsumerConflict,
     SecretBindingNameTaken,
     UnknownSecretBindingKeys,
-    SecretBindingCapacityExceeded,
+    SecretBindingCapacityExceeded);
+
+public union MapSecretBindingKeysOutcome(
+    Secret,
+    SecretBindingSharingDenied,
+    UnknownSecretBindingKeys,
     SecretBindingKeysInUse);

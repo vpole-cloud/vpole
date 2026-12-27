@@ -137,6 +137,30 @@ a mapping selects source key names and their consumer-facing names. With `allDep
 the nonempty explicit ID list remains fixed. Read usage to obtain binding IDs for detach. A consumer
 has at most one binding per Secret; detach and reattach to change its selection.
 
+## Commands
+
+`Secrets.Application/Commands` holds one command for each change of a Secret: `CreateSecret`, `ConfigureSecret`,
+`SupplySecretValues`, `DeleteSecret`, `BindSecret`, `ConfigureSecretBinding` and `RemoveSecretBinding`. A command names
+its Secret, binding and consumer; the Mediator authorizes those names, and the handler changes exactly the resources that
+were authorized. It never looks a name up again. GitOps sends the commands with the actor of its operation. The endpoints
+below still use their own writes and move to the commands next (#349); both use the same steps, such as `SecretRotation`
+and `SecretBindingWrites`.
+
+- **Only a user supplies values.** `SupplySecretValues` is not a command that an automation actor can send, so the
+  pipeline refuses it for GitOps. A manifest declares the keys, and the Secret waits for its values.
+- **Values name the version that they replace.** Every other command accepts an expected version and works without one.
+  Values need it, because nobody can read the old values to restore them after an accidental replacement.
+- **Values and keys.** For a Secret that a repository declares, the values must have exactly the declared keys. For any
+  other Secret the supplied keys become its keys. A key that a binding maps, or that a running workload uses, cannot be
+  left out; the refusal names the key and the binding.
+- **Values stay in one type.** `SecretValues` prints as redacted and refuses serialization, and only
+  `EncryptSecretVersion` reveals it. An architecture test limits where the type may appear.
+- **A binding is addressed by its Secret and its name.** A user needs write access to the consumer too, also to change or
+  remove a stored binding. For a credential that a provider manages, a new binding and other keys for an existing one
+  need `pole/secrets.managed-bindings.write`; a removal does not. Removing a binding that a running workload uses is allowed, so that access can be revoked.
+- **Adoption is not a command.** `NameAdoptedSecretBinding` gives a binding its declared name inside the transaction of
+  the adoption.
+
 ## Application and persistence boundaries
 
 Each endpoint owns its request, validator, closed outcome and handler. Handlers depend on named

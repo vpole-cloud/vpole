@@ -1,156 +1,102 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using MongoDB.Driver;
+using Pole.Database;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
-using Pole.Features.ResourceDeployments.Contracts;
-using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Application.Bindings;
+using Pole.Features.Secrets.Application.Commands;
 using Pole.Features.Secrets.Application.Mongo;
-using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Domain;
-using Pole.Features.Secrets.Events;
-using Pole.Workloads;
+using Pole.Mediator;
 
 namespace Pole.Features.Secrets.Application.Declarations;
 
+/// <summary>Sends the command of a declared binding with the IDs that Git accepted for the names.</summary>
 internal sealed class SecretBindingExecution(
     IMongoCollection<Secret> secrets,
     SecretBindingConsumerCatalog consumers,
     IGitOpsMutations git,
-    AdmitResourceScopeReference admitScope,
-    AdmitResourceDeploymentReferences admitDeployments,
-    StoreSecretChange publish,
-    TimeProvider clock,
-    LoadResourceRegistrationPlanningSnapshot loadRegistration,
-    AppendTenantAuditRecord appendAuditRecord
+    IGitOperationCommands commands,
+    IMediator mediator,
+    MongoRunTransaction transactions
 )
 {
-    private ResourceTypeId ConsumerType(SecretBindingDeclaration spec) =>
-        consumers.Get(spec.Consumer.Kind).ResourceType;
-
-    public Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken ct) => git.ExecuteAsync(
+    public Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken ct) => commands.RunAsync(
         operation,
-        async (session, token) =>
-        {
-            var context = operation.Context;
-            var spec = DeclarationJson.Read<SecretBindingDeclaration>(operation.Declaration.Spec);
-            var id = await git.ResolveAcceptedAsync(
-                new ResolveAcceptedGitReferenceRequest(
-                    Context: context,
-                    ConsumerResourceId: operation.ResourceId,
-                    Address: new ResourceAddress("Secret", spec.Secret)),
-                session: session,
-                ct: token);
-            var consumerId = await git.ResolveAcceptedAsync(
-                new ResolveAcceptedGitReferenceRequest(
-                    Context: context,
-                    ConsumerResourceId: operation.ResourceId,
-                    Address: spec.Consumer),
-                session: session,
-                ct: token);
+        token => SendAsync(operation, token),
+        ct);
 
-            if (id is null || consumerId is null)
-                return new GitOperationResult(
-                    operation.ResourceId,
-                    new SecretBindingDeclarationRejected(SecretBindingDeclarationError.BindingPrerequisiteUnavailable));
+    private async Task<GitOperationResult> SendAsync(GitOperation operation, CancellationToken ct)
+    {
+        var spec = DeclarationJson.Read<SecretBindingDeclaration>(operation.Declaration.Spec);
+        var read = await transactions.InvokeOutcomeAsync<ReadAcceptedBindingOutcome>(
+            async (tx, token) => tx.Commit(await ReadAcceptedAsync(operation, spec, tx.Session, token)),
+            ct);
+        if (read is SecretBindingDeclarationRejected rejected)
+            return new GitOperationResult(operation.ResourceId, rejected);
+        var accepted = (AcceptedBindingDeclaration)read.Value;
 
-            var secret = await secrets.Find(session, SecretFilters.Identity(context.TenantId, id))
-                .FirstOrDefaultAsync(token);
+        var keyMappings = spec.KeyMappings.ToImmutableDictionary(StringComparer.Ordinal);
+        IMediatorRequest<SecretCommandOutcome> command = accepted.Exists
+            ? new ConfigureSecretBinding(
+                operation.Context.TenantId,
+                spec.Secret,
+                operation.Declaration.Address.Name,
+                keyMappings,
+                Accepted: new AcceptedSecretBindingConfiguration(accepted.SecretId, operation.ResourceId))
+            : new BindSecret(
+                operation.Context.TenantId,
+                spec.Secret,
+                operation.Declaration.Address.Name,
+                new ResourceReference(spec.Consumer.Kind, spec.Consumer.Name),
+                keyMappings,
+                spec.Usage,
+                Accepted: new AcceptedSecretBinding(operation.ResourceId, accepted.SecretId, accepted.Consumer));
+        return SecretGitResults.OfBinding(operation, await mediator.Send(command, ct));
+    }
 
-            if (secret is null)
-                return new GitOperationResult(
-                    operation.ResourceId,
-                    new SecretBindingDeclarationRejected(SecretBindingDeclarationError.SecretUnavailable));
+    private async Task<ReadAcceptedBindingOutcome> ReadAcceptedAsync(
+        GitOperation operation,
+        SecretBindingDeclaration spec,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var secretId = await ResolveAsync(operation, new ResourceAddress("Secret", spec.Secret), session, ct);
+        var consumerId = await ResolveAsync(operation, spec.Consumer, session, ct);
+        if (secretId is null || consumerId is null)
+            return new SecretBindingDeclarationRejected(SecretBindingDeclarationError.BindingPrerequisiteUnavailable);
 
-            var namedSecret = await secrets.Find(
-                    session,
-                    SecretFilters.DeclarationBindingName(context.TenantId, operation.Declaration.Address.Name))
-                .FirstOrDefaultAsync(token);
+        var secret = await secrets.Find(session, SecretFilters.Identity(operation.Context.TenantId, secretId))
+            .FirstOrDefaultAsync(ct);
+        if (secret is null)
+            return new SecretBindingDeclarationRejected(SecretBindingDeclarationError.SecretUnavailable);
 
-            if (namedSecret is not null && namedSecret.Id != id)
-                return new GitOperationResult(
-                    operation.ResourceId,
-                    new SecretBindingDeclarationRejected(SecretBindingDeclarationError.ImmutableBindingChange));
+        var consumer = new AuthorizedResource(consumers.Get(spec.Consumer.Kind).ResourceType.Value, consumerId);
+        // A stored binding keeps its consumer and purpose, so the command does not repeat them. When they differ from the
+        // manifest, the checks of the plan refuse the command inside its transaction.
+        return new AcceptedBindingDeclaration(
+            secretId,
+            consumer,
+            secret.Bindings.Any(item => item.Id == operation.ResourceId));
+    }
 
-            var binding = SecretBinding.Create(
-                    operation.ResourceId,
-                    ConsumerType(spec).Value,
-                    consumerId,
-                    new AllSecretDeployments(),
-                    spec.KeyMappings,
-                    spec.Usage) with
-                {
-                    Name = operation.Declaration.Address.Name,
-                };
-            var transition = secret.DeclareBinding(binding, clock.GetUtcNow().UtcDateTime);
-
-            return transition switch
-            {
-                Secret updated => await PersistAsync(updated),
-                SecretBindingSharingDenied => Rejected(SecretBindingDeclarationError.SecretUnavailable),
-                SecretBindingUsageChanged => Rejected(SecretBindingDeclarationError.ImmutableBindingChange),
-                SecretBindingConsumerChanged => Rejected(SecretBindingDeclarationError.ImmutableBindingChange),
-                SecretBindingNameTaken => Rejected(SecretBindingDeclarationError.ImmutableBindingChange),
-                SecretBindingConsumerConflict => Rejected(SecretBindingDeclarationError.ExplicitAdoptionRequired),
-                UnknownSecretBindingKeys => Rejected(SecretBindingDeclarationError.SecretKeyUnavailable),
-                SecretBindingCapacityExceeded => Rejected(SecretBindingDeclarationError.SecretBindingLimitReached),
-                SecretBindingKeysInUse => Rejected(SecretBindingDeclarationError.SecretKeysInUse),
-            };
-
-            GitOperationResult Rejected(SecretBindingDeclarationError reason) => new(
-                operation.ResourceId,
-                new SecretBindingDeclarationRejected(reason));
-
-            async Task<GitOperationResult> PersistAsync(Secret updated)
-            {
-                if (await admitScope(
-                        new AdmitResourceScopeReferenceRequest(
-                            TenantId: context.TenantId,
-                            ResourceGroupId: secret.ResourceGroupId,
-                            IsolationScopeId: secret.IsolationScopeId,
-                            Consumer: new ResourceScopeConsumerReference(ConsumerType(spec), consumerId)),
-                        session: session,
-                        cancellationToken: token) is ResourceScopeReferenceUnavailable ||
-                    !consumers.AllowsBeforePlacement(ConsumerType(spec)) && await admitDeployments(
-                        new AdmitResourceDeploymentReferencesRequest(
-                            TenantId: context.TenantId,
-                            ResourceGroupId: secret.ResourceGroupId,
-                            IsolationScopeId: secret.IsolationScopeId,
-                            ConsumerType: ConsumerType(spec),
-                            ConsumerId: consumerId,
-                            AllDeployments: true,
-                            DeploymentIds: []),
-                        session: session,
-                        cancellationToken: token) is ResourceDeploymentReferenceUnavailable)
-                    return new GitOperationResult(
-                        operation.ResourceId,
-                        new SecretBindingDeclarationRejected(SecretBindingDeclarationError.BindingScopeUnavailable));
-
-                if (updated == secret)
-                    return new GitOperationResult(operation.ResourceId);
-
-                await secrets.ReplaceOneAsync(
-                    session,
-                    SecretFilters.Identity(context.TenantId, id),
-                    updated,
-                    cancellationToken: token);
-                await publish(session, updated, new SecretBindingAdded(binding.Id), token);
-                var consumer = await loadRegistration(
-                    new LoadRegisteredResourceRequest(context.TenantId, ConsumerType(spec), consumerId),
-                    session,
-                    token);
-                var declared = updated.Bindings.Single(item => item.Id == binding.Id);
-                var actor = SecretAudit.GitOps(context.SourceId, context.RunId);
-                await appendAuditRecord(
-                    secret.Bindings.Any(item => item.Id == binding.Id)
-                        ? SecretAudit.BindingUpdatedRecord(updated, declared, actor, consumer?.Resource)
-                        : SecretAudit.BindingRecord(updated, declared, SecretAudit.Bound, actor, consumer?.Resource),
-                    session,
-                    token);
-
-                return new GitOperationResult(operation.ResourceId, Changed: true);
-            }
-        },
+    private Task<string?> ResolveAsync(
+        GitOperation operation,
+        ResourceAddress address,
+        IClientSessionHandle session,
+        CancellationToken ct) => git.ResolveAcceptedAsync(
+        new ResolveAcceptedGitReferenceRequest(operation.Context, operation.ResourceId, address),
+        session,
         ct);
 }
+
+internal sealed record AcceptedBindingDeclaration(
+    string SecretId,
+    AuthorizedResource Consumer,
+    bool Exists
+);
+
+internal union ReadAcceptedBindingOutcome(AcceptedBindingDeclaration, SecretBindingDeclarationRejected);

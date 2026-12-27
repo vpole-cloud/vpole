@@ -10,6 +10,9 @@ public enum SecretBindingDeclarationError
     BindingPrerequisiteUnavailable,
     SecretUnavailable,
     ImmutableBindingChange,
+
+    /// <summary>Another binding of the tenant already has the declared name.</summary>
+    BindingNameTaken,
     ExplicitAdoptionRequired,
     SecretKeyUnavailable,
     BindingScopeUnavailable,

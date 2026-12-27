@@ -10,6 +10,7 @@ using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.Secrets.Application.Bindings;
+using Pole.Features.Secrets.Application.Commands;
 using Pole.Features.Secrets.Application.Endpoints;
 using Pole.Features.Secrets.Application.Managed;
 using Pole.Features.Secrets.Application.Projections;
@@ -43,7 +44,8 @@ public static class SecretFeature
                 SecretsPermissions.Write,
                 "Secret"))
         .AddStoredResourceTargets<BindSecretRequest, BindSecretTargets>()
-        .AddStoredResourceTargets<DetachSecretBindingRequest, DetachSecretBindingTargets>();
+        .AddStoredResourceTargets<DetachSecretBindingRequest, DetachSecretBindingTargets>()
+        .AddSecretCommandAuthorization();
 
     public static IServiceCollection AddSecretsFeature(this IServiceCollection services)
     {
@@ -51,6 +53,7 @@ public static class SecretFeature
         services.AddSingleton(RealtimeTopic.GroupScoped<Secret>("secrets", SecretsPermissions.Read));
         services.AddSingleton(SecretAudit.Actions);
         services.AddSecretPersistence();
+        services.AddSecretCommands();
         services.AddScoped<ConsumerSecretReferenceAdmission>();
         services.AddScoped<AdmitConsumerSecretReferences>(sp =>
             sp.GetRequiredService<ConsumerSecretReferenceAdmission>().InvokeAsync);

@@ -4,16 +4,17 @@
 using MongoDB.Driver;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
-using Pole.Features.Secrets.Application.Bindings;
+using Pole.Features.Secrets.Application.Commands;
 using Pole.Features.Secrets.Application.Mongo;
 using Pole.Features.Secrets.Application.References;
 using Pole.Features.Secrets.Domain;
+using Pole.Mediator;
 
 namespace Pole.Features.Secrets.Application.Declarations;
 
 internal sealed class SecretBindingLifecycle(
     IMongoCollection<Secret> secrets,
-    MongoRemoveSecretBinding deletion
+    IMediator mediator
 )
 {
     private const string Kind = "SecretBinding";
@@ -64,25 +65,27 @@ internal sealed class SecretBindingLifecycle(
                 session,
                 SecretFilters.DeclarationBindingId(request.Authority.TenantId, request.Resource.ResourceId))
             .SingleAsync(ct);
-        if (secret.Bindings.Single(item => item.Id == request.Resource.ResourceId).Name !=
-            request.Resource.Address.Name)
+        var binding = secret.Bindings.Single(item => item.Id == request.Resource.ResourceId);
+        if (binding.Name != request.Resource.Address.Name)
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
 
-        var result = await deletion.ExecuteAsync(
-            new RemoveSecretBindingMutation(
-                request.Authority.TenantId,
-                secret.Id,
-                request.Resource.ResourceId,
-                SecretAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
-                request.Expected,
-                request.Authority),
-            session,
-            ct);
-        return result switch
-        {
-            Secret or SecretMissing => new GitLifecycleResourceRemoved(),
-            SecretManagedByProvider => new DeclarationReadBlocked(new GitLifecycleUnsupported()),
-            SecretGitOwned => new StaleGitExecution(),
-        };
+        return await mediator.Send(
+                new RemoveSecretBinding(
+                    request.Authority.TenantId,
+                    secret.Name,
+                    binding.Name,
+                    Accepted: new AcceptedSecretBindingRemoval(
+                        binding.Id,
+                        new AcceptedSecretVersion(secret.Id, secret.Revision, secret.ReferenceFence))),
+                ct) switch
+            {
+                SecretCommandOutcome outcome => outcome switch
+                {
+                    SecretSaved => new GitLifecycleResourceRemoved(),
+                    SecretCommandError error => SecretGitResults.RemovalRefused(error),
+                },
+                // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+                PipelineRejected => new DeclarationReadBlocked(new GitLifecycleUnsupported()),
+            };
     }
 }

@@ -4,6 +4,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Database;
+using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceGroups.Contracts;
@@ -73,18 +75,14 @@ public sealed class SecretLifecycleTests(
                     session,
                     default)).Value);
         var request = new RemoveLifecycleResourceRequest(authorization.Authority, Reference(secret), snapshot.Version);
-        Assert.IsType<GitLifecycleResourceRemoved>(
-            (await Provider("Secret").RemoveAsync(request, session, default)).Value);
         await session.AbortTransactionAsync();
+        Assert.IsType<GitLifecycleResourceRemoved>((await RemoveAsync(request, commit: false)).Value);
         Assert.Equal(1, await Secrets.CountDocumentsAsync(item => item.Id == secret.Id));
         Assert.Equal(
             1,
             await DbContext.ResourceRegistrations.CountDocumentsAsync(item => item.ResourceId == secret.Id));
         Assert.Equal(0, await DbContext.CountOutboxMessagesAsync(Data.TenantId, "pole.secrets/v1/secret-changed"));
-        session.StartTransaction();
-        Assert.IsType<GitLifecycleResourceRemoved>(
-            (await Provider("Secret").RemoveAsync(request, session, default)).Value);
-        await session.CommitTransactionAsync();
+        Assert.IsType<GitLifecycleResourceRemoved>((await RemoveAsync(request)).Value);
         Assert.Equal(0, await Secrets.CountDocumentsAsync(item => item.Id == secret.Id));
         Assert.Equal(
             0,
@@ -107,13 +105,10 @@ public sealed class SecretLifecycleTests(
                     new ReadLifecycleResourceRequest(secret.TenantId, Reference(secret)),
                     session,
                     default)).Value);
-        var result = await Provider("Secret")
-            .RemoveAsync(
-                new RemoveLifecycleResourceRequest(authorization.Authority, Reference(secret), snapshot.Version),
-                session,
-                default);
-        Assert.IsType<GitLifecycleDependencyRetained>(Assert.IsType<DeclarationReadBlocked>(result.Value).Failure);
         await session.AbortTransactionAsync();
+        var result = await RemoveAsync(
+            new RemoveLifecycleResourceRequest(authorization.Authority, Reference(secret), snapshot.Version));
+        Assert.IsType<GitLifecycleDependencyRetained>(Assert.IsType<DeclarationReadBlocked>(result.Value).Failure);
         Assert.Single((await Secrets.Find(item => item.Id == secret.Id).SingleAsync()).Bindings);
     }
 
@@ -136,14 +131,10 @@ public sealed class SecretLifecycleTests(
                 .ReadLifecycleAsync(new ReadLifecycleResourceRequest(secret.TenantId, reference), session, default))
             .Value);
         var request = new RemoveLifecycleResourceRequest(authorization.Authority, reference, snapshot.Version);
-        Assert.IsType<GitLifecycleResourceRemoved>(
-            (await Provider("SecretBinding").RemoveAsync(request, session, default)).Value);
         await session.AbortTransactionAsync();
+        Assert.IsType<GitLifecycleResourceRemoved>((await RemoveAsync(request, commit: false)).Value);
         Assert.Equal(2, (await Secrets.Find(item => item.Id == secret.Id).SingleAsync()).Bindings.Length);
-        session.StartTransaction();
-        Assert.IsType<GitLifecycleResourceRemoved>(
-            (await Provider("SecretBinding").RemoveAsync(request, session, default)).Value);
-        await session.CommitTransactionAsync();
+        Assert.IsType<GitLifecycleResourceRemoved>((await RemoveAsync(request)).Value);
         var remaining = await Secrets.Find(item => item.Id == secret.Id).SingleAsync();
         Assert.Equal(other.Id, Assert.Single(remaining.Bindings).Id);
         Assert.Equal(secret.CurrentVersion, remaining.CurrentVersion);
@@ -163,13 +154,10 @@ public sealed class SecretLifecycleTests(
             (await Provider("SecretBinding")
                 .ReadLifecycleAsync(new ReadLifecycleResourceRequest(secret.TenantId, reference), session, default))
             .Value);
-        var rejected = await Provider("SecretBinding")
-            .RemoveAsync(
-                new RemoveLifecycleResourceRequest(authorization.Authority, reference, current.Version),
-                session,
-                default);
-        Assert.IsType<DeclarationIdentityChanged>(Assert.IsType<DeclarationReadBlocked>(rejected.Value).Failure);
         await session.AbortTransactionAsync();
+        var rejected = await RemoveAsync(
+            new RemoveLifecycleResourceRequest(authorization.Authority, reference, current.Version));
+        Assert.IsType<DeclarationIdentityChanged>(Assert.IsType<DeclarationReadBlocked>(rejected.Value).Failure);
         Assert.Equal(
             binding.Id,
             Assert.Single((await Secrets.Find(item => item.Id == secret.Id).SingleAsync()).Bindings).Id);
@@ -270,6 +258,23 @@ public sealed class SecretLifecycleTests(
             secret.ToBsonDocument(),
             (await Secrets.Find(item => item.Id == secret.Id).SingleAsync()).ToBsonDocument());
     }
+
+    /// <summary>Removes as the lifecycle executor does: in its transaction, with a scope that acts for the removal.</summary>
+    private Task<RemoveLifecycleResourceOutcome>
+        RemoveAsync(RemoveLifecycleResourceRequest request, bool commit = true) => Services
+        .GetRequiredService<MongoRunTransaction>()
+        .InvokeOutcomeAsync<RemoveLifecycleResourceOutcome>(async (transaction, ct) =>
+        {
+            await using var scope = Services.GetRequiredService<GitActorScopes>()
+                .Create(new GitRemovalActor(request.Authority, request.Resource), transaction.AllowJoin());
+            var outcome = await scope.ServiceProvider
+                .GetServices<IDeclarativeResourceLifecycleProvider>()
+                .Single(item => item.Kind == request.Resource.Address.Kind)
+                .RemoveAsync(request, transaction.Session, ct);
+            return commit && outcome is GitLifecycleResourceRemoved
+                ? transaction.Commit(outcome)
+                : transaction.Abort(outcome);
+        });
 
     private async Task<Secret> Seed()
     {

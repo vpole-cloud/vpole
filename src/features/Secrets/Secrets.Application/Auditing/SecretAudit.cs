@@ -45,55 +45,42 @@ internal static class SecretAudit
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
-    public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
-
-    public static AppendTenantAuditRecordRequest CreatedRecord(Secret secret, AuditActor actor) => Record(
+    public static ActorAuditEntry CreatedEntry(Secret secret) => Entry(
         secret,
         Created,
-        actor,
         [AuditChange.WithValues(VersionField, null, Version(secret.CurrentVersion))]);
 
     /// <summary>
-    ///     A declared metadata change; <see langword="null" /> when neither purpose nor key names changed.
+    ///     A changed purpose or changed key names; <see langword="null" /> when neither differs.
     /// </summary>
-    public static AppendTenantAuditRecordRequest? UpdatedRecord(
-        Secret before,
-        Secret after,
-        AuditActor actor)
+    public static ActorAuditEntry? UpdatedEntry(Secret before, Secret after)
     {
         var changes = new List<AuditChange>();
         if (before.Purpose != after.Purpose)
             changes.Add(AuditChange.Named(PurposeField));
         if (!SameKeys(before, after))
             changes.Add(AuditChange.Named(KeyNamesField));
-        return changes.Count == 0 ? null : Record(after, Updated, actor, changes);
+        return changes.Count == 0 ? null : Entry(after, Updated, changes);
     }
 
-    public static AppendTenantAuditRecordRequest RotatedRecord(
-        Secret before,
-        Secret after,
-        AuditActor actor) => Record(
+    public static ActorAuditEntry RotatedEntry(Secret before, Secret after) => Entry(
         after,
         Rotated,
-        actor,
         [
             AuditChange.WithValues(VersionField, Version(before.CurrentVersion), Version(after.CurrentVersion)),
             .. SameKeys(before, after) ? [] : new[] { AuditChange.Named(KeyNamesField) },
         ]);
 
-    public static AppendTenantAuditRecordRequest DeletedRecord(Secret secret, AuditActor actor) =>
-        Record(secret, Deleted, actor, []);
+    public static ActorAuditEntry DeletedEntry(Secret secret) => Entry(secret, Deleted, []);
 
-    /// <summary>A GitOps change to the key mappings of an existing binding, recorded by field name.</summary>
-    public static AppendTenantAuditRecordRequest BindingUpdatedRecord(
+    /// <summary>A change to the key mappings of an existing binding, recorded by field name.</summary>
+    public static ActorAuditEntry BindingUpdatedEntry(
         Secret secret,
         SecretBinding binding,
-        AuditActor actor,
-        RegisteredResource? consumer) => BindingRecord(
+        RegisteredResource? consumer) => BindingEntry(
         secret,
         binding,
         BindingUpdated,
-        actor,
         consumer,
         [AuditChange.Named(KeyMappingsField)]);
 
@@ -101,16 +88,13 @@ internal static class SecretAudit
     ///     A binding action for <paramref name="binding" />. A consumer that is no longer registered is named by
     ///     its ID in the secret's group.
     /// </summary>
-    public static AppendTenantAuditRecordRequest BindingRecord(
+    public static ActorAuditEntry BindingEntry(
         Secret secret,
         SecretBinding binding,
         string actionId,
-        AuditActor actor,
         RegisteredResource? consumer,
         IReadOnlyList<AuditChange>? changes = null) => new(
-        secret.TenantId,
         actionId,
-        actor,
         [
             Subject(secret),
             new AuditSubject(
@@ -121,11 +105,34 @@ internal static class SecretAudit
         ],
         changes ?? []);
 
-    private static AppendTenantAuditRecordRequest Record(
+    // The REST writes that are not commands yet record their entry with the user they were given.
+    public static AppendTenantAuditRecordRequest CreatedRecord(Secret secret, AuditActor actor) =>
+        Record(secret, CreatedEntry(secret), actor);
+
+    public static AppendTenantAuditRecordRequest RotatedRecord(
+        Secret before,
+        Secret after,
+        AuditActor actor) => Record(after, RotatedEntry(before, after), actor);
+
+    public static AppendTenantAuditRecordRequest DeletedRecord(Secret secret, AuditActor actor) =>
+        Record(secret, DeletedEntry(secret), actor);
+
+    public static AppendTenantAuditRecordRequest BindingRecord(
         Secret secret,
+        SecretBinding binding,
         string actionId,
         AuditActor actor,
-        IReadOnlyList<AuditChange> changes) => new(secret.TenantId, actionId, actor, [Subject(secret)], changes);
+        RegisteredResource? consumer) => Record(secret, BindingEntry(secret, binding, actionId, consumer), actor);
+
+    private static AppendTenantAuditRecordRequest Record(
+        Secret secret,
+        ActorAuditEntry entry,
+        AuditActor actor) => new(secret.TenantId, entry.ActionId, actor, entry.Subjects, entry.Changes);
+
+    private static ActorAuditEntry Entry(
+        Secret secret,
+        string actionId,
+        IReadOnlyList<AuditChange> changes) => new(actionId, [Subject(secret)], changes);
 
     // Key names are a set: an order-only difference is not a change.
     private static bool SameKeys(Secret before, Secret after) =>

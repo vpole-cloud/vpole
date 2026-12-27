@@ -74,14 +74,15 @@ public sealed class SecretTests
         {
             Assert.False(stored.AllowsBinding(consumer));
             Assert.Throws<InvalidOperationException>(() => stored.Bind(consumer, DateTime.UtcNow));
-            Assert.IsType<SecretBindingSharingDenied>(stored.DeclareBinding(consumer, DateTime.UtcNow).Value);
-            Assert.IsType<SecretBindingSharingDenied>(stored.DeclareBinding(owner, DateTime.UtcNow).Value);
+            Assert.IsType<SecretBindingSharingDenied>(stored.AddBinding(consumer, DateTime.UtcNow).Value);
+            Assert.IsType<SecretBindingSharingDenied>(
+                stored.MapBindingKeys(owner.Id, owner.KeyMappings, DateTime.UtcNow).Value);
         }
         else
         {
             Assert.True(stored.AllowsBinding(consumer));
             Assert.Equal(2, stored.Bind(consumer, DateTime.UtcNow).Bindings.Length);
-            Assert.IsType<Secret>(stored.DeclareBinding(consumer, DateTime.UtcNow).Value);
+            Assert.IsType<Secret>(stored.AddBinding(consumer, DateTime.UtcNow).Value);
         }
     }
 
@@ -94,15 +95,13 @@ public sealed class SecretTests
         Assert.Throws<ArgumentException>(() => ProviderManagedSecret.RequirePurpose(purpose));
 
     [Fact]
-    public void Binding_usage_is_explicit_persisted_and_cannot_change_under_an_existing_identity()
+    public void Binding_usage_is_explicit_and_persisted()
     {
         var binding = Binding("binding", "consumer");
         Assert.Equal(SecretBindingUsage.Runtime, binding.Usage);
         var bootstrap = binding with { Usage = SecretBindingUsage.Bootstrap };
         var roundTrip = BsonSerializer.Deserialize<SecretBinding>(bootstrap.ToBson());
         Assert.Equal(bootstrap.Usage, roundTrip.Usage);
-        var secret = NewSecret().Bind(binding, DateTime.UtcNow);
-        Assert.IsType<SecretBindingUsageChanged>(secret.DeclareBinding(bootstrap, DateTime.UtcNow).Value);
     }
 
     [Fact]
@@ -143,8 +142,11 @@ public sealed class SecretTests
             .RequireKeysThroughRollout(["password"])
             .RequireKeysThroughRollout(["user"]);
         var secret = NewSecret().Bind(binding, DateTime.UtcNow);
-        Assert.IsType<SecretDeclaredKeysInUse>(
-            secret.UpdateDeclaredMetadata("changed", ["user"], DateTime.UtcNow).Value);
+        Assert.Equal(
+            [new SecretKeyUse("password", binding.Name)],
+            Assert.IsType<SecretKeysInUse>(secret.UpdateDeclaredMetadata("changed", ["user"], DateTime.UtcNow).Value)
+                .Uses
+                .ToArray());
         Assert.Throws<InvalidOperationException>(() => secret.Rotate(["user"], DateTime.UtcNow));
         var released = secret.ReleaseRetainedKeys(binding.Id);
         var updated = Assert.IsType<Secret>(
@@ -164,19 +166,14 @@ public sealed class SecretTests
             }).RequireKeysThroughRollout(["password"])
             .RequireKeysThroughRollout(["user"]);
         var secret = NewSecret().Bind(binding, DateTime.UtcNow);
-        var changed = binding with { KeyMappings = binding.KeyMappings.SetItem("password", "NEW") };
-        var rejected = Assert.IsType<SecretBindingKeysInUse>(secret.DeclareBinding(changed, DateTime.UtcNow).Value);
+        var changed = binding.KeyMappings.SetItem("password", "NEW");
+        var rejected = Assert.IsType<SecretBindingKeysInUse>(
+            secret.MapBindingKeys(binding.Id, changed, DateTime.UtcNow).Value);
         Assert.Equal(["password"], rejected.Keys.ToArray());
-        var changedConsumer = Assert.IsType<SecretBindingConsumerChanged>(
-            secret.DeclareBinding(
-                    binding with { Consumer = binding.Consumer with { ResourceId = "other" } },
-                    DateTime.UtcNow)
-                .Value);
-        Assert.Equal(binding.Consumer, changedConsumer.Current);
-        Assert.Equal("other", changedConsumer.Desired.ResourceId);
-        Assert.Same(secret, secret.DeclareBinding(binding, DateTime.UtcNow).Value);
+        Assert.Same(secret, secret.MapBindingKeys(binding.Id, binding.KeyMappings, DateTime.UtcNow).Value);
         var released = secret.ReleaseRetainedKeys(binding.Id);
-        var updated = Assert.IsType<Secret>(released.DeclareBinding(changed, DateTime.UtcNow).Value);
+        var updated = Assert.IsType<Secret>(released.MapBindingKeys(binding.Id, changed, DateTime.UtcNow).Value);
+        Assert.Equal(binding.Consumer, Assert.Single(updated.Bindings).Consumer);
         Assert.Equal("NEW", Assert.Single(updated.Bindings).KeyMappings["password"]);
         Assert.Equal(["user"], Assert.Single(updated.Bindings).Pins.Required.ToArray());
         Assert.Empty(Assert.Single(updated.Bindings).Pins.Retained);
@@ -188,8 +185,7 @@ public sealed class SecretTests
         var now = DateTime.UtcNow;
         var bound = NewSecret().Bind(Binding("existing", "consumer"), now);
         var duplicate
-            = Assert.IsType<SecretBindingConsumerConflict>(
-                bound.DeclareBinding(Binding("other", "consumer"), now).Value);
+            = Assert.IsType<SecretBindingConsumerConflict>(bound.AddBinding(Binding("other", "consumer"), now).Value);
         Assert.Equal(new SecretConsumerIdentity("pole/web-service", "consumer"), duplicate.Consumer);
 
         var unknown = Binding("other", "other") with
@@ -198,7 +194,7 @@ public sealed class SecretTests
         };
         Assert.Equal(
             ["missing"],
-            Assert.IsType<UnknownSecretBindingKeys>(bound.DeclareBinding(unknown, now).Value).Keys.ToArray());
+            Assert.IsType<UnknownSecretBindingKeys>(bound.AddBinding(unknown, now).Value).Keys.ToArray());
 
         var full = NewSecret() with
         {
@@ -208,7 +204,7 @@ public sealed class SecretTests
         };
         Assert.Equal(
             Secret.MaximumBindings,
-            Assert.IsType<SecretBindingCapacityExceeded>(full.DeclareBinding(Binding("extra", "extra"), now).Value)
+            Assert.IsType<SecretBindingCapacityExceeded>(full.AddBinding(Binding("extra", "extra"), now).Value)
                 .Maximum);
     }
 
@@ -235,10 +231,45 @@ public sealed class SecretTests
         var bound = NewSecret().Bind(Binding("a", "one") with { Name = "database-access" }, now);
         var other = Binding("b", "two") with { Name = "database-access" };
 
-        Assert.Equal(
-            "database-access",
-            Assert.IsType<SecretBindingNameTaken>(bound.DeclareBinding(other, now).Value).Name);
+        Assert.Equal("database-access", Assert.IsType<SecretBindingNameTaken>(bound.AddBinding(other, now).Value).Name);
         Assert.Throws<InvalidOperationException>(() => bound.Bind(other, now));
+    }
+
+    [Fact]
+    public void Mapped_and_pinned_keys_are_reported_with_the_binding_that_needs_them()
+    {
+        var now = DateTime.UtcNow;
+        var pinned = SecretBinding.Create("b", "pole/web-service", "two", new AllSecretDeployments(), []) with
+        {
+            Name = "worker-access",
+        };
+        var secret = NewSecret()
+            .Bind(Binding("a", "one") with { Name = "database-access" }, now)
+            .Bind(pinned.RequireKeys(["password", "user"]), now);
+
+        Assert.Empty(secret.KeysInUseWithout(["user", "password", "other"]));
+        Assert.Equal(
+            [
+                new SecretKeyUse("password", "database-access"),
+                new SecretKeyUse("password", "worker-access"),
+                new SecretKeyUse("user", "worker-access"),
+            ],
+            secret.KeysInUseWithout(["other"]).ToArray());
+    }
+
+    [Fact]
+    public void A_key_that_is_added_has_no_value_until_the_next_rotation()
+    {
+        var now = DateTime.UtcNow;
+        var configured = Assert.IsType<Secret>(
+            NewSecret().UpdateDeclaredMetadata("purpose", ["password", "token", "user"], now).Value);
+        Assert.True(configured.HasValue("password"));
+        Assert.False(configured.HasValue("token"));
+
+        Assert.True(configured.Rotate(["password", "token", "user"], now).HasValue("token"));
+        var replaced = configured.Rotate(["user", "token"], now);
+        Assert.Equal(["token", "user"], replaced.KeyNames.ToArray());
+        Assert.False(replaced.HasValue("password"));
     }
 
     [Fact]

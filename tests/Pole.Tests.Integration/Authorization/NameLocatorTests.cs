@@ -157,7 +157,8 @@ public sealed class NameLocatorTests(
 
         Assert.Equal(located, await FindAsync<Secret>(TenantReadScope.AllGroups(Data.TenantId), "database"));
         Assert.Equal(located, await FindAsync<Secret>(Selected(group), "database"));
-        Assert.Equal(new LocatedResource(older.Id, group), await FindAsync<Secret>(Selected(group), "mailer"));
+        foreach (var name in new[] { "mailer", "Mailer" })
+            Assert.Equal(new LocatedResource(older.Id, group), await FindAsync<Secret>(Selected(group), name));
         Assert.Null(await FindAsync<Secret>(Selected(otherGroup), "database"));
         Assert.Null(await FindAsync<Secret>(Selected(), "database"));
         Assert.Null(await FindAsync<Secret>(TenantReadScope.AllGroups(Data.TenantId), "foreign"));

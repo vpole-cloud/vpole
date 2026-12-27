@@ -174,10 +174,8 @@ public sealed class SecretProjectionReconciler(
                         SecretProjectionManifest.Create(
                             owned,
                             binding,
-                            current.DeclaredKeys
-                                ? values.Where(pair => current.KeyNames.Contains(pair.Key))
-                                    .ToDictionary(pair => pair.Key, pair => pair.Value)
-                                : values));
+                            values.Where(pair => current.KeyNames.Contains(pair.Key))
+                                .ToDictionary(pair => pair.Key, pair => pair.Value)));
                 }
                 finally
                 {

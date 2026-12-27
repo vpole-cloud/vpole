@@ -3,13 +3,9 @@
 
 using MongoDB.Driver;
 using Pole.Database;
-using Pole.Features.ResourceDeployments.Contracts;
-using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Application.Mongo;
-using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Domain;
 using Pole.Features.Secrets.Events;
-using Pole.Workloads;
 
 namespace Pole.Features.Secrets.Application.Bindings;
 
@@ -30,12 +26,9 @@ public union PersistSecretBindingResult(
 
 internal sealed class MongoPersistSecretBinding(
     IMongoCollection<Secret> secrets,
+    SecretBindingWrites writes,
     MongoRunTransaction transactions,
-    AdmitResourceScopeReference admitScope,
-    FenceRegisteredResource fenceConsumer,
-    AdmitResourceDeploymentReferences admitDeployments,
     SecretBindingConsumerCatalog consumers,
-    StoreSecretChange publish,
     TimeProvider clock,
     AppendTenantAuditRecord appendAuditRecord
 )
@@ -65,45 +58,12 @@ internal sealed class MongoPersistSecretBinding(
                     return tx.Abort(new SecretConsumerAlreadyBound());
                 if (binding.KeyMappings.Keys.Except(current.KeyNames).Any())
                     return tx.Abort(new SecretUnknownKeys());
-
-                if (!consumers.AcceptsBindingPurpose(binding))
-                    return tx.Abort(new SecretReferenceRejected());
-                var type = ResourceTypeId.Create(binding.Consumer.ResourceType);
-                if (await fenceConsumer(
-                        new FenceRegisteredResourceRequest(tenantId, type, binding.Consumer.ResourceId),
-                        tx.Session,
-                        token) is not { } consumer)
-                    return tx.Abort(new SecretReferenceRejected());
-
-                if (await admitScope(
-                        new AdmitResourceScopeReferenceRequest(
-                            TenantId: current.TenantId,
-                            ResourceGroupId: current.ResourceGroupId,
-                            IsolationScopeId: current.IsolationScopeId,
-                            Consumer: new ResourceScopeConsumerReference(type, binding.Consumer.ResourceId)),
-                        session: tx.Session,
-                        cancellationToken: token) is ResourceScopeReferenceUnavailable || await admitDeployments(
-                        new AdmitResourceDeploymentReferencesRequest(
-                            TenantId: current.TenantId,
-                            ResourceGroupId: current.ResourceGroupId,
-                            IsolationScopeId: current.IsolationScopeId,
-                            ConsumerType: type,
-                            ConsumerId: binding.Consumer.ResourceId,
-                            AllDeployments: binding.Selection is AllSecretDeployments,
-                            DeploymentIds: binding.Selection is SelectedSecretDeployments selected
-                                ? selected.DeploymentIds.ToArray()
-                                : []),
-                        session: tx.Session,
-                        cancellationToken: token) is ResourceDeploymentReferenceUnavailable)
+                if (!consumers.AcceptsBindingPurpose(binding) ||
+                    await writes.AdmitAsync(current, binding, tx.Session, token) is not { } consumer)
                     return tx.Abort(new SecretReferenceRejected());
 
                 var bound = current.Bind(binding, clock.GetUtcNow().UtcDateTime);
-                await secrets.ReplaceOneAsync(
-                    tx.Session,
-                    SecretFilters.Identity(tenantId, id),
-                    bound,
-                    cancellationToken: token);
-                await publish(tx.Session, bound, new SecretBindingAdded(binding.Id), token);
+                await writes.StoreAsync(bound, new SecretBindingAdded(binding.Id), tx.Session, token);
                 await appendAuditRecord(
                     SecretAudit.BindingRecord(bound, binding, SecretAudit.Bound, actor, consumer),
                     tx.Session,
