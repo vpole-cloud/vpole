@@ -327,8 +327,10 @@ export function WebServiceConfiguration({
       <SettingsSection title="Size" description="Each instance gets the resources of the profile.">
         {autoscaling ? (
           <ReadOnlySetting label="Instances">
-            {autoscaling.minReplicas} to {autoscaling.maxReplicas}. Autoscaling sets the number, so
-            it cannot change here.
+            {autoscaling.minReplicas === autoscaling.maxReplicas
+              ? autoscaling.minReplicas
+              : `${autoscaling.minReplicas} to ${autoscaling.maxReplicas}`}
+            . Autoscaling sets the number, so it cannot change here.
           </ReadOnlySetting>
         ) : (
           text('Instances', ['instances'], { numeric: true })

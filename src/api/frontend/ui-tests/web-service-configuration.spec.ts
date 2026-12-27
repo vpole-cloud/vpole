@@ -342,6 +342,15 @@ test('autoscaling decides the number of instances', async ({ page, api }) => {
   expect(api.requestsTo('PUT', address)[0].body).toMatchObject({ spec: { autoscaling } })
 })
 
+test('autoscaling with one possible number names it once', async ({ page, api }) => {
+  const autoscaling = { ...base.spec.autoscaling, minReplicas: 3, maxReplicas: 3 }
+  world(api, { ...checkout, spec: { ...checkout.spec, autoscaling } })
+  await page.goto(settingsPage)
+  await expect(
+    page.getByText('3. Autoscaling sets the number, so it cannot change here.', { exact: true }),
+  ).toBeVisible()
+})
+
 /** The service is built from a repository. */
 const builtFromSource = (api: FakePoleApi) => {
   const repository = sourceRepository({
