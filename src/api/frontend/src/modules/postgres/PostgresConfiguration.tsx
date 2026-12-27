@@ -79,9 +79,10 @@ export function PostgresConfiguration({
   const [validation, setValidation] = useState('')
   const fieldError = (field: string) => validationMessage(mutation.error, field)
   const instancesError =
-    fieldError('Instances') || quotaRefusal(mutation.error, ['WorkloadInstances'])
+    fieldError('Instances') || quotaRefusal(mutation.error, ['WorkloadInstances'], 'change')
   const computeError =
-    fieldError('ComputeProfileId') || quotaRefusal(mutation.error, ['CpuMillis', 'MemoryMi'])
+    fieldError('ComputeProfileId') ||
+    quotaRefusal(mutation.error, ['CpuMillis', 'MemoryMi'], 'change')
   const conflict =
     dirty &&
     (configuration.baseline.revision !== cluster.revision ||

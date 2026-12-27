@@ -160,9 +160,9 @@ export function WebServiceConfiguration({
       names
         .map((name) => serverFields[name] && validationMessage(mutation.error, serverFields[name]))
         .find(Boolean) ||
-      (names[0] === 'instances' && quotaRefusal(mutation.error, ['WorkloadInstances'])) ||
+      (names[0] === 'instances' && quotaRefusal(mutation.error, ['WorkloadInstances'], 'change')) ||
       (names[0] === 'computeProfileId' &&
-        quotaRefusal(mutation.error, ['CpuMillis', 'MemoryMi'])) ||
+        quotaRefusal(mutation.error, ['CpuMillis', 'MemoryMi'], 'change')) ||
       ''
     )
   }

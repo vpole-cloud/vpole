@@ -13,11 +13,18 @@ const quotas: Record<string, { name: string; unit: string }> = {
 /**
  * Says at a field why a quota refused it. `keys` are the quotas that the field decides about. The server
  * does not say how much is in use, because that covers groups which the reader may not see.
+ *
+ * `asked` says what the server refused: for a new resource it names all that the resource needs, and for a
+ * `change` of an existing one only what comes on top.
  */
-export function quotaRefusal(error: unknown, keys: readonly string[]): string {
+export function quotaRefusal(
+  error: unknown,
+  keys: readonly string[],
+  asked: 'new' | 'change' = 'new',
+): string {
   const refusal = error instanceof ApiError ? error.quota : undefined
   if (!refusal || !keys.includes(refusal.key)) return ''
   const { name, unit } = quotas[refusal.key] ?? { name: refusal.key, unit: '' }
-  const amount = (value: number) => `${value} ${unit}`.trim()
-  return `This needs ${amount(refusal.requested)}. The tenant quota for ${name} is ${amount(refusal.limit)}, and other resources may already use a part of it.`
+  const amount = (value: number) => `${value} ${value === 1 ? unit.replace(/s$/, '') : unit}`.trim()
+  return `This needs ${amount(refusal.requested)}${asked === 'change' ? ' more than now' : ''}. The tenant quota for ${name} is ${amount(refusal.limit)}, and other resources may already use a part of it.`
 }

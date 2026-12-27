@@ -201,21 +201,22 @@ test('a quota refusal is shown at the number of instances and keeps the draft', 
       code: 'quotas.exceeded',
       quota: 'WorkloadInstances',
       limit: 5,
-      requested: 9,
+      // The server counts only what comes on top of the two instances of now.
+      requested: 7,
     },
   }))
   await page.goto(settingsPage)
   await page.getByLabel('Instances').fill('9')
   await saveButton(page).click()
   await expect(
-    page.getByText('This needs 9 instances. The tenant quota for instances is 5'),
+    page.getByText('This needs 7 instances more than now. The tenant quota for instances is 5'),
   ).toBeVisible()
   await expect(page.getByLabel('Instances')).toHaveValue('9')
   await expect(saveButton(page)).toBeEnabled()
 
   // The refusal is about nine instances, not about the next number.
   await page.getByLabel('Instances').fill('4')
-  await expect(page.getByText('This needs 9 instances')).toHaveCount(0)
+  await expect(page.getByText('This needs 7 instances')).toHaveCount(0)
 })
 
 test('a refusal without a field is said at the save bar, and the page stays usable', async ({
