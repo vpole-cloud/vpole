@@ -43,7 +43,6 @@ public static class SecretFeature
                 SecretsPermissions.Read,
                 SecretsPermissions.Write,
                 "Secret"))
-        .AddStoredResourceTargets<BindSecretRequest, BindSecretTargets>()
         .AddSecretCommandAuthorization();
 
     public static IServiceCollection AddSecretsFeature(this IServiceCollection services)

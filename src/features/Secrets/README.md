@@ -62,11 +62,12 @@ inherited bindings or version history. Each secret is also registered as
 additional-scope deletion while a Secret remains, including an unbound Secret.
 
 Every binding has a name, unique in the tenant through an index on the `Secrets` collection. A manifest gives the
-binding its own name. A binding made through the API or by another feature, such as the grant of a backup destination,
-carries its ID as its name. Adoption by GitOps replaces such a generated name once; a chosen name never changes.
+binding its own name, and so does a request to the API. A binding made by another feature, such as the grant of a backup
+destination, carries its ID as its name. Adoption by GitOps replaces such a generated name once; a chosen name never
+changes, so a manifest adopts that binding only under the same name.
 `SecretName` is the one rule for chosen names of Secrets and bindings. It accepts neither an ID nor the generated name of
-a provider credential, so nobody can take one. A manifest must follow it; the API does not enforce it
-yet (#349).
+a provider credential, so nobody can take one. Manifests and new bindings follow it; the creation of a Secret in the API
+does not yet (#349).
 
 ## API and authorization
 
@@ -83,7 +84,7 @@ Every permission applies in a resource group, following the
 
 - The list declares `ITenantReadScopedOperation`; `LoadSecretPage` takes `ReadScopeFor(request)` and
   pages by cursor over the `TenantId`/`_id` index. It has no group filter.
-- Reads and new bindings address a Secret by ID (`ITenantResourceByIdOperation<Secret>`); every other change names it
+- Reads address a Secret by ID (`ITenantResourceByIdOperation<Secret>`); every change names it
   (`ITenantResourceByNameOperation<Secret>`). `SecretGroupLocator`
   answers 404 `secrets.not-found` outside the scope; a missing permission in the Secret's group is 403.
   Usage and projections are read through the Secret; bindings only name consumers in its group.
@@ -92,15 +93,14 @@ Every permission applies in a resource group, following the
   of the consumer's type in the consumer's group. A hidden consumer is that resource's 404, like a missing one.
   The Secrets are filtered by the caller's read scope as well, although a binding never leaves its group.
 - Binding declares the consumer as an additional target: the write permission its type registers (for
-  example `pole/web-services.write`) in the consumer's group, found through the named locator of
-  `consumerType`. A hidden consumer is that resource's 404, and an unregistered type is a 400
-  validation problem on `Body.ConsumerType`. Every resource type the console can offer as a consumer
+  example `pole/web-services.write`) in the consumer's group, found by its kind and name. A hidden consumer is that
+  resource's 404, and an unknown kind is a 400 validation problem on `consumer.kind`. Every resource type the console can offer as a consumer
   registers a named locator (an architecture test checks each declared resource type). Removing a binding
   resolves its consumer from the stored Secret (`NamedSecretBindingTargets`) and requires the
   same; a consumer that no longer exists, because its cleanup is asynchronous, adds no target, so
   `pole/secrets.write` alone removes its binding and the Secret can then be deleted. A stored consumer
   type without a named locator is a server error rather than a validation problem.
-  `BindSecretTargets` adds `pole/secrets.managed-bindings.write` in the Secret's group for a
+  `ManagedSecretTargets` adds `pole/secrets.managed-bindings.write` in the Secret's group for a
   provider-managed Secret; a Secret never becomes provider-managed after creation, so the handler
   does no authorization.
 - `AddSecretsAuthorization` also registers the Secret as the named type `pole/secret`, so a backup
@@ -118,7 +118,7 @@ Every permission applies in a resource group, following the
 | PUT    | `/{name}`                     | Change `purpose` and `keys`                                                        |
 | PUT    | `/{name}/values`              | Replace all `values`; needs `If-Match`                                             |
 | DELETE | `/{name}`                     | Delete metadata and all versions; 409 while bindings remain                        |
-| POST   | `/{id}/bindings`              | Attach one consumer with a deployment selection and optional key mapping           |
+| POST   | `/{name}/bindings`            | Bind one consumer, with a name for the binding and optional key mappings           |
 | DELETE | `/{name}/bindings/{binding}`  | Remove the binding with this name                                                  |
 | GET    | `/{id}/usage`                 | Bindings plus currently affected deployment IDs                                    |
 | GET    | `/{id}/projections`           | Per-deployment desired/applied version, health, last attempt and safe failure code |
@@ -128,23 +128,20 @@ use: `{ items: [{ secret, binding, projections }], nextCursor }`, default 50, ma
 because `bindings` is also a valid name of a Secret. An item has only the binding of that consumer, and the page of a
 web service reads it instead of the usage of every Secret.
 
-Create returns metadata (201) and a new binding too (200). A change by name returns the ID and the new revision (200), and
-a deletion or a removed binding 204. A missing Secret or binding is 404; duplicate names or consumers, keys in use and a
+Create returns metadata (201). A change by name, also a new binding, returns the ID and the new revision (200), and a
+deletion or a removed binding 204. A missing Secret or binding is 404; duplicate names or consumers, keys in use and a
 deletion while bindings remain are 409; unavailable or foreign references are 422.
 
 A change by name follows the [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions): with
 `If-Match`, another version is 412. Only values require it. A request without a version, or with `*`, is 428, because
 nobody can read the old values to restore them. A new or removed binding changes the version too. Values are limited to 64 keys and 64 KiB total
 UTF-8 value bytes; keys use ASCII letters/digits, `_`, `-`, `.` and at most 128 bytes. Secrets support
-up to 256 consumer bindings, and a selection supports up to 256 unique deployment IDs.
+up to 256 consumer bindings.
 
-A binding body contains `consumerType` (for example `pole/web-service`), `consumerId`,
-`allDeployments`, `deploymentIds`, and `keyMappings`. An empty mapping selects the current key set;
-a mapping selects source key names and their consumer-facing names. With `allDeployments: true`,
-`deploymentIds` must be empty and later same-scope deployments are included dynamically. Otherwise,
-the nonempty explicit ID list remains fixed. A binding made here gets its
-ID as its name, and usage shows that ID. A consumer has at most one binding per Secret; remove it and bind again to change
-its selection.
+A binding body has the shape of a `SecretBinding` manifest: `name`, `consumer` as `{ kind, name }`, for example
+`{ "kind": "WebService", "name": "api" }`, and optional `keyMappings`. Without mappings the consumer gets every key under
+its own name; a mapping selects source keys and their names for the consumer. A binding covers every deployment of its
+consumer. A consumer has at most one binding per Secret; to change it here, remove it and bind again.
 
 ## Commands
 
@@ -152,8 +149,8 @@ its selection.
 `SupplySecretValues`, `DeleteSecret`, `BindSecret`, `ConfigureSecretBinding` and `RemoveSecretBinding`. A command names
 its Secret, binding and consumer; the Mediator authorizes those names, and the handler changes exactly the resources that
 were authorized. It never looks a name up again. GitOps sends the commands with the actor of its operation, and the
-endpoints send them for a user. Creation and new bindings in REST still use their own writes and move to the commands next
-(#349); both use the same steps, such as `SecretCreation` and `SecretBindingWrites`.
+endpoints send them for a user. Creation in REST still uses its own write and moves to the command next (#349); both use
+`SecretCreation`.
 
 - **Only a user supplies values.** `SupplySecretValues` is not a command that an automation actor can send, so the
   pipeline refuses it for GitOps. A manifest declares the keys, and the Secret waits for its values.
@@ -182,8 +179,7 @@ endpoint boundary; persisted domain bindings are never serialized directly as AP
 
 `SecretFactory` owns normalization and initial lifecycle/version/revision. Aggregate key sets,
 bindings and mappings are immutable. Deployment selection has separate `AllSecretDeployments` and
-nonempty `SelectedSecretDeployments` variants. HTTP accepts the existing selection fields and maps
-them into those valid domain states after request validation.
+nonempty `SelectedSecretDeployments` variants. Every new binding covers all deployments.
 
 Expected conflicts have distinct problem codes: `secrets.name-already-exists`,
 `secrets.version-changed`, `secrets.version-required`, `secrets.mapped-keys-required`, `secrets.binding-limit-reached`,

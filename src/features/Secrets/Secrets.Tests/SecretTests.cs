@@ -354,26 +354,6 @@ public sealed class SecretTests
                 []));
         Assert.False(errors.IsValid);
         Assert.DoesNotContain("synthetic-sensitive-value", string.Join(" ", errors.Errors.Select(x => x.ErrorMessage)));
-        Assert.False(
-            new BindSecretValidator().Validate(
-                    new BindSecretRequest(
-                        id,
-                        new BindSecretBody("pole/web-service", id, true, [id], new Dictionary<string, string>()),
-                        id,
-                        new CurrentUser("test-user", null)))
-                .IsValid);
-    }
-
-    [Fact]
-    public void DeploymentSelectionRejectsCaseAliasesOfTheSameIdentity()
-    {
-        const string id = "507f1f77bcf86cd799439011";
-        var request = new BindSecretRequest(
-            id,
-            new BindSecretBody("pole/web-service", id, false, [id, id.ToUpperInvariant()]),
-            id,
-            new CurrentUser("test-user", null));
-        Assert.False(new BindSecretValidator().Validate(request).IsValid);
     }
 
     [Fact]

@@ -247,7 +247,7 @@ public sealed class SecretApiTests(
     }
 
     [Fact]
-    public async Task PaddedResourceTypeAndUppercaseIdsBindCanonicallyAndCleanupOnUnregister()
+    public async Task A_named_consumer_is_bound_and_its_removal_cleans_the_binding()
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var create = await Client.PostAsJsonAsync(
@@ -265,21 +265,18 @@ public sealed class SecretApiTests(
             });
         var secret = await create.Content.ReadFromJsonAsync<SecretMetadata>();
         Assert.NotNull(secret);
-        var createdConsumer = await Client.PostAsJsonAsync(
-            "/api/v1/web-services/",
-            Data.CreateWebServiceRequest(group.Id).Body);
+        var service = Data.CreateWebServiceRequest(group.Id).Body;
+        var createdConsumer = await Client.PostAsJsonAsync("/api/v1/web-services/", service);
         Assert.Equal(HttpStatusCode.Accepted, createdConsumer.StatusCode);
         var consumer = await createdConsumer.Content.ReadFromJsonAsync<CreateWebServiceResponse>();
         Assert.NotNull(consumer);
-        var deployment = consumer.Placement;
+        var reference = new { kind = "WebService", name = service.Name };
         var unknownKeys = await Client.PostAsJsonAsync(
-            $"/api/v1/secrets/{secret.Id}/bindings",
+            "/api/v1/secrets/canonical-binding/bindings",
             new
             {
-                consumerType = "pole/web-service",
-                consumerId = consumer.WebServiceId,
-                allDeployments = true,
-                deploymentIds = Array.Empty<string>(),
+                name = "access",
+                consumer = reference,
                 keyMappings = new Dictionary<string, string>
                 {
                     ["missing"] = "MISSING",
@@ -288,16 +285,11 @@ public sealed class SecretApiTests(
         Assert.Equal(HttpStatusCode.Conflict, unknownKeys.StatusCode);
         await AssertProblemCode(unknownKeys, "secrets.unknown-keys");
         var bound = await Client.PostAsJsonAsync(
-            $"/api/v1/secrets/{secret.Id.ToUpperInvariant()}/bindings",
+            "/api/v1/secrets/canonical-binding/bindings",
             new
             {
-                consumerType = " pole/web-service ",
-                consumerId = consumer.WebServiceId.ToUpperInvariant(),
-                allDeployments = false,
-                deploymentIds = new[]
-                {
-                    deployment.DeploymentId.ToUpperInvariant(),
-                },
+                name = "access",
+                consumer = reference,
                 keyMappings = new Dictionary<string, string>
                 {
                     ["password"] = "PASSWORD",
@@ -315,15 +307,13 @@ public sealed class SecretApiTests(
         var binding = Assert.Single(usage).Binding;
         Assert.Equal("pole/web-service", binding.ConsumerType);
         Assert.Equal(consumer.WebServiceId, binding.ConsumerId);
-        Assert.Equal(deployment.DeploymentId, Assert.Single(binding.DeploymentIds));
+        Assert.True(binding.AllDeployments);
         var duplicate = await Client.PostAsJsonAsync(
-            $"/api/v1/secrets/{secret.Id}/bindings",
+            "/api/v1/secrets/canonical-binding/bindings",
             new
             {
-                consumerType = "pole/web-service",
-                consumerId = consumer.WebServiceId,
-                allDeployments = true,
-                deploymentIds = Array.Empty<string>(),
+                name = "second-access",
+                consumer = reference,
             });
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         await AssertProblemCode(duplicate, "secrets.consumer-already-bound");

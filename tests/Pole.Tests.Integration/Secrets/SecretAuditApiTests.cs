@@ -48,19 +48,17 @@ public sealed class SecretAuditApiTests(
         await AssertStatusAsync(HttpStatusCode.OK, supplied);
         var binding = new
         {
-            consumerType = "pole/web-service",
-            consumerId = consumer,
-            allDeployments = true,
-            deploymentIds = Array.Empty<string>(),
+            name = "access",
+            consumer = new { kind = "WebService", name = service.Name },
             keyMappings = new Dictionary<string, string> { ["password"] = "APP_PASSWORD" },
         };
         foreach (var expected in new[] { HttpStatusCode.OK, HttpStatusCode.Conflict })
-            using (var bound = await Client.PostAsJsonAsync($"{Route}/{secret}/bindings", binding))
+            using (var bound = await Client.PostAsJsonAsync($"{Route}/audited/bindings", binding))
                 await AssertStatusAsync(expected, bound);
         var usage = (await Client.GetFromJsonAsync<SecretUsage[]>($"{Route}/{secret}/usage"))!;
         await DeleteAsync("audited", HttpStatusCode.Conflict);
-        // A binding without a chosen name has its ID as its name.
-        var bindingRoute = $"audited/bindings/{Assert.Single(usage).Binding.Id}";
+        Assert.Equal(consumer, Assert.Single(usage).Binding.ConsumerId);
+        const string bindingRoute = "audited/bindings/access";
         await DeleteAsync(bindingRoute, HttpStatusCode.NoContent);
         await DeleteAsync(bindingRoute, HttpStatusCode.NotFound);
         await DeleteAsync("audited", HttpStatusCode.NoContent);

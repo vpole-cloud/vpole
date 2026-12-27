@@ -179,6 +179,92 @@ public sealed class SecretWriteApiTests(
             response.Dispose();
     }
 
+    /// <summary>Every refusal names what to correct and leaves the Secret unchanged.</summary>
+    [Fact]
+    public async Task A_new_binding_has_a_name_and_a_named_consumer()
+    {
+        var secret = await InsertAsync();
+        var consumer = new { kind = "WebService", name = await InsertConsumerAsync(secret.ResourceGroupId) };
+        const string route = $"{Name}/bindings";
+        var binding = new { name = "access", consumer, keyMappings = new { password = "APP_PASSWORD" } };
+
+        foreach (var (body, field) in new (object, string)[]
+                 {
+                     (new { consumer }, "Name"),
+                     (new { name = new string('a', 31), consumer }, "Name"),
+                     (new { name = "access" }, "Consumer"),
+                     (new { name = "access", consumer = new { kind = "Unknown", name = "api" } }, "consumer.kind"),
+                 })
+            using (var invalid = await SendAsync(HttpMethod.Post, route, body))
+            {
+                var text = await invalid.Content.ReadAsStringAsync();
+                Assert.True(invalid.StatusCode == HttpStatusCode.BadRequest, $"{invalid.StatusCode} {text}");
+                using var problem = JsonDocument.Parse(text);
+                Assert.Contains(
+                    problem.RootElement.GetProperty("errors").EnumerateObject(),
+                    error => error.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
+            }
+
+        using (var missing = await SendAsync(
+                   HttpMethod.Post,
+                   route,
+                   new { name = "access", consumer = new { kind = "WebService", name = "missing" } }))
+            await AssertProblemAsync(missing, 404, "web-services.not-found");
+        using (var unsupported = await SendAsync(
+                   HttpMethod.Post,
+                   route,
+                   new { name = "access", consumer = new { kind = "Secret", name = Name } }))
+            await AssertProblemAsync(unsupported, 422, "secrets.consumer-unsupported");
+        using (var stale = await SendAsync(HttpMethod.Post, route, binding, "\"000000000000000000000000.1\""))
+            await AssertProblemAsync(stale, 412, "secrets.version-changed");
+        using (var unknown = await SendAsync(
+                   HttpMethod.Post,
+                   route,
+                   new { name = "access", consumer, keyMappings = new { other = "OTHER" } }))
+        {
+            var problem = await AssertProblemAsync(unknown, 409, "secrets.unknown-keys");
+            Assert.Equal("other", Assert.Single(problem.GetProperty("keys").EnumerateArray()).GetString());
+        }
+
+        Assert.Equal(secret.Revision, (await StoredAsync()).Revision);
+
+        using (var bound = await SendAsync(HttpMethod.Post, route, binding))
+            Assert.True(bound.StatusCode == HttpStatusCode.OK, await bound.Content.ReadAsStringAsync());
+        using (var again = await SendAsync(HttpMethod.Post, route, new { name = "second", consumer }))
+            await AssertProblemAsync(again, 409, "secrets.consumer-already-bound");
+
+        var stored = Assert.Single((await StoredAsync()).Bindings);
+        Assert.Equal("access", stored.Name);
+        Assert.IsType<AllSecretDeployments>(stored.Selection);
+        Assert.Equal("APP_PASSWORD", Assert.Single(stored.KeyMappings).Value);
+    }
+
+    /// <summary>Names of bindings are unique in the tenant, like in manifests.</summary>
+    [Fact]
+    public async Task A_binding_name_belongs_to_one_Secret_of_the_tenant()
+    {
+        var secret = await InsertAsync();
+        await Secrets.InsertOneAsync(
+            SecretFactory.Create(
+                    ObjectId.GenerateNewId().ToString(),
+                    Data.TenantId,
+                    secret.ResourceGroupId,
+                    secret.IsolationScopeId,
+                    "another",
+                    "tests",
+                    [Key],
+                    DateTime.UtcNow) with
+                {
+                    Bindings = [Bound("access")],
+                });
+        var consumer = new { kind = "WebService", name = await InsertConsumerAsync(secret.ResourceGroupId) };
+
+        using var taken = await SendAsync(HttpMethod.Post, $"{Name}/bindings", new { name = "access", consumer });
+
+        await AssertProblemAsync(taken, 409, "secrets.binding-name-taken");
+        Assert.Empty((await StoredAsync()).Bindings);
+    }
+
     /// <summary>A body that cannot be read never reaches a validator, so the framework writes the answer and the log.</summary>
     [Fact]
     public async Task No_answer_log_or_document_contains_a_value()
@@ -263,6 +349,14 @@ public sealed class SecretWriteApiTests(
                     Bindings = [.. bindings],
                 });
         return await StoredAsync();
+    }
+
+    private async Task<string> InsertConsumerAsync(string resourceGroupId)
+    {
+        var service = Data.CreateWebServiceRequest(resourceGroupId).Body;
+        using var response = await Client.PostAsJsonAsync("/api/v1/web-services/", service);
+        Assert.True(response.StatusCode == HttpStatusCode.Accepted, await response.Content.ReadAsStringAsync());
+        return service.Name;
     }
 
     /// <summary>A binding whose consumer is gone, so that only the Secret decides.</summary>

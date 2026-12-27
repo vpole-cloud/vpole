@@ -90,7 +90,7 @@ public sealed class SecretsReadScopeContractTests(
             SecretsPermissions.Write,
             TenantRole.Member,
             new { purpose = "changed", keys = new[] { "token" } }),
-        Bind(resourceId, "pole/web-service", ObjectId.GenerateNewId().ToString()),
+        Bind(_names[resourceId], "WebService", "missing"),
         new GuardedAction(
             "remove binding",
             "DELETE",
@@ -160,7 +160,7 @@ public sealed class SecretsReadScopeContractTests(
         var secret = IdsIn(VisibleA.Id)[0];
         var before = await StoredStateAsync(Data.TenantId, secret);
 
-        var bind = Bind(secret, "pole/web-service", consumer.Id);
+        var bind = Bind(_names[secret], "WebService", consumer.Name);
         var body = await AssertNotFoundAsync(HttpMethod.Post, bind.Route, bind.Body);
 
         Assert.Contains("web-services.not-found", body);
@@ -180,7 +180,7 @@ public sealed class SecretsReadScopeContractTests(
         var before = await StoredStateAsync(Data.TenantId, secret);
 
         await AssertForbiddenAsync(
-            Bind(secret, "pole/web-service", consumer.Id) with
+            Bind(_names[secret], "WebService", consumer.Name) with
             {
                 Permission = WebServicesPermissions.Write,
             });
@@ -218,7 +218,7 @@ public sealed class SecretsReadScopeContractTests(
         await Secrets.InsertOneAsync(managed);
         var consumer = await Fixture.DbContext.InsertWebServiceAsync(
             Data.SeedWebService(VisibleA.Id, Data.TenantId, "managed-consumer", ObjectId.GenerateNewId().ToString()));
-        var bind = Bind(managed.Id, "pole/web-service", consumer.Id) with
+        var bind = Bind(managed.Name, "WebService", consumer.Name) with
         {
             Permission = SecretsPermissions.ManagedBindingsWrite,
         };
@@ -238,16 +238,16 @@ public sealed class SecretsReadScopeContractTests(
     }
 
     [Fact]
-    public async Task An_unknown_consumer_type_is_a_validation_problem()
+    public async Task An_unknown_consumer_kind_is_a_validation_problem()
     {
         var secret = IdsIn(VisibleA.Id)[0];
-        var bind = Bind(secret, "pole/not-a-consumer", ObjectId.GenerateNewId().ToString());
+        var bind = Bind(_names[secret], "NotAConsumer", "missing");
 
         using var response = await SendAsync(HttpMethod.Post, bind.Route, bind.Body);
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{response.StatusCode} {body}");
-        Assert.Contains("Body.ConsumerType", body);
+        Assert.Contains("consumer.kind", body);
     }
 
     [Fact]
@@ -367,13 +367,13 @@ public sealed class SecretsReadScopeContractTests(
     private IMongoCollection<Secret> Secrets => Fixture.Database.GetCollection<Secret>("Secrets");
 
     private static GuardedAction Bind(
-        string secretId,
-        string consumerType,
-        string consumerId) => new(
+        string secret,
+        string kind,
+        string name) => new(
         "bind",
         "POST",
-        $"{Route}/{secretId}/bindings",
+        $"{Route}/{secret}/bindings",
         SecretsPermissions.Write,
         TenantRole.Member,
-        new { consumerType, consumerId, allDeployments = true, deploymentIds = Array.Empty<string>() });
+        new { name = "access", consumer = new { kind, name } });
 }
