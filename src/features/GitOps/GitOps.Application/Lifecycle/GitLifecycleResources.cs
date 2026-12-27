@@ -102,7 +102,7 @@ public sealed class GitLifecycleResources(
     internal async Task<GitPreviewRejected> RetainedAsync(
         RepositorySource source,
         IReadOnlyCollection<GitBlockingDependency> blocking,
-        Func<ManagedDeclaration, bool> declared,
+        Func<GitBlockingDependency, bool> declared,
         IClientSessionHandle session,
         CancellationToken ct)
     {
@@ -124,9 +124,9 @@ public sealed class GitLifecycleResources(
         {
             var manager = item.Owner switch
             {
-                null => GitLifecycleBlockerManager.Manual,
                 { } owner when owner.SourceId != source.Id => GitLifecycleBlockerManager.AnotherSource,
-                { } owner when declared(owner) => GitLifecycleBlockerManager.ThisSourceDeclared,
+                _ when declared(item) => GitLifecycleBlockerManager.ThisSourceDeclared,
+                null => GitLifecycleBlockerManager.Manual,
                 _ => GitLifecycleBlockerManager.ThisSourceRemoved,
             };
             var read = await ReadAsync(source.TenantId, item.Dependent, session, ct);

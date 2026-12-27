@@ -164,20 +164,35 @@ public sealed class SecretLifecycleTests(
     }
 
     [Fact]
-    public async Task Provider_managed_Secret_cannot_enter_independent_lifecycle()
+    public async Task Provider_managed_Secret_can_be_read_for_a_reference_but_not_removed()
     {
-        var secret = await Seed();
-        secret = secret with
-        {
-            Management = new ProviderManagedSecret(
-                "pole/postgresql",
-                Id(),
-                "credentials",
-                Id(),
-                KubernetesSecretType.BasicAuthentication,
-                ManagedSecretSharing.Shareable),
-        };
-        await Secrets.ReplaceOneAsync(item => item.Id == secret.Id, secret);
+        var owner = Id();
+        var secret = await SeedManaged(owner, ManagedSecretSharing.Shareable);
+        var reference = Reference(secret);
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+        var snapshot = Assert.IsType<GitLifecycleResourceSnapshot>((await ReadAsync(secret.TenantId)).Value);
+        Assert.Equal(owner, snapshot.OwnedBy);
+        Assert.Equal(GitLifecyclePresence.Active, snapshot.Presence);
+        Assert.IsType<GitLifecycleResourceAbsent>((await ReadAsync(Id())).Value);
+        await session.AbortTransactionAsync();
+
+        var removed = await RemoveAsync(
+            new RemoveLifecycleResourceRequest(authorization.Authority, reference, snapshot.Version));
+
+        Assert.IsType<GitLifecycleUnsupported>(Assert.IsType<DeclarationReadBlocked>(removed.Value).Failure);
+        Assert.Equal(
+            secret.ToBsonDocument(),
+            (await Secrets.Find(item => item.Id == secret.Id).SingleAsync()).ToBsonDocument());
+
+        Task<ReadLifecycleResourceOutcome> ReadAsync(string tenant) => Provider("Secret")
+            .ReadLifecycleAsync(new ReadLifecycleResourceRequest(tenant, reference), session, default);
+    }
+
+    [Fact]
+    public async Task Owner_only_Secret_cannot_be_read_for_a_reference()
+    {
+        var secret = await SeedManaged(Id(), ManagedSecretSharing.OwnerOnly);
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         Assert.IsType<DeclarationReadBlocked>(
@@ -275,6 +290,22 @@ public sealed class SecretLifecycleTests(
                 ? transaction.Commit(outcome)
                 : transaction.Abort(outcome);
         });
+
+    private async Task<Secret> SeedManaged(string owner, ManagedSecretSharing sharing)
+    {
+        var secret = await Seed() with
+        {
+            Management = new ProviderManagedSecret(
+                "pole/postgresql",
+                owner,
+                "credentials",
+                Id(),
+                KubernetesSecretType.BasicAuthentication,
+                sharing),
+        };
+        await Secrets.ReplaceOneAsync(item => item.Id == secret.Id, secret);
+        return await Secrets.Find(item => item.Id == secret.Id).SingleAsync();
+    }
 
     private async Task<Secret> Seed()
     {

@@ -94,7 +94,7 @@ public sealed class GitAdoptionCandidates(
                                 match.ResourceId)),
                         tx.Session,
                         token);
-                    if (read is not GitLifecycleResourceSnapshot current)
+                    if (read is not GitLifecycleResourceSnapshot { OwnedBy: null } current)
                         continue;
 
                     var owner = await inventory.Find(

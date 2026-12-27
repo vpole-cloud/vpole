@@ -22,13 +22,17 @@ public sealed record ReadLifecycleResourceRequest(
 // RetainedBy has the IDs of the resources that need this one to stay, such as those whose data lives in it. While it is
 // not empty, removal and replacement are refused, whatever else the plan removes. The provider must also refuse in
 // RemoveAsync by itself. A plan that keeps the resource is not affected.
+// OwnedBy has the ID of the resource that made this one and takes it along when it goes, such as the cluster of a
+// credential. A plan can refer to it, but never adopts, removes or replaces it, and cannot refer to it while the owner
+// goes. The provider must also refuse in RemoveAsync by itself.
 public sealed record GitLifecycleResourceSnapshot(
     GitLifecycleResourceReference Resource,
     DeclarationVersionToken Version,
     GitLifecyclePresence Presence,
     GitLifecycleProtection Protection,
     GitLifecycleVersionSemantics VersionSemantics,
-    IReadOnlyList<string>? RetainedBy = null
+    IReadOnlyList<string>? RetainedBy = null,
+    string? OwnedBy = null
 );
 
 public sealed record GitLifecycleResourceAbsent;

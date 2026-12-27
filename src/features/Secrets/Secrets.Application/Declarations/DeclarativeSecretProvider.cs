@@ -182,7 +182,8 @@ internal sealed class DeclarativeSecretProvider(
             return new GitLifecycleResourceAbsent();
         if (request.Resource.Address.Kind != Kind || current.Name != request.Resource.Address.Name)
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
-        if (current.Management is ProviderManagedSecret)
+        // Nothing can bind to an owner-only credential, so no declaration has a reason to refer to it.
+        if (!current.AllowsSharing)
             return new DeclarationReadBlocked(
                 new SecretDeclarationRejected(SecretDeclarationError.ProviderManagedSecret));
 
@@ -191,7 +192,8 @@ internal sealed class DeclarativeSecretProvider(
             new DeclarationVersionToken(SecretPlanningFence.Versions(current)),
             GitLifecyclePresence.Active,
             GitLifecycleProtection.ProtectedData,
-            GitLifecycleVersionSemantics.ObservedDocuments);
+            GitLifecycleVersionSemantics.ObservedDocuments,
+            OwnedBy: (current.Management as ProviderManagedSecret)?.ResourceId);
     }
 
     public async Task<RemoveLifecycleResourceOutcome> RemoveAsync(
