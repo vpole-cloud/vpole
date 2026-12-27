@@ -80,7 +80,7 @@ public sealed class RepositoryAdoptionCandidateApiTests(
                 Purpose = "private-purpose-not-for-candidates",
                 Bindings =
                 [
-                    binding with { DeclarationName = null, Selection = new SelectedSecretDeployments([placement.Id]) },
+                    binding with { Name = binding.Id, Selection = new SelectedSecretDeployments([placement.Id]) },
                 ],
             });
         await scope.ServiceProvider
@@ -106,9 +106,9 @@ public sealed class RepositoryAdoptionCandidateApiTests(
                      "currentVersion", "encrypted", "specJson", "dockerfile",
                  })
             Assert.DoesNotContain(field, json, StringComparison.OrdinalIgnoreCase);
-        Assert.Null(
-            Assert.Single((await secrets.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Bindings)
-                .DeclarationName);
+        Assert.Equal(
+            binding.Id,
+            Assert.Single((await secrets.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Bindings).Name);
         Assert.False(
             await scope.ServiceProvider
                 .GetRequiredService<IMongoCollection<ManagedDeclaration>>()

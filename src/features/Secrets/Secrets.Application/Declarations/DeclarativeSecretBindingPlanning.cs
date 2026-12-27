@@ -37,7 +37,7 @@ internal sealed class SecretBindingPlanning(
         var secret = await secrets.Find(session, SecretFilters.DeclarationBindingName(request.TenantId, request.Name))
             .FirstOrDefaultAsync(ct);
 
-        return secret?.Bindings.SingleOrDefault(binding => binding.DeclarationName == request.Name)?.Id;
+        return secret?.Bindings.SingleOrDefault(binding => binding.Name == request.Name)?.Id;
     }
 
     public async Task<ReadCurrentDeclarationOutcome> ReadCurrentAsync(
@@ -57,10 +57,10 @@ internal sealed class SecretBindingPlanning(
 
         var binding = request.Operation is { } input
             ? secret.Bindings.SingleOrDefault(item => item.Id == input.ResourceId) ??
-            secret.Bindings.Single(item => item.DeclarationName == request.Address.Name)
-            : secret.Bindings.Single(item => item.DeclarationName == request.Address.Name);
+            secret.Bindings.Single(item => item.Name == request.Address.Name)
+            : secret.Bindings.Single(item => item.Name == request.Address.Name);
         if (request.Operation is { } accepted && binding.Id == accepted.ResourceId &&
-            binding.DeclarationName != request.Address.Name)
+            binding.Name != request.Address.Name)
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
 
         if (!secret.AllowsSharing || binding.Selection is not AllSecretDeployments || !consumers.All.Any(item =>

@@ -94,7 +94,7 @@ public sealed class LifecycleAdoptionPreviewTests(
         var binding = Assert.Single(secret.Bindings);
         var unnamed = secret with
         {
-            Bindings = [binding with { DeclarationName = null }],
+            Bindings = [binding with { Name = binding.Id }],
             Revision = secret.Revision + 1,
         };
         await Secrets.ReplaceOneAsync(item => item.Id == secret.Id, unnamed);
@@ -112,9 +112,9 @@ public sealed class LifecycleAdoptionPreviewTests(
                     adopter.Revision,
                     new GitPreviewAdoption([new GitResourceIdentity("SecretBinding", "adopted-binding", binding.Id)])),
                 default)).Value);
-        Assert.Null(
-            Assert.Single((await Secrets.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Bindings)
-                .DeclarationName);
+        Assert.Equal(
+            binding.Id,
+            Assert.Single((await Secrets.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Bindings).Name);
         var scheduled = Assert.IsType<GitLifecycleScheduled>(
             (await previews.ConfirmAsync(
                 new ConfirmLifecyclePreview(
@@ -136,9 +136,10 @@ public sealed class LifecycleAdoptionPreviewTests(
         {
             Assert.Equal(GitRunCompletion.Blocked, Assert.IsType<GitRunFinished>(run.State).Completion);
             Assert.Equal(nameof(GitLifecycleApprovalStale), Assert.Single(run.Diagnostics).Code);
-            Assert.Null(
+            Assert.Equal(
+                binding.Id,
                 Assert.Single((await Secrets.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Bindings)
-                    .DeclarationName);
+                    .Name);
             Assert.Equal(0, await Inventory.CountDocumentsAsync(item => item.SourceId == adopter.Id));
             return;
         }
@@ -147,7 +148,7 @@ public sealed class LifecycleAdoptionPreviewTests(
         var adopted = await Secrets.Find(item => item.TenantId == Data.TenantId).SingleAsync();
         var named = Assert.Single(adopted.Bindings);
         Assert.Equal(binding.Id, named.Id);
-        Assert.Equal("adopted-binding", named.DeclarationName);
+        Assert.Equal("adopted-binding", named.Name);
         Assert.Equal(binding.Consumer, named.Consumer);
         Assert.Equal(secret.CurrentVersion, adopted.CurrentVersion);
         Assert.Equal(

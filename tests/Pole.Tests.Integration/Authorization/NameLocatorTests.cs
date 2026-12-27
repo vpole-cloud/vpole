@@ -9,6 +9,7 @@ using Pole.Features.Postgres.Domain;
 using Pole.Features.Functions.Domain;
 using Pole.Features.RedisServices.Domain;
 using Pole.Features.SeaweedFS.Domain;
+using Pole.Features.Secrets.Domain;
 using Pole.Features.WebServices.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -141,6 +142,44 @@ public sealed class NameLocatorTests(
         Assert.Null(await FindAsync<FunctionApp>(Selected(), "resize"));
         Assert.Null(await FindAsync<FunctionApp>(TenantReadScope.AllGroups(Data.TenantId), "foreign"));
         Assert.Null(await FindAsync<FunctionApp>(TenantReadScope.AllGroups(Data.TenantId), "missing"));
+    }
+
+    /// <summary>Secret names are unique without regard to case, and Git finds them the same way.</summary>
+    [Fact]
+    public async Task A_secret_is_found_by_name_within_the_read_scope()
+    {
+        var group = ObjectId.GenerateNewId().ToString();
+        var otherGroup = ObjectId.GenerateNewId().ToString();
+        var secret = await InsertSecretAsync(Data.TenantId, group, "database");
+        var older = await InsertSecretAsync(Data.TenantId, group, "Mailer");
+        await InsertSecretAsync(OtherTenant, group, "foreign");
+        var located = new LocatedResource(secret.Id, group);
+
+        Assert.Equal(located, await FindAsync<Secret>(TenantReadScope.AllGroups(Data.TenantId), "database"));
+        Assert.Equal(located, await FindAsync<Secret>(Selected(group), "database"));
+        Assert.Equal(new LocatedResource(older.Id, group), await FindAsync<Secret>(Selected(group), "mailer"));
+        Assert.Null(await FindAsync<Secret>(Selected(otherGroup), "database"));
+        Assert.Null(await FindAsync<Secret>(Selected(), "database"));
+        Assert.Null(await FindAsync<Secret>(TenantReadScope.AllGroups(Data.TenantId), "foreign"));
+        Assert.Null(await FindAsync<Secret>(TenantReadScope.AllGroups(Data.TenantId), "missing"));
+    }
+
+    private async Task<Secret> InsertSecretAsync(
+        string tenant,
+        string group,
+        string name)
+    {
+        var secret = SecretFactory.CreateMetadata(
+            ObjectId.GenerateNewId().ToString(),
+            tenant,
+            group,
+            ObjectId.GenerateNewId().ToString(),
+            name,
+            "tests",
+            ["password"],
+            DateTime.UtcNow);
+        await Fixture.Database.GetCollection<Secret>("Secrets").InsertOneAsync(secret);
+        return secret;
     }
 
     private Task<LocatedResource?> FindAsync<TResource>(TenantReadScope scope, string name) => FindAsync(

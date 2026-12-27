@@ -60,17 +60,27 @@ public sealed record SecretKeyPins(
     }
 }
 
+/// <summary>
+///     The access of one resource to a Secret. <see cref="Name" /> is unique within the tenant, as in a manifest.
+/// </summary>
 public sealed record SecretBinding(
     string Id,
+    string Name,
     SecretConsumerIdentity Consumer,
     SecretDeploymentSelection Selection,
     ImmutableDictionary<string, string> KeyMappings,
-    string? DeclarationName,
     SecretKeyPins Pins,
     [property: BsonRepresentation(BsonType.String)]
     SecretBindingUsage Usage
 )
 {
+    /// <summary>Nobody chose a name, so the binding carries its ID, which no user or manifest can choose.</summary>
+    [BsonIgnore]
+    public bool HasGeneratedName => Name == Id;
+
+    /// <summary>A manifest may name a binding with a generated name; a chosen name never changes.</summary>
+    public bool CanBeNamed(string name) => HasGeneratedName || Name == name;
+
     public SecretBinding RequireKeys(IEnumerable<string> desiredKeys) => this with { Pins = Pins.Require(desiredKeys) };
 
     public SecretBinding RequireKeysThroughRollout(IEnumerable<string> desiredKeys) =>
@@ -95,10 +105,10 @@ public sealed record SecretBinding(
         IEnumerable<KeyValuePair<string, string>> keyMappings,
         SecretBindingUsage usage = SecretBindingUsage.Runtime) => new(
         id,
+        id,
         new SecretConsumerIdentity(consumerType, consumerId),
         selection,
         keyMappings.ToImmutableDictionary(),
-        null,
         SecretKeyPins.Empty,
         Enum.IsDefined(usage) ? usage : throw new ArgumentOutOfRangeException(nameof(usage)));
 }
@@ -191,6 +201,8 @@ public sealed record Secret(
                 item.Consumer.ResourceType == binding.Consumer.ResourceType &&
                 item.Consumer.ResourceId == binding.Consumer.ResourceId))
             return new SecretBindingConsumerConflict(binding.Consumer);
+        if (Bindings.Any(item => item.Id != binding.Id && item.Name == binding.Name))
+            return new SecretBindingNameTaken(binding.Name);
         var unknownKeys = binding.KeyMappings.Keys.Except(KeyNames).Order(StringComparer.Ordinal).ToImmutableArray();
         if (!unknownKeys.IsEmpty)
             return new UnknownSecretBindingKeys(unknownKeys);
@@ -217,6 +229,24 @@ public sealed record Secret(
             Bindings = current is null
                 ? [.. Bindings, binding]
                 : Bindings.Select(item => item.Id == current.Id ? binding : item).ToImmutableArray(),
+            Revision = checked(Revision + 1),
+            UpdatedAtUtc = now,
+        };
+    }
+
+    /// <summary>Gives a binding with a generated name the one from its manifest.</summary>
+    public Secret NameBinding(
+        string bindingId,
+        string name,
+        DateTime now)
+    {
+        if (!Bindings.Single(binding => binding.Id == bindingId).CanBeNamed(name) ||
+            Bindings.Any(binding => binding.Id != bindingId && binding.Name == name))
+            throw new InvalidOperationException("The binding or its name is taken.");
+        return this with
+        {
+            Bindings = Bindings.Select(binding => binding.Id == bindingId ? binding with { Name = name } : binding)
+                .ToImmutableArray(),
             Revision = checked(Revision + 1),
             UpdatedAtUtc = now,
         };
@@ -257,6 +287,8 @@ public sealed record Secret(
                 x.Consumer.ResourceType == binding.Consumer.ResourceType &&
                 x.Consumer.ResourceId == binding.Consumer.ResourceId))
             throw new InvalidOperationException("Consumer already bound.");
+        if (Bindings.Any(x => x.Name == binding.Name))
+            throw new InvalidOperationException("Binding name already used.");
         if (binding.KeyMappings.Keys.Except(KeyNames).Any())
             throw new InvalidOperationException("Binding references an unknown key.");
         return this with
@@ -401,12 +433,17 @@ public sealed record SecretBindingKeysInUse(
 
 public sealed record SecretBindingSharingDenied;
 
+public sealed record SecretBindingNameTaken(
+    string Name
+);
+
 public union DeclareSecretBindingOutcome(
     SecretBindingSharingDenied,
     Secret,
     SecretBindingConsumerChanged,
     SecretBindingUsageChanged,
     SecretBindingConsumerConflict,
+    SecretBindingNameTaken,
     UnknownSecretBindingKeys,
     SecretBindingCapacityExceeded,
     SecretBindingKeysInUse);

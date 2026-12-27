@@ -133,7 +133,7 @@ internal sealed class SecretLifecycleDependencies(
             yield return new GitLifecycleResourceReference(
                 new ResourceAddress(
                     "SecretBinding",
-                    binding.DeclarationName ?? (managed is null ? binding.Id : secret.Name)),
+                    managed is not null && binding.HasGeneratedName ? secret.Name : binding.Name),
                 binding.Id);
         }
     }
