@@ -53,7 +53,7 @@ public sealed class TelemetryExporterTurns(
         await UpdateAsync(
             current => turn == TelemetryExporterTurn.Full
                 ? current.CompleteFull(schedule.Changes, result.RolledOut, result.Settled, Now)
-                : current.CompleteObservation(result.Settled, Now),
+                : current.CompleteObservation(result.RolledOut, result.Settled, Now),
             CancellationToken.None);
         return true;
     }

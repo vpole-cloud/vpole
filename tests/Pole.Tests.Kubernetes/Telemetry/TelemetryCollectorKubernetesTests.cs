@@ -111,7 +111,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             TelemetryExporterSettings.DefaultCleanupImage,
             export,
             Target.StorageClassName,
-            StorageGib: 1);
+            StorageGib(destinations.Length));
         var exporterHost = $"{TelemetryExporterManifest.Name}.{export}.svc";
         var cluster = new TelemetryExporterCluster(Kubernetes, exporter);
         var now = DateTimeOffset.UtcNow;
@@ -576,6 +576,10 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             []),
         new TelemetryDestinationCredentials(1, ImmutableDictionary<string, string>.Empty, null),
         new TelemetryExporterResources(resources, resources, resources));
+
+    /// <summary>The smallest volume with room for all queues. The local volumes of the lab do not reserve the space.</summary>
+    private static int StorageGib(int destinations) => Enumerable.Range(1, 1_000)
+        .First(gib => TelemetryExporterConfiguration.MaximumQueues((long)gib << 30) >= destinations * 3);
 
     private async Task<int> ApplyExporterAsync(
         TelemetryExporterSettings settings,

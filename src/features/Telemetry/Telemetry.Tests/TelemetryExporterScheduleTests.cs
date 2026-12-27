@@ -49,7 +49,7 @@ public sealed class TelemetryExporterScheduleTests
 
         Assert.Equal(TelemetryExporterTurn.None, rolledOut.DueAt(At(9)));
         Assert.Equal(TelemetryExporterTurn.Observe, rolledOut.DueAt(At(10)));
-        var observed = rolledOut.Claim(At(10)).CompleteObservation(true, At(11));
+        var observed = rolledOut.Claim(At(10)).CompleteObservation(false, true, At(11));
         Assert.Equal(TelemetryExporterTurn.None, observed.DueAt(At(119)));
         Assert.Equal(TelemetryExporterTurn.Full, observed.DueAt(At(120)));
     }
@@ -61,7 +61,7 @@ public sealed class TelemetryExporterScheduleTests
         Assert.Equal(TelemetryExporterTurn.None, Idle.Claim(At(0)).Change(true, At(1)).DueAt(At(2)));
 
         var rolledOut = Idle.Claim(At(0)).CompleteFull(null, true, false, At(0)).Change(true, At(1));
-        var settled = rolledOut.Claim(At(30)).CompleteObservation(true, At(30));
+        var settled = rolledOut.Claim(At(30)).CompleteObservation(false, true, At(30));
         Assert.Equal(TelemetryExporterTurn.None, settled.DueAt(At(59)));
         Assert.Equal(TelemetryExporterTurn.Full, settled.DueAt(At(60)));
     }
@@ -84,11 +84,25 @@ public sealed class TelemetryExporterScheduleTests
                 rollouts.Add(second);
             schedule = turn == TelemetryExporterTurn.Full
                 ? claimed.CompleteFull(claimed.Changes, true, false, At(second))
-                : claimed.CompleteObservation(false, At(second));
+                : claimed.CompleteObservation(false, false, At(second));
         }
 
         Assert.All(rollouts.Zip(rollouts.Skip(1)), pair => Assert.InRange(pair.Second - pair.First, 300, 310));
         Assert.True(rollouts.Count >= 3);
+    }
+
+    [Fact]
+    public void A_revision_that_replaces_a_broken_one_gets_its_time_too()
+    {
+        var repaired = Idle.Claim(At(0))
+            .CompleteFull(null, true, false, At(0))
+            .Claim(At(120))
+            .CompleteObservation(true, false, At(120))
+            .Change(true, At(121));
+
+        Assert.Equal(TelemetryExporterTurn.Observe, repaired.DueAt(At(300)));
+        Assert.Equal(TelemetryExporterTurn.Observe, repaired.DueAt(At(419)));
+        Assert.Equal(TelemetryExporterTurn.Full, repaired.DueAt(At(420)));
     }
 
     [Fact]

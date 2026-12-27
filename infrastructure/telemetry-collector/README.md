@@ -41,6 +41,9 @@ workloads to the agent, starts the exporter in the namespace `vpole-telemetry-ex
 the agent and the receiver into the namespace of the chart. Their pods wait for these Secrets, so do not use `helm --wait`
 before the source is set.
 
+Add this source only for the agent of this chart. With another Prometheus as the source, vPole would start the exporter too,
+with its two volumes of 20 GiB, and write the certificates into the namespace of that Prometheus.
+
 vPole starts the exporter only when the cluster settings attest that the cluster enforces NetworkPolicies. Tenants choose
 the addresses that the exporter calls, and only a NetworkPolicy keeps it away from the inside of the cluster.
 

@@ -80,8 +80,15 @@ public sealed record TelemetryExporterSchedule(
         LeaseExpiresAtUtc = DateTime.UnixEpoch,
     };
 
-    public TelemetryExporterSchedule CompleteObservation(bool settled, DateTime nowUtc) => Next() with
+    /// <param name="rolledOut">The exporter got a new configuration. This turn does it only to replace a broken one.</param>
+    /// <param name="settled">No pod is being replaced.</param>
+    /// <param name="nowUtc">The end of the turn.</param>
+    public TelemetryExporterSchedule CompleteObservation(
+        bool rolledOut,
+        bool settled,
+        DateTime nowUtc) => Next() with
     {
+        LastRolloutAtUtc = rolledOut ? nowUtc : LastRolloutAtUtc,
         Settled = settled,
         ObserveAtUtc = nowUtc + (settled ? BetweenFullPasses : BetweenObservations),
         LeaseExpiresAtUtc = DateTime.UnixEpoch,
@@ -95,10 +102,9 @@ public sealed record TelemetryExporterSchedule(
         PendingTelemetryChanges? handled,
         bool rolledOut,
         bool settled,
-        DateTime nowUtc) => CompleteObservation(settled, nowUtc) with
+        DateTime nowUtc) => CompleteObservation(rolledOut, settled, nowUtc) with
     {
         Changes = Changes == handled ? null : Changes! with { FirstAtUtc = Changes.LastAtUtc },
-        LastRolloutAtUtc = rolledOut ? nowUtc : LastRolloutAtUtc,
         FullPassAtUtc = nowUtc + BetweenFullPasses,
     };
 
