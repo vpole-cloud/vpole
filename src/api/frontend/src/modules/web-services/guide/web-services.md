@@ -13,23 +13,24 @@ lost when the instance is replaced, and each instance has its own files.
 
 - The [role](../../tenants/guide/organization.md#roles) Member or higher in the group of the service.
 - A container image, or a GitHub repository whose account is connected in **Integrations**. To choose a
-  repository and branch that are already linked, you also need any role in the whole tenant. To link another repository
-  or branch, you need the role Admin there.
-- For a repository, a Dockerfile. When you link a repository, vPole can take the file from it or suggest one for a .NET or
-  Node.js project. Otherwise, enter it yourself. vPole keeps its own copy and builds with that.
+  repository and branch that the tenant already uses, you also need any role in the whole tenant. To use another
+  repository or branch, you need the role Admin there.
+- For a repository, a Dockerfile. When you choose a branch, vPole can take the file from it or suggest one for a .NET or
+  Node.js project. Otherwise, write it yourself. vPole keeps its own copy and builds with that.
 - An image that does not run as root. Its user must be a number: `USER 1000` works, `USER app` does not.
 - A path that answers over HTTP when the application is healthy. vPole sends traffic to an instance only while this
-  path answers.
+  path answers. The default is `/`.
 
 ## Create a service
 
 1. On the **Web services** page, choose **New service**, then **Container image** or **Git repository**.
-2. Enter a name and select the group.
-3. In **Container port**, enter the port that the application listens on. In **Probe path**, enter the path for the
-   health check.
-4. Choose the number of **Replicas** and the **Compute profile**, which sets CPU and memory for each of them.
+2. Enter the image, or select the repository, the branch and how to build it.
+3. Enter a name and select the group. In **Application port**, enter the port that the application listens on.
+4. Open **More settings** to choose the number of **Instances**, the **Compute profile**, which sets CPU and memory for
+   each of them, and the path of the health check.
+5. Choose **Create service**, or **Create and build** for a repository.
 
-A new service is private. To open it to the internet, see
+Only connected resources can open the service, unless you choose otherwise in **Who can open it**. See
 [Public addresses and domains](../../domains/guide/public-addresses.md).
 
 ## Connect it to other resources
@@ -42,8 +43,8 @@ the role Member or higher in both groups. In the **Connections** section of the 
    created, such as the one of a PostgreSQL database, this needs the role Admin.
 3. Choose the names of the environment variables that receive the address and the password.
 
-Connections to the internet are blocked until you allow them: **Allow internet access** when you create the service, or
-**The application may call addresses on the internet** in its **Configuration** section.
+Connections to the internet are blocked until you turn on **The application may call addresses on the internet**,
+when you create the service or later in its **Configuration** section.
 
 ## Change it
 

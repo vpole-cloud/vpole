@@ -9,7 +9,6 @@ import {
   fetchProviderBranches,
   fetchProviderRepositories,
   fetchSourceRepositories,
-  linkProviderRepository,
 } from '../../api'
 import { useApiScope } from '../../data/useApiScope'
 import { usableStatus } from '../../data/hasHealthyCurrentQueryData'
@@ -207,52 +206,6 @@ export function useGitSourceSelection(api: AppServices['api'], allowed = true, a
       )
       .catch(() => {})
   }
-  const link = async (technicalName: string) => {
-    if (
-      !allowed ||
-      !active ||
-      !selection.connectionId ||
-      !selection.repositoryId ||
-      !selection.branch ||
-      !technicalName ||
-      !scope.isCurrent()
-    )
-      return
-    const existing = sources.resource?.find(
-      (source) =>
-        source.connectionId === selection.connectionId &&
-        source.externalRepositoryId === selection.repositoryId &&
-        source.branch === selection.branch &&
-        source.technicalName === technicalName,
-    )
-    if (existing) return existing
-    return mutation
-      .run(async (signal) => {
-        const source = await linkProviderRepository(
-          api.baseUrl,
-          selection.connectionId!,
-          selection.repositoryId!,
-          selection.branch,
-          technicalName,
-          scope.credential(),
-          api.tenantId,
-          signal,
-        )
-        if (signal.aborted || !scope.isCurrent()) throw new DOMException('Aborted', 'AbortError')
-        await scope.session.client.cancelQueries({ queryKey: sources.queryKey, exact: true })
-        if (signal.aborted || !scope.isCurrent()) throw new DOMException('Aborted', 'AbortError')
-        scope.session.client.setQueryData(sources.queryKey, {
-          identity: JSON.stringify(sources.queryKey),
-          value: [source, ...(sources.resource ?? []).filter((item) => item.id !== source.id)],
-        })
-        void scope.session.client.invalidateQueries({
-          queryKey: scope.key(['git', 'sources']),
-          refetchType: 'active',
-        })
-        return source
-      })
-      .catch(() => undefined)
-  }
   const readError = connections.error || sources.error || repositories.error || branches.error
   return {
     selection,
@@ -269,13 +222,13 @@ export function useGitSourceSelection(api: AppServices['api'], allowed = true, a
     repositoryStatus: repositories.status,
     branchStatus: branches.status,
     analysisStale,
-    sourcesCurrent: sources.resource !== null,
     busy: mutation.busy,
-    error: mutation.error instanceof Error ? mutation.error.message : readError,
+    /** Why the branch could not be analyzed. */
+    analysisError: mutation.error instanceof Error ? mutation.error.message : '',
+    error: readError,
     moreRepositories: repositories.hasMore,
     moreBranches: branches.hasMore,
     analyze,
-    link,
     refresh: () => {
       void connections.refresh()
       void sources.refresh()
@@ -288,14 +241,9 @@ export function useGitSourceSelection(api: AppServices['api'], allowed = true, a
       mutation.clearError()
       dispatch({ type: 'selectConnection', connectionId })
     },
-    selectRepository: (repositoryId: string) => {
+    selectRepository: (repositoryId: string, branch: string) => {
       mutation.clearError()
-      dispatch({
-        type: 'selectRepository',
-        repositoryId,
-        defaultBranch:
-          repositories.items.find((item) => item.id === repositoryId)?.defaultBranch ?? '',
-      })
+      dispatch({ type: 'selectRepository', repositoryId, defaultBranch: branch })
     },
     selectBranch: (branch: string) => {
       mutation.clearError()

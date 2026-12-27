@@ -21,6 +21,7 @@ import {
   buildLog,
   gitConnection,
   offeredRepository,
+  repositoryAnalysis,
   sourceRepository,
 } from './support/sourceBuilds'
 import { ada, alpha, memberOf, page as pageOf } from './support/world'
@@ -80,6 +81,14 @@ const world = (api: FakePoleApi) => {
     pageSize: 100,
     hasMore: false,
   })
+  const offered = `/api/v1/git-provider-connections/${repository.connectionId}/repositories/${repository.externalRepositoryId}`
+  api.json('GET', `${offered}/branches`, {
+    items: [{ name: 'main', commitSha: 'a'.repeat(40), isProtected: true }],
+    page: 1,
+    pageSize: 100,
+    hasMore: false,
+  })
+  api.json('POST', `${offered}/analysis`, repositoryAnalysis(repository, 'main'))
   api.on('GET', '/api/v1/search', (request) => ({
     body: pageOf(request, [
       {
@@ -183,12 +192,15 @@ test.describe('every source build screen fits desktop and phone', () => {
   > = {
     'Git create form': {
       url: '/web-services',
-      ready: 'Linked source',
+      ready: 'What will be created',
       open: async (page) => {
         await expect(page.getByTestId(`resource-row-${service.id}`)).toBeVisible()
         await page.getByRole('main').getByRole('link', { name: 'New service' }).click()
-        await page.getByRole('button', { name: 'Git repository' }).click()
-        await page.getByLabel('Linked source').selectOption(repository.id)
+        await page.getByRole('radio', { name: 'Git repository' }).check()
+        await page
+          .getByRole('combobox', { name: 'Repository' })
+          .selectOption(repository.repositoryFullName)
+        await expect(page.getByText('vPole found 2 ways')).toBeVisible()
       },
     },
     builds: { url: section('deployments'), ready: 'Create the service' },

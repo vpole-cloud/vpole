@@ -33,6 +33,44 @@ export const sourceRepository = (changes: Record<string, unknown> = {}) => ({
 })
 type SourceRepository = ReturnType<typeof sourceRepository>
 
+/** What vPole finds in a branch of `repository`: two ways to build it. */
+export const repositoryAnalysis = (repository: SourceRepository, branch: string) => ({
+  repositoryId: repository.externalRepositoryId,
+  repositoryFullName: repository.repositoryFullName,
+  branch,
+  commitSha: 'a'.repeat(40),
+  analyzedAtUtc: created,
+  detectedFiles: ['src/Storefront.Web/Storefront.Web.csproj', 'worker/Dockerfile'],
+  candidates: [
+    {
+      candidateKey: 'dotnet:src/Storefront.Web/Storefront.Web.csproj',
+      kind: 'DotNet',
+      displayName: 'Storefront.Web',
+      sourceRoot: '.',
+      manifestPath: 'src/Storefront.Web/Storefront.Web.csproj',
+      confidence: 'High',
+      signals: [],
+      warnings: [],
+      commands: [],
+      startCommand: null,
+      dockerfilePreview: 'FROM scratch AS web',
+    },
+    {
+      candidateKey: 'dockerfile:worker/Dockerfile',
+      kind: 'Dockerfile',
+      displayName: 'worker',
+      sourceRoot: 'worker',
+      manifestPath: 'worker/Dockerfile',
+      confidence: 'High',
+      signals: [],
+      warnings: ['The build context is the folder worker.'],
+      commands: [],
+      startCommand: null,
+      dockerfilePreview: 'FROM scratch AS worker',
+    },
+  ],
+})
+
 /** `repository` as its connection offers it for linking. */
 export const offeredRepository = (repository: SourceRepository) => ({
   id: repository.externalRepositoryId,

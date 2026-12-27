@@ -4,10 +4,8 @@ A public web service gets a generated address. Reserve a domain zone to give it 
 
 ## When to use it
 
-A web service is private until you open it to the internet:
-
-- When you create it, set **Exposure** to **Public**.
-- Later, in its **Configuration** section, set **Who can open it** to **Everyone on the internet**.
+A web service is private until you open it to the internet: set **Who can open it** to **Everyone on the internet**,
+when you create it or later in its **Configuration** section.
 
 vPole then generates a long address for it, which is enough for a test.
 

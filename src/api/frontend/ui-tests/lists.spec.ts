@@ -220,8 +220,8 @@ test('an owner of a new tenant gets from Overview to the group that a service ne
   await main.getByRole('link', { name: 'New service' }).click()
 
   await expect(page).toHaveURL('/web-services/new')
-  await expect(main.getByText('Create a resource group first.')).toBeVisible()
-  await main.getByRole('button', { name: 'Create resource group' }).click()
+  await expect(main.getByText('This tenant has no resource group yet.')).toBeVisible()
+  await main.getByRole('link', { name: 'Create a resource group' }).click()
   await expect(page).toHaveURL('/resource-groups/new')
 })
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import { fetchSourceRepositories, reanalyzeSourceRepository } from '../../api'
+import { fetchSourceRepositories } from '../../api'
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
@@ -17,6 +17,7 @@ import {
   updateSourceBuildRecipe,
 } from './buildApi'
 import type { SourceBuildConfiguration, SourceBuildJob, SourceBuildRecipe } from './buildTypes'
+import { connectRepository, type RepositoryChoice } from './repositoryChoice'
 import { invalidateWebServiceState } from './invalidate'
 import { gitInterests } from '../platform/gitRealtime'
 
@@ -173,20 +174,27 @@ export function useSourceBuildsManager({
         ...(readSources ? [sources.refresh()] : []),
         jobs.refresh(),
       ]),
-    create: (
-      sourceId: string,
+    /** Builds the service from the repository, which this connects to the tenant when it is new there. */
+    connect: (
+      repository: RepositoryChoice,
       serviceId: string,
       technicalName: string,
       recipe: SourceBuildRecipe,
     ) =>
       action(
-        () =>
-          createSourceBuildConfiguration(
+        async () => {
+          const sourceRepositoryId = await connectRepository(
+            { baseUrl: apiBaseUrl, tenantId },
+            scope,
+            repository,
+          )
+          return createSourceBuildConfiguration(
             apiBaseUrl,
-            { sourceRepositoryId: sourceId, webServiceId: serviceId, technicalName, recipe },
+            { sourceRepositoryId, webServiceId: serviceId, technicalName, recipe },
             scope.credential(),
             tenantId,
-          ),
+          )
+        },
         (created: SourceBuildConfiguration, guard) =>
           setRead(
             configurations.queryKey,
@@ -237,13 +245,6 @@ export function useSourceBuildsManager({
             configs.map((item) => (item.id === updated.id ? updated : item)),
             guard,
           ),
-      ),
-    reanalyze: (id: string) =>
-      action(
-        () => reanalyzeSourceRepository(apiBaseUrl, id, scope.credential(), tenantId),
-        async (_analysis, guard) => {
-          guard()
-        },
       ),
   }
 }

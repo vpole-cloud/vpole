@@ -139,6 +139,36 @@ summary + .web-service-facts {
 .web-service-configuration__domains > :is(h2, p) {
   margin: 0;
 }
+/* Groups of fields that each start with a heading */
+.create-more {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.create-more > :is(h3, p) {
+  margin: 0;
+}
+.create-more > h3 {
+  margin-top: var(--space-4);
+}
+.create-more > .button {
+  justify-self: start;
+}
+.source-setup > * {
+  margin-block: 0;
+}
+.code-found {
+  margin: 0;
+}
+.code-found:not(:empty) {
+  margin-top: var(--space-3);
+}
+fieldset.source-setup {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
 .source-setup {
   display: grid;
   gap: var(--space-4);

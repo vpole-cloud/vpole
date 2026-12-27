@@ -214,23 +214,10 @@ public sealed class BrowserSmokeE2ETests(
                 await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "New service", Exact = true })
                     .ClickAsync();
                 var serviceName = $"{servicePrefix}-{name}";
-                await page.GetByLabel("Name", new PageGetByLabelOptions { Exact = true }).FillAsync(serviceName);
-                await page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Resource group" })
-                    .SelectOptionAsync(resourceGroupId);
-                await page.GetByLabel("Image registry").FillAsync("docker.io");
-                await page.GetByLabel("Image name").FillAsync("nginxinc/nginx-unprivileged");
-                await page.GetByLabel("Tag", new PageGetByLabelOptions { Exact = true }).FillAsync("1.27.5-alpine");
-                await page.GetByLabel("Probe path").FillAsync("/");
-                await page.GetByLabel("Container port").FillAsync("8080");
-                await Assertions.Expect(page.GetByLabel("Probe port")).ToHaveValueAsync("8080");
+                await page.FillServiceFromImageAsync(serviceName, resourceGroupId);
                 Assert.True(
                     (await scopesResponseTask).Ok,
                     "The browser must load named isolation scopes through the tenant API.");
-                var isolationScopeSelector = page.GetByRole(
-                    AriaRole.Combobox,
-                    new PageGetByRoleOptions { Name = "Isolation scope", Exact = true });
-                await page.WaitForFunctionAsync("!document.getElementById('new-web-service-isolation-scope').disabled");
-                Assert.Equal("Group default", await isolationScopeSelector.Locator("option:checked").InnerTextAsync());
                 Assert.Equal(0, await page.GetByPlaceholder("MongoDB ObjectId").CountAsync());
                 await ExpectWorkspaceAsync(page, "create", ConsoleAddress.New);
                 var serviceResponse = await page.RunAndWaitForResponseAsync(
@@ -494,7 +481,7 @@ public sealed class BrowserSmokeE2ETests(
         {
             "group-create" => "New resource group",
             "group-configuration" => "Edit resource group",
-            "create" => "Create a web service",
+            "create" => "New web service",
             "overview" => "Running now",
             "deployments" => "Create the service",
             "configuration" => "Size",
@@ -769,16 +756,7 @@ public sealed class BrowserSmokeE2ETests(
             await page.GotoAsync(fixture.ConsoleUrl("web-services"));
             await page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "New service", Exact = true })
                 .ClickAsync();
-            await page.GetByLabel("Name", new PageGetByLabelOptions { Exact = true }).FillAsync(mobile.Name);
-            await page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Resource group" })
-                .SelectOptionAsync(mobile.GroupId);
-            await page.GetByLabel("Image registry").FillAsync("docker.io");
-            await page.GetByLabel("Image name").FillAsync("nginxinc/nginx-unprivileged");
-            await page.GetByLabel("Tag", new PageGetByLabelOptions { Exact = true }).FillAsync("1.27.5-alpine");
-            await page.GetByLabel("Probe path").FillAsync("/");
-            await page.GetByLabel("Container port").FillAsync("8080");
-            await Assertions.Expect(page.GetByLabel("Probe port")).ToHaveValueAsync("8080");
-            await page.WaitForFunctionAsync("!document.getElementById('new-web-service-isolation-scope').disabled");
+            await page.FillServiceFromImageAsync(mobile.Name, mobile.GroupId);
             var create = page.GetByRole(
                 AriaRole.Button,
                 new PageGetByRoleOptions { Name = "Create service", Exact = true });

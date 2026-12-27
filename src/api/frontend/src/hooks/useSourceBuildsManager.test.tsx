@@ -10,7 +10,7 @@ import * as api from '../api'
 import * as buildApi from '../modules/web-services/buildApi'
 import { useSourceBuildsManager } from '../modules/web-services/useSourceBuilds'
 import type { SourceBuildJob, SourceRepository } from '../types'
-vi.mock('../api', () => ({ fetchSourceRepositories: vi.fn(), reanalyzeSourceRepository: vi.fn() }))
+vi.mock('../api', () => ({ fetchSourceRepositories: vi.fn() }))
 vi.mock('../modules/web-services/buildApi', () => ({
   createSourceBuildConfiguration: vi.fn(),
   deleteSourceBuildConfiguration: vi.fn(),
@@ -19,6 +19,13 @@ vi.mock('../modules/web-services/buildApi', () => ({
   startSourceBuild: vi.fn(),
   updateSourceBuildRecipe: vi.fn(),
 }))
+const repositoryChoice = {
+  connectionId: 'account',
+  repositoryId: 'repo',
+  fullName: 'team/app',
+  branch: 'main',
+  technicalName: 'app',
+}
 let root: Root
 let state!: ReturnType<typeof useSourceBuildsManager>
 const job: SourceBuildJob = {
@@ -152,46 +159,23 @@ it('rejects failed configuration writes so callers retain their source selection
   vi.mocked(buildApi.createSourceBuildConfiguration).mockRejectedValueOnce(
     new Error('Source is unavailable'),
   )
+  vi.mocked(api.fetchSourceRepositories).mockResolvedValue([
+    {
+      id: 'source',
+      connectionId: 'account',
+      externalRepositoryId: 'repo',
+      branch: 'main',
+    } as SourceRepository,
+  ])
   await act(async () => root.render(<Probe />))
   await act(async () => {
     await expect(
-      state.create('source', 'service', 'api-build', { dockerfile: 'FROM scratch' }),
+      state.connect(repositoryChoice, 'service', 'api-build', { dockerfile: 'FROM scratch' }),
     ).rejects.toThrow('Source is unavailable')
   })
   expect(state.actionStatus).toBe('error')
   expect(state.actionError).toBe('Source is unavailable')
   expect(state.configurations).toEqual([])
-})
-
-it('analysis remains authoring output and does not replace the repository identity cache', async () => {
-  const source: SourceRepository = {
-    id: 'source',
-    technicalName: 'application',
-    revision: 1,
-    connectionId: 'account',
-    externalRepositoryId: 'repo',
-    repositoryFullName: 'team/app',
-    repositoryUrl: '',
-    isPrivate: true,
-    branch: 'main',
-    createdAtUtc: '',
-    updatedAtUtc: '',
-  }
-  vi.mocked(api.fetchSourceRepositories).mockResolvedValue([source])
-  vi.mocked(api.reanalyzeSourceRepository).mockResolvedValue({
-    repositoryId: 'repo',
-    repositoryFullName: 'team/app',
-    branch: 'main',
-    commitSha: 'new',
-    analyzedAtUtc: '',
-    detectedFiles: [],
-    candidates: [],
-  })
-  await act(async () => root.render(<Probe />))
-  await act(async () => {
-    await state.reanalyze('source')
-  })
-  expect(state.sourceRepositories).toEqual([source])
 })
 
 it('retains loaded configuration and history while a visited Builds section becomes inactive', async () => {

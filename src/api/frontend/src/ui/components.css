@@ -838,6 +838,10 @@ form:not([class]) > * + * {
 .disclosure[open] > summary {
   margin-bottom: var(--space-4);
 }
+.disclosure__closed {
+  display: block;
+  margin-top: var(--space-2);
+}
 /* A part of the page inside a panel needs no frame of its own. */
 .disclosure > .panel {
   margin-top: var(--space-6);
@@ -868,6 +872,9 @@ form:not([class]) > * + * {
 .create-layout__summary {
   position: sticky;
   top: var(--space-5);
+}
+.create-layout__summary > :is(.ui-notice, .field__hint) {
+  margin-block: var(--space-3);
 }
 .create-layout__actions {
   display: grid;
@@ -915,6 +922,8 @@ form:not([class]) > * + * {
   flex: 1 1 auto;
   display: grid;
   gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .choice-card > :last-child:not(.choice-card__text) {
   flex: 0 0 auto;

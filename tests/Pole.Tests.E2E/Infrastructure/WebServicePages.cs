@@ -37,6 +37,39 @@ internal static class WebServicePages
         .Not
         .ToContainTextAsync("unsaved changes");
 
+    /// <summary>Fills the page of a new service that runs an image; every other setting keeps its default.</summary>
+    public static async Task FillServiceFromImageAsync(
+        this IPage page,
+        string name,
+        string resourceGroupId)
+    {
+        await page.GetByLabel("Registry").FillAsync("docker.io");
+        await page.GetByLabel("Image", new PageGetByLabelOptions { Exact = true })
+            .FillAsync("nginxinc/nginx-unprivileged");
+        await page.GetByLabel("Tag", new PageGetByLabelOptions { Exact = true }).FillAsync("1.27.5-alpine");
+        await page.GetByLabel("Name", new PageGetByLabelOptions { Exact = true }).FillAsync(name);
+        await page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Resource group" })
+            .SelectOptionAsync(resourceGroupId);
+        await page.GetByLabel("Application port").FillAsync("8080");
+        await page.OpenMoreSettingsAsync();
+        await Assertions.Expect(page.GetByLabel("Path", new PageGetByLabelOptions { Exact = true }))
+            .ToHaveValueAsync("/");
+        await Assertions.Expect(page.GetByLabel("Port", new PageGetByLabelOptions { Exact = true }))
+            .ToHaveValueAsync("8080");
+        // The scopes of the group are read when the group is chosen, and its default one is selected.
+        await Assertions.Expect(
+                page.GetByRole(AriaRole.Combobox, new PageGetByRoleOptions { Name = "Isolation scope" })
+                    .Locator("option:checked"))
+            .ToHaveTextAsync("default (default)");
+    }
+
+    public static async Task OpenMoreSettingsAsync(this IPage page)
+    {
+        var more = page.Locator("details", new PageLocatorOptions { HasText = "More settings" });
+        if (await more.GetAttributeAsync("open") is null)
+            await more.Locator("summary").ClickAsync();
+    }
+
     /// <summary>The value of a variable on the Configuration page.</summary>
     public static ILocator ServiceVariable(this IPage page, string name) => page.GetByLabel(
         $"Value of {name}",

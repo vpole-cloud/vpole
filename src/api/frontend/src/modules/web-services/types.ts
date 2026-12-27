@@ -92,36 +92,6 @@ export interface WebServiceRecoveryResponse {
   placement: ResourcePlacement
 }
 
-export interface WebServiceInput {
-  creationMode?: 'Image' | 'SourceBuild'
-  expectedRevision?: number
-  connectionEnvironmentReferences?: Record<string, ConnectionEnvironmentReference>
-  secretEnvironmentReferences?: Record<string, SecretEnvironmentReference>
-  tags?: string[]
-  exposure: 'Private' | 'Public'
-  internetAccess: boolean
-  name: string
-  resourceGroupId: string
-  isolationScopeId?: string
-  imageServer: string
-  imageName: string
-  imageTag: string
-  probePath: string
-  probePort: string
-  servicePort: number
-  targetPort: string
-  portName: string
-  environmentVariables: Array<{
-    key: string
-    value: string
-  }>
-  autoscaling?: WebServiceSpec['autoscaling']
-  metrics?: WebServiceSpec['metrics']
-  /** At creation an omitted profile means the default one, in an update it keeps the current one. */
-  computeProfileId?: string
-  replicas: number
-}
-
 /** What a service may change without its specification. */
 export interface WebServiceScale {
   expectedRevision: number

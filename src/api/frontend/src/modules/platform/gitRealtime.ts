@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { RealtimeChange, RealtimeSubscription } from '../../realtime/types'
-import type { ProviderBranch, RepositoryAnalysis, SourceRepository } from '../../types'
+import type { ProviderBranch, RepositoryAnalysis } from '../../types'
 
 const metadata = new Set(['connections', 'sources'])
 const discovery = new Set(['repositories', 'branches'])
@@ -31,18 +31,4 @@ export function staleGitAnalysis(
   if (!analysis || !advanced) return false
   const branch = branches.find((item) => item.name === analysis.branch)
   return branch ? branch.commitSha !== analysis.commitSha : complete
-}
-export function sourceSelectionCurrent(
-  selected: SourceRepository,
-  current: readonly SourceRepository[],
-) {
-  const source = current.find((item) => item.id === selected.id)
-  return Boolean(
-    source &&
-    source.connectionId === selected.connectionId &&
-    source.externalRepositoryId === selected.externalRepositoryId &&
-    source.branch === selected.branch &&
-    source.technicalName === selected.technicalName &&
-    source.revision === selected.revision,
-  )
 }

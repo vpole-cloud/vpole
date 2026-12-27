@@ -332,7 +332,7 @@ test.describe('every web service and resource group screen fits desktop and phon
     catalog: { url: catalog, heading: 'Web services' },
     'new service': {
       url: catalog,
-      heading: 'Create a web service',
+      heading: 'New web service',
       open: async (page) => {
         await expect(page.getByTestId(`resource-row-${long.id}`)).toBeVisible()
         await expect(page).toHaveURL(catalog)
