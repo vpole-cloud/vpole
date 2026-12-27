@@ -758,16 +758,18 @@ public sealed partial class TelemetryCollectorKubernetesTests(
     private async Task<SinkState> ReadStateAsync(CancellationToken ct) =>
         JsonSerializer.Deserialize<SinkState>(await ReadSinkAsync("state", ct), SinkState.Json)!;
 
-    private Task<string> ReadSinkAsync(string path, CancellationToken ct) => ReadPodAsync("sink:8080", path, ct);
+    private Task<string> ReadSinkAsync(string path, CancellationToken ct) =>
+        ReadPodAsync(NamespaceName, "sink:8080", path, ct);
 
     private async Task<string> ReadPodAsync(
+        string namespaceName,
         string pod,
         string path,
         CancellationToken ct)
     {
         await using var stream = await Kubernetes.CoreV1.ConnectGetNamespacedPodProxyWithPathAsync(
             pod,
-            NamespaceName,
+            namespaceName,
             path,
             cancellationToken: ct);
         using var reader = new StreamReader(stream);
@@ -864,8 +866,9 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         ExporterStartedByReconciler = 22,
         RequestsToAllowedAddress = 23,
         RequestsToClosedAddresses = 24,
-        ControlRequestsToClosedAddresses = 25,
+        ClosedAddressesReachedByOthers = 25,
         SecondsUntilRevokedValueWasGone = 26,
+        FailedConnectionsToClosedAddresses = 27,
     }
 
     private sealed record Workload(
