@@ -95,7 +95,7 @@ public sealed class ResourceDeploymentReconciler(
                     generation,
                     operation,
                     "DeploymentTargetNotFound",
-                    "The deployment target is unavailable.",
+                    "The cluster is unavailable.",
                     retryable: true,
                     cancellationToken);
                 return;
@@ -108,7 +108,7 @@ public sealed class ResourceDeploymentReconciler(
                     generation,
                     operation,
                     "DeploymentTargetDisabled",
-                    "The deployment target is disabled.",
+                    "The cluster is disabled.",
                     retryable: true,
                     cancellationToken);
                 return;
@@ -121,7 +121,7 @@ public sealed class ResourceDeploymentReconciler(
                     generation,
                     operation,
                     "NetworkPolicyEnforcementRequired",
-                    "NetworkPolicy enforcement has not been established for this target.",
+                    "NetworkPolicy enforcement has not been established for the cluster.",
                     retryable: true,
                     cancellationToken);
                 return;
@@ -139,13 +139,13 @@ public sealed class ResourceDeploymentReconciler(
                 null => throw new InvalidOperationException("The ingress baseline returned no outcome."),
                 RuntimeCellIngressBaselineReady => null,
                 RuntimeCellIngressBaselineTargetNotFound => ("DeploymentTargetNotFound",
-                    "The deployment target Kubernetes client is unavailable.", true),
+                    "The Kubernetes client of the cluster is unavailable.", true),
                 RuntimeCellIngressBaselineTargetDisabled => ("DeploymentTargetDisabled",
-                    "The deployment target Kubernetes client is unavailable.", true),
+                    "The Kubernetes client of the cluster is unavailable.", true),
                 RuntimeCellIngressBaselineDefaultTargetNotConfigured => ("DeploymentTargetDefaultNotConfigured",
-                    "The deployment target Kubernetes client is unavailable.", true),
+                    "The Kubernetes client of the cluster is unavailable.", true),
                 RuntimeCellIngressBaselineTargetConnectionUnavailable => ("DeploymentTargetConnectionUnavailable",
-                    "The deployment target Kubernetes client is unavailable.", true),
+                    "The Kubernetes client of the cluster is unavailable.", true),
                 RuntimeCellIngressBaselinePlacementMismatch => ("IngressBaselinePlacementMismatch",
                     "The runtime-cell ingress baseline belongs to another placement.", false),
                 RuntimeCellIngressBaselineNotReady or RuntimeCellIngressBaselineNamespaceOwnershipConflict
@@ -198,7 +198,7 @@ public sealed class ResourceDeploymentReconciler(
                 generation,
                 operation,
                 $"DeploymentTarget{exception.Reason}",
-                "The deployment target Kubernetes client is unavailable.",
+                "The Kubernetes client of the cluster is unavailable.",
                 retryable: true,
                 cancellationToken);
             return;
@@ -331,7 +331,7 @@ public sealed class ResourceDeploymentReconciler(
                 retryable: !failure.OwnershipConflict),
             ResourceEgressPolicyDestinationUnavailable missing => ResourceDeploymentAdapterResult.Failed.Create(
                 "NetworkDestinationUnavailable",
-                $"The deployment target does not configure the network destination '{missing.Destination}'."),
+                $"The cluster does not configure the network destination '{missing.Destination}'."),
         };
 
     private async Task PersistAdapterInfrastructureFailureAsync(

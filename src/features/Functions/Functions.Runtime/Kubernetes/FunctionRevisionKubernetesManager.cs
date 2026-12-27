@@ -409,7 +409,7 @@ public sealed class FunctionRevisionKubernetesManager(
     {
         var result = await lookupDeploymentTarget(deploymentTargetId, cancellationToken);
         if (result is not DeploymentTargetLookupDto target || !target.NetworkPolicy.AllowsWorkloads)
-            return Unavailable("NetworkPolicy enforcement has not been established for this target.");
+            return Unavailable("NetworkPolicy enforcement has not been established for the cluster.");
         if (target.WorkloadConfiguration.NetworkSources.Get(FunctionResourceDeployment.GatewaySourceName) is null)
             return new FunctionRevisionKubernetesOperationError(
                 new FunctionRevisionGatewaySourceUnavailable(
@@ -458,7 +458,7 @@ public sealed class FunctionRevisionKubernetesManager(
         }
         catch (DeploymentTargetUnavailableException exception)
         {
-            return Unavailable($"The persisted Kubernetes deployment target is unavailable ({exception.Reason}).");
+            return Unavailable($"The cluster is unavailable ({exception.Reason}).");
         }
     }
 

@@ -15,13 +15,16 @@ public sealed class TenantApiDeploymentTargetTests
     private const string Snapshot = "src/api/frontend/ui-tests/openapi.json";
 
     /// <summary>
-    ///     Names with "target" that do not mean a cluster. <c>targets</c> are the places where a connection is applied,
-    ///     listed without an identity.
+    ///     Fields with "target" in the name that do not mean a cluster. <c>targets</c> are the places where a connection is
+    ///     applied, listed without an identity.
     /// </summary>
     private static readonly string[] OtherMeanings =
     [
-        "targetAverageUtilization", "targetConcurrencyPerInstance", "targetPort", "targetRevision", "targets",
-        "targetScope", "targetTime",
+        "AdoptionBindingView.targetScope", "AutoscalingMetricDto.targetAverageUtilization",
+        "BackupOperationDto.targetTime",
+        "FunctionScalingPolicy.targetConcurrencyPerInstance", "PortMappingDto.targetPort",
+        "ResourceConnectionDto.targets",
+        "RestoreBackupBody.targetTime", "RollbackWebServiceRequestBody.targetRevision",
     ];
 
     [Fact]
@@ -41,7 +44,7 @@ public sealed class TenantApiDeploymentTargetTests
         var names = new HashSet<string>(StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
         foreach (var path in tenantPaths)
-            Collect(path.Value, schemas, visited, names);
+            Collect(path.Value, path.Name, schemas, visited, names);
 
         // An unused entry leaves the list, so it cannot hide a later field.
         Assert.Equal(OtherMeanings.Order(StringComparer.Ordinal), names.Order(StringComparer.Ordinal));
@@ -49,6 +52,7 @@ public sealed class TenantApiDeploymentTargetTests
 
     private static void Collect(
         JsonElement element,
+        string owner,
         JsonElement schemas,
         HashSet<string> visited,
         HashSet<string> names)
@@ -56,7 +60,7 @@ public sealed class TenantApiDeploymentTargetTests
         if (element.ValueKind is JsonValueKind.Array)
         {
             foreach (var item in element.EnumerateArray())
-                Collect(item, schemas, visited, names);
+                Collect(item, owner, schemas, visited, names);
             return;
         }
 
@@ -67,18 +71,21 @@ public sealed class TenantApiDeploymentTargetTests
         {
             var schema = reference.GetString()!.Split('/')[^1];
             if (visited.Add(schema))
-                Collect(schemas.GetProperty(schema), schemas, visited, names);
+                Collect(schemas.GetProperty(schema), schema, schemas, visited, names);
             return;
         }
 
         // A parameter is an object with a name and a place; a schema lists its fields in "properties".
         if (element.TryGetProperty("in", out _) && element.TryGetProperty("name", out var parameter) &&
             parameter.ValueKind is JsonValueKind.String && NamesATarget(parameter.GetString()!))
-            names.Add(parameter.GetString()!);
+            names.Add($"{owner}.{parameter.GetString()}");
         if (element.TryGetProperty("properties", out var properties) && properties.ValueKind is JsonValueKind.Object)
-            names.UnionWith(properties.EnumerateObject().Select(property => property.Name).Where(NamesATarget));
+            names.UnionWith(
+                properties.EnumerateObject()
+                    .Where(property => NamesATarget(property.Name))
+                    .Select(property => $"{owner}.{property.Name}"));
         foreach (var property in element.EnumerateObject())
-            Collect(property.Value, schemas, visited, names);
+            Collect(property.Value, owner, schemas, visited, names);
     }
 
     private static bool NamesATarget(string name) => name.Contains("target", StringComparison.OrdinalIgnoreCase);

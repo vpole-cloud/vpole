@@ -125,7 +125,7 @@ public static class ResourceDeploymentContractHttpMappings
         ResourceDeploymentReplacementTargetMismatch mismatch => Problem(
             HttpStatusCode.Conflict,
             "resource-deployments.replacement-target-mismatch",
-            "Replacement compute target does not match the deployment target",
+            "The replacement compute profile does not match the cluster",
             ("resourceId", mismatch.ResourceId)),
         ResourceDeploymentIngressConfigurationChanged changed => Problem(
             HttpStatusCode.Conflict,
