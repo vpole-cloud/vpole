@@ -129,6 +129,7 @@ internal sealed class RepositoryPipelineDriver(
                     new GitActorScopes(
                         new ProviderOverrideScopes(
                             services.GetRequiredService<IServiceScopeFactory>(),
+                            services.GetServices<IDeclarativeResourceProvider>().ToArray(),
                             customProviders)));
                 workerOverrides.Add(overrideCompiler);
             }
@@ -207,13 +208,28 @@ internal sealed class RepositoryPipelineDriver(
         [],
         RepositoryPipelineStatus.StaleExecution);
 
-    // Operation scopes resolve the provider themselves, so an overridden registry must reach them too.
+    /// <summary>
+    ///     Operation scopes resolve the provider themselves, so the provider that a test replaces must reach them too. Every
+    ///     other one comes from the operation's scope, as in production, because its commands need the actor of that scope.
+    /// </summary>
     private sealed class ProviderOverrideScopes(
         IServiceScopeFactory inner,
+        IReadOnlyCollection<IDeclarativeResourceProvider> originals,
         DeclarativeProviderRegistry providers
     ) : IServiceScopeFactory
     {
-        public IServiceScope CreateScope() => new Scope(inner.CreateScope(), providers);
+        public IServiceScope CreateScope()
+        {
+            var scope = inner.CreateScope();
+            return new Scope(
+                scope,
+                new DeclarativeProviderRegistry(
+                    scope.ServiceProvider
+                        .GetServices<IDeclarativeResourceProvider>()
+                        .Select(item => providers.Find(item.Kind) is { } custom && !originals.Contains(custom)
+                            ? custom
+                            : item)));
+        }
 
         private sealed class Scope(
             IServiceScope inner,

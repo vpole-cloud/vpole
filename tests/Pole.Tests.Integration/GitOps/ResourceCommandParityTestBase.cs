@@ -241,7 +241,7 @@ public abstract class ResourceCommandParityTestBase(
         var placement = Resource.IsWorkload ? await PlacementAsync(name) : null;
         var state = new SortedDictionary<string, string>(StringComparer.Ordinal);
         List<(string Collection, BsonDocument Filter)> documents =
-            [(Resource.Collection, new BsonDocument("_id", ObjectId.Parse(id)))];
+            [(Resource.Collection, new BsonDocument("_id", resource["_id"]))];
         if (placement is not null)
         {
             documents.Add(("ResourceDeployments", new BsonDocument("_id", ObjectId.Parse(placement.Id))));

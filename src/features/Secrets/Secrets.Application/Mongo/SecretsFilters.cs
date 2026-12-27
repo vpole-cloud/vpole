@@ -66,7 +66,9 @@ internal static class SecretFilters
 
     /// <summary>A Secret the caller can see, by its name, which is unique in the tenant without regard to case.</summary>
     internal static FilterDefinition<Secret> VisibleByName(TenantReadScope scope, string name) =>
-        Builders<Secret>.Filter.ForReadScope(scope) & Builders<Secret>.Filter.Eq(x => x.NormalizedName, name);
+        Builders<Secret>.Filter.ForReadScope(scope) & Builders<Secret>.Filter.Eq(
+            x => x.NormalizedName,
+            name.ToLowerInvariant());
 
     internal static FilterDefinition<Secret> ProviderManaged { get; }
         = Builders<Secret>.Filter.OfType<SecretManagement, ProviderManagedSecret>(x => x.Management);

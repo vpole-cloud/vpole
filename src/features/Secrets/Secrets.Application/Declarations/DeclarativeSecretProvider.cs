@@ -1,19 +1,19 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using System.Text.Json;
 using MongoDB.Driver;
+using Pole.Database;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.Secrets.Application.Commands;
 using Pole.Features.Secrets.Application.Mongo;
 using Pole.Features.Secrets.Application.References;
-using Pole.Features.Secrets.Application.Secrets;
-using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Secrets.Domain;
-using Pole.Features.Secrets.Events;
-using Pole.ResultType;
+using Pole.Mediator;
 using Pole.Workloads;
 
 namespace Pole.Features.Secrets.Application.Declarations;
@@ -36,12 +36,9 @@ internal sealed class DeclarativeSecretProvider(
     FenceIsolationScopePlanningSnapshot fencePlanningScope,
     LoadResourceRegistrationPlanningSnapshot loadRegistration,
     SecretPlanningFence planningFence,
-    AdmitResourceScopeReference admitScope,
-    IResourceRegistrar registrar,
-    MongoDeleteStoredSecret deletion,
-    StoreSecretChange publish,
-    TimeProvider clock,
-    AppendTenantAuditRecord appendAuditRecord
+    IGitOperationCommands commands,
+    IMediator mediator,
+    MongoRunTransaction transactions
 ) : ITransactionalDeclarativeResourceProvider, IDeclarativeResourceLifecycleProvider,
     IDeclarativeRegisteredResourceProvider, IDeclarativeLifecycleWarningProvider,
     IDeclarativeRegistrationOwnershipProvider, IDeclarativeAdoptionPreviewProvider
@@ -213,22 +210,25 @@ internal sealed class DeclarativeSecretProvider(
         if (!SecretLifecycleVersions.Same(((GitLifecycleResourceSnapshot)read.Value).Version, request.Expected))
             return new DeclarationPreconditionsChanged();
 
-        var result = await deletion.ExecuteAsync(
-            new DeleteStoredSecretMutation(
-                request.Authority.TenantId,
-                request.Resource.ResourceId,
-                SecretAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
-                request.Expected,
-                request.Authority),
-            session,
-            ct);
-        return result switch
-        {
-            Unit or SecretMissing => new GitLifecycleResourceRemoved(),
-            SecretBindingsRemain => new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
-            SecretReferenceRejected => new DeclarationPreconditionsChanged(),
-            SecretGitOwned => new StaleGitExecution(),
-        };
+        var current = await secrets.Find(
+                session,
+                SecretFilters.Identity(request.Authority.TenantId, request.Resource.ResourceId))
+            .SingleAsync(ct);
+        return await mediator.Send(
+                new DeleteSecret(
+                    request.Authority.TenantId,
+                    current.Name,
+                    Accepted: new AcceptedSecretVersion(current.Id, current.Revision, current.ReferenceFence)),
+                ct) switch
+            {
+                SecretCommandOutcome outcome => outcome switch
+                {
+                    SecretSaved => new GitLifecycleResourceRemoved(),
+                    SecretCommandError error => SecretGitResults.RemovalRefused(error),
+                },
+                // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+                PipelineRejected => new DeclarationReadBlocked(new GitLifecycleUnsupported()),
+            };
     }
 
     public string Kind => "Secret";
@@ -318,115 +318,65 @@ internal sealed class DeclarativeSecretProvider(
         .Find(session, SecretFilters.TechnicalName(request.TenantId, request.Name))
         .FirstOrDefaultAsync(ct))?.Id;
 
-    public Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken ct) => git.ExecuteAsync(
+    /// <summary>
+    ///     Sends the command with the IDs that Git accepted for the names. The command decides and writes. A manifest holds
+    ///     no value, so neither does the command.
+    /// </summary>
+    public Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken ct) => commands.RunAsync(
         operation,
-        async (session, token) =>
-        {
-            var context = operation.Context;
-            var spec = DeclarationJson.Read<SecretDeclaration>(operation.Declaration.Spec);
-            var owned = await AcceptedScopeAsync(operation.Input, session, token);
-            if (owned is null)
-                return new GitOperationResult(
-                    operation.ResourceId,
-                    new SecretDeclarationRejected(SecretDeclarationError.ResourceScopeUnavailable));
-
-            var groupId = owned.ResourceGroupId;
-            var current = await secrets.Find(session, SecretFilters.Identity(context.TenantId, operation.ResourceId))
-                .FirstOrDefaultAsync(token);
-            current ??= await secrets.Find(
-                    session,
-                    SecretFilters.TechnicalName(context.TenantId, operation.Declaration.Address.Name))
-                .FirstOrDefaultAsync(token);
-
-            if (current?.Management is ProviderManagedSecret)
-                return new GitOperationResult(
-                    operation.ResourceId,
-                    new SecretDeclarationRejected(SecretDeclarationError.ProviderManagedSecret));
-
-            if (current is not null && current.Id != operation.ResourceId)
-                return new GitOperationResult(
-                    operation.ResourceId,
-                    new SecretDeclarationRejected(SecretDeclarationError.ExplicitAdoptionRequired));
-
-            if (current is not null &&
-                (current.ResourceGroupId != groupId || current.IsolationScopeId != owned.IsolationScopeId))
-                return new GitOperationResult(
-                    current.Id,
-                    new SecretDeclarationRejected(SecretDeclarationError.ImmutablePlacementChange));
-
-            if (await admitScope(
-                    new AdmitResourceScopeReferenceRequest(
-                        TenantId: context.TenantId,
-                        ResourceGroupId: groupId,
-                        IsolationScopeId: owned.IsolationScopeId,
-                        Consumer: null),
-                    session: session,
-                    cancellationToken: token) is ResourceScopeReferenceUnavailable)
-                return new GitOperationResult(
-                    operation.ResourceId,
-                    new SecretDeclarationRejected(SecretDeclarationError.ResourceScopeUnavailable));
-
-            if (current is null)
-            {
-                var created = SecretFactory.CreateMetadata(
-                    operation.ResourceId,
-                    context.TenantId,
-                    groupId,
-                    owned.IsolationScopeId,
-                    operation.Declaration.Address.Name,
-                    spec.Purpose,
-                    spec.Keys,
-                    clock.GetUtcNow().UtcDateTime);
-
-                if (await registrar.RegisterAsync(
-                        new RegisterResourceRequest(
-                            TenantId: context.TenantId,
-                            ResourceGroupId: groupId,
-                            Resource: new ResourceRegistrationDescriptor(
-                                SecretResource.Type,
-                                created.Id,
-                                created.Name)),
-                        session: session,
-                        cancellationToken: token) is ResourceRegistrationMutationError)
-                    return new GitOperationResult(
-                        created.Id,
-                        new SecretDeclarationRejected(SecretDeclarationError.ResourceRegistrationUnavailable));
-
-                await secrets.InsertOneAsync(session, created, cancellationToken: token);
-                await publish(session, created, new SecretCreated(), token);
-                await appendAuditRecord(
-                    SecretAudit.CreatedRecord(created, SecretAudit.GitOps(context.SourceId, context.RunId)),
-                    session,
-                    token);
-
-                return new GitOperationResult(created.Id, Changed: true);
-            }
-
-            var transition = current.UpdateDeclaredMetadata(spec.Purpose, spec.Keys, clock.GetUtcNow().UtcDateTime);
-
-            if (transition is SecretDeclaredKeysInUse)
-                return new GitOperationResult(
-                    current.Id,
-                    new SecretDeclarationRejected(SecretDeclarationError.SecretKeysInUse));
-
-            var updated = (Secret)transition.Value;
-
-            if (updated == current)
-                return new GitOperationResult(current.Id);
-
-            await secrets.ReplaceOneAsync(
-                session,
-                SecretFilters.Identity(context.TenantId, current.Id),
-                updated,
-                cancellationToken: token);
-            await publish(session, updated, new SecretMetadataUpdated(), token);
-            if (SecretAudit.UpdatedRecord(current, updated, SecretAudit.GitOps(context.SourceId, context.RunId)) is
-                { } record)
-                await appendAuditRecord(record, session, token);
-
-            return new GitOperationResult(current.Id, Changed: true);
-        },
+        token => SendAsync(operation, token),
         ct);
+
+    private async Task<GitOperationResult> SendAsync(GitOperation operation, CancellationToken ct)
+    {
+        var read = await transactions.InvokeOutcomeAsync<ReadAcceptedSecretOutcome>(
+            async (tx, token) => tx.Commit(await ReadAcceptedAsync(operation, tx.Session, token)),
+            ct);
+        if (read is SecretDeclarationRejected rejected)
+            return new GitOperationResult(operation.ResourceId, rejected);
+        var accepted = (AcceptedSecretDeclaration)read.Value;
+
+        var spec = DeclarationJson.Read<SecretDeclaration>(operation.Declaration.Spec);
+        var keys = spec.Keys.ToImmutableHashSet(StringComparer.Ordinal);
+        IMediatorRequest<SecretCommandOutcome> command = accepted.Exists
+            ? new ConfigureSecret(
+                operation.Context.TenantId,
+                operation.Declaration.Address.Name,
+                spec.Purpose,
+                keys,
+                AcceptedSecretId: operation.ResourceId)
+            : new CreateSecret(
+                operation.Context.TenantId,
+                operation.Declaration.Address.Name,
+                spec.ResourceGroup,
+                spec.Purpose,
+                keys,
+                IsolationScope: spec.IsolationScope,
+                Accepted: new AcceptedSecretCreation(
+                    operation.ResourceId,
+                    accepted.Scope.ResourceGroupId,
+                    accepted.Scope.IsolationScopeId));
+        return SecretGitResults.OfSecret(operation, await mediator.Send(command, ct));
+    }
+
+    private async Task<ReadAcceptedSecretOutcome> ReadAcceptedAsync(
+        GitOperation operation,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        if (await AcceptedScopeAsync(operation.Input, session, ct) is not { } scope)
+            return new SecretDeclarationRejected(SecretDeclarationError.ResourceScopeUnavailable);
+
+        var current = await secrets.Find(
+                session,
+                SecretFilters.Identity(operation.Context.TenantId, operation.ResourceId))
+            .FirstOrDefaultAsync(ct);
+        // The group and the scope never change, so the command does not name them for a Secret that exists.
+        return current is null || (current.ResourceGroupId == scope.ResourceGroupId &&
+            current.IsolationScopeId == scope.IsolationScopeId)
+            ? new AcceptedSecretDeclaration(scope, current is not null)
+            : new SecretDeclarationRejected(SecretDeclarationError.ImmutablePlacementChange);
+    }
 
     public async Task<ReadCurrentDeclarationOutcome> ReadCurrentAsync(
         ReadCurrentDeclarationRequest request,
@@ -605,3 +555,10 @@ internal static class SecretLifecycleVersions
         .OrderBy(item => item.DocumentId, StringComparer.Ordinal)
         .SequenceEqual(right.Documents.OrderBy(item => item.DocumentId, StringComparer.Ordinal));
 }
+
+internal sealed record AcceptedSecretDeclaration(
+    IsolationScopePlanningSnapshot Scope,
+    bool Exists
+);
+
+internal union ReadAcceptedSecretOutcome(AcceptedSecretDeclaration, SecretDeclarationRejected);

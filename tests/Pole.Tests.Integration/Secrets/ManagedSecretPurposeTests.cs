@@ -221,7 +221,7 @@ public sealed partial class ManagedSecretIntegrationTests
         Assert.False(original.AllowsSharing);
         Assert.True(original.AllowsBinding(original.Bindings[0]));
         Assert.False(original.AllowsBinding(attemptedBinding));
-        Assert.IsType<SecretBindingSharingDenied>(original.DeclareBinding(attemptedBinding, DateTime.UtcNow).Value);
+        Assert.IsType<SecretBindingSharingDenied>(original.AddBinding(attemptedBinding, DateTime.UtcNow).Value);
 
         var downgraded = Assert.IsType<PreparedManagedSecret>(
             (await Services.GetRequiredService<PrepareManagedSecret>()(

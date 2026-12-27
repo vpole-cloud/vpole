@@ -67,6 +67,7 @@ internal sealed class DeclarativeSecretBindingProvider(
             SecretBindingDeclarationError.BindingPrerequisiteUnavailable => "BindingPrerequisiteUnavailable",
             SecretBindingDeclarationError.SecretUnavailable => "SecretUnavailable",
             SecretBindingDeclarationError.ImmutableBindingChange => "ImmutableBindingChange",
+            SecretBindingDeclarationError.BindingNameTaken => "BindingNameTaken",
             SecretBindingDeclarationError.ExplicitAdoptionRequired => "ExplicitAdoptionRequired",
             SecretBindingDeclarationError.SecretKeyUnavailable => "SecretKeyUnavailable",
             SecretBindingDeclarationError.BindingScopeUnavailable => "BindingScopeUnavailable",

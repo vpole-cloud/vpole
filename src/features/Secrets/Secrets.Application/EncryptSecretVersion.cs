@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Pole.Encryption;
+using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Domain;
 
 namespace Pole.Features.Secrets.Application;
@@ -12,7 +13,7 @@ public union EncryptSecretVersionOutcome(SecretVersion, SecretEncryptionFailed);
 
 public delegate Task<EncryptSecretVersionOutcome> EncryptSecretVersion(
     Secret secret,
-    Dictionary<string, string> values,
+    SecretValues values,
     CancellationToken ct);
 
 internal sealed class EnvelopeEncryptSecretVersion(
@@ -22,10 +23,10 @@ internal sealed class EnvelopeEncryptSecretVersion(
 {
     public async Task<EncryptSecretVersionOutcome> InvokeAsync(
         Secret secret,
-        Dictionary<string, string> values,
+        SecretValues values,
         CancellationToken ct)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(values);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(values.Reveal());
         try
         {
             var result = await encryption.EncryptAsync(

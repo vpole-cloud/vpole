@@ -12,6 +12,7 @@ using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
+using Pole.Features.Secrets.Application.Declarations;
 using Pole.Features.Secrets.Domain;
 using Pole.Tests.Integration.Infrastructure;
 using Xunit;
@@ -158,5 +159,49 @@ public sealed class LifecycleAdoptionPreviewTests(
         var owned = await Inventory.Find(item => item.SourceId == adopter.Id).SingleAsync();
         Assert.Equal(binding.Id, owned.ResourceId);
         Assert.Equal("SecretBinding", owned.Kind);
+    }
+
+    /// <summary>The name in the manifest belongs to a binding of another Secret, so the adopted one cannot get it.</summary>
+    [Fact]
+    public async Task A_binding_is_not_adopted_under_the_name_of_another_binding()
+    {
+        await Apply();
+        await Supply();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply()).Status);
+        await RetainAsManualAsync();
+        var secret = await Secrets.Find(item => item.TenantId == Data.TenantId).SingleAsync();
+        var binding = Assert.Single(secret.Bindings);
+        await Secrets.ReplaceOneAsync(
+            item => item.Id == secret.Id,
+            secret with { Bindings = [binding with { Name = binding.Id }] });
+        var other = SecretFactory.CreateMetadata(
+                Id(),
+                secret.TenantId,
+                secret.ResourceGroupId,
+                secret.IsolationScopeId,
+                "other",
+                "",
+                ["API_TOKEN"],
+                DateTime.UtcNow)
+            .Bind(binding with { Id = Id(), Name = "adopted-binding" }, DateTime.UtcNow);
+        await Secrets.InsertOneAsync(other);
+        var document = JsonNode.Parse(AdoptionManifest("SecretBinding", Snapshot()).Content)!;
+        document["metadata"]!["name"] = "adopted-binding";
+        var adopter = await AdoptionSourceAsync([new ManifestFile("binding.yaml", document.ToJsonString())]);
+
+        var outcome = await Services.GetRequiredService<GitLifecyclePreviews>()
+            .CreateAsync(
+                new CreateLifecyclePreview(
+                    new GitSourceIdentity(adopter.TenantId, adopter.Id),
+                    adopter.Revision,
+                    new GitPreviewAdoption([new GitResourceIdentity("SecretBinding", "adopted-binding", binding.Id)])),
+                default);
+
+        Assert.Equal(
+            new SecretBindingDeclarationRejected(SecretBindingDeclarationError.BindingNameTaken),
+            Assert.IsType<GitPreviewRejected>(outcome.Value).Failure);
+        Assert.Equal(
+            binding.Id,
+            Assert.Single((await Secrets.Find(item => item.Id == secret.Id).SingleAsync()).Bindings).Name);
     }
 }

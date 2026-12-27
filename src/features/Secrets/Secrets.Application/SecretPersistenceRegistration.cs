@@ -93,6 +93,9 @@ internal static class SecretPersistenceRegistration
         services.AddScoped<PersistSecretBinding>(sp => sp.GetRequiredService<MongoPersistSecretBinding>().InvokeAsync);
         services.AddScoped<MongoRemoveSecretBinding>();
         services.AddScoped<RemoveSecretBinding>(sp => sp.GetRequiredService<MongoRemoveSecretBinding>().InvokeAsync);
+        services.AddScoped<MongoNameAdoptedSecretBinding>();
+        services.AddScoped<NameAdoptedSecretBinding>(sp =>
+            sp.GetRequiredService<MongoNameAdoptedSecretBinding>().InvokeAsync);
         services.AddScoped<MongoDeleteStoredSecret>();
         services.AddScoped<DeleteStoredSecret>(sp => sp.GetRequiredService<MongoDeleteStoredSecret>().InvokeAsync);
         services.AddScoped<MongoRemoveConsumerSecretBindings>();
