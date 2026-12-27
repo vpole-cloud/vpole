@@ -34,9 +34,12 @@ export function VariableFields({
   useEffect(() => {
     // The reader who added a row wants to type its name.
     if (!added.current) return
-    list.current
-      ?.querySelector<HTMLInputElement>(`[data-row="${CSS.escape(added.current)}"] input`)
-      ?.focus()
+    const name = list.current?.querySelector<HTMLInputElement>(
+      `[data-row="${CSS.escape(added.current)}"] input`,
+    )
+    // This can be the effect of an earlier render, which does not have the row yet.
+    if (!name) return
+    name.focus()
     added.current = null
   })
   const add = (variables: { name: string; value: string }[]) =>
