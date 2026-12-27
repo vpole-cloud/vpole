@@ -7,6 +7,7 @@ using MongoDB.Driver;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Secrets.Application.Bindings;
+using Pole.Features.Secrets.Domain;
 using Pole.Features.Secrets.Primitives;
 
 namespace Pole.Features.Secrets.Application.Declarations;
@@ -59,6 +60,7 @@ internal sealed class DeclarativeSecretBindingProvider(
         CancellationToken ct) => lifecycle.RemoveAsync(request, session, ct);
 
     public string Kind => "SecretBinding";
+    public int MaximumNameLength => SecretName.MaximumLength;
 
     public string DescribeFailure(IDeclarationFailure failure) => failure switch
     {

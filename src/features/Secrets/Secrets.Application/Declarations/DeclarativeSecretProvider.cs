@@ -232,6 +232,7 @@ internal sealed class DeclarativeSecretProvider(
     }
 
     public string Kind => "Secret";
+    public int MaximumNameLength => SecretName.MaximumLength;
 
     public string DescribeFailure(IDeclarationFailure failure) => failure switch
     {

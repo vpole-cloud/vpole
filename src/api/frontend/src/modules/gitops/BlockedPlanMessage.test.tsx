@@ -312,6 +312,27 @@ describe('a stored run', () => {
     expect(view.textContent).toBe('InvalidDeclaration · app.yaml · document 2 · spec')
   })
 
+  it.each([20, 30])('states the limit of %i characters for a name', async (limit) => {
+    const view = await render(
+      <RunDiagnostics
+        activity="Active"
+        run={run({
+          diagnostics: [
+            {
+              ...reason({ code: `NameLongerThan${limit}`, resource: null }),
+              file: 'app.yaml',
+              document: 2,
+              field: 'metadata.name',
+            },
+          ],
+        })}
+      />,
+    )
+    expect(view.textContent).toBe(
+      `This name is longer than ${limit} characters. · app.yaml · document 2 · metadata.name`,
+    )
+  })
+
   it('explains an apiVersion that vPole does not know', async () => {
     const view = await render(
       <RunDiagnostics
