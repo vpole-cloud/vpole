@@ -1,0 +1,67 @@
+/* Copyright (C) 2026 Victor Shnaider and vPole contributors */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* The dialog covers the window, so the frame and the card are inside it. Nothing here is animated. */
+.introduction {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  background: none;
+}
+.introduction::backdrop {
+  background: none;
+}
+.introduction--no-frame {
+  background: var(--color-backdrop);
+}
+.introduction__frame {
+  position: absolute;
+  border-radius: var(--corner);
+  outline: 3px solid var(--color-sun);
+  /* Darkens everything around the element. */
+  box-shadow: 0 0 0 200vmax var(--color-backdrop);
+}
+.introduction__card {
+  position: absolute;
+  width: 330px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  padding: var(--space-4);
+  overflow-y: auto;
+  border: 1px solid var(--color-control);
+  border-radius: var(--corner);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+.introduction--no-frame .introduction__card {
+  inset: 0;
+  height: fit-content;
+  margin: auto;
+}
+.introduction__skip {
+  float: right;
+}
+.introduction__card small,
+.introduction__card p {
+  color: var(--color-text-soft);
+}
+.introduction__card h2 {
+  margin: var(--space-2) 0 var(--space-1);
+}
+.introduction__card p {
+  margin: 0;
+}
+.introduction__actions {
+  margin-top: var(--space-4);
+  display: flex;
+  justify-content: end;
+  gap: var(--space-2);
+}

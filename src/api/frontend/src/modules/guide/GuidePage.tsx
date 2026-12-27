@@ -3,16 +3,33 @@
 
 import { articleGroups, guideViewId } from '../../shell/articles'
 import { useAppServices } from '../../shell/AppContext'
+import { useIntroductionStart } from '../../shell/introduction'
 import { firstPlatformView } from '../../shell/viewAccess'
+import { OverviewIcon } from '../../ui/icons'
 import { PageHeader } from '../../ui/ResourcePage'
 import './guide.css'
 
 export function GuidePage() {
   const { articles, auth, navigation, tenant, views } = useAppServices()
+  const introduction = useIntroductionStart()
   const platformView = firstPlatformView(views, { auth, tenant })
   return (
     <div className="page">
       <PageHeader title="Guide" />
+      {introduction && (
+        <button
+          type="button"
+          className="guide-start"
+          aria-haspopup="dialog"
+          onClick={introduction.start}
+        >
+          <OverviewIcon />
+          <span>
+            <strong>See how the console works</strong>
+            <small>A few short steps, nothing is created</small>
+          </span>
+        </button>
+      )}
       <div className="guide-groups">
         {articleGroups.map((group) => {
           const items = articles.filter((article) => article.group === group)
@@ -42,8 +59,8 @@ export function GuidePage() {
             </>
           ) : (
             <>
-              To run something in vPole, you need a tenant. Ask an owner of a tenant to invite you.{' '}
-              <a href="/">Check for a tenant</a>
+              To run something in vPole or to see how the console works, you need a tenant. Ask an
+              owner of a tenant to invite you. <a href="/">Check for a tenant</a>
             </>
           )}
         </p>

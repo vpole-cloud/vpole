@@ -1,6 +1,41 @@
 /* Copyright (C) 2026 Victor Shnaider and vPole contributors */
 /* SPDX-License-Identifier: AGPL-3.0-only */
 
+.guide-start {
+  /* As wide as a group of articles below it. */
+  width: calc(50% - var(--space-5) / 2);
+  padding: var(--space-5);
+  display: flex;
+  align-items: start;
+  gap: var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner);
+  color: var(--color-link);
+  background: var(--color-surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.guide-start:hover {
+  border-color: var(--color-control);
+}
+.guide-start span {
+  display: grid;
+  gap: 2px;
+}
+.guide-start strong {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.guide-start small {
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
+}
+@media (max-width: 1000px) {
+  .guide-start {
+    width: 100%;
+  }
+}
 .guide-groups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));

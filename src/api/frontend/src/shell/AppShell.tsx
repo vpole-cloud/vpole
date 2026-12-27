@@ -19,6 +19,8 @@ import { guideViewId } from './articles'
 import { Button, ConfirmationDialog, EmptyState, Notice } from '../ui/components'
 import { LogoMark } from '../ui/Logo'
 import type { AppRegistry, AppServices, AppView } from './contracts'
+import { Introduction } from './Introduction'
+import { IntroductionContext, shellPart, useIntroduction } from './introduction'
 import { NoTenantPage } from './NoTenantPage'
 import type { PageRoute } from './routes'
 import { SearchPalette } from './SearchPalette'
@@ -105,6 +107,8 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     pending,
     setPending,
   } = useConsoleNavigation(registry, scopeKey, clearNotification)
+  const introduction = useIntroduction(auth.userId, `${scopeKey}:${page}`)
+  const introducing = Boolean(introduction.shown)
   const selectTenant = (id: string, keepPage = false) => {
     if (id === activeTenant?.id) return
     runGuarded(() => {
@@ -155,12 +159,14 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     const shortcut = (event: KeyboardEvent) => {
       if (activeTenant && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
+        // Search would open above the introduction.
+        if (introducing) return
         setSearchOpen((current) => !current)
       }
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [activeTenant])
+  }, [activeTenant, introducing])
 
   const services: AppServices = {
     auth,
@@ -271,6 +277,7 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
                 onClick={() => setSearchOpen(true)}
                 aria-label="Search and commands"
                 aria-keyshortcuts="Control+k Meta+k"
+                {...shellPart('search')}
               >
                 <SearchIcon />
                 <span>Search</span>
@@ -284,6 +291,7 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
                   className="app-shell__link"
                   href={navigation.href(id)}
                   aria-current={id === view?.id ? 'page' : undefined}
+                  {...shellPart(`view-${id}`)}
                 >
                   <place.icon />
                   <span>{label}</span>
@@ -355,7 +363,9 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
                     </div>
                   }
                 >
-                  <RoutedPage view={view} route={route} />
+                  <IntroductionContext value={activeTenant ? introduction.start : null}>
+                    <RoutedPage view={view} route={route} />
+                  </IntroductionContext>
                 </Suspense>
               </ModuleViewBoundary>
             )}
@@ -373,6 +383,15 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
           >
             <p>Your changes in {dirtyLabels.join(', ')} will be lost.</p>
           </ConfirmationDialog>
+        )}
+        {introduction.shown && (
+          <Introduction
+            steps={introduction.shown.steps}
+            index={introduction.shown.index}
+            onMove={introduction.move}
+            onClose={introduction.close}
+            onFinish={introduction.finish}
+          />
         )}
         {searchOpen && activeTenant && (
           <SearchPalette key={scopeKey} registry={registry} onClose={() => setSearchOpen(false)} />

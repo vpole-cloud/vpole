@@ -4,6 +4,7 @@
 import { Children, cloneElement, isValidElement, useEffect, useId, useRef } from 'react'
 import type { ComponentProps, HTMLAttributes, ReactElement, ReactNode } from 'react'
 import { AttentionIcon, CheckIcon, UpdatingIcon } from './icons'
+import { useModalDialog } from './useModalDialog'
 
 export function Button({
   variant = 'default',
@@ -280,16 +281,7 @@ export function ConfirmationDialog({
   const dialog = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const titleId = useId()
-  useEffect(() => {
-    const element = dialog.current!
-    const previousFocus = document.activeElement as HTMLElement | null
-    element.showModal()
-    cancel.current?.focus()
-    return () => {
-      element.close()
-      previousFocus?.focus()
-    }
-  }, [])
+  useModalDialog(dialog, cancel)
   useEffect(() => {
     // A button that is disabled while the action runs loses the focus, and the next Tab would leave the page.
     if (!busy && !dialog.current!.contains(document.activeElement)) cancel.current?.focus()
