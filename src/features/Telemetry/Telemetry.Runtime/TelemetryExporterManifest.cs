@@ -64,7 +64,8 @@ public static class TelemetryExporterManifest
                                            """;
 
     /// <summary>
-    ///     The collector starts when the network policy of the pod is in effect. The API server shows it: it always listens,
+    ///     The collector starts when the network policy of the pod is in effect. On K3s a new pod runs before its rules
+    ///     exist, and a connection from that time stays open. The API server shows it: it always listens,
     ///     and the policy does not allow it. If it still answers, for example because its public address is not in the
     ///     cluster settings, the exporter does not start. The answer of the DNS server proves that the network of the pod
     ///     works, so that a closed port means the policy. It is asked for a name of the cluster, which it knows itself.
@@ -82,6 +83,7 @@ public static class TelemetryExporterManifest
                                              echo "Waiting: the API server is still reachable."
                                            else
                                              closed=$((closed + 1))
+                                             echo "Closed: check $closed of 3."
                                            fi
                                            sleep 1
                                          done

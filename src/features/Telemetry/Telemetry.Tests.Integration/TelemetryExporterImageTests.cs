@@ -246,6 +246,7 @@ public sealed class TelemetryExporterImageTests
     [Fact]
     public async Task The_collector_waits_until_the_api_server_is_closed()
     {
+        const string closed = "Closed: check 1 of 3.\nClosed: check 2 of 3.\nClosed: check 3 of 3.";
         var waiting = TelemetryExporterManifest.BuildStatefulSet(
                 new TelemetryExporterOptions().ToSettings(),
                 1,
@@ -277,11 +278,11 @@ public sealed class TelemetryExporterImageTests
 
         // It closes while the pod waits.
         await ShellAsync("(sleep 3; killall nc) >/dev/null 2>&1 &");
-        Assert.Equal((0, "Waiting: the API server is still reachable."), await WaitAsync(30));
+        Assert.Equal((0, $"Waiting: the API server is still reachable.\n{closed}"), await WaitAsync(30));
 
         // Closed from the beginning, and an address that drops everything.
-        Assert.Equal((0, ""), await WaitAsync(30));
-        Assert.Equal((0, ""), await WaitAsync(30, "KUBERNETES_SERVICE_HOST=192.0.2.1 "));
+        Assert.Equal((0, closed), await WaitAsync(30));
+        Assert.Equal((0, closed), await WaitAsync(30, "KUBERNETES_SERVICE_HOST=192.0.2.1 "));
 
         async Task<string> ShellAsync(string command)
         {

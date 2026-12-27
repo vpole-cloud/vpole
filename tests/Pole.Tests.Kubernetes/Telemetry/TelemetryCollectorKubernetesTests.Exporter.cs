@@ -131,6 +131,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
             NullLogger<TelemetryExporterReconciler>.Instance);
         await RollOutAsync(reconciler, ct);
         Record(Fact.ExporterStartedByReconciler, 1);
+        var waits = await ReadNetworkWaitsAsync(export, ct);
 
         await CreateScriptAsync(collector, "client.py", ct);
         await CreatePodAsync(
@@ -168,15 +169,11 @@ public sealed partial class TelemetryCollectorKubernetesTests
         // What has arrived decides. The errors of the exporter below only explain it.
         var arrived = last.Count(ClosedToken) + last.Count(RedirectedToClosedToken);
         Record(Fact.RequestsToClosedAddresses, arrived);
-        var waits = 0;
-        for (var index = 0; index < TelemetryExporterManifest.Replicas; index++)
-            waits += (await ReadLogAsync(
-                    export,
-                    $"{TelemetryExporterManifest.Name}-{index}",
-                    TelemetryExporterManifest.NetworkContainer,
-                    ct)).Split('\n')
-                .Count(line => line.StartsWith("Waiting: ", StringComparison.Ordinal));
-        Record(Fact.WaitsForNetworkPolicy, waits);
+        waits.AddRange(await ReadNetworkWaitsAsync(export, ct));
+        Record(Fact.WaitsForNetworkPolicy, waits.Sum(wait => wait.Open));
+        Record(Fact.LongestSecondsUntilNetworkPolicy, waits.Max(wait => wait.Seconds));
+        Record(Fact.MostChecksUntilFirstClosed, waits.Max(wait => wait.FirstClosed));
+        Record(Fact.OpenChecksAfterFirstClosed, waits.Sum(wait => wait.OpenAfterClosed));
         Assert.Equal(0, arrived);
         // Also the pods that started while data was waiting for them.
         attempts += await AssertNeverConnectedAsync(export, closedRoutes, ct);
@@ -489,6 +486,33 @@ public sealed partial class TelemetryCollectorKubernetesTests
         throw await CreateTimeoutExceptionAsync("The exporter did not try every closed address.");
     }
 
+    /// <summary>How each pod of the exporter waited for its network policy.</summary>
+    private async Task<List<NetworkWait>> ReadNetworkWaitsAsync(string namespaceName, CancellationToken ct)
+    {
+        var waits = new List<NetworkWait>();
+        for (var index = 0; index < TelemetryExporterManifest.Replicas; index++)
+        {
+            var name = $"{TelemetryExporterManifest.Name}-{index}";
+            var pod = await Kubernetes.CoreV1.ReadNamespacedPodAsync(name, namespaceName, cancellationToken: ct);
+            var finished = pod.Status.InitContainerStatuses
+                .Single(status => status.Name == TelemetryExporterManifest.NetworkContainer)
+                .State.Terminated;
+            var closed = (await ReadLogAsync(namespaceName, name, TelemetryExporterManifest.NetworkContainer, ct))
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.StartsWith("Closed: ", StringComparison.Ordinal))
+                .ToArray();
+            var first = Array.IndexOf(closed, true);
+            waits.Add(
+                new NetworkWait(
+                    (long)(finished.FinishedAt!.Value - finished.StartedAt!.Value).TotalSeconds,
+                    first + 1,
+                    closed.Count(item => !item),
+                    closed.Skip(first).Count(item => !item)));
+        }
+
+        return waits;
+    }
+
     private async Task<string> ReadLogAsync(
         string namespaceName,
         string pod,
@@ -554,6 +578,17 @@ public sealed partial class TelemetryCollectorKubernetesTests
                     SinkState.Json)!);
         return new Endpoints(states[0].Now, [.. states.SelectMany(state => state.Requests)]);
     }
+
+    /// <param name="Seconds">From the start to the end of the container. Kubernetes gives whole seconds.</param>
+    /// <param name="FirstClosed">The number of the first check that found the API server closed.</param>
+    /// <param name="Open">Checks that found it open, or no DNS server.</param>
+    /// <param name="OpenAfterClosed">Those of them that came after a closed one.</param>
+    private sealed record NetworkWait(
+        long Seconds,
+        int FirstClosed,
+        int Open,
+        int OpenAfterClosed
+    );
 
     private sealed record TestEndpoint(
         string Namespace,

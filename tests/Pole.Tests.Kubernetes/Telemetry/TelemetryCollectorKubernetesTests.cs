@@ -890,6 +890,9 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         /// <summary>A sum of <see cref="ConnectionErrors" />.</summary>
         ErrorsOfClosedAddresses = 28,
         WaitsForNetworkPolicy = 29,
+        LongestSecondsUntilNetworkPolicy = 30,
+        MostChecksUntilFirstClosed = 31,
+        OpenChecksAfterFirstClosed = 32,
     }
 
     [Flags]

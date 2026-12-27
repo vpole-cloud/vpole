@@ -20950,6 +20950,7 @@
           "CertificatesMissing",
           "AgentNotReady",
           "ReceiverNotReady",
+          "ExporterNetworkOpen",
           "ExporterNotReady",
           "DestinationsLeftOut"
         ]
