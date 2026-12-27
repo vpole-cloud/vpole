@@ -18,8 +18,8 @@ const secretProblems: Record<string, string> = {
   'secrets.git-owned': 'Git manages this. Change it in its Git source.',
   'secrets.not-found': 'This secret was not found in the tenant.',
   'secrets.name-already-exists': 'Another secret in this tenant already has this name.',
-  'secrets.reference-rejected':
-    'The selected resource, group or isolation scope is no longer available. Select another one.',
+  'secrets.scope-unavailable':
+    'The selected group or isolation scope is no longer available. Select another one.',
   'secrets.encryption-unavailable':
     'vPole cannot encrypt values at the moment. Nothing was saved. Try again later.',
   'secrets.version-changed': 'The secret was changed in the meantime. Check it and try again.',
@@ -188,7 +188,7 @@ export const createSecret = (
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
-) => secretRequest<SecretMetadata>(base, '/', token, tenantId, signal, 'POST', input)
+) => secretRequest<SavedSecret>(base, '/', token, tenantId, signal, 'POST', input)
 /** The version of a secret that a person saw, as a condition of a change: another one answers 412. */
 type ReadSecret = Pick<SecretMetadata, 'id' | 'name' | 'revision'>
 const versionOf = ({ id, revision }: ReadSecret) => `"${id}.${revision}"`

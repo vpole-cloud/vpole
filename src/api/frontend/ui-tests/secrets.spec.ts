@@ -173,7 +173,10 @@ const world = (api: FakePoleApi, changes: Record<string, unknown> = {}) => {
       : [],
   }))
   api.json('GET', '/api/v1/audit-records/resource', auditPage([]))
-  api.on('POST', '/api/v1/secrets', () => ({ status: 201, body: secret }))
+  api.on('POST', '/api/v1/secrets', () => ({
+    status: 201,
+    body: { id: secret.id, revision: secret.revision },
+  }))
   const save = (changes: Record<string, unknown> = {}) => {
     secret = { ...secret, ...changes, revision: secret.revision + 1 }
     return { id: secret.id, revision: secret.revision }
@@ -222,8 +225,11 @@ test('the keyboard is enough to create a secret, and Back leaves its page', asyn
   await expect(page).toHaveURL('/secrets/secret-db')
   await expect(main.getByRole('heading', { name: 'database', exact: true })).toBeVisible()
   const [{ body }] = api.requestsTo('POST', '/api/v1/secrets')
-  expect(body).toMatchObject({
+  expect(body).toEqual({
     name: 'database',
+    purpose: '',
+    resourceGroup: 'Applications',
+    isolationScope: expect.any(String),
     values: { DATABASE_PASSWORD: 'not-a-real-value' },
   })
   expect(await kept(page)).not.toContain('not-a-real-value')

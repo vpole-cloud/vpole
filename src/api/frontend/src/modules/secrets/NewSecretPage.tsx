@@ -7,6 +7,12 @@ import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryDat
 import { eligibilityKeys } from '../../data/queryKeys'
 import { isBlocking, requirement, type Requirement } from '../../data/requirements'
 import { useRequestedGroup } from '../../data/useRequestedGroup'
+import {
+  isResourceName,
+  resourceNameMaximumLength,
+  resourceNamePattern,
+  resourceNameRule,
+} from '../../data/resourceName'
 import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
@@ -119,9 +125,16 @@ function NewSecretForm() {
         event.preventDefault()
         if (mutation.busy || !stillEntered()) return
         const error = validateValues(values.rows)
-        if (!allowed || !name.trim() || error) {
+        const groupName = groups.items.find((item) => item.id === group)?.name
+        const scopeName = activeScopes.find((item) => item.id === isolation)?.name
+        if (!allowed || !groupName || !scopeName || !isResourceName(name) || error) {
           if (!allowed) setMoreOpen(true)
-          setValidation(error || 'Complete the required fields and select available values.')
+          setValidation(
+            error ||
+              (allowed
+                ? `Name: ${resourceNameRule}`
+                : 'Complete the required fields and select available values.'),
+          )
           return
         }
         setValidation('')
@@ -131,10 +144,10 @@ function NewSecretForm() {
               createSecret(
                 api.baseUrl,
                 {
-                  name: name.trim(),
+                  name,
                   purpose: purpose.trim(),
-                  resourceGroupId: group,
-                  isolationScopeId: isolation,
+                  resourceGroup: groupName,
+                  isolationScope: scopeName,
                   values: Object.fromEntries(values.rows.map((row) => [row.key, row.value])),
                 },
                 origin.credential(),
@@ -166,11 +179,14 @@ function NewSecretForm() {
           <h2 className="panel__title">Secret</h2>
           <RequiredFieldsNote />
           <div className="field-pair">
-            <Field label="Name">
+            <Field label="Name" hint={resourceNameRule}>
               <input
                 className="field__control"
                 required
-                maxLength={200}
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={resourceNameMaximumLength}
+                pattern={resourceNamePattern}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
@@ -262,7 +278,7 @@ function NewSecretForm() {
           <div>
             <dt>Secret</dt>
             <dd>
-              {name.trim() || 'No name yet,'} in{' '}
+              {name || 'No name yet,'} in{' '}
               {groups.items.find((item) => item.id === group)?.name ?? 'no group yet'}
             </dd>
           </div>

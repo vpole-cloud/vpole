@@ -132,7 +132,7 @@ beforeEach(() => {
     const url = new URL(String(input), 'http://localhost')
     if (url.pathname.endsWith('/secrets/'))
       return init?.method === 'POST'
-        ? json(secret)
+        ? json({ id: secret.id, revision: 1 })
         : json({
             items: [secret],
             nextCursor: url.searchParams.has('after') ? null : 'next-cursor',
@@ -414,9 +414,13 @@ it('creates write-only values, persists only navigation and clears a hidden form
       .click(),
   )
   expect(requiredLabels(container)).toEqual([...required, 'Isolation scope'])
-  await fill('Name', 'new-key')
+  await fill('Name', 'New key')
   await fill('Key 1', 'password')
   await fill('Value 1', 'private-canary')
+  await submit()
+  expect(text()).toContain('Name: Up to 30 lowercase letters, digits or hyphens.')
+  expect(writes()).toHaveLength(0)
+  await fill('Name', 'new-key')
   expect(field('Value 1').type).toBe('password')
   expect(JSON.stringify(localStorage)).not.toContain('private-canary')
   expect(window.location.search).not.toContain('private-canary')
@@ -438,8 +442,8 @@ it('creates write-only values, persists only navigation and clears a hidden form
   ).toEqual({
     name: 'new-key',
     purpose: '',
-    resourceGroupId: 'group',
-    isolationScopeId: 'scope',
+    resourceGroup: 'Applications',
+    isolationScope: 'Production',
     values: { password: 'private-canary' },
   })
   expect(container.querySelector('input[type=password]')).toBeNull()
@@ -786,8 +790,8 @@ it('offers groups from later choice pages and submits their selected isolation s
   await submit()
   const write = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
   expect(JSON.parse(String(write[1]?.body))).toMatchObject({
-    resourceGroupId: 'group2',
-    isolationScopeId: 'scope2',
+    resourceGroup: 'Secondary',
+    isolationScope: 'Secondary default',
   })
 })
 
@@ -1213,6 +1217,6 @@ it('opens the secret whose creation finished while the person was away', async (
   await leaveWindow()
   await wait(6 * minutes)
   expect(field('Value 1').value).toBe('')
-  await act(async () => answer(new Response(JSON.stringify(secret))))
+  await act(async () => answer(new Response(JSON.stringify({ id: 'secret', revision: 1 }))))
   expect(window.location.pathname).toBe('/secrets/secret')
 })

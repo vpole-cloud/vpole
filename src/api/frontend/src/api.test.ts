@@ -38,8 +38,8 @@ describe('shared inventory API', () => {
       {
         name: 'app',
         purpose: '',
-        resourceGroupId: 'group',
-        isolationScopeId: 'scope',
+        resourceGroup: 'group',
+        isolationScope: 'scope',
         values: { token: 'private-canary' },
       },
       'bearer',
