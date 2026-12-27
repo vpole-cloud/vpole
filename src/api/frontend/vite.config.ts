@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { configDefaults, defineConfig } from 'vitest/config'
+import { articles } from './scripts/articles.ts'
 import { sandbox } from './sandbox/vitePlugin.ts'
 import { rejectTestModules } from './scripts/assertProductionBundle.mjs'
 
@@ -44,7 +45,7 @@ const modePlugins = (mode: string, command: 'build' | 'serve') => {
 
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => ({
-  plugins: [react(), ...modePlugins(mode, command)],
+  plugins: [react(), articles(), ...modePlugins(mode, command)],
   test: {
     setupFiles: ['./src/test/setup.ts'],
     // Playwright owns ui-tests; see playwright.config.ts.

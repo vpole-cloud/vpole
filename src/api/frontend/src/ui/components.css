@@ -337,7 +337,7 @@ form:not([class]) > * + * {
   max-width: 52ch;
   margin: 0;
 }
-.list-message > .button {
+.list-message > :is(.button, .list-message__article) {
   margin-top: var(--space-3);
 }
 /* The panel around a list already has a border. */

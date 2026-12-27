@@ -173,6 +173,8 @@ function Frame({ query }: { query?: { text: string; pageNumber: number } }) {
     theme: { value: 'light', set: () => {} },
     notifications: { publish: () => {} },
     resourceTypes: registry.resourceTypes,
+    views: [],
+    articles: [],
   }
   return (
     <AppContext.Provider value={services}>

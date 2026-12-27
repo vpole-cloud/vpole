@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useResourceSearch } from '../modules/platform/useResourceSearch'
 import { Button, Notice } from '../ui/components'
+import { guideViewId } from './articles'
 import { useAppServices } from './AppContext'
 import type { AppRegistry } from './contracts'
 
@@ -40,6 +41,10 @@ export function SearchPalette({
       (view.access !== 'tenant' || services.tenant.active) &&
       view.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
   )
+  const typed = query.trim().toLocaleLowerCase()
+  const articles = registry.articles.filter(({ title, summary, words = [] }) =>
+    [title, summary, ...words].some((text) => text.toLocaleLowerCase().includes(typed)),
+  )
   const items = [
     ...hits.map((hit) => ({
       id: `resource:${hit.resourceTypeId}:${hit.sourceId}`,
@@ -59,6 +64,12 @@ export function SearchPalette({
       label: `Open ${view.label.toLocaleLowerCase()}`,
       detail: 'View',
       run: () => navigation.goTo(view.id),
+    })),
+    ...articles.map(({ id, title }) => ({
+      id: `article:${id}`,
+      label: title,
+      detail: 'Article',
+      run: () => navigation.goTo(guideViewId, id),
     })),
   ]
   const active = Math.min(selected, Math.max(0, items.length - 1))

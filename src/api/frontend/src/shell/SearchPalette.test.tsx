@@ -18,6 +18,7 @@ vi.mock('../api', () => ({ searchResources: vi.fn() }))
 const search = vi.mocked(searchResources)
 const openResource = vi.fn()
 const runCommand = vi.fn()
+const goTo = vi.fn()
 let root: Root
 let container: HTMLDivElement
 const close = vi.fn()
@@ -43,6 +44,17 @@ const registry = createAppRegistry([
         viewId: 'widgets',
         available: ({ tenant }) => tenant.can(widgetWrite),
         run: runCommand,
+      },
+    ],
+    articles: [
+      {
+        id: 'about-widgets',
+        title: 'Gadgets',
+        summary: 'Small parts',
+        group: 'Basics',
+        viewId: 'widgets',
+        words: ['Cogwheel'],
+        load: () => Promise.reject(new Error('Not used.')),
       },
     ],
   },
@@ -79,7 +91,7 @@ function services(id = 'alpha', canWrite = true, token = 'token'): AppServices {
       route: { kind: 'list', viewId: 'widgets' },
       href: () => '',
       search: '',
-      goTo: vi.fn(),
+      goTo,
       setSearch: vi.fn(),
       openResource,
       resourceHref: vi.fn(),
@@ -88,6 +100,8 @@ function services(id = 'alpha', canWrite = true, token = 'token'): AppServices {
     theme: { value: 'light', set: vi.fn() },
     notifications: { publish: vi.fn() },
     resourceTypes: registry.resourceTypes,
+    views: [],
+    articles: [],
   }
 }
 function render(id = 'alpha', canWrite = true, token = 'token') {
@@ -270,4 +284,14 @@ it('retains accumulated results on token refresh and uses the refreshed token fo
   expect(
     [...container.querySelectorAll('[role="option"] strong')].map((item) => item.textContent),
   ).toEqual(['first', 'second'])
+})
+
+it.each(['gadget', 'small PARTS', 'cogwheel'])('finds an article by “%s”', async (query) => {
+  search.mockResolvedValue(page([]))
+  await act(async () => render())
+  await type(query)
+  const options = [...container.querySelectorAll<HTMLElement>('[role=option]')]
+  expect(options.map((option) => option.textContent)).toEqual(['GadgetsArticle'])
+  await act(async () => options[0].click())
+  expect(goTo).toHaveBeenCalledWith('guide', 'about-widgets')
 })

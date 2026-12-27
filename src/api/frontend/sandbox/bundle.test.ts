@@ -6,6 +6,7 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { build } from 'vite'
 import { expect, test } from 'vitest'
+import { articles } from '../scripts/articles'
 import { rejectTestModules } from '../scripts/assertProductionBundle.mjs'
 
 const root = join(import.meta.dirname, '..')
@@ -18,6 +19,7 @@ const bundle = (code: string) =>
     envFile: false,
     logLevel: 'silent',
     plugins: [
+      articles(),
       rejectTestModules(root),
       {
         name: 'entry',

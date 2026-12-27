@@ -17,6 +17,7 @@ import { TestAppShell } from '../../test/tenantAccess'
 import { overrideTenantAccess, withTenantAccess } from '../../test/tenantAccessFetch'
 import { accessFor } from '../../test/permissionCatalog'
 import { createAppRegistry } from '../../shell/moduleRegistry'
+import { guideModule } from '../guide/GuideModule'
 import { webServicesModule } from './WebServicesModule'
 import { NewWebServicePage } from './NewWebServicePage'
 import { WebServicePage } from './WebServicePage'
@@ -24,6 +25,7 @@ import { WebServicesListPage } from './WebServicesListPage'
 import type { IsolationScope, WebService, WebServiceDeployment } from '../../types'
 
 const registry = createAppRegistry([
+  guideModule,
   {
     ...webServicesModule,
     views: webServicesModule.views.map((view) => ({

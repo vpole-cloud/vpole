@@ -5,7 +5,9 @@ import { DiskIcon, FolderIcon, GlobeIcon, OverviewIcon, PlugIcon } from '../../u
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { accessDenied } from '../../shell/permissions'
+import { publicAddressesArticle } from '../domains/article'
 import { domainPermissions } from '../domains/permissions'
+import { resourceGroupsArticle } from '../resource-groups/article'
 import { groupSections } from '../resource-groups/pages'
 import { resourceGroupPermissions } from '../resource-groups/permissions'
 import { gitProviderPermissions } from './permissions'
@@ -60,6 +62,7 @@ export const resourceGroupsModule: AppModule = {
       access: 'tenant',
     },
   ],
+  articles: [resourceGroupsArticle],
   resourceTypes: [
     { id: 'pole/resource-group', label: 'Resource group', viewId: 'resource-groups' },
   ],
@@ -77,6 +80,7 @@ export const resourceGroupsModule: AppModule = {
 }
 export const domainsModule: AppModule = {
   id: 'domains',
+  articles: [publicAddressesArticle],
   views: [
     {
       id: 'domains',

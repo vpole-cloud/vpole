@@ -627,6 +627,43 @@ describe('app module composition', () => {
     ).toThrow('references missing view missing')
   })
 
+  it('rejects an article with a repeated or reserved ID, or about a missing view', () => {
+    const article = (id: string, viewId = 'articles') => ({
+      id,
+      title: id,
+      summary: id,
+      group: 'Basics' as const,
+      viewId,
+      load: () => Promise.reject(new Error('Not used.')),
+    })
+    const register =
+      (...articles: ReturnType<typeof article>[]) =>
+      () =>
+        createAppRegistry([
+          {
+            id: 'articles',
+            views: [
+              {
+                id: 'articles',
+                label: 'Articles',
+                path: '/articles',
+                navigation: inMenu,
+                component: () => null,
+                access: 'authenticated',
+              },
+            ],
+            articles,
+          },
+        ])
+    expect(register(article('one'), article('two'))).not.toThrow()
+    expect(register(article('one'), article('one'))).toThrow(
+      'Duplicate app article identifier: one',
+    )
+    expect(register(article('one', 'missing'))).toThrow('references missing view missing')
+    for (const id of ['new', 'create', 'catalog', 'One', 'a/b'])
+      expect(register(article(id))).toThrow(`invalid identifier: ${id}`)
+  })
+
   it('rejects a view within one that has no entry in the menu', () => {
     const within = (id: string, outer: string) => ({
       id,

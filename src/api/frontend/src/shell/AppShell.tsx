@@ -15,7 +15,9 @@ import {
 import type { useTenants } from '../hooks/useTenants'
 import { useTenantAccess } from '../hooks/useTenantAccess'
 import { AppContext } from './AppContext'
+import { guideViewId } from './articles'
 import { Button, ConfirmationDialog, EmptyState, Notice } from '../ui/components'
+import { LogoMark } from '../ui/Logo'
 import type { AppRegistry, AppServices, AppView } from './contracts'
 import { NoTenantPage } from './NoTenantPage'
 import type { PageRoute } from './routes'
@@ -27,6 +29,7 @@ import { TenantMenu } from './TenantMenu'
 import { initialTheme, showTheme, storeTheme } from './theme'
 import { UserMenu } from './UserMenu'
 import { MenuIcon, SearchIcon } from '../ui/icons'
+import { firstPlatformView, viewAvailable } from './viewAccess'
 import { ModuleViewBoundary } from './ModuleViewBoundary'
 import { clickedConsoleHref, useConsoleNavigation } from './useConsoleNavigation'
 
@@ -107,13 +110,15 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     runGuarded(() => {
       clearNotification()
       tenants.selectTenant(id)
-      // A resource belongs to one tenant, so its page is left for the list.
-      if (!keepPage && 'viewId' in route) write(navigation.href(route.viewId))
+      // A resource belongs to one tenant, so its page is left for the list. An article belongs to none.
+      if (!keepPage && 'viewId' in route && view?.access !== 'authenticated')
+        write(navigation.href(route.viewId))
     })
   }
   // Permissions come only from the API's effective access; a role name never authorizes an action.
   const tenantContext: AppServices['tenant'] = {
     active: activeTenant,
+    none: Boolean(tenants.none),
     can: access.can,
     accessUnknown: access.unknown,
     others: tenants.items.filter((tenant) => tenant.id !== activeTenant?.id),
@@ -123,7 +128,8 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
   // that opened it is gone. The first tenant of a session arrives after the page and changes nothing.
   const tenantId = activeTenant?.id
   const shown = useRef({ page, tenantId })
-  useEffect(() => {
+  // Before the effects of the page, which can then show another place, such as a section of an article.
+  useLayoutEffect(() => {
     const previous = shown.current
     shown.current = { page, tenantId }
     if (previous.page === page && (!previous.tenantId || previous.tenantId === tenantId)) return
@@ -164,9 +170,9 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     theme: { value: theme, set: setTheme },
     notifications: { publish },
     resourceTypes: registry.resourceTypes,
+    views: registry.views,
+    articles: registry.articles,
   }
-  // Hides unusable views from navigation; a deep link still opens the view, which explains access.
-  const viewAvailable = (item: AppView) => item.available?.({ auth, tenant: tenantContext }) ?? true
   const permitted = view && (view.access === 'authenticated' || (!zeroTenantAccess && activeTenant))
   const commands = permitted
     ? registry.commands.filter(
@@ -191,15 +197,15 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     open(href)
   }
   if (noTenantPage) {
-    const platformView = auth.isPlatformAdmin
-      ? registry.views.find((item) => item.access === 'authenticated' && viewAvailable(item))
-      : undefined
+    const platformView = firstPlatformView(registry.views, { auth, tenant: tenantContext })
+    const guide = registry.views.find((item) => item.id === guideViewId)
     return (
       <div onClick={openLink}>
         <NoTenantPage
           email={auth.email}
           none={noTenantPage}
           platformHref={platformView && navigation.href(platformView.id)}
+          guideHref={guide && navigation.href(guide.id)}
           onSignOut={() => runGuarded(auth.logout)}
         />
       </div>
@@ -209,7 +215,10 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
   const sideNav = (
     <SideNav
       views={registry.views.filter(
-        (item) => (!zeroTenantAccess || item.access !== 'tenant') && viewAvailable(item),
+        // Hides unusable views; a deep link still opens the view, which explains access.
+        (item) =>
+          (!zeroTenantAccess || item.access !== 'tenant') &&
+          viewAvailable(item, { auth, tenant: tenantContext }),
       )}
       current={view}
       href={navigation.href}
@@ -225,25 +234,35 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     />
   )
 
+  // Without a tenant only the platform pages are left for the menu.
+  const menu = !zeroTenantAccess || auth.isPlatformAdmin
+
   return (
     <AppContext.Provider value={services}>
-      <div className="app-shell" onClick={openLink}>
+      <div className={`app-shell${menu ? '' : ' app-shell--no-menu'}`} onClick={openLink}>
         <a className="skip-link" href="#app-content">
           Skip to content
         </a>
-        <aside className="app-shell__side-nav">{sideNav}</aside>
-        {menuOpen && <NavigationDrawer onClose={closeMenu}>{sideNav}</NavigationDrawer>}
+        {menu && <aside className="app-shell__side-nav">{sideNav}</aside>}
+        {menu && menuOpen && <NavigationDrawer onClose={closeMenu}>{sideNav}</NavigationDrawer>}
         <div className="app-shell__workspace">
           <header className="app-shell__top-band">
-            <button
-              type="button"
-              className="button app-shell__menu-button"
-              aria-haspopup="dialog"
-              onClick={() => setMenuOpen(true)}
-            >
-              <MenuIcon />
-              Menu
-            </button>
+            {menu ? (
+              <button
+                type="button"
+                className="button app-shell__menu-button"
+                aria-haspopup="dialog"
+                onClick={() => setMenuOpen(true)}
+              >
+                <MenuIcon />
+                Menu
+              </button>
+            ) : (
+              <a className="app-shell__brand" href="/">
+                <LogoMark />
+                vPole
+              </a>
+            )}
             <span className="app-shell__tenant">{activeTenant?.name}</span>
             {activeTenant && (
               <button
@@ -257,6 +276,19 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
                 <span>Search</span>
                 <kbd>⌘/Ctrl K</kbd>
               </button>
+            )}
+            {registry.views.map(({ id, label, navigation: place }) =>
+              'topBar' in place ? (
+                <a
+                  key={id}
+                  className="app-shell__link"
+                  href={navigation.href(id)}
+                  aria-current={id === view?.id ? 'page' : undefined}
+                >
+                  <place.icon />
+                  <span>{label}</span>
+                </a>
+              ) : null,
             )}
             <UserMenu
               auth={auth}
@@ -352,7 +384,7 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
 
 /** The component of the current route. A view without pages shows all of its routes itself. */
 function RoutedPage({ view, route }: { view: AppView; route: PageRoute }) {
-  const Page = route.kind === 'new' && view.pages ? view.pages.new : view.component
+  const Page = (route.kind === 'new' && view.pages?.new) || view.component
   if (route.kind !== 'resource' || !view.pages) return <Page />
   const { component: Resource, sections } = view.pages.resource
   return (

@@ -3,6 +3,7 @@
 
 import type { AppModule, AppRegistry } from './contracts'
 import { reservedSegments } from './routes'
+import { catalogId, createId } from './workspaceState'
 
 export function createAppRegistry(modules: readonly AppModule[]): AppRegistry {
   const assertUnique = (category: string, entries: readonly { id: string }[]) => {
@@ -21,6 +22,12 @@ export function createAppRegistry(modules: readonly AppModule[]): AppRegistry {
   assertUnique('view', views)
   assertUnique('resource type', resourceTypes)
   assertUnique('command', commands)
+  const articles = modules.flatMap((module) => module.articles ?? [])
+  assertUnique('article', articles)
+  for (const { id } of articles)
+    // The shell gives the IDs of the list and of the creation page another meaning.
+    if (!/^[a-z][a-z0-9-]*$/.test(id) || ['new', catalogId, createId].includes(id))
+      throw new Error(`App article has an invalid identifier: ${id}`)
   const paths = new Set<string>()
   for (const { id, path } of views) {
     if (!/^\/([a-z0-9-]+(\/[a-z0-9-]+)*)?$/.test(path))
@@ -31,7 +38,7 @@ export function createAppRegistry(modules: readonly AppModule[]): AppRegistry {
     paths.add(path)
   }
   const viewIds = new Set(views.map((view) => view.id))
-  for (const contribution of [...resourceTypes, ...commands]) {
+  for (const contribution of [...resourceTypes, ...commands, ...articles]) {
     if (!viewIds.has(contribution.viewId)) {
       throw new Error(
         `App registration ${contribution.id} references missing view ${contribution.viewId}.`,
@@ -42,7 +49,7 @@ export function createAppRegistry(modules: readonly AppModule[]): AppRegistry {
     if (!('within' in navigation)) continue
     // The menu marks the entry of the outer view, so that one needs an entry of its own.
     const outer = views.find((view) => view.id === navigation.within)
-    if (!outer || 'within' in outer.navigation)
+    if (!outer || !('group' in outer.navigation))
       throw new Error(
         `App view ${id} is within ${navigation.within}, which has no entry in the menu.`,
       )
@@ -51,5 +58,6 @@ export function createAppRegistry(modules: readonly AppModule[]): AppRegistry {
     views,
     resourceTypes,
     commands,
+    articles,
   }
 }

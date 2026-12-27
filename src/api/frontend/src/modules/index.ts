@@ -3,6 +3,7 @@
 
 import { createAppRegistry } from '../shell/moduleRegistry'
 import { tenantsModule } from './tenants/TenantsModule'
+import { guideModule } from './guide/GuideModule'
 import { gitOpsModule } from './gitops/GitOpsModule'
 import { backupsModule } from './backups/BackupsModule'
 import {
@@ -35,4 +36,5 @@ export const appRegistry = createAppRegistry([
   backupsModule,
   auditModule,
   storageModule,
+  guideModule,
 ])

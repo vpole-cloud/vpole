@@ -199,8 +199,9 @@ export function useConsoleNavigation(
     search,
     setSearch,
     href,
-    goTo: (viewId) => {
-      if (href(viewId) !== window.location.pathname) open(href(viewId))
+    goTo: (viewId, resourceId) => {
+      const address = href(viewId, resourceId)
+      if (address !== window.location.pathname) open(address)
     },
     openResource: (resource, options) => open(resourceHref(resource), options),
     resourceHref,

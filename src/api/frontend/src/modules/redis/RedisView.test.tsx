@@ -13,6 +13,7 @@ import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import type { RedisService } from '../../types'
 import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
+import { guideModule } from '../guide/GuideModule'
 import { redisModule } from './RedisModule'
 import { overviewModule } from '../platform/PlatformModules'
 import { RedisView } from './RedisView'
@@ -20,6 +21,7 @@ import { isResourceName, resourceNamePattern } from '../../data/resourceName'
 import { OverviewView } from '../platform/PlatformViews'
 
 const registry = createAppRegistry([
+  guideModule,
   { ...redisModule, views: redisModule.views.map((view) => ({ ...view, component: RedisView })) },
   {
     ...overviewModule,

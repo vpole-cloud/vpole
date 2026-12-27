@@ -104,7 +104,7 @@ const examples: Record<string, string> = {
  */
 const openViews = async (page: Page, access: 'tenant' | 'platform', hidden: string[] = []) => {
   const views = (await catalog(page)).views.filter(
-    (view) => (view.access === 'authenticated') === (access === 'platform'),
+    (view) => !view.topBar && (view.access === 'authenticated') === (access === 'platform'),
   )
   expect(views.map((view) => view.id)).toEqual(expect.arrayContaining(hidden))
   expect(views.length).toBeGreaterThan(hidden.length)
@@ -150,6 +150,23 @@ test('every registered platform view opens for the administrator', async ({ page
   // The administrator has no tenant, so only views without one are theirs.
   await page.getByRole('link', { name: 'Open the platform pages' }).click()
   await openViews(page, 'platform')
+})
+
+test('the Guide and every article open', async ({ page }) => {
+  await page.goto('/')
+  const { articles, views } = await catalog(page)
+  const [guide, ...others] = views.filter((view) => view.topBar)
+  expect(others).toEqual([])
+  await page.getByRole('banner').getByRole('link', { name: guide.label }).click()
+  await expect(page).toHaveURL(guide.path)
+  await expectLoaded(page, guide.label)
+  await expectReadableInBothThemes(page, guide.label)
+  for (const id of articles) {
+    await page.goto(`${guide.path}/${id}`)
+    await expect(page.getByRole('navigation', { name: 'On this page' })).toBeVisible()
+    await expectLoaded(page, id)
+    await expectReadableInBothThemes(page, id)
+  }
 })
 
 test('the user without a tenant can open the example invitation', async ({ page }) => {

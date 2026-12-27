@@ -20,9 +20,11 @@ import { movedSection, webServiceSections } from './pages'
 import { WebServicePage } from './WebServicePage'
 import { WebServicesListPage } from './WebServicesListPage'
 import { observed, reread } from '../../test/observedPage'
+import { guideModule } from '../guide/GuideModule'
 import { webServicesModule } from './WebServicesModule'
 
 const registry = createAppRegistry([
+  guideModule,
   {
     ...webServicesModule,
     // Without the lazy loading of the module.

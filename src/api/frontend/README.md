@@ -222,6 +222,31 @@ storage at once. A tenant in any other address is ignored.
 The console's server must answer every other path with `index.html`, as `container/nginx.conf`, the
 development server and the UI test server do.
 
+## Guide
+
+The Guide at `/guide` holds the articles that explain vPole to its users. A module owns the article about its views:
+
+- The text is `guide/<id>.md` in the module. The first heading is the title and the paragraph below it is the lead.
+- `article.ts` beside it registers the text as a `GuideArticle`, and the module lists it in `articles`. The ID is the
+  last part of the address, so do not change it. `words` holds what people may search for and neither the title nor
+  the summary says.
+- `article` of a `ListKind` links an empty list to its article.
+
+`scripts/articles.ts` turns the Markdown into data at build time, and `ArticleText.tsx` renders it, so no HTML reaches
+the page. The build refuses HTML, images, nested lists and any link that is not one of these:
+
+- another article, as the relative path of its file, so that the link also works on GitHub:
+  `../../tenants/guide/organization.md#roles`;
+- a section of the same article, `#limits`;
+- an https address.
+
+`src/modules/guide/articles.test.ts` fails for a text without a registration, for a different title, and for a link to
+a missing article or section.
+
+Write what the console does today, in plain English, and check every statement in the code. A change that renames a
+control or changes a rule also changes the article that names it. State a limit in one article and link to it from the
+others.
+
 ## Query, draft and mutation lifetimes
 
 Server metadata uses TanStack Query v5 through `src/data/useScopedQuery.ts`. Each authenticated

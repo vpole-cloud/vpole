@@ -88,6 +88,8 @@ const services = (theme: Theme, state: Partial<SandboxState>, can: boolean): App
   theme: { value: theme, set: ignore },
   notifications: { publish: ignore },
   resourceTypes: appRegistry.resourceTypes,
+  views: [],
+  articles: [],
 })
 
 /** The instances of the sandbox database in one state of its deployments. */

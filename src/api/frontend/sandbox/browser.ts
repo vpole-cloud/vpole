@@ -5,8 +5,16 @@ import { formatStateCookie, problemHeader, stateFromCookies, type SandboxState }
 
 /** What the sandbox tells a UI test: everything the console can open. */
 export interface SandboxCatalog {
-  /** A view `within` another one is opened from its pages and has no link in the menu. */
-  views: { id: string; label: string; path: string; access: string; within?: string }[]
+  /** A view `within` another one is opened from its pages, and one in the `topBar` from there. */
+  views: {
+    id: string
+    label: string
+    path: string
+    access: string
+    within?: string
+    topBar?: boolean
+  }[]
+  articles: string[]
   resourceTypes: { id: string; viewId: string }[]
 }
 declare global {

@@ -5,8 +5,15 @@
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppContext } from '../shell/AppContext'
+import type { GuideArticle } from '../shell/articles'
 import type { AppServices } from '../shell/contracts'
-import { accessAllows, groupPermission, inAnyGroup } from '../shell/permissions'
+import {
+  accessAllows,
+  groupPermission,
+  inAnyGroup,
+  type Permission,
+  type PermissionContext,
+} from '../shell/permissions'
 import { accessFor, groupAccessFor } from '../test/permissionCatalog'
 import { createTestApp } from '../test/TestApp'
 import type { TenantAccess } from '../types'
@@ -112,10 +119,12 @@ describe('ResourceList', () => {
     const known = access === 'unknown' ? null : access
     const services = {
       tenant: {
-        can: (permission, context) => accessAllows(known, permission, context),
+        can: (permission: Permission, context?: PermissionContext) =>
+          accessAllows(known, permission, context),
         accessUnknown: access === 'unknown',
       },
-    } as Pick<AppServices, 'tenant'> as AppServices
+      navigation: { href: (viewId: string, id?: string) => `/${viewId}/${id}` },
+    } as unknown as AppServices
     await act(async () =>
       app.root.render(
         <AppContext.Provider value={services}>
@@ -151,6 +160,26 @@ describe('ResourceList', () => {
     expect(list.querySelector('a, button')).toBeNull()
     // The free place in the picture belongs to the action.
     expect(list.querySelector('.list-message__plus')).toBeNull()
+  })
+
+  it('links the article about the resource, also for a reader who may not create', async () => {
+    const article: GuideArticle = {
+      id: 'databases',
+      title: 'Databases',
+      summary: '',
+      group: 'Basics',
+      viewId: 'postgres',
+      load: () => Promise.reject(new Error('Not used.')),
+    }
+    const list = await show(accessFor('tenant-a', 'Viewer'), { kind: { ...kind, article } })
+    const link = list.querySelector('a')
+    expect(link?.textContent).toBe('How databases work')
+    expect(link?.getAttribute('href')).toBe('/guide/databases')
+    // A list beside the main one of its page stays short, and only an empty list explains itself.
+    await show(accessFor('tenant-a', 'Viewer'), { kind: { ...kind, article }, plain: true })
+    expect(list.querySelector('a')).toBeNull()
+    await show(accessFor('tenant-a', 'Viewer'), { kind: { ...kind, article }, state: 'no-match' })
+    expect(list.querySelector('a')).toBeNull()
   })
 
   it('claims nothing about access that is still unknown', async () => {

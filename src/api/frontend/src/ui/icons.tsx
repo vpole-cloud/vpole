@@ -103,6 +103,9 @@ export const RecoveryIcon = icon(
     <path d="m9 12 2.2 2.2L15.2 10" />
   </>,
 )
+export const BookIcon = icon(
+  <path d="M12 6.5c-2-1.5-5-2-8.5-2v13c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2v-13c-3.5 0-6.5.5-8.5 2zM12 6.5v13" />,
+)
 export const MenuIcon = icon(<path d="M4 7h16M4 12h16M4 17h16" />)
 export const CloseIcon = icon(<path d="m6 6 12 12M18 6 6 18" />)
 export const SearchIcon = icon(

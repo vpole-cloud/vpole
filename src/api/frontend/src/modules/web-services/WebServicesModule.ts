@@ -5,6 +5,7 @@ import { ApplicationIcon } from '../../ui/icons'
 import type { AppCommand, AppModule, AppServices } from '../../shell/contracts'
 import { lazy } from 'react'
 import { inAnyGroup } from '../../shell/permissions'
+import { webServicesArticle } from './article'
 import { movedSection, webServiceSections, webServiceType } from './pages'
 import { webServicePermissions } from './permissions'
 const WebServicesListPage = lazy(() =>
@@ -25,6 +26,7 @@ const openService = ({ route }: Pick<AppServices['navigation'], 'route'>) =>
 
 export const webServicesModule: AppModule = {
   id: 'web-services',
+  articles: [webServicesArticle],
   views: [
     {
       id: 'web-services',

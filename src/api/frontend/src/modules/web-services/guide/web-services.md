@@ -1,0 +1,74 @@
+# Web services
+
+A web service runs an application that answers over HTTP, from a container image or from your code.
+
+## When to use it
+
+Use it for a website, an API or any other application that listens on a port and runs all the time.
+
+Keep the data of the application in a database or in SeaweedFS. A file that the application writes to its own disk is
+lost when the instance is replaced, and each instance has its own files.
+
+## What it needs
+
+- The [role](../../tenants/guide/organization.md#roles) Member or higher in the group of the service.
+- A container image, or a GitHub repository whose account is connected in **Integrations**. To choose a
+  repository and branch that are already linked, you also need any role in the whole tenant. To link another repository
+  or branch, you need the role Admin there.
+- For a repository, a Dockerfile. When you link a repository, vPole can take the file from it or suggest one for a .NET or
+  Node.js project. Otherwise, enter it yourself. vPole keeps its own copy and builds with that.
+- An image that does not run as root. Its user must be a number: `USER 1000` works, `USER app` does not.
+- A path that answers over HTTP when the application is healthy. vPole sends traffic to an instance only while this
+  path answers.
+
+## Create a service
+
+1. On the **Web services** page, choose **New service**, then **Container image** or **Git repository**.
+2. Enter a name and select the group.
+3. In **Container port**, enter the port that the application listens on. In **Probe path**, enter the path for the
+   health check.
+4. Choose the number of **Replicas** and the **Compute profile**, which sets CPU and memory for each of them.
+
+A new service is private. To open it to the internet, see
+[Public addresses and domains](../../domains/guide/public-addresses.md).
+
+## Connect it to other resources
+
+A service reaches a database or another service only through a connection. If the resource is in another group, you need
+the role Member or higher in both groups. In the **Connections** section of the service:
+
+1. Create the network access to the resource.
+2. If the application needs a password, give the service access to the secret that holds it. For a password that vPole
+   created, such as the one of a PostgreSQL database, this needs the role Admin.
+3. Choose the names of the environment variables that receive the address and the password.
+
+Connections to the internet are blocked until you allow them: **Allow internet access** when you create the service, or
+**The application may call addresses on the internet** in its **Configuration** section.
+
+## Change it
+
+Change the settings in the **Configuration** section and choose **Save and roll out**. Every such change, a new image and
+a new build make a new release. The **Deployments** section lists them.
+
+- vPole does not build after a push to Git. Choose **Deploy latest commit** to build and deploy it.
+- A change of the Dockerfile in Git does not change the build. Change the copy under **Dockerfile** in the
+  **Configuration** section, then choose **Deploy latest commit**.
+- **Roll back to this** makes a new release from an earlier one. It does not change data in databases or the values of
+  secrets. A service that vPole builds from Git cannot roll back: revert the commit, or your change of the Dockerfile in
+  vPole, and choose **Deploy latest commit**.
+
+## When it does not start
+
+The **Overview** section says which release runs and why the newest one does not start. While a new release does not
+become ready, the earlier one keeps answering.
+
+The **Logs** section shows what the application writes. Logs are available only while the instance exists.
+
+## Limits
+
+- The name, the group and the isolation scope cannot be changed later.
+- A service that was created from an image cannot switch to a Git repository.
+
+---
+
+Next: [Public addresses and domains](../../domains/guide/public-addresses.md).
