@@ -30,9 +30,8 @@ internal sealed class SecretBindingLifecycle(
         var binding = secret?.Bindings.SingleOrDefault(item => item.Id == request.Resource.ResourceId);
         if (secret is null || binding is null)
             return new GitLifecycleResourceAbsent();
-        // An unnamed manual binding has a concrete ID before its first declaration name is adopted.
-        if (request.Resource.Address.Kind != Kind ||
-            (binding.DeclarationName is { } name && name != request.Resource.Address.Name))
+        // A binding with a generated name has a concrete ID before it is adopted under the name of a manifest.
+        if (request.Resource.Address.Kind != Kind || !binding.CanBeNamed(request.Resource.Address.Name))
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
         if (secret.Management is ProviderManagedSecret owner && owner.BindingId == binding.Id)
             return new DeclarationReadBlocked(new GitLifecycleUnsupported());
@@ -65,7 +64,7 @@ internal sealed class SecretBindingLifecycle(
                 session,
                 SecretFilters.DeclarationBindingId(request.Authority.TenantId, request.Resource.ResourceId))
             .SingleAsync(ct);
-        if (secret.Bindings.Single(item => item.Id == request.Resource.ResourceId).DeclarationName !=
+        if (secret.Bindings.Single(item => item.Id == request.Resource.ResourceId).Name !=
             request.Resource.Address.Name)
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
 

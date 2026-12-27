@@ -81,7 +81,7 @@ internal sealed class SecretBindingExecution(
                     spec.KeyMappings,
                     spec.Usage) with
                 {
-                    DeclarationName = operation.Declaration.Address.Name,
+                    Name = operation.Declaration.Address.Name,
                 };
             var transition = secret.DeclareBinding(binding, clock.GetUtcNow().UtcDateTime);
 
@@ -91,6 +91,7 @@ internal sealed class SecretBindingExecution(
                 SecretBindingSharingDenied => Rejected(SecretBindingDeclarationError.SecretUnavailable),
                 SecretBindingUsageChanged => Rejected(SecretBindingDeclarationError.ImmutableBindingChange),
                 SecretBindingConsumerChanged => Rejected(SecretBindingDeclarationError.ImmutableBindingChange),
+                SecretBindingNameTaken => Rejected(SecretBindingDeclarationError.ImmutableBindingChange),
                 SecretBindingConsumerConflict => Rejected(SecretBindingDeclarationError.ExplicitAdoptionRequired),
                 UnknownSecretBindingKeys => Rejected(SecretBindingDeclarationError.SecretKeyUnavailable),
                 SecretBindingCapacityExceeded => Rejected(SecretBindingDeclarationError.SecretBindingLimitReached),

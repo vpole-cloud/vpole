@@ -103,10 +103,10 @@ public sealed partial class ManagedSecretIntegrationTests
         .GetCollection<ManagedDeclaration>("ManagedDeclarations")
         .InsertOneAsync(
             new ManagedDeclaration(
-                $"{tenant}/SecretBinding/{binding.DeclarationName}",
+                $"{tenant}/SecretBinding/{binding.Name}",
                 tenant,
                 "SecretBinding",
-                binding.DeclarationName!,
+                binding.Name,
                 Id(),
                 "https://example.test/another-source",
                 binding.Id,

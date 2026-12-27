@@ -213,6 +213,35 @@ public sealed class SecretTests
     }
 
     [Fact]
+    public void A_generated_binding_name_can_be_replaced_once_and_a_chosen_name_stays()
+    {
+        var now = DateTime.UtcNow;
+        var bound = NewSecret().Bind(Binding("a", "one"), now).Bind(Binding("b", "two"), now);
+        Assert.All(bound.Bindings, binding => Assert.True(binding.HasGeneratedName));
+
+        var named = bound.NameBinding("a", "database-access", now);
+        Assert.Equal(["database-access", "b"], named.Bindings.Select(binding => binding.Name));
+        Assert.Equal(bound.Revision + 1, named.Revision);
+        Assert.Equal(bound.Bindings[0] with { Name = "database-access" }, named.Bindings[0]);
+
+        Assert.Throws<InvalidOperationException>(() => named.NameBinding("a", "renamed", now));
+        Assert.Throws<InvalidOperationException>(() => named.NameBinding("b", "database-access", now));
+    }
+
+    [Fact]
+    public void A_binding_name_is_used_once_in_a_secret()
+    {
+        var now = DateTime.UtcNow;
+        var bound = NewSecret().Bind(Binding("a", "one") with { Name = "database-access" }, now);
+        var other = Binding("b", "two") with { Name = "database-access" };
+
+        Assert.Equal(
+            "database-access",
+            Assert.IsType<SecretBindingNameTaken>(bound.DeclareBinding(other, now).Value).Name);
+        Assert.Throws<InvalidOperationException>(() => bound.Bind(other, now));
+    }
+
+    [Fact]
     public void Consecutive_reference_changes_retain_all_earlier_keys_until_release()
     {
         var binding = SecretBinding.Create("a", "pole/web-service", "one", new AllSecretDeployments(), [])

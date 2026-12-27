@@ -54,16 +54,14 @@ internal sealed class SecretBindingAdoption(
         if ((secret.Management is ProviderManagedSecret owner && owner.BindingId == binding.Id) ||
             binding.Selection is not AllSecretDeployments || secret.Id != secretId ||
             binding.Consumer.ResourceId != consumerId || binding.Consumer.ResourceType != ConsumerType(spec).Value ||
-            binding.Usage != spec.Usage ||
-            (binding.DeclarationName is { } name && name != request.Declaration.Address.Name))
+            binding.Usage != spec.Usage || !binding.CanBeNamed(request.Declaration.Address.Name))
             return SecretBindingPlanning.BindingPlanningBlocked(SecretBindingDeclarationError.ImmutableBindingChange);
 
         var named = await secrets.Find(
                 session,
                 SecretFilters.DeclarationBindingName(request.TenantId, request.Declaration.Address.Name))
             .FirstOrDefaultAsync(ct);
-        if (named?.Bindings.Any(item => item.DeclarationName == request.Declaration.Address.Name &&
-                item.Id != binding.Id) == true)
+        if (named?.Bindings.Any(item => item.Name == request.Declaration.Address.Name && item.Id != binding.Id) == true)
             return SecretBindingPlanning.BindingPlanningBlocked(SecretBindingDeclarationError.ImmutableBindingChange);
 
         var scope = await loadPlanningScope(
@@ -88,7 +86,7 @@ internal sealed class SecretBindingAdoption(
                 spec.KeyMappings,
                 spec.Usage) with
             {
-                DeclarationName = request.Declaration.Address.Name,
+                Name = request.Declaration.Address.Name,
             };
         if (secret.DeclareBinding(desired, clock.GetUtcNow().UtcDateTime) is not Secret)
             return SecretBindingPlanning.BindingPlanningBlocked(SecretBindingDeclarationError.SecretKeysInUse);
@@ -139,7 +137,7 @@ internal sealed class SecretBindingAdoption(
         var binding = read.Secret.Bindings.SingleOrDefault(item => item.Id == operation.ResourceId);
         if (binding is null ||
             (read.Secret.Management is ProviderManagedSecret owner && owner.BindingId == binding.Id) ||
-            (binding.DeclarationName is { } name && name != operation.Declaration.Address.Name))
+            !binding.CanBeNamed(operation.Declaration.Address.Name))
             return SecretBindingPlanning.BindingPlanningBlocked(SecretBindingDeclarationError.ImmutableBindingChange);
 
         var fenced = await planning.FenceAsync(new FenceDeclarationRequest(operation, request.Expected), session, ct);
@@ -148,20 +146,15 @@ internal sealed class SecretBindingAdoption(
         if (fenced is DeclarationPreconditionsChanged changed)
             return changed;
 
-        if (binding.DeclarationName == operation.Declaration.Address.Name)
+        if (binding.Name == operation.Declaration.Address.Name)
             return new GitLifecycleResourceAdopted();
 
         var current = await secrets.Find(session, SecretFilters.Identity(operation.Context.TenantId, read.Secret.Id))
             .SingleAsync(ct);
-        var updated = current with
-        {
-            Bindings = current.Bindings
-                .Select(item =>
-                    item.Id == binding.Id ? item with { DeclarationName = operation.Declaration.Address.Name } : item)
-                .ToImmutableArray(),
-            Revision = checked(current.Revision + 1),
-            UpdatedAtUtc = clock.GetUtcNow().UtcDateTime,
-        };
+        var updated = current.NameBinding(
+            binding.Id,
+            operation.Declaration.Address.Name,
+            clock.GetUtcNow().UtcDateTime);
         var replaced = await secrets.ReplaceOneAsync(
             session,
             SecretFilters.AtPlanningVersion(current),

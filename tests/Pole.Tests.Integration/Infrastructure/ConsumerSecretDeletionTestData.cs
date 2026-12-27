@@ -20,7 +20,7 @@ internal static class ConsumerSecretDeletionTestData
         var bindingId = ObjectId.GenerateNewId().ToString();
         var binding = SecretBinding.Create(bindingId, type.Value, consumerId, new AllSecretDeployments(), []) with
         {
-            DeclarationName = "consumer-access-" + bindingId,
+            Name = "consumer-access-" + bindingId,
         };
         var secret = SecretFactory.CreateMetadata(
                 id,

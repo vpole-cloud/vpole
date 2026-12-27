@@ -57,9 +57,7 @@ public sealed class ManagedIdentityDriftTests(
                 item => item.Id == secret.Id,
                 secret with
                 {
-                    Bindings = secret.Bindings
-                        .Select(item => item with { DeclarationName = "renamed" })
-                        .ToImmutableArray(),
+                    Bindings = secret.Bindings.Select(item => item with { Name = "renamed" }).ToImmutableArray(),
                 });
         }
 

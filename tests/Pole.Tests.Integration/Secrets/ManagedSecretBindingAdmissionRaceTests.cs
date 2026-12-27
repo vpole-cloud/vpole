@@ -44,7 +44,7 @@ public sealed partial class ManagedSecretIntegrationTests
                 default)).Value);
         var binding = SecretBinding.Create(Id(), type.Value, owner.ResourceId, new AllSecretDeployments(), []) with
         {
-            DeclarationName = "late-binding",
+            Name = "late-binding",
         };
         Assert.IsType<Secret>(
             (await Services.GetRequiredService<PersistSecretBinding>()(

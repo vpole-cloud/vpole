@@ -239,9 +239,10 @@ public sealed class TelemetryDeclarationTests(
         // No source manages the resources any more, and the grant has no manifest name, as after an API request.
         await Inventory.DeleteManyAsync(item => item.SourceId == source);
         var secret = await TelemetrySecretAsync();
+        var grant = Assert.Single(secret.Bindings);
         await Secrets.ReplaceOneAsync(
             item => item.Id == secret.Id,
-            secret with { Bindings = [Assert.Single(secret.Bindings) with { DeclarationName = null }] });
+            secret with { Bindings = [grant with { Name = grant.Id }] });
 
         var run = await ConfirmLifecycleAsync(
             files,
@@ -254,7 +255,7 @@ public sealed class TelemetryDeclarationTests(
         Assert.Equal(destination.Id, (await DestinationAsync()).Id);
         Assert.Equal(destination.Revision, (await DestinationAsync()).Revision);
         Assert.Equal(binding, await BindingAsync());
-        Assert.Equal("vendor-access", Assert.Single((await TelemetrySecretAsync()).Bindings).DeclarationName);
+        Assert.Equal("vendor-access", Assert.Single((await TelemetrySecretAsync()).Bindings).Name);
     }
 
     [Theory]

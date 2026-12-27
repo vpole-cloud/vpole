@@ -61,6 +61,12 @@ inherited bindings or version history. Each secret is also registered as
 `pole/secret`, preventing group deletion while secrets remain. A scope-reference guard prevents
 additional-scope deletion while a Secret remains, including an unbound Secret.
 
+Every binding has a name, unique in the tenant through an index on the `Secrets` collection. A manifest gives the
+binding its own name. A binding made through the API or by another feature, such as the grant of a backup destination,
+carries its ID as its name. Adoption by GitOps replaces such a generated name once; a chosen name never changes.
+`SecretName` is the one rule for chosen names of Secrets and bindings. It accepts neither an ID nor the generated name of
+a provider credential, so nobody can take one. The API and GitOps do not enforce it yet (#349).
+
 ## API and authorization
 
 All routes are under `/api/v1/secrets`, require authentication and `X-Pole-Tenant-ID`, and use the

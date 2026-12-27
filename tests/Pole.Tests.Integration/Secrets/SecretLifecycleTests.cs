@@ -123,7 +123,7 @@ public sealed class SecretLifecycleTests(
         var secret = await Seed();
         var binding = SecretBinding.Create(Id(), "pole/web-service", Id(), new AllSecretDeployments(), []) with
         {
-            DeclarationName = "access",
+            Name = "access",
         };
         var other = SecretBinding.Create(Id(), "pole/web-service", Id(), new AllSecretDeployments(), []);
         secret = secret.Bind(binding, DateTime.UtcNow).Bind(other, DateTime.UtcNow);

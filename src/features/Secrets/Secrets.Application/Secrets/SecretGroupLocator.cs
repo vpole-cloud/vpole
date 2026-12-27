@@ -14,7 +14,7 @@ namespace Pole.Features.Secrets.Application.Secrets;
 /// </summary>
 internal sealed class SecretGroupLocator(
     IMongoCollection<Secret> secrets
-) : IResourceGroupLocator<Secret>
+) : IResourceNameLocator<Secret>
 {
     public static ResourceNotFoundProblem NotFound { get; } = new("secrets.not-found", "Secret not found", "secretId");
 
@@ -23,5 +23,12 @@ internal sealed class SecretGroupLocator(
         string resourceId,
         CancellationToken cancellationToken) => secrets.Find(SecretFilters.VisibleById(scope, resourceId))
         .Project(secret => (string?)secret.ResourceGroupId)
+        .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<LocatedResource?> LocateByNameAsync(
+        TenantReadScope scope,
+        string name,
+        CancellationToken cancellationToken) => await secrets.Find(SecretFilters.VisibleByName(scope, name))
+        .Project(secret => new LocatedResource(secret.Id, secret.ResourceGroupId))
         .FirstOrDefaultAsync(cancellationToken);
 }

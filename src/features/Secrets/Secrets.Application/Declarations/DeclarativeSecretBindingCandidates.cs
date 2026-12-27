@@ -39,7 +39,7 @@ internal sealed class SecretBindingCandidates(
             bindings.Take(request.Page.PageSize)
                 .Select(item => new DeclarationAdoptionCandidate(
                     item.Id,
-                    item.DeclarationName,
+                    item.HasGeneratedName ? null : item.Name,
                     new DeclarationAdoptionBindingMetadata(
                         related,
                         consumer,

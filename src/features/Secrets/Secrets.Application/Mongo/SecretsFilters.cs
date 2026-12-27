@@ -53,7 +53,7 @@ internal static class SecretFilters
     public static FilterDefinition<Secret> DeclarationBindingName(string tenant, string name) =>
         Builders<Secret>.Filter.Eq(item => item.TenantId, tenant) & Builders<Secret>.Filter.ElemMatch(
             item => item.Bindings,
-            binding => binding.DeclarationName == name);
+            binding => binding.Name == name);
 
     public static FilterDefinition<Secret> TechnicalName(string tenant, string name) =>
         Builders<Secret>.Filter.Eq(item => item.TenantId, tenant) &
@@ -63,6 +63,10 @@ internal static class SecretFilters
     internal static FilterDefinition<Secret> VisibleById(TenantReadScope scope, string id) =>
         Builders<Secret>.Filter.ForReadScope(scope) &
         Builders<Secret>.Filter.Eq(x => x.Id, SecretIdentity.ObjectId(id));
+
+    /// <summary>A Secret the caller can see, by its name, which is unique in the tenant without regard to case.</summary>
+    internal static FilterDefinition<Secret> VisibleByName(TenantReadScope scope, string name) =>
+        Builders<Secret>.Filter.ForReadScope(scope) & Builders<Secret>.Filter.Eq(x => x.NormalizedName, name);
 
     internal static FilterDefinition<Secret> ProviderManaged { get; }
         = Builders<Secret>.Filter.OfType<SecretManagement, ProviderManagedSecret>(x => x.Management);

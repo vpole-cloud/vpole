@@ -97,7 +97,7 @@ public abstract partial class DeclarativePipelineTestBase
                         new AllSecretDeployments(),
                         []) with
                     {
-                        DeclarationName = "manual-function-access",
+                        Name = "manual-function-access",
                     };
                 var secret = SecretFactory.CreateMetadata(
                         Id(),
