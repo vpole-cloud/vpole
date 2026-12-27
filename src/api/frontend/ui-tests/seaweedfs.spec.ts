@@ -501,7 +501,10 @@ test('a bucket that somebody else changed is loaded again before the next attemp
   world(api, [media], { [media.id]: [assets] })
   const address = path(media, `/buckets/${assets.id}/rotate-credentials`)
   api.on('POST', address, () => {
-    api.json('GET', path(media, '/buckets'), [{ ...assets, revision: assets.revision + 1 }])
+    api.json('GET', path(media, '/buckets'), [
+      { ...assets, revision: assets.revision + 1 },
+      archive,
+    ])
     return {
       status: 409,
       body: { title: 'Changed', status: 409, code: 'seaweedfs.revision-conflict' },
@@ -512,13 +515,11 @@ test('a bucket that somebody else changed is loaded again before the next attemp
     await page.getByRole('button', { name: 'Rotate key' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Rotate key' }).click()
   }
-  const buckets = () => api.requestsTo('GET', path(media, '/buckets')).length
-  const before = buckets()
   await rotate()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText('The bucket changed after this page loaded it')).toBeVisible()
-  // The next attempt sends the revision of the page, so the page has to know the new one.
-  await expect.poll(buckets).toBeGreaterThan(before)
+  // The next attempt sends the revision that the page has. The other bucket shows that it has the new one.
+  await expect(page.getByRole('heading', { name: archive.name, exact: true })).toBeVisible()
   await rotate()
   await expect.poll(() => api.requestsTo('POST', address).length).toBe(2)
   expect(api.requestsTo('POST', address).map((request) => request.body)).toEqual([
