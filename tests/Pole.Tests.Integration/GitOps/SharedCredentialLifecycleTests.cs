@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.Features.Events.Abstractions;
+using Pole.Features.GitOps.Application.Endpoints.Sources;
+using Pole.Features.GitOps.Application.Inventory;
 using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Application.Lifecycle;
 using Pole.Features.GitOps.Application.Sources;
@@ -43,6 +45,8 @@ public sealed class SharedCredentialLifecycleTests(
         metadata: {name: spare}
         spec: {}
         """);
+
+    private const string BindingName = "shared-access";
 
     private GitLifecyclePreviews Previews => Services.GetRequiredService<GitLifecyclePreviews>();
 
@@ -222,16 +226,219 @@ public sealed class SharedCredentialLifecycleTests(
         Assert.False(await Secrets.Find(item => item.Id == credential.Id).AnyAsync());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_unrelated_group_can_be_removed_while_the_source_declares_a_binding_to_a_managed_credential(
+        bool resizeCluster)
+    {
+        var cluster = await DeclareAsync();
+        var binding = await DeclareBindingAsync();
+        ManifestFile[] files
+            = [.. PostgresSnapshot(size: resizeCluster ? 8 : 4), Service(), await CredentialBindingAsync()];
+
+        var detached = Assert.IsType<GitOperationPreview>(await PreviewAsync(files, new GitPreviewDetachSource()));
+        Assert.All(detached.Operations, item => Assert.Equal(GitLifecycleAction.Detach, item.Action));
+        var preview = Assert.IsType<GitOperationPreview>(await PreviewAsync(files));
+        Assert.Equal(["ResourceGroup/spare"], Removed(preview));
+        var run = await ConfirmRemovalAsync(files, "without-spare");
+
+        Assert.Equal(GitRunCompletion.ConfigurationApplied, Assert.IsType<GitRunFinished>(run.State).Completion);
+        Assert.False(await Inventory.Find(item => item.SourceId == source && item.Name == "spare").AnyAsync());
+        var current = await PostgresResources.Find(item => item.Id == cluster.Id).SingleAsync();
+        Assert.Equal(resizeCluster, current.Revision != cluster.Revision);
+        await AssertKeptAsync(current, binding);
+    }
+
+    [Theory]
+    [InlineData("declared", "remove")]
+    [InlineData("declared", "replace")]
+    [InlineData("declared", "replace both")]
+    [InlineData("declared", "replace group")]
+    [InlineData("manual", "remove")]
+    [InlineData("manual", "replace")]
+    [InlineData("new", "remove")]
+    [InlineData("new", "replace")]
+    [InlineData("new", "replace group")]
+    public async Task A_plan_cannot_remove_the_owner_of_a_credential_that_its_own_declaration_uses(
+        string existing,
+        string change)
+    {
+        var cluster = await DeclareAsync();
+        var binding = existing switch
+        {
+            "declared" => await DeclareBindingAsync(),
+            "manual" => await ShareAsync(BindingName),
+            _ => null,
+        };
+        ManifestFile[] all = [.. PostgresSnapshot(), Service(), Spare, await CredentialBindingAsync()];
+
+        var outcome = change switch
+        {
+            "remove" => await PreviewAsync([.. Group, Service(), Spare, await CredentialBindingAsync()]),
+            "replace" => await PreviewAsync(all, Replace("PostgresCluster", cluster.Name, cluster.Id)),
+            "replace group" => await PreviewAsync(
+                all,
+                Replace("ResourceGroup", "postgres-group", cluster.ResourceGroupId)),
+            _ => await PreviewAsync(
+                all,
+                new GitPreviewReplacement(
+                [
+                    .. Replace("PostgresCluster", cluster.Name, cluster.Id).Resources,
+                    .. Replace("SecretBinding", BindingName, binding!).Resources,
+                ])),
+        };
+
+        var rejected = Assert.IsType<GitPreviewRejected>(outcome);
+        var retained = Assert.IsType<GitLifecycleDependencyRetained>(rejected.Failure);
+        // The group is retained by its registrations, so its refusal can name nothing.
+        if (existing == "new" || change != "replace group")
+        {
+            Assert.Equal(cluster.Id, rejected.Resource!.ResourceId);
+            var blocker = Assert.Single(retained.Blockers!.Items);
+            Assert.Equal(new ResourceAddress("SecretBinding", BindingName), blocker.Dependent.Address);
+            Assert.Equal(cluster.Id, blocker.Required.ResourceId);
+            Assert.Equal(GitLifecycleBlockerManager.ThisSourceDeclared, blocker.ManagedBy);
+            if (binding is not null)
+                Assert.Equal(binding, blocker.Dependent.ResourceId);
+        }
+
+        await AssertClusterKeptAsync(cluster);
+        Assert.Equal(binding is null ? 1 : 2, (await CredentialAsync()).Bindings.Length);
+    }
+
+    [Fact]
+    public async Task An_automatic_replacement_of_the_owner_ends_as_blocked_while_a_declared_binding_uses_it()
+    {
+        var cluster = await DeclareAsync();
+        var binding = await DeclareBindingAsync();
+        await PruneAutomaticallyAsync();
+
+        var result = await Apply(
+            [.. PostgresSnapshot(scope: null), Service(), await CredentialBindingAsync()],
+            commit: "other-scope");
+
+        Assert.Equal(RepositoryPipelineStatus.Blocked, result.Status);
+        var diagnostic = Assert.Single((await Pipeline.LatestAsync(source)).Diagnostics);
+        Assert.Equal(nameof(GitLifecycleDependencyRetained), diagnostic.Code);
+        Assert.Contains(diagnostic.Block!.Blockers, item => item.Dependent.ResourceId == binding);
+        Assert.True(await Inventory.Find(item => item.SourceId == source && item.Name == "spare").AnyAsync());
+        await AssertKeptAsync(cluster, binding);
+    }
+
+    [Fact]
+    public async Task A_manual_binding_to_a_managed_credential_can_be_adopted_and_then_protects_the_owner()
+    {
+        var cluster = await DeclareAsync();
+        var binding = await ShareAsync(BindingName);
+        ManifestFile[] files = [.. PostgresSnapshot(), Service(), Spare, await CredentialBindingAsync()];
+
+        var preview = Assert.IsType<GitOperationPreview>(await PreviewAsync(files));
+        var adopted = Assert.Single(preview.Operations, item => item.Action == GitLifecycleAction.Adopt);
+        Assert.Equal(binding, adopted.Resource.ResourceId);
+        var run = await ConfirmRemovalAsync(files, "adopted");
+
+        Assert.Equal(GitRunCompletion.ConfigurationApplied, Assert.IsType<GitRunFinished>(run.State).Completion);
+        Assert.Equal(source, (await Inventory.Find(item => item.ResourceId == binding).SingleAsync()).SourceId);
+        Assert.IsType<GitPreviewRejected>(
+            await PreviewAsync([.. Group, Service(), Spare, await CredentialBindingAsync()]));
+        await AssertKeptAsync(cluster, binding);
+    }
+
+    [Fact]
+    public async Task A_managed_credential_itself_cannot_be_adopted_or_replaced_and_is_no_candidate()
+    {
+        var cluster = await DeclareAsync();
+        var binding = await ShareAsync();
+        var credential = await CredentialAsync();
+        ManifestFile[] files = [.. PostgresSnapshot(), Service(), Spare, Declared(credential.Name)];
+
+        object?[] refused =
+        [
+            await PreviewAsync(files),
+            await PreviewAsync(files, Replace("Secret", credential.Name, credential.Id)),
+            await PreviewAsync(
+                files,
+                new GitPreviewAdoption([new GitResourceIdentity("Secret", credential.Name, credential.Id)])),
+        ];
+
+        Assert.All(
+            refused.Select(Assert.IsType<GitPreviewRejected>),
+            item =>
+            {
+                Assert.IsType<GitLifecycleUnsupported>(item.Failure);
+                Assert.Equal(credential.Id, item.Resource!.ResourceId);
+            });
+        Assert.Empty(await CandidatesAsync("Secret", new GitNamedCandidateSearch(credential.Name)));
+        Assert.Empty(
+            await CandidatesAsync(
+                "SecretBinding",
+                new GitRelatedCandidateSearch(
+                    new ResourceAddress("Secret", credential.Name),
+                    new ResourceAddress("WebService", "demo-api"))));
+        await AssertKeptAsync(cluster, binding);
+
+        static ManifestFile Declared(string name) => new(
+            "credential.yaml",
+            $$"""
+              apiVersion: gitops.vpole.cloud/v1alpha1
+              kind: Secret
+              metadata: {name: {{name}}}
+              spec: {resourceGroup: postgres-group, isolationScope: private-data, keys: [password]}
+              """);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_plan_cannot_refer_to_the_credential_of_an_owner_whose_removal_has_started(bool manualBinding)
+    {
+        var cluster = await DeclareAsync();
+        var binding = await CredentialBindingAsync();
+        Assert.IsType<GitRunWaitingCleanup>(
+            (await ConfirmRemovalAsync([.. Group, Service(), Spare], "without-cluster")).State);
+        if (manualBinding)
+            await ShareAsync(BindingName);
+
+        var rejected = Assert.IsType<GitPreviewRejected>(await PreviewAsync([.. Group, Service(), binding]));
+
+        Assert.Equal(
+            (await CredentialAsync()).Name,
+            Assert.IsType<DeclarationReferenceUnavailable>(rejected.Failure).Address.Name);
+        Assert.Equal(BindingName, rejected.Resource!.Name);
+        Assert.IsNotType<ActivePostgresClusterLifecycle>(
+            (await PostgresResources.Find(item => item.Id == cluster.Id).SingleAsync()).Lifecycle);
+    }
+
+    [Fact]
+    public async Task A_new_binding_keeps_the_credential_of_an_owner_that_is_deleted_outside_Git()
+    {
+        var cluster = await DeclareAsync();
+        var credential = await CredentialAsync();
+        ManifestFile[] files = [.. Group, Service(), await CredentialBindingAsync()];
+        Assert.IsType<GitRunWaitingCleanup>(
+            (await ConfirmRemovalAsync([.. Group, Service(), Spare], "without-cluster")).State);
+        // From here the deletion is the same as one that a user started: no source knows the cluster.
+        await Inventory.DeleteManyAsync(item => item.ResourceId == cluster.Id);
+
+        var preview = Assert.IsType<GitOperationPreview>(await PreviewAsync(files));
+        Assert.Equal(["ResourceGroup/spare"], Removed(preview));
+        Assert.IsType<GitLifecycleScheduled>(await ConfirmAsync(preview));
+        await ProcessAsync();
+        await FinalizeAsync(cluster);
+
+        var kept = await Secrets.Find(item => item.Id == credential.Id).SingleAsync();
+        Assert.IsType<UnmanagedSecret>(kept.Management);
+        Assert.Equal(BindingName, Assert.Single(kept.Bindings).Name);
+        Assert.Equal(credential.CurrentVersion, kept.CurrentVersion);
+    }
+
     [Fact]
     public async Task An_automatic_removal_ends_as_blocked_and_removes_nothing()
     {
         var cluster = await DeclareAsync();
         var binding = await ShareAsync();
-        await Fixture.Database
-            .GetCollection<RepositorySource>("GitRepositorySources")
-            .UpdateOneAsync(
-                item => item.Id == source,
-                Builders<RepositorySource>.Update.Set(item => item.Prune, GitPrunePolicy.Prune));
+        await PruneAutomaticallyAsync();
         var inventory = await Inventory.CountDocumentsAsync(item => item.SourceId == source);
         var registrations = await DbContext.ResourceRegistrations.CountDocumentsAsync(item =>
             item.ResourceGroupId == cluster.ResourceGroupId);
@@ -366,11 +573,40 @@ public sealed class SharedCredentialLifecycleTests(
         .Find(item => item.TenantId == Data.TenantId && item.Management is ProviderManagedSecret)
         .SingleAsync();
 
+    private async Task<ManifestFile> CredentialBindingAsync() => Binding((await CredentialAsync()).Name);
+
+    /// <summary>Applies the same declarations and a binding of the web service to the credential.</summary>
+    private async Task<string> DeclareBindingAsync()
+    {
+        ManifestFile[] files = [.. PostgresSnapshot(), Service(), Spare, await CredentialBindingAsync()];
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(files, commit: "shared")).Status);
+        return (await CredentialAsync()).Bindings.Single(item => item.Name == BindingName).Id;
+    }
+
+    private Task PruneAutomaticallyAsync() => Fixture.Database
+        .GetCollection<RepositorySource>("GitRepositorySources")
+        .UpdateOneAsync(
+            item => item.Id == source,
+            Builders<RepositorySource>.Update.Set(item => item.Prune, GitPrunePolicy.Prune));
+
+    private async Task<IReadOnlyList<AdoptionCandidateView>> CandidatesAsync(string kind, GitCandidateSearch search) =>
+        Assert.IsType<AdoptionCandidatePage>(
+                (await Services.GetRequiredService<GitAdoptionCandidates>()
+                    .ReadAsync(
+                        new ReadGitAdoptionCandidates(
+                            new GitSourceIdentity(Data.TenantId, source),
+                            kind,
+                            search,
+                            new DeclarationAdoptionCandidatePageRequest(1, 50)),
+                        default)).Value)
+            .Items;
+
     /// <summary>Binds the credential to the web service with the operation that the API uses.</summary>
-    private async Task<string> ShareAsync()
+    private async Task<string> ShareAsync(string? name = null)
     {
         var service = await WebServices.Find(item => item.TenantId == Data.TenantId).SingleAsync();
         var binding = SecretBinding.Create(Id(), "pole/web-service", service.Id, new AllSecretDeployments(), []);
+        binding = binding with { Name = name ?? binding.Name };
         Assert.IsType<Secret>(
             (await Services.GetRequiredService<PersistSecretBinding>()(
                 Data.TenantId,
@@ -439,13 +675,20 @@ public sealed class SharedCredentialLifecycleTests(
 
     private async Task AssertKeptAsync(PostgresCluster cluster, string binding)
     {
+        await AssertClusterKeptAsync(cluster);
+        var credential = await CredentialAsync();
+        Assert.Equal(2, credential.Bindings.Length);
+        Assert.Contains(credential.Bindings, item => item.Id == binding);
+    }
+
+    private async Task AssertClusterKeptAsync(PostgresCluster cluster)
+    {
         var current = await PostgresResources.Find(item => item.Id == cluster.Id).SingleAsync();
         Assert.IsType<ActivePostgresClusterLifecycle>(current.Lifecycle);
         Assert.Equal((cluster.Spec, cluster.Revision), (current.Spec, current.Revision));
-        var credential = await CredentialAsync();
-        Assert.Equal(cluster.Id, Assert.IsType<ProviderManagedSecret>(credential.Management).ResourceId);
-        Assert.Equal(2, credential.Bindings.Length);
-        Assert.Contains(credential.Bindings, item => item.Id == binding);
+        Assert.Equal(
+            cluster.Id,
+            Assert.IsType<ProviderManagedSecret>((await CredentialAsync()).Management).ResourceId);
         Assert.IsType<ActiveResourceGroupLifecycleState>(
             (await DbContext.ResourceGroups.Find(item => item.Id == cluster.ResourceGroupId).SingleAsync()).Lifecycle);
     }
