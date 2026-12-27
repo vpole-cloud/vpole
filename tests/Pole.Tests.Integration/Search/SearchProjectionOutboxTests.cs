@@ -5,7 +5,9 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Database;
 using Pole.Features.Events.Abstractions;
+using Pole.Features.Outbox.Application;
 using Pole.Features.Realtime.Contracts;
 using Pole.Features.Search.Application;
 using Pole.Features.Search.Application.Realtime;
@@ -106,6 +108,7 @@ public sealed class SearchProjectionOutboxTests(
         var before = await ProjectionState();
         var count = await DbContext.CountOutboxMessagesAsync(Data.TenantId, EventName);
         var services = new ServiceCollection().AddSingleton(Fixture.Client)
+            .AddSingleton<MongoRunTransaction>()
             .AddSingleton(Fixture.Database)
             .AddTestWidgetSearchSource()
             .AddSearchFeature();
@@ -135,6 +138,56 @@ public sealed class SearchProjectionOutboxTests(
         });
         Assert.Equal(before, await ProjectionState());
         Assert.Equal(count, await DbContext.CountOutboxMessagesAsync(Data.TenantId, EventName));
+    }
+
+    [Theory]
+    [InlineData("update")]
+    [InlineData("delete")]
+    [InlineData("status")]
+    public async Task CancelledMutationLeavesNoOpenTransactionAndChangesNothing(string mutation)
+    {
+        var snapshot = Snapshot();
+        await Services.GetRequiredService<CreateSearchProjection>()(snapshot);
+        var before = await ProjectionState();
+        using var lostConnection = new CancellationTokenSource();
+        using var client = MongoCommandTrigger.CreateClient(
+            fixture.ConnectionString,
+            succeeded: command =>
+            {
+                if (command == "update")
+                    lostConnection.Cancel();
+            });
+        var database = client.GetDatabase(Fixture.Database.DatabaseNamespace.DatabaseName);
+        await using var provider = new ServiceCollection().AddSingleton<IMongoClient>(client)
+            .AddSingleton(database)
+            .AddSingleton<MongoRunTransaction>()
+            .AddOutboxPersistence()
+            .AddTestWidgetSearchSource()
+            .AddSearchFeature()
+            .BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => mutation switch
+        {
+            "delete" => scope.ServiceProvider.GetRequiredService<DeleteSearchProjection>()(
+                snapshot.Identity,
+                2,
+                lostConnection.Token),
+            "status" => scope.ServiceProvider.GetRequiredService<UpdateSearchOperationalStatus>()(
+                snapshot.Identity,
+                new SearchOperationalStatusSnapshot(2, 2, "Applied", null, DateTime.UtcNow),
+                lostConnection.Token),
+            _ => scope.ServiceProvider.GetRequiredService<UpdateSearchProjection>()(
+                snapshot with
+                {
+                    ResourceRevision = 2,
+                    Title = "replacement",
+                },
+                lostConnection.Token),
+        });
+
+        await MongoCommandTrigger.AssertNoOpenTransactionAsync(Fixture.Client);
+        Assert.Equal(before, await ProjectionState());
     }
 
     [Fact]

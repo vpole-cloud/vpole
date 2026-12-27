@@ -25,7 +25,7 @@ open Pole.Features.Search.Events
 
 type internal SearchProjectionStore
     (
-        client: IMongoClient,
+        transactions: MongoRunTransaction,
         documents: IMongoCollection<SearchDocument>,
         sources: IMongoCollection<SearchSourceDocument>,
         versions: IMongoCollection<SearchProjectionVersionDocument>,
@@ -125,24 +125,23 @@ type internal SearchProjectionStore
             if resourceRevision < 1L then
                 invalidArg (nameof documentSet) "Search projection resource revision must be positive."
 
-            use! session = client.StartSessionAsync(cancellationToken = cancellationToken)
-
             let! _ =
-                session.WithTransactionAsync(
+                transactions.InvokeOutcomeAsync<bool>(
                     (fun transaction transactionCancellationToken ->
                         task {
                             let versionFilter = SearchProjectionFilters.versionByIdentity identity
 
                             let! currentVersions =
                                 versions
-                                    .Find(transaction, versionFilter)
+                                    .Find(transaction.Session, versionFilter)
                                     .Limit(1)
                                     .ToListAsync(transactionCancellationToken)
 
                             let currentVersion = currentVersions |> Seq.tryHead
 
                             match currentVersion with
-                            | Some current when current.ResourceRevision >= resourceRevision -> return false
+                            | Some current when current.ResourceRevision >= resourceRevision ->
+                                return transaction.Commit(false)
                             | _ ->
                                 let nextVersion =
                                     { Id =
@@ -157,7 +156,7 @@ type internal SearchProjectionStore
 
                                 let! _ =
                                     versions.ReplaceOneAsync(
-                                        transaction,
+                                        transaction.Session,
                                         versionFilter,
                                         nextVersion,
                                         ReplaceOptions(IsUpsert = true),
@@ -168,7 +167,7 @@ type internal SearchProjectionStore
 
                                 do!
                                     documents.DeleteManyAsync(
-                                        transaction,
+                                        transaction.Session,
                                         documentFilter,
                                         cancellationToken = transactionCancellationToken
                                     )
@@ -177,7 +176,7 @@ type internal SearchProjectionStore
                                 if not (List.isEmpty documentSet.Documents) then
                                     do!
                                         documents.InsertManyAsync(
-                                            transaction,
+                                            transaction.Session,
                                             documentSet.Documents,
                                             cancellationToken = transactionCancellationToken
                                         )
@@ -200,7 +199,7 @@ type internal SearchProjectionStore
 
                                 let! _ =
                                     sources.UpdateOneAsync(
-                                        transaction,
+                                        transaction.Session,
                                         SearchProjectionFilters.sourceByIdentity identity,
                                         update,
                                         UpdateOptions(IsUpsert = true),
@@ -209,15 +208,15 @@ type internal SearchProjectionStore
 
                                 do!
                                     storeChanged
-                                        transaction
+                                        transaction.Session
                                         identity
                                         resourceRevision
                                         (Nullable())
                                         transactionCancellationToken
 
-                                return true
+                                return transaction.Commit(true)
                         }),
-                    cancellationToken = cancellationToken
+                    cancellationToken
                 )
 
             return ()
@@ -230,24 +229,23 @@ type internal SearchProjectionStore
             if resourceRevision < 1L then
                 invalidArg (nameof resourceRevision) "Search projection resource revision must be positive."
 
-            use! session = client.StartSessionAsync(cancellationToken = cancellationToken)
-
             let! _ =
-                session.WithTransactionAsync(
+                transactions.InvokeOutcomeAsync<bool>(
                     (fun transaction transactionCancellationToken ->
                         task {
                             let versionFilter = SearchProjectionFilters.versionByIdentity identity
 
                             let! currentVersions =
                                 versions
-                                    .Find(transaction, versionFilter)
+                                    .Find(transaction.Session, versionFilter)
                                     .Limit(1)
                                     .ToListAsync(transactionCancellationToken)
 
                             let currentVersion = currentVersions |> Seq.tryHead
 
                             match currentVersion with
-                            | Some current when current.ResourceRevision >= resourceRevision -> return false
+                            | Some current when current.ResourceRevision >= resourceRevision ->
+                                return transaction.Commit(false)
                             | _ ->
                                 let tombstone =
                                     { Id =
@@ -262,7 +260,7 @@ type internal SearchProjectionStore
 
                                 let! _ =
                                     versions.ReplaceOneAsync(
-                                        transaction,
+                                        transaction.Session,
                                         versionFilter,
                                         tombstone,
                                         ReplaceOptions(IsUpsert = true),
@@ -271,7 +269,7 @@ type internal SearchProjectionStore
 
                                 do!
                                     documents.DeleteManyAsync(
-                                        transaction,
+                                        transaction.Session,
                                         SearchProjectionFilters.documentsBySource identity,
                                         cancellationToken = transactionCancellationToken
                                     )
@@ -279,7 +277,7 @@ type internal SearchProjectionStore
 
                                 do!
                                     sources.DeleteManyAsync(
-                                        transaction,
+                                        transaction.Session,
                                         SearchProjectionFilters.sourceByIdentity identity,
                                         cancellationToken = transactionCancellationToken
                                     )
@@ -287,15 +285,15 @@ type internal SearchProjectionStore
 
                                 do!
                                     storeChanged
-                                        transaction
+                                        transaction.Session
                                         identity
                                         resourceRevision
                                         (Nullable())
                                         transactionCancellationToken
 
-                                return true
+                                return transaction.Commit(true)
                         }),
-                    cancellationToken = cancellationToken
+                    cancellationToken
                 )
 
             return ()
@@ -309,15 +307,13 @@ type internal SearchProjectionStore
             cancellationToken: CancellationToken
         ) =
         task {
-            use! session = client.StartSessionAsync(cancellationToken = cancellationToken)
-
             let! _ =
-                session.WithTransactionAsync(
+                transactions.InvokeOutcomeAsync<bool>(
                     (fun transaction transactionCancellationToken ->
                         task {
                             let! currentVersions =
                                 versions
-                                    .Find(transaction, SearchProjectionFilters.versionByIdentity identity)
+                                    .Find(transaction.Session, SearchProjectionFilters.versionByIdentity identity)
                                     .Limit(1)
                                     .ToListAsync(transactionCancellationToken)
 
@@ -328,11 +324,11 @@ type internal SearchProjectionStore
                                     version.IsDeleted && version.ResourceRevision >= status.ResourceRevision)
 
                             if deletedAtSameOrNewerRevision then
-                                return false
+                                return transaction.Commit(false)
                             else
                                 let! changed =
                                     persistOperationalStatus
-                                        transaction
+                                        transaction.Session
                                         sourceType
                                         identity
                                         status
@@ -341,15 +337,15 @@ type internal SearchProjectionStore
                                 if changed then
                                     do!
                                         storeChanged
-                                            transaction
+                                            transaction.Session
                                             identity
                                             status.ResourceRevision
                                             (Nullable status.ObservedGeneration)
                                             transactionCancellationToken
 
-                                return changed
+                                return transaction.Commit(changed)
                         }),
-                    cancellationToken = cancellationToken
+                    cancellationToken
                 )
 
             return ()

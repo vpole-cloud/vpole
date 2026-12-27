@@ -4,6 +4,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Database;
 using Pole.Features.Functions.Application.Runtime.Timers;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Migrations;
@@ -156,7 +157,7 @@ public sealed class FunctionTimerSchedulerTests(
         return new FunctionTimerScheduler(
             new MongoClaimNextFunctionTimer(DbContext.FunctionTimerStates, time).InvokeAsync,
             new MongoMaterializeFunctionTimerOccurrence(
-                Fixture.Client,
+                new MongoRunTransaction(Fixture.Client),
                 DbContext.FunctionTimerStates,
                 DbContext.FunctionInvocations,
                 DbContext.FunctionMeterEvents,

@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Database;
 using Pole.Features.Functions.Application.Runtime.Metering;
 using Pole.Features.Functions.Application.Runtime.Timers;
 using Pole.Features.Functions.Domain;
@@ -1014,7 +1015,7 @@ public sealed class FunctionInvocationDispatcherTests(
             .AcquireDispatchLease("server-1", "lease", Now, Now.AddMinutes(3));
         await InsertAsync(subject, leased);
         PersistFunctionInvocationTransition persist = new MongoPersistFunctionInvocationTransition(
-            Fixture.Client,
+            new MongoRunTransaction(Fixture.Client),
             DbContext.FunctionInvocations,
             DbContext.FunctionMeterEvents).InvokeAsync;
 
@@ -1172,6 +1173,41 @@ public sealed class FunctionInvocationDispatcherTests(
     }
 
     [Fact]
+    public async Task Cancelled_transition_leaves_no_open_transaction()
+    {
+        var subject = CreateSubject();
+        var invocation = CreateInvocation(subject).AcquireDispatchLease("server", "lease", Now, Now.AddMinutes(16));
+        await InsertAsync(subject, invocation);
+        using var stopping = new CancellationTokenSource();
+        // The server stops just after the first command of the transaction.
+        using var client = MongoCommandTrigger.CreateClient(
+            fixture.ConnectionString,
+            succeeded: command =>
+            {
+                if (command == "update")
+                    stopping.Cancel();
+            });
+        var invocations = DbContext.FunctionInvocations.CollectionNamespace;
+        var meterEvents = DbContext.FunctionMeterEvents.CollectionNamespace;
+        var persist = new MongoPersistFunctionInvocationTransition(
+            new MongoRunTransaction(client),
+            client.GetDatabase(invocations.DatabaseNamespace.DatabaseName)
+                .GetCollection<FunctionInvocation>(invocations.CollectionName),
+            client.GetDatabase(meterEvents.DatabaseNamespace.DatabaseName)
+                .GetCollection<FunctionMeterEvent>(meterEvents.CollectionName));
+        var running = invocation.MarkRunning("lease", Now);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => persist.InvokeAsync(
+            invocation,
+            running,
+            FunctionMeterEvent.Started(running, Now),
+            stopping.Token));
+
+        await MongoCommandTrigger.AssertNoOpenTransactionAsync(Fixture.Client);
+        Assert.Equal(FunctionInvocationState.Dispatching, (await LoadAsync(invocation)).State);
+    }
+
+    [Fact]
     public async Task Worker_stops_its_sweeps_first_and_then_waits_for_the_runs()
     {
         var dispatcher = new StubDispatcher();
@@ -1223,7 +1259,7 @@ public sealed class FunctionInvocationDispatcherTests(
     private Task AggregateUsageAsync(TimeProvider time) => new FunctionUsageAggregator(
         new MongoLoadUnaggregatedFunctionMeterEvents(DbContext.FunctionMeterEvents, time).InvokeAsync,
         new MongoAggregateFunctionMeterEvent(
-            Fixture.Client,
+            new MongoRunTransaction(Fixture.Client),
             DbContext.FunctionMeterEvents,
             DbContext.FunctionUsageBuckets,
             time).InvokeAsync,
@@ -1250,7 +1286,7 @@ public sealed class FunctionInvocationDispatcherTests(
         var time = timeProvider ?? new FixedTimeProvider(Now);
         var claim = new MongoClaimNextFunctionInvocation(DbContext.FunctionInvocations, time);
         var persist = new MongoPersistFunctionInvocationTransition(
-            Fixture.Client,
+            new MongoRunTransaction(Fixture.Client),
             DbContext.FunctionInvocations,
             DbContext.FunctionMeterEvents);
         return new FunctionInvocationDispatcher(

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Database;
 using Pole.Features.Functions.Application.Mongo;
 using Pole.Features.Functions.Domain;
 
@@ -14,7 +15,7 @@ public delegate Task<bool> PersistFunctionInvocationTransition(
     CancellationToken cancellationToken = default);
 
 public sealed class MongoPersistFunctionInvocationTransition(
-    IMongoClient mongoClient,
+    MongoRunTransaction transactions,
     IMongoCollection<FunctionInvocation> functionInvocations,
     IMongoCollection<FunctionMeterEvent> functionMeterEvents
 )
@@ -25,24 +26,23 @@ public sealed class MongoPersistFunctionInvocationTransition(
         FunctionMeterEvent? meter,
         CancellationToken cancellationToken = default)
     {
-        using var session = await mongoClient.StartSessionAsync(cancellationToken: cancellationToken);
-        return await session.WithTransactionAsync(
+        return await transactions.InvokeOutcomeAsync<bool>(
             async (transaction, transactionCancellationToken) =>
             {
                 var replaced = await functionInvocations.ReplaceOneAsync(
-                    transaction,
+                    transaction.Session,
                     FunctionInvocationTransitionFilters.CurrentLeasedAttempt(current),
                     next,
                     cancellationToken: transactionCancellationToken);
                 if (replaced.ModifiedCount != 1)
-                    return false;
+                    return transaction.Commit(false);
                 if (meter is not null)
                     await functionMeterEvents.InsertOneAsync(
-                        transaction,
+                        transaction.Session,
                         meter,
                         cancellationToken: transactionCancellationToken);
-                return true;
+                return transaction.Commit(true);
             },
-            cancellationToken: cancellationToken);
+            cancellationToken);
     }
 }

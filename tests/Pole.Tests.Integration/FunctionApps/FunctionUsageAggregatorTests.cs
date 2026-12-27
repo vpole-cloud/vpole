@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Events;
+using Pole.Database;
 using Pole.Features.Functions.Application.Runtime.Metering;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Migrations;
@@ -241,6 +242,42 @@ public sealed class FunctionUsageAggregatorTests(
     }
 
     [Fact]
+    public async Task Sweep_cancelled_inside_a_transaction_leaves_the_record_due()
+    {
+        var meter = Completed("tenant-1", 1, 5);
+        await DbContext.FunctionMeterEvents.InsertOneAsync(meter);
+        var log = new RecordingLogger();
+        using var stopping = new CancellationTokenSource();
+        using var client = MongoCommandTrigger.CreateClient(
+            fixture.ConnectionString,
+            succeeded: command =>
+            {
+                if (command == "findAndModify")
+                    stopping.Cancel();
+            });
+        var database = client.GetDatabase(Fixture.Database.DatabaseNamespace.DatabaseName);
+        var clock = new FixedTimeProvider(Now.AddMinutes(1));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SweepAsync(
+            clock,
+            log: log,
+            aggregate: new MongoAggregateFunctionMeterEvent(
+                new MongoRunTransaction(client),
+                database.GetCollection<FunctionMeterEvent>(
+                    DbContext.FunctionMeterEvents.CollectionNamespace.CollectionName),
+                database.GetCollection<FunctionUsageBucket>(
+                    DbContext.FunctionUsageBuckets.CollectionNamespace.CollectionName),
+                clock).InvokeAsync,
+            cancellationToken: stopping.Token));
+
+        await MongoCommandTrigger.AssertNoOpenTransactionAsync(Fixture.Client);
+        Assert.Empty(log.Lines);
+        Assert.Equal(meter, await LoadAsync(meter));
+        await SweepAsync(clock);
+        Assert.NotNull((await LoadAsync(meter)).AggregatedAtUtc);
+    }
+
+    [Fact]
     public async Task Repeated_record_of_a_request_keeps_the_first_time()
     {
         PersistFunctionMeterEvent persist
@@ -315,7 +352,7 @@ public sealed class FunctionUsageAggregatorTests(
         .SingleAsync();
 
     private AggregateFunctionMeterEvent Aggregate(TimeProvider clock) => new MongoAggregateFunctionMeterEvent(
-        Fixture.Client,
+        new MongoRunTransaction(Fixture.Client),
         DbContext.FunctionMeterEvents,
         DbContext.FunctionUsageBuckets,
         clock).InvokeAsync;
