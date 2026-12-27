@@ -75,9 +75,7 @@ public sealed class CreateBackupDestinationValidator : AbstractValidator<CreateB
             r => r.Body is not null,
             () =>
             {
-                RuleFor(r => r.Body.Name)
-                    .Must(BackupInputRules.ValidName)
-                    .WithMessage("Use a lowercase resource name of at most 63 characters.");
+                RuleFor(r => r.Body.Name).NewBackupName();
                 RuleFor(r => r.Body.ResourceGroupId).MongoObjectId("Resource group ID");
                 RuleFor(r => r.Body.IsolationScopeId).MongoObjectId("Isolation scope ID");
                 RuleFor(r => r.Body.Endpoint)

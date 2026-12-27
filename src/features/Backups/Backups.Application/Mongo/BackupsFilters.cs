@@ -37,6 +37,11 @@ internal static class BackupDestinationFilters
     internal static FilterDefinition<BackupDestination> VisibleById(TenantReadScope scope, string id) =>
         Builders<BackupDestination>.Filter.ForReadScope(scope) & Builders<BackupDestination>.Filter.Eq(d => d.Id, id);
 
+    /// <summary>A destination the caller can see, by its name, which is unique in the tenant.</summary>
+    internal static FilterDefinition<BackupDestination> VisibleByName(TenantReadScope scope, string name) =>
+        Builders<BackupDestination>.Filter.ForReadScope(scope) &
+        Builders<BackupDestination>.Filter.Eq(d => d.Name, name);
+
     /// <summary>The destinations the caller may list.</summary>
     internal static FilterDefinition<BackupDestination> ForList(TenantReadScope scope) =>
         Builders<BackupDestination>.Filter.ForReadScope(scope);
@@ -54,6 +59,10 @@ internal static class BackupsPolicyFilters
     /// <summary>A policy the caller can see: within the read scope's tenant and groups.</summary>
     internal static FilterDefinition<BackupPolicy> VisibleById(TenantReadScope scope, string id) =>
         Builders<BackupPolicy>.Filter.ForReadScope(scope) & Builders<BackupPolicy>.Filter.Eq(p => p.Id, id);
+
+    /// <summary>A policy the caller can see, by its name, which is unique in the tenant.</summary>
+    internal static FilterDefinition<BackupPolicy> VisibleByName(TenantReadScope scope, string name) =>
+        Builders<BackupPolicy>.Filter.ForReadScope(scope) & Builders<BackupPolicy>.Filter.Eq(p => p.Name, name);
 
     /// <summary>The policies the caller may list.</summary>
     internal static FilterDefinition<BackupPolicy> ForList(TenantReadScope scope) =>

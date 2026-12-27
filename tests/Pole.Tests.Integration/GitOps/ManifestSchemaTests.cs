@@ -106,12 +106,17 @@ public sealed class ManifestSchemaTests(
 
     /// <summary>The diagnostic is all that the author of a manifest sees, so it must have the field and the limit.</summary>
     [Theory]
-    [InlineData("secret.yaml", 30)]
-    [InlineData("secret-binding-web.yaml", 30)]
-    [InlineData("postgres-cluster.yaml", 63)]
-    public void Name_longer_than_its_kind_allows_is_refused_with_the_limit(string example, int limit)
+    [InlineData("full", "secret.yaml", 30)]
+    [InlineData("full", "secret-binding-web.yaml", 30)]
+    [InlineData("backups", "destination.yaml", 30)]
+    [InlineData("backups", "policy.yaml", 30)]
+    [InlineData("full", "postgres-cluster.yaml", 63)]
+    public void Name_longer_than_its_kind_allows_is_refused_with_the_limit(
+        string directory,
+        string example,
+        int limit)
     {
-        var file = ReadExample("full").Single(item => item.Path == $"manifests/{example}");
+        var file = ReadExample(directory).Single(item => item.Path == $"manifests/{example}");
         var declaration = Assert.Single(Compiler.Compile([file]).Declarations);
         var spec = JsonNode.Parse(declaration.Spec.GetRawText())!;
 

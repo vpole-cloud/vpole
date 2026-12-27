@@ -13,6 +13,9 @@ must converge. WAL status reflects the new credentials after a subsequent archiv
 
 Create one policy per source service, selecting an authorized destination, a five-field UTC cron schedule and the provider's retention setting. PostgreSQL expresses retention in days. CNPG runs scheduled base backups even during Pole downtime. Pausing the schedule leaves WAL archiving, manual copies and active retention running. Setting a new destination on the policy creates a separate archive; previously completed copies remain selectable through their original archive. After source deletion or destination replacement the owner manages cleanup of retired archives.
 
+`BackupName` in the Domain is the one name rule of destinations and policies: a technical name of at most 30 characters.
+The API, the console and manifests accept the same names. A name is unique in its tenant for each of the two kinds and never changes.
+
 Day fields follow Pole's shared cron semantics. A field covering every possible day is unrestricted;
 when both day-of-month and day-of-week are restricted, either match schedules the run. The PostgreSQL
 provider expands these fields and normalizes Sunday to `0` before adding CNPG's seconds field. This

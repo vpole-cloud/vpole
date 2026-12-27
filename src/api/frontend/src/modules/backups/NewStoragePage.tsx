@@ -3,6 +3,11 @@
 
 import { useState } from 'react'
 import { useScopedQuery } from '../../data/useScopedQuery'
+import {
+  resourceNameMaximumLength,
+  resourceNamePattern,
+  resourceNameRule,
+} from '../../data/resourceName'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
@@ -63,13 +68,25 @@ function NewStorageForm() {
     label: string,
     value: string,
     set: (value: string) => void,
-    { hint, type = 'text', required = true }: { hint: string; type?: string; required?: boolean },
+    {
+      hint,
+      type = 'text',
+      required = true,
+      ...rule
+    }: {
+      hint: string
+      type?: string
+      required?: boolean
+      maxLength?: number
+      pattern?: string
+    },
   ) => (
     <Field label={label} hint={hint}>
       <input
         className="field__control"
         type={type}
         required={required}
+        {...rule}
         value={value}
         onChange={(event) => set(event.target.value)}
       />
@@ -132,7 +149,9 @@ function NewStorageForm() {
           <RequiredFieldsNote />
           <div className="field-pair">
             {text('Name', name, setName, {
-              hint: 'Lowercase letters, digits and hyphens. It cannot change later.',
+              hint: `${resourceNameRule} It cannot change later.`,
+              maxLength: resourceNameMaximumLength,
+              pattern: resourceNamePattern,
             })}
             {text('S3 endpoint', endpoint, setEndpoint, {
               hint: 'For example https://s3.example.com',

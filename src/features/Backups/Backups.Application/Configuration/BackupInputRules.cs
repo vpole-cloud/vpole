@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Text.RegularExpressions;
+using FluentValidation;
+using Pole.Features.Backups.Domain;
 
 namespace Pole.Features.Backups.Application.Configuration;
 
-public static partial class BackupInputRules
+public static class BackupInputRules
 {
-    [GeneratedRegex("^[a-z][a-z0-9-]{0,61}[a-z0-9]$|^[a-z]$")]
-    private static partial Regex Name();
-
-    public static bool ValidName(string value) => !string.IsNullOrWhiteSpace(value) && Name().IsMatch(value);
+    internal static void NewBackupName<T>(this IRuleBuilderInitial<T, string> name) => name.Must(BackupName.IsValid)
+        .WithMessage(
+            "Name must start with a lowercase letter, end with a letter or digit, and contain only lowercase " +
+            $"letters, digits and hyphens (at most {BackupName.MaximumLength} characters).");
 
     public static bool ValidEndpoint(string? endpoint) => Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) &&
         uri.Scheme is "https" or "http" && uri.UserInfo.Length == 0 && uri.Query.Length == 0 &&

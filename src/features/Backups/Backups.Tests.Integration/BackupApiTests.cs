@@ -439,6 +439,7 @@ public sealed class BackupApiTests(
 
         foreach (var (body, field) in new[]
                  {
+                     (input with { Name = new string('a', 31) }, "Body.Name"),
                      (input with { Endpoint = "https://user:password@example.test" }, "Body.Endpoint"),
                      (input with { Bucket = "INVALID" }, "Body.Bucket"),
                      (input with { Prefix = "../escape" }, "Body.Prefix"),
