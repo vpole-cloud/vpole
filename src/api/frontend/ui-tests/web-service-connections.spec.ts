@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { Page } from '@playwright/test'
-import { connectionsOf, databasePassword, network, type Secret } from './support/connections'
+import {
+  connectionsOf,
+  databasePassword,
+  network,
+  postgresEndpoint,
+  type Secret,
+} from './support/connections'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
@@ -408,6 +414,247 @@ test('the question about disconnecting ends also when the list hears of the dele
   await expect(row(page, 'orders-db')).toContainText('Disconnecting')
   await expect(page.getByText('orders-db is disconnected from checkout.')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('the form stays while it saves, also when the new password is read before the new connection', async ({
+  page,
+  api,
+}) => {
+  const state = world(api)
+  await page.goto(`${list}/new?type=pole%2Fpostgresql&resource=${reports.id}`)
+  await form(page).getByLabel('Host').fill('REPORTS_HOST')
+  api.on('GET', connections, (request) => ({
+    body: pageOf(request, state.networks),
+    delayMs: state.bound.includes(reportsPassword.id) ? 1000 : 0,
+  }))
+  api.on(
+    'PUT',
+    service,
+    () => ({ status: 503, body: { title: 'The service is not available', status: 503 } }),
+    1,
+  )
+  await form(page).getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(form(page)).toContainText('The next press does only the rest.')
+  await expect(form(page).getByLabel('Host')).toHaveValue('REPORTS_HOST')
+  await form(page).getByRole('button', { name: 'Save and roll out' }).click()
+  await expect(row(page, 'reports-db')).toContainText('REPORTS_HOST')
+  expect(api.requestsTo('POST', connections)).toHaveLength(1)
+})
+
+test('a connection is finished also when the reader looks at the list meanwhile', async ({
+  page,
+  api,
+}) => {
+  const state = world(api)
+  await page.goto(list)
+  await page.getByRole('link', { name: 'Connect a resource' }).click()
+  await choose(page, 'reports-db PostgreSQL')
+  api.on('POST', bindings(reportsPassword), async () => {
+    state.bound.push(reportsPassword.id)
+    return { status: 200, body: reportsPassword, delayMs: 1500 }
+  })
+  await form(page).getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect.poll(() => api.requestsTo('POST', bindings(reportsPassword))).toHaveLength(1)
+  await page.goBack()
+  await expect(page.getByRole('main')).toContainText('A connection is being saved.')
+  await expect(page.getByRole('button', { name: 'Discard them' })).toHaveCount(0)
+  await expect(row(page, 'reports-db')).toContainText('REPORTS_DB_PASSWORD')
+  await expect(page.getByText('A connection is being saved.')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`${list}$`))
+})
+
+test('disconnecting changes no variable that the question does not name', async ({ page, api }) => {
+  const unused = {
+    ...checkout,
+    spec: {
+      ...checkout.spec,
+      config: {
+        ...checkout.spec.config,
+        connectionEnvironmentReferences: { OLD_HOST: fromNetwork('network-gone', 'Host') },
+        secretEnvironmentReferences: {},
+      },
+    },
+  }
+  world(api, { service: unused, networks: [], bound: [payments.id] })
+  await page.goto(list)
+  await expect(page.getByRole('main')).toContainText('OLD_HOST')
+  await page.getByRole('button', { name: 'Disconnect payments-key' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click()
+  await expect(page.getByText('payments-key is disconnected from checkout.')).toBeVisible()
+  expect(savedConfig(api)).toEqual([])
+})
+
+test('the question about disconnecting is asked again when somebody added a variable', async ({
+  page,
+  api,
+}) => {
+  const state = world(api)
+  await page.goto(list)
+  await page.getByRole('button', { name: 'Disconnect orders-db' }).click()
+  const question = page.getByRole('dialog')
+  await expect(question).toContainText('DB_HOST')
+  const { config } = checkout.spec
+  state.service = {
+    ...checkout,
+    activeRevision: checkout.activeRevision + 1,
+    spec: {
+      ...checkout.spec,
+      config: {
+        ...config,
+        connectionEnvironmentReferences: {
+          ...config.connectionEnvironmentReferences,
+          DB_PORT: fromNetwork('network-orders', 'Port'),
+        },
+      },
+    },
+  }
+  await question.getByRole('button', { name: 'Disconnect' }).click()
+  await expect(question).toContainText('The question names the current ones now.')
+  await expect(question.getByRole('listitem').filter({ hasText: 'DB_PORT' })).toBeVisible()
+  expect(savedConfig(api)).toEqual([])
+  expect(api.requestsTo('DELETE', new RegExp(connections))).toHaveLength(0)
+  await question.getByRole('button', { name: 'Disconnect' }).click()
+  await expect(question).toHaveCount(0)
+  expect(savedConfig(api)[0].connectionEnvironmentReferences).toEqual({})
+})
+
+test('variables that somebody else changed are shown again before they are saved', async ({
+  page,
+  api,
+}) => {
+  const state = world(api)
+  await page.goto(`${list}/${orders.id}`)
+  const edit = form(page, 'orders-db')
+  await edit.getByLabel('Host').fill('MY_HOST')
+  state.service = {
+    ...checkout,
+    activeRevision: checkout.activeRevision + 1,
+    spec: {
+      ...checkout.spec,
+      config: {
+        ...checkout.spec.config,
+        connectionEnvironmentReferences: { THEIR_HOST: fromNetwork('network-orders', 'Host') },
+      },
+    },
+  }
+  await edit.getByRole('button', { name: 'Save and roll out' }).click()
+  await expect(edit).toContainText('Somebody changed the variables of this connection')
+  await expect(edit.getByLabel('Host')).toHaveValue('THEIR_HOST')
+  expect(savedConfig(api)).toEqual([])
+})
+
+test('a member of selected groups can remove a gone connection and a gone secret together', async ({
+  page,
+  api,
+}) => {
+  world(api, { networks: [], bound: [payments.id] })
+  groupMemberOf(api, alpha, { [group.id]: 'Admin' })
+  await page.goto(list)
+  const main = page.getByRole('main')
+  await expect(main).toContainText('or you may not see it')
+  const remove = main.getByRole('button', { name: /^Remove the variable/ })
+  await expect(remove).toHaveCount(2)
+  const question = page.getByRole('dialog')
+  // The server checks all variables together, so the certain one alone is refused.
+  await remove.first().click()
+  await question.getByRole('button', { name: /^Remove/ }).click()
+  await expect(question).toContainText('DB_HOST, DB_NAME can be the reason.')
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  await remove.last().click()
+  await expect(question.getByRole('listitem')).toHaveText(['DB_PASSWORD', 'DB_HOST', 'DB_NAME'])
+  await question.getByRole('button', { name: 'Remove variables' }).click()
+  await expect(question).toHaveCount(0)
+  await expect(remove).toHaveCount(0)
+})
+
+test('a further endpoint of a connected resource is connected too', async ({ page, api }) => {
+  memberOf(api, alpha)
+  serviceWorkspace(api, group, [checkout])
+  const metrics = { ...postgresEndpoint, id: 'metrics', displayName: 'Metrics', port: 9187 }
+  connectionsOf(api, group, checkout, {
+    databases: [{ ...orders, endpoints: [postgresEndpoint, metrics] }],
+    secrets: [ordersPassword, payments],
+    networks: [toOrders],
+    bound: [ordersPassword.id, payments.id],
+  })
+  await page.goto(`${list}/${orders.id}`)
+  const edit = form(page, 'orders-db')
+  await expect(edit.getByLabel('Endpoint').locator('option:checked')).toContainText('(connected)')
+  await edit.getByLabel('Endpoint').selectOption('metrics')
+  await expect(edit).toContainText('checkout can reach orders-db on port 9187')
+  await expect(edit.getByLabel('Host of PostgreSQL read/write')).toHaveValue('DB_HOST')
+  await edit.getByLabel('Host', { exact: true }).fill('METRICS_HOST')
+  await edit.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(row(page, 'orders-db')).toContainText('METRICS_HOST')
+  expect(api.requestsTo('POST', connections)[0].body).toMatchObject({
+    name: 'checkout-orders-db-metrics',
+    endpoint: 'metrics',
+  })
+  expect(savedConfig(api)[0].connectionEnvironmentReferences).toMatchObject({
+    DB_HOST: { connectionId: 'network-orders' },
+    METRICS_HOST: { connectionId: 'network-new' },
+  })
+  // Both belong to one entry, so the question names everything that closes.
+  await page.getByRole('button', { name: 'Disconnect orders-db' }).click()
+  const question = page.getByRole('dialog')
+  await expect(question).toContainText('All of these connections close:')
+  await expect(question.getByRole('listitem').filter({ hasText: 'checkout-' })).toHaveText([
+    'checkout-orders-db: postgres, port 5432',
+    'checkout-orders-db-metrics: metrics',
+  ])
+  await question.getByRole('button', { name: 'Disconnect' }).click()
+  await expect(row(page, 'orders-db')).toHaveCount(0)
+  expect(api.requestsTo('DELETE', new RegExp(connections))).toHaveLength(2)
+})
+
+test('access to a resource of a group without the permission is not removed here', async ({
+  page,
+  api,
+}) => {
+  const elsewhere = network('network-orders', checkout, { ...orders, group: 'group-data' })
+  world(api, { networks: [elsewhere], bound: [payments.id] })
+  groupMemberOf(api, alpha, { [group.id]: 'Admin', 'group-data': 'Viewer' })
+  await page.goto(list)
+  await expect(row(page, 'orders-db')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Disconnect orders-db' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Disconnect payments-key' })).toBeVisible()
+})
+
+test('a secret that only its resource may use, or of another scope, is not offered', async ({
+  page,
+  api,
+}) => {
+  const owned = {
+    ...reportsPassword,
+    managedBy: {
+      resourceType: 'pole/postgresql',
+      resourceId: reports.id,
+      bindingId: 'owner',
+      purpose: 'ApplicationCredentials',
+      sharingPolicy: 'OwnerOnly',
+    },
+  }
+  const isolated = {
+    ...payments,
+    id: 'secret-isolated',
+    name: 'isolated-key',
+    isolationScopeId: 'scope-2',
+  }
+  world(api, { secrets: [ordersPassword, owned, payments, isolated] })
+  await page.goto(`${list}/new?type=pole%2Fpostgresql&resource=${reports.id}`)
+  await expect(form(page).getByLabel('Host')).toBeVisible()
+  await expect(form(page).getByLabel('Password')).toHaveCount(0)
+  await choose(page, 'reports-db-app Secret')
+  await expect(page.getByRole('main')).toContainText(
+    'Only the resource that manages reports-db-app can use it.',
+  )
+  await choose(page, 'isolated-key Secret')
+  await expect(form(page, 'isolated-key')).toContainText(
+    'A service can use only the secrets of its own group and isolation scope.',
+  )
+  await expect(
+    form(page, 'isolated-key').getByRole('button', { name: 'Connect', exact: true }),
+  ).toBeDisabled()
 })
 
 test('a password without network access is finished under the name of its database', async ({

@@ -13,7 +13,13 @@ import { secretProjection, secretUsage, tenantSecret } from './secrets'
 import { page } from './world'
 
 type Group = ReturnType<typeof resourceGroup>
-type Resource = { id: string; name: string; placement: ReturnType<typeof placement> }
+type Endpoint = typeof postgresEndpoint
+type Resource = {
+  id: string
+  name: string
+  placement: ReturnType<typeof placement>
+  endpoints?: Endpoint[]
+}
 type Service = ReturnType<typeof webService>
 export type Secret = ReturnType<typeof tenantSecret>
 
@@ -117,7 +123,14 @@ export function connectionsOf(
     }
   })
   for (const item of databases)
-    running(api, 'pole/postgresql', item, group.id, [item.placement], [postgresEndpoint])
+    running(
+      api,
+      'pole/postgresql',
+      item,
+      group.id,
+      [item.placement],
+      item.endpoints ?? [postgresEndpoint],
+    )
   api.on('GET', '/api/v1/resource-connections', (request) => {
     const body = page(request, state.networks)
     // A deleted connection stays in the list until the cluster has closed the way.
@@ -197,7 +210,11 @@ export function connectionsOf(
     })
   state.networks.forEach(deletes)
   api.on('POST', '/api/v1/resource-connections', ({ body }) => {
-    const { name, destination } = body as { name: string; destination: { name: string } }
+    const { name, destination, endpoint } = body as {
+      name: string
+      destination: { name: string }
+      endpoint: string
+    }
     const to = databases.find((item) => item.name === destination.name)
     if (!to)
       return {
@@ -208,7 +225,7 @@ export function connectionsOf(
       'network-new',
       first,
       { ...to, group: group.id },
-      { name, status: 'Pending', targets: [] },
+      { name, endpointId: endpoint, status: 'Pending', targets: [] },
     )
     state.networks.push(created)
     deletes(created)

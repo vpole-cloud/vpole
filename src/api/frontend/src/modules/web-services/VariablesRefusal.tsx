@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { ApiError } from '../../api/transport'
 import { useAppServices } from '../../shell/AppContext'
 import type { WebService } from './types'
 import { connectionRefusal } from './useConnectionWrites'
@@ -11,7 +12,9 @@ export function VariablesRefusal({ service, error }: { service: WebService; erro
   const { navigation } = useAppServices()
   const { known } = useServiceConnections(service, true)
   const { broken = [], unknown = [] } = known ?? {}
-  const variables = broken.length ? broken : unknown
+  // A connection that the reader may not see can be fine, so it is named only when the server misses a connection.
+  const missing = error instanceof ApiError && error.problem?.reasonCode === 'ConnectionUnavailable'
+  const variables = broken.length ? broken : missing ? unknown : []
   return (
     <>
       {variables.length > 0

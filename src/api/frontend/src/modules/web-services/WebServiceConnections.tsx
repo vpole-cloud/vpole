@@ -1,11 +1,11 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, ConfirmationDialog, EmptyState, Notice, StatusBadge } from '../../ui/components'
 import { secretPermissions } from '../secrets/permissions'
-import { ConnectResource } from './ConnectResource'
+import { ConnectResource, type FormState } from './ConnectResource'
 import {
   brokenConsequence,
   connectableKinds,
@@ -73,16 +73,22 @@ export function WebServiceConnections({
 
   // The form stays while the reader looks at the list or at another section, so nothing typed gets lost.
   const [formItem, setFormItem] = useState<string | null>(item ?? null)
-  const [dirty, setDirty] = useState(false)
+  const [formState, setFormState] = useState<FormState>('clean')
+  const [round, setRound] = useState(0)
+  const dirty = formState !== 'clean'
   if (item && item !== formItem && !dirty) setFormItem(item)
   if (!item && formItem && !dirty) setFormItem(null)
-  const reportDirty = useCallback(
-    (next: boolean) => {
-      setDirty(next)
-      onDirtyChange(next)
+  const reportState = useCallback(
+    (next: FormState) => {
+      setFormState(next)
+      onDirtyChange(next !== 'clean')
     },
     [onDirtyChange],
   )
+  const formShown = useRef(false)
+  useEffect(() => {
+    formShown.current = active && Boolean(item)
+  })
   const list = navigation.href('web-services', id, 'connections')
   const address = (entry: string) => navigation.href('web-services', id, 'connections', entry)
   const openList = () =>
@@ -91,9 +97,18 @@ export function WebServiceConnections({
       { replace: true },
     )
 
+  /** Drops what the form holds. A reader who went to another section meanwhile stays there. */
+  const closeForm = () => {
+    reportState('clean')
+    setFormItem(null)
+    setRound((current) => current + 1)
+    if (formShown.current) openList()
+  }
+
   const { connections = [], broken = [], unknown = [] } = known ?? {}
   const disconnecting = asked && (connections.find(({ id }) => id === asked.id) ?? asked)
-  const forgotten = forgetting === 'broken' ? broken : unknown
+  // The server checks all variables together, so an unknown one cannot go while a broken one stays.
+  const forgotten = forgetting === 'broken' ? broken : [...broken, ...unknown]
   const opened = formItem && formItem !== newItem ? formItem : null
   const openedConnection = connections.find((connection) => connection.id === opened)
 
@@ -127,17 +142,13 @@ export function WebServiceConnections({
           </div>
           {dirty && formItem && (
             <Notice>
-              A connection has changes that are not saved.{' '}
-              <a href={address(formItem)}>Continue with it</a>{' '}
-              <Button
-                onClick={() => {
-                  reportDirty(false)
-                  setFormItem(null)
-                  if (item) openList()
-                }}
-              >
-                Discard them
-              </Button>
+              {formState === 'saving'
+                ? 'A connection is being saved.'
+                : 'A connection has changes that are not saved.'}{' '}
+              <a href={address(formItem)}>
+                {formState === 'saving' ? 'Go back to it' : 'Continue with it'}
+              </a>{' '}
+              {formState === 'dirty' && <Button onClick={closeForm}>Discard them</Button>}
             </Notice>
           )}
           {broken.length > 0 && (
@@ -245,7 +256,11 @@ export function WebServiceConnections({
               title={
                 gitOps
                   ? 'Git manages this service. Change its connections in Git.'
-                  : 'Your access does not allow changing the connections of this service.'
+                  : service.lifecycle === 'Deleting'
+                    ? 'This service is being deleted.'
+                    : tenant.can(webServicePermissions.write, inGroup)
+                      ? 'This service has no image yet. Connect it after its first build.'
+                      : 'Your access does not allow changing the connections of this service.'
               }
             >
               <a href={list}>All connections</a>
@@ -262,25 +277,21 @@ export function WebServiceConnections({
             </EmptyState>
           ) : (
             <ConnectResource
-              key={formItem}
+              key={`${formItem}:${round}`}
               service={service}
               connections={connections}
               opened={openedConnection}
               broken={broken}
               seesAll={seesAll}
               active={active && Boolean(item)}
-              onDirtyChange={reportDirty}
+              onStateChange={reportState}
               onChanged={onChanged}
               onDone={(message) => {
-                reportDirty(false)
-                openList()
+                closeForm()
                 // Opening a page clears the last message.
                 notifications.publish(message)
               }}
-              onCancel={() => {
-                reportDirty(false)
-                openList()
-              }}
+              onCancel={closeForm}
             />
           )}
         </div>
@@ -303,7 +314,15 @@ export function WebServiceConnections({
           title={forgotten.length === 1 ? 'Remove the variable?' : 'Remove the variables?'}
           confirmLabel={forgotten.length === 1 ? 'Remove variable' : 'Remove variables'}
           busy={writes.busy}
-          failure={writes.error ? connectionRefusal(writes.error) : null}
+          failure={
+            writes.error
+              ? `${connectionRefusal(writes.error)}${
+                  forgetting === 'broken' && unknown.length
+                    ? ` ${unknown.map((variable) => variable.name).join(', ')} can be the reason. Cancel, and remove ${unknown.length === 1 ? 'it' : 'them'} from the other notice: that removes these too.`
+                    : ''
+                }`
+              : null
+          }
           onCancel={() => {
             writes.clearError()
             setForgetting(null)
@@ -319,7 +338,8 @@ export function WebServiceConnections({
           <Names variables={forgotten} />
           {forgetting === 'unknown' && (
             <p>
-              If their connection exists and you may not see it, the application loses its values.
+              If the connection of {unknown.map((variable) => variable.name).join(', ')} exists and
+              you may not see it, the application loses its values.
             </p>
           )}
         </ConfirmationDialog>

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { useState } from 'react'
 import { useApiScope } from '../../data/useApiScope'
 import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
 import { groupContentInterests } from '../../realtime/resourceInterests'
@@ -84,8 +85,14 @@ export function useServiceConnections(service: WebService, active: boolean) {
   )
   // A member of selected groups does not see a connection to another group.
   const seesAll = tenant.can(resourceConnectionPermissions.read)
+  const listed = networks.resource && secrets.resource
+  const [everKnown, setEverKnown] = useState(false)
+  if (!everKnown && listed && (!alone.length || owners.resource || owners.failure))
+    setEverKnown(true)
+  // Only the first answer waits for the names. Later the list must not go away, because a command can be running in
+  // it: a new password is often read before its new connection.
   const known =
-    networks.resource && secrets.resource && (!alone.length || owners.resource || owners.failure)
+    everKnown && networks.resource && secrets.resource
       ? serviceConnections(service, {
           networks: networks.resource,
           secrets: secrets.resource,

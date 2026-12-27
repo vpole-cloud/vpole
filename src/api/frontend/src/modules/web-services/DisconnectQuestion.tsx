@@ -80,6 +80,8 @@ export function DisconnectQuestion({
           {
             networkIds: parts.networks.map(({ id }) => id),
             secretIds: parts.secrets.map(({ secret }) => secret.id),
+            // What the question names, and nothing else.
+            variables: [...affected, ...others].map(({ name }) => name),
           },
           !canConfigure,
           () => {
@@ -98,6 +100,19 @@ export function DisconnectQuestion({
           : 'Running instances lose the access at once.'}{' '}
         {called} itself stays.
       </p>
+      {parts.networks.length > 1 && (
+        <>
+          <p>All of these connections close:</p>
+          <ul>
+            {parts.networks.map(({ id, name, endpointId, targets }) => (
+              <li key={id}>
+                {name}: {endpointId}
+                {targets[0] && `, port ${targets[0].port}`}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {affected.length > 0 &&
         (canConfigure ? (
           <>

@@ -139,7 +139,7 @@ export function useConnectionWrites(
         endpointId !== null &&
         !toResource.some((item) => item.endpointId === endpointId && item.status !== 'Deleting')
       ) {
-        if (toResource.some(({ status }) => status === 'Deleting'))
+        if (toResource.some((item) => item.endpointId === endpointId))
           throw new Error(
             `${resource.name} is still being disconnected. Try again when it has left the list.`,
           )
@@ -232,7 +232,12 @@ export function useConnectionWrites(
    * `keepVariables` is for a service that the reader or the console may not change.
    */
   const disconnect = (
-    parts: { networkIds: readonly string[]; secretIds: readonly string[] },
+    parts: {
+      networkIds: readonly string[]
+      secretIds: readonly string[]
+      /** The variables that the reader agreed to remove. */
+      variables: readonly string[]
+    },
     keepVariables: boolean,
     accepted: () => void,
   ) => {
@@ -248,9 +253,17 @@ export function useConnectionWrites(
           seesAll,
         })
         const removed = new Set([...parts.networkIds, ...parts.secretIds])
-        const variables = [...connections.flatMap((item) => item.variables), ...broken].filter(
-          (variable) => removed.has(variable.referenceId) || broken.includes(variable),
+        const own = [...connections.flatMap((item) => item.variables), ...broken].filter(
+          ({ referenceId }) => removed.has(referenceId),
         )
+        // The service is saved only for variables of this connection, and then no broken one may stay.
+        const variables = own.length
+          ? [...own, ...broken.filter((variable) => !own.includes(variable))]
+          : []
+        if (variables.some(({ name }) => !parts.variables.includes(name)))
+          throw new VariablesChanged(
+            'Somebody changed the variables of the service in the meantime. The question names the current ones now.',
+          )
         if (variables.length) {
           await save(current, without(current, variables), signal)
           setDone((steps) => [...steps, 'variables'])

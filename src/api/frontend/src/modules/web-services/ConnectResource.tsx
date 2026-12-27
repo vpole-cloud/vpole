@@ -40,6 +40,8 @@ const obstacles: Record<string, string> = {
   DestinationUnsupported: 'This resource takes no connections.',
 }
 
+export type FormState = 'clean' | 'dirty' | 'saving'
+
 interface FormProps {
   service: WebService
   connections: readonly ServiceConnection[]
@@ -47,7 +49,8 @@ interface FormProps {
   broken: readonly BoundVariable[]
   seesAll: boolean
   active: boolean
-  onDirtyChange: (dirty: boolean) => void
+  /** A form that saves is not `dirty` for the reader, but it must stay too: its command ends with it. */
+  onStateChange: (state: FormState) => void
   onChanged: () => Promise<unknown>
   onDone: (message: string) => void
   onCancel: () => void
@@ -123,7 +126,7 @@ function ConnectionForm({
   broken,
   seesAll,
   active,
-  onDirtyChange,
+  onStateChange,
   onChanged,
   onDone,
   onCancel,
@@ -184,8 +187,9 @@ function ConnectionForm({
 
   const endpoints = discovery.resource?.endpoints ?? []
   const [chosenEndpoint, setChosenEndpoint] = useState<string | null>(null)
-  const network = connection?.networks.find(({ status }) => status !== 'Deleting')
-  const endpointId = chosenEndpoint ?? network?.endpointId ?? endpoints[0]?.id ?? ''
+  const networks = connection?.networks.filter(({ status }) => status !== 'Deleting') ?? []
+  const endpointId = chosenEndpoint ?? networks[0]?.endpointId ?? endpoints[0]?.id ?? ''
+  const network = networks.find((item) => item.endpointId === endpointId)
   const endpoint = endpoints.find((item) => item.id === endpointId)
   const loading = (!isSecret && !discovery.resource) || !secrets.resource || !name
 
@@ -222,13 +226,16 @@ function ConnectionForm({
   const [ownName, setOwnName] = useState<string | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [tried, setTried] = useState(false)
-  const connectionName = ownName ?? connectionNameOf(service.name, name ?? '')
+  // A further endpoint of the same resource is a connection of its own.
+  const connectionName =
+    ownName ??
+    connectionNameOf(service.name, networks.length ? `${name}-${endpointId}` : (name ?? ''))
   const dirty = edit !== null || ownName !== null || chosenEndpoint !== null
-  useEffect(() => {
-    onDirtyChange(dirty)
-  }, [dirty, onDirtyChange])
-
   const writes = useConnectionWrites(service, { allowed: true, seesAll }, onChanged)
+  const state = writes.busy ? 'saving' : dirty ? 'dirty' : 'clean'
+  useEffect(() => {
+    onStateChange(state)
+  }, [state, onStateChange])
   const change = (next: VariableRow[]) => {
     writes.clearError()
     setEdit({ before: edit?.before ?? before, rows: next })
@@ -306,13 +313,14 @@ function ConnectionForm({
     // The form goes on from what is saved now.
     if (writes.error instanceof VariablesChanged) setEdit(null)
   }
-  const label = (row: VariableRow) =>
-    offers.find((offer) => sourceKey(offer.source) === sourceKey(row.source))?.label ??
-    (row.source.from === 'secret'
-      ? row.source.key
-      : row.source.value === 'Configuration'
-        ? row.source.key
-        : row.source.value)
+  const label = ({ source }: VariableRow) => {
+    const known = offers.find((offer) => sourceKey(offer.source) === sourceKey(source))
+    if (known) return known.label
+    if (source.from === 'secret') return source.key
+    const value = source.value === 'Configuration' ? source.key : source.value
+    const other = endpoints.find(({ id }) => id === source.endpointId)
+    return other && other.id !== endpointId ? `${value} of ${other.displayName}` : value
+  }
   const replicas = service.placement?.fixedReplicas ?? 1
   const counts = {
     added: filled.filter((row) => !own.has(row.name.trim())).length,
@@ -377,8 +385,11 @@ function ConnectionForm({
             {service.name} reads these names. Change them if the application expects others. An
             empty field adds no variable.
           </p>
-          {endpoints.length > 1 && !network && (
-            <Field label="Endpoint">
+          {endpoints.length > 1 && (
+            <Field
+              label="Endpoint"
+              hint={networks.length ? 'Choose another one to connect it too.' : undefined}
+            >
               <select
                 className="field__control"
                 value={endpointId}
@@ -390,6 +401,7 @@ function ConnectionForm({
                 {endpoints.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.displayName}, port {item.port}
+                    {networks.some((known) => known.endpointId === item.id) && ' (connected)'}
                   </option>
                 ))}
               </select>
@@ -582,7 +594,7 @@ function ConnectionForm({
           >
             {writes.busy
               ? 'Connecting…'
-              : !opensNetwork && !newSecrets.length
+              : connection && !opensNetwork && !newSecrets.length
                 ? 'Save and roll out'
                 : 'Connect'}
           </Button>
