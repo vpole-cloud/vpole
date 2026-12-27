@@ -15,10 +15,17 @@ public union ReserveQuotaReservationOutcome(
     QuotaExceeded,
     QuotaReservationConflict);
 
+/// <summary>
+///     Reserves growth within the limits of the tenant. A creation passes <paramref name="replacesEarlierAttempt" />: a
+///     resource is created once, so active reservations of the same resource belong to an attempt that stopped before it
+///     could cancel them. The new reservation takes their place. If that attempt still runs, it finds its reservation
+///     cancelled and saves nothing.
+/// </summary>
 public delegate Task<ReserveQuotaReservationOutcome> ReserveQuotaReservation(
     string tenantId,
     QuotaDelta delta,
     QuotaResourceKey resourceKey,
+    bool replacesEarlierAttempt = false,
     CancellationToken cancellationToken = default);
 
 internal sealed class MongoReserveQuotaReservation(
@@ -36,6 +43,7 @@ internal sealed class MongoReserveQuotaReservation(
         string tenantId,
         QuotaDelta delta,
         QuotaResourceKey resourceKey,
+        bool replacesEarlierAttempt = false,
         CancellationToken cancellationToken = default)
     {
         ValidateRequest(tenantId, delta, resourceKey);
@@ -55,9 +63,26 @@ internal sealed class MongoReserveQuotaReservation(
                                 QuotaReservationFilters.ActiveForTenant(tenantId, nowUtc))
                             .ToListAsync(ct);
 
-                        var denial = GetAdmissionDenial(policy, usage, activeReservations, delta);
+                        var replaced = activeReservations
+                            .Where(active => replacesEarlierAttempt && active.ResourceKey == resourceKey)
+                            .ToArray();
+
+                        var denial = GetAdmissionDenial(
+                            policy,
+                            usage,
+                            activeReservations.Except(replaced).ToArray(),
+                            delta);
                         if (denial is not null)
                             return transaction.Abort(denial);
+
+                        if (replaced.Length > 0)
+                            await reservations.UpdateManyAsync(
+                                transaction.Session,
+                                QuotaReservationFilters.Active(replaced.Select(reservation => reservation.Id)),
+                                Builders<QuotaReservation>.Update.Set(
+                                    reservation => reservation.State,
+                                    QuotaDomainFactory.CancelReservation(nowUtc, settings.FinalizedReservationHistory)),
+                                cancellationToken: ct);
 
                         var reservation = QuotaDomainFactory.CreateReservation(
                             tenantId,

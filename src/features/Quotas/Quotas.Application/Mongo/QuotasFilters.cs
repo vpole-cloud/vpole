@@ -29,6 +29,13 @@ internal static class QuotaReservationFilters
                 reservation => reservation.State.Kind,
                 QuotaReservationStateKinds.Active));
 
+    public static FilterDefinition<QuotaReservation> Active(IEnumerable<string> reservationIds) =>
+        Builders<QuotaReservation>.Filter.And(
+            Builders<QuotaReservation>.Filter.In(reservation => reservation.Id, reservationIds),
+            Builders<QuotaReservation>.Filter.Eq(
+                reservation => reservation.State.Kind,
+                QuotaReservationStateKinds.Active));
+
     public static FilterDefinition<QuotaReservation> Active(string reservationId, DateTime nowUtc) =>
         Builders<QuotaReservation>.Filter.And(
             Active(reservationId),

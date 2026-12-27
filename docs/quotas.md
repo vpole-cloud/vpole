@@ -66,6 +66,11 @@ The executor is built on two steps that a command can also use directly through 
 - **Apply:** `ApplyAsync` commits the reservation and releases reduced usage in the caller's transaction. Call it in
   every attempt. Disposing the `ReservedQuotaUsage` after the transaction cancels a reservation that was not committed.
 
+A stopped server cannot cancel its reservation, which then counts until it expires. A resource is created only once, so
+a repeated creation, such as a retried restore or Git operation, cancels the active reservations of the same resource
+and takes their place. If the earlier attempt still runs, it finds its reservation cancelled and saves nothing. A
+repeated change of an existing resource waits for the expiry, because two different changes can be active together.
+
 A command that runs through `CommandTransactions` needs these steps, because the executor always opens its own
 transaction and refuses to run in a scope that joined another one. Growing usage in a joined scope also throws: its
 reservation could not follow the owner's commit or rollback. Keeping or releasing usage there is allowed.

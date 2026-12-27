@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Quotas.Contracts;
@@ -20,6 +21,7 @@ public sealed class QuotaUsageReservationTests(
 {
     private static readonly RedisQuotaInput Small = Charging(100, 512);
     private static readonly RedisQuotaInput Large = Charging(300, 256);
+    private static readonly CreateQuotaMutation<RedisQuotaInput> Creation = new(Small);
 
     private IMongoCollection<QuotaReservation> Reservations =>
         Fixture.Database.GetCollection<QuotaReservation>("QuotaReservations");
@@ -167,6 +169,85 @@ public sealed class QuotaUsageReservationTests(
         Assert.Equal(new QuotaExceeded(RamQuota.QuotaKey, 3072, 1024, 3072), refused.Value);
     }
 
+    /// <summary>A stopped server disposes nothing, so these tests keep the first reservation without disposing it.</summary>
+    [Fact]
+    public async Task A_repeated_creation_replaces_only_the_reservation_of_its_own_earlier_attempt()
+    {
+        var otherTenant = ObjectId.GenerateNewId().ToString();
+        await SeedLimitsAsync(cpu: 200, memory: 1024);
+        _ = await ReserveAsync(Services, Creation);
+        _ = Reserved(await TryReserveAsync(Services, Creation, resource: "other"));
+        _ = Reserved(await TryReserveAsync(Services, Creation, tenantId: otherTenant));
+
+        await using var repeated = await ReserveAsync(Services, Creation);
+
+        var own = await Reservations.Find(item => item.TenantId == Data.TenantId).ToListAsync();
+        Assert.Equal(3, own.Count);
+        var other = Assert.Single(own, item => item.ResourceKey == QuotaResourceKey.Create("test", "other"));
+        Assert.IsType<ActiveQuotaReservationState>(other.State);
+        Assert.Single(own, item => item.State is CancelledQuotaReservationState && item != other);
+        Assert.Single(own, item => item.State is ActiveQuotaReservationState && item != other);
+        var foreign = await Reservations.Find(item => item.TenantId == otherTenant).SingleAsync();
+        Assert.IsType<ActiveQuotaReservationState>(foreign.State);
+        // The other resource still counts, so the limit has no room for a third one.
+        Assert.IsType<QuotaReservationError>((await TryReserveAsync(Services, Creation, resource: "third")).Value);
+    }
+
+    [Fact]
+    public async Task A_refused_repeated_creation_keeps_the_earlier_reservation()
+    {
+        _ = await ReserveAsync(Services, Creation);
+        await SeedLimitsAsync(cpu: 50, memory: 1024);
+
+        Assert.IsType<QuotaReservationError>((await TryReserveAsync(Services, Creation)).Value);
+
+        Assert.IsType<ActiveQuotaReservationState>((await ReservationAsync()).State);
+    }
+
+    [Fact]
+    public async Task An_earlier_attempt_that_still_runs_saves_nothing_after_it_was_replaced()
+    {
+        await using var earlier = await ReserveAsync(Services, Creation);
+        await using var repeated = await ReserveAsync(Services, Creation);
+
+        Assert.IsType<QuotaReservationCancelled>(
+            Assert.IsType<QuotaReservationCommitError>((await ApplyAndCommitAsync(earlier)).Value).Value);
+        Assert.IsType<QuotaUsageApplied>((await ApplyAndCommitAsync(repeated)).Value);
+
+        Assert.Equal((100, 512), await UsageAsync());
+    }
+
+    [Fact]
+    public async Task Two_attempts_at_the_same_moment_leave_one_reservation()
+    {
+        await SeedLimitsAsync(cpu: 100, memory: 512);
+        using var otherScope = Services.CreateScope();
+
+        var outcomes = await Task.WhenAll(
+            TryReserveAsync(Services, Creation),
+            TryReserveAsync(otherScope.ServiceProvider, Creation));
+
+        Assert.All(outcomes, outcome => Reserved(outcome));
+        var reservations = await Reservations.Find(item => item.TenantId == Data.TenantId).ToListAsync();
+        Assert.Equal(2, reservations.Count);
+        var active = Assert.Single(reservations, item => item.State is ActiveQuotaReservationState);
+        Assert.Equal(
+            [new QuotaValue(CpuQuota.QuotaKey, 100), new QuotaValue(RamQuota.QuotaKey, 512)],
+            active.Delta.Where(value => value.Key == CpuQuota.QuotaKey || value.Key == RamQuota.QuotaKey));
+    }
+
+    [Fact]
+    public async Task Changes_of_one_resource_do_not_replace_each_other()
+    {
+        await SeedUsageAsync();
+        _ = await ReserveAsync(Services, Change(cpu: 100, memory: 0));
+        await using var second = await ReserveAsync(Services, Change(cpu: 200, memory: 0));
+
+        var reservations = await Reservations.Find(item => item.TenantId == Data.TenantId).ToListAsync();
+        Assert.Equal(2, reservations.Count);
+        Assert.All(reservations, item => Assert.IsType<ActiveQuotaReservationState>(item.State));
+    }
+
     [Fact]
     public async Task A_joined_scope_can_release_usage_but_cannot_reserve_it()
     {
@@ -237,18 +318,26 @@ public sealed class QuotaUsageReservationTests(
         return scope;
     }
 
+    private Task<ApplyQuotaUsageOutcome> ApplyAndCommitAsync(ReservedQuotaUsage usage) =>
+        Transactions.InvokeOutcomeAsync<ApplyQuotaUsageOutcome>(async (tx, ct) =>
+            tx.Commit(await usage.ApplyAsync(tx.Session, ct)));
+
     private async Task<ReservedQuotaUsage> ReserveAsync(
         IServiceProvider services,
-        QuotaMutation<RedisQuotaInput> mutation) =>
-        Assert.IsAssignableFrom<ReservedQuotaUsage>((await TryReserveAsync(services, mutation)).Value);
+        QuotaMutation<RedisQuotaInput> mutation) => Reserved(await TryReserveAsync(services, mutation));
+
+    private static ReservedQuotaUsage Reserved(ReserveQuotaUsageOutcome outcome) =>
+        Assert.IsAssignableFrom<ReservedQuotaUsage>(outcome.Value);
 
     private Task<ReserveQuotaUsageOutcome> TryReserveAsync(
         IServiceProvider services,
-        QuotaMutation<RedisQuotaInput> mutation) => services.GetRequiredService<IQuotaUsageReservation>()
+        QuotaMutation<RedisQuotaInput> mutation,
+        string? tenantId = null,
+        string resource = "reservation") => services.GetRequiredService<IQuotaUsageReservation>()
         .ReserveAsync(
             new ReserveQuotaUsageRequest<RedisQuotaInput>(
-                Data.TenantId,
-                QuotaResourceKey.Create("test", "reservation"),
+                tenantId ?? Data.TenantId,
+                QuotaResourceKey.Create("test", resource),
                 mutation),
             default);
 

@@ -34,12 +34,17 @@ internal sealed class QuotaUsageReservation(
         if (transactions.IsJoined)
             throw new InvalidOperationException("Quota usage cannot grow inside a joined transaction.");
 
-        return await reserve(request.TenantId, growth, request.ResourceKey, cancellationToken) switch
-        {
-            QuotaReservationLease lease => new Reserved(this, request.TenantId, lease.ReservationId, release),
-            QuotaExceeded error => new QuotaReservationError(error),
-            QuotaReservationConflict error => new QuotaReservationError(error),
-        };
+        return await reserve(
+                request.TenantId,
+                growth,
+                request.ResourceKey,
+                request.Mutation is CreateQuotaMutation<TSpec>,
+                cancellationToken) switch
+            {
+                QuotaReservationLease lease => new Reserved(this, request.TenantId, lease.ReservationId, release),
+                QuotaExceeded error => new QuotaReservationError(error),
+                QuotaReservationConflict error => new QuotaReservationError(error),
+            };
     }
 
     private QuotaDelta CalculateDelta<TSpec>(QuotaMutation<TSpec> mutation) => mutation switch
