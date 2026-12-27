@@ -65,7 +65,7 @@ The suite covers:
 - Secret browser metadata/create/full-map rotation, version-aware writes, generic resource
   binding, native projection convergence and detach cleanup.
 - Domain zone reservation in a separate workspace, exact target hostname ownership, protected
-  generated names, alias replacement/reload and confirmed detach. Zone details link the owning
+  generated names, adding and replacing an address, reload and confirmed removal. Zone details link the owning
   resource and group.
 
 ## Journey guarantees and inventory
