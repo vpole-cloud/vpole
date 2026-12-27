@@ -5,6 +5,7 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
+using Pole.Features.Secrets.Application.Secrets;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Secrets.Domain;
 using Pole.Workloads;
@@ -23,6 +24,14 @@ internal static class ManagedSecretFilters
             SecretIdentity.ObjectId(owner.ResourceId)) & Builders<Secret>.Filter.Eq(
             x => ((ProviderManagedSecret)x.Management).Purpose,
             ProviderManagedSecret.RequirePurpose(owner.Purpose));
+
+    /// <summary>The credentials that one resource manages. The filter follows the index of their owners.</summary>
+    public static FilterDefinition<Secret> ManagedBy(SecretOwnerIdentity owner) => SecretFilters.ProviderManaged &
+        Builders<Secret>.Filter.Eq(
+            x => ((ProviderManagedSecret)x.Management).ResourceType,
+            owner.ResourceType.Value) & Builders<Secret>.Filter.Eq(
+            x => ((ProviderManagedSecret)x.Management).ResourceId,
+            SecretIdentity.ObjectId(owner.ResourceId));
 
     /// <summary>The credentials of a resource that other consumers may use too. A resource ID is unique by itself.</summary>
     public static FilterDefinition<Secret> SharedBy(string ownerId) => SecretFilters.ProviderManaged &

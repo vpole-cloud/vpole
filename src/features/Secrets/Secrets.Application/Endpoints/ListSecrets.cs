@@ -12,6 +12,7 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Secrets.Application.Secrets;
 using Pole.Mediator;
+using Pole.Workloads;
 
 namespace Pole.Features.Secrets.Application.Endpoints;
 
@@ -22,8 +23,11 @@ public sealed record SecretPage(
     string? NextCursor
 );
 
+/// <param name="OwnerType">With <paramref name="OwnerId" />, only the credentials that this resource manages.</param>
 [RequiresTenantPermission(SecretsPermissions.Read)]
 public sealed record ListSecretsRequest(
+    [FromQuery] string? OwnerType,
+    [FromQuery] string? OwnerId,
     [FromQuery] string? After,
     [FromQuery] int? PageSize,
     [FromTenantHeader] string TenantId
@@ -33,6 +37,12 @@ public sealed class ListSecretsValidator : AbstractValidator<ListSecretsRequest>
 {
     public ListSecretsValidator()
     {
+        RuleFor(x => x.OwnerType)
+            .Must((request, type) => type is null
+                ? request.OwnerId is null
+                : ResourceTypeId.TryCreate(type, out _) && request.OwnerId is not null)
+            .WithMessage("An owner needs a type and an ID.");
+        RuleFor(x => x.OwnerId).Must(x => x is null || ObjectId.TryParse(x, out _));
         RuleFor(x => x.After).Must(x => x is null || ObjectId.TryParse(x, out _));
         RuleFor(x => x.PageSize).Must(x => x is null or >= 1 and <= 200);
     }
@@ -50,6 +60,9 @@ public sealed class ListSecretsHandler(
     {
         var page = await load(
             permissions.ReadScopeFor(request),
+            request is { OwnerType: { } type, OwnerId: { } id }
+                ? new SecretOwnerIdentity(ResourceTypeId.Create(type), id)
+                : null,
             request.After,
             request.PageSize ?? 50,
             cancellationToken);

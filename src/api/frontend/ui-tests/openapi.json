@@ -1217,6 +1217,20 @@
         "operationId": "ListSecrets",
         "parameters": [
           {
+            "name": "OwnerType",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "OwnerId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "After",
             "in": "query",
             "schema": {

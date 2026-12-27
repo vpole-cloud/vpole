@@ -711,7 +711,8 @@ public sealed partial class SecretIntegrationTests(
         Assert.Empty(
             (await Services.GetRequiredService<LoadSecretPage>()(
                 TenantReadScope.AllGroups(group.TenantId),
-                null,
+                owner: null,
+                after: null,
                 50,
                 default)).Items);
         Assert.Equal(

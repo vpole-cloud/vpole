@@ -70,7 +70,7 @@ yet (#349).
 
 ## API and authorization
 
-All routes are under `/api/v1/secrets`, require authentication and `X-Pole-Tenant-ID`, and use the
+The routes are under `/api/v1/secrets`, except `GET /api/v1/secret-bindings`. All of them require authentication and `X-Pole-Tenant-ID`, and use the
 standard tenant Mediator authorization pipeline. Reads require `pole/secrets.read` (Viewer);
 create, update, bind and unbind require `pole/secrets.write` and deletion `pole/secrets.delete`
 (Member). Binding a provider-managed Secret, such as a database or bucket credential, to another
@@ -112,6 +112,7 @@ Every permission applies in a resource group, following the
 | ------ | ---------------------------- | ---------------------------------------------------------------------------------- |
 | POST   | `/`                          | Create from `resourceGroupId`, `isolationScopeId`, `name`, `purpose`, `values`     |
 | GET    | `/?after=&pageSize=`         | Metadata page `{ items, nextCursor }`, default 50, maximum 200                     |
+| GET    | `/?ownerType=&ownerId=`      | The same page with only the credentials that this resource manages                 |
 | GET    | `/{id}`                      | Metadata with current version and lifecycle                                        |
 | POST   | `/{id}/versions`             | Rotate with `expectedVersion` and a complete replacement `values` map              |
 | DELETE | `/{id}`                      | Delete metadata and all versions; 409 while bindings remain                        |
