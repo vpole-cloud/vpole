@@ -48,6 +48,63 @@ public sealed class ResourceRegistrationApiTests(
         Assert.Equal("widget-1", registration.ResourceId);
     }
 
+    /// <summary>The total counts only what matches, so the first page says whether more exist.</summary>
+    [Theory]
+    [InlineData("search=ORDERS", "orders-db", "orders-cache")]
+    [InlineData("search=%20orders%20", "orders-db", "orders-cache")]
+    [InlineData("search=.*", "literal.*")]
+    [InlineData("resourceType=pole/redis", "orders-cache", "sessions")]
+    [InlineData("search=orders&resourceType=pole/redis", "orders-cache")]
+    [InlineData("search=nothing")]
+    [InlineData("search=", "orders-db", "orders-cache", "sessions", "literal.*")]
+    public async Task List_FiltersByNameAndType(string query, params string[] expected)
+    {
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+        var neighbour = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("neighbour"));
+        await Fixture.DbContext.ResourceRegistrations.InsertManyAsync(
+        [
+            Register(group, "pole/postgresql", "orders-db"),
+            Register(group, "pole/redis", "orders-cache"),
+            Register(group, "pole/redis", "sessions"),
+            Register(group, "pole/seaweedfs", "literal.*"),
+            Register(neighbour, "pole/redis", "orders-elsewhere"),
+        ]);
+
+        using var response = await Client.GetAsync($"/api/v1/resource-groups/{group.Id}/resources?pageSize=1&{query}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var first = (await response.Content.ReadFromJsonAsync<PaginatedResponse<ResourceRegistrationDto>>())!;
+        Assert.Equal(expected.Length, first.TotalCount);
+        Assert.Equal(Math.Min(1, expected.Length), first.Items.Count());
+        var all = (await Client.GetFromJsonAsync<PaginatedResponse<ResourceRegistrationDto>>(
+            $"/api/v1/resource-groups/{group.Id}/resources?{query}"))!;
+        Assert.Equal(expected.Order(), all.Items.Select(item => item.DisplayName).Order());
+    }
+
+    [Fact]
+    public async Task List_RefusesAnInvalidFilter()
+    {
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
+
+        foreach (var query in new[] { "resourceType=not%20a%20type", $"search={new string('a', 201)}" })
+        {
+            using var response = await Client.GetAsync($"/api/v1/resource-groups/{group.Id}/resources?{query}");
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+    }
+
+    private static ResourceRegistration Register(
+        ResourceGroup group,
+        string type,
+        string name) => ResourceRegistrationFactory.Create(
+        group.TenantId,
+        group.Id,
+        ResourceTypeId.Create(type),
+        ObjectId.GenerateNewId().ToString(),
+        name,
+        null,
+        new ResourceRegistrationFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow));
+
     [Fact]
     public async Task List_ReturnsNotFound_ForAnotherTenantsGroup()
     {

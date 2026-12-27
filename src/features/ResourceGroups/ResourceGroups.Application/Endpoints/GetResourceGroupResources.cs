@@ -51,7 +51,9 @@ public sealed record GetResourceGroupResourcesRequest(
     [FromRoute] string ResourceGroupId,
     [FromTenantHeader] string TenantId,
     [FromQuery] [DefaultValue(1)] int PageNumber = 1,
-    [FromQuery] [DefaultValue(20)] int PageSize = 20
+    [FromQuery] [DefaultValue(20)] int PageSize = 20,
+    [FromQuery] string? Search = null,
+    [FromQuery] string? ResourceType = null
 ) : IMediatorRequest<GetResourceGroupResourcesOutcome>, ITenantResourceOperation<ResourceGroup>
 {
     string ITenantResourceOperation<ResourceGroup>.ResourceId => ResourceGroupId;
@@ -80,7 +82,9 @@ public sealed class GetResourceGroupResourcesHandler(
                 request.TenantId,
                 request.ResourceGroupId,
                 request.PageNumber,
-                request.PageSize),
+                request.PageSize,
+                request.Search,
+                request.ResourceType is null ? null : ResourceTypeId.Create(request.ResourceType)),
             cancellationToken);
         var deployments = await LoadDeploymentsAsync(group, page.Items, cancellationToken);
         return new PaginatedResponse<ResourceRegistrationDto>(
@@ -126,5 +130,7 @@ public sealed class GetResourceGroupResourcesRequestValidator : AbstractValidato
     {
         RuleFor(request => request.ResourceGroupId).MongoObjectId("Resource group ID");
         this.ValidatePage(request => request.PageNumber, request => request.PageSize);
+        RuleFor(request => request.Search).MaximumLength(ResourceRegistrationFactory.MaximumDisplayNameLength);
+        RuleFor(request => request.ResourceType).Must(type => type is null || ResourceTypeId.TryCreate(type, out _));
     }
 }

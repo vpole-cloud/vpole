@@ -13,7 +13,9 @@ public sealed record ResourceRegistrationPageQuery(
     string TenantId,
     string ResourceGroupId,
     int PageNumber,
-    int PageSize
+    int PageSize,
+    string? Search = null,
+    ResourceTypeId? ResourceType = null
 );
 
 public sealed record ResourceRegistrationPage(
@@ -73,7 +75,11 @@ internal sealed class MongoResourceRegistrationReads(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var filter = ResourceRegistrationFilters.ByResourceGroup(query.TenantId, query.ResourceGroupId);
+        var filter = ResourceRegistrationFilters.Search(
+            query.TenantId,
+            query.ResourceGroupId,
+            query.Search,
+            query.ResourceType);
         var totalCount = await registrations.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
         var items = await registrations.Find(filter)
             .SortBy(registration => registration.ResourceTypeId)
