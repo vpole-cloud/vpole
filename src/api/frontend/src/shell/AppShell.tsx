@@ -110,8 +110,9 @@ function AppShellContent({ registry, auth, api, tenants }: AppShellProps) {
     runGuarded(() => {
       clearNotification()
       tenants.selectTenant(id)
-      // A resource belongs to one tenant, so its page is left for the list.
-      if (!keepPage && 'viewId' in route) write(navigation.href(route.viewId))
+      // A resource belongs to one tenant, so its page is left for the list. An article belongs to none.
+      if (!keepPage && 'viewId' in route && view?.access !== 'authenticated')
+        write(navigation.href(route.viewId))
     })
   }
   // Permissions come only from the API's effective access; a role name never authorizes an action.

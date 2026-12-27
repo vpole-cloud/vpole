@@ -87,13 +87,15 @@ export function readArticle(
       case 'heading':
         return heading(token as Tokens.Heading)
       case 'list': {
-        const { ordered, items } = token as Tokens.List
+        const { ordered, start, items } = token as Tokens.List
+        if (ordered && start !== 1) refuse('a numbered list starts at 1', token.raw)
         return { kind: 'list', ordered, items: items.map(listItem) }
       }
       case 'code':
         return { kind: 'code', text: (token as Tokens.Code).text }
       case 'table': {
-        const { header, rows } = token as Tokens.Table
+        const { header, rows, align } = token as Tokens.Table
+        if (align.some(Boolean)) refuse('a table column has no alignment', token.raw)
         const cells = (row: Tokens.TableCell[]) => row.map((cell) => inline(cell.tokens))
         return { kind: 'table', head: cells(header), rows: rows.map(cells) }
       }

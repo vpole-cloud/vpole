@@ -12,8 +12,10 @@ lost when the instance is replaced, and each instance has its own files.
 ## What it needs
 
 - The [role](../../tenants/guide/organization.md#roles) Member or higher in the group of the service.
-- A container image, or a GitHub repository that is connected in **Integrations**, with a Dockerfile. To choose a
-  repository, you also need a role in the whole tenant.
+- A container image, or a GitHub repository whose account is connected in **Integrations**. To choose a repository that
+  the tenant already uses, you also need any role in the whole tenant. To add another one, you need the role Admin there.
+- For a repository, a Dockerfile. vPole can take it from the repository or suggest one for a .NET or Node.js project. It
+  keeps its own copy and builds with that.
 - An image that does not run as root. Its user must be a number: `USER 1000` works, `USER app` does not.
 - A path that answers over HTTP when the application is healthy. vPole sends traffic to an instance only while this
   path answers.
@@ -31,8 +33,8 @@ A new service is private. To open it to the internet, see
 
 ## Connect it to other resources
 
-A service reaches a database or another service only through a connection. In the **Connections** section of the
-service:
+A service reaches a database or another service only through a connection. If the resource is in another group, you need
+the role Member or higher in both groups. In the **Connections** section of the service:
 
 1. Create the network access to the resource.
 2. If the application needs a password, give the service access to the secret that holds it. For a password that vPole
@@ -48,8 +50,11 @@ Change the settings in the **Configuration** section and choose **Save and roll 
 a new build make a new release. The **Deployments** section lists them.
 
 - vPole does not build after a push to Git. Choose **Deploy latest commit** to build and deploy it.
+- A change of the Dockerfile in Git does not change the build. Change the copy under **Dockerfile** in the
+  **Configuration** section, then deploy.
 - **Roll back to this** makes a new release from an earlier one. It does not change data in databases or the values of
-  secrets. A service that vPole builds from Git cannot roll back: revert the commit and deploy again.
+  secrets. A service that vPole builds from Git cannot roll back: revert the commit, or your change of the Dockerfile in
+  vPole, and deploy again.
 
 ## When it does not start
 

@@ -107,6 +107,8 @@ it.each([
   ['a quote', '> quoted'],
   ['a task', '- [ ] open'],
   ['a nested list', '- one\n  - two'],
+  ['a list that starts later', '3. third'],
+  ['an aligned column', '| Role |\n| ---: |\n| Viewer |'],
   ['a second title', '# Another'],
   ['a marked heading', '## The `code`'],
   ['two sections with one anchor', '## Limits\n\n## Limits'],

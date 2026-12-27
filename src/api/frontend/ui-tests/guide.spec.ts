@@ -3,7 +3,8 @@
 
 import { expect, test } from './support/fixtures'
 import { expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
-import { ada, alpha, emptyOverview, memberOf, page as pageOf } from './support/world'
+import { expectTenant, selectTenant } from './support/shell'
+import { ada, alpha, beta, emptyOverview, memberOf, page as pageOf } from './support/world'
 
 test.beforeEach(async ({ signIn }) => {
   await signIn(ada)
@@ -31,6 +32,17 @@ test('an address with a section opens there, also after a reload', async ({ page
   // Below the top band, not behind it.
   const band = (await page.getByRole('banner').boundingBox())!
   expect((await limits.boundingBox())!.y).toBeGreaterThanOrEqual(band.y + band.height)
+})
+
+test('an article stays open when the reader selects another tenant', async ({ page, api }) => {
+  memberOf(api, alpha, beta)
+  emptyOverview(api)
+  await page.goto('/guide/resource-groups')
+  await expectTenant(page, alpha.id)
+  await selectTenant(page, beta.id)
+  await expectTenant(page, beta.id)
+  await expect(page).toHaveURL('/guide/resource-groups')
+  await expect(page.getByRole('heading', { name: 'Resource groups', level: 1 })).toBeVisible()
 })
 
 test('Back returns to the place that was left', async ({ page, api }) => {

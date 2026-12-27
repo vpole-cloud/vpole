@@ -19,7 +19,7 @@ the others. Keep a test copy of an application in its own group too.
 ## Connections
 
 A group does not open the network. A resource reaches another one only through a connection, even inside one group.
-A connection can lead to a resource in another group.
+A connection can lead to a resource in another group. To create it, you need the role Member or higher in both.
 
 ## Isolation scopes
 
