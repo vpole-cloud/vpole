@@ -29,12 +29,15 @@ export function ResourcePicker({
   active,
   picked,
   connected,
+  disabled,
   onPick,
 }: {
   service: WebService
   active: boolean
   picked: PickedResource | null
   connected: readonly ServiceConnection[]
+  /** While a connection is saved. */
+  disabled: boolean
   onPick: (resource: PickedResource) => void
 }) {
   const { api, tenant, navigation } = useAppServices()
@@ -155,6 +158,7 @@ export function ResourcePicker({
                 type="radio"
                 name={radio}
                 checked={chosen}
+                disabled={disabled}
                 onChange={() => onPick({ type: resourceTypeId, id: resourceId, name: displayName })}
               />
               <span className="choice-card__text">

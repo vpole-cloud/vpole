@@ -21,7 +21,16 @@ import {
   webService,
 } from './support/resources'
 import { tenantSecret } from './support/secrets'
-import { ada, alpha, groupMemberOf, memberOf, page as pageOf } from './support/world'
+import { expectTenant, selectTenant } from './support/shell'
+import {
+  ada,
+  alpha,
+  beta,
+  emptyOverview,
+  groupMemberOf,
+  memberOf,
+  page as pageOf,
+} from './support/world'
 
 test.beforeEach(async ({ signIn }) => {
   await signIn(ada)
@@ -461,6 +470,130 @@ test('a connection is finished also when the reader looks at the list meanwhile'
   await expect(row(page, 'reports-db')).toContainText('REPORTS_DB_PASSWORD')
   await expect(page.getByText('A connection is being saved.')).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`${list}$`))
+})
+
+test.describe('a page that is left while it connects', () => {
+  /** Presses "Connect" and stops the server at the second of the three commands. */
+  const connecting = async (page: Page, api: FakePoleApi, tenants = [alpha]) => {
+    const state = world(api)
+    memberOf(api, ...tenants)
+    let answer = () => {}
+    const answered = new Promise<void>((resolve) => (answer = resolve))
+    api.on('POST', bindings(reportsPassword), async () => {
+      state.bound.push(reportsPassword.id)
+      await answered
+      return { status: 200, body: reportsPassword }
+    })
+    await page.goto(`${list}/new?type=pole%2Fpostgresql&resource=${reports.id}`)
+    await form(page).getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect.poll(() => api.requestsTo('POST', bindings(reportsPassword))).toHaveLength(1)
+    return answer
+  }
+  const sections = (page: Page) => page.getByTestId('section-links')
+  const discard = (page: Page) => page.getByRole('dialog', { name: 'Discard unsaved changes?' })
+
+  test('another section: it finishes and leaves the reader there', async ({ page, api }) => {
+    const answer = await connecting(page, api)
+    await sections(page).getByRole('link', { name: 'Activity' }).click()
+    await expect(page).toHaveURL(`/web-services/${checkout.id}/activity`)
+    answer()
+    await expect(
+      page.getByText('reports-db is connected, and checkout rolls out now.'),
+    ).toBeVisible()
+    await expect(page).toHaveURL(`/web-services/${checkout.id}/activity`)
+    await expect(sections(page)).not.toContainText('unsaved changes')
+    await sections(page).getByRole('link', { name: 'Connections' }).click()
+    await expect(row(page, 'reports-db')).toContainText('REPORTS_DB_PASSWORD')
+    await expect(form(page)).toBeHidden()
+  })
+
+  test('another page: it asks first, and the way back shows what was done', async ({
+    page,
+    api,
+  }) => {
+    const answer = await connecting(page, api)
+    const menu = page.getByRole('navigation', { name: 'Primary' })
+    await menu.getByRole('link', { name: 'Web services' }).click()
+    await discard(page).getByRole('button', { name: 'Cancel' }).click()
+    await expect(form(page).getByRole('button', { name: 'Connecting…' })).toBeVisible()
+    await menu.getByRole('link', { name: 'Web services' }).click()
+    await discard(page).getByRole('button', { name: 'Discard and continue' }).click()
+    await expect(page).toHaveURL('/web-services')
+    answer()
+    await page.getByRole('link', { name: 'checkout', exact: true }).click()
+    await sections(page).getByRole('link', { name: 'Connections' }).click()
+    await expect(row(page, 'reports-db')).toContainText('No variables use it.')
+    expect(savedConfig(api)).toEqual([])
+    await page.getByRole('link', { name: 'Edit reports-db' }).click()
+    await form(page).getByLabel('Host').fill('REPORTS_HOST')
+    await form(page).getByRole('button', { name: 'Save and roll out' }).click()
+    await expect(row(page, 'reports-db')).toContainText('REPORTS_HOST')
+    expect(api.requestsTo('POST', connections)).toHaveLength(1)
+  })
+
+  test('another tenant: it asks first, and nothing more is sent', async ({ page, api }) => {
+    emptyOverview(api)
+    const answer = await connecting(page, api, [alpha, beta])
+    await selectTenant(page, beta.id)
+    await discard(page).getByRole('button', { name: 'Discard and continue' }).click()
+    await expectTenant(page, beta.id)
+    answer()
+    await expect(page).toHaveURL('/web-services')
+    await selectTenant(page, alpha.id)
+    await expectTenant(page, alpha.id)
+    await expect(discard(page)).toHaveCount(0)
+    expect(savedConfig(api)).toEqual([])
+  })
+
+  test('the permission goes away: nothing more is sent, and nothing waits', async ({
+    page,
+    api,
+    realtime,
+  }) => {
+    await realtime.enable()
+    const answer = await connecting(page, api)
+    memberOf(api, { ...alpha, role: 'Viewer' })
+    await realtime.change({ topic: 'tenant-access', resourceId: ada.subject })
+    const main = page.getByRole('main')
+    await expect(main).toContainText('Your access does not allow changing the connections')
+    answer()
+    await expect(sections(page)).not.toContainText('unsaved changes')
+    await main.getByRole('link', { name: 'All connections' }).click()
+    await expect(row(page, 'reports-db')).toBeVisible()
+    await expect(main).not.toContainText('is being saved')
+    expect(savedConfig(api)).toEqual([])
+  })
+})
+
+test('a refused connection keeps its form and its reason for a reader who looks at the list', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  await page.goto(list)
+  await page.getByRole('link', { name: 'Connect a resource' }).click()
+  await choose(page, 'reports-db PostgreSQL')
+  api.on(
+    'PUT',
+    service,
+    () => ({
+      status: 409,
+      body: { title: 'Changed', status: 409, code: 'web-services.update.concurrent-change' },
+      delayMs: 1500,
+    }),
+    1,
+  )
+  await form(page).getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect.poll(() => api.requestsTo('PUT', service)).toHaveLength(1)
+  // Another choice would stop the command halfway.
+  await expect(page.getByRole('radio', { name: /^orders-db / })).toBeDisabled()
+  await page.goBack()
+  const main = page.getByRole('main')
+  await expect(main).toContainText('A connection has changes that are not saved.')
+  await main.getByRole('link', { name: 'Continue with it' }).click()
+  await expect(form(page)).toContainText('The service was changed at the same moment. Try again.')
+  await form(page).getByRole('button', { name: 'Save and roll out' }).click()
+  await expect(row(page, 'reports-db')).toContainText('REPORTS_DB_HOST')
 })
 
 test('disconnecting changes no variable that the question does not name', async ({ page, api }) => {

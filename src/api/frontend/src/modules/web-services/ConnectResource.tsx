@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchResourceEndpoints, fetchSecret } from '../../api'
 import { isResourceName, resourceNameRule } from '../../data/resourceName'
 import { useApiScope } from '../../data/useApiScope'
@@ -71,6 +71,15 @@ export function ConnectResource({
     return !opened && known && id ? { type, id, name: null } : null
   })
   const [first] = useState(opened)
+  const [saving, setSaving] = useState(false)
+  const { onStateChange } = form
+  const reportState = useCallback(
+    (state: FormState) => {
+      setSaving(state === 'saving')
+      onStateChange(state)
+    },
+    [onStateChange],
+  )
   const connection =
     form.connections.find(({ id }) => id === (first?.id ?? picked?.id)) ?? opened ?? first
   const resource: PickedResource | null = first
@@ -98,6 +107,8 @@ export function ConnectResource({
             active={form.active}
             picked={picked}
             connected={form.connections}
+            // Another choice would replace the form and stop its command halfway.
+            disabled={saving}
             onPick={pick}
           />
         )}
@@ -105,6 +116,7 @@ export function ConnectResource({
           <ConnectionForm
             key={resource.id}
             {...form}
+            onStateChange={reportState}
             resource={resource}
             onPick={pick}
             connection={connection?.id === resource.id ? connection : undefined}
@@ -232,10 +244,13 @@ function ConnectionForm({
     connectionNameOf(service.name, networks.length ? `${name}-${endpointId}` : (name ?? ''))
   const dirty = edit !== null || ownName !== null || chosenEndpoint !== null
   const writes = useConnectionWrites(service, { allowed: true, seesAll }, onChanged)
-  const state = writes.busy ? 'saving' : dirty ? 'dirty' : 'clean'
+  // A refusal is not read yet while the reader looks at something else, so the form keeps it.
+  const state = writes.busy ? 'saving' : dirty || writes.error ? 'dirty' : 'clean'
   useEffect(() => {
     onStateChange(state)
   }, [state, onStateChange])
+  // A form that is gone, such as after the loss of the permission, holds nothing.
+  useEffect(() => () => onStateChange('clean'), [onStateChange])
   const change = (next: VariableRow[]) => {
     writes.clearError()
     setEdit({ before: edit?.before ?? before, rows: next })
