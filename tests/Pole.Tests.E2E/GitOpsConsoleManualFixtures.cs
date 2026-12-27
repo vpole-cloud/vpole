@@ -78,8 +78,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             "/api/v1/secrets",
             new
             {
-                resourceGroupId = groupId,
-                isolationScopeId = group.GetProperty("defaultIsolationScopeId").GetString(),
+                resourceGroup = ConsoleAdoptedGroup,
                 name = ConsoleAdoptedSecret,
                 purpose = "Manual console adoption",
                 values = new Dictionary<string, string> { ["password"] = value },
@@ -103,7 +102,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
             webId,
             secretId,
             binding.GetProperty("id").GetString()!,
-            secret.GetProperty("currentVersion").GetInt64());
+            SecretVersion: 1);
     }
 
     private static IReadOnlyList<RepositoryExampleFile> ConsoleAdoptionFiles(string profile)

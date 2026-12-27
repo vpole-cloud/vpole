@@ -227,8 +227,7 @@ internal sealed class BackupTestSetup(
             "/api/v1/secrets/",
             new
             {
-                resourceGroupId = groupId,
-                isolationScopeId = scope, name = "storage", purpose = "Backup credentials",
+                resourceGroup = "backup-tests", name = "storage", purpose = "Backup credentials",
                 values = new { id = "catalog-id", key = "catalog-private-value" }
             });
         secretResponse.EnsureSuccessStatusCode();

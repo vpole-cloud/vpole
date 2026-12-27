@@ -23,6 +23,7 @@ public sealed class SecretValueBoundaryTests
         Application + "Commands/CreateSecret.cs",
         Application + "Commands/SecretCommandRules.cs",
         Application + "Commands/SupplySecretValues.cs",
+        Application + "Endpoints/CreateSecret.cs",
         Application + "Endpoints/SupplySecretValues.cs",
         Application + "Secrets/PersistCreatedSecret.cs",
         Application + "Values/PersistRotatedSecret.cs",

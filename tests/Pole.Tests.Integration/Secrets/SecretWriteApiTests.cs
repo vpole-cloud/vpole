@@ -179,6 +179,67 @@ public sealed class SecretWriteApiTests(
             response.Dispose();
     }
 
+    /// <summary>The names are those of a manifest. A user gives the values, and their keys become the keys of the Secret.</summary>
+    [Fact]
+    public async Task A_new_Secret_names_its_group_and_its_scope()
+    {
+        var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("apps"));
+        var other = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("other"));
+        var scope = IsolationScopeFactory.CreateAdditional(
+            Data.TenantId,
+            group.Id,
+            "restricted",
+            IsolationScopeFactory.DefaultOptions);
+        await Fixture.DbContext.IsolationScopes.InsertOneAsync(scope);
+
+        foreach (var (name, values) in new (string?, object?)[]
+                 {
+                     (null, Values), (new string('a', 31), Values), ("Payments", Values),
+                     ("6b3090c2b291b17648c00349", Values), (Name, null), (Name, new { }),
+                 })
+            using (var invalid = await CreateAsync(new { name, resourceGroup = "apps", purpose = "", values }))
+                Assert.True(
+                    invalid.StatusCode == HttpStatusCode.BadRequest,
+                    $"{name}: {invalid.StatusCode} {await invalid.Content.ReadAsStringAsync()}");
+        using (var missing = await CreateAsync(
+                   new { name = Name, resourceGroup = "missing", purpose = "", values = Values }))
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        // The scope belongs to another group, or it does not exist.
+        foreach (var (resourceGroup, isolationScope) in new[] { ("other", "restricted"), ("apps", "missing") })
+            using (var refused = await CreateAsync(
+                       new { name = Name, resourceGroup, isolationScope, purpose = "", values = Values }))
+                await AssertProblemAsync(refused, 422, "secrets.scope-unavailable");
+        Assert.Equal(0, await Secrets.CountDocumentsAsync(item => item.TenantId == Data.TenantId));
+
+        using (var created = await CreateAsync(
+                   new
+                   {
+                       name = Name, resourceGroup = "apps", isolationScope = "restricted", purpose = "tests",
+                       values = Values,
+                   }))
+        {
+            Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+            using var saved = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+            Assert.Equal(["id", "revision"], saved.RootElement.EnumerateObject().Select(item => item.Name));
+            var stored = await StoredAsync();
+            Assert.Equal(
+                (group.Id, scope.Id, "tests", 1L),
+                (stored.ResourceGroupId, stored.IsolationScopeId, stored.Purpose, stored.CurrentVersion));
+            Assert.Equal([Key, "user"], stored.KeyNames.Order());
+            Assert.Equal($"{Route}/{stored.Id}", created.Headers.Location!.ToString());
+        }
+
+        using (var taken = await CreateAsync(
+                   new { name = Name, resourceGroup = "other", purpose = "", values = Values }))
+            await AssertProblemAsync(taken, 409, "secrets.name-already-exists");
+        using (var second = await CreateAsync(
+                   new { name = "in-default", resourceGroup = "other", purpose = "", values = Values }))
+            Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal(
+            other.DefaultIsolationScopeId,
+            (await Secrets.Find(item => item.Name == "in-default").SingleAsync()).IsolationScopeId);
+    }
+
     /// <summary>Every refusal names what to correct and leaves the Secret unchanged.</summary>
     [Fact]
     public async Task A_new_binding_has_a_name_and_a_named_consumer()
@@ -319,8 +380,28 @@ public sealed class SecretWriteApiTests(
                  })
             await RecordAsync(await SendRawAsync(body, "application/json"), HttpStatusCode.BadRequest);
         await RecordAsync(await SendRawAsync(Marker, "text/plain"), HttpStatusCode.UnsupportedMediaType);
+        foreach (var (name, key, value, status) in new[]
+                 {
+                     ("created", Key, Marker, HttpStatusCode.Created),
+                     (Name, Key, Marker, HttpStatusCode.Conflict),
+                     ("Invalid Name", Key, Marker, HttpStatusCode.BadRequest),
+                     ("invalid-key", $"{Marker} is no key", Marker, HttpStatusCode.BadRequest),
+                     ("too-large", Key, Marker + new string('x', SecretValues.MaximumTotalBytes),
+                         HttpStatusCode.BadRequest),
+                 })
+            await RecordAsync(await CreateAsync(NewSecret(name, "apps", key, value)), status);
+        await RecordAsync(await CreateAsync(NewSecret("lost", "missing", Key, Marker)), HttpStatusCode.NotFound);
+        await RecordAsync(
+            await SendRawAsync(
+                $$$"""{"name":"broken","resourceGroup":"apps","purpose":"","values":{"password":["{{{Marker}}}"]}}""",
+                "application/json",
+                HttpMethod.Post),
+            HttpStatusCode.BadRequest);
         _failStoring = true;
         await RecordAsync(await SupplyAsync((Key, Marker)), HttpStatusCode.InternalServerError);
+        await RecordAsync(
+            await CreateAsync(NewSecret("unsaved", "apps", Key, Marker)),
+            HttpStatusCode.InternalServerError);
         _failStoring = false;
         using (var read = await ReadAsync())
             answers.Add(await read.Content.ReadAsStringAsync());
@@ -390,9 +471,31 @@ public sealed class SecretWriteApiTests(
 
     private async Task<HttpResponseMessage> ReadAsync() => await Client.GetAsync($"{Route}/{(await StoredAsync()).Id}");
 
-    private async Task<HttpResponseMessage> SendRawAsync(string body, string mediaType)
+    private static object Values => new { password = Marker, user = "u" };
+
+    private static object NewSecret(
+        string name,
+        string resourceGroup,
+        string key,
+        string value) => new
     {
-        using var request = new HttpRequestMessage(HttpMethod.Put, $"{Route}/{Name}/values");
+        name,
+        resourceGroup,
+        purpose = "tests",
+        values = new Dictionary<string, string> { [key] = value },
+    };
+
+    private Task<HttpResponseMessage> CreateAsync(object body) => Client.PostAsJsonAsync(Route, body);
+
+    /// <summary>A PUT replaces the values, and a POST creates a Secret.</summary>
+    private async Task<HttpResponseMessage> SendRawAsync(
+        string body,
+        string mediaType,
+        HttpMethod? method = null)
+    {
+        using var request = method is null
+            ? new HttpRequestMessage(HttpMethod.Put, $"{Route}/{Name}/values")
+            : new HttpRequestMessage(method, Route);
         request.Content = new StringContent(body, Encoding.UTF8, mediaType);
         request.Headers.TryAddWithoutValidation(ResourceETag.IfMatch, "\"a.1\"");
         return await Client.SendAsync(request);

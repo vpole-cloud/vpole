@@ -278,7 +278,7 @@ public sealed class TelemetryBindingApiTests(
         await using var host = await setup.StartAsync();
         using var client = Client(host);
         var placement = await PlacementAsync(client);
-        var other = await SecretAsync(client, placement.GroupId, placement.ScopeId, "other");
+        var other = await SecretAsync(client, "other");
         var header = await DestinationAsync(client, placement, "header", Settings(placement.SecretId));
         var certificate = await DestinationAsync(
             client,

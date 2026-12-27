@@ -39,14 +39,13 @@ public sealed class SecretApiTests(
             "/api/v1/secrets/",
             new
             {
-                resourceGroupId = group.Id,
-                isolationScopeId = group.DefaultIsolationScopeId,
+                resourceGroup = group.Name,
                 name = "projection-status",
                 purpose = "status",
                 values = new { password = "private-status-value" },
             });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var metadata = (await response.Content.ReadFromJsonAsync<SecretMetadata>())!;
+        var metadata = (await response.Content.ReadFromJsonAsync<SavedSecretResponse>())!;
         var secret = await Fixture.Database
             .GetCollection<Secret>("Secrets")
             .Find(x => x.Id == metadata.Id)
@@ -86,8 +85,7 @@ public sealed class SecretApiTests(
 
         object Body(string name) => new
         {
-            resourceGroupId = group.Id,
-            isolationScopeId = group.DefaultIsolationScopeId,
+            resourceGroup = group.Name,
             name,
             purpose = "api test",
             values = new Dictionary<string, string>
@@ -98,9 +96,9 @@ public sealed class SecretApiTests(
 
         var created = await Client.PostAsJsonAsync("/api/v1/secrets/", Body("one"));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        var metadata = await created.Content.ReadFromJsonAsync<SecretMetadata>();
+        var metadata = await created.Content.ReadFromJsonAsync<SavedSecretResponse>();
         Assert.NotNull(metadata);
-        var duplicateName = await Client.PostAsJsonAsync("/api/v1/secrets/", Body(" ONE "));
+        var duplicateName = await Client.PostAsJsonAsync("/api/v1/secrets/", Body("one"));
         Assert.Equal(HttpStatusCode.Conflict, duplicateName.StatusCode);
         await AssertProblemCode(duplicateName, "secrets.name-already-exists");
         var second = await Client.PostAsJsonAsync("/api/v1/secrets/", Body("two"));
@@ -132,8 +130,7 @@ public sealed class SecretApiTests(
 
         object Body(ResourceGroup group, string name) => new
         {
-            resourceGroupId = group.Id,
-            isolationScopeId = group.DefaultIsolationScopeId,
+            resourceGroup = group.Name,
             name,
             purpose = "tenant name uniqueness",
             values = new { password = "synthetic" },
@@ -141,7 +138,7 @@ public sealed class SecretApiTests(
 
         using var created = await Client.PostAsJsonAsync("/api/v1/secrets/", Body(first, "shared-name"));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
-        using var conflict = await Client.PostAsJsonAsync("/api/v1/secrets/", Body(second, " SHARED-NAME "));
+        using var conflict = await Client.PostAsJsonAsync("/api/v1/secrets/", Body(second, "shared-name"));
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
         await AssertProblemCode(conflict, "secrets.name-already-exists");
     }
@@ -152,8 +149,7 @@ public sealed class SecretApiTests(
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         object body = new
         {
-            resourceGroupId = group.Id,
-            isolationScopeId = group.DefaultIsolationScopeId,
+            resourceGroup = group.Name,
             name = "auth",
             purpose = "api test",
             values = new
@@ -194,8 +190,8 @@ public sealed class SecretApiTests(
             "/api/v1/secrets/",
             new
             {
-                resourceGroupId = group.Id.ToUpperInvariant(),
-                isolationScopeId = scope.Id.ToUpperInvariant(),
+                resourceGroup = group.Name,
+                isolationScope = scope.Name,
                 name = "canonical",
                 purpose = "normalization",
                 values = new
@@ -204,7 +200,7 @@ public sealed class SecretApiTests(
                 },
             });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
-        var secret = await create.Content.ReadFromJsonAsync<SecretMetadata>();
+        var secret = await Client.GetFromJsonAsync<SecretMetadata>(create.Headers.Location!.ToString());
         Assert.NotNull(secret);
         Assert.Equal(group.TenantId, secret.TenantId);
         Assert.Equal(group.Id, secret.ResourceGroupId);
@@ -221,9 +217,9 @@ public sealed class SecretApiTests(
             "/api/v1/secrets/",
             new
             {
-                resourceGroupId = group.Id,
-                isolationScopeId = scope.Id,
-                name = "CANONICAL",
+                resourceGroup = group.Name,
+                isolationScope = scope.Name,
+                name = "canonical",
                 purpose = "normalization",
                 values = new
                 {
@@ -254,8 +250,7 @@ public sealed class SecretApiTests(
             "/api/v1/secrets/",
             new
             {
-                resourceGroupId = group.Id,
-                isolationScopeId = group.DefaultIsolationScopeId,
+                resourceGroup = group.Name,
                 name = "canonical-binding",
                 purpose = "normalization",
                 values = new
@@ -263,7 +258,7 @@ public sealed class SecretApiTests(
                     password = "synthetic",
                 },
             });
-        var secret = await create.Content.ReadFromJsonAsync<SecretMetadata>();
+        var secret = await create.Content.ReadFromJsonAsync<SavedSecretResponse>();
         Assert.NotNull(secret);
         var service = Data.CreateWebServiceRequest(group.Id).Body;
         var createdConsumer = await Client.PostAsJsonAsync("/api/v1/web-services/", service);

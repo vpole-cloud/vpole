@@ -150,21 +150,16 @@ internal sealed class TelemetryTestSetup(
         var group = await response.Content.ReadFromJsonAsync<JsonElement>();
         var groupId = group.GetProperty("id").GetString()!;
         var scopeId = group.GetProperty("defaultIsolationScopeId").GetString()!;
-        return new TelemetryPlacement(groupId, scopeId, await SecretAsync(client, groupId, scopeId, "exporter"));
+        return new TelemetryPlacement(groupId, scopeId, await SecretAsync(client, "exporter"));
     }
 
-    internal static async Task<string> SecretAsync(
-        HttpClient client,
-        string groupId,
-        string scopeId,
-        string name)
+    internal static async Task<string> SecretAsync(HttpClient client, string name)
     {
         using var response = await client.PostAsJsonAsync(
             "/api/v1/secrets/",
             new
             {
-                resourceGroupId = groupId,
-                isolationScopeId = scopeId,
+                resourceGroup = "telemetry-tests",
                 name,
                 purpose = "Telemetry credentials",
                 values = new { token = SecretValue, other = SecretValue, ca = SecretValue },
