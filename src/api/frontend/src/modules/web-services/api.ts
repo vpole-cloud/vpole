@@ -13,7 +13,6 @@ import type { PaginatedResponse } from '../../types'
 import { currentReplicas } from './formModel'
 import type {
   WebService,
-  WebServiceInput,
   WebServiceSpec,
   WebServiceDeployment,
   WebServiceRecoveryResponse,
@@ -120,85 +119,32 @@ export async function fetchWebService(
   })
 }
 
-const buildWebServiceSpec = (input: WebServiceInput) => ({
-  image:
-    input.creationMode === 'SourceBuild'
-      ? null
-      : {
-          server: input.imageServer,
-          name: input.imageName,
-          tag: input.imageTag,
-        },
-  config: {
-    connectionEnvironmentReferences: input.connectionEnvironmentReferences ?? {},
-    secretEnvironmentReferences: input.secretEnvironmentReferences ?? {},
-    environmentVariables: Object.fromEntries(
-      input.environmentVariables.map((item) => [item.key, item.value]),
-    ),
-    portMappings: [
-      {
-        servicePort: input.servicePort,
-        targetPort: input.targetPort,
-        protocol: 'TCP',
-        name: input.portName,
-      },
-    ],
-  },
-  autoscaling: input.autoscaling ?? null,
-  internetAccess: input.internetAccess,
-  metrics: input.metrics ?? null,
-  probes: {
-    startup: {
-      path: input.probePath,
-      port: input.probePort,
-      initialDelaySeconds: 10,
-      periodSeconds: 10,
-      timeoutSeconds: 5,
-      failureThreshold: 3,
-      successThreshold: 1,
-    },
-    liveness: {
-      path: input.probePath,
-      port: input.probePort,
-      initialDelaySeconds: 10,
-      periodSeconds: 10,
-      timeoutSeconds: 5,
-      failureThreshold: 3,
-      successThreshold: 1,
-    },
-    readiness: {
-      path: input.probePath,
-      port: input.probePort,
-      initialDelaySeconds: 10,
-      periodSeconds: 10,
-      timeoutSeconds: 5,
-      failureThreshold: 3,
-      successThreshold: 1,
-    },
-  },
-})
+/** What a new service is made of. A service that vPole builds from source has no image yet. */
+export interface NewWebService {
+  name: string
+  resourceGroupId: string
+  isolationScopeId: string
+  computeProfileId: string
+  replicas: number
+  exposure: WebService['exposure']['mode']
+  spec: WebServiceSpec
+}
 
 export async function createWebService(
   apiBaseUrl: string,
-  input: WebServiceInput,
+  input: NewWebService,
   token?: string,
   tenantId?: string,
 ) {
+  const { isolationScopeId, computeProfileId, ...service } = input
   return sendJson<{ webServiceId: string }>(`${apiBaseUrl}/api/v1/web-services`, {
     method: 'POST',
     headers: buildHeaders(token, tenantId),
     body: JSON.stringify({
-      name: input.name,
-      creationMode: input.creationMode ?? 'Image',
-      resourceGroupId: input.resourceGroupId,
-      exposure: input.exposure,
-      spec: buildWebServiceSpec(input),
-      placement: {
-        isolationScopeId: input.isolationScopeId || null,
-        computeProfileId: input.computeProfileId || null,
-      },
-      replicas: input.replicas,
-      tags: input.tags ?? [],
+      ...service,
+      creationMode: service.spec.image ? 'Image' : 'SourceBuild',
+      placement: { isolationScopeId, computeProfileId },
+      tags: [],
     }),
   })
 }

@@ -2,39 +2,64 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, it } from 'vitest'
-import { creationCommand } from './creationWorkflow'
-import type { WebServiceInput } from './types'
+import type { NewWebService } from './api'
+import { creationCommand, creationReducer } from './creationWorkflow'
+import { blankService } from './newService'
 
-it('captures the intended build recipe and creation mode before any accepted writes', () => {
-  const input = { name: 'application', imageName: 'previous-image-draft' } as WebServiceInput
-  const source = {
-    sourceRepositoryId: 'repository',
-    technicalName: 'application-build',
-    dockerfile: 'FROM scratch',
-  }
-  const command = creationCommand(input, 'git', source)
-  source.dockerfile = 'FROM changed-after-submission'
-  input.name = 'changed-after-submission'
-  expect(command.input.name).toBe('application')
-  expect(command.input.creationMode).toBe('SourceBuild')
-  expect(command.mode === 'git' && command.source.dockerfile).toBe('FROM scratch')
+const input = (): NewWebService => ({
+  name: 'application',
+  resourceGroupId: 'group',
+  isolationScopeId: 'scope',
+  computeProfileId: 'profile',
+  replicas: 1,
+  exposure: 'Private',
+  spec: blankService('git').spec,
+})
+const source = () => ({
+  repository: {
+    connectionId: 'account',
+    repositoryId: 'repo',
+    fullName: 'team/app',
+    branch: 'main',
+    technicalName: 'app',
+  },
+  technicalName: 'application-build',
+  dockerfile: 'FROM scratch',
 })
 
-it('rejects missing executable recipe and invalid technical identity before creating any resource', () => {
-  const input = { name: 'application' } as WebServiceInput
-  expect(() => creationCommand(input, 'git')).toThrow('Choose a linked Git source')
-  expect(() =>
-    creationCommand(input, 'git', {
-      sourceRepositoryId: 'repository',
-      technicalName: 'Invalid Name',
-      dockerfile: 'FROM scratch',
-    }),
-  ).toThrow('technical name')
-  expect(() =>
-    creationCommand(input, 'git', {
-      sourceRepositoryId: 'repository',
-      technicalName: 'application',
-      dockerfile: ' ',
-    }),
-  ).toThrow('Dockerfile')
+it('captures the intended service and Dockerfile before any accepted writes', () => {
+  const service = input()
+  const code = source()
+  const command = creationCommand(service, 'git', code)
+  code.dockerfile = 'FROM changed-after-submission'
+  code.repository.branch = 'changed-after-submission'
+  service.name = 'changed-after-submission'
+  expect(command.input.name).toBe('application')
+  expect(command.mode === 'git' && command.source).toEqual(source())
+})
+
+it('rejects a missing Dockerfile and an invalid technical name before creating any resource', () => {
+  const git = (change: object) => () => creationCommand(input(), 'git', { ...source(), ...change })
+  expect(() => creationCommand(input(), 'git')).toThrow('Select a repository')
+  expect(git({ technicalName: 'Invalid Name' })).toThrow('technical name')
+  expect(git({ repository: { ...source().repository, technicalName: 'Invalid' } })).toThrow(
+    'technical name',
+  )
+  expect(git({ dockerfile: ' ' })).toThrow('Dockerfile')
+})
+
+it('goes back to the form only while no service can exist', () => {
+  const command = creationCommand(input(), 'git', source())
+  const failed = (event: object) =>
+    creationReducer(
+      { kind: 'creating', command },
+      { type: 'failed', command, phase: 'creating', accepted: {}, error: 'reason', ...event },
+    ).kind
+  expect(failed({ phase: 'connecting' })).toBe('editing')
+  expect(failed({ rejected: true })).toBe('editing')
+  // Without an answer nobody knows if the service exists.
+  expect(failed({})).toBe('recoverable-failure')
+  expect(failed({ phase: 'configuring', rejected: true, accepted: { serviceId: 'service' } })).toBe(
+    'recoverable-failure',
+  )
 })

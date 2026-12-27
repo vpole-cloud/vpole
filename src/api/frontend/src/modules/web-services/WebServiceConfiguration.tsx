@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ApiError, validationMessage } from '../../api'
-import { quotaRefusal } from '../../data/quotaRefusal'
+import { ApiError } from '../../api'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
@@ -31,6 +30,7 @@ import {
   type Settings,
 } from './configurationDraft'
 import { invalidateWebServiceState } from './invalidate'
+import { settingRefusal } from './settingErrors'
 import type { WebService } from './types'
 import { useSourceBuildsManager } from './useSourceBuilds'
 import { useWebServiceEligibility } from './useWebServiceEligibility'
@@ -38,24 +38,6 @@ import { VariableFields } from './VariableFields'
 import { WebServiceDomains } from './WebServiceDomains'
 import { WebServiceSource } from './WebServiceSource'
 
-/** The names that the server gives the settings when it refuses one. */
-const serverFields: Partial<Record<SettingName, string>> = {
-  imageServer: 'spec.image.server',
-  imageName: 'spec.image.name',
-  imageTag: 'spec.image.tag',
-  instances: 'replicas',
-  computeProfileId: 'computeProfileId',
-  exposure: 'exposure',
-  targetPort: 'spec.config.portMappings.targetPort',
-  servicePort: 'spec.config.portMappings.servicePort',
-  portName: 'spec.config.portMappings.name',
-  startupPath: 'spec.probes.startup.path',
-  startupPort: 'spec.probes.startup.port',
-  livenessPath: 'spec.probes.liveness.path',
-  livenessPort: 'spec.probes.liveness.port',
-  readinessPath: 'spec.probes.readiness.path',
-  readinessPort: 'spec.probes.readiness.port',
-}
 const advancedSettings: SettingName[] = [
   'servicePort',
   'portName',
@@ -154,20 +136,9 @@ export function WebServiceConfiguration({
   const locked = mutation.busy || acceptedRevision !== null
   const change = (next: Partial<Settings>) =>
     setDraft((current) => changeSettings(service, current, next))
-  const refusal = (names: readonly SettingName[]) => {
-    if (names.some((name) => sent?.[name] !== settings[name])) return ''
-    return (
-      names
-        .map((name) => serverFields[name] && validationMessage(mutation.error, serverFields[name]))
-        .find(Boolean) ||
-      (names[0] === 'instances' && quotaRefusal(mutation.error, ['WorkloadInstances'], 'change')) ||
-      (names[0] === 'computeProfileId' &&
-        quotaRefusal(mutation.error, ['CpuMillis', 'MemoryMi'], 'change')) ||
-      ''
-    )
-  }
   const errorOf = (names: readonly SettingName[]) =>
-    names.map((name) => problems.settings[name]).find(Boolean) || refusal(names)
+    names.map((name) => problems.settings[name]).find(Boolean) ||
+    settingRefusal(mutation.error, names, sent, settings, 'change')
 
   const resolve = (resolved: Conflict[], keep: 'mine' | 'server') =>
     setDraft((current) =>

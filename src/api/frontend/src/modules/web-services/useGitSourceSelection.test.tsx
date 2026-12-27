@@ -15,8 +15,6 @@ vi.mock('../../api', () => ({
   fetchProviderBranches: vi.fn(),
   fetchProviderRepositories: vi.fn(),
   fetchSourceRepositories: vi.fn(),
-  linkProviderRepository: vi.fn(),
-  reanalyzeSourceRepository: vi.fn(),
 }))
 let root: Root
 let state!: ReturnType<typeof useGitSourceSelection>
@@ -109,7 +107,7 @@ it('ignores analysis if selection changed away and back while the old request wa
   const old = deferred<RepositoryAnalysis>()
   vi.mocked(api.analyzeProviderRepository).mockReturnValue(old.promise)
   await act(async () => root.render(<Probe />))
-  await act(async () => state.selectRepository('repo'))
+  await act(async () => state.selectRepository('repo', 'main'))
   let pending!: Promise<void>
   await act(async () => {
     pending = state.analyze()
@@ -170,9 +168,9 @@ it('loads further Git repository pages and cancels stale branch reads', async ()
   await act(async () => state.loadMoreRepositories())
   expect(state.repositories.map((item) => item.id)).toEqual(['repo', 'second'])
   expect(vi.mocked(api.fetchProviderRepositories).mock.calls[1][5]).toBe(2)
-  await act(async () => state.selectRepository('repo'))
+  await act(async () => state.selectRepository('repo', 'main'))
   const signal = vi.mocked(api.fetchProviderBranches).mock.calls[0][5]!
-  await act(async () => state.selectRepository('second'))
+  await act(async () => state.selectRepository('second', 'main'))
   expect(signal.aborted).toBe(true)
   await act(async () =>
     pending.resolve({
@@ -196,34 +194,7 @@ it('aborts tenant source discovery and ignores late old-tenant data', async () =
   expect(state.sources).toEqual([])
 })
 
-it('reuses an existing named repository without reanalysis or a selected candidate', async () => {
-  const source = {
-    id: 'source',
-    technicalName: 'application',
-    revision: 1,
-    connectionId: 'account',
-    externalRepositoryId: 'repo',
-    repositoryFullName: 'team/app',
-    repositoryUrl: '',
-    isPrivate: true,
-    branch: 'main',
-    createdAtUtc: '',
-    updatedAtUtc: '',
-  }
-  vi.mocked(api.fetchSourceRepositories).mockResolvedValue([source])
-  await act(async () => root.render(<Probe />))
-  await act(async () => state.selectRepository('repo'))
-  let selected!: Awaited<ReturnType<typeof state.link>>
-  await act(async () => {
-    selected = await state.link('application')
-  })
-  expect(selected).toEqual(source)
-  expect(api.analyzeProviderRepository).not.toHaveBeenCalled()
-  expect(api.reanalyzeSourceRepository).not.toHaveBeenCalled()
-  expect(api.linkProviderRepository).not.toHaveBeenCalled()
-})
-
-it('keeps branch and build-plan selection across credential refresh and links with the current token', async () => {
+it('keeps branch and build-plan selection across credential refresh', async () => {
   const plan = {
     candidateKey: 'docker',
     kind: 'Dockerfile' as const,
@@ -245,47 +216,19 @@ it('keeps branch and build-plan selection across credential refresh and links wi
     detectedFiles: [],
     candidates: [plan],
   })
-  const source = {
-    id: 'source',
-    technicalName: 'application',
-    revision: 1,
-    connectionId: 'account',
-    externalRepositoryId: 'repo',
-    repositoryFullName: 'team/app',
-    repositoryUrl: '',
-    isPrivate: true,
-    branch: 'main',
-    createdAtUtc: '',
-    updatedAtUtc: '',
-  }
-  vi.mocked(api.linkProviderRepository).mockImplementation(async () => {
-    vi.mocked(api.fetchSourceRepositories).mockResolvedValue([source])
-    return source
-  })
   await act(async () => root.render(<Probe />))
-  await act(async () => state.selectRepository('repo'))
+  await act(async () => state.selectRepository('repo', 'main'))
   await act(async () => state.analyze())
   await act(async () => root.render(<Probe token="renewed-token" />))
   expect(state.selection.repositoryId).toBe('repo')
   expect(state.selection.branch).toBe('main')
   expect(state.selection.candidateKey).toBe('docker')
-  await act(async () => state.link('application'))
-  expect(api.linkProviderRepository).toHaveBeenCalledWith(
-    '/api',
-    'account',
-    'repo',
-    'main',
-    'application',
-    'renewed-token',
-    'alpha',
-    expect.any(AbortSignal),
-  )
 })
 
 it('refreshes the complete infinite Git window every 60 seconds while visible and stops hidden or inactive reads', async () => {
   vi.useFakeTimers()
   await act(async () => root.render(<Probe />))
-  await act(async () => state.selectRepository('repo'))
+  await act(async () => state.selectRepository('repo', 'main'))
   const repositories = vi.mocked(api.fetchProviderRepositories).mock.calls.length
   const branches = vi.mocked(api.fetchProviderBranches).mock.calls.length
   await act(async () => vi.advanceTimersByTimeAsync(59000))
@@ -317,7 +260,7 @@ it('cancels analysis when its picker becomes inactive and rejects a late result'
   const pending = deferred<RepositoryAnalysis>()
   vi.mocked(api.analyzeProviderRepository).mockReturnValue(pending.promise)
   await act(async () => root.render(<Probe />))
-  await act(async () => state.selectRepository('repo'))
+  await act(async () => state.selectRepository('repo', 'main'))
   let submitted!: Promise<void>
   await act(async () => {
     submitted = state.analyze()
@@ -339,13 +282,11 @@ it('cancels analysis when its picker becomes inactive and rejects a late result'
   })
   expect(state.selection.analysis).toBeNull()
   expect(state.busy).toBe(false)
-  await act(async () => state.link('application'))
-  expect(api.linkProviderRepository).not.toHaveBeenCalled()
 })
 
 it('keeps Git choices usable while they are read again', async () => {
   await act(async () => root.render(<Probe />))
-  await act(async () => state.selectRepository('repo'))
+  await act(async () => state.selectRepository('repo', 'main'))
   expect([state.status, state.repositoryStatus, state.branchStatus]).toEqual(
     Array(3).fill('success'),
   )
@@ -368,7 +309,7 @@ it('keeps Git choices usable while they are read again', async () => {
 
 it('reports a failed Git read after its choices were loaded', async () => {
   await act(async () => root.render(<Probe />))
-  await act(async () => state.selectRepository('repo'))
+  await act(async () => state.selectRepository('repo', 'main'))
   vi.mocked(api.fetchSourceRepositories).mockRejectedValue(new Error('Unavailable'))
   vi.mocked(api.fetchProviderBranches).mockRejectedValue(new Error('Unavailable'))
   await act(async () => state.refresh())

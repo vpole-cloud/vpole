@@ -11,14 +11,3 @@ export const replicaCount = ({ placement }: Pick<WebService, 'placement'>) =>
   placement
     ? `${placement.fixedReplicas} replica${placement.fixedReplicas === 1 ? '' : 's'}`
     : 'No deployment'
-
-export const parseEnvironmentVariables = (value: string) =>
-  value
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [key, ...rest] = line.split('=')
-      return { key: key?.trim() ?? '', value: rest.join('=').trim() }
-    })
-    .filter((item) => item.key)

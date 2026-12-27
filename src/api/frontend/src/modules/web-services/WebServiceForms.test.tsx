@@ -197,8 +197,8 @@ beforeEach(() => {
       ])
     if (path.endsWith('/releases')) return json({ activeRevision: 1, releases: page([]) })
     if (path.endsWith('/source-build-jobs')) return json(page([]))
+    if (path.endsWith('/isolation-scopes')) return json([scope('default-id', group.id, true)])
     if (
-      path.endsWith('/isolation-scopes') ||
       path.endsWith('/source-build-configurations') ||
       path.endsWith('/git-provider-connections') ||
       path.endsWith('/source-repositories')
@@ -341,32 +341,25 @@ async function fillCreateForm() {
 }
 
 async function fillForm() {
-  expect(requiredLabels(container)).toEqual([
+  // More settings follow, when something in them needs the user.
+  expect(requiredLabels(container).slice(0, 7)).toEqual([
+    'Registry',
+    'Image',
+    'Tag',
     'Name',
     'Resource group',
-    'Image registry',
-    'Image name',
-    'Tag',
-    'Replicas',
-    'Service port',
-    'Container port',
-    'Probe path',
-    'Probe port',
+    'Application port',
+    'Who can open it',
   ])
-  for (const [placeholder, value] of [
-    ['pole-api', 'sample'],
-    ['docker.io', 'docker.io'],
-    ['nginxinc/nginx-unprivileged', 'library/nginx'],
-  ]) {
-    await fill(textInput(placeholder), value)
-  }
-  const selector = [...container.querySelectorAll('select')].find(
-    (select) => visible(select) && select.querySelector(`option[value="${group.id}"]`),
-  )!
-  await act(async () => {
-    selector.value = group.id
-    selector.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  await fill(setting('Registry'), 'docker.io')
+  await fill(setting('Image'), 'library/nginx')
+  await fill(setting('Name'), 'sample')
+  await fill(setting('Resource group'), group.id)
+  await settle()
+}
+async function openMoreSettings() {
+  const more = container.querySelector<HTMLDetailsElement>('details.disclosure')!
+  if (!more.open) await act(async () => more.querySelector('summary')!.click())
 }
 async function submit() {
   await act(async () => {
@@ -398,9 +391,9 @@ it('shows backend field validation beside editable service input and retains the
   await act(async () => render())
   await fillCreateForm()
   await submit()
-  expect(textInput('pole-api').value).toBe('sample')
-  expect(textInput('pole-api').getAttribute('aria-invalid')).toBe('true')
-  expect(textInput('nginxinc/nginx-unprivileged').getAttribute('aria-invalid')).toBe('true')
+  expect(setting('Name').value).toBe('sample')
+  expect(setting('Name').getAttribute('aria-invalid')).toBe('true')
+  expect(setting('Image').getAttribute('aria-invalid')).toBe('true')
   expect(container.textContent).toContain('Choose a unique service name.')
   expect(container.textContent).toContain('Image was rejected.')
   expect(container.textContent).not.toContain('"errors"')
@@ -422,13 +415,13 @@ it('lists active isolation scopes by name and sends the chosen identity with ten
     render()
   })
   await fillCreateForm()
-  const selector = container.querySelector<HTMLSelectElement>('#new-web-service-isolation-scope')!
+  await openMoreSettings()
+  const selector = setting('Isolation scope') as HTMLSelectElement
   expect([...selector.options].map((option) => option.textContent)).toEqual([
-    'Group default',
+    'default (default)',
     'Production',
   ])
-  expect(selector.value).toBe('')
-  expect(container.textContent).not.toContain('MongoDB ObjectId')
+  expect(selector.value).toBe('default-id')
   const scopeRequest = fetchMock.mock.calls.find(([url]) =>
     String(url).endsWith('/resource-groups/group/isolation-scopes'),
   )!
@@ -464,7 +457,8 @@ it('resets scope selection on a group change and ignores late choices from the p
     render()
   })
   await fillCreateForm()
-  const selector = container.querySelector<HTMLSelectElement>('#new-web-service-isolation-scope')!
+  await openMoreSettings()
+  const selector = setting('Isolation scope') as HTMLSelectElement
   const groupSelector = [...container.querySelectorAll('select')].find((select) =>
     select.querySelector('option[value="other"]'),
   )!
@@ -477,8 +471,8 @@ it('resets scope selection on a group change and ignores late choices from the p
     groupSelector.dispatchEvent(new Event('change', { bubbles: true }))
   })
   expect(selector.value).toBe('')
-  expect(selector.disabled).toBe(true)
-  expect(button('Create service').disabled).toBe(true)
+  await submit()
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
   await act(async () => {
     groupSelector.value = group.id
     groupSelector.dispatchEvent(new Event('change', { bubbles: true }))
@@ -490,38 +484,37 @@ it('resets scope selection on a group change and ignores late choices from the p
       }),
     )
   })
-  expect([...selector.options].map((option) => option.value)).toEqual(['', 'production-id'])
-  expect(selector.value).toBe('')
+  await settle()
+  expect([...selector.options].map((option) => option.value)).toEqual([
+    'default-id',
+    'production-id',
+  ])
+  expect(selector.value).toBe('default-id')
   const request = fetchMock.mock.calls.find(([url]) =>
     String(url).endsWith('/other/isolation-scopes'),
   )!
   expect(request[1]!.signal!.aborted).toBe(true)
 })
 
-it('keeps group default usable when named scopes fail to load and lets the user retry', async () => {
+it('creates nothing while the scopes are not known, and lets the user read them again', async () => {
   const base = fetchMock.getMockImplementation()!
   let failScopes = true
   fetchMock.mockImplementation((url, init) =>
-    String(url).endsWith('/isolation-scopes')
-      ? failScopes
-        ? Promise.resolve(new Response('Scope list unavailable.', { status: 503 }))
-        : json([scope('production-id')])
+    String(url).endsWith('/isolation-scopes') && failScopes
+      ? Promise.resolve(new Response('Scope list unavailable.', { status: 503 }))
       : base(url, init),
   )
   await act(async () => {
     render()
   })
   await fillCreateForm()
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    'You can use the group default.',
-  )
-  expect(button('Create service').disabled).toBe(false)
+  await submit()
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
   failScopes = false
-  await click('Retry scopes')
-  expect(container.querySelector('[role="alert"]')).toBeNull()
-  expect(container.querySelector('#new-web-service-isolation-scope')!.textContent).toContain(
-    'Production',
-  )
+  await click('Refresh choices')
+  expect(setting('Isolation scope').value).toBe('default-id')
+  await submit()
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true)
 })
 const visibleText = () => {
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
@@ -824,12 +817,12 @@ it('keeps the catalog separate, then creates an image with auth/tenant headers a
     name: 'sample',
     resourceGroupId: group.id,
     exposure: 'Private',
-    placement: { isolationScopeId: null, computeProfileId: null },
+    placement: { isolationScopeId: 'default-id', computeProfileId: 'profile' },
     replicas: 1,
   })
   expect(window.location.pathname).toBe('/web-services/service')
   expect(visibleText()).toContain('Running now')
-  expect(container.textContent).toContain('Service configuration accepted.')
+  expect(container.textContent).toContain('sample is created and starts now.')
   await click('Configuration')
   expect(visibleText()).toContain('Compute profile')
 })
@@ -841,13 +834,13 @@ it('creates no service while new applications are paused', async () => {
   })
   await click('New service')
   await vi.waitFor(() => expect(visibleText()).toContain('New applications are paused'))
-  expect(textInput('pole-api').matches(':disabled')).toBe(true)
+  expect(setting('Name').matches(':disabled')).toBe(true)
   await submit()
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
   paused = false
   await click('Check again')
   await vi.waitFor(() => expect(visibleText()).not.toContain('New applications are paused'))
-  expect(textInput('pole-api').matches(':disabled')).toBe(false)
+  expect(setting('Name').matches(':disabled')).toBe(false)
   await fillForm()
   await submit()
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true)
@@ -863,8 +856,8 @@ it('preserves a rejected creation draft and its concrete API failure', async () 
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     'This name already exists.',
   )
-  expect(textInput('pole-api').value).toBe('sample')
-  expect(container.textContent).not.toContain('Service configuration accepted.')
+  expect(setting('Name').value).toBe('sample')
+  expect(container.textContent).not.toContain('is created')
 })
 
 it('keeps a draft while the user looks at another section', async () => {
@@ -884,7 +877,7 @@ it('leaves a creation draft only after confirmation', async () => {
   await click('Web services')
   expect(container.querySelector('dialog')?.textContent).toContain('Discard unsaved changes?')
   await click('Cancel')
-  expect(textInput('pole-api').value).toBe('sample')
+  expect(setting('Name').value).toBe('sample')
   await click('Web services')
   await click('Discard and continue')
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
@@ -949,7 +942,7 @@ it('drops a pending navigation confirmation when an external session change remo
     render()
   })
   expect(container.querySelector('dialog')).toBeNull()
-  await fill(textInput('pole-api'), 'fresh-draft')
+  await fill(setting('Name'), 'fresh-draft')
   expect(container.querySelector('dialog')).toBeNull()
 })
 
@@ -1125,7 +1118,7 @@ it('does not announce a creation that completes after the tenant changed', async
   await act(async () => {
     resolveCreate(new Response(JSON.stringify({ webServiceId: service.id })))
   })
-  expect(container.textContent).not.toContain('Service configuration accepted.')
+  expect(container.textContent).not.toContain('is created')
   expect(window.location.pathname).toBe('/web-services')
   expect(container.querySelector('form:not(.inventory-search)')).toBeNull()
 })
@@ -1161,31 +1154,43 @@ const buildConfiguration = {
   sourceRepositoryId: gitSource.id,
   recipe: { dockerfile: 'FROM scratch' },
 }
-async function fillBuildRecipe() {
-  const field = (label: string) =>
-    [...container.querySelectorAll('label')]
-      .find((item) => visible(item) && item.textContent?.includes(label))!
-      .querySelector<HTMLInputElement | HTMLTextAreaElement>('input,textarea')!
-  await fill(field('Build configuration technical name'), 'app-build')
-  await fill(field('Dockerfile'), 'FROM scratch')
+const gitAccount = { id: 'connection', accountLogin: 'team' }
+/** The answers that a choice of the connected repository needs, or nothing for another request. */
+const gitChoices = (path: string, sources: object[] = [gitSource]) => {
+  if (path.endsWith('/git-provider-connections')) return json([gitAccount])
+  if (path.endsWith('/source-repositories')) return json(sources)
+  if (path.endsWith('/repositories'))
+    return json({
+      items: [{ id: 'repository', fullName: 'team/app', defaultBranch: 'main' }],
+      hasMore: false,
+    })
+  if (path.endsWith('/branches')) return json({ items: [{ name: 'main' }], hasMore: false })
+  if (path.endsWith('/analysis'))
+    return json({ branch: 'main', commitSha: 'abc123456789', candidates: [authoringPlan] })
 }
 async function chooseGitSource() {
-  await click('Git repository')
-  const selector = [...container.querySelectorAll('select')].find(
-    (select) => visible(select) && select.querySelector('option[value="source"]'),
-  )!
-  await act(async () => {
-    selector.value = 'source'
-    selector.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-  await fillBuildRecipe()
+  await chooseMode('Git repository')
+  await fill(setting('Repository'), 'repository')
+  await settle()
+  await openMoreSettings()
+  await fill(setting('Build configuration technical name'), 'app-build')
+}
+async function chooseMode(title: string) {
+  await act(async () =>
+    [...container.querySelectorAll('.choice-card')]
+      .find((card) => card.querySelector('strong')?.textContent === title)!
+      .querySelector('input')!
+      .click(),
+  )
+  await settle()
 }
 it('recovers accepted source configuration after a lost response without creating another service or configuration', async () => {
   const base = fetchMock.getMockImplementation()!
   let configurationAccepted = false
   fetchMock.mockImplementation((url, init) => {
     const path = new URL(String(url), 'http://localhost').pathname
-    if (path.endsWith('/source-repositories')) return json([gitSource])
+    const choice = gitChoices(path)
+    if (choice) return choice
     if (path.endsWith('/source-build-configurations')) {
       if (init?.method === 'POST') {
         configurationAccepted = true
@@ -1212,9 +1217,9 @@ it('recovers accepted source configuration after a lost response without creatin
   await fillCreateForm()
   await chooseGitSource()
   await submit()
-  expect(container.textContent).toContain('Your service is retained.')
+  expect(container.textContent).toContain('sample is created')
   expect(container.textContent).toContain('Connection lost after configuration acceptance.')
-  await click('Retry source setup')
+  await click('Try again')
   expect(window.location.pathname).toMatch(/^\/web-services\/service\/deployments/)
   expect(
     fetchMock.mock.calls.filter(
@@ -1241,15 +1246,18 @@ it('does not continue a multi-step Git mutation after the originating tenant wor
   })
   fetchMock.mockImplementation((url, init) => {
     const path = new URL(String(url), 'http://localhost').pathname
-    if (path.endsWith('/source-repositories')) return json([gitSource])
-    if (path.endsWith('/source-build-configurations') && !init?.method) return pending
+    const choice = gitChoices(path)
+    if (choice) return choice
+    // The first read is before the service exists, the held one after.
+    if (path.endsWith('/source-build-configurations') && !init?.method && created) return pending
     return base(url, init)
   })
   await act(async () => render())
   await fillCreateForm()
   await chooseGitSource()
   await submit()
-  expect(container.textContent).toContain('Service created')
+  expect(created).toBe(true)
+  expect(button('Creating…').disabled).toBe(true)
   await chooseTenant('beta')
   await act(async () =>
     resolveConfigurations(new Response('[]', { headers: { 'Content-Type': 'application/json' } })),
@@ -1265,23 +1273,23 @@ it('does not continue a multi-step Git mutation after the originating tenant wor
       ([url, init]) => String(url).endsWith('/builds') && init?.method === 'POST',
     ),
   ).toBe(false)
-  expect(container.textContent).not.toContain('Git build queued.')
+  expect(container.textContent).not.toContain('is created')
 })
-it('keeps the Git creation form disabled until a source is selected and retains the image draft when changing source modes', async () => {
+it('keeps the image while the user looks at the other source', async () => {
   const base = fetchMock.getMockImplementation()!
-  fetchMock.mockImplementation((url, init) =>
-    String(url).endsWith('/source-repositories') ? json([gitSource]) : base(url, init),
+  fetchMock.mockImplementation(
+    (url, init) => gitChoices(new URL(String(url), 'http://localhost').pathname) ?? base(url, init),
   )
   await act(async () => render())
   await fillCreateForm()
-  await click('Git repository')
-  expect(button('Create service and build').disabled).toBe(true)
-  expect(textInput('nginxinc/nginx-unprivileged')).toBeUndefined()
-  expect(container.textContent).toContain('The service waits for its first successful build.')
-  await click('Container image')
+  await chooseMode('Git repository')
+  expect(setting('Name').value).toBe('sample')
+  await submit()
+  expect(container.textContent).toContain('Select a repository.')
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  await chooseMode('Container image')
+  expect(setting('Image').value).toBe('library/nginx')
   expect(button('Create service').disabled).toBe(false)
-  expect(textInput('pole-api').value).toBe('sample')
-  expect(textInput('nginxinc/nginx-unprivileged').value).toBe('library/nginx')
 })
 
 it('offers Git creation only with source-builds.write as well as web-services.write', async () => {
@@ -1296,74 +1304,11 @@ it('offers Git creation only with source-builds.write as well as web-services.wr
   try {
     await act(async () => render())
     await fillCreateForm()
-    expect(button('Git repository').disabled).toBe(true)
+    expect(container.querySelectorAll('.choice-card')).toHaveLength(0)
     expect(button('Create service').disabled).toBe(false)
   } finally {
     overrideTenantAccess('alpha')
   }
-})
-
-it('links a named repository and copies optional analysis into an explicit build recipe', async () => {
-  const base = fetchMock.getMockImplementation()!
-  let linked = false
-  fetchMock.mockImplementation((url, init) => {
-    const path = new URL(String(url), 'http://localhost').pathname
-    if (path.endsWith('/git-provider-connections'))
-      return json([{ id: 'connection', accountLogin: 'team' }])
-    if (path.endsWith('/source-repositories')) return json(linked ? [gitSource] : [])
-    if (path.endsWith('/repositories'))
-      return json({
-        items: [{ id: 'repository', fullName: 'team/app', defaultBranch: 'main' }],
-        hasMore: false,
-      })
-    if (path.endsWith('/branches'))
-      return json({ items: [{ name: 'main' }, { name: 'release' }], hasMore: false })
-    if (path.endsWith('/analysis'))
-      return json({
-        repositoryFullName: 'team/app',
-        commitSha: 'abc123456789',
-        candidates: [
-          authoringPlan,
-          { ...authoringPlan, candidateKey: 'node', displayName: 'Node application' },
-        ],
-      })
-    if (path.endsWith('/links') && init?.method === 'POST') {
-      linked = true
-      return json(gitSource)
-    }
-    return base(url, init)
-  })
-  await act(async () => render())
-  await fillCreateForm()
-  await click('Git repository')
-  const select = async (value: string) => {
-    const input = [...container.querySelectorAll('select')].find(
-      (item) => visible(item) && item.querySelector(`option[value="${value}"]`),
-    )!
-    await act(async () => {
-      input.value = value
-      input.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-  }
-  await select('repository')
-  await select('release')
-  await click('Analyze branch')
-  const nameInput = [...container.querySelectorAll('label')]
-    .find((item) => visible(item) && item.textContent?.includes('Repository technical name'))!
-    .querySelector('input')!
-  await fill(nameInput, 'application')
-  await select('docker')
-  await click('Use this source')
-  await fillBuildRecipe()
-  expect(button('Create service and build').disabled).toBe(false)
-  const link = fetchMock.mock.calls.find(
-    ([url, init]) => String(url).endsWith('/links') && init?.method === 'POST',
-  )!
-  expect(JSON.parse(String(link[1]?.body))).toEqual({
-    branch: 'release',
-    technicalName: 'application',
-  })
-  expect(container.textContent).toContain('team/app')
 })
 
 it('preserves a dirty configuration and selected tab across token rotation, then uses the current credential', async () => {
@@ -1461,14 +1406,14 @@ it('clears the discarded editor guard and disables mutations when membership bec
 
 it('freezes the selected Git source and delivery mode while the initial create request is pending', async () => {
   const base = fetchMock.getMockImplementation()!
-  const otherSource = { ...gitSource, id: 'other-source', repositoryFullName: 'team/other' }
   let resolveCreate!: (response: Response) => void
   pendingCreate = new Promise<Response>((resolve) => {
     resolveCreate = resolve
   })
   fetchMock.mockImplementation((url, init) => {
     const path = new URL(String(url), 'http://localhost').pathname
-    if (path.endsWith('/source-repositories')) return json([gitSource, otherSource])
+    const choice = gitChoices(path)
+    if (choice) return choice
     if (path.endsWith('/source-build-configurations') && init?.method === 'POST')
       return json(buildConfiguration)
     if (path.endsWith('/builds') && init?.method === 'POST')
@@ -1479,12 +1424,9 @@ it('freezes the selected Git source and delivery mode while the initial create r
   await fillCreateForm()
   await chooseGitSource()
   await submit()
-  expect(button('Container image').disabled).toBe(true)
-  const selector = [...container.querySelectorAll('select')].find((select) =>
-    select.querySelector('option[value="source"]'),
-  )!
-  expect(selector.disabled).toBe(true)
-  expect(selector.value).toBe('source')
+  expect(container.querySelector('.choice-card input')!.matches(':disabled')).toBe(true)
+  expect(setting('Repository').matches(':disabled')).toBe(true)
+  expect(setting('Repository').value).toBe('repository')
   await act(async () => resolveCreate(new Response(JSON.stringify({ webServiceId: service.id }))))
   const write = fetchMock.mock.calls.find(
     ([url, init]) =>
@@ -1520,7 +1462,8 @@ it('recovers an accepted build queue response without queueing the job twice', a
   }
   fetchMock.mockImplementation((url, init) => {
     const path = new URL(String(url), 'http://localhost').pathname
-    if (path.endsWith('/source-repositories')) return json([gitSource])
+    const choice = gitChoices(path)
+    if (choice) return choice
     if (path.endsWith('/source-build-configurations'))
       return json(init?.method === 'POST' ? buildConfiguration : queued ? [buildConfiguration] : [])
     if (path.endsWith('/source-build-jobs')) return json(page(queued ? [job] : []))
@@ -1534,8 +1477,8 @@ it('recovers an accepted build queue response without queueing the job twice', a
   await fillCreateForm()
   await chooseGitSource()
   await submit()
-  expect(container.textContent).toContain('Your service is retained.')
-  await click('Retry source setup')
+  expect(container.textContent).toContain('sample is created')
+  await click('Try again')
   expect(window.location.pathname).toMatch(/^\/web-services\/service\/deployments/)
   expect(
     fetchMock.mock.calls.filter(
@@ -1549,8 +1492,8 @@ it('retains the creation draft after a definitive rejection and never repeats an
   await fillCreateForm()
   failCreate = true
   await submit()
-  expect(textInput('pole-api').value).toBe('sample')
-  expect(textInput('nginxinc/nginx-unprivileged').value).toBe('library/nginx')
+  expect(setting('Name').value).toBe('sample')
+  expect(setting('Image').value).toBe('library/nginx')
   const base = fetchMock.getMockImplementation()!
   fetchMock.mockImplementation((url, init) =>
     String(url).endsWith('/web-services') && init?.method === 'POST'
@@ -1558,8 +1501,8 @@ it('retains the creation draft after a definitive rejection and never repeats an
       : base(url, init),
   )
   await submit()
-  expect(container.textContent).toContain('The creation request will not be repeated.')
-  await click('Inspect creation result')
+  expect(container.textContent).toContain('The request is not repeated.')
+  await click('Look for the service')
   expect(container.textContent).toContain('The creation result is still unknown.')
   expect(
     fetchMock.mock.calls.filter(
@@ -1902,7 +1845,8 @@ it('allows manual Build for a Git-owned service awaiting an artifact while confi
     const path = new URL(String(url), 'http://localhost').pathname
     if (path.endsWith('/source-build-configurations'))
       return json([{ ...buildConfiguration, gitOps }])
-    if (path.endsWith('/source-repositories')) return json([gitSource])
+    const choice = gitChoices(path)
+    if (choice) return choice
     return base(url, init)
   })
   await act(async () => render())

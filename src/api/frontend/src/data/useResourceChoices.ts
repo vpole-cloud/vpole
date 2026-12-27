@@ -23,6 +23,8 @@ interface Selection {
   isolationScopeId?: string
   computeProfileId?: string
   storageProfileId?: string
+  /** The resource keeps no data, so it needs no storage profile. */
+  withoutStorage?: boolean
 }
 
 /** The choices for creating a resource, only in groups that grant `permission`. */
@@ -82,8 +84,10 @@ export function useResourceChoices(
         signal,
       ),
   })
+  const needsStorage = !selection.withoutStorage
   const storage = useScopedQuery({
     scope,
+    enabled: needsStorage,
     key: eligibilityKeys.storage(resourceType),
     ...interest,
     realtime: [...interest.realtime, { topic: 'storage-eligibility', tenantId: api.tenantId }],
@@ -107,13 +111,13 @@ export function useResourceChoices(
     (profiles.length === 1 ? profiles[0].id : '')
   const allowed =
     !cluster.paused &&
-    [groups, scopes, compute, storage].every((query) =>
+    [groups, scopes, compute, ...(needsStorage ? [storage] : [])].every((query) =>
       hasHealthyCurrentQueryData<unknown>(query),
     ) &&
     groups.items.some((item) => item.id === group) &&
     scopes.items.some((item) => item.id === isolation) &&
     Boolean(compute.resource?.some((item) => item.id === computeProfile)) &&
-    profiles.some((item) => item.id === storageProfile)
+    (!needsStorage || profiles.some((item) => item.id === storageProfile))
   /** The same selection for requests that refer to resources by name; set when `allowed`. */
   const names = {
     resourceGroup: groups.items.find((item) => item.id === group)?.name ?? '',
@@ -130,10 +134,10 @@ export function useResourceChoices(
     requirement(scopesQuery, scopes.items, isolation),
   )
   /** Why each choice is not possible yet; `RequirementNote` puts it into words. */
-  const requirements = {
+  const requirements: Record<'group' | 'isolation' | 'storage' | 'compute', Requirement> = {
     group: groupState,
     isolation: isolationState,
-    storage: requirement(storage, profiles, storageProfile),
+    storage: needsStorage ? requirement(storage, profiles, storageProfile) : { kind: 'ready' },
     compute: requirement(compute, compute.resource ?? [], computeProfile),
   }
   return {
@@ -142,7 +146,8 @@ export function useResourceChoices(
     groupsWithoutPermission: Boolean(groups.resource?.length && !groups.items.length),
     blocked: Object.values(requirements).some(isBlocking),
     refresh: () => {
-      for (const query of [cluster, groups, scopes, compute, storage]) void query.refresh()
+      for (const query of [cluster, groups, scopes, compute, ...(needsStorage ? [storage] : [])])
+        void query.refresh()
     },
     groups,
     scopes,

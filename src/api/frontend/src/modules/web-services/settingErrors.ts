@@ -1,0 +1,52 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { validationMessage } from '../../api'
+import { quotaRefusal } from '../../data/quotaRefusal'
+import type { SettingName, Settings } from './configurationDraft'
+
+/** The names that the server gives the settings when it refuses one. */
+const serverFields: Partial<Record<SettingName, string[]>> = {
+  imageServer: ['spec.image.server'],
+  imageName: ['spec.image.name'],
+  imageTag: ['spec.image.tag'],
+  instances: ['replicas'],
+  computeProfileId: ['computeProfileId', 'placement.computeProfileId'],
+  exposure: ['exposure'],
+  targetPort: ['spec.config.portMappings.targetPort'],
+  servicePort: ['spec.config.portMappings.servicePort'],
+  portName: ['spec.config.portMappings.name'],
+  startupPath: ['spec.probes.startup.path'],
+  startupPort: ['spec.probes.startup.port'],
+  livenessPath: ['spec.probes.liveness.path'],
+  livenessPort: ['spec.probes.liveness.port'],
+  readinessPath: ['spec.probes.readiness.path'],
+  readinessPort: ['spec.probes.readiness.port'],
+}
+const quotas: Partial<Record<SettingName, string[]>> = {
+  instances: ['WorkloadInstances'],
+  computeProfileId: ['CpuMillis', 'MemoryMi'],
+}
+
+/**
+ * Why the server refused one of the settings that a field stands for, or nothing. The refusal is about the
+ * values that were sent, so it goes away when the field changes. For `asked` see `quotaRefusal`.
+ */
+export const settingRefusal = (
+  error: unknown,
+  names: readonly SettingName[],
+  sent: Settings | null,
+  now: Settings,
+  asked: 'new' | 'change' = 'new',
+) =>
+  names.some((name) => sent?.[name] !== now[name])
+    ? ''
+    : names
+        .flatMap((name) => serverFields[name] ?? [])
+        .map((field) => validationMessage(error, field))
+        .find(Boolean) ||
+      quotaRefusal(
+        error,
+        names.flatMap((name) => quotas[name] ?? []),
+        asked,
+      )

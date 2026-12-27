@@ -8,9 +8,9 @@ import { accessDenied } from '../../shell/permissions'
 import { Button, ConfirmationDialog, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { ReadOnlySetting, SettingsSection } from '../../ui/Settings'
 import { gitProviderPermissions } from '../platform/permissions'
-import type { SourceRepository } from '../../types'
-import { GitSourcePicker } from './GitSourcePicker'
-import { sourceBuildPermissions } from './permissions'
+import { CodeFields } from './CodeFields'
+import { isTechnicalName, technicalNameRule } from './newService'
+import { useCode } from './useCode'
 import type { WebService } from './types'
 import type { SourceBuildsManager } from './useSourceBuilds'
 
@@ -29,11 +29,9 @@ export function WebServiceSource({
   const { tenant } = useAppServices()
   // Linked repositories belong to the whole tenant; the builds of this service do not need them.
   const sourcesDenied = accessDenied(tenant, gitProviderPermissions.read)
-  const [selected, setSelected] = useState<SourceRepository | null>(null)
-  const [technicalName, setTechnicalName] = useState('')
-  const [dockerfile, setDockerfile] = useState('')
   const [removing, setRemoving] = useState(false)
   const [recipeDirty, setRecipeDirty] = useState(false)
+  const [setupDirty, setSetupDirty] = useState(false)
   const configuration = manager.configurations.find((item) => item.webServiceId === service.id)
   const repository = manager.sourceRepositories.find(
     (item) => item.id === configuration?.sourceRepositoryId,
@@ -49,7 +47,7 @@ export function WebServiceSource({
     !service.gitOps
   const editable = canWrite && !configuration?.gitOps
   const busy = manager.actionStatus === 'loading'
-  const dirty = (!configuration && Boolean(selected)) || recipeDirty
+  const dirty = setupDirty || recipeDirty
   useEffect(() => {
     onDirtyChange(dirty)
     return () => onDirtyChange(false)
@@ -109,54 +107,7 @@ export function WebServiceSource({
           )}
         </>
       ) : connectable && canWrite && !sourcesDenied ? (
-        <form
-          className="settings-section__wide source-setup"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (busy || !selected || !technicalName.trim() || !dockerfile.trim()) return
-            void manager
-              .create(selected.id, service.id, technicalName, { dockerfile })
-              .then(() => setSelected(null))
-              .catch(() => {})
-          }}
-        >
-          <RequiredFieldsNote />
-          <GitSourcePicker
-            source={selected}
-            onSelect={setSelected}
-            onRecipeSelected={setDockerfile}
-            disabled={busy}
-            permission={sourceBuildPermissions.write}
-            resourceGroupId={service.resourceGroupId}
-          />
-          <Field
-            label="Build configuration technical name"
-            required
-            hint="Lowercase letters, digits and hyphens, starting with a letter."
-          >
-            <input
-              className="field__control"
-              value={technicalName}
-              onChange={(event) => setTechnicalName(event.target.value)}
-              disabled={busy}
-            />
-          </Field>
-          <Field label="Dockerfile" required>
-            <textarea
-              className="field__control field__control--textarea"
-              value={dockerfile}
-              onChange={(event) => setDockerfile(event.target.value)}
-              disabled={busy}
-            />
-          </Field>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={busy || !selected || !technicalName.trim() || !dockerfile.trim()}
-          >
-            Use this repository
-          </Button>
-        </form>
+        <SourceSetup service={service} manager={manager} onDirtyChange={setSetupDirty} />
       ) : (
         <p>
           {connectable
@@ -185,5 +136,71 @@ export function WebServiceSource({
         </ConfirmationDialog>
       )}
     </SettingsSection>
+  )
+}
+
+/** The choice of a repository for a service that was made to be built but has nothing to build from. */
+function SourceSetup({
+  service,
+  manager,
+  onDirtyChange,
+}: {
+  service: WebService
+  manager: SourceBuildsManager
+  onDirtyChange: (dirty: boolean) => void
+}) {
+  const code = useCode({ canUse: true, active: true })
+  const [ownName, setOwnName] = useState<string | null>(null)
+  const [tried, setTried] = useState(false)
+  const name = (ownName ?? service.name).trim()
+  const busy = manager.actionStatus === 'loading'
+  const { repository, dirty: codeDirty } = code
+  const dirty = codeDirty || ownName !== null
+  useEffect(() => {
+    onDirtyChange(dirty)
+    return () => onDirtyChange(false)
+  }, [dirty, onDirtyChange])
+  return (
+    <form
+      className="settings-section__wide source-setup"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (busy || code.manager.busy) return
+        setTried(true)
+        if (
+          !repository ||
+          !isTechnicalName(name) ||
+          !isTechnicalName(repository.technicalName) ||
+          !code.dockerfile.trim()
+        )
+          return
+        void manager
+          .connect(repository, service.id, name, { dockerfile: code.dockerfile })
+          .catch(() => {})
+      }}
+    >
+      <RequiredFieldsNote />
+      <fieldset className="source-setup" disabled={busy}>
+        <CodeFields code={code} tried={tried} />
+        <Field label="Build configuration technical name" required>
+          <input
+            className="field__control"
+            autoComplete="off"
+            spellCheck={false}
+            value={ownName ?? service.name}
+            aria-invalid={!isTechnicalName(name)}
+            onChange={(event) => setOwnName(event.target.value)}
+          />
+          {!isTechnicalName(name) && <span className="field-error">{technicalNameRule}</span>}
+        </Field>
+      </fieldset>
+      {repository && !code.connected && (
+        <p className="field__hint">This also connects {repository.fullName} to the tenant.</p>
+      )}
+      <Button type="submit" variant="primary" disabled={busy}>
+        Use this repository
+      </Button>
+    </form>
   )
 }

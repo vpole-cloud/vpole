@@ -869,6 +869,9 @@ form:not([class]) > * + * {
   position: sticky;
   top: var(--space-5);
 }
+.create-layout__summary > :is(.ui-notice, .field__hint) {
+  margin-block: var(--space-3);
+}
 .create-layout__actions {
   display: grid;
   gap: var(--space-2);
@@ -915,6 +918,8 @@ form:not([class]) > * + * {
   flex: 1 1 auto;
   display: grid;
   gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .choice-card > :last-child:not(.choice-card__text) {
   flex: 0 0 auto;

@@ -19,6 +19,7 @@ import {
   fetchSecret,
   SecretApiError,
 } from './api'
+import { blankService } from './modules/web-services/newService'
 
 describe('shared inventory API', () => {
   it.each([
@@ -178,39 +179,32 @@ describe('web service placement API', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     await createWebService('https://pole.test', {
-      expectedRevision: 2,
       name: 'api',
       resourceGroupId: '507f1f77bcf86cd799439014',
       exposure: 'Private',
-      internetAccess: true,
-      metrics: { port: 9090, path: '/metrics' },
       isolationScopeId: '507f1f77bcf86cd799439015',
-      imageServer: 'docker.io',
-      imageName: 'library/nginx',
-      imageTag: 'latest',
-      probePath: '/health',
-      probePort: 'http',
-      servicePort: 80,
-      targetPort: '8080',
-      portName: 'http',
-      environmentVariables: [],
-      autoscaling: null,
+      computeProfileId: '507f1f77bcf86cd799439016',
       replicas: 2,
+      spec: {
+        ...blankService('image').spec,
+        internetAccess: true,
+        metrics: { port: 9090, path: '/metrics' },
+      },
     })
 
     const request = fetchMock.mock.calls.at(0)?.[1] as RequestInit
     const body = JSON.parse(String(request.body))
     expect(body.placement).toEqual({
       isolationScopeId: '507f1f77bcf86cd799439015',
-      computeProfileId: null,
+      computeProfileId: '507f1f77bcf86cd799439016',
     })
+    expect(body.creationMode).toBe('Image')
     expect(body.replicas).toBe(2)
     expect(body.exposure).toBe('Private')
     expect(body.spec.internetAccess).toBe(true)
     expect(body.spec.metrics).toEqual({ port: 9090, path: '/metrics' })
-    expect(body).not.toHaveProperty('expectedRevision')
     expect(body.spec).not.toHaveProperty('replicas')
-    expect(body).not.toHaveProperty('domainName')
+    expect(body).not.toHaveProperty('computeProfileId')
   })
 
   it('uses placement responses for hostname mutations and a string resource type for bindings', async () => {

@@ -15,7 +15,6 @@ import { ApiError } from '../../api/transport'
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
-import type { WebServiceInput } from '../../types'
 import {
   creationCommand,
   creationReducer,
@@ -24,10 +23,13 @@ import {
   type CreationPhase,
   type SourceBuildCreation,
 } from './creationWorkflow'
+import type { NewWebService } from './api'
+import type { CreationMode } from './newService'
+import { connectRepository } from './repositoryChoice'
 import { inAnyGroup } from '../../shell/permissions'
 import { sourceBuildPermissions, webServicePermissions } from './permissions'
 
-export function useWebServiceCreation(onCompleted: (id: string, mode: 'image' | 'git') => void) {
+export function useWebServiceCreation(onCompleted: (id: string, mode: CreationMode) => void) {
   const { api, tenant } = useAppServices()
   const scope = useApiScope(api)
   const [state, dispatch] = useReducer(creationReducer, { kind: 'editing' })
@@ -53,7 +55,7 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: 'image' | 
 
   const execute = async (command: CreationCommand, prior: AcceptedCreation, recover: boolean) => {
     if (!canCreate(command)) throw new Error('Your access does not allow creating this service.')
-    let phase: CreationPhase = prior.serviceId ? 'configuring' : 'creating'
+    let phase: CreationPhase = prior.serviceId ? 'configuring' : 'connecting'
     const accepted: AcceptedCreation = { ...prior }
     return mutation.run(async (signal) => {
       const guard = () => {
@@ -63,6 +65,27 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: 'image' | 
         guard()
         if (!accepted.serviceId) {
           dispatch({ type: 'begin', command })
+          if (command.mode === 'git' && !recover) {
+            // Everything that can be refused later is checked before something exists.
+            const configurations = await fetchSourceBuildConfigurations(
+              api.baseUrl,
+              scope.credential(),
+              api.tenantId,
+              signal,
+            )
+            guard()
+            if (configurations.some((item) => item.technicalName === command.source.technicalName))
+              throw new Error(
+                `Another build configuration is called ${command.source.technicalName}. Change its name under More settings.`,
+              )
+            accepted.sourceRepositoryId = await connectRepository(
+              api,
+              scope,
+              command.source.repository,
+              signal,
+            )
+          }
+          phase = 'creating'
           if (recover) {
             // The create endpoint has no idempotency key. Never repeat an uncertain create.
             const page = await fetchWebServices(
@@ -107,15 +130,16 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: 'image' | 
             signal,
           )
           guard()
+          const sourceRepositoryId = accepted.sourceRepositoryId!
           const existing = configurations.find((item) => item.webServiceId === serviceId)
           if (
             existing &&
-            (existing.sourceRepositoryId !== command.source.sourceRepositoryId ||
+            (existing.sourceRepositoryId !== sourceRepositoryId ||
               existing.technicalName !== command.source.technicalName ||
               existing.recipe.dockerfile !== command.source.dockerfile)
           )
             throw new Error(
-              'This service already has a different build configuration. Open its Configuration to review its source, technical name and recipe.',
+              'This service already has a different build configuration. Open its Configuration to look at its repository and Dockerfile.',
             )
           accepted.configurationId = existing?.id ?? accepted.configurationId
           if (!accepted.configurationId) {
@@ -123,7 +147,7 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: 'image' | 
               api.baseUrl,
               {
                 technicalName: command.source.technicalName,
-                sourceRepositoryId: command.source.sourceRepositoryId,
+                sourceRepositoryId,
                 webServiceId: serviceId,
                 recipe: { dockerfile: command.source.dockerfile },
               },
@@ -182,7 +206,7 @@ export function useWebServiceCreation(onCompleted: (id: string, mode: 'image' | 
     error,
     accepted,
     locked: state.kind !== 'editing',
-    submit: (input: WebServiceInput, mode: 'image' | 'git', source?: SourceBuildCreation) =>
+    submit: (input: NewWebService, mode: CreationMode, source?: SourceBuildCreation) =>
       execute(creationCommand(input, mode, source), {}, false),
     retry: () =>
       state.kind === 'recoverable-failure'
