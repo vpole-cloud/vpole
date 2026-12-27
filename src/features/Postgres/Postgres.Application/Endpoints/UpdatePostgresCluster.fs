@@ -141,6 +141,12 @@ module private UpdatePostgresClusterWorkflow =
                 (defaultArg request.Body.Instances cluster.Spec.Instances)
                 (defaultArg request.Body.ReplicationMode cluster.Spec.ReplicationMode)) ->
                 return Completed(UpdatePostgresClusterRejected(UpdateState(PostgresClusterSynchronousHaRequired cluster.Id)))
+            // CloudNativePG refuses to shrink a volume, so the disk would keep its size while its quota is released.
+            | Some cluster when defaultArg request.Body.Storage cluster.Spec.Storage < cluster.Spec.Storage ->
+                return
+                    Completed(
+                        UpdatePostgresClusterRejected(UpdateState(PostgresClusterStorageShrinkUnsupported cluster.Id))
+                    )
             | Some cluster ->
                 let updatedInstances = defaultArg request.Body.Instances cluster.Spec.Instances
                 let updatedStorage = defaultArg request.Body.Storage cluster.Spec.Storage

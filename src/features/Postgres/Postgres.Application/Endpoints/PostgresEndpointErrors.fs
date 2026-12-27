@@ -29,6 +29,7 @@ type UpdatePostgresClusterStateError =
     | PostgresClusterUpdateUnavailable of clusterId: string
     | PostgresClusterComputeRuntimeClassUnsupported of clusterId: string
     | PostgresClusterSynchronousHaRequired of clusterId: string
+    | PostgresClusterStorageShrinkUnsupported of clusterId: string
 
 type UpdatePostgresClusterError =
     | UpdateState of UpdatePostgresClusterStateError

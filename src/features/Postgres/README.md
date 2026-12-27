@@ -88,7 +88,8 @@ storage profile; other updates repeat no storage profile checks. Delete and pass
 Configuration updates require a positive `expectedRevision` matching the logical database
 revision. A stale draft receives `409 postgres.update.concurrent-change` before quota admission
 or mutations; persistence also retains its transaction revision fence. Omitted `instances`,
-`storage`, and `computeProfileId` preserve the current server values. The browser submits only
+`storage`, and `computeProfileId` preserve the current server values. A smaller `storage` receives `422
+postgres.storage-shrink-unsupported`, because CloudNativePG cannot shrink a volume. The browser submits only
 changed fields and requires explicit review before reapplying a draft to a newer revision.
 
 Quota admission measures the resolved per-instance CPU and memory requests across the requested

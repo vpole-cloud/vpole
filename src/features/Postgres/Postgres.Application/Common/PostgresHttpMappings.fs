@@ -62,6 +62,12 @@ module PostgresHttpMappings =
                 "postgres.synchronous-ha-required"
                 "Synchronous HA PostgreSQL requires at least three instances"
                 clusterId
+        | PostgresClusterStorageShrinkUnsupported clusterId ->
+            problem
+                HttpStatusCode.UnprocessableEntity
+                "postgres.storage-shrink-unsupported"
+                "PostgreSQL storage cannot shrink"
+                clusterId
         | PostgresClusterUpdateNotFound clusterId ->
             notFound clusterId
         | PostgresClusterUpdateUnavailable clusterId ->
