@@ -191,12 +191,11 @@ test.describe('every source build screen fits desktop and phone', () => {
         await page.getByLabel('Linked source').selectOption(repository.id)
       },
     },
-    builds: { url: section('configuration'), ready: 'BuildKitBuildRejected' },
-    'build logs': {
+    builds: { url: section('deployments'), ready: 'Create the service' },
+    dockerfile: {
       url: section('configuration'),
-      ready: 'MSB1009',
-      open: (page) =>
-        page.getByRole('button', { name: `View logs for build ${failed.id}` }).click(),
+      ready: 'Unused build configuration',
+      open: (page) => page.locator('summary', { hasText: 'Dockerfile' }).click(),
     },
     'global search': {
       url: '/web-services',
@@ -249,8 +248,8 @@ test('a refused removal of the source is explained in the question', async ({ pa
   )
   await page.goto(section('configuration'))
   await expectReasonInQuestion(page, {
-    open: () => page.getByRole('button', { name: 'Remove configuration' }).click(),
-    confirm: 'Remove configuration',
+    open: () => page.getByRole('button', { name: 'Remove build configuration' }).click(),
+    confirm: 'Remove build configuration',
     reason: 'A build of this configuration still runs.',
   })
 })

@@ -6,20 +6,8 @@ import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { invalidateWebServiceState } from './invalidate'
 import { useApiScope } from '../../data/useApiScope'
 import { useState } from 'react'
-import {
-  createWebService,
-  deleteWebService,
-  retryResourceDeployment,
-  updateWebService,
-  updateWebServiceScale,
-} from '../../api'
-import type {
-  LoadStatus,
-  WebService,
-  WebServiceDeployment,
-  WebServiceInput,
-  WebServiceScale,
-} from '../../types'
+import { createWebService, deleteWebService } from '../../api'
+import type { LoadStatus, WebServiceInput } from '../../types'
 import { useWebServiceInventory } from './useWebServiceInventory'
 import { resourceDeploymentPermissions } from '../operations/permissions'
 import { webServicePermissions } from './permissions'
@@ -101,34 +89,6 @@ export function useWebServicesManager({
     )
   }
 
-  const update = async (id: string, input: WebServiceInput) => {
-    return submit(
-      () => updateWebService(apiBaseUrl, id, input, credential(), tenantId),
-      'Unable to update the web service.',
-    )
-  }
-
-  const updateScale = (service: WebService, scale: WebServiceScale) =>
-    submit(
-      () => updateWebServiceScale(apiBaseUrl, service, scale, credential(), tenantId),
-      'Unable to update the deployment.',
-    )
-
-  const retryDeployment = (placement: WebServiceDeployment) =>
-    submit(
-      () =>
-        retryResourceDeployment(
-          apiBaseUrl,
-          placement.deploymentId,
-          placement.deploymentRevision,
-          placement.desiredOperation,
-          credential(),
-          tenantId,
-        ),
-      'Unable to retry the deployment.',
-      canRetry,
-    )
-
   const remove = async (id: string, groupId = resourceGroupId) => {
     setDeletingId(id)
     setSubmitError('')
@@ -166,9 +126,6 @@ export function useWebServicesManager({
     deletingId,
     refresh,
     create,
-    update,
     remove,
-    updateScale,
-    retryDeployment,
   }
 }

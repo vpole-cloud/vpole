@@ -72,10 +72,13 @@ export function RollbackAction({
 /** Asks before the current configuration is deployed again. */
 export function DeployAgainQuestion({
   service,
+  unsaved,
   onClose,
   onAccepted,
 }: {
   service: WebService
+  /** What the page says about its unsaved changes, if there are any. */
+  unsaved: ReactNode
   onClose: () => void
   onAccepted: () => Promise<unknown>
 }) {
@@ -103,6 +106,7 @@ export function DeployAgainQuestion({
         This applies the current configuration again as a new release. It does not build the source
         again.
       </p>
+      {unsaved}
     </ReleaseQuestion>
   )
 }

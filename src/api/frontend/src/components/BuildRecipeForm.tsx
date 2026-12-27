@@ -28,11 +28,13 @@ export function BuildRecipeForm({
   const [reviewing, setReviewing] = useState(false)
   const dirty = JSON.stringify(fields) !== saved
   const currentRecipe = JSON.stringify(configuration.recipe)
-  const conflict = dirty && currentRecipe !== serverRecipe
-  if (!dirty && currentRecipe !== serverRecipe) {
-    const fields = fieldsFor(configuration.recipe)
-    setFields(fields)
-    setSaved(JSON.stringify(fields))
+  const current = fieldsFor(configuration.recipe)
+  // A saved draft has nothing unsaved as soon as the server holds it, also while the page still reads.
+  const settled = !dirty || JSON.stringify(current) === JSON.stringify(fields)
+  const conflict = !settled && currentRecipe !== serverRecipe
+  if (settled && currentRecipe !== serverRecipe) {
+    setFields(current)
+    setSaved(JSON.stringify(current))
     setServerRecipe(currentRecipe)
   }
   useEffect(() => {
@@ -41,18 +43,16 @@ export function BuildRecipeForm({
   }, [dirty, onDirtyChange])
   return (
     <details data-testid={`build-recipe-${configuration.id}`} className="build-recipe">
-      <summary>Build recipe · Dockerfile</summary>
+      <summary>Dockerfile</summary>
       {conflict && (
         <Notice tone="error">
-          The saved recipe changed while this draft was open. Your draft is kept.
-          <Button onClick={() => setReviewing(true)}>Review saved recipe</Button>
+          The saved Dockerfile changed while this draft was open. Your draft is kept.
+          <Button onClick={() => setReviewing(true)}>Review the saved Dockerfile</Button>
         </Notice>
       )}
       <p className="field__hint">
-        Changes apply to future builds. Running jobs retain their recorded recipe and commit.
-      </p>
-      <p className="field__hint">
-        Edit the executable Dockerfile. The build context is the repository root.
+        The next build uses it, and a build that runs now does not. Its context is the root of the
+        repository.
       </p>
       <form
         onSubmit={(event) => {
@@ -85,16 +85,16 @@ export function BuildRecipeForm({
           </Field>
           {failure !== null && (
             <Notice tone="error">
-              {failure instanceof Error ? failure.message : 'Unable to save the build recipe.'}
+              {failure instanceof Error ? failure.message : 'The Dockerfile could not be saved.'}
             </Notice>
           )}
           {canWrite && (
             <div className="row-actions">
               <Button type="submit" variant="primary" disabled={!dirty || busy || conflict}>
-                Save build recipe
+                Save Dockerfile
               </Button>
               <Button disabled={!dirty || busy} onClick={() => setDiscarding(true)}>
-                Discard recipe changes
+                Discard Dockerfile changes
               </Button>
             </div>
           )}
@@ -102,28 +102,26 @@ export function BuildRecipeForm({
       </form>
       {discarding && (
         <ConfirmationDialog
-          title="Discard build recipe changes?"
+          title="Discard the Dockerfile changes?"
           confirmLabel="Discard changes"
           onCancel={() => setDiscarding(false)}
           onConfirm={() => {
-            const fields = fieldsFor(configuration.recipe)
-            setFields(fields)
-            setSaved(JSON.stringify(fields))
+            setFields(current)
+            setSaved(JSON.stringify(current))
             setServerRecipe(currentRecipe)
             setFailure(null)
             setDiscarding(false)
           }}
         >
-          <p>Your unsaved recipe changes will be lost.</p>
+          <p>Your unsaved Dockerfile changes will be lost.</p>
         </ConfirmationDialog>
       )}
       {reviewing && (
         <ConfirmationDialog
-          title="Review the saved build recipe"
-          confirmLabel="Keep draft for this recipe"
+          title="Review the saved Dockerfile"
+          confirmLabel="Keep my draft"
           onCancel={() => setReviewing(false)}
           onConfirm={() => {
-            const current = fieldsFor(configuration.recipe)
             const baseline = JSON.parse(saved) as typeof fields
             const rebased = { ...current }
             for (const field of Object.keys(fields) as Array<keyof typeof fields>)
@@ -139,7 +137,7 @@ export function BuildRecipeForm({
           <pre>{configuration.recipe.dockerfile}</pre>
           <p>Your draft:</p>
           <pre>{fields.dockerfile}</pre>
-          <p>Keeping the draft authorizes replacing the current recipe on the next Save.</p>
+          <p>Your draft replaces the saved Dockerfile when you save it.</p>
         </ConfirmationDialog>
       )}
     </details>

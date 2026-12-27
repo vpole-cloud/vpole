@@ -6,8 +6,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import { openCluster, pausedCluster } from '../test/cluster'
-import { webService } from '../test/fixtures'
-import type { AvailableComputeProfile, WebService } from '../types'
+import type { AvailableComputeProfile } from '../types'
 import { requiredLabels } from '../test/requiredLabels'
 import { WebServiceForm } from './WebServiceForm'
 
@@ -41,7 +40,6 @@ async function creation() {
     act(async () =>
       root.render(
         <WebServiceForm
-          mode="create"
           resourceGroups={[
             { id: 'group', name: 'Group', description: '', resourceCount: 0, tags: [] },
           ]}
@@ -155,20 +153,12 @@ it('blocks creation without eligible compute profiles and recovers once an eligi
 })
 
 describe('container and probe ports', () => {
-  const setup = async (initialValue?: WebService, onSubmit = vi.fn()) => {
+  const setup = async () => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
     const container = document.createElement('div')
     const root = createRoot(container)
     await act(async () => {
-      root.render(
-        <WebServiceForm
-          mode={initialValue ? 'edit' : 'create'}
-          initialValue={initialValue}
-          resourceGroups={[]}
-          submitStatus="idle"
-          onSubmit={onSubmit}
-        />,
-      )
+      root.render(<WebServiceForm resourceGroups={[]} submitStatus="idle" onSubmit={vi.fn()} />)
     })
     const field = (label: string) =>
       [...container.querySelectorAll('label')]
@@ -218,67 +208,12 @@ describe('container and probe ports', () => {
     }
   })
 
-  it('keeps internet access blocked by default and submits a saved choice', async () => {
-    const created = await setup()
+  it('keeps internet access blocked by default', async () => {
+    const form = await setup()
     try {
-      expect(created.container.querySelector<HTMLInputElement>('.toggle-row input')!.checked).toBe(
+      expect(form.container.querySelector<HTMLInputElement>('.toggle-row input')!.checked).toBe(
         false,
       )
-    } finally {
-      await created.unmount()
-    }
-
-    const service = webService()
-    const onSubmit = vi.fn()
-    const form = await setup(
-      { ...service, spec: { ...service.spec, internetAccess: true } },
-      onSubmit,
-    )
-    try {
-      const toggle = form.container.querySelector<HTMLInputElement>('.toggle-row input')!
-      expect(toggle.checked).toBe(true)
-      await act(async () => toggle.click())
-      await act(async () =>
-        form.container
-          .querySelector('form')!
-          .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-      )
-      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ internetAccess: false }))
-    } finally {
-      await form.unmount()
-    }
-  })
-
-  it('sends the metrics setting back, because saving replaces the whole specification', async () => {
-    const service = webService()
-    const metrics = { port: 9090, path: '/metrics' }
-    const onSubmit = vi.fn()
-    const form = await setup({ ...service, spec: { ...service.spec, metrics } }, onSubmit)
-    try {
-      await act(async () =>
-        form.container
-          .querySelector('form')!
-          .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-      )
-      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ metrics }))
-    } finally {
-      await form.unmount()
-    }
-  })
-
-  it('keeps the saved probe port of an existing service', async () => {
-    const service = webService()
-    const port = { path: '/', port: '9000' }
-    const form = await setup({
-      ...service,
-      spec: { ...service.spec, probes: { startup: port, liveness: port, readiness: port } },
-    })
-    try {
-      expect(form.field('Container port').value).toBe('80')
-      expect(form.field('Probe port').value).toBe('9000')
-
-      await form.type('Container port', '3000')
-      expect(form.field('Probe port').value).toBe('9000')
     } finally {
       await form.unmount()
     }

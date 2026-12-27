@@ -82,18 +82,18 @@ it('preserves a dirty recipe across refresh and field failure, then records the 
     expect(dockerfile.value).toContain('FROM busybox')
     expect(
       [...container.querySelectorAll('button')].find(
-        (button) => button.textContent === 'Save build recipe',
+        (button) => button.textContent === 'Save Dockerfile',
       )!.disabled,
     ).toBe(true)
     await act(async () =>
       [...container.querySelectorAll('button')]
-        .find((button) => button.textContent === 'Review saved recipe')!
+        .find((button) => button.textContent === 'Review the saved Dockerfile')!
         .click(),
     )
     expect(container.querySelector('dialog')?.textContent).toContain('Current Dockerfile')
     await act(async () =>
       [...container.querySelectorAll('button')]
-        .find((button) => button.textContent === 'Keep draft for this recipe')!
+        .find((button) => button.textContent === 'Keep my draft')!
         .click(),
     )
     await act(async () =>

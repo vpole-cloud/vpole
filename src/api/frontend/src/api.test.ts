@@ -12,7 +12,6 @@ import {
   fetchResourceGroup,
   ApiError,
   validationMessage,
-  updateWebServiceScale,
   searchResources,
   fetchProviderRepositories,
   fetchProviderBranches,
@@ -20,7 +19,6 @@ import {
   fetchSecret,
   SecretApiError,
 } from './api'
-import { webService } from './test/fixtures'
 
 describe('shared inventory API', () => {
   it.each([
@@ -213,25 +211,6 @@ describe('web service placement API', () => {
     expect(body).not.toHaveProperty('expectedRevision')
     expect(body.spec).not.toHaveProperty('replicas')
     expect(body).not.toHaveProperty('domainName')
-  })
-
-  it('changes only the scale of a service and sends the rest as it was read', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
-    vi.stubGlobal('fetch', fetchMock)
-    const service = webService({ tags: ['production'] })
-
-    await updateWebServiceScale('https://pole.test', service, { expectedRevision: 4, replicas: 3 })
-
-    const [url, request] = fetchMock.mock.calls[0]
-    expect(url).toBe(`https://pole.test/api/v1/web-services/${service.id}`)
-    expect(request.method).toBe('PUT')
-    expect(JSON.parse(request.body)).toEqual({
-      spec: service.spec,
-      exposure: service.exposure.mode,
-      tags: ['production'],
-      expectedRevision: 4,
-      replicas: 3,
-    })
   })
 
   it('uses placement responses for hostname mutations and a string resource type for bindings', async () => {

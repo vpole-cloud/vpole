@@ -10,13 +10,13 @@ Pole uses one Harbor instance per environment and creates one private Harbor pro
 2. Extract it to a stable local directory outside the repository.
 3. Copy `harbor.yml.tmpl` to `harbor.yml` and configure at least:
 
-   ```yaml
-   hostname: host.docker.internal
-   http:
-     port: 5000
-   external_url: http://host.docker.internal:5000
-   harbor_admin_password: <local-admin-password>
-   ```
+    ```yaml
+    hostname: host.docker.internal
+    http:
+        port: 5000
+    external_url: http://host.docker.internal:5000
+    harbor_admin_password: <local-admin-password>
+    ```
 
 4. Keep HTTPS disabled only for this local deployment. Run the installer's `prepare` command from Linux or WSL to generate `docker-compose.yml`. Do not run `install.sh`; Aspire will own `docker compose up` after preparation.
 5. Install the `buildctl` client from the official BuildKit `v0.31.2` release and put it on `PATH`, or configure its absolute path below.
@@ -46,18 +46,18 @@ Override `LocalSourceBuilds:HarborBaseUrl`, `HarborRegistryHost`, or `BuildKitAd
 
 1. Start the AppHost and inspect resources:
 
-   ```powershell
-   aspire run --apphost src/api/Pole.AppHost/Pole.AppHost.csproj
-   ```
+    ```powershell
+    aspire run --apphost src/api/Pole.AppHost/Pole.AppHost.csproj
+    ```
 
 2. Explicitly start `pole-harbor` and `pole-buildkit` in the Aspire dashboard.
 3. Start or restart `pole-server` after both resources are running.
 4. Verify Harbor health without printing credentials:
 
-   ```powershell
-   Invoke-RestMethod http://localhost:5000/api/v2.0/health
-   buildctl --addr tcp://localhost:1234 debug workers
-   ```
+    ```powershell
+    Invoke-RestMethod http://localhost:5000/api/v2.0/health
+    buildctl --addr tcp://localhost:1234 debug workers
+    ```
 
 5. Use the automated full Kubernetes lab described in `docs/testing.md` for the repeatable Harbor
    contract and source-build E2E tests. This Compose setup is only for manual validation against a
@@ -93,7 +93,7 @@ that the current checkout has passed the real-infrastructure checks.
 9. Verify the WebService release has `SourceBuild` action and provenance containing build job ID,
    source repository ID, application commit SHA, image digest and new image reference. The first
    artifact has no previous image reference; later promotions record the previous image.
-10. Advance the application branch, then choose **Build and deploy** again without reanalysis.
+10. Advance the application branch, then choose **Deploy latest commit** without reanalysis.
     Verify the new job reads the current branch while the first job retains its original commit,
     Dockerfile and configuration revision. This is a new Build, not exact-input Retry.
 11. Edit the recipe and save it. Confirm a new configuration revision is recorded without creating

@@ -197,6 +197,7 @@ beforeEach(() => {
         return Promise.resolve(new Response('Metadata refresh unavailable', { status: 503 }))
       if (!init?.method && pendingDetails) return pendingDetails
       if (init?.method === 'PUT') {
+        if (refusal) return Promise.resolve(new Response(JSON.stringify(refusal), { status: 409 }))
         if (conflictUpdate) {
           cluster = { ...cluster, revision: 2, spec: { ...cluster.spec, instances: 3 } }
           return Promise.resolve(
@@ -571,6 +572,24 @@ it('says at the field which quota refused the database', async () => {
     'This needs 2048 MiB. The tenant quota for memory is 1024 MiB',
   )
   expect(field('Name').value).toBe('orders')
+})
+
+it('says how much more a refused change needs', async () => {
+  await open()
+  await section('Configuration')
+  await fill('Instances', '2')
+  refusal = {
+    code: 'quotas.reservation.exceeded',
+    title: 'Quota exceeded',
+    quota: 'WorkloadInstances',
+    limit: 5,
+    requested: 1,
+  }
+  await submit('Instances')
+  expect(field('Instances').closest('label')!.textContent).toContain(
+    'This needs 1 instance more than now. The tenant quota for instances is 5 instances',
+  )
+  expect(field('Instances').value).toBe('2')
 })
 
 it('saves synchronous HA explicitly and preserves it in a conflicting draft', async () => {

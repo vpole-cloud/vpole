@@ -166,12 +166,15 @@ public sealed class SourceBuildE2ETests(
                     RequiredString(state, "imageDigest"),
                     token));
             await page.OpenServiceSectionAsync("Configuration");
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Refresh", Exact = true })
-                .Last
-                .ClickAsync();
-            await page.GetByText("succeeded", new PageGetByTextOptions { Exact = true }).First.WaitForAsync();
-            Assert.Equal("Dockerfile", await page.GetByTestId("source-build-kind").InnerTextAsync());
-            await page.Locator("[data-testid^='build-recipe-']:visible").GetByText("Build recipe ·").ClickAsync();
+            var recipe = page.GetByTestId($"build-recipe-{configurationId}");
+            var recipeTitle = recipe.GetByText("Dockerfile", new LocatorGetByTextOptions { Exact = true }).First;
+            var saveRecipe = page.GetByRole(
+                AriaRole.Button,
+                new PageGetByRoleOptions { Name = "Save Dockerfile", Exact = true });
+            var deploy = page.GetByRole(
+                AriaRole.Button,
+                new PageGetByRoleOptions { Name = "Deploy latest commit", Exact = true });
+            await recipeTitle.ClickAsync();
             var dockerfile = page.GetByRole(
                 AriaRole.Textbox,
                 new PageGetByRoleOptions { Name = "Dockerfile", Exact = true });
@@ -179,19 +182,16 @@ public sealed class SourceBuildE2ETests(
             var missingMarker = $"pole-build-log-e2e-missing-{Guid.NewGuid():N}.txt";
             var editedRecipe = $"FROM scratch\nCOPY {missingMarker} /app/missing.txt";
             await dockerfile.FillAsync(editedRecipe);
-            await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Refresh", Exact = true })
-                .Last
-                .ClickAsync();
+            // A look at another section keeps the draft.
+            await page.OpenServiceSectionAsync("Deployments");
+            await page.OpenServiceSectionAsync("Configuration");
             Assert.Equal(editedRecipe, await dockerfile.InputValueAsync());
             var recipeResponse = await page.RunAndWaitForResponseAsync(
-                () => page.GetByRole(
-                        AriaRole.Button,
-                        new PageGetByRoleOptions { Name = "Save build recipe", Exact = true })
-                    .ClickAsync(),
+                () => saveRecipe.ClickAsync(),
                 response => response.Request.Method == "PUT" && new Uri(response.Url).AbsolutePath ==
                     $"/api/v1/source-build-configurations/{configurationId}");
             Assert.True(recipeResponse.Ok, $"Build recipe update returned HTTP {recipeResponse.Status}.");
-            await page.GetByText("Build recipe · Dockerfile", new PageGetByTextOptions { Exact = true }).WaitForAsync();
+            await Assertions.Expect(saveRecipe).ToBeDisabledAsync();
 
             await WaitForBrowserSearchProjectionAsync(serviceId, name, token);
             // A second pass proves that a search result opens the same page again.
@@ -229,10 +229,7 @@ public sealed class SourceBuildE2ETests(
             {
                 failureBudget.CancelAfter(TimeSpan.FromMinutes(3));
                 var failedResponse = await page.RunAndWaitForResponseAsync(
-                    () => page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = "Build and deploy", Exact = true })
-                        .ClickAsync(),
+                    () => deploy.ClickAsync(),
                     response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath
                         .TrimEnd('/')
                         .EndsWith("/builds", StringComparison.Ordinal));
@@ -247,12 +244,9 @@ public sealed class SourceBuildE2ETests(
                     failedId,
                     missingMarker,
                     failureBudget.Token);
-                await page.GetByText("failed", new PageGetByTextOptions { Exact = true }).First.WaitForAsync();
+                // The button opened the page of the deployment that it started.
+                await Assertions.Expect(page.GetByTestId($"change-{failedId}")).ToBeVisibleAsync();
                 Assert.Equal(serviceId, ConsoleAddress.Page(page.Url));
-                await page.GetByRole(
-                        AriaRole.Button,
-                        new PageGetByRoleOptions { Name = $"View logs for build {failedId}", Exact = true })
-                    .ClickAsync();
                 var output = page.GetByRole(
                     AriaRole.Log,
                     new PageGetByRoleOptions { Name = "Build log output", Exact = true });
@@ -276,8 +270,6 @@ public sealed class SourceBuildE2ETests(
                     savedLog.GetProperty("lastSequence").GetInt64(),
                     reloadedLog.GetProperty("lastSequence").GetInt64());
                 Assert.Equal(beforeFailure, await BuildDeploymentFingerprintAsync(groupId, name, serviceId, token));
-                await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Close log", Exact = true })
-                    .ClickAsync();
                 // The failed build is a deployment of its own, with its step, its reason and its log.
                 await page.OpenServiceSectionAsync("Deployments");
                 await page.GetByTestId($"change-{failedId}")
@@ -288,28 +280,24 @@ public sealed class SourceBuildE2ETests(
                 await Assertions.Expect(output)
                     .ToContainTextAsync(missingMarker, new LocatorAssertionsToContainTextOptions { Timeout = 30_000 });
                 await page.OpenServiceSectionAsync("Configuration");
-                await page.Locator("[data-testid^='build-recipe-']:visible").GetByText("Build recipe ·").ClickAsync();
+                await recipeTitle.ClickAsync();
                 await dockerfile.FillAsync(workingRecipe);
                 var repaired = await page.RunAndWaitForResponseAsync(
-                    () => page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = "Save build recipe", Exact = true })
-                        .ClickAsync(),
+                    () => saveRecipe.ClickAsync(),
                     response => response.Request.Method == "PUT" && new Uri(response.Url).AbsolutePath ==
                         $"/api/v1/source-build-configurations/{configurationId}");
                 Assert.True(repaired.Ok, $"Recipe repair returned HTTP {repaired.Status}.");
+                await page.ExpectNoServiceDraftAsync("Configuration");
                 var recovery = await page.RunAndWaitForResponseAsync(
-                    () => page.GetByRole(
-                            AriaRole.Button,
-                            new PageGetByRoleOptions { Name = "Build and deploy", Exact = true })
-                        .ClickAsync(),
+                    () => deploy.ClickAsync(),
                     response => response.Request.Method == "POST" && new Uri(response.Url).AbsolutePath
                         .TrimEnd('/')
                         .EndsWith("/builds", StringComparison.Ordinal));
                 Assert.True(recovery.Ok, $"Recovery build returned HTTP {recovery.Status}.");
                 var recoveryJob = await recovery.JsonAsync() ??
                     throw new InvalidOperationException("Recovery job was empty.");
-                var recovered = await WaitForBuildAsync(RequiredString(recoveryJob, "id"), "succeeded", token);
+                var recoveryId = RequiredString(recoveryJob, "id");
+                var recovered = await WaitForBuildAsync(recoveryId, "succeeded", token);
                 Assert.NotEqual(releaseId, RequiredString(recovered.GetProperty("state"), "releaseId"));
                 await AssertSourceBuildDeploymentAsync(
                     groupId,
@@ -322,9 +310,7 @@ public sealed class SourceBuildE2ETests(
                 Assert.Equal(
                     savedLog.GetProperty("lastSequence").GetInt64(),
                     retainedFailure.GetProperty("lastSequence").GetInt64());
-                await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Refresh", Exact = true })
-                    .Last
-                    .ClickAsync();
+                await Assertions.Expect(page.GetByTestId($"change-{recoveryId}")).ToBeVisibleAsync();
             }
         });
     }

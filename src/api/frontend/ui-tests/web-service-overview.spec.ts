@@ -16,6 +16,7 @@ const says: Record<DeploymentScene, string> = {
   building: 'A newer build is running: Speed up the cart query',
   failedBuild: 'A newer build failed: Speed up the cart query',
   failedRollout: 'Release 15 did not start.',
+  failedButRuns: 'Release 15 runs, but its deployment failed.',
   failedCheck: 'Release14',
   rollingOut: 'Release 15 is starting. The application has not answered',
   managedByGit: 'Release14',
@@ -74,10 +75,24 @@ test('a release that failed for good is explained once, in words', async ({ page
   const { overview } = deploymentsOf(api, 'failedRollout')
   await page.goto(overview)
   await expect(page.getByRole('alert')).toContainText(
-    'Release 15 did not start. The saved registry credential does not belong to the registry of the image. vPole does not retry this failure.',
+    'The deployment of release 15 failed. The saved registry credential does not belong to the registry of the image. vPole does not retry this failure.',
   )
   await expect(page.getByText('RegistryCredentialMismatch')).toHaveCount(0)
   await expect(page.getByText('The saved registry credential')).toHaveCount(1)
+})
+
+test('a release that runs although its deployment failed is not said to have failed to start', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { overview } = deploymentsOf(api, 'failedButRuns')
+  await page.goto(overview)
+  await expect(page.getByRole('region', { name: 'Running now' })).toContainText(
+    'Release 15 runs, but its deployment failed.',
+  )
+  await expect(page.getByRole('alert')).toContainText('The deployment of release 15 failed.')
+  await expect(page.getByText('did not start')).toHaveCount(0)
 })
 
 test('a running release whose last check failed is not said to have failed to start', async ({

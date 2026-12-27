@@ -383,88 +383,6 @@
   gap: var(--space-3);
 }
 
-.source-build-panel {
-  display: grid;
-  gap: var(--space-5);
-  border-radius: var(--corner);
-}
-
-.source-build-configuration,
-.source-build-setup {
-  min-width: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--color-line);
-  border-radius: var(--corner);
-  background: var(--color-surface);
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: var(--space-4);
-}
-
-.source-build-configuration__identity {
-  min-width: 0;
-  display: grid;
-  gap: var(--space-1);
-}
-
-.source-build-configuration__identity span,
-.source-build-history__header span,
-.source-build-row span,
-.source-build-row small {
-  color: var(--color-text-soft);
-  font-size: var(--text-small);
-  overflow-wrap: anywhere;
-}
-
-.source-build-configuration__identity code,
-.source-build-row code {
-  color: var(--color-text-soft);
-  font-size: var(--text-small);
-}
-
-.source-build-setup {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.source-build-history,
-.source-build-list {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.source-build-history__header {
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.source-build-row {
-  min-width: 0;
-  min-height: 64px;
-  padding: var(--space-3);
-  border: 1px solid var(--color-line);
-  border-radius: var(--corner);
-  background: var(--color-surface);
-  display: grid;
-  grid-template-columns: minmax(140px, 0.8fr) minmax(180px, 1fr) minmax(220px, 1.2fr);
-  gap: var(--space-4);
-  align-items: center;
-}
-
-.source-build-row > div {
-  min-width: 0;
-  display: grid;
-  gap: var(--space-1);
-}
-
-.source-build-row__result {
-  justify-items: end;
-  text-align: right;
-}
-
 .build-log-viewer {
   display: grid;
   gap: var(--space-3);
@@ -599,21 +517,6 @@
     grid-template-columns: 1fr;
   }
 
-  .source-build-configuration {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .source-build-setup,
-  .source-build-row {
-    grid-template-columns: 1fr;
-  }
-
-  .source-build-row__result {
-    justify-items: start;
-    text-align: left;
-  }
-
   .summary-grid,
   .storage-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -657,9 +560,7 @@
   }
 
   .integration-account-row .button,
-  .analysis-preview__actions .button,
-  .source-build-configuration .button,
-  .source-build-setup .button {
+  .analysis-preview__actions .button {
     width: 100%;
   }
 }
@@ -896,32 +797,6 @@
   min-height: 200px;
   font-family: var(--font-code);
   font-size: var(--text-small);
-}
-.source-build-row code,
-.source-build-row__result {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.source-build-configuration {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-}
-.source-build-configuration .row-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.source-build-configuration .build-recipe {
-  grid-column: 1 / -1;
-  min-width: 0;
-}
-@media (max-width: 640px) {
-  .source-build-configuration {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .source-build-configuration .row-actions {
-    justify-content: flex-start;
-  }
 }
 .secret-values {
   display: grid;

@@ -22,25 +22,3 @@ export const parseEnvironmentVariables = (value: string) =>
       return { key: key?.trim() ?? '', value: rest.join('=').trim() }
     })
     .filter((item) => item.key)
-
-export const fieldsFor = (service: WebService) => ({
-  name: service.name,
-  resourceGroupId: service.resourceGroupId,
-  isolationScopeId: service.isolationScopeId ?? '',
-  exposure: service.exposure.mode,
-  internetAccess: service.spec.internetAccess,
-  imageServer: service.spec.image?.server ?? '',
-  imageName: service.spec.image?.name ?? '',
-  imageTag: service.spec.image?.tag ?? '',
-  probePath: service.spec.probes?.readiness.path ?? '/health',
-  probePort:
-    service.spec.probes?.readiness.port ??
-    service.spec.config.portMappings[0]?.targetPort ??
-    '8080',
-  servicePort: String(service.spec.config.portMappings[0]?.servicePort ?? 80),
-  targetPort: service.spec.config.portMappings[0]?.targetPort ?? '8080',
-  portName: service.spec.config.portMappings[0]?.name ?? 'http',
-  environmentText: Object.entries(service.spec.config.environmentVariables)
-    .map(([key, value]) => `${key}=${value}`)
-    .join('\n'),
-})

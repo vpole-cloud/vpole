@@ -21,6 +21,7 @@ const says: Record<DeploymentScene, string> = {
   building: 'building the image',
   failedBuild: 'BuildKit could not pull a required base image.',
   failedRollout: 'credential does not belong to the registry of the image',
+  failedButRuns: 'Kubernetes already has a network rule',
   failedCheck: '2 of 2 instances ready',
   rollingOut: 'Release 14 still serves requests.',
   managedByGit: 'Git manages this configuration.',
