@@ -33,8 +33,9 @@ public sealed class PrivateAccessGatewayTransportTests
         using var peerFile = new CertificateFile(serverCertificate);
         var gatewayPin = Pin(gatewayCertificate);
         var gatewayIdentity = new PrivateAccessGatewayIdentity("tenant-a", "target-a", "gateway-a", 1, 1);
+        using var reserved = new ReservedPorts();
         var ports = Enumerable.Range(0, 3)
-            .Select(_ => (Gateway: FreePort(), Public: FreePort(), Internal: FreePort()))
+            .Select(_ => (Gateway: reserved.Next(), Public: reserved.Next(), Internal: reserved.Next()))
             .ToArray();
         var origins = ports.Select(port => $"https://127.0.0.1:{port.Internal}").ToArray();
         var owners = new SharedOwners();
@@ -67,6 +68,7 @@ public sealed class PrivateAccessGatewayTransportTests
                 for (var peer = 0; peer < origins.Length; peer++)
                     settings[$"PrivateAccess:InternalPeerOrigins:{peer}"] = origins[peer];
                 builder.Configuration.AddInMemoryCollection(settings);
+                reserved.UseIn(builder.WebHost);
                 builder.WebHost.ConfigureKestrel(options =>
                     options.ConfigureHttpsDefaults(https => https.ServerCertificate = serverCertificate));
                 builder.ConfigurePrivateAccessListener();
@@ -218,9 +220,10 @@ public sealed class PrivateAccessGatewayTransportTests
         var gatewayIdentity = new PrivateAccessGatewayIdentity("tenant-a", "target-a", "gateway-a", 1, 1);
         var otherIdentity = new PrivateAccessGatewayIdentity("tenant-b", "target-a", "gateway-b", 1, 1);
         var otherTargetIdentity = new PrivateAccessGatewayIdentity("tenant-a", "target-b", "gateway-c", 1, 1);
-        var connectorPort = FreePort();
-        var publicPort = FreePort();
-        var internalPort = FreePort();
+        using var reserved = new ReservedPorts();
+        var connectorPort = reserved.Next();
+        var publicPort = reserved.Next();
+        var internalPort = reserved.Next();
         var internalOrigin = $"https://127.0.0.1:{internalPort}";
         var owners = new InMemoryOwners("test-instance", internalOrigin);
         var revoked = false;
@@ -252,6 +255,7 @@ public sealed class PrivateAccessGatewayTransportTests
                 ["Kestrel:Endpoints:PrivateAccessInternal:Url"] = internalOrigin,
                 ["Kestrel:Endpoints:Public:Url"] = $"https://127.0.0.1:{publicPort}",
             });
+        reserved.UseIn(builder.WebHost);
         builder.WebHost.ConfigureKestrel(options => options.ConfigureHttpsDefaults(https =>
             https.ServerCertificate = serverCertificate));
         builder.ConfigurePrivateAccessListener();
@@ -501,13 +505,6 @@ public sealed class PrivateAccessGatewayTransportTests
             DateTimeOffset.UtcNow.AddMinutes(-1),
             DateTimeOffset.UtcNow.AddHours(1));
         return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null);
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private sealed class CertificateFile : IDisposable
