@@ -173,13 +173,21 @@ time that vPole reached the exporter; when it is old, so is the state.
 | `RateLimited`           | The destination limits the rate                                                                                  |
 | `DestinationError`      | The destination has an error. It answers, but cannot take the data now. vPole tries again                        |
 | `RequestRefused`        | The destination refuses the data. Check the path of the endpoint, the protocol and the limits of the destination |
+| `SettingsUnusable`      | The collector cannot use these settings. Check the header values and the certificate authority                   |
+| `CollectorUnavailable`  | The telemetry collector of this installation cannot take this destination now. Ask a platform administrator      |
 | `Unknown`               | The delivery fails for a reason that vPole does not know. Check the destination, or ask a platform administrator |
 
 - `RequestRefused` includes an answer that accepts only a part of a request: the rest is lost. An answer that accepts
   everything and has a warning is a delivery.
 - `AddressNotAllowed` is a guess. A connection that the network policy closes looks like no answer, so vPole then resolves the
   name itself and compares the addresses with the policy. The cluster can resolve a name differently; the policy decides alone.
-- A destination that the exporter had to leave out is `Unknown`.
+- `SettingsUnusable`: the exporter leaves the destination out, because a header value or the certificate authority cannot be
+  used, or because the exporter did not start with these settings.
+- `CollectorUnavailable`: the exporter is not installed or stopped, has no room for one more destination, or vPole cannot
+  decrypt the credentials. The tenant does not learn which one it is. A platform administrator sees it in the
+  [installation check](../../../infrastructure/telemetry-collector/README.md#install).
+- "Stopped" means that no enabled cluster is connected, or that the exporter has no StatefulSet or no replicas. During a
+  rollout, and while its pods or the cluster do not answer, the last state stays and `checkedAtUtc` gets old.
 - A destination can misreport its own reason, but only within this list.
 - The exporter writes differences and not totals, so its restart is neither a success nor a failure.
 - vPole reads at most the newest 20,000 lines of a pod, and Kubernetes returns only the newest file of its log. When

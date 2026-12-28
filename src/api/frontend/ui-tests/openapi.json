@@ -21156,6 +21156,8 @@
           "RateLimited",
           "DestinationError",
           "RequestRefused",
+          "SettingsUnusable",
+          "CollectorUnavailable",
           "Unknown",
           null
         ]

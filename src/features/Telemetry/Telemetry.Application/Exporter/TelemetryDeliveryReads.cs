@@ -38,7 +38,7 @@ public sealed class TelemetryDeliveryReads(
             .ToLookup(delivery => delivery.DestinationId, delivery => delivery.Signals, StringComparer.Ordinal);
         var stored = (await deliveries.Find(TelemetryDeliveryFilters.Deliveries(tenantId, destinationIds))
             .ToListAsync(ct)).ToDictionary(delivery => delivery.Id, StringComparer.Ordinal);
-        var checkedAt = await CheckedAtAsync(ct);
+        var exporter = await LoadExporterAsync(ct);
         return destinationIds.Distinct(StringComparer.Ordinal)
             .ToDictionary(
                 id => id,
@@ -48,7 +48,7 @@ public sealed class TelemetryDeliveryReads(
                         used[id].Any(signals => signals.Metrics),
                         used[id].Any(signals => signals.Traces)),
                     stored.GetValueOrDefault(id),
-                    checkedAt),
+                    exporter),
                 StringComparer.Ordinal);
     }
 
@@ -60,7 +60,7 @@ public sealed class TelemetryDeliveryReads(
         delivery.Signals,
         await deliveries.Find(TelemetryDeliveryFilters.Delivery(tenantId, delivery.DestinationId))
             .FirstOrDefaultAsync(ct),
-        await CheckedAtAsync(ct));
+        await LoadExporterAsync(ct));
 
     /// <summary>OTLP that the service sent without the header of vPole. Null when nothing was dropped lately.</summary>
     public async Task<TelemetryDropCounts?> LoadDroppedAsync(
@@ -73,10 +73,9 @@ public sealed class TelemetryDeliveryReads(
     public async Task<TelemetryDropCounts?> LoadDroppedWithOtherHeaderAsync(CancellationToken ct) => Counts(
         (await checkpoints.Find(TelemetryDeliveryFilters.Checkpoint()).FirstOrDefaultAsync(ct))?.OtherHeader);
 
-    private async Task<DateTime?> CheckedAtAsync(CancellationToken ct) => await checkpoints
-        .Find(TelemetryDeliveryFilters.Checkpoint())
-        .Project(checkpoint => checkpoint.CheckedAtUtc)
-        .FirstOrDefaultAsync(ct);
+    private async Task<TelemetryDeliveryCheckpoint> LoadExporterAsync(CancellationToken ct) =>
+        await checkpoints.Find(TelemetryDeliveryFilters.Checkpoint()).FirstOrDefaultAsync(ct) ??
+        TelemetryDeliveryCheckpoint.Initial;
 
     private TelemetryDropCounts? Counts(DroppedSignals? dropped)
     {

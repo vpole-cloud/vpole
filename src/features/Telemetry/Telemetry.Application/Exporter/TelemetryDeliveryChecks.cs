@@ -30,7 +30,7 @@ public sealed class TelemetryDeliveryChecks(
 
     /// <summary>The <see cref="RunTelemetryDeliveryCheck" /> contract.</summary>
     public async Task<bool> RunAsync(
-        Func<TelemetryDeliveryCheck, CancellationToken, Task<TelemetryDeliveryObservation?>> work,
+        Func<TelemetryDeliveryCheck, CancellationToken, Task<TelemetryExporterObservation?>> work,
         CancellationToken ct)
     {
         var stored = await checkpoints.Find(TelemetryDeliveryFilters.Checkpoint()).FirstOrDefaultAsync(ct);
@@ -53,10 +53,19 @@ public sealed class TelemetryDeliveryChecks(
                         position => position.AtUtc,
                         StringComparer.Ordinal)),
                 limit.Token);
-            if (observation is not null)
+            switch (observation)
             {
-                await SaveAsync(claimed, observation, ct);
-                saved = true;
+                case TelemetryDeliveryObservation seen:
+                    await SaveAsync(claimed, seen, ct);
+                    saved = true;
+                    break;
+                case TelemetryExporterStopped:
+                    await checkpoints.ReplaceOneAsync(
+                        TelemetryDeliveryFilters.AtRevision(claimed),
+                        claimed.Stop(Now),
+                        cancellationToken: ct);
+                    saved = true;
+                    break;
             }
         }
         finally
@@ -232,7 +241,7 @@ public sealed class TelemetryDeliveryChecks(
             signal.Retried,
             signal.Failure is { } failure ? ToDomain(failure) : null);
 
-    private static TelemetryDeliveryReason ToDomain(TelemetryDeliveryFailure failure) => failure switch
+    internal static TelemetryDeliveryReason ToDomain(TelemetryDeliveryFailure failure) => failure switch
     {
         TelemetryDeliveryFailure.CredentialsRejected => TelemetryDeliveryReason.CredentialsRejected,
         TelemetryDeliveryFailure.NoAnswer => TelemetryDeliveryReason.NoAnswer,
@@ -242,6 +251,8 @@ public sealed class TelemetryDeliveryChecks(
         TelemetryDeliveryFailure.RateLimited => TelemetryDeliveryReason.RateLimited,
         TelemetryDeliveryFailure.DestinationError => TelemetryDeliveryReason.DestinationError,
         TelemetryDeliveryFailure.RequestRefused => TelemetryDeliveryReason.RequestRefused,
+        TelemetryDeliveryFailure.SettingsUnusable => TelemetryDeliveryReason.SettingsUnusable,
+        TelemetryDeliveryFailure.CollectorUnavailable => TelemetryDeliveryReason.CollectorUnavailable,
         _ => TelemetryDeliveryReason.Unknown,
     };
 

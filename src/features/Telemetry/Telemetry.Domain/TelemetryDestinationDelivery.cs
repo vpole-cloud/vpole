@@ -25,6 +25,8 @@ public enum TelemetryDeliveryReason
     RateLimited,
     DestinationError,
     RequestRefused,
+    SettingsUnusable,
+    CollectorUnavailable,
     Unknown,
 }
 

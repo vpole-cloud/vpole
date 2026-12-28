@@ -18,6 +18,9 @@ public sealed record TelemetryLogPosition(
 /// <param name="DueAtUtc">When the next check may start.</param>
 /// <param name="LeaseExpiresAtUtc">Until then the check belongs to the server that has claimed it.</param>
 /// <param name="CheckedAtUtc">The last check that has reached the exporter.</param>
+/// <param name="StoppedSinceUtc">
+///     Since when there is no exporter. It then counts for every destination, and their own states wait. Null while it runs.
+/// </param>
 /// <param name="Positions">What was already read. A line that is read again would count twice.</param>
 /// <param name="OtherHeader">
 ///     Data with a header that does not belong to its pod. It can come from a pod that is gone, so it names nobody.
@@ -28,6 +31,7 @@ public sealed record TelemetryDeliveryCheckpoint(
     DateTime DueAtUtc,
     DateTime LeaseExpiresAtUtc,
     DateTime? CheckedAtUtc,
+    DateTime? StoppedSinceUtc,
     ImmutableArray<TelemetryLogPosition> Positions,
     DroppedSignals OtherHeader
 )
@@ -44,6 +48,7 @@ public sealed record TelemetryDeliveryCheckpoint(
         0,
         DateTime.UnixEpoch,
         DateTime.UnixEpoch,
+        null,
         null,
         [],
         DroppedSignals.None);
@@ -66,6 +71,11 @@ public sealed record TelemetryDeliveryCheckpoint(
         DroppedSignals otherHeader,
         DateTime nowUtc) => Release() with
     {
-        CheckedAtUtc = nowUtc, Positions = positions, OtherHeader = otherHeader,
+        CheckedAtUtc = nowUtc, StoppedSinceUtc = null, Positions = positions, OtherHeader = otherHeader,
+    };
+
+    public TelemetryDeliveryCheckpoint Stop(DateTime nowUtc) => Release() with
+    {
+        CheckedAtUtc = nowUtc, StoppedSinceUtc = StoppedSinceUtc ?? nowUtc,
     };
 }

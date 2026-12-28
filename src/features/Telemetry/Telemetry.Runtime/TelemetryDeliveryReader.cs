@@ -52,27 +52,32 @@ public sealed class TelemetryDeliveryReader(
     private static readonly TimeSpan LongestRead = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan LongestLookup = TimeSpan.FromSeconds(3);
 
-    /// <returns>Null when the exporter does not run or none of its pods answers.</returns>
-    public async Task<TelemetryDeliveryObservation?> ReadAsync(TelemetryDeliveryCheck check, CancellationToken ct)
+    /// <returns>Null when none of its pods answers, or when its state is about to change.</returns>
+    public async Task<TelemetryExporterObservation?> ReadAsync(TelemetryDeliveryCheck check, CancellationToken ct)
     {
-        if ((await lookupTarget(ct)).Value is not DeploymentTargetLookupDto { Enabled: true } target ||
-            target.WorkloadConfiguration.NetworkSources.Get(TelemetryExporterReconciler.CollectorSourceName) is not
-                DeploymentTargetPodNetworkSourceDto collector)
-            return null;
+        if ((await lookupTarget(ct)).Value is not DeploymentTargetLookupDto
+            {
+                Enabled: true, DeletionRequested: false
+            } target)
+            return new TelemetryExporterStopped();
         var client = await clients.GetAsync(target.Id, ct);
         var settings = options.Value.ToSettings();
         var cluster = new TelemetryExporterCluster(client, settings);
+        // A rollout or pods that do not start leave the number of replicas as it is.
+        if (await FindStatefulSetAsync(cluster, ct) is not { Spec.Replicas: not 0 } statefulSet)
+            return new TelemetryExporterStopped();
         var state = (await cluster.ReadStateAsync(ct)).State;
-        if (state.Content is null)
+        if (state.Content is null ||
+            target.WorkloadConfiguration.NetworkSources.Get(TelemetryExporterReconciler.CollectorSourceName) is not
+                DeploymentTargetPodNetworkSourceDto collector)
             return null;
 
         var positions = ImmutableDictionary.CreateBuilder<string, DateTime>(StringComparer.Ordinal);
         var log = new TelemetryDeliveryLog();
         // A pod of an older revision tells about older settings.
-        var pods = await cluster.ReadStatefulSetAsync(ct) is { } statefulSet &&
-            TelemetryExporterReconciler.HasRevision(statefulSet, state.Revision)
-                ? (await cluster.ListPodsAsync(ct)).Where(pod => TelemetryExporterCluster.IsUpdated(pod, statefulSet))
-                : [];
+        var pods = TelemetryExporterReconciler.HasRevision(statefulSet, state.Revision)
+            ? (await cluster.ListPodsAsync(ct)).Where(pod => TelemetryExporterCluster.IsUpdated(pod, statefulSet))
+            : [];
         var answered = await ReadAsync(client, pods, check, positions, line => log.Read(line.Text), ct);
         if (!answered)
             return null;
@@ -109,6 +114,32 @@ public sealed class TelemetryDeliveryReader(
                 ct),
             dropped.ToImmutable());
     }
+
+    private static async Task<V1StatefulSet?> FindStatefulSetAsync(
+        TelemetryExporterCluster cluster,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await cluster.ReadStatefulSetAsync(ct);
+        }
+        catch (TelemetryExporterOwnershipException)
+        {
+            // vPole does not start its own beside it.
+            return null;
+        }
+    }
+
+    /// <summary>The tenant learns whether it can correct the settings, and nothing about the installation.</summary>
+    internal static TelemetryDeliveryFailure Explain(TelemetryDestinationProblem problem) => problem switch
+    {
+        TelemetryDestinationProblem.HeaderValue or TelemetryDestinationProblem.HeadersTooLarge
+            or TelemetryDestinationProblem.CertificateAuthority
+            or TelemetryDestinationProblem.StopsExporter => TelemetryDeliveryFailure.SettingsUnusable,
+        TelemetryDestinationProblem.CredentialsUnavailable or TelemetryDestinationProblem.NoCapacity =>
+            TelemetryDeliveryFailure.CollectorUnavailable,
+        _ => TelemetryDeliveryFailure.Unknown,
+    };
 
     /// <returns>Whether at least one pod has answered.</returns>
     private async Task<bool> ReadAsync(
@@ -220,8 +251,8 @@ public sealed class TelemetryDeliveryReader(
                 : null;
         }
 
-        foreach (var id in state.Rejected.Keys)
-            destinations[id] = new StoppedTelemetryDestination(TelemetryDeliveryFailure.Unknown);
+        foreach (var (id, problem) in state.Rejected)
+            destinations[id] = new StoppedTelemetryDestination(Explain(problem));
         foreach (var id in state.Denied)
             destinations[id] = new StoppedTelemetryDestination(TelemetryDeliveryFailure.SecretNotReadable);
         return destinations.ToImmutable();

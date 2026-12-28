@@ -26,6 +26,12 @@ public enum TelemetryDeliveryFailure
     /// </summary>
     RequestRefused,
 
+    /// <summary>The exporter cannot use the header values or the certificate authority. The tenant can correct them.</summary>
+    SettingsUnusable,
+
+    /// <summary>Only an administrator can change it. Tenants do not learn the cause.</summary>
+    CollectorUnavailable,
+
     Unknown,
 }
 
@@ -88,6 +94,11 @@ public sealed record TelemetrySender(
     string ResourceId
 );
 
+public closed record TelemetryExporterObservation;
+
+/// <summary>There is no exporter, or vPole has stopped it. A rollout or a pod that does not answer is not that.</summary>
+public sealed record TelemetryExporterStopped : TelemetryExporterObservation;
+
 /// <param name="ReadUntil">The new positions, only of pods that still exist.</param>
 /// <param name="Destinations">Every destination that has senders, by its ID.</param>
 /// <param name="Dropped">What the receiver dropped since the last check.</param>
@@ -95,13 +106,13 @@ public sealed record TelemetryDeliveryObservation(
     ImmutableDictionary<string, DateTime> ReadUntil,
     ImmutableDictionary<string, TelemetryDestinationObservation> Destinations,
     ImmutableArray<DroppedTelemetry> Dropped
-);
+) : TelemetryExporterObservation;
 
 /// <summary>
 ///     Gives the work to one server at a time, when a check is due, and stores what it has seen. The work returns null when
-///     there is no exporter to look at; the stored states then stay.
+///     the exporter does not answer; the stored states then stay.
 /// </summary>
 /// <returns>Whether the work ran.</returns>
 public delegate Task<bool> RunTelemetryDeliveryCheck(
-    Func<TelemetryDeliveryCheck, CancellationToken, Task<TelemetryDeliveryObservation?>> work,
+    Func<TelemetryDeliveryCheck, CancellationToken, Task<TelemetryExporterObservation?>> work,
     CancellationToken cancellationToken = default);

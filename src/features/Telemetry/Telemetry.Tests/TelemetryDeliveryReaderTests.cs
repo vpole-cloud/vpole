@@ -159,7 +159,9 @@ public sealed class TelemetryDeliveryReaderTests
         Assert.Equal(
             new RunningTelemetryDestination(1, new TelemetrySignalObservation(true, false, false, null), null, null),
             first.Destinations[Id(1)]);
-        Assert.Equal(new StoppedTelemetryDestination(TelemetryDeliveryFailure.Unknown), first.Destinations[Id(2)]);
+        Assert.Equal(
+            new StoppedTelemetryDestination(TelemetryDeliveryFailure.SettingsUnusable),
+            first.Destinations[Id(2)]);
         Assert.Equal(
             new StoppedTelemetryDestination(TelemetryDeliveryFailure.SecretNotReadable),
             first.Destinations[Id(3)]);
@@ -213,7 +215,6 @@ public sealed class TelemetryDeliveryReaderTests
     [Fact]
     public async Task Without_an_answer_there_is_no_observation()
     {
-        Assert.Null(await ReadAsync());
         await SeedExporterAsync(state => state, Id(1));
         Assert.Null(await ReadAsync());
         SeedPod(exporter, "new-0", "new", "");
@@ -221,8 +222,45 @@ public sealed class TelemetryDeliveryReaderTests
 
         cluster.Fail(request => request.Path.EndsWith("/log", StringComparison.Ordinal), HttpStatusCode.Forbidden);
         Assert.Null(await ReadAsync());
-        enabled = false;
+    }
+
+    [Fact]
+    public async Task An_exporter_that_is_not_there_or_stopped_is_known_and_a_rollout_is_not_that()
+    {
+        Assert.IsType<TelemetryExporterStopped>(await ReadAsync());
+        await SeedExporterAsync(state => state, Id(1));
+        SeedPod(exporter, "new-0", "new", "");
+        Assert.IsType<TelemetryDeliveryObservation>(await ReadAsync());
+
+        // Every pod is replaced or does not start.
+        cluster.Delete<V1Pod>(exporter, "new-0");
         Assert.Null(await ReadAsync());
+
+        cluster.Modify<V1StatefulSet>(exporter, TelemetryExporterManifest.Name, item => item.Spec.Replicas = 0);
+        Assert.IsType<TelemetryExporterStopped>(await ReadAsync());
+        cluster.Modify<V1StatefulSet>(exporter, TelemetryExporterManifest.Name, item => item.Spec.Replicas = 2);
+        Assert.Null(await ReadAsync());
+        enabled = false;
+        Assert.IsType<TelemetryExporterStopped>(await ReadAsync());
+    }
+
+    /// <summary>A new problem needs a decision: can the tenant correct it, or only an administrator?</summary>
+    [Fact]
+    public void Every_problem_of_a_destination_that_is_left_out_has_a_reason()
+    {
+        var reasons = new Dictionary<TelemetryDestinationProblem, TelemetryDeliveryFailure>
+        {
+            [TelemetryDestinationProblem.HeaderValue] = TelemetryDeliveryFailure.SettingsUnusable,
+            [TelemetryDestinationProblem.HeadersTooLarge] = TelemetryDeliveryFailure.SettingsUnusable,
+            [TelemetryDestinationProblem.CertificateAuthority] = TelemetryDeliveryFailure.SettingsUnusable,
+            [TelemetryDestinationProblem.StopsExporter] = TelemetryDeliveryFailure.SettingsUnusable,
+            [TelemetryDestinationProblem.CredentialsUnavailable] = TelemetryDeliveryFailure.CollectorUnavailable,
+            [TelemetryDestinationProblem.NoCapacity] = TelemetryDeliveryFailure.CollectorUnavailable,
+        };
+
+        Assert.All(
+            Enum.GetValues<TelemetryDestinationProblem>(),
+            problem => Assert.Equal(reasons[problem], TelemetryDeliveryReader.Explain(problem)));
     }
 
     [Theory]
@@ -243,17 +281,17 @@ public sealed class TelemetryDeliveryReaderTests
             Message(Drop, 2, "logs", "rpc error: code = Unauthenticated desc = no"));
         addresses = _ => [.. resolved.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(IPAddress.Parse)];
 
-        var observation = await ReadAsync();
+        var observation = Assert.IsType<TelemetryDeliveryObservation>(await ReadAsync());
 
         Assert.Equal(reason, Failure(1));
         Assert.Equal("CredentialsRejected", Failure(2));
         Assert.Equal(["otlp1.example.com"], lookups);
 
         string? Failure(int id) =>
-            ((RunningTelemetryDestination)observation!.Destinations[Id(id)]).Logs!.Failure?.ToString();
+            ((RunningTelemetryDestination)observation.Destinations[Id(id)]).Logs!.Failure?.ToString();
     }
 
-    private async Task<TelemetryDeliveryObservation?> ReadAsync(IReadOnlyDictionary<string, DateTime>? readUntil = null)
+    private async Task<TelemetryExporterObservation?> ReadAsync(IReadOnlyDictionary<string, DateTime>? readUntil = null)
     {
         using var client = cluster.CreateClient();
         return await new TelemetryDeliveryReader(

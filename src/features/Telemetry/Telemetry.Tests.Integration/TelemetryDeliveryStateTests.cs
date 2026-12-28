@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Telemetry.Application.Exporter;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Domain;
 using Pole.Testing;
@@ -130,6 +131,54 @@ public sealed class TelemetryDeliveryStateTests(
     }
 
     [Fact]
+    public async Task Without_an_exporter_everything_that_is_used_fails_until_it_runs_again()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = Client(host);
+        var placement = await PlacementAsync(client);
+        var destination = await DestinationAsync(client, placement, "traces");
+        var unused = await DestinationAsync(client, placement, "unused");
+        var service = await RegisterServiceAsync(host, placement.GroupId);
+        await BindAsync(client, service, destination, new { logs = true, metrics = true, traces = false }, 0);
+        await CheckAsync(host, Observation((destination, new(1, Delivered, Nothing, null))));
+        var accepted = (await DestinationStateAsync(client, destination)).GetProperty("logs")
+            .GetProperty("lastAcceptedAtUtc")
+            .GetString();
+
+        await MakeDueAsync();
+        Assert.True(await CheckAsync(host, new TelemetryExporterStopped()));
+        var state = await DestinationStateAsync(client, destination);
+        await MakeDueAsync();
+        Assert.True(await CheckAsync(host, new TelemetryExporterStopped()));
+
+        Assert.Equal("Failing", State(state));
+        Assert.Equal("CollectorUnavailable", state.GetProperty("reason").GetString());
+        Assert.Equal("Failing", State(state.GetProperty("metrics")));
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("traces").ValueKind);
+        Assert.Equal(accepted, state.GetProperty("logs").GetProperty("lastAcceptedAtUtc").GetString());
+        var later = await DestinationStateAsync(client, destination);
+        Assert.Equal(state.GetProperty("sinceUtc").GetString(), later.GetProperty("sinceUtc").GetString());
+        Assert.NotEqual(state.GetProperty("checkedAtUtc").GetString(), later.GetProperty("checkedAtUtc").GetString());
+        Assert.Equal(
+            "CollectorUnavailable",
+            (await BindingAsync(client, service)).GetProperty("effective")
+            .GetProperty("delivery")
+            .GetProperty("reason")
+            .GetString());
+        Assert.Equal("NotUsed", State(await DestinationStateAsync(client, unused)));
+
+        // A new exporter has another number for the same settings.
+        await MakeDueAsync();
+        await CheckAsync(host, Observation((destination, new(2, Nothing, Nothing, null))));
+        Assert.Equal("NoData", State(await DestinationStateAsync(client, destination)));
+    }
+
+    [Fact]
+    public void Every_failure_that_the_exporter_reports_has_the_reason_of_the_same_name() => Assert.All(
+        Enum.GetValues<TelemetryDeliveryFailure>(),
+        failure => Assert.Equal(failure.ToString(), TelemetryDeliveryChecks.ToDomain(failure).ToString()));
+
+    [Fact]
     public async Task Servers_that_ask_at_the_same_time_get_one_check_and_a_late_one_changes_nothing()
     {
         await using var host = await setup.StartAsync();
@@ -226,12 +275,12 @@ public sealed class TelemetryDeliveryStateTests(
         destinations.ToImmutableDictionary(item => item.Id, item => (TelemetryDestinationObservation)item.Destination),
         []);
 
-    private static Task<bool> CheckAsync(FeatureTestHost host, TelemetryDeliveryObservation? observation) =>
+    private static Task<bool> CheckAsync(FeatureTestHost host, TelemetryExporterObservation? observation) =>
         RunAsync(host, _ => Task.FromResult(observation));
 
     private static async Task<bool> RunAsync(
         FeatureTestHost host,
-        Func<TelemetryDeliveryCheck, Task<TelemetryDeliveryObservation?>> work)
+        Func<TelemetryDeliveryCheck, Task<TelemetryExporterObservation?>> work)
     {
         await using var scope = host.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<RunTelemetryDeliveryCheck>()((check, _) => work(check));

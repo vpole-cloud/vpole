@@ -747,7 +747,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
                 var observation = await reader.ReadAsync(
                     new TelemetryDeliveryCheck(ImmutableDictionary<string, DateTime>.Empty),
                     ct);
-                if (observation is null)
+                if (observation is not TelemetryDeliveryObservation seen)
                     return false;
                 var right = failed.Count(item => Logs(item.Route) is { Delivered: false } logs &&
                     logs.Failure == item.Reason) + delivered.Count(route => Logs(route) is
@@ -756,7 +756,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
                 return right == failed.Length + delivered.Length;
 
                 TelemetrySignalObservation? Logs(TelemetryRoute route) =>
-                    (observation.Destinations.GetValueOrDefault(route.Destination.DestinationId) as
+                    (seen.Destinations.GetValueOrDefault(route.Destination.DestinationId) as
                         RunningTelemetryDestination)?.Logs;
             },
             ct);

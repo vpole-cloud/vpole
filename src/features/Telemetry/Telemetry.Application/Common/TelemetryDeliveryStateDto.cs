@@ -46,11 +46,16 @@ public sealed record TelemetryDeliveryStateDto(
     public static TelemetryDeliveryStateDto From(
         TelemetrySignals used,
         TelemetryDestinationDelivery? delivery,
-        DateTime? checkedAtUtc)
+        TelemetryDeliveryCheckpoint exporter)
     {
-        var logs = used.Logs ? Signal(delivery?.Logs) : null;
-        var metrics = used.Metrics ? Signal(delivery?.Metrics) : null;
-        var traces = used.Traces ? Signal(delivery?.Traces) : null;
+        var current = exporter.StoppedSinceUtc is { } since
+            ? (delivery ?? TelemetryDestinationDelivery.Create("", "")).Stop(
+                TelemetryDeliveryReason.CollectorUnavailable,
+                since)
+            : delivery;
+        var logs = used.Logs ? Signal(current?.Logs) : null;
+        var metrics = used.Metrics ? Signal(current?.Metrics) : null;
+        var traces = used.Traces ? Signal(current?.Traces) : null;
         var leading = new[] { logs, metrics, traces }.OfType<TelemetrySignalStateDto>()
             .OrderByDescending(signal => signal.State)
             .ThenBy(signal => signal.SinceUtc)
@@ -59,7 +64,7 @@ public sealed record TelemetryDeliveryStateDto(
             leading?.State ?? TelemetryDeliveryStateKind.NotUsed,
             leading?.Reason,
             leading?.SinceUtc,
-            checkedAtUtc,
+            exporter.CheckedAtUtc,
             logs,
             metrics,
             traces);
