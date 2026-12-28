@@ -99,6 +99,9 @@ public closed record TelemetryExporterObservation;
 /// <summary>There is no exporter, or vPole has stopped it. A rollout or a pod that does not answer is not that.</summary>
 public sealed record TelemetryExporterStopped : TelemetryExporterObservation;
 
+/// <summary>The exporter runs, but vPole cannot read what it does, for example without the right to its logs.</summary>
+public sealed record TelemetryExporterUnreadable : TelemetryExporterObservation;
+
 /// <param name="ReadUntil">The new positions, only of pods that still exist.</param>
 /// <param name="Destinations">Every destination that has senders, by its ID.</param>
 /// <param name="Dropped">What the receiver dropped since the last check.</param>

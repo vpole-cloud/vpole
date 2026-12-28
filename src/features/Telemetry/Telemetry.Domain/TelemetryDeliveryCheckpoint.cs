@@ -17,7 +17,7 @@ public sealed record TelemetryLogPosition(
 /// <param name="Revision">Advances with every write, so that only one server can claim a check.</param>
 /// <param name="DueAtUtc">When the next check may start.</param>
 /// <param name="LeaseExpiresAtUtc">Until then the check belongs to the server that has claimed it.</param>
-/// <param name="CheckedAtUtc">The last check that has reached the exporter.</param>
+/// <param name="CheckedAtUtc">The last check that has read the exporter or found that it is stopped.</param>
 /// <param name="StoppedSinceUtc">
 ///     Since when there is no exporter. It then counts for every destination, and their own states wait. Null while it runs.
 /// </param>
@@ -78,4 +78,7 @@ public sealed record TelemetryDeliveryCheckpoint(
     {
         CheckedAtUtc = nowUtc, StoppedSinceUtc = StoppedSinceUtc ?? nowUtc,
     };
+
+    /// <summary>The exporter runs again, but nothing new is known about the destinations.</summary>
+    public TelemetryDeliveryCheckpoint Resume() => Release() with { StoppedSinceUtc = null };
 }

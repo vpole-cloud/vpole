@@ -42,6 +42,7 @@ public sealed class TelemetryDeliveryChecks(
             return false;
 
         var saved = false;
+        var next = claimed.Release();
         try
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -60,11 +61,10 @@ public sealed class TelemetryDeliveryChecks(
                     saved = true;
                     break;
                 case TelemetryExporterStopped:
-                    await checkpoints.ReplaceOneAsync(
-                        TelemetryDeliveryFilters.AtRevision(claimed),
-                        claimed.Stop(Now),
-                        cancellationToken: ct);
-                    saved = true;
+                    next = claimed.Stop(Now);
+                    break;
+                case TelemetryExporterUnreadable:
+                    next = claimed.Resume();
                     break;
             }
         }
@@ -74,7 +74,7 @@ public sealed class TelemetryDeliveryChecks(
             if (!saved)
                 await checkpoints.ReplaceOneAsync(
                     TelemetryDeliveryFilters.AtRevision(claimed),
-                    claimed.Release(),
+                    next,
                     cancellationToken: CancellationToken.None);
         }
 

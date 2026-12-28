@@ -29,7 +29,7 @@ public sealed record TelemetrySignalStateDto(
 /// <param name="State">Failing when one signal fails, else delivering when one is delivered.</param>
 /// <param name="Reason">The reason of the signal that has failed for the longest time.</param>
 /// <param name="SinceUtc">When this state began. Null without data.</param>
-/// <param name="CheckedAtUtc">The last time that vPole reached the exporter. Null before the first time.</param>
+/// <param name="CheckedAtUtc">The last time that vPole read the exporter or found it stopped. Null before the first time.</param>
 /// <param name="Logs">Null when no service sends logs there.</param>
 /// <param name="Metrics">Null when no service sends metrics there.</param>
 /// <param name="Traces">Null when no service sends traces there.</param>

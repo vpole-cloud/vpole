@@ -161,7 +161,7 @@ line is stored or returned, because it can contain an answer of the destination:
 | `Failing`    | Data was lost, or requests were repeated for 90 seconds without one that worked. It stays until the next one that does |
 
 A signal that is not used is null. The state of the destination is `Failing` when one signal fails. `checkedAtUtc` is the last
-time that vPole reached the exporter; when it is old, so is the state.
+time that vPole read the exporter or found it stopped; when it is old, so is the state.
 
 | Reason                  | Text for users                                                                                                   |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -188,6 +188,7 @@ time that vPole reached the exporter; when it is old, so is the state.
   [installation check](../../../infrastructure/telemetry-collector/README.md#install).
 - "Stopped" means that no enabled cluster is connected, or that the exporter has no StatefulSet or no replicas. During a
   rollout, and while its pods or the cluster do not answer, the last state stays and `checkedAtUtc` gets old.
+  An exporter that was stopped counts as running again when one of its pods is ready, even if vPole cannot read its log.
 - A destination can misreport its own reason, but only within this list.
 - The exporter writes differences and not totals, so its restart is neither a success nor a failure.
 - vPole reads at most the newest 20,000 lines of a pod, and Kubernetes returns only the newest file of its log. When
@@ -200,7 +201,8 @@ Who may see the service but not its destination gets the state without the reaso
 [header of vPole](../../../infrastructure/telemetry-collector/README.md#identity) was missing, with the first and the last time.
 It is null one hour after the last time. A restart of the receiver keeps what vPole has read and loses at most the last 15
 seconds. vPole keeps 100 such services of each tenant, so with more of them some are not shown. A few requests that arrive at
-the same moment can be missing in a count, and so can data of a service that sends only every 10 to 20 minutes. The IDs of these services are never in vPole's own metrics.
+the same moment can be missing in a count, and so can data of a service that sends only every 10 to 20 minutes. The IDs of
+these services are never in vPole's own metrics.
 
 ## GitOps
 

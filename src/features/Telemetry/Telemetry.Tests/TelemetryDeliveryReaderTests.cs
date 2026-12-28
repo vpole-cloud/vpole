@@ -244,6 +244,22 @@ public sealed class TelemetryDeliveryReaderTests
         Assert.IsType<TelemetryExporterStopped>(await ReadAsync());
     }
 
+    /// <summary>Without the right to the log, an exporter that was stopped must not count as stopped for good.</summary>
+    [Fact]
+    public async Task A_log_that_cannot_be_read_belongs_to_a_running_exporter_only_when_a_pod_is_ready()
+    {
+        await SeedExporterAsync(state => state, Id(1));
+        SeedPod(exporter, "new-0", "new", "");
+        cluster.Fail(
+            request => request.Path.EndsWith("/log", StringComparison.Ordinal),
+            HttpStatusCode.Forbidden,
+            times: 2);
+
+        Assert.Null(await ReadAsync());
+        cluster.Modify<V1StatefulSet>(exporter, TelemetryExporterManifest.Name, item => item.Status.ReadyReplicas = 1);
+        Assert.IsType<TelemetryExporterUnreadable>(await ReadAsync());
+    }
+
     /// <summary>A new problem needs a decision: can the tenant correct it, or only an administrator?</summary>
     [Fact]
     public void Every_problem_of_a_destination_that_is_left_out_has_a_reason()

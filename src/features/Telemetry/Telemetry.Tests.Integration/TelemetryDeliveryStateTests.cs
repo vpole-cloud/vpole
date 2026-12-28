@@ -167,6 +167,21 @@ public sealed class TelemetryDeliveryStateTests(
             .GetString());
         Assert.Equal("NotUsed", State(await DestinationStateAsync(client, unused)));
 
+        // It does not run again yet.
+        await MakeDueAsync();
+        await CheckAsync(host, null);
+        Assert.Equal(
+            "CollectorUnavailable",
+            (await DestinationStateAsync(client, destination)).GetProperty("reason").GetString());
+
+        // It runs again, but vPole has no right to read its log. The states from before the stop are back.
+        await MakeDueAsync();
+        await CheckAsync(host, new TelemetryExporterUnreadable());
+        var unreadable = await DestinationStateAsync(client, destination);
+        Assert.Equal("Delivering", State(unreadable.GetProperty("logs")));
+        Assert.Equal("NoData", State(unreadable.GetProperty("metrics")));
+        Assert.Equal(later.GetProperty("checkedAtUtc").GetString(), unreadable.GetProperty("checkedAtUtc").GetString());
+
         // A new exporter has another number for the same settings.
         await MakeDueAsync();
         await CheckAsync(host, Observation((destination, new(2, Nothing, Nothing, null))));

@@ -52,7 +52,7 @@ public sealed class TelemetryDeliveryReader(
     private static readonly TimeSpan LongestRead = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan LongestLookup = TimeSpan.FromSeconds(3);
 
-    /// <returns>Null when none of its pods answers, or when its state is about to change.</returns>
+    /// <returns>Null when no pod of the exporter is ready.</returns>
     public async Task<TelemetryExporterObservation?> ReadAsync(TelemetryDeliveryCheck check, CancellationToken ct)
     {
         if ((await lookupTarget(ct)).Value is not DeploymentTargetLookupDto
@@ -66,11 +66,14 @@ public sealed class TelemetryDeliveryReader(
         // A rollout or pods that do not start leave the number of replicas as it is.
         if (await FindStatefulSetAsync(cluster, ct) is not { Spec.Replicas: not 0 } statefulSet)
             return new TelemetryExporterStopped();
+        // Without a ready pod, for example at the first start, an exporter that was stopped still counts as stopped.
+        TelemetryExporterObservation? unreadable
+            = statefulSet.Status?.ReadyReplicas > 0 ? new TelemetryExporterUnreadable() : null;
         var state = (await cluster.ReadStateAsync(ct)).State;
         if (state.Content is null ||
             target.WorkloadConfiguration.NetworkSources.Get(TelemetryExporterReconciler.CollectorSourceName) is not
                 DeploymentTargetPodNetworkSourceDto collector)
-            return null;
+            return unreadable;
 
         var positions = ImmutableDictionary.CreateBuilder<string, DateTime>(StringComparer.Ordinal);
         var log = new TelemetryDeliveryLog();
@@ -80,7 +83,7 @@ public sealed class TelemetryDeliveryReader(
             : [];
         var answered = await ReadAsync(client, pods, check, positions, line => log.Read(line.Text), ct);
         if (!answered)
-            return null;
+            return unreadable;
 
         var dropped = ImmutableArray.CreateBuilder<DroppedTelemetry>();
         if (await TelemetryCollectorChart.FindAsync(client, collector.Namespace, ct) is { } chart)
