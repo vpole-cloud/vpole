@@ -43,6 +43,11 @@ export function LogOutput({
   const settled = useRef(settle)
   useLayoutEffect(() => {
     settled.current = settle
+    // The page can draw before it hears of a scroll. Shorter output moves the view up too, but only to its end:
+    // the browser does not hold a line in place while the view follows, see log.css. That end can be almost
+    // 2 px away, because the browser rounds the heights of a zoomed page but not the place, so 3 px are a scroll.
+    if (box.current && box.current.scrollTop < place.current && fromEnd(box.current) >= 3)
+      atEnd.current = false
     settle()
     onFollow?.(growing && atEnd.current)
   })
@@ -58,7 +63,7 @@ export function LogOutput({
       {/* A keyboard has to reach the box to scroll it. New lines are not read out: there can be many. */}
       <div
         ref={box}
-        className="log__output"
+        className={`log__output${growing && !away ? ' log__output--following' : ''}`}
         role="log"
         aria-live="off"
         aria-label={label}
@@ -82,6 +87,9 @@ export function LogOutput({
             onClick={() => {
               atEnd.current = true
               toEnd()
+              // The page can draw before it hears of this scroll, and must not take the old place for the reader's.
+              if (box.current) place.current = box.current.scrollTop
+              setAway(false)
               box.current?.focus()
             }}
           >

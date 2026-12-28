@@ -167,6 +167,37 @@ test('a page that draws while the reader leaves the end of a log does not hold t
     .toBeLessThan(2)
 })
 
+test('a page that draws before it hears of a scroll does not take the reader back to the end', async ({
+  page,
+  api,
+}) => {
+  const { address, changes } = deploymentsOf(api, 'building')
+  const log = storedLog(api, changes[0].id, steps(1, 70), false)
+  await page.goto(`${address}/${changes[0].id}`)
+  const output = page.getByRole('log', { name: 'Build log output' })
+  await expect(output).toContainText('Step 70')
+  const place = () => output.evaluate((box) => box.scrollTop)
+  await expect.poll(place).toBeGreaterThan(100)
+
+  // The scroll event comes with the next frame. The click makes the page draw in the same task.
+  const left = await output.evaluate((box) => {
+    box.scrollTop -= 10
+    const moved = box.scrollTop
+    ;[...document.querySelectorAll('button')]
+      .find(({ textContent }) => textContent === 'Download the whole log')!
+      .click()
+    return moved
+  })
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  )
+  expect(await place()).toBe(left)
+  log.lines.push(...steps(71, 10))
+  await expect(output).toContainText('Step 80')
+  expect(await place()).toBe(left)
+  await expect(page.getByRole('button', { name: 'Go to the newest lines' })).toBeVisible()
+})
+
 test('a log that follows its end keeps following when its box becomes larger', async ({
   page,
   api,
