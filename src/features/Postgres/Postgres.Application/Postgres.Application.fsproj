@@ -55,6 +55,9 @@
         <Compile Include="Clusters\PersistUpdatedPostgresCluster.fs"/>
         <Compile Include="Lifecycle\BeginPostgresClusterDeletion.fs"/>
         <Compile Include="Lifecycle\FinalizePostgresClusterDeletion.fs"/>
+        <Compile Include="Creation/PostgresCreationErrors.fs"/>
+        <Compile Include="Creation/PlacePostgresCluster.fs"/>
+        <Compile Include="Creation/CreatePostgresCluster.fs"/>
         <Compile Include="Declarations\PostgresDeclaration.fs"/>
         <Compile Include="Declarations\PostgresPlanning.fs"/>
         <Compile Include="Declarations\PostgresDeclarationPlanner.fs"/>
@@ -68,8 +71,6 @@
         <Compile Include="Kubernetes\PostgresClusterKubernetesBuilder.fs"/>
         <Compile Include="Kubernetes\PostgresClusterKubernetesResourceManager.fs"/>
         <Compile Include="Kubernetes\PostgresResourceDeploymentAdapter.fs"/>
-        <Compile Include="Creation/PostgresCreationErrors.fs"/>
-        <Compile Include="Creation/CreatePostgresCluster.fs"/>
         <Compile Include="Endpoints\PostgresEndpointErrors.fs"/>
         <Compile Include="Common\PostgresHttpMappings.fs"/>
         <Compile Include="Endpoints\CreatePostgresCluster.fs"/>

@@ -17,6 +17,7 @@ open Pole.Features.Postgres.Application.Common
 open Pole.Features.Secrets.Contracts
 open Pole.Features.Secrets.Primitives
 open Pole.Features.GitOps.Contracts
+open Pole.Features.Postgres.Application.Creation
 open Pole.Features.Postgres.Application.Declarations
 open Pole.Features.Postgres.Application.ManagedDatabases
 open Pole.Features.Postgres.Contracts
@@ -88,6 +89,8 @@ module PostgresPersistenceRegistration =
                         .InvokeAsync(session, cluster, cancellationToken)))
         )
         |> ignore
+
+        services.AddScoped<PostgresClusterPlacer>() |> ignore
 
         services.AddScoped<MongoPersistUpdatedPostgresCluster>() |> ignore
 
