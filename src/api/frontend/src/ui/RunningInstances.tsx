@@ -11,19 +11,7 @@ import { kubernetesReason, observationProblem, workloadReason } from './workload
 /** The observed pods as numbered instances. Pod names and numbers belong to the deployment details. */
 export function RunningInstances({ pods }: { pods: ObservedPods }) {
   const observed = pods.current
-  if (!observed)
-    return pods.error ? (
-      <Notice tone="error">
-        {pods.error} It is not known what runs now.{' '}
-        <Button onClick={() => void pods.refresh()}>Try again</Button>
-      </Notice>
-    ) : (
-      <p className="field__hint" role="status">
-        {pods.unavailableReason
-          ? `It is not known what runs now. ${observationProblem(pods.unavailableReason)}`
-          : 'Checking the instances…'}
-      </p>
-    )
+  if (!observed) return <NotObserved pods={pods} />
   const names = inInstanceOrder(observed.pods)
   const count = Math.max(observed.desiredReplicas, names.length)
   return (
@@ -54,5 +42,35 @@ export function RunningInstances({ pods }: { pods: ObservedPods }) {
         <p className="field__hint">There are more instances than vPole can show.</p>
       )}
     </>
+  )
+}
+
+/** How many pods are ready, for a resource whose operator reports the numbers but not the pods. */
+export function RunningCount({ pods }: { pods: ObservedPods }) {
+  const observed = pods.current
+  if (!observed) return <NotObserved pods={pods} />
+  const { readyReplicas, desiredReplicas } = observed
+  return (
+    <p>
+      <strong>
+        {readyReplicas} of {desiredReplicas}
+      </strong>{' '}
+      {desiredReplicas === 1 ? 'pod is' : 'pods are'} ready.
+    </p>
+  )
+}
+
+function NotObserved({ pods }: { pods: ObservedPods }) {
+  return pods.error ? (
+    <Notice tone="error">
+      {pods.error} It is not known what runs now.{' '}
+      <Button onClick={() => void pods.refresh()}>Try again</Button>
+    </Notice>
+  ) : (
+    <p className="field__hint" role="status">
+      {pods.unavailableReason
+        ? `It is not known what runs now. ${observationProblem(pods.unavailableReason)}`
+        : 'Checking the instances…'}
+    </p>
   )
 }

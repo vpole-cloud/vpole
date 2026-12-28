@@ -3,23 +3,44 @@
 
 // @vitest-environment jsdom
 import { openCluster } from '../../test/cluster'
-import { act } from 'react'
+import { act, useLayoutEffect, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
 import { TestAppShell } from '../../test/tenantAccess'
 import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
+import { useQuerySession, type QuerySession } from '../../data/querySession'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { webService } from '../../test/fixtures'
 import { resourceNameRule } from '../../data/resourceName'
 import { seaweedFSModule } from './SeaweedFSModule'
-import { SeaweedFSView } from './SeaweedFSView'
+import { NewSeaweedFSPage } from './NewSeaweedFSPage'
+import { seaweedFSSections } from './pages'
+import { SeaweedFSListPage } from './SeaweedFSListPage'
+import { SeaweedFSPage } from './SeaweedFSPage'
+import type { SeaweedFSBucket } from './types'
 
+let querySession: QuerySession
+/** The page of an instance, also reporting the query session it renders in. */
+function ObservedPage(props: ComponentProps<typeof SeaweedFSPage>) {
+  const session = useQuerySession()
+  useLayoutEffect(() => {
+    querySession = session
+  }, [session])
+  return <SeaweedFSPage {...props} />
+}
 const registry = createAppRegistry([
   {
     ...seaweedFSModule,
-    views: seaweedFSModule.views.map((view) => ({ ...view, component: SeaweedFSView })),
+    views: seaweedFSModule.views.map((view) => ({
+      ...view,
+      component: SeaweedFSListPage,
+      pages: {
+        new: NewSeaweedFSPage,
+        resource: { component: ObservedPage, sections: seaweedFSSections },
+      },
+    })),
   },
 ])
 const requests = strictFetch()
@@ -33,11 +54,35 @@ const instance = {
   revision: 1,
   lifecycle: 'Active',
 }
+const assets: SeaweedFSBucket = {
+  id: 'bucket',
+  name: 'assets',
+  revision: 1,
+  lifecycle: 'Active',
+  deletionDeadlineUtc: null,
+  secretId: 'secret',
+}
+const deployed = {
+  ...webService().placement!,
+  deploymentId: 'deployment',
+  deploymentRevision: 1,
+  desiredGeneration: 1,
+  observedGeneration: 1,
+  status: 'Applied',
+  endpoints: [{ kind: 's3', host: 'media.internal', port: 8333, scheme: 'http' }],
+}
+const credentialsPage = '/seaweedfs/instance/credentials'
+const configurationPage = '/seaweedfs/instance/configuration'
+const bucketsPage = '/seaweedfs/instance/buckets'
+const bucketPage = `${bucketsPage}/bucket`
 let root: Root
 let container: HTMLDivElement
 let reveal: Promise<Response>
 let ownedBy: object | null = null
 let instanceOverride: object = {}
+let buckets: SeaweedFSBucket[]
+/** What the server answers to the creation of a bucket. */
+let newBucket: (init?: RequestInit) => Promise<Response>
 let offersMetadataCluster = true
 let deletion: ResourceDeletionConnections
 /** What the server answers to a change, a deletion or a restore, after it changed the instance behind the page. */
@@ -68,6 +113,8 @@ beforeEach(() => {
   reveal = json({ accessKey: 'access-test', secretKey: 'only-test-value' })
   ownedBy = null
   instanceOverride = {}
+  buckets = [assets]
+  newBucket = () => Promise.reject(new Error('No bucket is created here.'))
   offersMetadataCluster = true
   deletion = { confirmation: null, visible: [], hiddenCount: 0 }
   command = () => json({ id: 'instance', placement: null })
@@ -93,7 +140,14 @@ beforeEach(() => {
       ])
     if (path.endsWith('/cluster')) return json(openCluster)
     if (path.endsWith('/compute-profiles/available'))
-      return json([{ id: 'cpu', displayName: 'Small', isDefault: true }])
+      return json([
+        {
+          id: 'cpu',
+          displayName: 'Small',
+          isDefault: true,
+          resources: { requests: { cpuMillis: 100, memoryMi: 128 } },
+        },
+      ])
     if (path.endsWith('/storage-profiles'))
       return json([{ id: 'disk', displayName: 'SSD', isDefault: true }])
     if (path.endsWith('/seaweedfs/capacity'))
@@ -112,10 +166,11 @@ beforeEach(() => {
     if (path.endsWith('/seaweedfs/instance'))
       return json({ ...instance, ...instanceOverride, gitOps: ownedBy })
     if (path.endsWith('/instance/buckets'))
-      return json([
-        { id: 'bucket', name: 'assets', revision: 1, lifecycle: 'Active', secretId: 'secret' },
-      ])
-    if (path.endsWith('/instance/credentials')) return reveal
+      return init?.method === 'POST' ? newBucket(init) : json(buckets)
+    if (path.endsWith('/instance/credentials') || path.endsWith('/bucket/credentials'))
+      return reveal
+    if (path.endsWith('/resource-groups/group'))
+      return json({ id: 'group', name: 'Apps', tags: [] })
     // Whoever acted in the activity is named after the members of the tenant.
     if (path.endsWith('/members')) return json([])
     if (path.endsWith('/audit-records/resource'))
@@ -147,6 +202,29 @@ beforeEach(() => {
         nextCursor: null,
         retentionDays: 365,
       })
+    if (path.endsWith('/resource-deployments/deployment/observation'))
+      return json({
+        deploymentId: 'deployment',
+        deploymentRevision: 1,
+        desiredGeneration: 1,
+        checkedAtUtc: new Date().toISOString(),
+        observationVersion: 1,
+        observation: {
+          kind: 'Observed',
+          ready: false,
+          rolloutCurrent: true,
+          desiredReplicas: 4,
+          currentReplicas: 4,
+          updatedReplicas: 4,
+          readyReplicas: 3,
+          availableReplicas: 3,
+          podsTruncated: false,
+          pods: [],
+          events: [],
+          eventsUnavailableReason: null,
+        },
+      })
+    if (path.endsWith('/postgres/shared')) return Promise.resolve(new Response('', { status: 404 }))
     if (path.endsWith('/resource-connections/endpoints'))
       return json({
         availability: 'Supported',
@@ -163,7 +241,8 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   requests.verify()
 })
-async function render(role: 'Owner' | 'Admin' | 'Member' | 'Viewer') {
+async function render(role: 'Owner' | 'Admin' | 'Member' | 'Viewer', path?: string) {
+  if (path) window.history.replaceState({}, '', path)
   const tenant = { id: 'alpha', name: 'Alpha', role, isDefault: true }
   await act(async () =>
     root.render(
@@ -189,48 +268,65 @@ async function render(role: 'Owner' | 'Admin' | 'Member' | 'Viewer') {
 }
 const button = (label: string) =>
   [...container.querySelectorAll('button')].find(
-    (element) => element.textContent === label && !element.closest('[hidden]'),
+    (element) => element.textContent?.trim() === label && !element.closest('[hidden]'),
   )
-it('hides revealed credentials on blur and reserves every credential reveal for admins', async () => {
-  await render('Owner')
-  await act(async () => button('Show administrator credentials')!.click())
+const visible = (text: string) =>
+  [...container.querySelectorAll('a')].find((element) => element.textContent === text)
+
+it.each([
+  ['the administrator key', credentialsPage],
+  ['the key of a bucket', bucketPage],
+])('shows %s only on request and forgets it on blur', async (_, path) => {
+  await render('Owner', path)
+  expect(container.textContent).not.toContain('only-test-value')
+  await click('Show credentials')
   expect(container.textContent).toContain('only-test-value')
+  // The key stays in memory: neither the address nor the storage of the browser has it.
+  expect(
+    window.location.href + JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+  ).not.toContain('only-test-value')
   await act(async () => {
     window.dispatchEvent(new Event('blur'))
   })
   expect(container.textContent).not.toContain('only-test-value')
-  await render('Admin')
-  expect(button('Show administrator credentials')).toBeDefined()
-  await render('Member')
-  expect(button('Show administrator credentials')).toBeUndefined()
-  // Bucket credentials need pole/seaweedfs.credentials.read too, which Member does not hold.
-  expect(button('Show bucket credentials')).toBeUndefined()
 })
+
+it('offers every key only to administrators', async () => {
+  await render('Admin', credentialsPage)
+  expect(button('Show credentials')).toBeDefined()
+  await render('Member')
+  expect(button('Show credentials')).toBeUndefined()
+  expect(visible('Credentials')).toBeUndefined()
+  expect(container.textContent).toContain('does not include the credentials of this storage')
+})
+
+it('leaves the key of a bucket and its rotation to administrators', async () => {
+  await render('Member', bucketPage)
+  // Bucket credentials need pole/seaweedfs.credentials.read too, which Member does not hold.
+  expect(button('Show credentials')).toBeUndefined()
+  expect(button('Rotate key')).toBeUndefined()
+  expect(container.textContent).toContain('Your access does not include the key of this bucket.')
+  expect(button('Delete bucket')).toBeDefined()
+})
+
 it('discards an outstanding administrator reveal when authorization changes', async () => {
-  await render('Owner')
   let resolve!: (value: Response) => void
   reveal = new Promise<Response>((done) => {
     resolve = done
   })
-  await act(async () => button('Show administrator credentials')!.click())
+  await render('Owner', credentialsPage)
+  await click('Show credentials')
   await render('Member')
   await act(async () => {
     resolve(Response.json({ accessKey: 'old', secretKey: 'former-owner-value' }))
     await reveal
   })
+  await render('Owner')
   expect(container.textContent).not.toContain('former-owner-value')
-  expect(button('Show administrator credentials')).toBeUndefined()
 })
 
 it('shows the instance activity, including its bucket records', async () => {
-  await render('Owner')
-  await act(async () => button('Show administrator credentials')!.click())
-  expect(container.textContent).toContain('only-test-value')
-  await act(async () =>
-    [...container.querySelectorAll<HTMLButtonElement>('[role=tab]')]
-      .find((element) => element.getAttribute('title') === 'Activity')!
-      .click(),
-  )
+  await render('Owner', '/seaweedfs/instance/activity')
   const request = requests.fetch.mock.calls
     .map(([url]) => new URL(String(url), 'http://localhost'))
     .filter((url) => url.pathname.endsWith('/audit-records/resource'))
@@ -238,13 +334,99 @@ it('shows the instance activity, including its bucket records', async () => {
   expect(request?.searchParams.get('resourceType')).toBe('pole/seaweedfs')
   expect(request?.searchParams.get('resourceId')).toBe('instance')
   expect(container.textContent).toContain('ada replaced the credentials of the bucket assets')
-  // The hidden overview drops the revealed credential.
-  expect(container.textContent).not.toContain('only-test-value')
+})
+
+it('counts the pods of the operator and claims nothing about their restarts', async () => {
+  instanceOverride = { placement: deployed }
+  await render('Owner', '/seaweedfs/instance')
+  await vi.waitFor(() => expect(container.textContent).toContain('3 of 4 pods are ready.'))
+  expect(container.textContent).toContain('http://media.internal:8333')
+  expect(container.textContent).toContain('pole forward seaweedfs/media')
+  expect(container.textContent).not.toContain('Restarts')
+})
+
+it('shows no state of the pods for an instance that waits for its deletion', async () => {
+  instanceOverride = {
+    placement: deployed,
+    lifecycle: 'Deleting',
+    deletionDeadlineUtc: new Date(Date.now() + 60_000).toISOString(),
+  }
+  await render('Owner', '/seaweedfs/instance')
+  expect(container.textContent).toContain('What is kept')
+  const badges = [...container.querySelectorAll('.resource-status .status')]
+  expect(badges.map((badge) => badge.textContent)).toEqual(['Deleted'])
+  // Its gateway is closed, so the observed pods are never all ready.
+  expect(container.textContent).not.toMatch(/Starting|pods are ready|S3 address/)
+})
+
+it('links the PostgreSQL cluster with the metadata also when the reader may not see it', async () => {
+  instanceOverride = {
+    placement: deployed,
+    spec: {
+      mode: 'Replicated',
+      storage: { sizeGb: 5, storageProfileId: 'disk' },
+      existingPostgresId: 'shared',
+    },
+  }
+  await render('Owner', '/seaweedfs/instance')
+  expect(visible('PostgreSQL cluster')).toBeDefined()
+  expect(container.textContent).toContain('3 × 5 GiB')
+})
+
+it('keeps the page of a deleted bucket with its deadline and offers to restore it', async () => {
+  const deadline = new Date(Date.now() + 60_000).toISOString()
+  buckets = [{ ...assets, lifecycle: 'Deleting', deletionDeadlineUtc: deadline }]
+  await render('Owner', bucketPage)
+  expect(container.textContent).toContain(new Date(deadline).toLocaleString())
+  expect(button('Restore bucket')).toBeDefined()
+  expect(button('Show credentials')).toBeUndefined()
+  expect(button('Delete bucket')).toBeUndefined()
+
+  // Who may not change the instance is told, instead of a button that the server refuses.
+  await render('Viewer')
+  expect(container.textContent).toContain(new Date(deadline).toLocaleString())
+  expect(button('Restore bucket')).toBeUndefined()
+})
+
+it('says within the instance that a bucket is unknown', async () => {
+  await render('Owner', `${bucketsPage}/another`)
+  expect(container.querySelector('h1')?.textContent).toBe('media')
+  expect(container.textContent).toContain('This bucket was not found.')
+  expect(visible('All buckets')?.getAttribute('href')).toBe(bucketsPage)
+})
+
+it('says at the name that a bucket has it already, and opens the created one', async () => {
+  const created = { ...assets, id: 'created', name: 'uploads' }
+  const sent: unknown[] = []
+  newBucket = (init) => {
+    sent.push(JSON.parse(String(init?.body)))
+    if (sent.length === 1)
+      return Promise.resolve(
+        Response.json(
+          { title: 'SeaweedFS resource changed', code: 'seaweedfs.bucket-name-conflict' },
+          { status: 409 },
+        ),
+      )
+    buckets = [assets, created]
+    return json(created)
+  }
+  await render('Owner', `${bucketsPage}/new`)
+  await type('Bucket name', 'uploads')
+  await click('Create bucket')
+  expect(container.querySelector('.field-error')?.textContent).toContain(
+    'This instance has a bucket with this name.',
+  )
+  await click('Create bucket')
+  expect(sent).toEqual([{ name: 'uploads' }, { name: 'uploads' }])
+  await vi.waitFor(() => expect(window.location.pathname).toBe(`${bucketsPage}/created`))
+  expect(container.querySelector('h2')?.textContent).toBe('uploads')
 })
 
 it('defaults to dedicated metadata and clears an existing cluster selection when the mode changes', async () => {
   window.history.replaceState({}, '', '/seaweedfs/new')
   await render('Owner')
+  const mode = (value: string) =>
+    act(async () => container.querySelector<HTMLInputElement>(`[value=${value}]`)!.click())
   function field(label: string) {
     const parent = [...container.querySelectorAll('label')].find(
       (item) =>
@@ -259,17 +441,18 @@ it('defaults to dedicated metadata and clears an existing cluster selection when
       control.dispatchEvent(new Event('change', { bubbles: true }))
     })
   }
-  await select('Deployment mode', 'Replicated')
-  expect(field('Filer metadata storage').value).toBe('dedicated')
-  await select('Filer metadata storage', 'existing')
+  await mode('Replicated')
+  await act(async () => container.querySelector('summary')!.click())
+  expect(field('Metadata of the files').value).toBe('own')
+  await select('Metadata of the files', 'existing')
   expect(field('PostgreSQL cluster').required).toBe(true)
   expect(field('PostgreSQL cluster').value).toBe('')
   await select('PostgreSQL cluster', 'database')
   expect(button('Create SeaweedFS')?.disabled).toBe(false)
-  expect(container.textContent).toContain('12 workload pods requested')
-  await select('Deployment mode', 'SingleNode')
-  await select('Deployment mode', 'Replicated')
-  await select('Filer metadata storage', 'existing')
+  expect(container.textContent).toContain('and 12 pods')
+  await mode('SingleNode')
+  await mode('Replicated')
+  await select('Metadata of the files', 'existing')
   expect(field('PostgreSQL cluster').value).toBe('')
 })
 
@@ -289,7 +472,7 @@ it('says at the disk size which quota refused the instance', async () => {
     )
   window.history.replaceState({}, '', '/seaweedfs/new')
   await render('Owner')
-  const input = container.querySelector<HTMLInputElement>('.database-form input')!
+  const input = container.querySelector<HTMLInputElement>('.create-layout input')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'media')
     input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -298,11 +481,36 @@ it('says at the disk size which quota refused the instance', async () => {
     input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
   )
   const size = [...container.querySelectorAll('label')].find((label) =>
-    label.textContent?.startsWith('Data disk per volume server (GiB)'),
+    label.textContent?.startsWith('Disk for files (GiB)'),
   )
   // The amount includes the small disks of the system, as the total on the form does.
   expect(size?.textContent).toContain('This needs 6 GiB. The tenant quota for storage is 5 GiB')
   expect(container.textContent).toContain('6 GiB of storage')
+})
+
+it.each([
+  [
+    { code: 'quotas.reservation.exceeded', quota: 'CpuMillis', limit: 1000, requested: 1500 },
+    'This needs 1500 mCPU. The tenant quota for CPU is 1000 mCPU',
+  ],
+  [
+    { code: 'seaweedfs.runtime-class-unsupported', title: 'Select another compute profile' },
+    'Select another compute profile',
+  ],
+])('opens "More settings" when the server refuses a choice in it', async (problem, message) => {
+  command = () => Promise.resolve(Response.json(problem, { status: 422 }))
+  await render('Owner', '/seaweedfs/new')
+  await type('Name', 'media')
+  const more = () => container.querySelector('details')!
+  expect(more().open).toBe(false)
+  await act(async () =>
+    container
+      .querySelector('form.create-layout')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  )
+  expect(more().open).toBe(true)
+  expect(more().textContent).toContain('Compute profile')
+  expect(container.textContent).toContain(message)
 })
 
 it.each(['1media', '-media', 'media-', 'Media', 'a'.repeat(31)])(
@@ -310,7 +518,7 @@ it.each(['1media', '-media', 'media-', 'Media', 'a'.repeat(31)])(
   async (name) => {
     window.history.replaceState({}, '', '/seaweedfs/new')
     await render('Owner')
-    const input = container.querySelector<HTMLInputElement>('.database-form input')!
+    const input = container.querySelector<HTMLInputElement>('.create-layout input')!
     expect(input.closest('label')?.textContent).toContain(resourceNameRule)
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, name)
@@ -334,11 +542,12 @@ it('keeps a Git-owned instance read-only while bucket operations stay available'
     pendingRemoval: false,
     configurationApplied: true,
   }
-  await render('Owner')
-  expect(button('Delete instance')).toBeUndefined()
-  expect(button('Save tags')).toBeUndefined()
+  await render('Owner', bucketPage)
+  expect(container.textContent).toContain('Git manages this configuration.')
+  expect(button('More actions')).toBeUndefined()
   expect(button('Delete bucket')).toBeDefined()
-  expect(button('Show bucket credentials')).toBeDefined()
+  expect(button('Rotate key')).toBeDefined()
+  expect(button('Show credentials')).toBeDefined()
 })
 
 it('offers restore only before the stored deletion deadline', async () => {
@@ -356,6 +565,7 @@ it('offers restore only before the stored deletion deadline', async () => {
   root = createRoot(container)
   await render('Owner')
   expect(button('Restore instance')).toBeUndefined()
+  expect(container.querySelector('.resource-status .status')?.textContent).toBe('Deleting')
 })
 it('retries a failed deployment only for a user who may', async () => {
   const placement = {
@@ -404,6 +614,24 @@ it('retries a failed deployment only for a user who may', async () => {
   expect(button('Retry now')).toBeUndefined()
 })
 
+it.each([
+  ['Active', 'A change of the tags starts a new attempt.'],
+  ['Deleting', 'Ask a platform administrator to check the cluster.'],
+])('says what helps after the last attempt when the instance is %s', async (lifecycle, help) => {
+  instanceOverride = {
+    lifecycle,
+    deletionDeadlineUtc: lifecycle === 'Deleting' ? '2099-01-01T00:00:00Z' : null,
+    placement: {
+      ...deployed,
+      status: 'Failed',
+      failureCode: 'SeaweedFSNotReady',
+      retryable: false,
+    },
+  }
+  await render('Owner')
+  expect(container.textContent).toContain('vPole does not retry this failure. ' + help)
+})
+
 const outdated = () =>
   Promise.resolve(
     Response.json(
@@ -418,16 +646,62 @@ const click = (label: string, scope: ParentNode = container) =>
       .at(-1)!
       .click(),
   )
-const typeTags = (value: string) =>
+const type = (label: string, value: string) =>
   act(async () => {
     const input = [...container.querySelectorAll('label')]
-      .find((label) => label.textContent?.startsWith('Tags'))!
-      .parentElement!.querySelector('input')!
+      .find((item) => item.textContent?.startsWith(label))!
+      .querySelector('input')!
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
+const openDeletion = async () => {
+  await act(async () => button('More actions')!.click())
+  await act(async () =>
+    [...container.querySelectorAll<HTMLElement>('[role=menuitem]')]
+      .find((item) => item.textContent === 'Delete SeaweedFS')!
+      .click(),
+  )
+}
 
-it('keeps the typed tags when somebody else changed the instance and saves them only after a choice', async () => {
+const tagsField = () => field('Tags')?.querySelector('input')
+const field = (label: string) =>
+  [...container.querySelectorAll('label')].find(
+    (item) =>
+      !item.closest('[hidden]') && item.querySelector('.field__label')?.textContent === label,
+  )
+const conflict = () => container.querySelector('.setting-conflict')
+
+it('shows the change of the tags before it saves, and keeps it over a look at another section', async () => {
+  instanceOverride = { placement: deployed }
+  const sent: { ifMatch: string | null; body: unknown }[] = []
+  command = (init) => {
+    sent.push({
+      ifMatch: new Headers(init?.headers).get('If-Match'),
+      body: JSON.parse(String(init?.body)),
+    })
+    instanceOverride = { placement: deployed, revision: 2, tags: ['private', 'archive'] }
+    return json({ id: 'instance', placement: null })
+  }
+  await render('Owner', configurationPage)
+  expect(button('Save')).toBeUndefined()
+  await type('Tags', 'archive, private')
+  expect(container.querySelector('.save-bar')?.textContent).toContain('1 change Tags from')
+  await act(async () => visible('Buckets')!.click())
+  await act(async () =>
+    [...container.querySelectorAll('a')]
+      .find((link) => link.getAttribute('href') === configurationPage)!
+      .click(),
+  )
+  expect(tagsField()?.value).toBe('archive, private')
+  await click('Save')
+  expect(sent).toEqual([{ ifMatch: '"instance.1"', body: { tags: ['archive', 'private'] } }])
+  // The server gives the tags in any order, which is no change and no conflict.
+  await vi.waitFor(() => expect(tagsField()?.value).toBe('private, archive'))
+  expect(container.querySelector('.save-bar')).toBeNull()
+})
+
+it('keeps the typed tags when somebody else changed them, and saves them only after a choice', async () => {
+  instanceOverride = { placement: deployed }
   const sent: { ifMatch: string | null; body: unknown }[] = []
   command = (init) => {
     sent.push({
@@ -435,25 +709,53 @@ it('keeps the typed tags when somebody else changed the instance and saves them 
       body: JSON.parse(String(init?.body)),
     })
     if (sent.length > 1) return json({ id: 'instance', placement: null })
-    instanceOverride = { revision: 2, tags: ['theirs'] }
+    instanceOverride = { placement: deployed, revision: 2, tags: ['theirs'] }
     return outdated()
   }
-  await render('Owner')
-  await typeTags('mine')
-  await click('Save tags')
+  await render('Owner', configurationPage)
+  await type('Tags', 'mine')
+  await click('Save')
+  await vi.waitFor(() =>
+    expect(conflict()?.textContent).toContain('Somebody changed this to “theirs”'),
+  )
+  expect(tagsField()?.value).toBe('mine')
+  await click('Save')
+  expect(sent).toHaveLength(1)
 
-  expect(container.textContent).toContain('The instance changed since revision 1')
-  expect(container.textContent).toContain('Server tags: theirs · Your tags: mine.')
-  expect(button('Save tags')?.disabled).toBe(true)
-
-  await click('Keep my tags')
-  await click('Save tags')
+  await click('Keep mine')
+  await click('Save')
   expect(sent).toEqual([
     { ifMatch: '"instance.1"', body: { tags: ['mine'] } },
     { ifMatch: '"instance.2"', body: { tags: ['mine'] } },
   ])
-  expect(container.textContent).not.toContain('Your tags are not saved yet')
 })
+
+it.each([
+  ['Viewer', {}, 'Your access does not allow changing these settings.'],
+  ['Owner', { placement: null }, 'vPole knows no deployment of this instance'],
+  ['Owner', { gitOps: 'owned' }, 'Git manages this configuration.'],
+  ['Owner', { lifecycle: 'Deleting' }, 'The time to restore this instance is over.'],
+] as const)(
+  'shows the settings to %s with %j, and says why nothing changes',
+  async (role, state, why) => {
+    instanceOverride = { placement: deployed, tags: ['kept'], ...state }
+    if ('gitOps' in state) {
+      instanceOverride = { placement: deployed, tags: ['kept'] }
+      ownedBy = {
+        sourceId: 'source',
+        sourceUrl: 'https://github.com/example/infra',
+        blocker: null,
+        pendingRemoval: false,
+        configurationApplied: true,
+      }
+    }
+    await render(role, configurationPage)
+    expect(container.textContent).toContain(why)
+    expect(container.textContent).toContain('kept')
+    expect(container.textContent).toContain('Single node')
+    expect(tagsField()).toBeUndefined()
+  },
+)
 
 it('restores the version that the page showed and says when somebody else changed it', async () => {
   const deleting = {
@@ -471,12 +773,12 @@ it('restores the version that the page showed and says when somebody else change
   await render('Owner')
   await click('Restore instance')
   expect(container.textContent).toContain('Its connections do not come back')
-  await click('Restore', document)
+  await click('Restore instance', document)
   expect(container.textContent).toContain('The instance changed after this page loaded it')
   expect(document.querySelector('[role="dialog"]')).toBeNull()
 
   await click('Restore instance')
-  await click('Restore', document)
+  await click('Restore instance', document)
   expect(sent).toEqual(['"instance.1"', '"instance.2"'])
 })
 
@@ -523,32 +825,32 @@ it('confirms the connections and the version on the screen, and shows what chang
     return answers[sent.length - 1]()
   }
   await render('Owner')
-  await click('Delete instance')
+  await openDeletion()
   expect(dialogText()).toContain('uploads · checkout → media')
   expect(dialogText()).toContain('and 2 connections in groups you cannot see.')
   expect(dialogText()).toContain('A restore does not bring connections back.')
 
-  await click('Delete', container.querySelector('dialog')!)
+  await click('Delete SeaweedFS', container.querySelector('dialog')!)
   expect(dialogText()).toContain('The connections changed')
   expect(dialogText()).toContain('exports · checkout → media')
 
-  await click('Delete', container.querySelector('dialog')!)
+  await click('Delete SeaweedFS', container.querySelector('dialog')!)
   expect(dialogText()).toContain('SeaweedFS changed')
 
-  await click('Delete', container.querySelector('dialog')!)
+  await click('Delete SeaweedFS', container.querySelector('dialog')!)
   expect(sent).toEqual([
     ['DELETE', 'first', '"instance.1"'],
     ['DELETE', 'second', '"instance.1"'],
     ['DELETE', 'second', '"instance.2"'],
   ])
   expect(container.querySelector('dialog')).toBeNull()
-  expect(button('Delete instance')).toBeUndefined()
+  expect(button('More actions')).toBeUndefined()
 })
 
 it('says that a prepared instance cannot be restored after its deletion', async () => {
   instanceOverride = { lifecycle: 'Prepared' }
   await render('Owner')
-  await click('Delete instance')
+  await openDeletion()
   expect(dialogText()).toContain('It is removed at once and cannot be restored.')
   expect(dialogText()).toContain('No connections use it.')
 })
@@ -557,18 +859,20 @@ it.each(['Deleting', 'Purging'])(
   'closes the deletion dialog for good when the instance becomes %s',
   async (lifecycle) => {
     await render('Owner')
-    await click('Delete instance')
+    await openDeletion()
     command = () => {
       instanceOverride = { revision: 2, lifecycle }
       return outdated()
     }
-    await click('Delete', container.querySelector('dialog')!)
+    await click('Delete SeaweedFS', container.querySelector('dialog')!)
     expect(container.querySelector('dialog')).toBeNull()
-    expect(container.textContent).toContain(lifecycle)
+    expect(container.querySelector('.resource-status .status')?.textContent).toBe('Deleting')
 
     instanceOverride = { revision: 3 }
-    await click('Refresh SeaweedFS')
-    expect(button('Delete instance')).toBeDefined()
+    await act(async () => {
+      await querySession.client.refetchQueries({ type: 'active' })
+    })
+    expect(button('More actions')).toBeDefined()
     expect(container.querySelector('dialog')).toBeNull()
   },
 )

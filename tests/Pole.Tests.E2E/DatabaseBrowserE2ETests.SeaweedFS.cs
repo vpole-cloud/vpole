@@ -42,8 +42,12 @@ public sealed partial class DatabaseBrowserE2ETests
             await page.MenuEntry("SeaweedFS").ClickAsync();
             var content = page.Locator("#app-content");
             ILocator Button(string label) => content.GetByRole(AriaRole.Button, new() { Name = label, Exact = true });
-            await Button("New storage").ClickAsync();
+
+            ILocator Link(string label) => content.GetByRole(AriaRole.Link, new() { Name = label, Exact = true });
+            // An empty list repeats the link of its heading.
+            await Link("New SeaweedFS").First.ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
+            await OpenMoreSettingsAsync(content, ct);
             await content.GetByLabel("Storage profile").SelectOptionAsync(placement.ProfileId);
             await content.GetByLabel("Name", new() { Exact = true }).FillAsync(name);
             var created = await page.RunAndWaitForResponseAsync(
@@ -53,6 +57,8 @@ public sealed partial class DatabaseBrowserE2ETests
             var id = (await created.JsonAsync())!.Value.GetProperty("seaweedFSId").GetString()!;
             resources.Defer("purge retained SeaweedFS instance", token => PurgeBrowserSeaweedFSAsync(id, token));
             await WaitForSeaweedFSAsync(id, ct);
+            await page.GetByTestId("section-links").GetByRole(AriaRole.Link, new() { Name = "Buckets" }).ClickAsync();
+            await Link("New bucket").First.ClickAsync();
             await content.GetByLabel("Bucket name").FillAsync("app-objects");
             var bucketResponse = await page.RunAndWaitForResponseAsync(
                 () => Button("Create bucket").ClickAsync(),
@@ -131,13 +137,13 @@ public sealed partial class DatabaseBrowserE2ETests
                 TimeSpan.FromMinutes(1),
                 "Rotated S3 key remained accepted.",
                 ct);
-            await Confirm("Delete bucket", "Delete", "DELETE", "");
-            await Confirm("Restore bucket", "Restore", "POST", "/restore");
+            await Confirm("Delete bucket", "Delete bucket", "DELETE", "");
+            await Confirm("Restore bucket", "Restore bucket", "POST", "/restore");
             await WaitForSeaweedFSAsync(id, ct);
             using (var result = await rotated.GetObjectAsync("app-objects", key, ct))
             using (var reader = new StreamReader(result.ResponseStream))
                 Assert.Equal(value, await reader.ReadToEndAsync(ct));
-            await Assertions.Expect(Button("Show bucket credentials")).ToBeVisibleAsync();
+            await Assertions.Expect(Button("Show credentials")).ToBeVisibleAsync();
         });
     }
 

@@ -5,13 +5,14 @@
 import { openCluster, pausedCluster } from '../test/cluster'
 import { act, useLayoutEffect, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useQuerySession, type QuerySession } from '../data/querySession'
 import { NewPostgresPage } from '../modules/postgres/NewPostgresPage'
 import { postgresModule } from '../modules/postgres/PostgresModule'
 import { resourceGroupsModule, storageModule } from '../modules/platform/PlatformModules'
 import { NewRedisPage } from '../modules/redis/NewRedisPage'
 import { redisModule } from '../modules/redis/RedisModule'
+import { NewSeaweedFSPage } from '../modules/seaweedfs/NewSeaweedFSPage'
 import { seaweedFSModule } from '../modules/seaweedfs/SeaweedFSModule'
 import type { AppModule } from '../shell/contracts'
 import { createAppRegistry } from '../shell/moduleRegistry'
@@ -41,7 +42,7 @@ function observed(module: AppModule, NewPage: ComponentType): AppModule {
 const registry = createAppRegistry([
   observed(postgresModule, NewPostgresPage),
   observed(redisModule, NewRedisPage),
-  seaweedFSModule,
+  observed(seaweedFSModule, NewSeaweedFSPage),
   resourceGroupsModule,
   storageModule,
 ])
@@ -62,10 +63,6 @@ let answers: Record<string, (query: URLSearchParams) => Response | Promise<Respo
 let sent: unknown[]
 const requests = strictFetch()
 
-// The pages load on demand. On a busy computer the first load alone can take longer than `open` waits.
-beforeAll(async () => {
-  await import('../modules/seaweedfs/SeaweedFSView')
-}, 60_000)
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   localStorage.clear()
@@ -140,7 +137,7 @@ async function open(path: string, isPlatformAdmin = false) {
   )
   await vi.waitFor(async () => {
     await act(async () => {})
-    expect(field('Compute profile')).toBeTruthy()
+    expect(field('Resource group')).toBeTruthy()
     expect(container.textContent).not.toContain('Loading choices…')
   })
 }
@@ -296,7 +293,7 @@ describe.each(forms)('$resource form', ({ path, resource, create }) => {
   })
 })
 
-describe.each(forms)('sending the $resource form', ({ path, resource, create }) => {
+describe.each(forms)('sending the $resource form', ({ path, create }) => {
   const complete = async () => {
     await fill('Name', 'orders')
   }
@@ -331,7 +328,7 @@ describe.each(forms)('sending the $resource form', ({ path, resource, create }) 
     answers['/isolation-scopes'] = () => jsonResponse([scope('main', true), scope('other', false)])
     await open(path)
     await complete()
-    if (resource !== 'SeaweedFS') await moreSettings()
+    await moreSettings()
     await select('Isolation scope', 'other')
     answers['/isolation-scopes'] = () => jsonResponse([scope('main', true)])
     await refresh()
@@ -436,8 +433,11 @@ describe('other requirements', () => {
     const openWithClusters = async (clusters: unknown[]) => {
       answers['/managed-database-candidates'] = () => jsonResponse(clusters)
       await open('/seaweedfs/new')
-      await select('Deployment mode', 'Replicated')
-      await select('Filer metadata storage', 'existing')
+      await act(async () =>
+        container.querySelector<HTMLInputElement>('[value=Replicated]')!.click(),
+      )
+      await moreSettings()
+      await select('Metadata of the files', 'existing')
     }
 
     it.each([

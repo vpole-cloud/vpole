@@ -1,8 +1,9 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { rotatePostgresPassword, validationMessage } from '../../api'
+import { useForgetOnLeave } from '../../hooks/useForgetOnLeave'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useAppServices } from '../../shell/AppContext'
@@ -42,21 +43,11 @@ export function PostgresCredentials({
     onDirtyChange(Boolean(password))
     return () => onDirtyChange(false)
   }, [password, onDirtyChange])
-  useEffect(() => {
-    const hide = () => {
-      setPassword('')
-      setConfirming(false)
-    }
-    const hidden = () => {
-      if (document.visibilityState === 'hidden') hide()
-    }
-    window.addEventListener('blur', hide)
-    document.addEventListener('visibilitychange', hidden)
-    return () => {
-      window.removeEventListener('blur', hide)
-      document.removeEventListener('visibilitychange', hidden)
-    }
+  const forget = useCallback(() => {
+    setPassword('')
+    setConfirming(false)
   }, [])
+  useForgetOnLeave(forget)
   return (
     <section className="panel">
       <div className="panel__header">

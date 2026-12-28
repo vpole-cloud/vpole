@@ -102,12 +102,16 @@ public sealed partial class DatabaseBrowserE2ETests
             await page.MenuEntry("SeaweedFS").ClickAsync();
             var content = page.Locator("#app-content");
             ILocator Button(string label) => content.GetByRole(AriaRole.Button, new() { Name = label, Exact = true });
-            await Button("New storage").ClickAsync();
+
+            ILocator Link(string label) => content.GetByRole(AriaRole.Link, new() { Name = label, Exact = true });
+            // An empty list repeats the link of its heading.
+            await Link("New SeaweedFS").First.ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
+            await OpenMoreSettingsAsync(content, ct);
             await content.GetByLabel("Storage profile").SelectOptionAsync(placement.ProfileId);
             await content.GetByLabel("Name", new() { Exact = true }).FillAsync(name);
-            await content.GetByLabel("Deployment mode").SelectOptionAsync("Replicated");
-            await content.GetByLabel("Filer metadata storage").SelectOptionAsync("existing");
+            await content.GetByRole(AriaRole.Radio, new() { Name = "Replicated" }).CheckAsync();
+            await content.GetByLabel("Metadata of the files").SelectOptionAsync("existing");
             var selector = content.GetByLabel("PostgreSQL cluster", new() { Exact = true });
             await Assertions.Expect(selector.Locator($"option[value='{postgresId}']")).ToHaveCountAsync(1);
             await selector.SelectOptionAsync(postgresId);

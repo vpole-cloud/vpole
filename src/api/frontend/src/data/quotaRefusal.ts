@@ -10,6 +10,7 @@ const quotas: Record<string, { name: string; unit: string }> = {
   StorageGb: { name: 'storage', unit: 'GiB' },
   PostgresClusterCount: { name: 'PostgreSQL databases', unit: 'databases' },
   RedisServiceCount: { name: 'Redis services', unit: 'services' },
+  SeaweedFSServiceCount: { name: 'SeaweedFS instances', unit: 'instances' },
 }
 
 /**
