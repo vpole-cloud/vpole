@@ -342,6 +342,15 @@ test('autoscaling decides the number of instances', async ({ page, api }) => {
   expect(api.requestsTo('PUT', address)[0].body).toMatchObject({ spec: { autoscaling } })
 })
 
+test('autoscaling with one possible number names it once', async ({ page, api }) => {
+  const autoscaling = { ...base.spec.autoscaling, minReplicas: 3, maxReplicas: 3 }
+  world(api, { ...checkout, spec: { ...checkout.spec, autoscaling } })
+  await page.goto(settingsPage)
+  await expect(
+    page.getByText('3. Autoscaling sets the number, so it cannot change here.', { exact: true }),
+  ).toBeVisible()
+})
+
 /** The service is built from a repository. */
 const builtFromSource = (api: FakePoleApi) => {
   const repository = sourceRepository({
@@ -455,7 +464,7 @@ test('a deployment asks first while changes are not saved, and keeps them', asyn
   await expect(page.getByRole('dialog')).toContainText('The unsaved changes on Configuration')
 })
 
-test('a hostname that is not attached yet survives the save of the settings', async ({
+test('an address that is not added yet survives the save of the settings', async ({
   page,
   api,
 }) => {
@@ -466,14 +475,20 @@ test('a hostname that is not attached yet survives the save of the settings', as
     return { status: 202, body: { id: open.id, resourceRevision: 2, placement: open.placement } }
   })
   await page.goto(settingsPage)
-  await page.getByLabel('Hostname label').fill('shop')
+  await page.getByRole('button', { name: 'Add an address' }).click()
+  await page
+    .getByRole('group', { name: 'New address' })
+    .getByLabel('Name', { exact: true })
+    .fill('shop')
   // The bar names only what its button saves.
   await expect(page.locator('.save-bar')).toHaveCount(0)
   await page.getByLabel('Tag').fill('next')
   await expect(page.locator('.save-bar')).toContainText('1 change Tag from')
   await saveButton(page).click()
   await expect(page.getByText('The changes of checkout are saved and roll out now.')).toBeVisible()
-  await expect(page.getByLabel('Hostname label')).toHaveValue('shop')
+  await expect(
+    page.getByRole('group', { name: 'New address' }).getByLabel('Name', { exact: true }),
+  ).toHaveValue('shop')
   await expect(
     page.getByTestId('section-links').getByRole('link', { name: 'Configuration' }),
   ).toContainText('unsaved changes')

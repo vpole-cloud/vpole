@@ -80,7 +80,7 @@ test('hostnames refresh without the domain hints that need a tenant-wide role', 
   await page.clock.install()
 
   await page.goto(`/web-services/${own.id}/configuration`)
-  await expect(page.getByRole('heading', { name: 'Domains and hostnames' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Domains', exact: true })).toBeVisible()
   await expect.poll(reads).toBeGreaterThan(0)
   await page.clock.runFor(5000)
   const before = reads()

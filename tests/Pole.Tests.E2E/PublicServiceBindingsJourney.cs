@@ -468,50 +468,13 @@ public sealed class PublicServiceBindingsJourney(
         await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = domain, Exact = true })
             .WaitForAsync();
         await page.GotoAsync(fixture.ConsoleUrl("web-services", appId, "configuration"));
-        await content.GetByRole(
-                AriaRole.Heading,
-                new LocatorGetByRoleOptions { Name = "Domains and hostnames", Exact = true })
-            .WaitForAsync();
-        await content.GetByLabel("Reserved zone", new LocatorGetByLabelOptions { Exact = true })
-            .SelectOptionAsync(zoneId);
-        await content.GetByLabel("Binding technical name", new LocatorGetByLabelOptions { Exact = true })
-            .FillAsync(aliasTechnicalName);
-        await content.GetByLabel("Hostname label", new LocatorGetByLabelOptions { Exact = true }).FillAsync("api");
-        await Assertions.Expect(
-                content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Attach alias", Exact = true }))
-            .ToBeEnabledAsync();
-        var attachRequestsStarted = 0;
-        page.Request += (_, request) =>
-        {
-            if (request.Method == "POST" &&
-                new Uri(request.Url).AbsolutePath.EndsWith("/hostnames", StringComparison.Ordinal))
-                Interlocked.Increment(ref attachRequestsStarted);
-        };
-        IResponse attached;
-        try
-        {
-            attached = await page.RunAndWaitForResponseAsync(
-                () => content.GetByRole(
-                        AriaRole.Button,
-                        new LocatorGetByRoleOptions { Name = "Attach alias", Exact = true })
-                    .ClickAsync(),
-                response => response.Request.Method == "POST" &&
-                    new Uri(response.Url).AbsolutePath.EndsWith("/hostnames", StringComparison.Ordinal));
-        }
-        catch (Exception failure) when (failure is TimeoutException or PlaywrightException)
-        {
-            // Record only a count: headers and mutation payloads may contain private data.
-            throw new InvalidOperationException(
-                $"The domain alias submit did not receive its awaited response. Matching requests started: {Volatile.Read(ref attachRequestsStarted)}.",
-                failure);
-        }
-
-        Assert.Equal(202, attached.Status);
+        await AddAddressAsync(page, zoneId, "api", aliasTechnicalName);
         await page.ReloadAsync();
-        await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = "api." + domain, Exact = true })
+        var domains = page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "Domains", Exact = true });
+        await domains.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "api." + domain, Exact = true })
             .WaitForAsync();
-        await content.GetByText(aliasTechnicalName, new LocatorGetByTextOptions { Exact = true }).WaitForAsync();
-        await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Domains and hostnames");
+        await domains.GetByText($"Technical name {aliasTechnicalName}.").WaitForAsync();
+        await BrowserWorkspaceReadiness.AssertAsync(page, appId, "Domains");
         await page.GotoAsync(fixture.ConsoleUrl("domains", zoneId));
         await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = appName, Exact = true })
             .WaitForAsync();
@@ -525,45 +488,16 @@ public sealed class PublicServiceBindingsJourney(
         await BrowserWorkspaceReadiness.AssertAsync(page, zoneId, domain);
         await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = appName, Exact = true })
             .ClickAsync();
-        await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Change alias", Exact = true })
-            .ClickAsync();
-        await content.GetByLabel("Binding technical name", new LocatorGetByLabelOptions { Exact = true })
-            .FillAsync(replacementTechnicalName);
-        await content.GetByLabel("Hostname label", new LocatorGetByLabelOptions { Exact = true }).FillAsync("next");
-        await Assertions.Expect(
-                content.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Replace alias", Exact = true }))
-            .ToBeEnabledAsync();
-        var detached = await page.RunAndWaitForResponseAsync(
-            () => content.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Replace alias", Exact = true })
-                .ClickAsync(),
-            response => response.Request.Method == "DELETE" &&
-                new Uri(response.Url).AbsolutePath.Contains("/hostnames/", StringComparison.Ordinal));
-        Assert.Equal(202, detached.Status);
+        // Another address replaces the first one: add the new one, then remove the old one.
+        await AddAddressAsync(page, zoneId, "next", replacementTechnicalName);
+        await RemoveAddressAsync(page, "api." + domain, stays: "next." + domain);
         await page.ReloadAsync();
-        await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = "next." + domain, Exact = true })
-            .WaitForAsync();
-        await content.GetByText(replacementTechnicalName, new LocatorGetByTextOptions { Exact = true }).WaitForAsync();
+        await domains.GetByText($"Technical name {replacementTechnicalName}.").WaitForAsync();
         Assert.Equal(
             0,
-            await content.GetByText(aliasTechnicalName, new LocatorGetByTextOptions { Exact = true }).CountAsync());
-        Assert.Equal(
-            0,
-            await content.GetByRole(
-                    AriaRole.Heading,
-                    new LocatorGetByRoleOptions { Name = "api." + domain, Exact = true })
+            await domains.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "api." + domain, Exact = true })
                 .CountAsync());
-        await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Detach alias", Exact = true })
-            .ClickAsync();
-        await page.GetByRole(AriaRole.Dialog)
-            .GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Detach alias", Exact = true })
-            .ClickAsync();
-        await Assertions.Expect(
-                content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Detach alias", Exact = true }))
-            .ToHaveCountAsync(0);
+        await RemoveAddressAsync(page, "next." + domain, stays: null);
         Assert.Equal(appId, Text(await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{appId}", null, ct), "id"));
         await page.GotoAsync(fixture.ConsoleUrl("domains", zoneId));
         await Assertions.Expect(
@@ -571,6 +505,76 @@ public sealed class PublicServiceBindingsJourney(
                     AriaRole.Button,
                     new LocatorGetByRoleOptions { Name = "Remove reservation", Exact = true }))
             .ToBeEnabledAsync();
+    }
+
+    private static async Task AddAddressAsync(
+        IPage page,
+        string zoneId,
+        string name,
+        string technicalName)
+    {
+        var domains = page.GetByRole(AriaRole.Region, new PageGetByRoleOptions { Name = "Domains", Exact = true });
+        await domains.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Add an address", Exact = true })
+            .ClickAsync();
+        var address = domains.GetByRole(
+            AriaRole.Group,
+            new LocatorGetByRoleOptions { Name = "New address", Exact = true });
+        await address.GetByLabel("Name", new LocatorGetByLabelOptions { Exact = true }).FillAsync(name);
+        await address.GetByLabel("Zone", new LocatorGetByLabelOptions { Exact = true }).SelectOptionAsync(zoneId);
+        await address.GetByLabel("Technical name", new LocatorGetByLabelOptions { Exact = true })
+            .FillAsync(technicalName);
+        var requestsStarted = 0;
+        page.Request += (_, request) =>
+        {
+            if (request.Method == "POST" &&
+                new Uri(request.Url).AbsolutePath.EndsWith("/hostnames", StringComparison.Ordinal))
+                Interlocked.Increment(ref requestsStarted);
+        };
+        IResponse added;
+        try
+        {
+            added = await page.RunAndWaitForResponseAsync(
+                () => address.GetByRole(
+                        AriaRole.Button,
+                        new LocatorGetByRoleOptions { Name = "Add address", Exact = true })
+                    .ClickAsync(),
+                response => response.Request.Method == "POST" &&
+                    new Uri(response.Url).AbsolutePath.EndsWith("/hostnames", StringComparison.Ordinal));
+        }
+        catch (Exception failure) when (failure is TimeoutException or PlaywrightException)
+        {
+            // Record only a count: headers and mutation payloads may contain private data.
+            throw new InvalidOperationException(
+                $"The new address did not receive its awaited response. Matching requests started: {Volatile.Read(ref requestsStarted)}.",
+                failure);
+        }
+
+        Assert.Equal(202, added.Status);
+        await Assertions.Expect(address).ToHaveCountAsync(0);
+    }
+
+    /// <param name="stays">Another address that the question has to name, when the test knows one.</param>
+    private static async Task RemoveAddressAsync(
+        IPage page,
+        string hostname,
+        string? stays)
+    {
+        var remove = page.GetByRole(
+            AriaRole.Button,
+            new PageGetByRoleOptions { Name = $"Remove {hostname}", Exact = true });
+        await remove.ClickAsync();
+        var question = page.GetByRole(AriaRole.Dialog);
+        if (stays is not null)
+            await question.GetByText(stays, new LocatorGetByTextOptions { Exact = true }).WaitForAsync();
+        var removed = await page.RunAndWaitForResponseAsync(
+            () => question.GetByRole(
+                    AriaRole.Button,
+                    new LocatorGetByRoleOptions { Name = "Remove address", Exact = true })
+                .ClickAsync(),
+            response => response.Request.Method == "DELETE" &&
+                new Uri(response.Url).AbsolutePath.Contains("/hostnames/", StringComparison.Ordinal));
+        Assert.Equal(202, removed.Status);
+        await Assertions.Expect(remove).ToHaveCountAsync(0);
     }
 
     private static string Text(JsonElement value, string property) => value.GetProperty(property).GetString()!;

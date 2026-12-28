@@ -131,13 +131,62 @@ summary + .web-service-facts {
 .web-service-configuration > p {
   margin: 0;
 }
-.web-service-configuration__domains {
+.service-domains {
   display: grid;
   gap: var(--space-3);
-  margin-top: var(--space-4);
+  justify-items: start;
 }
-.web-service-configuration__domains > :is(h2, p) {
+.service-domains > * {
+  max-width: 100%;
   margin: 0;
+}
+.service-domains__list,
+.service-domains__new {
+  width: 100%;
+}
+.service-domains__list {
+  padding: 0;
+  list-style: none;
+}
+.service-domains__list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding-block: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.service-domains__list > li:first-child {
+  padding-top: 0;
+}
+.service-domains__list > li + li {
+  border-top: 1px solid var(--color-line);
+}
+.service-domains__list > li > div {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.service-domains__list > li > div > a {
+  font-weight: 500;
+}
+.service-domains__list p {
+  margin: 0;
+  color: var(--color-text-soft);
+}
+.service-domains__new {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner);
+}
+.service-domains__new > * {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-wrap: anywhere;
 }
 /* Groups of fields that each start with a heading */
 .create-more {
@@ -191,6 +240,10 @@ fieldset.source-setup {
 }
 .variable-row :is(input, textarea) {
   font-family: var(--font-code);
+}
+.variable-row :is(input, textarea)::placeholder {
+  color: var(--color-text-soft);
+  opacity: 1;
 }
 .variable-row textarea {
   min-height: 0;

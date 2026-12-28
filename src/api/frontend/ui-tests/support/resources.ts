@@ -506,11 +506,11 @@ export const domainZone = {
   tenantId: 'tenant-a',
   label: 'Customer domains',
   domain: 'apps.' + 'customer-'.repeat(4) + 'example.com',
-  kind: 'Delegated',
+  kind: 'managed-reservation',
   revision: 1,
   createdAtUtc: created,
   updatedAtUtc: created,
-  technicalName: null,
+  technicalName: 'customer-domains',
   gitOps: null,
 }
 
@@ -527,9 +527,9 @@ export const hostnameBinding = (
   resourceDeploymentId: deployment.deploymentId,
   relativeName: service.name,
   hostname: `${service.name}.${domainZone.domain}`,
-  kind: 'Custom',
+  kind: 'custom',
   createdAtUtc: created,
-  technicalName: null,
+  technicalName: `${service.name}-address`,
 })
 
 /** `hostnameBinding` as the zone lists it, with the web service that claims it. */

@@ -1171,7 +1171,7 @@ form:not([class]) > * + * {
   align-items: start;
   justify-items: start;
 }
-.settings-section__fields > * {
+.settings-section__fields > :not(dialog) {
   width: 100%;
 }
 .settings-section__fields > .button {
