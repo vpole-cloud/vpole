@@ -43,6 +43,10 @@ export function LogOutput({
   const settled = useRef(settle)
   useLayoutEffect(() => {
     settled.current = settle
+    // The page can draw before it hears of a scroll. Shorter output moves the view up too, but only to its end:
+    // the browser does not hold a line in place while the view follows, see log.css.
+    if (box.current && box.current.scrollTop < place.current && fromEnd(box.current) >= 1)
+      atEnd.current = false
     settle()
     onFollow?.(growing && atEnd.current)
   })
@@ -58,7 +62,7 @@ export function LogOutput({
       {/* A keyboard has to reach the box to scroll it. New lines are not read out: there can be many. */}
       <div
         ref={box}
-        className="log__output"
+        className={`log__output${growing && !away ? ' log__output--following' : ''}`}
         role="log"
         aria-live="off"
         aria-label={label}

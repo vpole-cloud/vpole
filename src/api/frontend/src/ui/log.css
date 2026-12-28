@@ -18,6 +18,11 @@
   font-size: var(--text-small);
   line-height: 1.6;
 }
+.log__output--following {
+  /* Otherwise the browser holds the lines on the screen in place when old ones leave, and new ones stay below.
+     A reader who scrolled up needs that. */
+  overflow-anchor: none;
+}
 .log__line {
   display: flex;
   gap: var(--space-3);

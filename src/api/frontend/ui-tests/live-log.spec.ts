@@ -63,6 +63,35 @@ test('new lines never move a reader who scrolled up', async ({ page, api }) => {
   await expect(output.getByText('one more')).toBeInViewport()
 })
 
+test('the output follows its end while the oldest lines leave the view', async ({ page, api }) => {
+  const { logs } = deploymentsOf(api, 'succeeded')
+  const log = await openLogStreams(page)
+  await page.goto(logs)
+  // The view keeps 2000 lines. The old ones are higher than the new ones, so the output becomes shorter.
+  const long = requests(2000).map((line) => line + ' word'.repeat(40))
+  for (let sent = 0; sent < long.length; sent += 50)
+    await log.write(logLines(long.slice(sent, sent + 50), sent))
+  const output = page.getByRole('log')
+  const newest = page.getByRole('button', { name: 'Go to the newest lines' })
+  await expect(output.getByText('GET /cart/1999 ')).toBeInViewport()
+  for (let part = 0; part < 5; part++) {
+    await log.write(logLines([`first ${part}`, ...requests(40), `last ${part}`], 2000 + part * 50))
+    await expect(output.getByText(`last ${part}`)).toBeInViewport()
+    await expect(newest).toHaveCount(0)
+  }
+  // The first one of the start is gone.
+  await expect(output.getByText('GET /cart/0 ')).toHaveCount(5)
+
+  // Who scrolled up keeps the lines that they read, also when older ones leave.
+  await output.evaluate((box) => (box.scrollTop -= 200))
+  await expect(newest).toBeVisible()
+  const read = output.getByText('last 3')
+  const before = (await read.boundingBox())!.y
+  await log.write(logLines([...requests(40), 'after the reader left'], 3000))
+  await expect(output.getByText('after the reader left')).toHaveCount(1)
+  expect(Math.abs((await read.boundingBox())!.y - before)).toBeLessThan(2)
+})
+
 test('Pause frees the stream, and Continue shows where lines may be missing', async ({
   page,
   api,
