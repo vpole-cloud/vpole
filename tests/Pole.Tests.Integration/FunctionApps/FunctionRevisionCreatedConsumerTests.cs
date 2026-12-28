@@ -1425,6 +1425,10 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             return ApplyResult;
         }
 
+        public Task<bool> IsWaitingForNetworkPolicyAsync(
+            FunctionRevisionInKubernetes revision,
+            CancellationToken cancellationToken = default) => Task.FromResult(false);
+
         public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -1472,6 +1476,10 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         public Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default) => inner.ApplyAsync(revision, cancellationToken);
+
+        public Task<bool> IsWaitingForNetworkPolicyAsync(
+            FunctionRevisionInKubernetes revision,
+            CancellationToken cancellationToken = default) => Task.FromResult(false);
 
         public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
             FunctionRevisionInKubernetes revision,

@@ -77,6 +77,14 @@ public static class NetworkPolicyWait
         return [container];
     }
 
+    /// <summary>
+    ///     Whether the wait holds the pod now. That includes a wait that cannot run, for example because the cluster
+    ///     cannot load its image: the tenant has no part in either.
+    /// </summary>
+    public static bool Holds(V1Pod pod) => pod.Metadata.DeletionTimestamp is null &&
+        pod.Status?.InitContainerStatuses?.Any(status =>
+            status.Name == WorkloadContainer && status.State?.Terminated is not { ExitCode: 0 }) == true;
+
     /// <param name="name">The name of the container, which no other container of the pod may have.</param>
     /// <param name="image">An image with BusyBox.</param>
     public static V1Container Container(string name, string image) => new()

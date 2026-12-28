@@ -54,6 +54,11 @@ public interface IFunctionRevisionKubernetesManager
     Task<FunctionReplicaStateOutcome> ReadReplicaStateAsync(
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Only for the message of a failed start, so false also when Kubernetes gives no answer.</summary>
+    Task<bool> IsWaitingForNetworkPolicyAsync(
+        FunctionRevisionInKubernetes revision,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed record FunctionRevisionKubernetesMutationCompleted;
@@ -425,6 +430,29 @@ public sealed class FunctionRevisionKubernetesManager(
         catch (Exception exception)
         {
             return FunctionRevisionKubernetesFailures.Classify("Unable to read the Function revision", exception);
+        }
+    }
+
+    public async Task<bool> IsWaitingForNetworkPolicyAsync(
+        FunctionRevisionInKubernetes revision,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var clientResult = await ResolveKubernetesAsync(revision.Placement.DeploymentTargetId, cancellationToken);
+            if (clientResult is not IKubernetes kubernetes)
+                return false;
+            var pods = await kubernetes.CoreV1.ListNamespacedPodAsync(
+                revision.Namespace,
+                labelSelector: revision.PodSelector,
+                limit: KubernetesWorkloadObservation.MaximumPods,
+                cancellationToken: cancellationToken);
+            return pods.Items?.Any(NetworkPolicyWait.Holds) == true;
+        }
+        catch (Exception exception) when (exception is OperationCanceledException ||
+                                          FunctionRevisionKubernetesFailures.IsKubernetesFailure(exception))
+        {
+            return false;
         }
     }
 

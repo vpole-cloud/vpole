@@ -117,6 +117,52 @@ public sealed class KubernetesWorkloadObservationTests
         }
     }
 
+    public static TheoryData<V1ContainerState, bool> WaitStates { get; } = new()
+    {
+        { new V1ContainerState { Running = new V1ContainerStateRunning() }, true },
+        // The image of vPole and not the one of the tenant.
+        { new V1ContainerState { Waiting = new V1ContainerStateWaiting { Reason = "ImagePullBackOff" } }, true },
+        { new V1ContainerState { Terminated = new V1ContainerStateTerminated { ExitCode = 1, Reason = "Error" } }, true },
+        {
+            new V1ContainerState { Terminated = new V1ContainerStateTerminated { ExitCode = 0, Reason = "Completed" } },
+            false
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(WaitStates))]
+    public void Wait_for_the_network_policy_is_the_reason_of_a_pod_and_never_its_own_state(
+        V1ContainerState state,
+        bool waits)
+    {
+        var pod = Pod("current", "pod", "replica", 2);
+        pod.Status = new V1PodStatus
+        {
+            Phase = "Pending",
+            InitContainerStatuses =
+            [
+                new V1ContainerStatus { Name = NetworkPolicyWait.WorkloadContainer, State = state, RestartCount = 3 },
+            ],
+            ContainerStatuses =
+            [
+                new V1ContainerStatus
+                {
+                    Name = "application",
+                    State = new V1ContainerState
+                        { Waiting = new V1ContainerStateWaiting { Reason = "PodInitializing" } },
+                    RestartCount = 1,
+                },
+            ],
+        };
+
+        var summary = KubernetesWorkloadObservation.SummarizePod(pod, currentGeneration: true);
+
+        Assert.Equal(
+            waits ? ["WaitingForNetworkPolicy", "PodInitializing"] : ["PodInitializing"],
+            summary.Reasons);
+        Assert.Equal(1, summary.RestartCount);
+    }
+
     [Fact]
     public async Task Each_pod_names_the_release_of_its_own_replica_set()
     {

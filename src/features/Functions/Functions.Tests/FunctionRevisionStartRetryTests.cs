@@ -185,6 +185,10 @@ public sealed class FunctionRevisionStartRetryTests
                 "functions",
                 "507f1f77bcf86cd799439044"));
 
+        public Task<bool> IsWaitingForNetworkPolicyAsync(
+            FunctionRevisionInKubernetes revision,
+            CancellationToken cancellationToken = default) => Task.FromResult(false);
+
         public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();

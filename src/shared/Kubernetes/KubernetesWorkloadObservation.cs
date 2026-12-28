@@ -16,12 +16,16 @@ public static class KubernetesWorkloadObservation
     public const int MaximumPods = 100;
     private const string PodTemplateHashLabel = "pod-template-hash";
     private const string ControllerRevisionLabel = "controller-revision-hash";
+    private const string WaitFieldPath = "spec.initContainers{" + NetworkPolicyWait.WorkloadContainer + "}";
 
     /// <summary>The image would run as root, which runtime cells do not allow.</summary>
     public const string ImageRunsAsRoot = "ImageRunsAsRoot";
 
     /// <summary>The image names its user, so Kubernetes cannot verify that it is not root.</summary>
     public const string ImageUserNotNumeric = "ImageUserNotNumeric";
+
+    /// <summary>The pod waits for its network policy, so nothing of the tenant runs in it yet.</summary>
+    public const string WaitingForNetworkPolicy = "WaitingForNetworkPolicy";
 
     private static readonly HashSet<string> SafeReasons = new(StringComparer.Ordinal)
     {
@@ -31,7 +35,7 @@ public static class KubernetesWorkloadObservation
         "FailedAttachVolume", "BackOff", "Unhealthy", "Failed", "FailedCreate", "FailedUpdate",
         "ProgressDeadlineExceeded", "ReplicaFailure", "Evicted", "Unschedulable", "ContainersNotReady",
         "FailedCreatePodSandBox", "FailedToRetrieveImagePullSecret", "InvalidImageName", "NodeLost", "DeadlineExceeded",
-        ImageRunsAsRoot, ImageUserNotNumeric,
+        ImageRunsAsRoot, ImageUserNotNumeric, WaitingForNetworkPolicy,
     };
 
     public static string SafeReason(string? reason) =>
@@ -303,7 +307,9 @@ public static class KubernetesWorkloadObservation
                     recent.Items
                         .Where(item => item.InvolvedObject.Uid == uid && item.Type == "Warning")
                         .Select(item => new ObservedWorkloadEvent(
-                            SafeReason(item.Reason, item.Message),
+                            item.InvolvedObject.FieldPath == WaitFieldPath
+                                ? WaitingForNetworkPolicy
+                                : SafeReason(item.Reason, item.Message),
                             item.Count ?? 1,
                             item.LastTimestamp ?? item.EventTime)));
             }
@@ -338,15 +344,17 @@ public static class KubernetesWorkloadObservation
 
     public static ObservedWorkloadPod SummarizePod(V1Pod pod, bool currentGeneration)
     {
+        // The tenant can change nothing about the wait of vPole, so its own states and restarts would only mislead.
         var containers = (pod.Status?.ContainerStatuses ?? []).Concat(pod.Status?.InitContainerStatuses ?? [])
+            .Where(container => container.Name != NetworkPolicyWait.WorkloadContainer)
             .ToArray();
         var ready = pod.Metadata.DeletionTimestamp is null && pod.Status?.Phase == "Running" &&
             pod.Status.Conditions?.Any(condition => condition.Type == "Ready" && condition.Status == "True") == true &&
             pod.Status.ContainerStatuses?.Count > 0 && pod.Status.ContainerStatuses.All(container => container.Ready);
-        var reasons = containers
-            .Select(container => container.State?.Waiting is { Reason: not null } waiting
+        var reasons = new[] { NetworkPolicyWait.Holds(pod) ? WaitingForNetworkPolicy : null }
+            .Concat(containers.Select(container => container.State?.Waiting is { Reason: not null } waiting
                 ? SafeReasonOrNull(waiting.Reason, waiting.Message)
-                : SafeReasonOrNull(container.State?.Terminated?.Reason ?? container.LastState?.Terminated?.Reason))
+                : SafeReasonOrNull(container.State?.Terminated?.Reason ?? container.LastState?.Terminated?.Reason)))
             .Concat(
                 pod.Status
                     ?.Conditions

@@ -27,6 +27,7 @@ public readonly record struct FunctionRevisionInKubernetes(
     public string ResourceName => BuildResourceName(App.Id, Revision.RevisionNumber);
     public string DeploymentName => ResourceName;
     public string ServiceName => $"{ResourceName}-agent";
+    public string PodSelector => string.Join(',', SelectorLabels().Select(pair => $"{pair.Key}={pair.Value}"));
 
     public static string BuildResourceName(string functionAppId, int revisionNumber)
     {

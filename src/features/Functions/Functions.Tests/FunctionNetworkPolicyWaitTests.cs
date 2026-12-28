@@ -151,6 +151,44 @@ public sealed class FunctionNetworkPolicyWaitTests
         Assert.Equal([Image], WaitImages(api, Active));
     }
 
+    [Fact]
+    public async Task Only_a_held_pod_of_this_revision_is_waiting()
+    {
+        var api = CreateApi(Active, Pending);
+        Assert.False(await Manager(api).IsWaitingForNetworkPolicyAsync(InKubernetes(Active)));
+
+        api.Seed(HeldPod(Pending));
+        Assert.False(await Manager(api).IsWaitingForNetworkPolicyAsync(InKubernetes(Active)));
+        Assert.True(await Manager(api).IsWaitingForNetworkPolicyAsync(InKubernetes(Pending)));
+
+        api.Fail(request => request.Is("list", "pods"), HttpStatusCode.Forbidden);
+        Assert.False(await Manager(api).IsWaitingForNetworkPolicyAsync(InKubernetes(Pending)));
+    }
+
+    private static V1Pod HeldPod(FunctionRevision revision) => new()
+    {
+        ApiVersion = "v1",
+        Kind = "Pod",
+        Metadata = new V1ObjectMeta
+        {
+            Name = $"{Name(revision)}-pod",
+            NamespaceProperty = Namespace,
+            Labels = InKubernetes(revision).ToDeployment().Spec.Template.Metadata.Labels,
+        },
+        Status = new V1PodStatus
+        {
+            Phase = "Pending",
+            InitContainerStatuses =
+            [
+                new V1ContainerStatus
+                {
+                    Name = NetworkPolicyWait.WorkloadContainer,
+                    State = new V1ContainerState { Running = new V1ContainerStateRunning() },
+                },
+            ],
+        },
+    };
+
     private static async Task ApplyAsync(FakeKubernetesApi api, bool enforcedFromPodStart)
     {
         IResourceDeploymentAdapter adapter = new FunctionResourceDeploymentAdapter(
