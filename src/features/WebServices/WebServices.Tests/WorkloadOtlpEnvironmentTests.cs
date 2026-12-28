@@ -28,10 +28,10 @@ public sealed class WorkloadOtlpEnvironmentTests
 
     [Theory]
     [InlineData("", Header)]
-    [InlineData("a=b", "a=b," + Header)]
-    [InlineData("a=b, ", "a=b," + Header)]
+    [InlineData(" ", Header)]
+    [InlineData("a=b,c=d", Header + ",a=b,c=d")]
     // Kubernetes expands $(NAME) here, and it does not in the ConfigMap that the value comes from.
-    [InlineData("a=$(HOME)$", "a=$$(HOME)$$," + Header)]
+    [InlineData("a=$(HOME)$", Header + ",a=$$(HOME)$$")]
     public void Own_headers_stay_beside_the_one_of_the_deployment(string headers, string expected)
     {
         Assert.Contains($"OTEL_EXPORTER_OTLP_HEADERS={expected}", Add(("OTEL_EXPORTER_OTLP_HEADERS", headers)));
@@ -53,7 +53,8 @@ public sealed class WorkloadOtlpEnvironmentTests
             environment.Select(variable => variable.Name));
         Assert.Same(headers.ValueFrom, environment[3].ValueFrom);
         Assert.Null(environment[4].ValueFrom);
-        Assert.Equal($"$(VPOLE_OTEL_EXPORTER_OTLP_HEADERS),{Header}", environment[4].Value);
+        // First, because the Secret can be empty, and the .NET SDK refuses an empty first entry.
+        Assert.Equal($"{Header},$(VPOLE_OTEL_EXPORTER_OTLP_HEADERS)", environment[4].Value);
     }
 
     [Fact]
@@ -75,9 +76,28 @@ public sealed class WorkloadOtlpEnvironmentTests
             ("OTEL_EXPORTER_OTLP_LOGS_HEADERS", "c=d"),
             ("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", "grpc"));
 
-        Assert.Contains($"OTEL_EXPORTER_OTLP_TRACES_HEADERS=a=b,{Header}", added);
+        Assert.Contains($"OTEL_EXPORTER_OTLP_TRACES_HEADERS={Header},a=b", added);
         Assert.DoesNotContain(added, variable => variable.Contains("_LOGS_", StringComparison.Ordinal));
         Assert.Contains($"OTEL_EXPORTER_OTLP_ENDPOINT={Http}", added);
+    }
+
+    [Fact]
+    public void A_signal_with_an_own_endpoint_keeps_the_default_protocol_of_its_sdk()
+    {
+        Assert.Equal(
+            [
+                $"OTEL_EXPORTER_OTLP_ENDPOINT={Http}", $"OTEL_EXPORTER_OTLP_HEADERS={Header}",
+                "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL=http/protobuf", $"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT={Grpc}",
+            ],
+            Add(
+                ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://collector.example:4317"),
+                ("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", "grpc")));
+        // A protocol for all signals is the choice of the user, also for this endpoint.
+        Assert.DoesNotContain(
+            Add(
+                ("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc"),
+                ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://collector.example:4317")),
+            variable => variable.Contains("PROTOCOL", StringComparison.Ordinal));
     }
 
     [Fact]

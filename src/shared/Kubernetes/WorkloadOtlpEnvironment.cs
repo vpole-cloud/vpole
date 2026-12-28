@@ -50,7 +50,10 @@ public sealed record WorkloadOtlpEnvironment(
 
         var added = new List<V1EnvVar>();
         var protocol = known.GetValueOrDefault(Prefix + Protocol);
-        if (protocol is null)
+        // A signal with an own endpoint and no protocol uses the default of its SDK, and a common one would replace that.
+        var perSignal = protocol is null && Signals.Any(signal =>
+            known.ContainsKey($"{Prefix}{signal}_{Endpoint}") && !known.ContainsKey($"{Prefix}{signal}_{Protocol}"));
+        if (protocol is null && !perSignal)
             added.Add(new V1EnvVar { Name = Prefix + Protocol, Value = Http });
         var grpc = protocol?.Value == Grpc;
         added.Add(new V1EnvVar { Name = Prefix + Endpoint, Value = Address(grpc) });
@@ -60,6 +63,8 @@ public sealed record WorkloadOtlpEnvironment(
             var prefix = $"{Prefix}{signal}_";
             if (known.ContainsKey(prefix + Endpoint))
                 continue;
+            if (perSignal && !known.ContainsKey(prefix + Protocol))
+                added.Add(new V1EnvVar { Name = prefix + Protocol, Value = Http });
             // The other protocol has another port, and a signal's own HTTP endpoint is used without adding a path.
             if (known.GetValueOrDefault(prefix + Protocol)?.Value is { } own && (own == Grpc) != grpc)
                 added.Add(
@@ -86,14 +91,17 @@ public sealed record WorkloadOtlpEnvironment(
         var headers = known.GetValueOrDefault(name);
         if (headers?.ValueFrom is { } reference)
         {
-            // Kubernetes joins the two values, so vPole does not have to read the Secret.
+            // Kubernetes joins the two values, so vPole does not have to read the Secret. When that is empty, the comma is
+            // at the end, where SDKs ignore it. An empty first entry stops an application with the .NET SDK.
             var helper = "VPOLE_" + name;
             yield return new V1EnvVar { Name = helper, ValueFrom = reference };
-            yield return new V1EnvVar { Name = name, Value = $"$({helper}),{header}" };
+            yield return new V1EnvVar { Name = name, Value = $"{header},$({helper})" };
             yield break;
         }
 
-        var value = headers?.Value?.TrimEnd(' ', ',');
-        yield return new V1EnvVar { Name = name, Value = string.IsNullOrEmpty(value) ? header : $"{value},{header}" };
+        yield return new V1EnvVar
+        {
+            Name = name, Value = string.IsNullOrWhiteSpace(headers?.Value) ? header : $"{header},{headers.Value}",
+        };
     }
 }

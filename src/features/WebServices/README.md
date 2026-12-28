@@ -272,14 +272,18 @@ When the cluster settings have the [network destination](../../../docs/deploymen
 
 They are there also without a telemetry destination, so that a new one restarts nothing. The user's own settings stay:
 
-| The user sets                       | vPole does                                                                                                   |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Headers, for all signals or for one | Appends its header. Headers from a Secret or a connection are joined by Kubernetes, vPole does not read them |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`       | Adds none of these variables                                                                                 |
-| An endpoint for one signal          | Leaves the variables of this signal alone                                                                    |
+| The user sets                       | vPole does                                                                                                                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Headers, for all signals or for one | Puts its header before them. Headers from a Secret are joined by Kubernetes, vPole does not read them                                                                           |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`       | Adds none of these variables                                                                                                                                                    |
+| A protocol from a Secret            | Uses the HTTP endpoint, because it cannot see the value. Set the protocol as plain text                                                                                         |
+| An endpoint for one signal          | Leaves this signal alone. Without a protocol for it or for all signals, vPole sets the protocol of the other signals one by one, so the SDK keeps its default for this endpoint |
 
 An application that sets headers in its code has to send this one too. It can read the value from the variable. A signal with an
 own endpoint also gets the header of vPole, unless it has own headers: the header is no secret.
+
+Not every SDK reads the variables for one signal. In .NET, `UseOtlpExporter` does and a plain `AddOtlpExporter` does not. Such
+an application needs `OTEL_EXPORTER_OTLP_PROTOCOL` when it also has an endpoint for one signal.
 
 A request may have 4 MiB, but a single record must stay below 1 MiB. A larger one gets the status 503, so an SDK repeats the
 whole request and can send its other records twice.
