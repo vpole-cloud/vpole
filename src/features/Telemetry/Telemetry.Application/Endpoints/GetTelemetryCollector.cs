@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Telemetry.Application.Exporter;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Mediator;
 
@@ -17,12 +18,16 @@ public sealed record GetTelemetryCollectorRequest : IMediatorRequest<GetTelemetr
 public union GetTelemetryCollectorOutcome(TelemetryCollectorStatus);
 
 public sealed class GetTelemetryCollectorHandler(
-    InspectTelemetryCollector inspect
+    InspectTelemetryCollector inspect,
+    TelemetryDeliveryReads deliveries
 ) : IMediatorOutcomeHandler<GetTelemetryCollectorRequest, GetTelemetryCollectorOutcome>
 {
     public async Task<GetTelemetryCollectorOutcome> HandleAsync(
         GetTelemetryCollectorRequest request,
-        CancellationToken ct = default) => await inspect(ct);
+        CancellationToken ct = default) => await inspect(ct) with
+    {
+        DroppedWithOtherHeader = await deliveries.LoadDroppedWithOtherHeaderAsync(ct),
+    };
 }
 
 public static class GetTelemetryCollectorEndpoint

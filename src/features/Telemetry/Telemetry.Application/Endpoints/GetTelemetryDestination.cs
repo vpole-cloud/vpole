@@ -11,6 +11,7 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.Telemetry.Application.Common;
 using Pole.Features.Telemetry.Application.Destinations;
+using Pole.Features.Telemetry.Application.Exporter;
 using Pole.Features.Telemetry.Domain;
 using Pole.Mediator;
 using Pole.Validation;
@@ -33,6 +34,7 @@ public sealed class GetTelemetryDestinationValidator : AbstractValidator<GetTele
 
 public sealed class GetTelemetryDestinationHandler(
     TelemetryDestinationReads reads,
+    TelemetryDeliveryReads deliveries,
     IGitOpsMutations git
 ) : IMediatorOutcomeHandler<GetTelemetryDestinationRequest, GetTelemetryDestinationOutcome>
 {
@@ -46,7 +48,8 @@ public sealed class GetTelemetryDestinationHandler(
                     request.TenantId,
                     TelemetryDeclarationKinds.Destination,
                     destination.Id),
-                ct))
+                ct),
+            (await deliveries.LoadAsync(request.TenantId, [destination.Id], ct))[destination.Id])
         : new TelemetryDestinationMissing();
 }
 

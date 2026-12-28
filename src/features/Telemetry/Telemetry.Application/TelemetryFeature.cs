@@ -44,6 +44,12 @@ public static class TelemetryFeature
             .GetCollection<TelemetryGroupDefault>(TelemetryCollections.GroupDefaults));
         services.AddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
             .GetCollection<TelemetryExporterSchedule>(TelemetryCollections.ExporterSchedules));
+        services.AddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
+            .GetCollection<TelemetryDeliveryCheckpoint>(TelemetryCollections.DeliveryCheckpoints));
+        services.AddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
+            .GetCollection<TelemetryDestinationDelivery>(TelemetryCollections.DestinationDeliveries));
+        services.AddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
+            .GetCollection<TelemetrySenderWithoutHeader>(TelemetryCollections.SendersWithoutHeader));
         services.AddSingleton(TelemetryAudit.DestinationActions);
         services.AddSingleton(TelemetryBindingAudit.BindingActions);
         services.AddSingleton(TelemetryBindingAudit.DefaultActions);
@@ -66,6 +72,10 @@ public static class TelemetryFeature
         services.AddScoped<TelemetryExporterTurns>();
         services.AddScoped<RunTelemetryExporterPass>(provider =>
             provider.GetRequiredService<TelemetryExporterTurns>().RunAsync);
+        services.AddScoped<TelemetryDeliveryReads>();
+        services.AddScoped<TelemetryDeliveryChecks>();
+        services.AddScoped<RunTelemetryDeliveryCheck>(provider =>
+            provider.GetRequiredService<TelemetryDeliveryChecks>().RunAsync);
         services.AddScoped<LoadTelemetryRoutes>(provider =>
             provider.GetRequiredService<TelemetryRouteReads>().LoadAsync);
         services.AddScoped<LoadEffectiveTelemetryDestinations>(provider =>

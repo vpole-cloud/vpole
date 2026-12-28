@@ -32,20 +32,46 @@ processors:
     logs: { log_record: [{{ include "vpole-telemetry.unknown" . | squote }}] }
     metrics: { metric: [{{ include "vpole-telemetry.unknown" . | squote }}] }
     traces: { span: [{{ include "vpole-telemetry.unknown" . | squote }}] }
-  # Two filters, because the metrics of the receiver count what each of them drops.
-  {{- $missing := `resource.attributes["vpole.claim"] == nil` }}
-  {{- $differs := `resource.attributes["vpole.claim"] != nil and resource.attributes["vpole.claim"] != resource.attributes["vpole.resource_deployment.id"]` }}
-  {{- range $name, $condition := dict "missing" $missing "differs" $differs }}
-  filter/header_{{ $name }}:
+  # What was dropped since the last time goes to the log, where vPole reads it. Other attributes must not get there: a
+  # workload could write a line that looks like a count.
+  transform/only_count:
     error_mode: propagate
-    logs: { log_record: [{{ $condition | squote }}] }
-    metrics: { metric: [{{ $condition | squote }}] }
-    traces: { span: [{{ $condition | squote }}] }
-  {{- end }}
+    metric_statements: [{ context: resource, statements: ['keep_keys(resource.attributes, [])'] }]
+  # One line per sender, signal and interval, not one per request. At most 3000 of them are counted in ten minutes.
+  delta_to_cumulative: { max_stale: 10m, max_streams: 3000 }
+  interval: { interval: 15s }
+  cumulative_to_delta: { initial_value: keep, max_staleness: 10m }
   resource/internal:
     {{- include "vpole-telemetry.internal" . | nindent 4 }}
       - { key: vpole.claim, action: delete }
+connectors:
+  # Identity by the address and the header have to agree. An error of a condition refuses the request.
+  {{- range $signal := list "logs" "metrics" "traces" }}
+  routing/{{ $signal }}:
+    error_mode: propagate
+    table:
+      - context: resource
+        condition: 'attributes["vpole.claim"] == nil'
+        pipelines: [{{ $signal }}/missing_header]
+      - context: resource
+        condition: 'attributes["vpole.claim"] != attributes["vpole.resource_deployment.id"]'
+        pipelines: [{{ $signal }}/other_header]
+    default_pipelines: [{{ $signal }}/accepted]
+  {{- end }}
+  # Only who forgot the header is told apart. Data with another header can come from a pod that is gone.
+  {{- range $reason, $attributes := dict "missing_header" "[{ key: vpole.tenant.id }, { key: vpole.resource.id }]" "other_header" "[]" }}
+  count/{{ $reason }}:
+    logs: { vpole.{{ $reason }}.logs: { attributes: {{ $attributes }} } }
+    datapoints: { vpole.{{ $reason }}.metrics: { attributes: {{ $attributes }} } }
+    spans: { vpole.{{ $reason }}.traces: { attributes: {{ $attributes }} } }
+  {{- end }}
 exporters:
+  # Plain lines of the form `vpole.missing_header.logs{vpole.resource.id=…,vpole.tenant.id=…} 12`.
+  # `interval` passes on an empty request for each one that it takes. The queue joins them, or each would be a line.
+  debug:
+    verbosity: normal
+    use_internal_logger: false
+    sending_queue: { enabled: true, block_on_overflow: true, batch: { min_size: 100000, flush_timeout: 5s } }
   # The workload gets an answer only after the exporter stored the data, so its SDK can retry.
   otlp_grpc:
     {{- include "vpole-telemetry.exporter" (dict "root" .) | nindent 4 }}
@@ -61,9 +87,23 @@ service:
     {{- range list "logs" "metrics" "traces" }}
     {{ . }}:
       receivers: [otlp]
-      processors: [memory_limiter, resource/strip, transform/strip, resource/claim, k8s_attributes, filter/unknown, filter/header_missing, filter/header_differs, resource/internal]
+      processors: [memory_limiter, resource/strip, transform/strip, resource/claim, k8s_attributes, filter/unknown]
+      exporters: [routing/{{ . }}]
+    {{ . }}/accepted:
+      receivers: [routing/{{ . }}]
+      processors: [resource/internal]
       exporters: [otlp_grpc]
+    {{ . }}/missing_header:
+      receivers: [routing/{{ . }}]
+      exporters: [count/missing_header]
+    {{ . }}/other_header:
+      receivers: [routing/{{ . }}]
+      exporters: [count/other_header]
     {{- end }}
+    metrics/dropped:
+      receivers: [count/missing_header, count/other_header]
+      processors: [transform/only_count, delta_to_cumulative, interval, cumulative_to_delta]
+      exporters: [debug]
 {{- end }}
 apiVersion: v1
 kind: ConfigMap

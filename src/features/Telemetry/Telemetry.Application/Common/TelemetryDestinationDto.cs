@@ -7,6 +7,7 @@ using Pole.Features.Telemetry.Domain;
 namespace Pole.Features.Telemetry.Application.Common;
 
 /// <summary><see cref="GitOps" /> is set when a GitOps source manages the destination.</summary>
+/// <param name="Delivery">Null in the answer to a change: it says nothing about data yet.</param>
 public sealed record TelemetryDestinationDto(
     string Id,
     string Name,
@@ -16,10 +17,14 @@ public sealed record TelemetryDestinationDto(
     long Revision,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
+    TelemetryDeliveryStateDto? Delivery = null,
     GitResourceStatus? GitOps = null
 )
 {
-    public static TelemetryDestinationDto From(TelemetryDestination destination, GitResourceStatus? gitOps = null) =>
+    public static TelemetryDestinationDto From(
+        TelemetryDestination destination,
+        GitResourceStatus? gitOps = null,
+        TelemetryDeliveryStateDto? delivery = null) =>
         new(
             destination.Id,
             destination.Name,
@@ -29,5 +34,6 @@ public sealed record TelemetryDestinationDto(
             destination.Revision,
             destination.Timestamps.CreatedAtUtc,
             destination.Timestamps.UpdatedAtUtc,
+            delivery,
             gitOps);
 }

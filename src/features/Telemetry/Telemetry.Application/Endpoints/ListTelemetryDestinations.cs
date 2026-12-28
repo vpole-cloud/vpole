@@ -12,6 +12,7 @@ using Pole.Features.GitOps.Contracts;
 using Pole.Features.Request;
 using Pole.Features.Telemetry.Application.Common;
 using Pole.Features.Telemetry.Application.Destinations;
+using Pole.Features.Telemetry.Application.Exporter;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -36,6 +37,7 @@ public sealed class ListTelemetryDestinationsValidator : AbstractValidator<ListT
 
 public sealed class ListTelemetryDestinationsHandler(
     TelemetryDestinationReads reads,
+    TelemetryDeliveryReads deliveries,
     IGitOpsMutations git,
     ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<ListTelemetryDestinationsRequest, ListTelemetryDestinationsOutcome>
@@ -49,6 +51,10 @@ public sealed class ListTelemetryDestinationsHandler(
             request.PageNumber,
             request.PageSize,
             ct);
+        var states = await deliveries.LoadAsync(
+            request.TenantId,
+            page.Items.Select(destination => destination.Id).ToArray(),
+            ct);
         var gitOps = await git.StatusesAsync(
             new LoadGitResourceStatusesRequest(
                 request.TenantId,
@@ -59,7 +65,8 @@ public sealed class ListTelemetryDestinationsHandler(
             page.Items
                 .Select(destination => TelemetryDestinationDto.From(
                     destination,
-                    gitOps.GetValueOrDefault(destination.Id)))
+                    gitOps.GetValueOrDefault(destination.Id),
+                    states[destination.Id]))
                 .ToArray(),
             page.TotalCount,
             request.PageNumber,

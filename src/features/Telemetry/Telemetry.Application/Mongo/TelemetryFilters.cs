@@ -30,6 +30,10 @@ internal static class TelemetryDestinationFilters
     /// <summary>The destinations the caller may list.</summary>
     internal static FilterDefinition<TelemetryDestination> ForList(TenantReadScope scope) => Filter.ForReadScope(scope);
 
+    /// <summary>For the exporter that all tenants share.</summary>
+    internal static FilterDefinition<TelemetryDestination> OfAllTenants(IEnumerable<string> ids) =>
+        Filter.In(destination => destination.Id, ids);
+
     internal static FilterDefinition<TelemetryDestination> InIsolationScope(
         string tenantId,
         string resourceGroupId,
@@ -87,6 +91,12 @@ internal static class TelemetryBindingFilters
         Filter.ForTenant(tenantId) & Filter.Eq(
             binding => ((DestinationDelivery)binding.Delivery).DestinationId,
             destinationId);
+
+    internal static FilterDefinition<TelemetryBinding> ToDestinations(
+        string tenantId,
+        IEnumerable<string> destinationIds) => Filter.ForTenant(tenantId) & Filter.In(
+        binding => ((DestinationDelivery)binding.Delivery).DestinationId,
+        destinationIds);
 }
 
 internal static class TelemetryExporterScheduleFilters
@@ -100,6 +110,39 @@ internal static class TelemetryExporterScheduleFilters
 
     internal static FilterDefinition<TelemetryExporterSchedule> AtRevision(TelemetryExporterSchedule schedule) =>
         Only() & Filter.Eq(stored => stored.Revision, schedule.Revision);
+}
+
+internal static class TelemetryDeliveryFilters
+{
+    internal static FilterDefinition<TelemetryDeliveryCheckpoint> Checkpoint() =>
+        Builders<TelemetryDeliveryCheckpoint>.Filter.Eq(
+            checkpoint => checkpoint.Id,
+            TelemetryDeliveryCheckpoint.OnlyId);
+
+    internal static FilterDefinition<TelemetryDeliveryCheckpoint> AtRevision(TelemetryDeliveryCheckpoint checkpoint) =>
+        Checkpoint() & Builders<TelemetryDeliveryCheckpoint>.Filter.Eq(
+            stored => stored.Revision,
+            checkpoint.Revision);
+
+    internal static FilterDefinition<TelemetryDestinationDelivery> Delivery(string tenantId, string destinationId) =>
+        Deliveries(tenantId, [destinationId]);
+
+    internal static FilterDefinition<TelemetryDestinationDelivery> Deliveries(
+        string tenantId,
+        IEnumerable<string> destinationIds) => Builders<TelemetryDestinationDelivery>.Filter.ForTenant(tenantId) &
+        Builders<TelemetryDestinationDelivery>.Filter.In(delivery => delivery.Id, destinationIds);
+
+    /// <summary>For the exporter that all tenants share.</summary>
+    internal static FilterDefinition<TelemetryDestinationDelivery> DeliveriesOfAllTenants() =>
+        Builders<TelemetryDestinationDelivery>.Filter.Empty;
+
+    internal static FilterDefinition<TelemetrySenderWithoutHeader> Sender(string tenantId, string resourceId) =>
+        Builders<TelemetrySenderWithoutHeader>.Filter.ForTenant(tenantId) &
+        Builders<TelemetrySenderWithoutHeader>.Filter.Eq(sender => sender.Id, resourceId);
+
+    /// <summary>For the receiver that all tenants share.</summary>
+    internal static FilterDefinition<TelemetrySenderWithoutHeader> SendersOfAllTenants() =>
+        Builders<TelemetrySenderWithoutHeader>.Filter.Empty;
 }
 
 internal static class TelemetryGroupDefaultFilters
@@ -125,4 +168,10 @@ internal static class TelemetryGroupDefaultFilters
 
     internal static FilterDefinition<TelemetryGroupDefault> ToDestination(string tenantId, string destinationId) =>
         Filter.ForTenant(tenantId) & Filter.Eq(groupDefault => groupDefault.Delivery.DestinationId, destinationId);
+
+    internal static FilterDefinition<TelemetryGroupDefault> ToDestinations(
+        string tenantId,
+        IEnumerable<string> destinationIds) => Filter.ForTenant(tenantId) & Filter.In(
+        groupDefault => groupDefault.Delivery.DestinationId,
+        destinationIds);
 }
