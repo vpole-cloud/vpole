@@ -3,18 +3,21 @@
 
 using System.Text.Json;
 using MongoDB.Driver;
-using Pole.Features.Backups.Application.Archives;
+using Pole.Database;
+using Pole.Features.Backups.Application.Commands;
 using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Application.Mongo;
-using Pole.Features.Backups.Application.Policies;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Mediator;
 using Pole.Scheduling;
 using Pole.Workloads;
+using ConfigureBackupPolicy = Pole.Features.Backups.Application.Commands.ConfigureBackupPolicy;
 
 namespace Pole.Features.Backups.Application.Declarations;
 
@@ -30,15 +33,20 @@ internal sealed class DeclarativeBackupPolicyProvider(
     IMongoCollection<BackupPolicy> policies,
     IMongoCollection<BackupDestination> destinations,
     IGitOpsMutations git,
-    BackupPolicyWrites writes,
-    BeginBackupPolicyDeletion deletion,
+    IGitOperationCommands commands,
+    IMediator mediator,
+    MongoRunTransaction transactions,
     IEnumerable<IBackupProvider> services,
     LoadResourceRegistrationPlanningSnapshot loadRegistration,
     FenceResourceRegistrationPlanningSnapshot fenceRegistration,
     LoadResourceDeploymentPlanningSnapshot loadPlacements,
     FenceResourceDeploymentPlanningSnapshot fencePlacements
-) : BackupDeclarationProvider<BackupPolicy, BackupPolicyInput>(policies, git)
+) : BackupDeclarationProvider<BackupPolicy, BackupPolicyInput>(policies, git, commands, mediator, transactions),
+    IDeclarativeLifecycleWarningProvider
 {
+    /// <summary>The changed field of a policy that moves to another destination.</summary>
+    private const string DestinationField = "configuration.destinationId";
+
     private readonly IReadOnlyDictionary<string, IBackupProvider> providers = services.ToDictionary(
         s => s.DeclarationKind,
         StringComparer.Ordinal);
@@ -181,92 +189,68 @@ internal sealed class DeclarativeBackupPolicyProvider(
             });
     }
 
-    protected override async Task<GitOperationResult> ApplyResolvedAsync(
-        BackupConfigurationWrite<BackupPolicyInput> write,
-        AuditActor actor,
-        IClientSessionHandle session,
-        CancellationToken ct)
+    protected override BackupDeclarationCommand Command(
+        GitOperation operation,
+        BackupPolicyInput input,
+        BackupPolicy? current)
     {
-        if (write.ExpectedRevision == 0)
-        {
-            var result = await writes.CreateAcceptedAsync(
-                new(write.TenantId, write.Id, write.Input, actor),
-                session,
-                ct);
-            return result switch
-            {
-                BackupPolicy policy => new GitOperationResult(policy.Id, Changed: true),
-                BackupSourceUnavailable => new GitOperationResult(write.Id, new BackupDeclarationSourceUnavailable()),
-                BackupSourceUnsupported => new GitOperationResult(write.Id, new BackupDeclarationSourceUnsupported()),
-                BackupSourcePlacementUnavailable => new GitOperationResult(
-                    write.Id,
-                    new BackupDeclarationSourcePlacementUnavailable()),
-                BackupSourceRevisionChanged => new GitOperationResult(
-                    write.Id,
-                    new BackupDeclarationSourceRevisionChanged()),
-                BackupDestinationPlacementUnavailable => new GitOperationResult(
-                    write.Id,
-                    new BackupDeclarationDestinationPlacementUnavailable()),
-                BackupRetentionInvalid => new GitOperationResult(write.Id, new BackupDeclarationRetentionInvalid()),
-                BackupPolicyDestinationUnavailable => new GitOperationResult(
-                    write.Id,
-                    new BackupDeclarationDestinationUnavailable()),
-                BackupPolicyNameAlreadyExists => new GitOperationResult(
-                    write.Id,
-                    new BackupDeclarationPolicyNameExists()),
-                BackupPolicySourceAlreadyBound => new GitOperationResult(
-                    write.Id,
-                    new BackupDeclarationSourcePolicyExists()),
-            };
-        }
+        var spec = DeclarationJson.Read<BackupPolicyDeclaration>(operation.Declaration.Spec);
+        if (current is null)
+            return new CreateBackupPolicy(
+                operation.Context.TenantId,
+                input.Name,
+                new ResourceReference(spec.Service.Kind, spec.Service.Name),
+                spec.Destination,
+                spec.Schedule,
+                spec.RetentionDays,
+                spec.Suspended,
+                new AcceptedBackupPolicyCreation(
+                    operation.ResourceId,
+                    new AuthorizedResource(input.ResourceType, input.ResourceId),
+                    input.DestinationId));
 
-        var updated = await writes.UpdateAcceptedAsync(
-            new(write.TenantId, write.Id, write.ExpectedRevision, write.Input, actor),
-            session,
-            ct);
-        return updated switch
-        {
-            BackupPolicy policy => new GitOperationResult(
-                policy.Id,
-                Changed: policy.Revision != write.ExpectedRevision),
-            BackupSourceUnavailable => new GitOperationResult(write.Id, new BackupDeclarationSourceUnavailable()),
-            BackupSourceUnsupported => new GitOperationResult(write.Id, new BackupDeclarationSourceUnsupported()),
-            BackupSourcePlacementUnavailable => new GitOperationResult(
-                write.Id,
-                new BackupDeclarationSourcePlacementUnavailable()),
-            BackupSourceRevisionChanged => new GitOperationResult(
-                write.Id,
-                new BackupDeclarationSourceRevisionChanged()),
-            BackupDestinationPlacementUnavailable => new GitOperationResult(
-                write.Id,
-                new BackupDeclarationDestinationPlacementUnavailable()),
-            BackupRetentionInvalid => new GitOperationResult(write.Id, new BackupDeclarationRetentionInvalid()),
-            BackupPolicyDestinationUnavailable => new GitOperationResult(
-                write.Id,
-                new BackupDeclarationDestinationUnavailable()),
-            BackupPolicyMissing => new GitOperationResult(write.Id, new BackupDeclarationResourceMissing()),
-            BackupPolicyRevisionConflict => new GitOperationResult(write.Id, new BackupDeclarationRevisionConflict()),
-            BackupPolicyIdentityImmutable => new GitOperationResult(
-                write.Id,
-                new BackupDeclarationPolicyIdentityImmutable()),
-            BackupPolicyStopping => new GitOperationResult(write.Id, new BackupDeclarationPolicyStopping()),
-        };
+        // The command does not name the database of a policy that exists.
+        return current.ResourceType == input.ResourceType && current.ResourceId == input.ResourceId
+            ? new ConfigureBackupPolicy(
+                operation.Context.TenantId,
+                input.Name,
+                spec.Destination,
+                spec.Schedule,
+                spec.RetentionDays,
+                spec.Suspended,
+                Accepted: new AcceptedBackupPolicy(operation.ResourceId, input.DestinationId))
+            : new BackupDeclarationPolicyIdentityImmutable();
     }
 
-    protected override async Task<RemoveLifecycleResourceOutcome> RemoveAcceptedAsync(
-        string tenantId,
-        string id,
-        long revision,
-        AuditActor actor,
+    protected override IMediatorRequest<BackupCommandOutcome> Removal(BackupPolicy current) => new DeleteBackupPolicy(
+        current.TenantId,
+        current.Name,
+        Accepted: new AcceptedBackupVersion(current.Id, current.Revision));
+
+    /// <summary>The policy still waits for its running copies.</summary>
+    protected override RemoveLifecycleResourceOutcome Removed => new GitLifecycleRemovalRequested();
+
+    /// <summary>
+    ///     What a reader of the plan cannot see from the changed fields: the backups of a database end, or old copies stay
+    ///     without retention after a move to another destination.
+    /// </summary>
+    public Task<IReadOnlyList<string>> ReadLifecycleWarningsAsync(
+        ReadLifecycleWarningsRequest request,
         IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        var result = await deletion.ExecuteRequestedAsync(new(tenantId, id, revision), actor, session, ct);
-        return result switch
+        CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>(
+        request.Action switch
         {
-            BackupPolicyDeletionRequested => new GitLifecycleRemovalRequested(),
-            BackupPolicyMissing => new DeclarationReadBlocked(new BackupDeclarationResourceMissing()),
-            BackupPolicyRevisionConflict => new DeclarationReadBlocked(new BackupDeclarationRevisionConflict()),
-        };
-    }
+            GitLifecycleAction.Remove or GitLifecycleAction.Replace => [BackupPlanWarnings.BackupsStop],
+            GitLifecycleAction.Apply or GitLifecycleAction.Adopt when request.ChangedFields.Contains(DestinationField)
+                => [BackupPlanWarnings.CopiesStayAfterMove, BackupPlanWarnings.NextCopyWaitsForSchedule],
+            _ => [],
+        });
+}
+
+/// <summary>Stable codes of the plan warnings about backups. They never name a resource.</summary>
+internal static class BackupPlanWarnings
+{
+    public const string BackupsStop = "BackupsStop";
+    public const string CopiesStayAfterMove = "BackupCopiesStayAfterMove";
+    public const string NextCopyWaitsForSchedule = "BackupWaitsForSchedule";
 }

@@ -3,11 +3,13 @@
 
 using System.Text.Json;
 using MongoDB.Driver;
-using Pole.Features.Backups.Application.Configuration;
+using Pole.Database;
+using Pole.Features.Backups.Application.Commands;
 using Pole.Features.Backups.Application.Mongo;
 using Pole.Features.Backups.Domain;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
+using Pole.Mediator;
 
 namespace Pole.Features.Backups.Application.Declarations;
 
@@ -39,9 +41,15 @@ internal sealed record ResolvedBackupDeclaration<T>(
     DeclarationProjection Projection
 );
 
+/// <summary>The command that brings a resource to its declaration, or why the declaration cannot be applied.</summary>
+internal union BackupDeclarationCommand(IMediatorRequest<BackupCommandOutcome>, BackupDeclarationFailure);
+
 internal abstract class BackupDeclarationProvider<T, TInput>(
     IMongoCollection<T> documents,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    IGitOperationCommands commands,
+    IMediator mediator,
+    MongoRunTransaction transactions
 ) : ITransactionalDeclarativeResourceProvider, IDeclarativeAdoptionPreviewProvider,
     IDeclarativeResourceLifecycleProvider
     where T : class, IBackupConfigurationDocument
@@ -54,19 +62,16 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
     protected abstract DeclarationProjection Project(T entity);
     protected abstract Task<ResolvedBackupDeclaration<TInput>?> ResolveAsync(BackupDeclarationRead read, bool fence);
 
-    protected abstract Task<GitOperationResult> ApplyResolvedAsync(
-        BackupConfigurationWrite<TInput> write,
-        AuditActor actor,
-        IClientSessionHandle session,
-        CancellationToken ct);
+    /// <summary>The command for a declaration with the IDs that Git accepted; <paramref name="current" /> exists already.</summary>
+    protected abstract BackupDeclarationCommand Command(
+        GitOperation operation,
+        TInput input,
+        T? current);
 
-    protected abstract Task<RemoveLifecycleResourceOutcome> RemoveAcceptedAsync(
-        string tenantId,
-        string id,
-        long revision,
-        AuditActor actor,
-        IClientSessionHandle session,
-        CancellationToken ct);
+    /// <summary>The command that removes <paramref name="current" />, and the answer after it.</summary>
+    protected abstract IMediatorRequest<BackupCommandOutcome> Removal(T current);
+
+    protected abstract RemoveLifecycleResourceOutcome Removed { get; }
 
     protected abstract UpdateDefinition<T> PlanningFence { get; }
     protected virtual bool Deleting(T entity) => false;
@@ -92,9 +97,6 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
             BackupDeclarationDestinationNameExists => "destination-name-exists",
             BackupDeclarationScopeUnavailable => "scope-unavailable",
             BackupDeclarationRegistrationConflict => "registration-conflict",
-            BackupDeclarationCredentialGrantDenied => "credential-grant-denied",
-            BackupDeclarationResourceMissing => "not-found",
-            BackupDeclarationRevisionConflict => "revision-conflict",
             BackupDeclarationDestinationIdentityImmutable => "destination-identity-immutable",
             BackupDeclarationDestinationInUse => "destination-in-use",
             BackupDeclarationDestinationCleanupPending => "destination-cleanup-pending",
@@ -202,24 +204,39 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
         return new DeclarationFenced();
     }
 
-    public Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken ct) => git.ExecuteAsync(
+    /// <summary>
+    ///     Sends the command with the IDs that Git accepted for the names. The command decides and writes, and its
+    ///     transaction repeats the checks of the plan.
+    /// </summary>
+    public Task<GitOperationResult> ApplyAsync(GitOperation operation, CancellationToken ct) => commands.RunAsync(
         operation,
-        async (session, token) =>
-        {
-            var desired = await ResolveAsync(
-                new(operation.Context.TenantId, operation.Declaration, operation.Input, null, git, session, token),
-                false);
-            if (desired is null)
-                return new GitOperationResult(operation.ResourceId, Unavailable().Failure);
-            var current = await ByIdAsync(operation.Context.TenantId, operation.ResourceId, session, token);
-            var revision = current?.Revision ?? 0;
-            return await ApplyResolvedAsync(
-                new(operation.Context.TenantId, operation.ResourceId, revision, desired.Input),
-                BackupAudit.GitOps(operation.Context.SourceId, operation.Context.RunId),
-                session,
-                token);
-        },
+        token => SendAsync(operation, token),
         ct);
+
+    private async Task<GitOperationResult> SendAsync(GitOperation operation, CancellationToken ct) =>
+        await transactions.InvokeOutcomeAsync<BackupDeclarationCommand>(
+                async (tx, token) => tx.Commit(await ReadCommandAsync(operation, tx.Session, token)),
+                ct) switch
+            {
+                IMediatorRequest<BackupCommandOutcome> command => BackupGitResults.Applied(
+                    operation,
+                    await mediator.Send(command, ct)),
+                BackupDeclarationFailure failure => new GitOperationResult(operation.ResourceId, failure),
+            };
+
+    private async Task<BackupDeclarationCommand> ReadCommandAsync(
+        GitOperation operation,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        var tenantId = operation.Context.TenantId;
+        var desired = await ResolveAsync(
+            new(tenantId, operation.Declaration, operation.Input, null, git, session, ct),
+            false);
+        return desired is null
+            ? new BackupDeclarationReferenceUnavailable()
+            : Command(operation, desired.Input, await ByIdAsync(tenantId, operation.ResourceId, session, ct));
+    }
 
     public async Task<ReadLifecycleResourceOutcome> ReadLifecycleAsync(
         ReadLifecycleResourceRequest request,
@@ -244,32 +261,28 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var current = await ReadLifecycleAsync(new(request.Authority.TenantId, request.Resource), session, ct);
-        if (current is GitLifecycleResourceAbsent)
+        var tenantId = request.Authority.TenantId;
+        var read = await ReadLifecycleAsync(new(tenantId, request.Resource), session, ct);
+        if (read is GitLifecycleResourceAbsent)
             return new GitLifecycleResourceRemoved();
-        if (current is DeclarationReadBlocked blocked)
+        if (read is DeclarationReadBlocked blocked)
             return blocked;
-        var snapshot = (GitLifecycleResourceSnapshot)current.Value;
-        var version = snapshot.Version.Documents.Single();
+        var version = ((GitLifecycleResourceSnapshot)read.Value).Version.Documents.Single();
         if (!request.Expected.Documents.Contains(version))
             return new DeclarationPreconditionsChanged();
-        if (!await git.AuthorizeAsync(
-                new(
-                    request.Authority.TenantId,
-                    Kind,
-                    request.Resource.ResourceId,
-                    Lifecycle: request.Authority,
-                    LifecycleEffect: GitLifecycleMutationEffect.Remove),
-                session,
-                ct))
-            return new StaleGitExecution();
-        return await RemoveAcceptedAsync(
-            request.Authority.TenantId,
-            request.Resource.ResourceId,
-            version.Revision,
-            BackupAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
-            session,
-            ct);
+
+        var current = await documents.Find(session, BackupsFilters<T>.ById(tenantId, request.Resource.ResourceId))
+            .SingleAsync(ct);
+        return await mediator.Send(Removal(current), ct) switch
+        {
+            BackupCommandOutcome outcome => outcome switch
+            {
+                BackupSaved => Removed,
+                BackupCommandError error => BackupGitResults.RemovalRefused(error),
+            },
+            // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+            PipelineRejected => new DeclarationReadBlocked(new GitLifecycleUnsupported()),
+        };
     }
 
     private static DeclarationReadBlocked Unavailable() => new(new BackupDeclarationReferenceUnavailable());

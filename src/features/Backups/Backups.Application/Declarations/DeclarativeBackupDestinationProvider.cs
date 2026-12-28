@@ -3,13 +3,15 @@
 
 using System.Text.Json;
 using MongoDB.Driver;
+using Pole.Database;
+using Pole.Features.Backups.Application.Commands;
 using Pole.Features.Backups.Application.Configuration;
-using Pole.Features.Backups.Application.Destinations;
 using Pole.Features.Backups.Domain;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Secrets.Contracts;
+using Pole.Mediator;
 using Pole.Workloads;
 
 namespace Pole.Features.Backups.Application.Declarations;
@@ -32,14 +34,19 @@ internal sealed record BackupDestinationDeclaration(
 internal sealed class DeclarativeBackupDestinationProvider(
     IMongoCollection<BackupDestination> destinations,
     IGitOpsMutations git,
-    BackupDestinationWrites writes,
-    DeleteBackupDestination deletion,
+    IGitOperationCommands commands,
+    IMediator mediator,
+    MongoRunTransaction transactions,
     LoadIsolationScopePlanningSnapshot loadScope,
     FenceIsolationScopePlanningSnapshot fenceScope,
     LoadConsumerSecretPlanningSnapshot loadSecret,
     FenceConsumerSecretPlanningSnapshot fenceSecret
-) : BackupDeclarationProvider<BackupDestination, BackupDestinationInput>(destinations, git),
-    IDeclarativeRegisteredResourceProvider
+) : BackupDeclarationProvider<BackupDestination, BackupDestinationInput>(
+    destinations,
+    git,
+    commands,
+    mediator,
+    transactions), IDeclarativeRegisteredResourceProvider
 {
     public override string Kind => BackupDeclarationKinds.Destination;
     public ResourceTypeId ResourceType => BackupResourceTypes.Destination;
@@ -177,73 +184,50 @@ internal sealed class DeclarativeBackupDestinationProvider(
         return new(input, Project(groupId, scope.IsolationScopeId, input.Storage()) with { Dependencies = new(deps) });
     }
 
-    protected override async Task<GitOperationResult> ApplyResolvedAsync(
-        BackupConfigurationWrite<BackupDestinationInput> write,
-        AuditActor actor,
-        IClientSessionHandle session,
-        CancellationToken ct)
+    protected override BackupDeclarationCommand Command(
+        GitOperation operation,
+        BackupDestinationInput input,
+        BackupDestination? current)
     {
-        if (write.ExpectedRevision == 0)
-        {
-            var created = await writes.CreateAcceptedAsync(
-                new(write.TenantId, write.Id, write.Input, actor),
-                BackupCredentialGrantPolicy.DeclaredSeparately,
-                session,
-                ct);
-            return created switch
-            {
-                BackupDestination destination => new GitOperationResult(destination.Id, Changed: true),
-                BackupDestinationNameAlreadyExists => new GitOperationResult(
-                    write.Id,
-                    new BackupDeclarationDestinationNameExists()),
-                BackupDestinationScopeUnavailable => new GitOperationResult(
-                    write.Id,
-                    new BackupDeclarationScopeUnavailable()),
-                BackupDestinationRegistrationConflict => new GitOperationResult(
-                    write.Id,
-                    new BackupDeclarationRegistrationConflict()),
-                BackupDestinationCredentialGrantDenied => new GitOperationResult(
-                    write.Id,
-                    new BackupDeclarationCredentialGrantDenied()),
-            };
-        }
+        var value = DeclarationJson.Read<BackupDestinationDeclaration>(operation.Declaration.Spec);
+        var credentials = new BackupStorageCredentials(
+            value.Credentials.Secret,
+            value.Credentials.AccessKeyIdKey,
+            value.Credentials.SecretAccessKeyKey);
+        if (current is null)
+            return new CreateBackupDestination(
+                operation.Context.TenantId,
+                input.Name,
+                value.ResourceGroup,
+                value.Endpoint,
+                value.Bucket,
+                value.Prefix,
+                credentials,
+                value.IsolationScope,
+                new AcceptedBackupDestinationCreation(
+                    operation.ResourceId,
+                    input.ResourceGroupId,
+                    input.IsolationScopeId,
+                    input.CredentialSecretId));
 
-        var updated = await writes.UpdateAcceptedAsync(
-            new(write.TenantId, write.Id, write.ExpectedRevision, write.Input),
-            session,
-            ct);
-        return updated switch
-        {
-            BackupDestination destination => new GitOperationResult(destination.Id, Changed: false),
-            BackupDestinationMissing => new GitOperationResult(write.Id, new BackupDeclarationResourceMissing()),
-            BackupDestinationRevisionConflict => new GitOperationResult(
-                write.Id,
-                new BackupDeclarationRevisionConflict()),
-            BackupDestinationIdentityImmutable => new GitOperationResult(
-                write.Id,
-                new BackupDeclarationDestinationIdentityImmutable()),
-        };
+        // The command does not name the group and the scope of a destination that exists.
+        return current.ResourceGroupId == input.ResourceGroupId && current.IsolationScopeId == input.IsolationScopeId
+            ? new ConfigureBackupDestination(
+                operation.Context.TenantId,
+                input.Name,
+                value.Endpoint,
+                value.Bucket,
+                value.Prefix,
+                credentials,
+                Accepted: new AcceptedBackupDestination(operation.ResourceId, input.CredentialSecretId))
+            : new BackupDeclarationDestinationIdentityImmutable();
     }
 
-    protected override async Task<RemoveLifecycleResourceOutcome> RemoveAcceptedAsync(
-        string tenantId,
-        string id,
-        long revision,
-        AuditActor actor,
-        IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        var result = await deletion.ExecuteAcceptedAsync(new(tenantId, id, revision, actor), session, ct);
-        return result switch
-        {
-            BackupDestinationDeleted => new GitLifecycleResourceRemoved(),
-            BackupDestinationMissing => new DeclarationReadBlocked(new BackupDeclarationResourceMissing()),
-            BackupDestinationRevisionConflict => new DeclarationReadBlocked(new BackupDeclarationRevisionConflict()),
-            BackupDestinationInUse => new DeclarationReadBlocked(new BackupDeclarationDestinationInUse()),
-            BackupDestinationCleanupPending => new DeclarationReadBlocked(
-                new BackupDeclarationDestinationCleanupPending()),
-            BackupDestinationRegistrationConflict => new DeclarationReadBlocked(
-                new BackupDeclarationRegistrationConflict()),
-        };
-    }
+    protected override IMediatorRequest<BackupCommandOutcome> Removal(BackupDestination current) =>
+        new DeleteBackupDestination(
+            current.TenantId,
+            current.Name,
+            Accepted: new AcceptedBackupVersion(current.Id, current.Revision));
+
+    protected override RemoveLifecycleResourceOutcome Removed => new GitLifecycleResourceRemoved();
 }

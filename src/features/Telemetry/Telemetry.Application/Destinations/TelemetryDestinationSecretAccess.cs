@@ -51,7 +51,7 @@ public sealed class TelemetryDestinationSecretAccess(
                         secretId,
                         keys),
                     session,
-                    ct) is ConsumerSecretAccessDenied)
+                    ct) is not ConsumerSecretAccessGranted)
                 return new TelemetryDestinationSecretAccessDenied();
 
         return new TelemetrySecretAccessApplied();

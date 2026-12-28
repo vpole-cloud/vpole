@@ -347,7 +347,7 @@ public sealed class RedisLifecycleTests(
             Services.GetServices<IDeclarativeResourceProvider>().Single(item => item.Kind == "RedisService"));
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
-        var request = new ReadLifecycleWarningsRequest(before.TenantId, before.Id, action);
+        var request = new ReadLifecycleWarningsRequest(before.TenantId, before.Id, action, []);
         var codes = await provider.ReadLifecycleWarningsAsync(request, session, default);
         Assert.Equal(
             new[]

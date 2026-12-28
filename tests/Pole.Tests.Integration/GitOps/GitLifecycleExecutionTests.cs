@@ -293,9 +293,11 @@ public sealed class GitLifecycleExecutionTests(
         Assert.Equal(
             new[] { "DataMayBeLost", "NoAutomaticDataMigration", "ProtectedData", "ProviderRetentionPolicy" },
             Assert.Single(preview.Operations).Warnings);
+        var request = provider.WarningRequest!;
         Assert.Equal(
-            new ReadLifecycleWarningsRequest(source.TenantId, "resource", GitLifecycleAction.Remove),
-            provider.WarningRequest);
+            (source.TenantId, "resource", GitLifecycleAction.Remove),
+            (request.TenantId, request.ResourceId, request.Action));
+        Assert.Empty(request.ChangedFields);
         Assert.Equal(before, await provider.Documents.Find(_ => true).SingleAsync());
         Assert.Equal(0, provider.DeletionRequests);
     }

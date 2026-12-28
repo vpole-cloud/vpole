@@ -144,7 +144,7 @@ public sealed class BackupDeletionTests(
             });
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var baseline = await outbox.CountDocumentsAsync(_ => true);
-        var deletion = scope.ServiceProvider.GetRequiredService<DeleteBackupDestination>();
+        var deletion = scope.ServiceProvider.GetRequiredService<BackupDestinationDeletion>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => deletion.ExecuteAsync(
             new(destination.TenantId, destination.Id, destination.Revision, BackupTestSetup.Actor),

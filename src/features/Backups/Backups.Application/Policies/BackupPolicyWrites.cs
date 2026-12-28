@@ -47,6 +47,30 @@ public sealed record BackupPolicySourceAlreadyBound;
 
 public sealed record BackupPolicyDestinationUnavailable;
 
+/// <summary>A policy to store under an ID that its sender chose.</summary>
+internal sealed record NewBackupPolicy(
+    string TenantId,
+    string Id,
+    string Name,
+    string ResourceType,
+    string ResourceId,
+    BackupPolicySettings Settings
+);
+
+/// <summary>What a policy can change after its creation. Its name and source are fixed.</summary>
+internal sealed record BackupPolicySettings(
+    string DestinationId,
+    string Schedule,
+    bool Suspended,
+    int RetentionDays
+);
+
+/// <summary>A stored policy, with the audit entry that describes the change. An unchanged policy has none.</summary>
+internal sealed record StoredBackupPolicy(
+    BackupPolicy Policy,
+    ActorAuditEntry? AuditEntry
+);
+
 public union CreateBackupPolicyWriteOutcome(
     BackupPolicy,
     BackupPolicyNameAlreadyExists,
@@ -59,11 +83,20 @@ public union CreateBackupPolicyWriteOutcome(
     BackupDestinationPlacementUnavailable,
     BackupRetentionInvalid);
 
-public union UpdateAcceptedBackupPolicyOutcome(
-    BackupPolicy,
-    BackupPolicyMissing,
-    BackupPolicyRevisionConflict,
-    BackupPolicyIdentityImmutable,
+internal union StoreBackupPolicyOutcome(
+    StoredBackupPolicy,
+    BackupPolicyNameAlreadyExists,
+    BackupPolicySourceAlreadyBound,
+    BackupPolicyDestinationUnavailable,
+    BackupSourceUnavailable,
+    BackupSourceUnsupported,
+    BackupSourcePlacementUnavailable,
+    BackupSourceRevisionChanged,
+    BackupDestinationPlacementUnavailable,
+    BackupRetentionInvalid);
+
+internal union ReconfigureBackupPolicyOutcome(
+    StoredBackupPolicy,
     BackupPolicyStopping,
     BackupPolicyDestinationUnavailable,
     BackupSourceUnavailable,
@@ -105,7 +138,30 @@ public sealed class BackupPolicyWrites(
         transactions.InvokeOutcomeAsync<CreateBackupPolicyWriteOutcome>(
             async (transaction, token) =>
             {
-                var result = await CreateAcceptedAsync(command, transaction.Session, token);
+                var stored = await StoreAsync(
+                    new(
+                        command.TenantId,
+                        command.Id,
+                        command.Input.Name,
+                        command.Input.ResourceType,
+                        command.Input.ResourceId,
+                        Settings(command.Input)),
+                    transaction.Session,
+                    token);
+                CreateBackupPolicyWriteOutcome result = stored switch
+                {
+                    StoredBackupPolicy created => created.Policy,
+                    BackupPolicyNameAlreadyExists error => error,
+                    BackupPolicySourceAlreadyBound error => error,
+                    BackupPolicyDestinationUnavailable error => error,
+                    BackupSourceUnavailable error => error,
+                    BackupSourceUnsupported error => error,
+                    BackupSourcePlacementUnavailable error => error,
+                    BackupSourceRevisionChanged error => error,
+                    BackupDestinationPlacementUnavailable error => error,
+                    BackupRetentionInvalid error => error,
+                };
+                await RecordAsync(stored.Value as StoredBackupPolicy, command.Actor, transaction.Session, token);
                 return result is BackupPolicy ? transaction.Commit(result) : transaction.Abort(result);
             },
             ct);
@@ -120,13 +176,23 @@ public sealed class BackupPolicyWrites(
                         token))
                     return transaction.Abort(new UpdateManualBackupPolicyOutcome(new BackupPolicyGitOwned()));
 
-                var accepted = await UpdateAcceptedAsync(command, transaction.Session, token);
-                UpdateManualBackupPolicyOutcome result = accepted switch
+                var current = await policies.Find(
+                        transaction.Session,
+                        BackupsFilters<BackupPolicy>.ById(command.TenantId, command.Id))
+                    .SingleOrDefaultAsync(token);
+                var input = command.Input;
+                if (current is null)
+                    return transaction.Abort(new UpdateManualBackupPolicyOutcome(new BackupPolicyMissing()));
+                if (current.Revision != command.ExpectedRevision)
+                    return transaction.Abort(new UpdateManualBackupPolicyOutcome(new BackupPolicyRevisionConflict()));
+                if (!current.Deleting && (current.Name != input.Name || current.ResourceType != input.ResourceType ||
+                        current.ResourceId != input.ResourceId))
+                    return transaction.Abort(new UpdateManualBackupPolicyOutcome(new BackupPolicyIdentityImmutable()));
+
+                var stored = await ReconfigureAsync(current, Settings(input), transaction.Session, token);
+                UpdateManualBackupPolicyOutcome result = stored switch
                 {
-                    BackupPolicy policy => policy,
-                    BackupPolicyMissing error => error,
-                    BackupPolicyRevisionConflict error => error,
-                    BackupPolicyIdentityImmutable error => error,
+                    StoredBackupPolicy updated => updated.Policy,
                     BackupPolicyStopping error => error,
                     BackupPolicyDestinationUnavailable error => error,
                     BackupSourceUnavailable error => error,
@@ -136,32 +202,43 @@ public sealed class BackupPolicyWrites(
                     BackupDestinationPlacementUnavailable error => error,
                     BackupRetentionInvalid error => error,
                 };
+                await RecordAsync(stored.Value as StoredBackupPolicy, command.Actor, transaction.Session, token);
                 return result is BackupPolicy ? transaction.Commit(result) : transaction.Abort(result);
             },
             ct);
 
-    public async Task<CreateBackupPolicyWriteOutcome> CreateAcceptedAsync(
-        CreateBackupPolicyCommand command,
+    private Task RecordAsync(
+        StoredBackupPolicy? stored,
+        AuditActor actor,
+        IClientSessionHandle session,
+        CancellationToken ct) => stored is { AuditEntry: { } entry }
+        ? audit.AppendAsync(stored.Policy.TenantId, entry, actor, session, ct)
+        : Task.CompletedTask;
+
+    /// <summary>
+    ///     Stores a policy with its first archive in the caller's transaction, which must abort on every refusal.
+    /// </summary>
+    internal async Task<StoreBackupPolicyOutcome> StoreAsync(
+        NewBackupPolicy created,
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var input = command.Input;
-        var provider = providers.Find(input.ResourceType);
+        var provider = providers.Find(created.ResourceType);
         if (provider is null)
             return new BackupSourceUnsupported();
 
-        var schedule = Schedule(input);
+        var schedule = Schedule(created.Settings);
         if (provider.ValidateSchedule(schedule) is BackupRetentionInvalid invalid)
             return invalid;
 
-        var destination = await FenceDestinationAsync(command.TenantId, input.DestinationId, session, ct);
+        var destination = await FenceDestinationAsync(created.TenantId, created.Settings.DestinationId, session, ct);
         if (destination is null)
             return new BackupPolicyDestinationUnavailable();
 
-        var core = EventCore.Create(command.TenantId);
+        var core = EventCore.Create(created.TenantId);
         var origin = new BackupExecutionOrigin(core.TraceId, core.CorrelationId);
         var archiveResult = await createArchive.CreateAsync(
-            new(command.TenantId, command.Id, input.ResourceType, input.ResourceId, destination, origin),
+            new(created.TenantId, created.Id, created.ResourceType, created.ResourceId, destination, origin),
             session,
             ct);
         return archiveResult switch
@@ -174,16 +251,16 @@ public sealed class BackupPolicyWrites(
             BackupDestinationPlacementUnavailable error => error,
         };
 
-        async Task<CreateBackupPolicyWriteOutcome> PersistAsync(BackupArchive archive)
+        async Task<StoreBackupPolicyOutcome> PersistAsync(BackupArchive archive)
         {
             // The archive verified that the source is registered in the destination's group.
             var policy = BackupPolicyFactory.Create(
-                command.Id,
-                command.TenantId,
+                created.Id,
+                created.TenantId,
                 destination.ResourceGroupId,
-                input.Name,
-                input.ResourceType,
-                input.ResourceId,
+                created.Name,
+                created.ResourceType,
+                created.ResourceId,
                 destination.Id,
                 archive.Id,
                 schedule.CronUtc,
@@ -211,49 +288,43 @@ public sealed class BackupPolicyWrites(
             }
 
             await outbox(session, BackupPolicyNotifications.Changed(policy), ct);
-            await audit.PolicyCreatedAsync(policy, archive, destination, command.Actor, session, ct);
-            return policy;
+            return new StoredBackupPolicy(policy, BackupAudit.PolicyCreatedEntry(policy, archive, destination));
         }
     }
 
-    public async Task<UpdateAcceptedBackupPolicyOutcome> UpdateAcceptedAsync(
-        UpdateBackupPolicyCommand command,
+    /// <summary>
+    ///     Changes the settings of a policy that the caller loaded in this session. Another destination starts a new
+    ///     archive; the old archive retires with its copies. The caller must abort on every refusal.
+    /// </summary>
+    internal async Task<ReconfigureBackupPolicyOutcome> ReconfigureAsync(
+        BackupPolicy current,
+        BackupPolicySettings settings,
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var input = command.Input;
-        var current = await policies.Find(session, BackupsFilters<BackupPolicy>.ById(command.TenantId, command.Id))
-            .SingleOrDefaultAsync(ct);
-        if (current is null)
-            return new BackupPolicyMissing();
-        if (current.Revision != command.ExpectedRevision)
-            return new BackupPolicyRevisionConflict();
         if (current.Deleting)
             return new BackupPolicyStopping();
-        if (current.Name != input.Name || current.ResourceType != input.ResourceType ||
-            current.ResourceId != input.ResourceId)
-            return new BackupPolicyIdentityImmutable();
 
-        var provider = providers.Find(input.ResourceType);
+        var provider = providers.Find(current.ResourceType);
         if (provider is null)
             return new BackupSourceUnsupported();
-        var schedule = Schedule(input);
+        var schedule = Schedule(settings);
         if (provider.ValidateSchedule(schedule) is BackupRetentionInvalid invalid)
             return invalid;
-        if (current.DestinationId == input.DestinationId && current.Schedule == schedule.CronUtc &&
+        if (current.DestinationId == settings.DestinationId && current.Schedule == schedule.CronUtc &&
             current.Suspended == schedule.Suspended && current.RetentionDays == schedule.RetentionDays)
-            return current;
+            return new StoredBackupPolicy(current, null);
 
-        var core = EventCore.Create(command.TenantId);
+        var core = EventCore.Create(current.TenantId);
         var origin = new BackupExecutionOrigin(core.TraceId, core.CorrelationId);
-        var destination = await FenceDestinationAsync(command.TenantId, input.DestinationId, session, ct);
+        var destination = await FenceDestinationAsync(current.TenantId, settings.DestinationId, session, ct);
         if (destination is null)
             return new BackupPolicyDestinationUnavailable();
         if (current.DestinationId == destination.Id)
             return await PersistAsync(current.ArchiveId);
 
         var archiveResult = await createArchive.CreateAsync(
-            new(command.TenantId, command.Id, input.ResourceType, input.ResourceId, destination, origin),
+            new(current.TenantId, current.Id, current.ResourceType, current.ResourceId, destination, origin),
             session,
             ct);
         return archiveResult switch
@@ -266,13 +337,13 @@ public sealed class BackupPolicyWrites(
             BackupDestinationPlacementUnavailable error => error,
         };
 
-        async Task<UpdateAcceptedBackupPolicyOutcome> RetireAndPersistAsync(BackupArchive archive)
+        async Task<ReconfigureBackupPolicyOutcome> RetireAndPersistAsync(BackupArchive archive)
         {
             await retireArchive.ExecuteAsync(new RetireReplacedBackupArchive(current, archive), session, ct);
             return await PersistAsync(archive.Id);
         }
 
-        async Task<UpdateAcceptedBackupPolicyOutcome> PersistAsync(string archiveId)
+        async Task<ReconfigureBackupPolicyOutcome> PersistAsync(string archiveId)
         {
             var policy = current.Reconfigure(
                 destination.Id,
@@ -282,20 +353,15 @@ public sealed class BackupPolicyWrites(
                 schedule.RetentionDays,
                 origin,
                 clock.GetUtcNow().UtcDateTime);
-            var result = await policies.ReplaceOneAsync(
+            await policies.ReplaceOneAsync(
                 session,
-                BackupConfigurationFilters<BackupPolicy>.AtRevision(
-                    command.TenantId,
-                    command.Id,
-                    command.ExpectedRevision),
+                BackupsFilters<BackupPolicy>.ById(current.TenantId, current.Id),
                 policy,
                 cancellationToken: ct);
-            if (result.MatchedCount != 1)
-                return new BackupPolicyRevisionConflict();
-
             await outbox(session, BackupPolicyNotifications.Changed(policy), ct);
-            await audit.PolicyUpdatedAsync(current, policy, destination, command.Actor, session, ct);
-            return policy;
+            return new StoredBackupPolicy(
+                policy,
+                await audit.PolicyUpdatedAsync(current, policy, destination, session, ct));
         }
     }
 
@@ -309,8 +375,14 @@ public sealed class BackupPolicyWrites(
         Builders<BackupDestination>.Update.Inc(destination => destination.ReferenceFence, 1),
         cancellationToken: ct);
 
-    private static BackupSchedule Schedule(BackupPolicyInput input) => new(
-        UtcCronSchedule.Parse(input.Schedule).Expression,
+    private static BackupPolicySettings Settings(BackupPolicyInput input) => new(
+        input.DestinationId,
+        input.Schedule,
         input.Suspended,
         input.RetentionDays);
+
+    private static BackupSchedule Schedule(BackupPolicySettings settings) => new(
+        UtcCronSchedule.Parse(settings.Schedule).Expression,
+        settings.Suspended,
+        settings.RetentionDays);
 }

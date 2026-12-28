@@ -16,6 +16,30 @@ Create one policy per source service, selecting an authorized destination, a fiv
 `BackupName` in the Domain is the one name rule of destinations and policies: a technical name of at most 30 characters.
 The API, the console and manifests accept the same names. A name is unique in its tenant for each of the two kinds and never changes.
 
+## Commands
+
+`Backups.Application/Commands` holds one command for each change of a destination or a policy: `CreateBackupDestination`,
+`ConfigureBackupDestination`, `DeleteBackupDestination`, `CreateBackupPolicy`, `ConfigureBackupPolicy` and
+`DeleteBackupPolicy`. A command names its resources; the Mediator authorizes those names, and the handler changes exactly
+the resources that were authorized. It never looks a name up again. GitOps sends the commands with the actor of its
+operation and the IDs of its accepted plan. The endpoints below still use their own entry points and move to the commands
+next ([#351](https://github.com/vpole-cloud/vpole/issues/351)); both share the same writes.
+
+- **A destination and the binding of its keys are created together.** A user needs `pole/backups.write` in the group and
+  `pole/secrets.write` for the Secret. Keys without a value are refused by their names. A command from Git binds nothing,
+  because the repository declares the `SecretBinding`; a user cannot ask for that.
+- **A destination never changes.** The same values change nothing. Another value is refused with the name of its field,
+  because archives point to the storage.
+- **A policy can move to another destination.** The move starts a new archive. The old copies stay in the old storage
+  without retention, and the first new copy waits for the schedule.
+- **No deletion erases copies.** A deleted policy stops after its running copies, and its archive stays. A destination
+  cannot be deleted while an archive uses it. If both are removed from Git, the removal of the destination stays blocked
+  until its archives are forgotten.
+- **No access key leaves the Secret.** Results, audit records, events, plans and errors contain the names of keys only.
+
+The plan of a Git source warns when a policy is removed (`BackupsStop`) or moves to another destination
+(`BackupCopiesStayAfterMove`, `BackupWaitsForSchedule`). The texts are in the console, in `modules/backups/texts.ts`.
+
 Day fields follow Pole's shared cron semantics. A field covering every possible day is unrestricted;
 when both day-of-month and day-of-week are restricted, either match schedules the run. The PostgreSQL
 provider expands these fields and normalizes Sunday to `0` before adding CNPG's seconds field. This

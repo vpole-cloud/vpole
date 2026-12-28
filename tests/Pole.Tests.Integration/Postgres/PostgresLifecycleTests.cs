@@ -555,7 +555,7 @@ public sealed class PostgresLifecycleTests(
             Services.GetServices<IDeclarativeResourceProvider>().Single(item => item.Kind == "PostgresCluster"));
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
-        var request = new ReadLifecycleWarningsRequest(before.TenantId, before.Id, action);
+        var request = new ReadLifecycleWarningsRequest(before.TenantId, before.Id, action, []);
         var codes = await provider.ReadLifecycleWarningsAsync(request, session, default);
         Assert.Contains("PostgresOperatorManagesStorageCleanup", codes);
         Assert.Contains("PersistentVolumeReclaimPolicyDeterminesDataRetention", codes);

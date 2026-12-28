@@ -9,8 +9,9 @@ using Pole.Features.Backups.Domain;
 namespace Pole.Features.Backups.Application.Auditing;
 
 /// <summary>
-///     Appends backup audit records in the caller's transaction, loading the documents that name their
-///     subjects in the same session. Only API and GitOps callers use it; automatic work never records.
+///     Describes changes of backups for the audit log, loading the documents that name their subjects in the caller's
+///     session. A command records its entry through its actor; the writes that are not commands append their records
+///     here. Automatic work never records.
 /// </summary>
 public sealed class BackupAuditTrail(
     IMongoCollection<BackupDestination> destinations,
@@ -19,34 +20,22 @@ public sealed class BackupAuditTrail(
     AppendTenantAuditRecord append
 )
 {
-    public Task DestinationCreatedAsync(
-        BackupDestination destination,
-        AuditActor actor,
-        IClientSessionHandle session,
-        CancellationToken ct) => append(BackupAudit.DestinationCreatedRecord(destination, actor), session, ct);
-
-    public Task DestinationDeletedAsync(
-        BackupDestination destination,
-        AuditActor actor,
-        IClientSessionHandle session,
-        CancellationToken ct) => append(BackupAudit.DestinationDeletedRecord(destination, actor), session, ct);
-
-    public Task PolicyCreatedAsync(
-        BackupPolicy policy,
-        BackupArchive archive,
-        BackupDestination destination,
+    // The REST writes that are not commands yet record their entry with the user they were given.
+    internal Task AppendAsync(
+        string tenantId,
+        ActorAuditEntry entry,
         AuditActor actor,
         IClientSessionHandle session,
         CancellationToken ct) => append(
-        BackupAudit.PolicyCreatedRecord(policy, archive, destination, actor),
+        new(tenantId, entry.ActionId, actor, entry.Subjects, entry.Changes),
         session,
         ct);
 
-    public async Task PolicyUpdatedAsync(
+    /// <summary>What changed for the readers of a policy; <see langword="null" /> when nothing did.</summary>
+    internal async Task<ActorAuditEntry?> PolicyUpdatedAsync(
         BackupPolicy before,
         BackupPolicy after,
         BackupDestination destination,
-        AuditActor actor,
         IClientSessionHandle session,
         CancellationToken ct)
     {
@@ -54,20 +43,16 @@ public sealed class BackupAuditTrail(
             ? destination
             : await DestinationAsync(before.TenantId, before.DestinationId, session, ct);
         var archive = await ArchiveAsync(after.TenantId, after.ArchiveId, session, ct);
-        if (BackupAudit.PolicyUpdatedRecord(before, after, archive, previous, destination, actor) is { } record)
-            await append(record, session, ct);
+        return BackupAudit.PolicyUpdatedEntry(before, after, archive, previous, destination);
     }
 
-    public async Task PolicyDeletionRequestedAsync(
+    internal async Task<ActorAuditEntry> PolicyDeletionRequestedAsync(
         BackupPolicy policy,
-        AuditActor actor,
         IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        var archive = await ArchiveAsync(policy.TenantId, policy.ArchiveId, session, ct);
-        var destination = await DestinationAsync(policy.TenantId, policy.DestinationId, session, ct);
-        await append(BackupAudit.PolicyDeletionRequestedRecord(policy, archive, destination, actor), session, ct);
-    }
+        CancellationToken ct) => BackupAudit.PolicyDeletionRequestedEntry(
+        policy,
+        await ArchiveAsync(policy.TenantId, policy.ArchiveId, session, ct),
+        await DestinationAsync(policy.TenantId, policy.DestinationId, session, ct));
 
     public Task BackupRequestedAsync(
         BackupPolicy policy,

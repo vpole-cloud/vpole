@@ -856,6 +856,18 @@ it('does not repeat an accepted restore when reading the lists fails afterwards'
   expect(writes).toHaveLength(1)
 })
 
+it('opens the closed settings when the name of the policy is not valid', async () => {
+  await open('/backups/new?database=staging-id')
+  const hint = 'The name of these backups for Git and the API.'
+  await click('More settings')
+  await fill('Policy name', 'Not a name')
+  await click('More settings')
+  expect(text()).not.toContain(hint)
+  await submit()
+  expect(text()).toContain(hint)
+  expect(writes).toHaveLength(0)
+})
+
 it('sends only a profile that differs from the original one', async () => {
   await open('/backups/orders-id/restore')
   await fill('Name', 'restored')

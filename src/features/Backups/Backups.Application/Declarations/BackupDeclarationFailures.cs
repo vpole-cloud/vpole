@@ -15,12 +15,6 @@ internal sealed record BackupDeclarationScopeUnavailable : BackupDeclarationFail
 
 internal sealed record BackupDeclarationRegistrationConflict : BackupDeclarationFailure;
 
-internal sealed record BackupDeclarationCredentialGrantDenied : BackupDeclarationFailure;
-
-internal sealed record BackupDeclarationResourceMissing : BackupDeclarationFailure;
-
-internal sealed record BackupDeclarationRevisionConflict : BackupDeclarationFailure;
-
 internal sealed record BackupDeclarationDestinationIdentityImmutable : BackupDeclarationFailure;
 
 internal sealed record BackupDeclarationDestinationInUse : BackupDeclarationFailure;

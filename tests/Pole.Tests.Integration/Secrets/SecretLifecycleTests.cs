@@ -261,7 +261,7 @@ public sealed class SecretLifecycleTests(
             Services.GetServices<IDeclarativeResourceProvider>().Single(item => item.Kind == "Secret"));
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
-        var request = new ReadLifecycleWarningsRequest(secret.TenantId, secret.Id, action);
+        var request = new ReadLifecycleWarningsRequest(secret.TenantId, secret.Id, action, []);
         var codes = await provider.ReadLifecycleWarningsAsync(request, session, default);
         Assert.Contains("SecretStoredVersionsDeleted", codes);
         Assert.Equal(action == GitLifecycleAction.Replace, codes.Contains("ReplacementSecretValuesRequired"));

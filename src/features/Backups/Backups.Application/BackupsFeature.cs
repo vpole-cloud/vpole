@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
 using Pole.Features.Backups.Application.Archives;
+using Pole.Features.Backups.Application.Commands;
 using Pole.Features.Backups.Application.Declarations;
 using Pole.Features.Backups.Application.Destinations;
 using Pole.Features.Backups.Application.Endpoints;
@@ -30,7 +31,8 @@ public static class BackupsFeature
 {
     /// <summary>
     ///     The feature's permissions and how the Mediator finds the group of a targeted destination, policy, archive or
-    ///     operation; a destination also by its resource type, for a Secret binding that names it as its consumer.
+    ///     operation. A destination or a policy is also found by its name, and a destination by its resource type and kind,
+    ///     for a Secret binding that names it as its consumer.
     /// </summary>
     public static IServiceCollection AddBackupsAuthorization(this IServiceCollection services) => services
         .AddTenantPermissions(BackupsPermissions.Set)
@@ -53,7 +55,8 @@ public static class BackupsFeature
         services.AddScoped<BackupAuditTrail>();
         services.AddScoped<BackupDestinationWrites>();
         services.AddScoped<BeginBackupPolicyDeletion>();
-        services.AddScoped<DeleteBackupDestination>();
+        services.AddScoped<BackupDestinationDeletion>();
+        services.AddScoped<BackupCommandTransaction>();
         services.AddScoped<CreateBackupArchive>();
         services.AddScoped<RetireBackupArchive>();
         services.AddScoped<BackupPolicyWrites>();
