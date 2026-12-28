@@ -417,13 +417,12 @@ public sealed class NetworkPolicyWaitKubernetesTests(
         var waits = started.Select(pod => pod.Wait).OfType<Wait>().ToList();
         if (waits.Count == 0)
             return started;
-        Record(
-            start,
-            Fact.MedianMillisecondsOfWait,
-            waits.Select(wait => wait.Milliseconds).Order().ElementAt(waits.Count / 2));
+        Record(start, Fact.MedianMillisecondsOfWait, Median(waits, wait => wait.Milliseconds));
         Record(start, Fact.LongestMillisecondsOfWait, waits.Max(wait => wait.Milliseconds));
         Record(start, Fact.MostChecksUntilFirstClosed, waits.Max(wait => wait.FirstClosed));
         Record(start, Fact.OpenChecksAfterFirstClosed, waits.Sum(wait => wait.OpenAfterClosed));
+        Record(start, Fact.MedianMillisecondsUntilFirstAnswer, Median(waits, wait => wait.UntilFirstAnswer));
+        Record(start, Fact.MedianMillisecondsBetweenClosedAnswers, Median(waits, wait => wait.BetweenClosed));
         return started;
     }
 
@@ -436,8 +435,11 @@ public sealed class NetworkPolicyWaitKubernetesTests(
         var lines = await ReadLogAsync(pod.Metadata.NamespaceProperty, pod.Metadata.Name, status.Name, ct);
         var closed = lines.Select(line => line.Text.StartsWith("Closed: ", StringComparison.Ordinal)).ToList();
         var first = closed.IndexOf(true);
+        var startedAt = status.State.Terminated.StartedAt!.Value.ToUniversalTime();
         return new Wait(
-            (long)(lines[^1].Time - status.State.Terminated.StartedAt!.Value.ToUniversalTime()).TotalMilliseconds,
+            (long)(lines[^1].Time - startedAt).TotalMilliseconds,
+            (long)(lines[0].Time - startedAt).TotalMilliseconds,
+            (long)(lines[^1].Time - lines[first].Time).TotalMilliseconds / (lines.Count - 1 - first),
             first + 1,
             lines.Skip(first).Count(line => line.Text.Contains("API server", StringComparison.Ordinal)));
     }
@@ -479,6 +481,9 @@ public sealed class NetworkPolicyWaitKubernetesTests(
             .ToList();
     }
 
+    private static long Median(List<Wait> waits, Func<Wait, long> value) =>
+        waits.Select(value).Order().ElementAt(waits.Count / 2);
+
     private static int Number(string value) => int.Parse(value, CultureInfo.InvariantCulture);
 
     /// <summary>CI publishes only numbers of a run, so <c>request</c> names the kind of start and the fact.</summary>
@@ -511,6 +516,10 @@ public sealed class NetworkPolicyWaitKubernetesTests(
         LongestMillisecondsOfWait = 5,
         MostChecksUntilFirstClosed = 6,
         OpenChecksAfterFirstClosed = 7,
+        MedianMillisecondsUntilFirstAnswer = 8,
+
+        /// <summary>One second of it is the pause of the script.</summary>
+        MedianMillisecondsBetweenClosedAnswers = 9,
     }
 
     private sealed record StartedPod(
@@ -525,6 +534,8 @@ public sealed class NetworkPolicyWaitKubernetesTests(
 
     private sealed record Wait(
         long Milliseconds,
+        long UntilFirstAnswer,
+        long BetweenClosed,
         int FirstClosed,
         int OpenAfterClosed
     );

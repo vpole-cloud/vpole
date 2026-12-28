@@ -22,7 +22,9 @@ using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.Functions.Runtime.Provisioning;
 using Pole.Features.Functions.Runtime.Security;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Application.Kubernetes;
 using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.Secrets.Application;
 using Pole.Features.Secrets.Application.Projections;
 using Pole.Features.Secrets.Application.Secrets;
@@ -51,6 +53,7 @@ public sealed class FunctionSecretActivationKubernetesTests(
             fixture.Identity,
             ct);
         var subject = CreateSubject(image);
+        await CreateCellPoliciesAsync(subject, ct);
         var secret = SecretFactory.Create(
             "507f1f77bcf86cd799439051",
             subject.App.TenantId,
@@ -173,6 +176,9 @@ public sealed class FunctionSecretActivationKubernetesTests(
             var endpoint = await WaitForEndpointAsync(subject, registry, ct);
             var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(NamespaceName, cancellationToken: ct);
             var pod = Assert.Single(pods.Items, item => item.Metadata.Uid == endpoint.TargetUid);
+            var wait = Assert.Single(pod.Status.InitContainerStatuses);
+            Assert.Equal(NetworkPolicyWait.WorkloadContainer, wait.Name);
+            Assert.Equal(0, wait.State.Terminated?.ExitCode);
             await using var forward = await KubernetesPortForwardSession.StartAsync(
                 Target,
                 NamespaceName,
@@ -325,6 +331,26 @@ public sealed class FunctionSecretActivationKubernetesTests(
         Assert.Equal(200, response.StatusCode);
         Assert.NotNull(response.Body);
         Assert.Equal("configured", Encoding.UTF8.GetString(response.Body));
+    }
+
+    /// <summary>
+    ///     The policies that every runtime cell has before its first workload. The pod of a function waits for them, so it
+    ///     never starts without them.
+    /// </summary>
+    private async Task CreateCellPoliciesAsync(FunctionRevisionInKubernetes subject, CancellationToken ct)
+    {
+        var cell = RuntimeCellFactory.Create(
+            "507f1f77bcf86cd799439053",
+            subject.App.ResourceGroupId,
+            subject.Placement.IsolationScopeId,
+            TestPlatformDefaults.DeploymentTargetId,
+            NamespaceName,
+            RuntimeCellFactory.DefaultOptions);
+        foreach (var policy in RuntimeCellNetworkPolicyManifestBuilder.Build(cell))
+            await Kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
+                policy,
+                NamespaceName,
+                cancellationToken: ct);
     }
 
     private FunctionRevisionInKubernetes CreateSubject(FunctionSdkTestImage image)
