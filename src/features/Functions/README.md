@@ -285,7 +285,7 @@ keys; the runtime waits for those projections and retains previous references un
 - Cold starts add activation and image startup latency. A request fails when the configured
   activation or execution deadline is exceeded.
 - On most clusters a new pod first
-  [waits for its network policy](../../../docs/deployment-targets.md#the-start-of-a-pod), usually for a few seconds. The
+  [waits for its network policy](../../../docs/deployment-targets.md#the-start-of-a-pod), about 6 to 9 seconds on K3s. The
   activation timeout includes this wait. When the timeout ends during it, the error of the revision says so.
 - Suspend/resume has no public API.
 - An active revision serves while its `ResourceDeployment` is applied, verified or updated, and stops

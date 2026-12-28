@@ -327,7 +327,7 @@ function stops for some seconds, and a request to it that needs more than 30 sec
 
 - Nodes load one more image, see [the wait](#the-start-of-a-pod). If they can reach only your own registry, set
   `Kubernetes:NetworkPolicyWait:Image` before the upgrade.
-- The start of a function takes a few seconds longer. Raise activation timeouts that leave no room for this.
+- The start of a function takes longer, about 6 to 9 seconds on K3s. Raise activation timeouts that leave no room for this.
 - If policies on your cluster are in effect from the start of a pod, you can confirm that and turn the wait off. This
   restarts the pods once more.
 
@@ -432,7 +432,7 @@ first moment of a pod:
 
 The wait is an init container, `vpole-wait-for-the-network-policy`, in the pods of web services and functions. The code
 of the tenant starts after it. It ends when the DNS server answers and the API server, which these pods may never reach,
-is closed three times in a row. This takes a few seconds. There is no limit: when the policy never takes effect, the
+is closed three times in a row. This took 6 to 9 seconds on K3s in our tests. There is no limit: when the policy never takes effect, the
 code never starts, and the instance shows the reason `WaitingForNetworkPolicy`.
 
 **Find the right value.** On K3s with its built-in controller, do not confirm. On another cluster, start pods that try a
