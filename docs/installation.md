@@ -188,8 +188,11 @@ but no longer knows operations that were still open. An installation that starts
   `pole-buildkit` resources and a GitHub App. See [GitHub source build E2E](github-source-build-e2e.md).
 - **Private access** lets the `pole` CLI reach tenant databases. vPole runs an Access Gateway in
   the cluster for this. See [Private Access operations](private-access.md).
-- **Telemetry collector.** The [chart](../infrastructure/telemetry-collector/README.md) that will gather logs and metrics of
-  workloads is not useful yet, because vPole does not run its exporter so far.
+- **Telemetry collector.** Install the [chart](../infrastructure/telemetry-collector/README.md) to send logs and metrics of
+  workloads to the telemetry destinations of their tenants. vPole then runs an exporter in the namespace
+  `vpole-telemetry-export`. The kubeconfig identity of vPole must be able to create this namespace, to manage StatefulSets,
+  Services, Secrets and NetworkPolicies there, and to list and delete pods there. In the namespace of the chart it must manage
+  Secrets and list DaemonSets and Deployments.
 - **Client location in the audit log.** Audit records keep the client address, user agent and
   session of user and token changes; set `Audit:RecordRequestContext` to `false` to keep none.
   To add the country, city and network of public addresses, download an MMDB database and list it

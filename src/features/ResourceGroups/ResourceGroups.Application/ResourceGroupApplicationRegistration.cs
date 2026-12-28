@@ -83,6 +83,8 @@ public static class ResourceGroupApplicationRegistration
             implementation.InvokeAsync);
         services.AddCapability<RuntimeCellNamespaceNameGenerator, GenerateRuntimeCellNamespaceName>(implementation =>
             implementation.Invoke);
+        services.AddCapability<RuntimeCellNamespaceNameGenerator, GetRuntimeCellNamespacePrefix>(implementation =>
+            implementation.Prefix);
         services.TryAddScoped<KubernetesRuntimeCellNamespaceManager>();
         services.TryAddScoped<KubernetesEnsureRuntimeCellIngressBaseline>();
         services.TryAddSingleton<EnsureRuntimeCellIngressBaseline>(serviceProvider =>
@@ -218,6 +220,8 @@ public static class ResourceGroupApplicationRegistration
             provider.GetRequiredService<MongoResourceRegistrationReads>().LoadOneAsync);
         services.TryAddScoped<LoadRegisteredResources>(provider =>
             provider.GetRequiredService<MongoResourceRegistrationReads>().LoadManyAsync);
+        services.TryAddScoped<LoadRegisteredResourcesOfGroups>(provider =>
+            provider.GetRequiredService<MongoResourceRegistrationReads>().LoadOfGroupsAsync);
         services.AddCapability<MongoResourceRegistrationConnectionFence, FenceRegisteredResource>(implementation =>
             implementation.InvokeAsync);
         services.TryAddScoped<IResourceRegistrar>(serviceProvider => new BoundResourceRegistrar(

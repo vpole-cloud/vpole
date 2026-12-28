@@ -15,6 +15,7 @@
         <ProjectReference Include="../Telemetry.Migrations/Telemetry.Migrations.csproj"/>
         <ProjectReference Include="../Telemetry.Runtime/Telemetry.Runtime.csproj"/>
         <ProjectReference Include="../../../api/Pole.Testing/Pole.Testing.csproj"/>
+        <ProjectReference Include="../../../../tests/Pole.Testing.Kubernetes/Pole.Testing.Kubernetes.csproj"/>
         <ProjectReference Include="../../Audit/Audit.Application/Audit.Application.csproj"/>
         <ProjectReference Include="../../ResourceConnections/ResourceConnections.Application/ResourceConnections.Application.csproj"/>
         <ProjectReference Include="../../Outbox/Outbox.Domain/Outbox.Domain.csproj"/>

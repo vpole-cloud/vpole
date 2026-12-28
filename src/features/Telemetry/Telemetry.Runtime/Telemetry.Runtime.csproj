@@ -7,12 +7,16 @@
         <RootNamespace>Pole.Features.Telemetry.Runtime</RootNamespace>
     </PropertyGroup>
     <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App"/>
         <PackageReference Include="KubernetesClient"/>
         <ProjectReference Include="../Telemetry.Contracts/Telemetry.Contracts.csproj"/>
+        <ProjectReference Include="../../DeploymentTargets/DeploymentTargets.Contracts/DeploymentTargets.Contracts.csproj"/>
+        <ProjectReference Include="../../ResourceGroups/ResourceGroups.Contracts/ResourceGroups.Contracts.csproj"/>
         <ProjectReference Include="../../../shared/Kubernetes/Kubernetes.csproj"/>
     </ItemGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="Pole.Features.Telemetry.Tests"/>
         <InternalsVisibleTo Include="Pole.Features.Telemetry.Tests.Integration"/>
+        <InternalsVisibleTo Include="Pole.Tests.Kubernetes"/>
     </ItemGroup>
 </Project>

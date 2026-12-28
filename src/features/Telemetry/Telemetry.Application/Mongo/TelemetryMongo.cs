@@ -8,6 +8,7 @@ internal static class TelemetryCollections
     internal const string Destinations = "TelemetryDestinations";
     internal const string Bindings = "TelemetryBindings";
     internal const string GroupDefaults = "TelemetryGroupDefaults";
+    internal const string ExporterSchedules = "TelemetryExporterSchedules";
 }
 
 internal static class TelemetryIndexes

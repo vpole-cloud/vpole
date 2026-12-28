@@ -104,11 +104,12 @@ public sealed class TelemetryExporterTests
         var configuration = Create(Destination(1, headers: new() { ["x-key"] = value }), Destination(2));
 
         Assert.Equal(
-            [new RejectedTelemetryDestination(Id(1), TelemetryCredentialProblem.HeaderValue)],
+            [new RejectedTelemetryDestination(Id(1), TelemetryDestinationProblem.HeaderValue)],
             configuration.Rejected);
         Assert.DoesNotContain(configuration.Files.Values, file => file.Contains(Id(1), StringComparison.Ordinal));
-        Assert.DoesNotContain(configuration.Queues, queue => queue.Contains(Id(1), StringComparison.Ordinal));
         Assert.NotNull(Exporter(configuration, "otlp_http", 2));
+        // Its data waits until the owner repairs the value.
+        Assert.Contains($"exporter_otlp_http_{Id(1)}_logs", configuration.Queues);
     }
 
     [Fact]
@@ -117,7 +118,7 @@ public sealed class TelemetryExporterTests
         var configuration = Create(
             Destination(1, headers: new() { ["a"] = new string('x', 9_000), ["b"] = new string('x', 9_000) }));
 
-        Assert.Equal(TelemetryCredentialProblem.HeadersTooLarge, Assert.Single(configuration.Rejected).Problem);
+        Assert.Equal(TelemetryDestinationProblem.HeadersTooLarge, Assert.Single(configuration.Rejected).Problem);
     }
 
     [Fact]
@@ -132,7 +133,7 @@ public sealed class TelemetryExporterTests
 
         foreach (var unusable in (string?[])[null, "", "garbage", otherCurve, negativeSerial])
             Assert.Equal(
-                [new RejectedTelemetryDestination(Id(1), TelemetryCredentialProblem.CertificateAuthority)],
+                [new RejectedTelemetryDestination(Id(1), TelemetryDestinationProblem.CertificateAuthority)],
                 Create(CustomCa(1, unusable)).Rejected);
     }
 
@@ -150,7 +151,9 @@ public sealed class TelemetryExporterTests
 
         Assert.Equal(
             Create(destinations).Files.OrderBy(file => file.Key),
-            TelemetryExporterConfiguration.Create(reversed, Storage).Files.OrderBy(file => file.Key));
+            TelemetryExporterConfiguration.Create(reversed, Storage, TelemetryExporterHistory.None)
+                .Files
+                .OrderBy(file => file.Key));
     }
 
     [Fact]
@@ -168,7 +171,10 @@ public sealed class TelemetryExporterTests
             })
             .ToArray();
 
-        var configuration = TelemetryExporterConfiguration.Create(destinations, Storage);
+        var configuration = TelemetryExporterConfiguration.Create(
+            destinations,
+            40L << 30,
+            TelemetryExporterHistory.None);
 
         Assert.All(configuration.Files.Values, file => Assert.True(Encoding.UTF8.GetByteCount(file) < 1_000_000));
         var files = configuration.Files
@@ -194,7 +200,7 @@ public sealed class TelemetryExporterTests
     [Theory]
     [InlineData(1, 10, TelemetryExporterConfiguration.MaximumQueueBytes)]
     [InlineData(100, 10, 10L * 1024 * 1024 * 1024 / 3 / 100)]
-    [InlineData(500, 1, TelemetryExporterConfiguration.MinimumQueueBytes)]
+    [InlineData(128, 3, TelemetryExporterConfiguration.MinimumQueueBytes)]
     public void All_queues_together_fill_a_third_of_the_volume(
         int destinations,
         int gib,
@@ -202,9 +208,79 @@ public sealed class TelemetryExporterTests
     {
         var configuration = TelemetryExporterConfiguration.Create(
             Enumerable.Range(1, destinations).Select(index => Destination(index)),
-            (long)gib << 30);
+            (long)gib << 30,
+            TelemetryExporterHistory.None);
 
         Assert.Equal(expected, (long)Exporter(configuration, "otlp_http", 1)["sending_queue"]!["queue_size"]!);
+    }
+
+    [Fact]
+    public void Destinations_without_room_on_the_volume_are_left_out_and_older_ones_stay()
+    {
+        var resources = new TelemetryExporterResources([Id(10)], [Id(10)], [Id(10)]);
+        // 1 GiB has room for 42 queues.
+        var configuration = TelemetryExporterConfiguration.Create(
+            Enumerable.Range(1, 16).Reverse().Select(index => Destination(index, resources)),
+            1L << 30,
+            TelemetryExporterHistory.None);
+
+        Assert.Equal(42, TelemetryExporterConfiguration.MaximumQueues(1L << 30));
+        Assert.Equal(42, configuration.Queues.Count);
+        Assert.Equal(
+            [
+                new RejectedTelemetryDestination(Id(15), TelemetryDestinationProblem.NoCapacity),
+                new RejectedTelemetryDestination(Id(16), TelemetryDestinationProblem.NoCapacity),
+            ],
+            configuration.Rejected);
+    }
+
+    [Fact]
+    public void Settings_stay_while_new_credentials_cannot_be_decrypted()
+    {
+        var before = Create(
+            Destination(1, headers: new() { ["x-key"] = "$old" }),
+            Destination(2, protocol: TelemetryDestinationProtocol.Grpc));
+        var locked = Destination(1, new([Id(10)], [Id(11)], []), "https://other.example.com") with
+        {
+            Credentials = null,
+        };
+
+        var after = TelemetryExporterConfiguration.Create(
+            [locked],
+            Storage,
+            TelemetryExporterHistory.None with { Entries = TelemetryExporterConfiguration.ReadEntries(before.Files) });
+
+        Assert.Empty(after.Rejected);
+        var exporter = Exporter(after, "otlp_http", 1);
+        // The old value never goes to a new address.
+        Assert.Equal("https://otlp.example.com", (string)exporter["endpoint"]!);
+        Assert.Equal("$$old", (string)exporter["headers"]!["x-key"]!);
+        Assert.NotNull(exporter["sending_queue"]);
+        Assert.Equal(before.Entries[Id(1)].Fingerprint(), after.Entries[Id(1)].Fingerprint());
+        Assert.Contains(Id(11), after.Files["metrics.json"], StringComparison.Ordinal);
+
+        Assert.Equal(
+            [new RejectedTelemetryDestination(Id(1), TelemetryDestinationProblem.CredentialsUnavailable)],
+            Create(locked).Rejected);
+    }
+
+    [Fact]
+    public void Settings_that_stopped_the_exporter_are_left_out_until_they_change()
+    {
+        var broken = Destination(1, headers: new() { ["x-key"] = "one" });
+        var history = TelemetryExporterHistory.None with
+        {
+            LeftOut = new Dictionary<string, string> { [Id(1)] = Create(broken).Entries[Id(1)].Fingerprint() },
+        };
+
+        var same = TelemetryExporterConfiguration.Create([broken, Destination(2)], Storage, history);
+        Assert.Equal(
+            [new RejectedTelemetryDestination(Id(1), TelemetryDestinationProblem.StopsExporter)],
+            same.Rejected);
+        Assert.Equal([Id(2)], same.Entries.Keys);
+
+        var changed = Destination(1, headers: new() { ["x-key"] = "two" });
+        Assert.Empty(TelemetryExporterConfiguration.Create([changed], Storage, history).Rejected);
     }
 
     [Fact]
@@ -214,6 +290,7 @@ public sealed class TelemetryExporterTests
 
         Assert.Contains("secret-value", configuration.Files["destinations-0.json"], StringComparison.Ordinal);
         Assert.DoesNotContain("secret-value", configuration.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-value", configuration.Entries[Id(1)].ToString(), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -302,7 +379,7 @@ public sealed class TelemetryExporterTests
     }
 
     private static TelemetryExporterConfiguration Create(params TelemetryExporterDestination[] destinations) =>
-        TelemetryExporterConfiguration.Create(destinations, Storage);
+        TelemetryExporterConfiguration.Create(destinations, Storage, TelemetryExporterHistory.None);
 
     private static TelemetryExporterDestination CustomCa(int id, string? certificate)
     {
@@ -310,7 +387,7 @@ public sealed class TelemetryExporterTests
         return destination with
         {
             Connection = destination.Connection with { TlsMode = TelemetryDestinationTlsMode.CustomCa },
-            Credentials = destination.Credentials with { CertificateAuthority = certificate },
+            Credentials = destination.Credentials! with { CertificateAuthority = certificate },
         };
     }
 

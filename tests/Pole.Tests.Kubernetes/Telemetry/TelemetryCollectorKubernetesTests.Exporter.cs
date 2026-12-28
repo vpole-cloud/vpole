@@ -1,0 +1,688 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+using System.Collections.Immutable;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using k8s;
+using k8s.Models;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using MongoDB.Bson;
+using Pole.Features.Core.Kubernetes;
+using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.ResourceGroups.Application.Kubernetes;
+using Pole.Features.Telemetry.Contracts;
+using Pole.Features.Telemetry.Runtime;
+using Pole.Testing;
+using Pole.Workloads;
+using Xunit;
+
+namespace Pole.Tests.Kubernetes.Telemetry;
+
+/// <summary>The exporter as vPole runs it: the addresses that it can reach, and credentials after access is revoked.</summary>
+public sealed partial class TelemetryCollectorKubernetesTests
+{
+    private const string KeptToken = "kept-token";
+    private const string RevokedToken = "revoked-token";
+    private const string ClosedToken = "closed-token";
+    private const string RedirectedToken = "redirected-token";
+    private const string RedirectedToClosedToken = "redirected-to-closed-token";
+    private const string MetadataAddress = "169.254.169.254";
+    private const int MetadataPort = 18080;
+
+    [KubernetesFact("topology")]
+    public async Task Exporter_reaches_only_allowed_addresses_and_forgets_a_revoked_value()
+    {
+        await using var resources = new TestResourceScope("telemetry-exporter", TimeSpan.FromMinutes(6), Timings);
+        await resources.RunAsync(() => RunExporterAsync(resources));
+    }
+
+    private async Task RunExporterAsync(TestResourceScope resources)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(20));
+        var ct = timeout.Token;
+        var namespaces = resources.CreateConcurrentCleanupGroup("delete telemetry namespaces", 3);
+        var collector = await CreateNamespaceAsync(
+            namespaces,
+            fixture.Identity.CreateNamespaceName("telemetry"),
+            new Dictionary<string, string>(),
+            ct);
+        // vPole creates it by itself. Here the test does, so that the cleanup knows it.
+        var export = await CreateNamespaceAsync(
+            namespaces,
+            fixture.Identity.CreateNamespaceName("export"),
+            new Dictionary<string, string>(Restricted.Concat(TelemetryExporterManifest.Labels)),
+            ct);
+
+        var tenantId = ObjectId.GenerateNewId().ToString();
+        var cell = await CreateCellAsync(namespaces, tenantId, ct);
+
+        var workload = await CreateReachableWorkloadAsync(cell, tenantId, ct);
+        var metadata = await CreateMetadataAddressAsync(collector, ct);
+        TestEndpoint[] endpoints =
+        [
+            new(NamespaceName, "open", 8080), new(NamespaceName, "closed", 8080),
+            new(cell, workload.Metadata.Name, 8080),
+            .. metadata.Select(name => new TestEndpoint(collector, name, MetadataPort)),
+        ];
+
+        var open = Address("open", 8080);
+        (string Host, string Scheme)[] closed =
+        [
+            (Host("open", 8081), "http"),
+            (Host("closed", 8080), "http"),
+            // DNS is open over UDP only.
+            ("kube-dns.kube-system.svc:53", "http"),
+            ("kubernetes.default.svc:443", "https"),
+            ($"{workload.Status.PodIP}:8080", "http"),
+            ($"{MetadataAddress}:{MetadataPort}", "http"),
+        ];
+        // The first pod sends its callers to itself or to one of the closed addresses.
+        string[] redirects = [open, .. closed.Select(address => $"{address.Scheme}://{address.Host}")];
+
+        // The settings open one port of the first pod. The second one stands for a service of the platform.
+        await CreateScriptAsync(NamespaceName, "endpoint.py", ct);
+        foreach (var name in (string[])["open", "closed"])
+        {
+            await CreatePodAsync(
+                NamespaceName,
+                Pod(
+                    name,
+                    null,
+                    "endpoint.py",
+                    environment: new() { ["REDIRECTS"] = string.Join(',', redirects) },
+                    labels: new() { ["app"] = name }),
+                ct);
+            foreach (var port in (int[])[8080, 8081])
+                await CreateServiceAsync(NamespaceName, $"{name}-{port}", new() { ["app"] = name }, port, [], null, ct);
+        }
+
+        await WaitForPodsAsync(NamespaceName, "app in (open, closed)", 2, ct);
+
+        var kept = Route(open, KeptToken);
+        var revoked = Route(open, RevokedToken);
+        TelemetryRoute[] closedRoutes =
+        [
+            .. redirects.Skip(1).Select(address => Route(address, ClosedToken)),
+            .. Enumerable.Range(1, closed.Length)
+                .Select(number => Route($"{open}/to/{number}", RedirectedToClosedToken)),
+        ];
+        TelemetryRoute[] routes = [kept, revoked, Route($"{open}/to/0", RedirectedToken), .. closedRoutes];
+        var target = ExporterTarget(
+            collector,
+            ImmutableDictionary<string, string>.Empty.Add("app", "client"),
+            new DeploymentTargetNetworkDestinationsDto(
+                ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto>.Empty.Add(
+                    TelemetryExporterNetworkPolicy.AllowedDestinationPrefix + "open",
+                    new DeploymentTargetPodNetworkDestinationDto(
+                        NamespaceName,
+                        ImmutableDictionary<string, string>.Empty.Add("app", "open"),
+                        [8080]))));
+        var reconciler = new TelemetryExporterReconciler(
+            _ => Task.FromResult<LookupDefaultDeploymentTargetOutcome>(target),
+            new Clients(Kubernetes),
+            _ => Task.FromResult<IReadOnlyList<TelemetryRoute>>(routes),
+            Options.Create(ExporterOptions(export)),
+            TimeProvider.System,
+            NullLogger<TelemetryExporterReconciler>.Instance);
+        await RollOutAsync(reconciler, ct);
+        Record(Fact.ExporterStartedByReconciler, 1);
+        var waits = await ReadNetworkWaitsAsync(export, ct);
+
+        await CreateScriptAsync(collector, "client.py", ct);
+        await CreatePodAsync(
+            collector,
+            Client(
+                TelemetryExporterManifest.ServerNames(ExporterOptions(export).ToSettings())[0],
+                routes.SelectMany(route => route.LogResourceIds),
+                closed.Select(address => address.Host)),
+            ct);
+        await WaitForEndpointsAsync(
+            endpoints,
+            "Telemetry did not reach the allowed address.",
+            seen => seen.Count(KeptToken) >= 10 && seen.Count(RevokedToken) >= 10 &&
+                // The exporter follows redirects, so the closed ones below stop at the network and not before it.
+                seen.Count(RedirectedToken) >= 10 && seen.Count(RedirectedToClosedToken, redirected: true) >= 10,
+            ct);
+        Record(Fact.ClosedAddressesReachedByOthers, await WaitForControlsAsync(collector, closed.Length, ct));
+        var errors = await ReadClosedErrorsAsync(export, closedRoutes, ct);
+
+        routes[1] = revoked with { Credentials = new TelemetryDestinationCredentialsDenied() };
+        var revokedAt = (await ReadEndpointsAsync(endpoints, ct)).Now;
+        await RollOutAsync(reconciler, ct);
+        Assert.False(await AnySecretContainsAsync(export, RevokedToken, ct));
+        var rolledOut = await ReadEndpointsAsync(endpoints, ct);
+        var keptBefore = rolledOut.Count(KeptToken);
+        var last = await WaitForEndpointsAsync(
+            endpoints,
+            "The exporter did not go on after a revision without the revoked value.",
+            seen => seen.Now - rolledOut.Now >= 30 && seen.Count(KeptToken) >= keptBefore + 10,
+            ct);
+        Assert.Equal(rolledOut.Count(RevokedToken), last.Count(RevokedToken));
+
+        Record(Fact.RequestsToAllowedAddress, last.Count(KeptToken));
+        Record(Fact.SecondsUntilRevokedValueWasGone, (long)Math.Max(0, last.Last(RevokedToken) - revokedAt));
+        // What has arrived decides. The errors of the exporter below only explain it.
+        var arrived = last.Count(ClosedToken) + last.Count(RedirectedToClosedToken);
+        Record(Fact.RequestsToClosedAddresses, arrived);
+        waits.AddRange(await ReadNetworkWaitsAsync(export, ct));
+        Record(Fact.WaitsForNetworkPolicy, waits.Sum(wait => wait.Open));
+        Record(Fact.LongestSecondsUntilNetworkPolicy, waits.Max(wait => wait.Seconds));
+        Record(Fact.MostChecksUntilFirstClosed, waits.Max(wait => wait.FirstClosed));
+        Record(Fact.OpenChecksAfterFirstClosed, waits.Sum(wait => wait.OpenAfterClosed));
+        Assert.Equal(0, arrived);
+        // Also the pods that started while data was waiting for them.
+        var laterErrors = await ReadClosedErrorsAsync(export, closedRoutes, ct);
+        Record(Fact.FailedConnectionsToClosedAddresses, errors.Count + laterErrors.Count);
+
+        // Without the network source the exporter does not run, and nothing keeps the credentials.
+        target = target with
+        {
+            WorkloadConfiguration = target.WorkloadConfiguration with
+            {
+                NetworkSources = new DeploymentTargetNetworkSourcesDto(
+                    ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
+            },
+        };
+        await reconciler.RunAsync(new TelemetryExporterPass(true), ct);
+        await WaitForNoPodsAsync(export, ct);
+        Assert.False(await AnySecretContainsAsync(export, KeptToken, ct));
+
+        // At the end, so that one run on a cluster shows the result of every step.
+        AssertNeverConnected(errors, closedRoutes.Length);
+        AssertNeverConnected(laterErrors, closedRoutes.Length);
+    }
+
+    private string Host(string name, int port) => $"{name}-{port}.{NamespaceName}.svc:{port}";
+
+    private string Address(string name, int port) => $"http://{Host(name, port)}";
+
+    /// <summary>A pod of a tenant that accepts every connection, so that only the egress rules can stop one.</summary>
+    private async Task<V1Pod> CreateReachableWorkloadAsync(
+        string cell,
+        string tenantId,
+        CancellationToken ct)
+    {
+        await Kubernetes.NetworkingV1.CreateNamespacedNetworkPolicyAsync(
+            new V1NetworkPolicy
+            {
+                Metadata = new V1ObjectMeta { Name = "accept-all" },
+                Spec = new V1NetworkPolicySpec
+                {
+                    PodSelector = new V1LabelSelector(),
+                    PolicyTypes = ["Ingress"],
+                    Ingress = [new V1NetworkPolicyIngressRule()],
+                },
+            },
+            cell,
+            cancellationToken: ct);
+        await CreateScriptAsync(cell, "endpoint.py", ct);
+        var name = (await CreatePodAsync(cell, Pod("workload", Workload.Create(tenantId), "endpoint.py"), ct)).Metadata
+            .Name;
+        await WaitForPodsAsync(cell, $"{PoleMetadataKeys.TenantId}={tenantId}", 1, ct);
+        return await Kubernetes.CoreV1.ReadNamespacedPodAsync(name, cell, cancellationToken: ct);
+    }
+
+    /// <summary>
+    ///     A cloud answers at this address on every node, and the lab does not. Without a server a test of a closed address
+    ///     would always pass.
+    /// </summary>
+    private async Task<string[]> CreateMetadataAddressAsync(string namespaceName, CancellationToken ct)
+    {
+        await CreateScriptAsync(namespaceName, "endpoint.py", ct);
+        var nodes = (await Kubernetes.CoreV1.ListNodeAsync(cancellationToken: ct)).Items;
+        var names = new List<string>();
+        foreach (var node in nodes)
+        {
+            var pod = Pod(
+                $"metadata-{names.Count}",
+                null,
+                "endpoint.py",
+                node.Metadata.Name,
+                new Dictionary<string, string> { ["PORTS"] = MetadataPort.ToString(CultureInfo.InvariantCulture) },
+                new Dictionary<string, string> { ["app"] = "metadata" });
+            pod.Spec.HostNetwork = true;
+            pod.Spec.TerminationGracePeriodSeconds = 10;
+            pod.Spec.SecurityContext = null;
+            var container = pod.Spec.Containers[0];
+            container.Ports = null;
+            container.SecurityContext = new V1SecurityContext
+            {
+                Capabilities = new V1Capabilities { Add = ["NET_ADMIN"] },
+            };
+            container.Command =
+            [
+                "sh", "-c",
+                $"trap 'ip address del {MetadataAddress}/32 dev lo; exit' TERM; ip address add {MetadataAddress}/32 dev lo; " +
+                "python -I /scripts/endpoint.py & wait",
+            ];
+            names.Add((await CreatePodAsync(namespaceName, pod, ct)).Metadata.Name);
+        }
+
+        await WaitForPodsAsync(namespaceName, "app=metadata", names.Count, ct);
+        return [.. names];
+    }
+
+    private TelemetryExporterOptions ExporterOptions(string export) => new()
+        { Namespace = export, StorageClassName = Target.StorageClassName, StorageGib = 1 };
+
+    private static TelemetryRoute Route(string endpoint, string token)
+    {
+        var id = ObjectId.GenerateNewId().ToString();
+        return new TelemetryRoute(
+            ObjectId.GenerateNewId().ToString(),
+            new TelemetryDestinationDescription(
+                id,
+                id,
+                1,
+                new ExternalTelemetryConnection(
+                    endpoint,
+                    TelemetryDestinationProtocol.HttpProtobuf,
+                    TelemetryDestinationTlsMode.Insecure,
+                    ["x-token"])),
+            new TelemetryDestinationCredentials(
+                1,
+                ImmutableDictionary<string, string>.Empty.Add("x-token", token),
+                null),
+            [ObjectId.GenerateNewId().ToString()],
+            [],
+            []);
+    }
+
+    private static DeploymentTargetLookupDto ExporterTarget(
+        string collectorNamespace,
+        ImmutableDictionary<string, string> agentLabels,
+        DeploymentTargetNetworkDestinationsDto destinations) => new(
+        ObjectId.GenerateNewId().ToString(),
+        "Lab",
+        "lab",
+        "InCluster",
+        1,
+        new DeploymentTargetWorkloadConfigurationLookupDto(
+            1,
+            null,
+            new DeploymentTargetNetworkSourcesDto(
+                ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty.Add(
+                    TelemetryExporterReconciler.CollectorSourceName,
+                    new DeploymentTargetPodNetworkSourceDto(collectorNamespace, agentLabels))),
+            destinations),
+        1,
+        true,
+        true,
+        false,
+        "Healthy",
+        "lab",
+        DeploymentTargetNetworkPolicyDto.Unknown with { Readiness = NetworkPolicyReadiness.EnforcementAttested });
+
+    /// <summary>What an administrator sees for the installed chart.</summary>
+    private Task<TelemetryCollectorStatus> InspectAsync(
+        string collector,
+        string release,
+        string export,
+        CancellationToken ct) => new TelemetryCollectorInspection(
+        _ => Task.FromResult<LookupDefaultDeploymentTargetOutcome>(
+            ExporterTarget(
+                collector,
+                ImmutableDictionary<string, string>.Empty
+                    .Add("app.kubernetes.io/instance", release)
+                    .Add("app.kubernetes.io/component", "agent"),
+                DeploymentTargetNetworkDestinationsDto.None)),
+        new Clients(Kubernetes),
+        Options.Create(ExporterOptions(export)),
+        new RuntimeCellNamespaceNameGenerator(new KubernetesOptions { NamespaceNamePrefix = CellPrefix }).Prefix,
+        TimeProvider.System).InspectAsync(ct);
+
+    /// <summary>Takes OTLP on the loopback address and hands it over with the certificate that vPole wrote for the agent.</summary>
+    private static V1Pod Client(
+        string exporterHost,
+        IEnumerable<string> resources,
+        IEnumerable<string> controls)
+    {
+        const string certificates = "/etc/tls-client";
+        var pod = Pod(
+            "client",
+            null,
+            "client.py",
+            environment: new Dictionary<string, string>
+            {
+                ["RESOURCES"] = string.Join(',', resources),
+                ["CONTROLS"] = string.Join(',', controls),
+            },
+            labels: new Dictionary<string, string> { ["app"] = "client" });
+        pod.Spec.Containers.Add(
+            new V1Container
+            {
+                Name = "agent",
+                Image = TelemetryExporterSettings.DefaultImage,
+                Args =
+                [
+                    "--config=yaml:receivers::otlp::protocols::http::endpoint: 127.0.0.1:4318",
+                    $"--config=yaml:exporters::otlp_grpc::endpoint: {exporterHost}:{TelemetryExporterConfiguration.OtlpPort}",
+                    $"--config=yaml:exporters::otlp_grpc::tls::ca_file: {certificates}/ca.crt",
+                    $"--config=yaml:exporters::otlp_grpc::tls::cert_file: {certificates}/tls.crt",
+                    $"--config=yaml:exporters::otlp_grpc::tls::key_file: {certificates}/tls.key",
+                    "--config=yaml:service::telemetry::metrics::level: none",
+                    "--config=yaml:service::pipelines::logs::receivers: [otlp]",
+                    "--config=yaml:service::pipelines::logs::exporters: [otlp_grpc]",
+                ],
+                SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+                Resources = Resources("10m", "64Mi", "256Mi"),
+                VolumeMounts = [new V1VolumeMount { Name = "tls", MountPath = certificates, ReadOnlyProperty = true }],
+            });
+        pod.Spec.Volumes.Add(
+            new V1Volume
+            {
+                Name = "tls",
+                Secret = new V1SecretVolumeSource { SecretName = TelemetryExporterReconciler.AgentTlsSecretName },
+            });
+        return pod;
+    }
+
+    /// <summary>One turn that may start a revision, then turns that only observe it, as the schedule gives them.</summary>
+    private async Task RollOutAsync(TelemetryExporterReconciler reconciler, CancellationToken ct)
+    {
+        Assert.Equal(
+            new TelemetryExporterPassResult(true, false),
+            await reconciler.RunAsync(new TelemetryExporterPass(true), ct));
+        var started = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(started) < Patience)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            if ((await reconciler.RunAsync(new TelemetryExporterPass(false), ct)).Settled)
+                return;
+        }
+
+        throw await CreateTimeoutExceptionAsync("The revision of the telemetry exporter did not become ready.");
+    }
+
+    private async Task WaitForNoPodsAsync(string namespaceName, CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(started) < Patience)
+        {
+            if ((await Kubernetes.CoreV1.ListNamespacedPodAsync(namespaceName, cancellationToken: ct)).Items.Count == 0)
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }
+
+        throw await CreateTimeoutExceptionAsync("The telemetry exporter did not stop.");
+    }
+
+    private async Task<bool> AnySecretContainsAsync(
+        string namespaceName,
+        string value,
+        CancellationToken ct) =>
+        (await Kubernetes.CoreV1.ListNamespacedSecretAsync(namespaceName, cancellationToken: ct))
+        .Items
+        .SelectMany(secret => secret.Data?.Values ?? [])
+        .Any(data => Encoding.UTF8.GetString(data).Contains(value, StringComparison.Ordinal));
+
+    /// <summary>A pod outside the rules of the exporter connects to every closed address.</summary>
+    private async Task<int> WaitForControlsAsync(
+        string namespaceName,
+        int count,
+        CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var reached = 0;
+        while (Stopwatch.GetElapsedTime(started) < Patience)
+        {
+            reached = (await ReadLogAsync(namespaceName, "client", "web", ct)).Split('\n')
+                .Count(line => line.StartsWith("reached ", StringComparison.Ordinal));
+            if (reached == count)
+                return reached;
+            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+        }
+
+        throw await CreateTimeoutExceptionAsync($"Only {reached} of {count} closed addresses answer to other pods.");
+    }
+
+    /// <summary>
+    ///     What the exporter says about the closed destinations, when it has tried each of them or the test has waited long
+    ///     enough. It names the last address that it called, also after a redirect.
+    /// </summary>
+    private async Task<IReadOnlyList<ClosedError>> ReadClosedErrorsAsync(
+        string namespaceName,
+        TelemetryRoute[] closed,
+        CancellationToken ct)
+    {
+        var positions = closed.Select((route, index) => (route.Destination.DestinationId, Position: index + 1))
+            .ToDictionary(item => item.DestinationId, item => item.Position, StringComparer.Ordinal);
+        var started = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            var errors = new List<ClosedError>();
+            for (var index = 0; index < TelemetryExporterManifest.Replicas; index++)
+                errors.AddRange(
+                    ExporterError()
+                        .Matches(
+                            await ReadLogAsync(
+                                namespaceName,
+                                $"{TelemetryExporterManifest.Name}-{index}",
+                                TelemetryExporterManifest.CollectorContainer,
+                                ct))
+                        // A name that was not resolved says nothing about the address.
+                        .Where(match => positions.ContainsKey(match.Groups[1].Value) && !match.Groups[2]
+                            .Value
+                            .Contains(": dial tcp: lookup ", StringComparison.Ordinal))
+                        .Select(match => new ClosedError(
+                            positions[match.Groups[1].Value],
+                            Kind(match.Groups[2].Value),
+                            Hints(match.Groups[2].Value))));
+            if (errors.Select(error => error.Position).Distinct().Count() < closed.Length &&
+                Stopwatch.GetElapsedTime(started) < Patience)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                continue;
+            }
+
+            Record(
+                Fact.ErrorsOfClosedAddresses,
+                (long)errors.Aggregate(ConnectionErrors.None, (all, error) => all | error.Kind));
+            foreach (var error in errors.Where(error => !error.IsExpected).Distinct())
+                Record(Fact.UnexpectedErrorOfClosedAddress, error.Code);
+            return errors;
+        }
+    }
+
+    /// <summary>
+    ///     Every error for a closed destination has to come from opening the connection, or from a timeout. A timeout alone
+    ///     does not prove that nothing was reached: a server that takes the connection and stays silent can give the same
+    ///     text. The addresses that count requests show it themselves. The other two answer or close a connection long
+    ///     before the ten seconds of the exporter are over: the API server begins with TLS, and the DNS server waits for two
+    ///     seconds.
+    /// </summary>
+    private static void AssertNeverConnected(IReadOnlyList<ClosedError> errors, int destinations)
+    {
+        Assert.Empty(errors.Where(error => !error.IsExpected).Select(error => error.Code).Distinct());
+        Assert.Equal(Enumerable.Range(1, destinations), errors.Select(error => error.Position).Distinct().Order());
+    }
+
+    /// <summary>How each pod of the exporter waited for its network policy.</summary>
+    private async Task<List<NetworkWait>> ReadNetworkWaitsAsync(string namespaceName, CancellationToken ct)
+    {
+        var waits = new List<NetworkWait>();
+        for (var index = 0; index < TelemetryExporterManifest.Replicas; index++)
+        {
+            var name = $"{TelemetryExporterManifest.Name}-{index}";
+            var pod = await Kubernetes.CoreV1.ReadNamespacedPodAsync(name, namespaceName, cancellationToken: ct);
+            var finished = pod.Status.InitContainerStatuses
+                .Single(status => status.Name == TelemetryExporterManifest.NetworkContainer)
+                .State.Terminated;
+            var closed = (await ReadLogAsync(namespaceName, name, TelemetryExporterManifest.NetworkContainer, ct))
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.StartsWith("Closed: ", StringComparison.Ordinal))
+                .ToArray();
+            var first = Array.IndexOf(closed, true);
+            waits.Add(
+                new NetworkWait(
+                    (long)(finished.FinishedAt!.Value - finished.StartedAt!.Value).TotalSeconds,
+                    first + 1,
+                    closed.Count(item => !item),
+                    closed.Skip(first).Count(item => !item)));
+        }
+
+        return waits;
+    }
+
+    private async Task<string> ReadLogAsync(
+        string namespaceName,
+        string pod,
+        string container,
+        CancellationToken ct)
+    {
+        await using var log = await Kubernetes.CoreV1.ReadNamespacedPodLogAsync(
+            pod,
+            namespaceName,
+            container,
+            cancellationToken: ct);
+        using var reader = new StreamReader(log);
+        return await reader.ReadToEndAsync(ct);
+    }
+
+    [GeneratedRegex(
+        "\"otelcol\\.component\\.id\": \"otlp_http/([0-9a-f]{24})\".*?\"error\": \"((?:[^\"\\\\]|\\\\.)*)\"")]
+    private static partial Regex ExporterError();
+
+    /// <summary>
+    ///     The texts of <see cref="ConnectionErrors.NotOpened" /> and <see cref="ConnectionErrors.Timeout" /> are exactly
+    ///     those that the pinned collector image gave for an address that is refused, not routed or dropped, also after a
+    ///     redirect. They begin with "failed to make an HTTP request", so these words are no sign of an answer.
+    /// </summary>
+    private static ConnectionErrors Kind(string error) => error switch
+    {
+        _ when NotOpened().IsMatch(error) => ConnectionErrors.NotOpened,
+        _ when TimedOut().IsMatch(error) => ConnectionErrors.Timeout,
+        _ when error.EndsWith(
+            "net/http: request canceled (Client.Timeout exceeded while awaiting headers)",
+            StringComparison.Ordinal) => ConnectionErrors.Silent,
+        _ when error.Contains("tls: ", StringComparison.Ordinal) || error.Contains("x509: ", StringComparison.Ordinal)
+            => ConnectionErrors.Tls,
+        _ when error.EndsWith("EOF", StringComparison.Ordinal) || error.EndsWith(
+            "connection reset by peer",
+            StringComparison.Ordinal) => ConnectionErrors.ClosedByServer,
+        _ when error.Contains("responded with HTTP Status Code ", StringComparison.Ordinal) => ConnectionErrors.Answer,
+        _ => ConnectionErrors.Other,
+    };
+
+    [GeneratedRegex(": dial tcp [^ ]+: connect: (?:connection refused|no route to host)$")]
+    private static partial Regex NotOpened();
+
+    // The client adds the text in parentheses only when its own timer is faster than the deadline of the request.
+    [GeneratedRegex(
+        ": (?:context deadline exceeded|(?:context deadline exceeded|net/http: request canceled while waiting for connection) " +
+        "\\(Client\\.Timeout exceeded while awaiting headers\\))$")]
+    private static partial Regex TimedOut();
+
+    /// <summary>Which of these words the error has, as bits. The text itself can contain a token or an address.</summary>
+    private static int Hints(string error) => ((string[])
+        [
+            "dial tcp", "read tcp", "write tcp", "connect: ", "lookup", "context ", "canceled", "timeout", "tls",
+            "http2",
+        ]).Select((word, bit) => error.Contains(word, StringComparison.OrdinalIgnoreCase) ? 1 << bit : 0)
+        .Sum();
+
+    /// <param name="Position">The place of the destination in the list of closed ones, from 1. Redirects come second.</param>
+    /// <param name="Kind">One of <see cref="ConnectionErrors" />.</param>
+    /// <param name="Hints">The words that an unknown text has.</param>
+    private sealed record ClosedError(
+        int Position,
+        ConnectionErrors Kind,
+        int Hints
+    )
+    {
+        public bool IsExpected => Kind is ConnectionErrors.NotOpened or ConnectionErrors.Timeout;
+
+        /// <summary>Position, three digits for the kind and four for the hints.</summary>
+        public long Code => (Position * 10_000_000L) + ((long)Kind * 10_000) + Hints;
+    }
+
+    private async Task<Endpoints> WaitForEndpointsAsync(
+        IReadOnlyList<TestEndpoint> endpoints,
+        string failure,
+        Func<Endpoints, bool> reached,
+        CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        Endpoints? seen = null;
+        while (Stopwatch.GetElapsedTime(started) < Patience)
+        {
+            seen = await ReadEndpointsAsync(endpoints, ct);
+            if (reached(seen))
+                return seen;
+            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+        }
+
+        throw await CreateTimeoutExceptionAsync($"{failure} {JsonSerializer.Serialize(seen, SinkState.Json)}");
+    }
+
+    private async Task<Endpoints> ReadEndpointsAsync(IReadOnlyList<TestEndpoint> endpoints, CancellationToken ct)
+    {
+        var states = new List<Endpoints>();
+        foreach (var endpoint in endpoints)
+            states.Add(
+                JsonSerializer.Deserialize<Endpoints>(
+                    await ReadPodAsync(endpoint.Namespace, $"{endpoint.Pod}:{endpoint.Port}", "state", ct),
+                    SinkState.Json)!);
+        return new Endpoints(states[0].Now, [.. states.SelectMany(state => state.Requests)]);
+    }
+
+    /// <param name="Seconds">From the start to the end of the container. Kubernetes gives whole seconds.</param>
+    /// <param name="FirstClosed">The number of the first check that found the API server closed.</param>
+    /// <param name="Open">Checks that found it open, or no DNS server.</param>
+    /// <param name="OpenAfterClosed">Those of them that came after a closed one.</param>
+    private sealed record NetworkWait(
+        long Seconds,
+        int FirstClosed,
+        int Open,
+        int OpenAfterClosed
+    );
+
+    private sealed record TestEndpoint(
+        string Namespace,
+        string Pod,
+        int Port
+    );
+
+    /// <param name="Now">The clock of the pod that is open.</param>
+    /// <param name="Requests">What all pods have received.</param>
+    private sealed record Endpoints(
+        double Now,
+        IReadOnlyList<EndpointRequests> Requests
+    )
+    {
+        /// <param name="token">The token of the destination.</param>
+        /// <param name="redirected">Requests that got a redirect as their answer, instead of those that arrived.</param>
+        public int Count(string token, bool redirected = false) => Requests
+            .Where(item => item.Token == token && item.Redirected == redirected)
+            .Sum(item => item.Count);
+
+        public double Last(string token) => Requests.Where(item => item.Token == token).Max(item => item.Last);
+    }
+
+    private sealed record EndpointRequests(
+        string Token,
+        bool Redirected,
+        int Count,
+        double Last
+    );
+
+    private sealed class Clients(
+        IKubernetes client
+    ) : IKubernetesClientProvider
+    {
+        public Task<IKubernetes> GetAsync(string deploymentTargetId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(client);
+
+        public Task<IKubernetes> GetForCleanupAsync(
+            string deploymentTargetId,
+            CancellationToken cancellationToken = default) => Task.FromResult(client);
+
+        public Task<IKubernetes> GetDefaultAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(client);
+    }
+}

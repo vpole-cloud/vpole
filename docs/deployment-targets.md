@@ -126,6 +126,9 @@ to nobody else:
 | Web service | The port of its [metrics setting](../src/features/WebServices/README.md#metrics-and-opentelemetry) |
 | Function    | None                                                                                               |
 
+With the source, vPole also runs the [exporter](../infrastructure/telemetry-collector/README.md#exporter), which sends the
+data to the destinations of the tenants. It needs attested NetworkPolicy enforcement.
+
 The policy selects all pods of the deployment, so the four SeaweedFS ports are open on every SeaweedFS pod. The internal
 PostgreSQL cluster of a replicated SeaweedFS does not listen on them, and its own metrics port stays closed.
 
@@ -147,11 +150,16 @@ port. On the node whose address is used, the policy sees the pod address; on the
 and the node port. On Cilium, a CIDR does not match pod or node addresses by default, so such a destination needs its own
 Cilium policy.
 
-| Name             | Used by                                                             | When it is missing                                  |
-| ---------------- | ------------------------------------------------------------------- | --------------------------------------------------- |
-| `kubernetes-api` | CloudNativePG inside PostgreSQL and replicated SeaweedFS pods       | These resources are not applied and report a reason |
-| `backup-storage` | PostgreSQL backups and restores                                     | Backups cannot reach their storage                  |
-| `cluster-dns`    | Every workload, in addition to the `kube-dns` pods in `kube-system` | Only the `kube-dns` pods are reachable              |
+| Name                        | Used by                                                                                 | When it is missing                                  |
+| --------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `kubernetes-api`            | CloudNativePG inside PostgreSQL and replicated SeaweedFS pods                           | These resources are not applied and report a reason |
+| `backup-storage`            | PostgreSQL backups and restores                                                         | Backups cannot reach their storage                  |
+| `cluster-dns`               | Every workload, in addition to the `kube-dns` pods in `kube-system`                     | Only the `kube-dns` pods are reachable              |
+| `telemetry-endpoint/<name>` | The [telemetry exporter](../infrastructure/telemetry-collector/README.md#exporter) only | It reaches only public IPv4 addresses               |
+
+A `telemetry-endpoint/` address is open to every tenant: any of them can create a telemetry destination with it. Name only
+endpoints that ask for credentials, such as a telemetry server inside the cluster. If the server has a public address that
+leads back into the cluster, it needs an entry too when the CNI sees its internal address.
 
 For `kubernetes-api`, list the addresses behind the `kubernetes` Service, not the Service address:
 

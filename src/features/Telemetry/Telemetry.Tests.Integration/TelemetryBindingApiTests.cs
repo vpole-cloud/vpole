@@ -422,6 +422,64 @@ public sealed class TelemetryBindingApiTests(
             await mongo.Database.GetCollection<BsonDocument>("TelemetryBindings").CountDocumentsAsync(_ => true));
     }
 
+    [Fact]
+    public async Task Routes_of_all_tenants_name_the_resources_and_signals_of_each_destination()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = Client(host);
+        var placement = await PlacementAsync(client);
+        var byDefault = await DestinationAsync(client, placement, "default", Settings(placement.SecretId));
+        var bound = await DestinationAsync(client, placement, "bound");
+        await DestinationAsync(client, placement, "unused");
+        var inherits = await RegisterServiceAsync(host, placement.GroupId);
+        var binds = await RegisterServiceAsync(host, placement.GroupId);
+        var optsOut = await RegisterServiceAsync(host, placement.GroupId);
+        await RegisterServiceAsync(host, placement.GroupId, TestTelemetryService.Unbindable);
+        await SetDefaultAsync(client, placement.GroupId, byDefault, 0);
+        await SetAsync(client, binds, 0, To(bound));
+        await SetAsync(client, optsOut, 0, OptedOut);
+
+        var otherTenant = ObjectId.GenerateNewId().ToString();
+        await host.SeedTenantAsync(otherTenant);
+        using var other = Client(host, otherTenant);
+        var otherPlacement = await PlacementAsync(other);
+        var foreign = await DestinationAsync(other, otherPlacement, "foreign");
+        await SetDefaultAsync(other, otherPlacement.GroupId, foreign, 0);
+
+        var routes = await RoutesAsync();
+
+        Assert.Equal(
+            new[] { byDefault, bound }.Order(StringComparer.Ordinal),
+            routes.Select(route => route.Destination.DestinationId).Order(StringComparer.Ordinal));
+        Assert.All(
+            routes,
+            route =>
+            {
+                Assert.Equal(TestPlatformDefaults.TenantId, route.TenantId);
+                Assert.Empty(route.MetricResourceIds);
+                Assert.Equal(route.LogResourceIds.AsEnumerable(), route.TraceResourceIds);
+            });
+        var inherited = routes.Single(route => route.Destination.DestinationId == byDefault);
+        Assert.Equal(inherits, Assert.Single(inherited.LogResourceIds));
+        Assert.Equal(
+            SecretValue,
+            Assert.IsType<TelemetryDestinationCredentials>(inherited.Credentials.Value).Headers["authorization"]);
+        Assert.Equal(
+            binds,
+            Assert.Single(routes.Single(route => route.Destination.DestinationId == bound).LogResourceIds));
+
+        // A group without resources sends nothing; its first resource needs no change of the default.
+        var later = await RegisterServiceAsync(host, otherPlacement.GroupId, tenantId: otherTenant);
+        var added = Assert.Single(await RoutesAsync(), route => route.TenantId == otherTenant);
+        Assert.Equal((foreign, later), (added.Destination.DestinationId, Assert.Single(added.LogResourceIds)));
+
+        async Task<IReadOnlyList<TelemetryRoute>> RoutesAsync()
+        {
+            await using var scope = host.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<LoadTelemetryRoutes>()();
+        }
+    }
+
     private static object Input(string destinationId) => new
     {
         destinationId,

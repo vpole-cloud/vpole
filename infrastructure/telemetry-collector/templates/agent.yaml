@@ -3,6 +3,10 @@ kind: DaemonSet
 metadata:
   name: {{ .Release.Name }}-agent
   labels: {{- include "vpole-telemetry.labels" . | nindent 4 }}
+  annotations:
+    # vPole compares them with its own version and settings in the installation check.
+    vpole.cloud/telemetry-chart-version: {{ .Chart.Version | quote }}
+    vpole.cloud/telemetry-namespace-prefix: {{ .Values.namespacePrefix | quote }}
 spec:
   selector:
     matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: agent }

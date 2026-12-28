@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Driver;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
@@ -12,6 +14,7 @@ using Pole.Features.Telemetry.Application.Auditing;
 using Pole.Features.Telemetry.Application.Bindings;
 using Pole.Features.Telemetry.Application.Declarations;
 using Pole.Features.Telemetry.Application.Destinations;
+using Pole.Features.Telemetry.Application.Exporter;
 using Pole.Features.Telemetry.Application.Endpoints;
 using Pole.Features.Telemetry.Application.Mongo;
 using Pole.Features.Telemetry.Contracts;
@@ -39,6 +42,8 @@ public static class TelemetryFeature
             .GetCollection<TelemetryBinding>(TelemetryCollections.Bindings));
         services.AddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
             .GetCollection<TelemetryGroupDefault>(TelemetryCollections.GroupDefaults));
+        services.AddSingleton(provider => provider.GetRequiredService<IMongoDatabase>()
+            .GetCollection<TelemetryExporterSchedule>(TelemetryCollections.ExporterSchedules));
         services.AddSingleton(TelemetryAudit.DestinationActions);
         services.AddSingleton(TelemetryBindingAudit.BindingActions);
         services.AddSingleton(TelemetryBindingAudit.DefaultActions);
@@ -56,6 +61,13 @@ public static class TelemetryFeature
         services.AddScoped<TelemetryBindingCleanup>();
         services.AddScoped<EffectiveTelemetryReads>();
         services.AddScoped<TelemetryBindingViews>();
+        services.AddScoped<TelemetryRouteReads>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<TelemetryExporterTurns>();
+        services.AddScoped<RunTelemetryExporterPass>(provider =>
+            provider.GetRequiredService<TelemetryExporterTurns>().RunAsync);
+        services.AddScoped<LoadTelemetryRoutes>(provider =>
+            provider.GetRequiredService<TelemetryRouteReads>().LoadAsync);
         services.AddScoped<LoadEffectiveTelemetryDestinations>(provider =>
             provider.GetRequiredService<EffectiveTelemetryReads>().LoadEffectiveAsync);
         services.AddScoped<LoadTelemetryDestination>(provider =>
@@ -83,6 +95,11 @@ public static class TelemetryFeature
         group.MapGetTelemetryGroupDefault();
         group.MapSetTelemetryGroupDefault();
         group.MapRemoveTelemetryGroupDefault();
+        endpoints.MapGroup("/platform/telemetry")
+            .WithoutTenantContext()
+            .WithTags("PlatformTelemetry")
+            .RequireAuthorization(Policy.Admin)
+            .MapGetTelemetryCollector();
         return endpoints;
     }
 }

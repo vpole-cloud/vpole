@@ -9,12 +9,15 @@ using Pole.Features.Core.Kubernetes;
 namespace Pole.Features.Telemetry.Runtime;
 
 /// <param name="Image">OpenTelemetry Collector, the Kubernetes distribution.</param>
-/// <param name="CleanupImage">An image with a shell. The collector image has none.</param>
+/// <param name="CleanupImage">An image with a shell, for the init containers. The collector image has none.</param>
+/// <param name="Namespace">Belongs to vPole alone.</param>
+/// <param name="StorageClassName">Null uses the default class of the cluster.</param>
+/// <param name="StorageGib">Size of the volume of each pod. It decides how many destinations fit.</param>
 public sealed record TelemetryExporterSettings(
     string Image,
     string CleanupImage,
     string Namespace,
-    string StorageClassName,
+    string? StorageClassName,
     int StorageGib
 )
 {
@@ -60,7 +63,61 @@ public static class TelemetryExporterManifest
                                            done
                                            """;
 
-    private static Dictionary<string, string> Labels => new() { ["app.kubernetes.io/name"] = Name };
+    /// <summary>
+    ///     The collector starts when the network policy of the pod is in effect. On K3s a new pod runs before its rules
+    ///     exist, and a connection from that time stays open. The API server shows it: it always listens,
+    ///     and the policy does not allow it. If it still answers, for example because its public address is not in the
+    ///     cluster settings, the exporter does not start. The answer of the DNS server proves that the network of the pod
+    ///     works, so that a closed port means the policy. It is asked for a name of the cluster, which it knows itself.
+    /// </summary>
+    private const string NetworkScript = """
+                                         set -eu
+                                         name=$(awk '$1 == "search" { print $2; exit }' /etc/resolv.conf)
+                                         closed=0
+                                         while [ "$closed" -lt 3 ]; do
+                                           if ! nslookup "${name:-cluster.local}" | grep -q '^Server:'; then
+                                             closed=0
+                                             echo "Waiting: the DNS server does not answer."
+                                           elif nc -z -w 2 "$KUBERNETES_SERVICE_HOST" "$KUBERNETES_SERVICE_PORT"; then
+                                             closed=0
+                                             echo "Waiting: the API server is still reachable."
+                                           else
+                                             closed=$((closed + 1))
+                                             echo "Closed: check $closed of 3."
+                                           fi
+                                           sleep 1
+                                         done
+                                         """;
+
+    /// <summary>On the Secrets and the StatefulSet: which revision they belong to.</summary>
+    public const string RevisionKey = PoleMetadataKeys.Prefix + "telemetry-exporter-revision";
+
+    internal const string CollectorContainer = "collector";
+    internal const string NetworkContainer = "wait-for-network-policy";
+    internal const string QueueVolume = "queue";
+
+    /// <summary>On every object of the exporter. An object without them is not touched.</summary>
+    internal static Dictionary<string, string> Labels => new() { ["app.kubernetes.io/name"] = Name };
+
+    /// <summary>The names that senders may use. The chart uses the first one.</summary>
+    internal static IReadOnlyList<string> ServerNames(TelemetryExporterSettings settings) =>
+    [
+        $"{Name}.{settings.Namespace}.svc", $"{Name}.{settings.Namespace}.svc.cluster.local",
+    ];
+
+    internal static V1ObjectMeta Metadata(TelemetryExporterSettings settings, string name) => new()
+        { Name = name, NamespaceProperty = settings.Namespace, Labels = Labels };
+
+    internal static V1Namespace BuildNamespace(TelemetryExporterSettings settings) => new()
+    {
+        ApiVersion = "v1",
+        Kind = "Namespace",
+        Metadata = new V1ObjectMeta
+        {
+            Name = settings.Namespace,
+            Labels = new Dictionary<string, string>(Labels) { ["pod-security.kubernetes.io/enforce"] = "restricted" },
+        },
+    };
 
     /// <summary>
     ///     The Secrets of one revision. They never change, so a pod that restarts during a rollout reads the configuration
@@ -82,7 +139,7 @@ public static class TelemetryExporterManifest
                 {
                     Name = SecretName(revision, file.Key),
                     NamespaceProperty = settings.Namespace,
-                    Labels = Labels,
+                    Labels = new Dictionary<string, string>(Labels) { [RevisionKey] = Text(revision) },
                 },
                 Type = "Opaque",
                 Immutable = true,
@@ -119,7 +176,13 @@ public static class TelemetryExporterManifest
     {
         ApiVersion = "apps/v1",
         Kind = "StatefulSet",
-        Metadata = new V1ObjectMeta { Name = Name, NamespaceProperty = settings.Namespace, Labels = Labels },
+        Metadata = new V1ObjectMeta
+        {
+            Name = Name,
+            NamespaceProperty = settings.Namespace,
+            Labels = Labels,
+            Annotations = new Dictionary<string, string> { [RevisionKey] = Text(revision) },
+        },
         Spec = new V1StatefulSetSpec
         {
             Replicas = Replicas,
@@ -127,6 +190,12 @@ public static class TelemetryExporterManifest
             // Updates still replace one pod at a time. With the default policy, a pod that never became ready would also
             // stop the update that repairs it.
             PodManagementPolicy = "Parallel",
+            // The queues hold data of tenants.
+            PersistentVolumeClaimRetentionPolicy = new V1StatefulSetPersistentVolumeClaimRetentionPolicy
+            {
+                WhenDeleted = "Delete",
+                WhenScaled = "Retain",
+            },
             Selector = new V1LabelSelector { MatchLabels = Labels },
             Template = new V1PodTemplateSpec
             {
@@ -137,7 +206,7 @@ public static class TelemetryExporterManifest
             [
                 new V1PersistentVolumeClaim
                 {
-                    Metadata = new V1ObjectMeta { Name = "queue" },
+                    Metadata = new V1ObjectMeta { Name = QueueVolume },
                     Spec = new V1PersistentVolumeClaimSpec
                     {
                         AccessModes = ["ReadWriteOnce"],
@@ -163,7 +232,7 @@ public static class TelemetryExporterManifest
     {
         string[] files = [.. configuration.Files.Keys.Order(StringComparer.Ordinal)];
         var memory = Math.Min(BaseMemoryMib + MemoryMibPerQueue * configuration.Queues.Count, MaximumMemoryMib);
-        var queue = new V1VolumeMount { Name = "queue", MountPath = TelemetryExporterConfiguration.StateDirectory };
+        var queue = new V1VolumeMount { Name = QueueVolume, MountPath = TelemetryExporterConfiguration.StateDirectory };
         return new V1PodSpec
         {
             AutomountServiceAccountToken = false,
@@ -195,13 +264,23 @@ public static class TelemetryExporterManifest
                             { Name = "queue-list", MountPath = QueueListDirectory, ReadOnlyProperty = true },
                     ],
                 },
+                new V1Container
+                {
+                    Name = NetworkContainer,
+                    Image = settings.CleanupImage,
+                    Command = ["sh", "-c", NetworkScript],
+                    SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
+                    Resources = Resources("10m", "16Mi", "64Mi"),
+                },
             ],
             Containers =
             [
                 new V1Container
                 {
-                    Name = "collector",
+                    Name = CollectorContainer,
                     Image = settings.Image,
+                    // The reconciler finds the destination that stops the exporter in the last lines of the log.
+                    TerminationMessagePolicy = "FallbackToLogsOnError",
                     Args = [.. files.Select(file => $"--config={ConfigurationDirectory}/{file}")],
                     Env =
                     [
@@ -282,7 +361,8 @@ public static class TelemetryExporterManifest
         Limits = new Dictionary<string, ResourceQuantity> { ["memory"] = new(memoryLimit) },
     };
 
-    private static string SecretName(long revision, string file) => string.Create(
-        CultureInfo.InvariantCulture,
-        $"{Name}-r{revision}-{Path.GetFileNameWithoutExtension(file)}");
+    private static string SecretName(long revision, string file) =>
+        $"{Name}-r{Text(revision)}-{Path.GetFileNameWithoutExtension(file)}";
+
+    private static string Text(long revision) => revision.ToString(CultureInfo.InvariantCulture);
 }

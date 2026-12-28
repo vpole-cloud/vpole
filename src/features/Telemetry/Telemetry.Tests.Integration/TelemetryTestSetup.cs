@@ -57,7 +57,8 @@ internal sealed class TelemetryTestSetup(
     internal async Task<FeatureTestHost> StartAsync(
         Func<TelemetryDestinationChange, bool>? failOutbox = null,
         Func<string, bool>? gitOwns = null,
-        bool failEffectiveChanges = false)
+        bool failEffectiveChanges = false,
+        Action<IServiceCollection>? configure = null)
     {
         var host = await FeatureTestHost.StartAsync(
             new ConfigurationBuilder().Build(),
@@ -81,9 +82,20 @@ internal sealed class TelemetryTestSetup(
                         TelemetryPermissions.BindingsRead,
                         TelemetryPermissions.BindingsWrite));
                 services.AddSingleton(TestTelemetryService.Resource);
+                services.AddScoped<InspectTelemetryCollector>(_ => _ => Task.FromResult(
+                    new TelemetryCollectorStatus(
+                        [TelemetryCollectorProblem.ChartNotInstalled],
+                        "0.1.0",
+                        null,
+                        "test",
+                        null,
+                        null,
+                        null,
+                        DateTime.UnixEpoch)));
                 services.AddSingleton(mongo.Client);
                 services.AddSingleton(mongo.Database);
                 services.AddFeatureMigrations("pole.telemetry", typeof(TelemetrySchemaMigration).Assembly);
+                configure?.Invoke(services);
                 if (gitOwns is not null)
                     GitOwnedResources.ReplaceIn(services, gitOwns);
                 if (failOutbox is null && !failEffectiveChanges)
@@ -189,7 +201,8 @@ internal sealed class TelemetryTestSetup(
     internal static async Task<string> RegisterServiceAsync(
         FeatureTestHost host,
         string groupId,
-        string type = TestTelemetryService.Bindable)
+        string type = TestTelemetryService.Bindable,
+        string tenantId = TestPlatformDefaults.TenantId)
     {
         var id = ObjectId.GenerateNewId().ToString();
         await using var scope = host.Services.CreateAsyncScope();
@@ -200,10 +213,7 @@ internal sealed class TelemetryTestSetup(
                 var outcome = await scope.ServiceProvider
                     .GetRequiredService<IResourceRegistrar>()
                     .RegisterAsync(
-                        new(
-                            TestPlatformDefaults.TenantId,
-                            groupId,
-                            new(ResourceTypeId.Create(type), id, "service-" + id)),
+                        new(tenantId, groupId, new(ResourceTypeId.Create(type), id, "service-" + id)),
                         transaction.Session,
                         ct);
                 Assert.IsType<RegisteredResource>(outcome.Value);

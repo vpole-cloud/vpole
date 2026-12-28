@@ -10,6 +10,7 @@ using k8s;
 using k8s.Models;
 using MongoDB.Bson;
 using Pole.Features.Core.Kubernetes;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Application.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Application.Kubernetes;
@@ -111,17 +112,30 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             TelemetryExporterSettings.DefaultCleanupImage,
             export,
             Target.StorageClassName,
-            StorageGib: 1);
+            StorageGib(destinations.Length));
         var exporterHost = $"{TelemetryExporterManifest.Name}.{export}.svc";
-        using (var certificates = new TelemetryCertificates())
-        {
-            await CreateSecretAsync(
-                export,
-                certificates.Issue(TelemetryExporterManifest.TlsSecretName, exporterHost),
-                ct);
-            await CreateSecretAsync(collector, certificates.Issue("vpole-telemetry-agent-tls", "agent"), ct);
-            await CreateSecretAsync(collector, certificates.Issue("vpole-telemetry-receiver-tls", "receiver"), ct);
-        }
+        var cluster = new TelemetryExporterCluster(Kubernetes, exporter);
+        await cluster.EnsureNetworkPolicyAsync(
+            TelemetryExporterNetworkPolicy.Build(
+                exporter,
+                collector,
+                new DeploymentTargetNetworkDestinationsDto(
+                    ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto>.Empty.Add(
+                        TelemetryExporterNetworkPolicy.AllowedDestinationPrefix + "sink",
+                        new DeploymentTargetPodNetworkDestinationDto(
+                            NamespaceName,
+                            ImmutableDictionary<string, string>.Empty.Add("app", "sink"),
+                            [8080])))),
+            ct);
+        var now = DateTimeOffset.UtcNow;
+        var authority = await cluster.EnsureAuthorityAsync(now, ct);
+        foreach (var (namespaceName, secret, names) in ((string, string, IReadOnlyCollection<string>)[])
+                 [
+                     (export, TelemetryExporterManifest.TlsSecretName, [exporterHost]),
+                     (collector, TelemetryExporterReconciler.AgentTlsSecretName, []),
+                     (collector, TelemetryExporterReconciler.ReceiverTlsSecretName, []),
+                 ])
+            Assert.True(await cluster.EnsureCertificateAsync(namespaceName, secret, authority, names, now, ct));
 
         await Kubernetes.CoreV1.CreateNamespacedServiceAsync(
             TelemetryExporterManifest.BuildService(exporter),
@@ -146,6 +160,11 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             ct);
         await WaitForExporterAsync(export, ct);
         Record(Fact.Installed, 1);
+        var installation = await InspectAsync(collector, release, export, ct);
+        Assert.Equal(TelemetryCollectorInspection.ChartVersion, installation.ChartVersion);
+        Assert.Equal(new TelemetryCollectorPods(nodes.Length, nodes.Length), installation.Agent);
+        // This test starts the exporter itself, so vPole has no state of it.
+        Assert.Equal([TelemetryCollectorProblem.ExporterNotReady], installation.Problems);
 
         await AllowMetricsAsync(cellA, a, collector, release, ct);
         await AllowMetricsAsync(cellB, b, collector, release, ct);
@@ -571,6 +590,10 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         new TelemetryDestinationCredentials(1, ImmutableDictionary<string, string>.Empty, null),
         new TelemetryExporterResources(resources, resources, resources));
 
+    /// <summary>The smallest volume with room for all queues. The local volumes of the lab do not reserve the space.</summary>
+    private static int StorageGib(int destinations) => Enumerable.Range(1, 1_000)
+        .First(gib => TelemetryExporterConfiguration.MaximumQueues((long)gib << 30) >= destinations * 3);
+
     private async Task<int> ApplyExporterAsync(
         TelemetryExporterSettings settings,
         int revision,
@@ -579,7 +602,10 @@ public sealed partial class TelemetryCollectorKubernetesTests(
     {
         var namespaceName = settings.Namespace;
         var configuration = ReadableForSink(
-            TelemetryExporterConfiguration.Create(destinations, (long)settings.StorageGib << 30));
+            TelemetryExporterConfiguration.Create(
+                destinations,
+                (long)settings.StorageGib << 30,
+                TelemetryExporterHistory.None));
         Assert.Empty(configuration.Rejected);
         foreach (var secret in TelemetryExporterManifest.BuildConfiguration(settings, revision, configuration))
             await CreateSecretAsync(namespaceName, secret, ct);
@@ -749,11 +775,18 @@ public sealed partial class TelemetryCollectorKubernetesTests(
     private async Task<SinkState> ReadStateAsync(CancellationToken ct) =>
         JsonSerializer.Deserialize<SinkState>(await ReadSinkAsync("state", ct), SinkState.Json)!;
 
-    private async Task<string> ReadSinkAsync(string path, CancellationToken ct)
+    private Task<string> ReadSinkAsync(string path, CancellationToken ct) =>
+        ReadPodAsync(NamespaceName, "sink:8080", path, ct);
+
+    private async Task<string> ReadPodAsync(
+        string namespaceName,
+        string pod,
+        string path,
+        CancellationToken ct)
     {
         await using var stream = await Kubernetes.CoreV1.ConnectGetNamespacedPodProxyWithPathAsync(
-            "sink:8080",
-            NamespaceName,
+            pod,
+            namespaceName,
             path,
             cancellationToken: ct);
         using var reader = new StreamReader(stream);
@@ -847,6 +880,35 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         LongLogLines = 19,
         AgentReplacedWithoutExporter = 20,
         RecordsOfLargeRequest = 21,
+        ExporterStartedByReconciler = 22,
+        RequestsToAllowedAddress = 23,
+        RequestsToClosedAddresses = 24,
+        ClosedAddressesReachedByOthers = 25,
+        SecondsUntilRevokedValueWasGone = 26,
+        FailedConnectionsToClosedAddresses = 27,
+
+        /// <summary>A sum of <see cref="ConnectionErrors" />.</summary>
+        ErrorsOfClosedAddresses = 28,
+        WaitsForNetworkPolicy = 29,
+        LongestSecondsUntilNetworkPolicy = 30,
+        MostChecksUntilFirstClosed = 31,
+        OpenChecksAfterFirstClosed = 32,
+
+        /// <summary>The <see cref="ClosedError.Code" /> of an error that the test does not accept.</summary>
+        UnexpectedErrorOfClosedAddress = 33,
+    }
+
+    [Flags]
+    private enum ConnectionErrors
+    {
+        None = 0,
+        NotOpened = 1,
+        Timeout = 2,
+        Tls = 4,
+        ClosedByServer = 8,
+        Answer = 16,
+        Other = 32,
+        Silent = 64,
     }
 
     private sealed record Workload(

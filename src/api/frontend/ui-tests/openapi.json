@@ -8869,6 +8869,24 @@
         }
       }
     },
+    "/api/v1/platform/telemetry/collector": {
+      "get": {
+        "tags": ["PlatformTelemetry"],
+        "operationId": "Telemetry.GetCollector",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryCollectorStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/redis-services": {
       "post": {
         "tags": ["RedisServices"],
@@ -20903,6 +20921,104 @@
           }
         }
       },
+      "TelemetryCollectorPods": {
+        "required": ["wanted", "ready"],
+        "type": "object",
+        "properties": {
+          "wanted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "ready": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
+      },
+      "TelemetryCollectorProblem": {
+        "enum": [
+          "ClusterNotConfigured",
+          "ClusterDisabled",
+          "NetworkSourceMissing",
+          "NetworkPolicyNotEnforced",
+          "ClusterUnavailable",
+          "ChartNotInstalled",
+          "ChartVersionDiffers",
+          "NamespacePrefixDiffers",
+          "CertificatesMissing",
+          "AgentNotReady",
+          "ReceiverNotReady",
+          "ExporterNetworkOpen",
+          "ExporterNotReady",
+          "DestinationsLeftOut"
+        ]
+      },
+      "TelemetryCollectorStatus": {
+        "required": [
+          "problems",
+          "expectedChartVersion",
+          "chartVersion",
+          "expectedNamespacePrefix",
+          "agent",
+          "receiver",
+          "exporter",
+          "checkedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TelemetryCollectorProblem"
+            }
+          },
+          "expectedChartVersion": {
+            "type": "string"
+          },
+          "chartVersion": {
+            "type": ["null", "string"]
+          },
+          "expectedNamespacePrefix": {
+            "type": "string"
+          },
+          "agent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryCollectorPods"
+              }
+            ]
+          },
+          "receiver": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryCollectorPods"
+              }
+            ]
+          },
+          "exporter": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryExporterStatus"
+              }
+            ]
+          },
+          "checkedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "TelemetryDeliveryDto": {
         "required": ["kind"],
         "type": "object",
@@ -21047,6 +21163,16 @@
           }
         }
       },
+      "TelemetryDestinationProblem": {
+        "enum": [
+          "HeaderValue",
+          "HeadersTooLarge",
+          "CertificateAuthority",
+          "CredentialsUnavailable",
+          "StopsExporter",
+          "NoCapacity"
+        ]
+      },
       "TelemetryDestinationReferenceDto": {
         "required": ["visible", "id", "name"],
         "type": "object",
@@ -21099,6 +21225,40 @@
           },
           "tls": {
             "$ref": "#/components/schemas/TelemetryTlsDto"
+          }
+        }
+      },
+      "TelemetryDestinationsLeftOut": {
+        "required": ["problem", "destinations"],
+        "type": "object",
+        "properties": {
+          "problem": {
+            "$ref": "#/components/schemas/TelemetryDestinationProblem"
+          },
+          "destinations": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          }
+        }
+      },
+      "TelemetryExporterStatus": {
+        "required": ["pods", "destinations", "leftOut"],
+        "type": "object",
+        "properties": {
+          "pods": {
+            "$ref": "#/components/schemas/TelemetryCollectorPods"
+          },
+          "destinations": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "leftOut": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TelemetryDestinationsLeftOut"
+            }
           }
         }
       },
@@ -23373,6 +23533,9 @@
     },
     {
       "name": "PlatformStorage"
+    },
+    {
+      "name": "PlatformTelemetry"
     },
     {
       "name": "PlatformTenants"
