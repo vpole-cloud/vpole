@@ -599,7 +599,6 @@ public sealed partial class TelemetryCollectorKubernetesTests
         return pod;
     }
 
-    /// <summary>One turn that may start a revision, then turns that only observe it, as the schedule gives them.</summary>
     /// <summary>
     ///     A full turn. Kubernetes can write the status of the StatefulSet while the turn replaces it, which refuses the
     ///     replacement. vPole repeats such a turn later.
@@ -625,11 +624,13 @@ public sealed partial class TelemetryCollectorKubernetesTests
     private static async Task StartRevisionAsync(TelemetryExporterReconciler reconciler, CancellationToken ct)
     {
         var (result, conflicts) = await RunFullTurnAsync(reconciler, ct);
-        // A repeated turn finds the revision that the first one has started, so it reports no new one.
+        Assert.False(result.Settled);
+        // A repeated turn can find the revision that an earlier one has started. Then it reports no new one.
         if (conflicts == 0)
-            Assert.Equal(new TelemetryExporterPassResult(true, false), result);
+            Assert.True(result.RolledOut);
     }
 
+    /// <summary>One turn that may start a revision, then turns that only observe it, as the schedule gives them.</summary>
     private async Task RollOutAsync(TelemetryExporterReconciler reconciler, CancellationToken ct)
     {
         await StartRevisionAsync(reconciler, ct);
