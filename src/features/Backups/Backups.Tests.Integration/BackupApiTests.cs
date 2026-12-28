@@ -457,6 +457,40 @@ public sealed class BackupApiTests(
             await mongo.Database.GetCollection<BackupDestination>("BackupDestinations").CountDocumentsAsync(_ => true));
     }
 
+    /// <summary>Validation answers before the lookup of the resource, so the routes need no stored one.</summary>
+    [Fact]
+    public async Task Every_write_refuses_a_name_of_31_characters()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
+        var input = await BackupTestSetup.StorageAsync(client);
+        var id = ObjectId.GenerateNewId().ToString();
+        var name = new string('a', 31);
+        var policy = new BackupPolicyInput(
+            name,
+            host.Services.GetRequiredService<TestBackupProvider>().ResourceType,
+            id,
+            id,
+            "0 2 * * *",
+            false,
+            30);
+        var destinationUpdate = JsonSerializer.SerializeToNode(input with { Name = name }, JsonSerializerOptions.Web)!;
+        destinationUpdate["expectedRevision"] = 1;
+        var policyUpdate = JsonSerializer.SerializeToNode(policy, JsonSerializerOptions.Web)!;
+        policyUpdate["expectedRevision"] = 1;
+
+        using var updatedDestination = await client.PutAsJsonAsync(Route + "/destinations/" + id, destinationUpdate);
+        using var createdPolicy = await client.PostAsJsonAsync(Route + "/policies", policy);
+        using var updatedPolicy = await client.PutAsJsonAsync(Route + "/policies/" + id, policyUpdate);
+
+        foreach (var response in new[] { updatedDestination, createdPolicy, updatedPolicy })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("Body.Name", out _));
+        }
+    }
+
     [Fact]
     public async Task Destination_and_grant_commit_in_same_scope_and_remain_invisible_to_other_tenant()
     {

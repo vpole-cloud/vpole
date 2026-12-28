@@ -37,13 +37,6 @@ public sealed record BackupPolicyInput(
     int RetentionDays
 );
 
-public sealed record BackupConfigurationWrite<T>(
-    string TenantId,
-    string Id,
-    long ExpectedRevision,
-    T Input
-);
-
 public sealed record BackupDestinationDto(
     string Id,
     string Name,

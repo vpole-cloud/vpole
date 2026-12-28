@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ApiError } from '../../api/transport'
+import { backupPlanWarnings } from '../backups/texts'
 import { fetchPreview, type GitOpsApi } from './api'
 import { safeCode } from './model'
 import type { GitOpsPreview, GitOpsSource, LifecycleAction, PreviewAction } from './types'
@@ -185,6 +186,7 @@ const warnings: Record<string, string> = {
     'PostgreSQL claim cleanup follows the operator policy.',
   PostgresReplacementRequiresBootstrap:
     'A replacement PostgreSQL cluster requires a new authorized bootstrap.',
+  ...backupPlanWarnings,
 }
 export const warningDescription = (code: string) =>
   warnings[code] ?? `Additional provider warning: ${safeCode(code)}.`

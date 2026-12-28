@@ -190,7 +190,8 @@ read explicitly granted keys. Secrets Domain does not select behavior by a provi
 Bootstrap grants authorize one-time credential preparation and do not grant runtime projection.
 
 `GrantConsumerSecretAccess` joins the consumer's transaction, fences its registration and validates
-the tenant/group/scope and selected keys. `ReadConsumerSecretValues` requires that purpose-specific
+the tenant/group/scope and selected keys. A selected key without a value is refused as `ConsumerSecretKeysMissing`, which
+names the keys, so that the consumer can say what to correct. `ReadConsumerSecretValues` requires that purpose-specific
 grant and returns only the requested current values, with a redacted string representation. Ordinary
 runtime consumers have projection-only access. Protocol-specific interpretation, such as pairing S3
 access-key fields, belongs to the consumer feature. Secret values never enter events or metadata DTOs.

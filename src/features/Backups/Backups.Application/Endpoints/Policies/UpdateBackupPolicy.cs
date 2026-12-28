@@ -86,10 +86,7 @@ public sealed class UpdateBackupPolicyValidator : AbstractValidator<UpdateBackup
                     .WithMessage("Use a valid resource type.");
                 RuleFor(r => r.Body.ResourceId).MongoObjectId("Source resource ID");
                 RuleFor(r => r.Body.DestinationId).MongoObjectId("Destination ID");
-                RuleFor(r => r.Body.Schedule)
-                    .MaximumLength(120)
-                    .Must(value => UtcCronSchedule.TryParse(value, out _))
-                    .WithMessage("Use a five-field UTC cron expression.");
+                RuleFor(r => r.Body.Schedule).UtcSchedule();
                 RuleFor(r => r.Body.RetentionDays).GreaterThan(0);
             });
         RuleFor(r => r.Id).MongoObjectId("Resource ID");

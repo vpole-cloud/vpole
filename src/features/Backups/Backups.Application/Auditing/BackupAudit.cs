@@ -83,14 +83,8 @@ internal static class BackupAudit
 
     public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
 
-    public static AuditActor GitOps(string sourceId, string runId) => AuditSourceTypes.GitOpsRun(sourceId, runId);
-
-    public static AppendTenantAuditRecordRequest DestinationCreatedRecord(
-        BackupDestination destination,
-        AuditActor actor) => new(
-        destination.TenantId,
+    public static ActorAuditEntry DestinationCreatedEntry(BackupDestination destination) => new(
         DestinationCreated,
-        actor,
         [Subject(destination)],
         [
             AuditChange.WithValues(EndpointField, null, destination.Storage.Endpoint),
@@ -101,18 +95,14 @@ internal static class BackupAudit
             AuditChange.Named(CredentialsField),
         ]);
 
-    public static AppendTenantAuditRecordRequest DestinationDeletedRecord(
-        BackupDestination destination,
-        AuditActor actor) => new(destination.TenantId, DestinationDeleted, actor, [Subject(destination)], []);
+    public static ActorAuditEntry DestinationDeletedEntry(BackupDestination destination) =>
+        new(DestinationDeleted, [Subject(destination)], []);
 
-    public static AppendTenantAuditRecordRequest PolicyCreatedRecord(
+    public static ActorAuditEntry PolicyCreatedEntry(
         BackupPolicy policy,
         BackupArchive archive,
-        BackupDestination destination,
-        AuditActor actor) => new(
-        policy.TenantId,
+        BackupDestination destination) => new(
         PolicyCreated,
-        actor,
         [Subject(policy, archive), Source(archive), Subject(destination)],
         [
             AuditChange.WithValues(ScheduleField, null, policy.Schedule),
@@ -122,13 +112,12 @@ internal static class BackupAudit
         ]);
 
     /// <summary>The changed schedule settings and destination; <see langword="null" /> when none changed.</summary>
-    public static AppendTenantAuditRecordRequest? PolicyUpdatedRecord(
+    public static ActorAuditEntry? PolicyUpdatedEntry(
         BackupPolicy before,
         BackupPolicy after,
         BackupArchive archive,
         BackupDestination previousDestination,
-        BackupDestination destination,
-        AuditActor actor)
+        BackupDestination destination)
     {
         var changes = new List<AuditChange>();
         if (before.Schedule != after.Schedule)
@@ -142,22 +131,14 @@ internal static class BackupAudit
             changes.Add(AuditChange.WithValues(DestinationField, previousDestination.Name, destination.Name));
         return changes.Count == 0
             ? null
-            : new(
-                after.TenantId,
-                PolicyUpdated,
-                actor,
-                [Subject(after, archive), Source(archive), Subject(destination)],
-                changes);
+            : new(PolicyUpdated, [Subject(after, archive), Source(archive), Subject(destination)], changes);
     }
 
-    public static AppendTenantAuditRecordRequest PolicyDeletionRequestedRecord(
+    public static ActorAuditEntry PolicyDeletionRequestedEntry(
         BackupPolicy policy,
         BackupArchive archive,
-        BackupDestination destination,
-        AuditActor actor) => new(
-        policy.TenantId,
+        BackupDestination destination) => new(
         PolicyDeletionRequested,
-        actor,
         [Subject(policy, archive), Source(archive), Subject(destination)],
         []);
 

@@ -54,6 +54,8 @@ internal sealed class ConsumerSecretAccess(
                 session,
                 ct) is ResourceScopeReferenceUnavailable)
             return new ConsumerSecretAccessDenied();
+        if (request.Keys.Where(key => !secret.HasValue(key)).ToImmutableArray() is { IsEmpty: false } missing)
+            return new ConsumerSecretKeysMissing(missing);
 
         var existing = secret.Bindings.SingleOrDefault(binding =>
             binding.Consumer == new SecretConsumerIdentity(request.ConsumerType.Value, request.ConsumerId));
@@ -123,7 +125,8 @@ internal sealed class ConsumerSecretAccess(
         var capability = consumers.Find(request.ConsumerType);
         var secret = await load(request.TenantId, request.SecretId, ct);
         if (capability?.ValueAccess != SecretConsumerValueAccess.GrantedKeys || secret is null ||
-            !Matches(secret, request) || !secret.Bindings.Any(binding => Grants(binding, request, capability)))
+            !Matches(secret, request) || !request.Keys.All(secret.HasValue) ||
+            !secret.Bindings.Any(binding => Grants(binding, request, capability)))
             return new ConsumerSecretAccessDenied();
 
         var version = await versions(request.TenantId, secret.Id, secret.CurrentVersion, ct);
@@ -158,8 +161,7 @@ internal sealed class ConsumerSecretAccess(
     private static bool Matches(Secret secret, ConsumerSecretAccessRequest request) =>
         secret.Management is not ProviderManagedSecret && secret.ResourceGroupId == request.ResourceGroupId &&
         secret.IsolationScopeId == request.IsolationScopeId && !request.Keys.IsDefaultOrEmpty &&
-        request.Keys.Length <= 256 && request.Keys.Distinct(StringComparer.Ordinal).Count() == request.Keys.Length &&
-        request.Keys.All(secret.HasValue);
+        request.Keys.Length <= 256 && request.Keys.Distinct(StringComparer.Ordinal).Count() == request.Keys.Length;
 
     private bool Grants(
         SecretBinding binding,

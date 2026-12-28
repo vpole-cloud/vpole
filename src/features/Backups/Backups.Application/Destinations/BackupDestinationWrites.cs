@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Collections.Immutable;
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Backups.Application.Common;
@@ -28,7 +29,20 @@ public sealed record UpdateBackupDestinationCommand(
     BackupDestinationInput Input
 );
 
-public enum BackupCredentialGrantPolicy { GrantSelectedKeys, DeclaredSeparately }
+/// <summary>A destination to store under an ID that its sender chose.</summary>
+internal sealed record NewBackupDestination(
+    string TenantId,
+    string Id,
+    string Name,
+    string ResourceGroupId,
+    string IsolationScopeId,
+    BackupStorage Storage
+);
+
+/// <summary>
+///     Whether the creation also binds the credential keys, or a declaration of its own does that afterwards.
+/// </summary>
+internal enum BackupCredentialGrantPolicy { GrantSelectedKeys, DeclaredSeparately }
 
 public sealed record BackupDestinationMissing;
 
@@ -46,18 +60,25 @@ public sealed record BackupDestinationRegistrationConflict;
 
 public sealed record BackupDestinationCredentialGrantDenied;
 
+/// <summary>The credential Secret has no value for these keys. It names the keys and never a value.</summary>
+public sealed record BackupCredentialKeysMissing(
+    ImmutableArray<string> Keys
+);
+
+internal union StoreBackupDestinationOutcome(
+    BackupDestination,
+    BackupDestinationNameAlreadyExists,
+    BackupDestinationScopeUnavailable,
+    BackupDestinationRegistrationConflict,
+    BackupDestinationCredentialGrantDenied,
+    BackupCredentialKeysMissing);
+
 public union CreateBackupDestinationWriteOutcome(
     BackupDestination,
     BackupDestinationNameAlreadyExists,
     BackupDestinationScopeUnavailable,
     BackupDestinationRegistrationConflict,
     BackupDestinationCredentialGrantDenied);
-
-public union UpdateAcceptedBackupDestinationOutcome(
-    BackupDestination,
-    BackupDestinationMissing,
-    BackupDestinationRevisionConflict,
-    BackupDestinationIdentityImmutable);
 
 public union UpdateManualBackupDestinationOutcome(
     BackupDestination,
@@ -82,12 +103,36 @@ public sealed class BackupDestinationWrites(
         CancellationToken ct) => transactions.InvokeOutcomeAsync<CreateBackupDestinationWriteOutcome>(
         async (transaction, token) =>
         {
-            var result = await CreateAcceptedAsync(
-                command,
+            var stored = await StoreAsync(
+                new(
+                    command.TenantId,
+                    command.Id,
+                    command.Input.Name,
+                    command.Input.ResourceGroupId,
+                    command.Input.IsolationScopeId,
+                    command.Input.Storage()),
                 BackupCredentialGrantPolicy.GrantSelectedKeys,
                 transaction.Session,
                 token);
-            return result is BackupDestination ? transaction.Commit(result) : transaction.Abort(result);
+            CreateBackupDestinationWriteOutcome result = stored switch
+            {
+                BackupDestination destination => destination,
+                BackupDestinationNameAlreadyExists error => error,
+                BackupDestinationScopeUnavailable error => error,
+                BackupDestinationRegistrationConflict error => error,
+                BackupDestinationCredentialGrantDenied error => error,
+                BackupCredentialKeysMissing => new BackupDestinationCredentialGrantDenied(),
+            };
+            if (result is not BackupDestination created)
+                return transaction.Abort(result);
+
+            await audit.AppendAsync(
+                created.TenantId,
+                BackupAudit.DestinationCreatedEntry(created),
+                command.Actor,
+                transaction.Session,
+                token);
+            return transaction.Commit(result);
         },
         ct);
 
@@ -102,41 +147,52 @@ public sealed class BackupDestinationWrites(
                     token))
                 return transaction.Abort(new UpdateManualBackupDestinationOutcome(new BackupDestinationGitOwned()));
 
-            var accepted = await UpdateAcceptedAsync(command, transaction.Session, token);
-            UpdateManualBackupDestinationOutcome result = accepted switch
+            var current = await destinations.Find(
+                    transaction.Session,
+                    BackupsFilters<BackupDestination>.ById(command.TenantId, command.Id))
+                .SingleOrDefaultAsync(token);
+            UpdateManualBackupDestinationOutcome result = current switch
             {
-                BackupDestination destination => destination,
-                BackupDestinationMissing error => error,
-                BackupDestinationRevisionConflict error => error,
-                BackupDestinationIdentityImmutable error => error,
+                null => new BackupDestinationMissing(),
+                _ when current.Revision != command.ExpectedRevision => new BackupDestinationRevisionConflict(),
+                _ when current.Storage != command.Input.Storage() ||
+                    current.ResourceGroupId != command.Input.ResourceGroupId ||
+                    current.IsolationScopeId != command.Input.IsolationScopeId ||
+                    current.Name != command.Input.Name => new BackupDestinationIdentityImmutable(),
+                _ => current,
             };
             return result is BackupDestination ? transaction.Commit(result) : transaction.Abort(result);
         },
         ct);
 
-    public async Task<CreateBackupDestinationWriteOutcome> CreateAcceptedAsync(
-        CreateBackupDestinationCommand command,
+    /// <summary>
+    ///     Stores a destination in the caller's transaction, which also records it in the audit log and must abort on every
+    ///     refusal.
+    /// </summary>
+    internal async Task<StoreBackupDestinationOutcome> StoreAsync(
+        NewBackupDestination created,
         BackupCredentialGrantPolicy credentialGrant,
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var input = command.Input;
-        if (await admitScope(new(command.TenantId, input.ResourceGroupId, input.IsolationScopeId, null), session, ct)
-            is ResourceScopeReferenceUnavailable)
+        if (await admitScope(
+                new(created.TenantId, created.ResourceGroupId, created.IsolationScopeId, null),
+                session,
+                ct) is ResourceScopeReferenceUnavailable)
             return new BackupDestinationScopeUnavailable();
 
         var destination = BackupDestination.Create(
-            command.Id,
-            command.TenantId,
-            input.Name,
-            input.ResourceGroupId,
-            input.IsolationScopeId,
-            input.Storage());
+            created.Id,
+            created.TenantId,
+            created.Name,
+            created.ResourceGroupId,
+            created.IsolationScopeId,
+            created.Storage);
         if (await registrar.RegisterAsync(
                 new(
-                    command.TenantId,
-                    input.ResourceGroupId,
-                    new(BackupResourceTypes.Destination, command.Id, input.Name)),
+                    created.TenantId,
+                    created.ResourceGroupId,
+                    new(BackupResourceTypes.Destination, created.Id, created.Name)),
                 session,
                 ct) is not RegisteredResource)
             return new BackupDestinationRegistrationConflict();
@@ -147,19 +203,33 @@ public sealed class BackupDestinationWrites(
             BackupCredentialGrantPolicy.DeclaredSeparately => false,
             _ => throw new ArgumentOutOfRangeException(nameof(credentialGrant)),
         };
-        if (grantKeys && await grant(
-                new(
-                    command.TenantId,
-                    input.ResourceGroupId,
-                    input.IsolationScopeId,
-                    BackupResourceTypes.Destination,
-                    command.Id,
-                    input.CredentialSecretId,
-                    [input.AccessKeyIdKey, input.SecretAccessKeyKey]),
-                session,
-                ct) is not ConsumerSecretAccessGranted)
-            return new BackupDestinationCredentialGrantDenied();
+        if (!grantKeys)
+            return await InsertAsync(destination, session, ct);
 
+        var granted = await grant(
+            new(
+                created.TenantId,
+                created.ResourceGroupId,
+                created.IsolationScopeId,
+                BackupResourceTypes.Destination,
+                created.Id,
+                created.Storage.CredentialSecretId,
+                [created.Storage.AccessKeyIdKey, created.Storage.SecretAccessKeyKey]),
+            session,
+            ct);
+        return granted switch
+        {
+            ConsumerSecretAccessGranted => await InsertAsync(destination, session, ct),
+            ConsumerSecretKeysMissing missing => new BackupCredentialKeysMissing(missing.Keys),
+            ConsumerSecretAccessDenied => new BackupDestinationCredentialGrantDenied(),
+        };
+    }
+
+    private async Task<StoreBackupDestinationOutcome> InsertAsync(
+        BackupDestination destination,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
         try
         {
             await destinations.InsertOneAsync(session, destination, cancellationToken: ct);
@@ -173,28 +243,6 @@ public sealed class BackupDestinationWrites(
         }
 
         await outbox(session, [BackupConfigurationNotifications.DestinationChanged(destination)], ct);
-        await audit.DestinationCreatedAsync(destination, command.Actor, session, ct);
         return destination;
-    }
-
-    public async Task<UpdateAcceptedBackupDestinationOutcome> UpdateAcceptedAsync(
-        UpdateBackupDestinationCommand command,
-        IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        var current = await destinations
-            .Find(session, BackupsFilters<BackupDestination>.ById(command.TenantId, command.Id))
-            .SingleOrDefaultAsync(ct);
-        if (current is null)
-            return new BackupDestinationMissing();
-        if (current.Revision != command.ExpectedRevision)
-            return new BackupDestinationRevisionConflict();
-
-        var input = command.Input;
-        if (current.Storage != input.Storage() || current.ResourceGroupId != input.ResourceGroupId ||
-            current.IsolationScopeId != input.IsolationScopeId || current.Name != input.Name)
-            return new BackupDestinationIdentityImmutable();
-
-        return current;
     }
 }

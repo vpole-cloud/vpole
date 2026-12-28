@@ -380,20 +380,6 @@ public sealed class GitLifecyclePreviewBuilder(
             var current = read.Value as GitLifecycleResourceSnapshot;
             if (current?.OwnedBy is not null && selectedItem.Action == GitLifecycleAction.Adopt)
                 return Reject(new GitLifecycleUnsupported(), resource);
-            var warnings = Warnings(selectedItem.Action, current?.Protection);
-            if (selectedItem.Action is GitLifecycleAction.Remove or GitLifecycleAction.Replace &&
-                providers.Find(resource.Kind) is IDeclarativeLifecycleWarningProvider warningProvider)
-            {
-                var policyWarnings = await warningProvider.ReadLifecycleWarningsAsync(
-                    new ReadLifecycleWarningsRequest(source.TenantId, resource.ResourceId, selectedItem.Action),
-                    session,
-                    ct);
-                warnings = warnings.Concat(policyWarnings)
-                    .Distinct(StringComparer.Ordinal)
-                    .Order(StringComparer.Ordinal)
-                    .ToImmutableArray();
-            }
-
             var changed = Array.Empty<string>();
             var expected = current is null ? null : GitLifecycleResources.Expected(resource, owner?.SourceId, current);
             if (selectedItem.Action == GitLifecycleAction.Adopt)
@@ -428,6 +414,11 @@ public sealed class GitLifecyclePreviewBuilder(
                     .ToArray();
             }
 
+            var warnings = Warnings(selectedItem.Action, current?.Protection)
+                .Concat(await OwnerWarningsAsync(source.TenantId, resource, selectedItem.Action, changed, session, ct))
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .ToImmutableArray();
             operations.Add(
                 new GitPreviewOperation(
                     ActionId(resource),
@@ -491,7 +482,15 @@ public sealed class GitLifecyclePreviewBuilder(
                     null,
                     [],
                     changed.ToImmutableArray(),
-                    [],
+                    [
+                        .. await OwnerWarningsAsync(
+                            source.TenantId,
+                            resource,
+                            GitLifecycleAction.Apply,
+                            changed,
+                            session,
+                            ct),
+                    ],
                     read.Value is GitLifecycleResourceSnapshot existing
                         ? existing.Protection
                         : GitLifecycleProtection.ConfigurationOnly));
@@ -707,6 +706,27 @@ public sealed class GitLifecyclePreviewBuilder(
 
     private CompiledDeclaration Restore(AcceptedDeclaration item) => previewReferences.Restore(item) ??
         throw new InvalidOperationException("The snapshot was not checked before its declarations were read.");
+
+    /// <summary>
+    ///     What the owner of the resource says about an action that removes, replaces or changes it. Leaving a resource as
+    ///     it is needs no warning.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> OwnerWarningsAsync(
+        string tenant,
+        GitResourceIdentity resource,
+        GitLifecycleAction action,
+        string[] changedFields,
+        IClientSessionHandle session,
+        CancellationToken ct) =>
+        (action is GitLifecycleAction.Remove or GitLifecycleAction.Replace || changedFields.Length > 0) &&
+        providers.Find(resource.Kind) is IDeclarativeLifecycleWarningProvider owner
+            ? (await owner.ReadLifecycleWarningsAsync(
+                new ReadLifecycleWarningsRequest(tenant, resource.ResourceId, action, [.. changedFields]),
+                session,
+                ct)).Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray()
+            : [];
 
     private static ImmutableArray<string> Warnings(GitLifecycleAction action, GitLifecycleProtection? protection)
     {

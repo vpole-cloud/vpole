@@ -1,8 +1,6 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using System.Collections.Concurrent;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -29,9 +27,9 @@ public sealed class SecretValueCommandTests(
     MongoReplicaSetFixture fixture
 ) : SecretCommandTestBase(fixture)
 {
-    private const string Marker = "value-that-must-stay-private";
+    private const string Marker = SecretLeakProbe.Marker;
 
-    private readonly CapturedLogs _logs = new();
+    private readonly SecretLeakProbe _leaks = new();
     private readonly GitSends _git = new();
     private bool _failStoring;
 
@@ -40,7 +38,7 @@ public sealed class SecretValueCommandTests(
         base.ConfigureServices(services);
         services.AddSingleton(_git);
         services.AddScoped(typeof(IPipelineBehavior<,>), typeof(GitSendsBehavior<,>));
-        services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(_logs));
+        services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(_leaks));
         var store = services.Last(item => item.ServiceType == typeof(StoreSecretChange)).ImplementationFactory!;
         services.Replace(
             ServiceDescriptor.Scoped<StoreSecretChange>(provider => (
@@ -202,34 +200,14 @@ public sealed class SecretValueCommandTests(
         await AssertNoValueAsync(results);
     }
 
-    private async Task AssertNoValueAsync(IEnumerable<object?> results)
-    {
-        string[] forms = [Marker, Convert.ToBase64String(Encoding.UTF8.GetBytes(Marker))];
-        var texts = results.Where(item => item is not null)
-            .Select(item => (Source: item!.GetType().Name, Text: item.ToString()!))
-            .Concat(_logs.Lines.Select(line => (Source: "log", Text: line)))
-            .ToList();
-        foreach (var collection in await (await Fixture.Database.ListCollectionNamesAsync()).ToListAsync())
-        foreach (var document in await Fixture.Database
-                     .GetCollection<BsonDocument>(collection)
-                     .Find(FilterDefinition<BsonDocument>.Empty)
-                     .ToListAsync())
-            texts.Add((collection, document.ToJson()));
-
-        // The search reaches the logs and the documents of every writer.
-        foreach (var source in new[]
-                 {
-                     "log", "Secrets", "OutboxMessages", "TenantAuditRecords", "GitOperationReceipts",
-                 })
-            Assert.Contains(texts, item => item.Source == source);
-        Assert.All(
-            texts,
-            item => Assert.All(
-                forms,
-                form => Assert.False(
-                    item.Text.Contains(form, StringComparison.OrdinalIgnoreCase),
-                    $"{item.Source} contains a secret value.")));
-    }
+    private Task AssertNoValueAsync(IEnumerable<object?> results) => _leaks.AssertNoneAsync(
+        Fixture.Database,
+        results,
+        "log",
+        "Secrets",
+        "OutboxMessages",
+        "TenantAuditRecords",
+        "GitOperationReceipts");
 
     /// <summary>Sends another command in the scope, and so with the actor, of the command that Git sends.</summary>
     private sealed class GitSends
@@ -254,39 +232,6 @@ public sealed class SecretValueCommandTests(
             if (sends.During?.Invoke(request) is { } command)
                 sends.Results.Add(await services.GetRequiredService<IMediator>().Send(command, cancellationToken));
             return await next();
-        }
-    }
-
-    private sealed class CapturedLogs : ILoggerProvider, ILogger
-    {
-        public ConcurrentQueue<string> Lines { get; } = new();
-
-        public ILogger CreateLogger(string categoryName) => this;
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull
-        {
-            Lines.Enqueue($"{state}");
-            return null;
-        }
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel,
-            EventId eventId,
-            TState state,
-            Exception? exception,
-            Func<TState, Exception?, string> formatter)
-        {
-            Lines.Enqueue($"{formatter(state, exception)} {exception}");
-            if (state is IEnumerable<KeyValuePair<string, object?>> values)
-                foreach (var (name, value) in values)
-                    Lines.Enqueue($"{name}={value}");
-        }
-
-        public void Dispose()
-        {
         }
     }
 }

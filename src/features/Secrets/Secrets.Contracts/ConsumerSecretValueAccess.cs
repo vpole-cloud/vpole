@@ -35,7 +35,15 @@ public sealed record ConsumerSecretAccessDenied;
 
 public sealed record ConsumerSecretAccessGranted;
 
-public union GrantConsumerSecretAccessOutcome(ConsumerSecretAccessGranted, ConsumerSecretAccessDenied);
+/// <summary>The Secret is the right one, but it holds no value for these of the requested keys.</summary>
+public sealed record ConsumerSecretKeysMissing(
+    ImmutableArray<string> Keys
+);
+
+public union GrantConsumerSecretAccessOutcome(
+    ConsumerSecretAccessGranted,
+    ConsumerSecretKeysMissing,
+    ConsumerSecretAccessDenied);
 
 /// <summary>The consumer holds no grant on the Secret, also when it held none before.</summary>
 public sealed record ConsumerSecretAccessReleased;

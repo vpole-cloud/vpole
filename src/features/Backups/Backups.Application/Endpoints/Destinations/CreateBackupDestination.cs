@@ -78,23 +78,12 @@ public sealed class CreateBackupDestinationValidator : AbstractValidator<CreateB
                 RuleFor(r => r.Body.Name).NewBackupName();
                 RuleFor(r => r.Body.ResourceGroupId).MongoObjectId("Resource group ID");
                 RuleFor(r => r.Body.IsolationScopeId).MongoObjectId("Isolation scope ID");
-                RuleFor(r => r.Body.Endpoint)
-                    .Must(BackupInputRules.ValidEndpoint)
-                    .WithMessage("Use an HTTP(S) origin without credentials, path, query or fragment.");
-                RuleFor(r => r.Body.Bucket)
-                    .Must(BackupInputRules.ValidBucket)
-                    .WithMessage("Use a valid bucket name of 3 to 63 characters.");
-                RuleFor(r => r.Body.Prefix)
-                    .Must(BackupInputRules.ValidPrefix)
-                    .WithMessage(
-                        "Use a prefix of at most 512 characters without control characters or relative path segments.");
+                RuleFor(r => r.Body.Endpoint).StorageEndpoint();
+                RuleFor(r => r.Body.Bucket).StorageBucket();
+                RuleFor(r => r.Body.Prefix).StoragePrefix();
                 RuleFor(r => r.Body.CredentialSecretId).MongoObjectId("Credential Secret ID");
-                RuleFor(r => r.Body.AccessKeyIdKey)
-                    .Must(SecretKeyReferenceRules.ValidKey)
-                    .WithMessage("Use a valid Secret key name.");
-                RuleFor(r => r.Body.SecretAccessKeyKey)
-                    .Must(SecretKeyReferenceRules.ValidKey)
-                    .WithMessage("Use a valid Secret key name.");
+                RuleFor(r => r.Body.AccessKeyIdKey).CredentialKey();
+                RuleFor(r => r.Body.SecretAccessKeyKey).CredentialKey();
                 RuleFor(r => r.Body.SecretAccessKeyKey)
                     .NotEqual(r => r.Body.AccessKeyIdKey)
                     .WithMessage("Select two distinct credential keys.");

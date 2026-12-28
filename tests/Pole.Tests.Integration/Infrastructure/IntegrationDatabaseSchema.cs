@@ -5,6 +5,7 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Pole.Database;
 using Pole.Features.ComputeProfiles.Domain;
+using Pole.Features.Backups.Migrations;
 using Pole.Features.ComputeProfiles.Migrations;
 using Pole.Features.DeploymentTargets.Migrations;
 using Pole.Features.Functions.Migrations;
@@ -33,6 +34,7 @@ internal static class IntegrationDatabaseSchema
         services.AddMigrations(MigrationAssemblies(scope.SchemaProfile));
         if (scope.SchemaProfile == IntegrationSchemaProfile.Full)
         {
+            services.AddFeatureMigrations("pole.backups", typeof(BackupsIndexesMigration).Assembly);
             services.AddFeatureMigrations("pole.postgres", typeof(PostgresNameIndexesMigration).Assembly);
             services.AddFeatureMigrations("pole.redis", typeof(RedisNameIndexesMigration).Assembly);
             services.AddFeatureMigrations("pole.seaweedfs", typeof(SeaweedFSSchemaMigration).Assembly);

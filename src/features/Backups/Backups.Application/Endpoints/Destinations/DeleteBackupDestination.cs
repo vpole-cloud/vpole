@@ -43,7 +43,7 @@ public sealed class DeleteBackupDestinationValidator : AbstractValidator<DeleteB
 }
 
 public sealed class DeleteBackupDestinationHandler(
-    DeleteBackupDestination deletion
+    BackupDestinationDeletion deletion
 ) : IMediatorOutcomeHandler<DeleteBackupDestinationRequest, DeleteBackupDestinationOutcome>
 {
     public async Task<DeleteBackupDestinationOutcome> HandleAsync(

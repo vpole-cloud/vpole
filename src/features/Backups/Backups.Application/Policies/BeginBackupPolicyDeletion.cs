@@ -51,7 +51,14 @@ public sealed class BeginBackupPolicyDeletion(
                     token))
                 return transaction.Abort(new DeleteManualBackupPolicyOutcome(new BackupPolicyGitOwned()));
 
-            var accepted = await ExecuteRequestedAsync(command, actor, transaction.Session, token);
+            var (accepted, started) = await BeginAsync(command, transaction.Session, token);
+            if (started is not null)
+                await audit.AppendAsync(
+                    started.TenantId,
+                    await audit.PolicyDeletionRequestedAsync(started, transaction.Session, token),
+                    actor,
+                    transaction.Session,
+                    token);
             DeleteManualBackupPolicyOutcome result = accepted switch
             {
                 BackupPolicyDeletionRequested success => success,
@@ -61,22 +68,6 @@ public sealed class BeginBackupPolicyDeletion(
             return result is BackupPolicyDeletionRequested ? transaction.Commit(result) : transaction.Abort(result);
         },
         ct);
-
-    /// <summary>
-    ///     A requested deletion, from the API or GitOps: the first request that starts stopping the policy is
-    ///     recorded; a repeated request is not.
-    /// </summary>
-    public async Task<DeleteAcceptedBackupPolicyOutcome> ExecuteRequestedAsync(
-        DeleteBackupPolicyCommand command,
-        AuditActor actor,
-        IClientSessionHandle session,
-        CancellationToken ct)
-    {
-        var (result, started) = await BeginAsync(command, session, ct);
-        if (started is not null)
-            await audit.PolicyDeletionRequestedAsync(started, actor, session, ct);
-        return result;
-    }
 
     /// <summary>An automatic deletion, such as the source resource being unregistered; it is not recorded.</summary>
     public async Task<DeleteAcceptedBackupPolicyOutcome> ExecuteAcceptedAsync(
@@ -89,28 +80,37 @@ public sealed class BeginBackupPolicyDeletion(
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var filter = BackupConfigurationFilters<BackupPolicy>.AtRevision(
-            command.TenantId,
-            command.Id,
-            command.ExpectedRevision);
         var current = await policies.Find(session, BackupsFilters<BackupPolicy>.ById(command.TenantId, command.Id))
             .SingleOrDefaultAsync(ct);
         if (current is null)
             return (new BackupPolicyMissing(), null);
         if (current.Revision != command.ExpectedRevision)
             return (new BackupPolicyRevisionConflict(), null);
-        if (current.Deleting)
-            return (new BackupPolicyDeletionRequested(), null);
+        return (new BackupPolicyDeletionRequested(), await StopAsync(current, session, ct));
+    }
 
-        var eventCore = EventCore.Create(command.TenantId);
+    /// <summary>
+    ///     Starts stopping a policy that the caller loaded in this session. Its archive and copies stay. Returns the
+    ///     stopping policy, or <see langword="null" /> when an earlier request already stops it.
+    /// </summary>
+    internal async Task<BackupPolicy?> StopAsync(
+        BackupPolicy current,
+        IClientSessionHandle session,
+        CancellationToken ct)
+    {
+        if (current.Deleting)
+            return null;
+
+        var eventCore = EventCore.Create(current.TenantId);
         var retiring = current.BeginStopping(
             new BackupExecutionOrigin(eventCore.TraceId, eventCore.CorrelationId),
             clock.GetUtcNow().UtcDateTime);
-        var saved = await policies.ReplaceOneAsync(session, filter, retiring, cancellationToken: ct);
-        if (saved.MatchedCount != 1)
-            return (new BackupPolicyRevisionConflict(), null);
-
+        await policies.ReplaceOneAsync(
+            session,
+            BackupsFilters<BackupPolicy>.ById(current.TenantId, current.Id),
+            retiring,
+            cancellationToken: ct);
         await outbox(session, BackupPolicyNotifications.Changed(retiring), ct);
-        return (new BackupPolicyDeletionRequested(), retiring);
+        return retiring;
     }
 }

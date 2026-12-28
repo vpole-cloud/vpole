@@ -8,11 +8,18 @@ import {
   approvalMatchesSource,
   dataLossActions,
   needsDataLossAcknowledgment,
+  warningDescription,
 } from './previewModel'
 import { previewFixture, previewPages } from './previewFixtures'
 import { gitOpsSourceFixture } from './testFixtures'
 import type { GitOpsPreview } from './types'
 afterEach(() => vi.unstubAllGlobals())
+it('explains what a change of the backups means for the copies', () => {
+  expect(warningDescription('BackupsStop')).toContain('scheduled backups of this database stop')
+  expect(warningDescription('BackupCopiesStayAfterMove')).toContain('no longer removes them')
+  expect(warningDescription('BackupWaitsForSchedule')).toContain('next scheduled time')
+})
+
 it('requires the complete plan and exposes warnings from every page', () => {
   const pages = previewPages()
   const reviewed = validatePreviewPages(pages)

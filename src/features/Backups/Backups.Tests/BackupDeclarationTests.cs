@@ -24,9 +24,11 @@ public class BackupDeclarationTests
         null!,
         null!,
         null!,
+        null!,
         null!);
 
     private static DeclarativeBackupPolicyProvider Policy() => new(
+        null!,
         null!,
         null!,
         null!,
@@ -178,9 +180,6 @@ public class BackupDeclarationTests
             (destination, new BackupDeclarationDestinationNameExists(), "destination-name-exists"),
             (destination, new BackupDeclarationScopeUnavailable(), "scope-unavailable"),
             (destination, new BackupDeclarationRegistrationConflict(), "registration-conflict"),
-            (destination, new BackupDeclarationCredentialGrantDenied(), "credential-grant-denied"),
-            (destination, new BackupDeclarationResourceMissing(), "not-found"),
-            (destination, new BackupDeclarationRevisionConflict(), "revision-conflict"),
             (destination, new BackupDeclarationDestinationIdentityImmutable(), "destination-identity-immutable"),
             (destination, new BackupDeclarationDestinationInUse(), "destination-in-use"),
             (destination, new BackupDeclarationDestinationCleanupPending(), "destination-cleanup-pending"),

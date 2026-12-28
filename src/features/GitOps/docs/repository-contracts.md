@@ -496,8 +496,10 @@ closure may change same-source dependents, but manual or foreign ownership block
 Replacement uses normal delete then create workflows; it may lose data and does not migrate it.
 Preview reports provider retention, identity loss and downtime. Owners contribute read-only
 consequence codes: Redis deletes PVCs through StatefulSet `WhenDeleted=Delete`; PostgreSQL
-delegates cleanup to CNPG policy. Actual volume data
-retention also depends on the storage class reclaim policy. Secret removal deletes stored versions; replacement
+delegates cleanup to CNPG policy. An owner can also warn about a change of an existing resource: it gets the
+paths of the changed fields without their values, and Backups uses them to say what happens to old copies when a policy
+moves to another destination. A code never names a resource, because a reader of the plan may not see all of them.
+Actual volume data retention also depends on the storage class reclaim policy. Secret removal deletes stored versions; replacement
 requires new Secret values and PostgreSQL bootstrap. These warnings describe current owner workflows
 and do not change storage policies. Secret values and credentials are never copied into plans or
 returned by the API. Existing PostgreSQL adoption never reboots credentials.

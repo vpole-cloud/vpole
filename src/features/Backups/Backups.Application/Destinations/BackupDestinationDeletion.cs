@@ -26,10 +26,8 @@ public sealed record BackupDestinationInUse;
 
 public sealed record BackupDestinationCleanupPending;
 
-public union DeleteAcceptedBackupDestinationOutcome(
+internal union RemoveBackupDestinationOutcome(
     BackupDestinationDeleted,
-    BackupDestinationMissing,
-    BackupDestinationRevisionConflict,
     BackupDestinationInUse,
     BackupDestinationCleanupPending,
     BackupDestinationRegistrationConflict);
@@ -43,7 +41,7 @@ public union DeleteManualBackupDestinationOutcome(
     BackupDestinationRegistrationConflict,
     BackupDestinationGitOwned);
 
-public sealed class DeleteBackupDestination(
+public sealed class BackupDestinationDeletion(
     IMongoCollection<BackupDestination> destinations,
     IMongoCollection<BackupArchive> archives,
     MongoRunTransaction transactions,
@@ -66,44 +64,58 @@ public sealed class DeleteBackupDestination(
                     token))
                 return transaction.Abort(new DeleteManualBackupDestinationOutcome(new BackupDestinationGitOwned()));
 
-            var accepted = await ExecuteAcceptedAsync(command, transaction.Session, token);
-            DeleteManualBackupDestinationOutcome result = accepted switch
+            var current = await destinations.Find(
+                    transaction.Session,
+                    BackupsFilters<BackupDestination>.ById(command.TenantId, command.Id))
+                .SingleOrDefaultAsync(token);
+            if (current is null)
+                return transaction.Abort(new DeleteManualBackupDestinationOutcome(new BackupDestinationMissing()));
+            if (current.Revision != command.ExpectedRevision)
+                return transaction.Abort(
+                    new DeleteManualBackupDestinationOutcome(new BackupDestinationRevisionConflict()));
+
+            var removed = await RemoveAsync(current, transaction.Session, token);
+            DeleteManualBackupDestinationOutcome result = removed switch
             {
                 BackupDestinationDeleted success => success,
-                BackupDestinationMissing error => error,
-                BackupDestinationRevisionConflict error => error,
                 BackupDestinationInUse error => error,
                 BackupDestinationCleanupPending error => error,
                 BackupDestinationRegistrationConflict error => error,
             };
-            return result is BackupDestinationDeleted ? transaction.Commit(result) : transaction.Abort(result);
+            if (result is not BackupDestinationDeleted)
+                return transaction.Abort(result);
+
+            await audit.AppendAsync(
+                current.TenantId,
+                BackupAudit.DestinationDeletedEntry(current),
+                command.Actor,
+                transaction.Session,
+                token);
+            return transaction.Commit(result);
         },
         ct);
 
-    public async Task<DeleteAcceptedBackupDestinationOutcome> ExecuteAcceptedAsync(
-        DeleteBackupDestinationCommand command,
+    /// <summary>
+    ///     Removes a destination that the caller loaded in this session. No archive may refer to it, not even an old one:
+    ///     the copies would lose the storage that restores them. The files in the bucket stay.
+    /// </summary>
+    internal async Task<RemoveBackupDestinationOutcome> RemoveAsync(
+        BackupDestination current,
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var current = await destinations
-            .Find(session, BackupsFilters<BackupDestination>.ById(command.TenantId, command.Id))
-            .SingleOrDefaultAsync(ct);
-        if (current is null)
-            return new BackupDestinationMissing();
-        if (current.Revision != command.ExpectedRevision)
-            return new BackupDestinationRevisionConflict();
-        if (await archives.Find(session, BackupDispatchFilters.DestinationArchives(command.TenantId, command.Id))
+        if (await archives.Find(session, BackupDispatchFilters.DestinationArchives(current.TenantId, current.Id))
                 .AnyAsync(ct))
             return new BackupDestinationInUse();
 
-        var state = await readiness(new(command.TenantId, BackupResourceTypes.Destination, command.Id), session, ct);
+        var state = await readiness(new(current.TenantId, BackupResourceTypes.Destination, current.Id), session, ct);
         switch (state)
         {
             case ResourceDeploymentFinalizationReadiness.Waiting:
                 return new BackupDestinationCleanupPending();
             case ResourceDeploymentFinalizationReadiness.Ready:
                 if (await purge(
-                        new(command.TenantId, BackupResourceTypes.Destination, command.Id),
+                        new(current.TenantId, BackupResourceTypes.Destination, current.Id),
                         session,
                         ct) is ResourceDeploymentFinalizationConflict)
                     return new BackupDestinationCleanupPending();
@@ -115,23 +127,16 @@ public sealed class DeleteBackupDestination(
         }
 
         if (await registrar.UnregisterAsync(
-                new(command.TenantId, current.ResourceGroupId, BackupResourceTypes.Destination, command.Id),
+                new(current.TenantId, current.ResourceGroupId, BackupResourceTypes.Destination, current.Id),
                 session,
                 ct) is not ResourceUnregistered)
             return new BackupDestinationRegistrationConflict();
 
-        var deleted = await destinations.DeleteOneAsync(
+        await destinations.DeleteOneAsync(
             session,
-            BackupConfigurationFilters<BackupDestination>.AtRevision(
-                command.TenantId,
-                command.Id,
-                command.ExpectedRevision),
+            BackupsFilters<BackupDestination>.ById(current.TenantId, current.Id),
             cancellationToken: ct);
-        if (deleted.DeletedCount != 1)
-            return new BackupDestinationRevisionConflict();
-
         await outbox(session, [BackupConfigurationNotifications.DestinationRemoved(current)], ct);
-        await audit.DestinationDeletedAsync(current, command.Actor, session, ct);
         return new BackupDestinationDeleted();
     }
 }
