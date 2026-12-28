@@ -391,6 +391,10 @@ export const deploymentsOf = (api: FakePoleApi, name: DeploymentScene) => {
   const configuration = buildConfiguration(service, repository, {
     recipe: { dockerfile: 'FROM node:24-alpine' },
   })
+  if (source) {
+    api.json('GET', '/api/v1/source-repositories', [repository])
+    api.json('GET', '/api/v1/source-build-configurations', [configuration])
+  }
   const jobs: ReturnType<typeof buildJob>[] = []
   for (const item of scene.changes)
     if (item.build) {
