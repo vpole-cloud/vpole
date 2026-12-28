@@ -18,6 +18,7 @@ const secretProblems: Record<string, string> = {
   'secrets.git-owned': 'Git manages this. Change it in its Git source.',
   'secrets.not-found': 'This secret was not found in the tenant.',
   'secrets.name-already-exists': 'Another secret in this tenant already has this name.',
+  'resource-groups.not-found': 'The selected group is no longer available. Select another one.',
   'secrets.scope-unavailable':
     'The selected group or isolation scope is no longer available. Select another one.',
   'secrets.encryption-unavailable':

@@ -449,6 +449,25 @@ it('creates write-only values, persists only navigation and clears a hidden form
   expect(container.querySelector('input[type=password]')).toBeNull()
 })
 
+it('says that the group of a new secret is gone and keeps the entries', async () => {
+  await render()
+  await click('New secret')
+  await fill('Name', 'new-key')
+  await fill('Key 1', 'password')
+  await fill('Value 1', 'private-canary')
+  const baseline = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation((input, init) =>
+    init?.method === 'POST'
+      ? Promise.resolve(
+          new Response(JSON.stringify({ code: 'resource-groups.not-found' }), { status: 404 }),
+        )
+      : baseline(input, init),
+  )
+  await submit()
+  expect(text()).toContain('The selected group is no longer available. Select another one.')
+  expect(field('Value 1').value).toBe('private-canary')
+})
+
 it('requires explicit current-version review after a conflict and clears values on section changes', async () => {
   await open('Values')
   await fill('Value 1', 'private-canary')

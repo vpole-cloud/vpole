@@ -68,6 +68,7 @@ const missingParts: Record<string, string> = {
   EndpointFieldUnavailable: 'a resource no longer offers a value that a variable uses',
   EndpointChanged: 'the address of a resource changes at the moment',
   SecretBindingUnavailable: 'a variable names a secret that the service may not use',
+  SecretConsumerUnavailable: 'the service does not run where the secret is available',
   SecretValuesMissing: 'a secret has no value for a key that a variable uses',
   SecretKeyUnavailable: 'a secret no longer has a key that a variable uses',
 }

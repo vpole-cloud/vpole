@@ -26,7 +26,7 @@ public static class RedisServicesFeatureRegistration
 {
     /// <summary>
     ///     The feature's permissions and how the Mediator finds the group of a targeted Redis service, also by its
-    ///     resource type, so a Secret binding can target the service as its consumer.
+    ///     resource type, so a connection can name the service.
     /// </summary>
     public static IServiceCollection AddRedisServicesAuthorization(this IServiceCollection services) => services
         .AddTenantPermissions(RedisServicesPermissions.Set)

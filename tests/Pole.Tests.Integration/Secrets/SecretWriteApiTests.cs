@@ -203,7 +203,7 @@ public sealed class SecretWriteApiTests(
                     $"{name}: {invalid.StatusCode} {await invalid.Content.ReadAsStringAsync()}");
         using (var missing = await CreateAsync(
                    new { name = Name, resourceGroup = "missing", purpose = "", values = Values }))
-            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+            await AssertProblemAsync(missing, 404, "resource-groups.not-found");
         // The scope belongs to another group, or it does not exist.
         foreach (var (resourceGroup, isolationScope) in new[] { ("other", "restricted"), ("apps", "missing") })
             using (var refused = await CreateAsync(

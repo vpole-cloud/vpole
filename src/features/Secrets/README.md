@@ -130,8 +130,8 @@ use: `{ items: [{ secret, binding, projections }], nextCursor }`, default 50, ma
 because `bindings` is also a valid name of a Secret. An item has only the binding of that consumer, and the page of a
 web service reads it instead of the usage of every Secret.
 
-Create returns the ID and the revision (201). A change, also a new binding, returns them too (200), and a deletion or a removed binding 204. A missing Secret or binding is 404; duplicate names or consumers, keys in use and a
-deletion while bindings remain are 409; unavailable or foreign references are 422.
+Create returns the ID and the revision (201). A change, also a new binding, returns them too (200), and a deletion or a removed binding 204. A missing Secret or binding, or on creation a missing group, is 404; duplicate names or consumers, keys in use and a
+deletion while bindings remain are 409; other unavailable or foreign references are 422.
 
 A change by name follows the [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions): with
 `If-Match`, another version is 412. Only values require it. A request without a version, or with `*`, is 428, because
