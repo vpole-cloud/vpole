@@ -1,10 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { BackupPolicy, BackupPolicyInput } from './types'
+import type { BackupPolicy, BackupPolicyInput, SavedBackup } from './types'
 
+/** A policy or a storage as the reader saw it. Its name is the address of a change. */
 export interface BackupConfigurationVersion {
   id: string
+  name: string
   revision: number
 }
 
@@ -30,9 +32,17 @@ export function backupPolicyConfiguration(current?: BackupPolicy): BackupPolicyC
   const baseline = policyInput(current)
   return {
     baseline,
-    version: current && { id: current.id, revision: current.revision },
+    version: current && { id: current.id, name: current.name, revision: current.revision },
     draft: { ...baseline },
   }
+}
+
+/** The draft was accepted: it is the configuration now, in a new revision. */
+export function savedBackupPolicyConfiguration(
+  { draft }: BackupPolicyConfiguration,
+  { id, revision }: SavedBackup,
+): BackupPolicyConfiguration {
+  return { baseline: draft, version: { id, name: draft.name, revision }, draft: { ...draft } }
 }
 
 function policyChanges({ baseline, draft }: BackupPolicyConfiguration): Partial<BackupPolicyInput> {

@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Backups.Application;
+using Pole.Features.Backups.Application.Common;
 using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Application.Policies;
 using Pole.Features.Backups.Domain;
@@ -96,32 +97,26 @@ public sealed class BackupPolicyWriteTests(
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var baseline = await outbox.CountDocumentsAsync(_ => true);
 
-        Task<HttpResponseMessage> Update(string schedule) => client.PutAsJsonAsync(
-            Route + "/policies/" + policy.Id,
-            new
-            {
-                policy.Name, policy.ResourceType, policy.ResourceId, policy.DestinationId, schedule, policy.Suspended,
-                policy.RetentionDays, expectedRevision = policy.Revision
-            });
+        Task<HttpResponseMessage> Update(string schedule) => client.PutPolicyAsync(
+            policy,
+            policy.Update(destination.Name) with { Schedule = schedule });
 
         var responses = await Task.WhenAll(Update("0 3 * * *"), Update("0 4 * * *"));
         using var winner = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
-        using var loser = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
-        var saved = (await winner.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        using var loser = Assert.Single(
+            responses,
+            response => response.StatusCode == HttpStatusCode.PreconditionFailed);
+        var saved = await client.PolicyAsync(policy.Id);
         Assert.Equal(2, saved.Revision);
         Assert.Equal(baseline + 2, await outbox.CountDocumentsAsync(_ => true));
         var destinations = mongo.Database.GetCollection<BackupDestination>("BackupDestinations");
         var beforeNoop = await destinations.Find(value => value.Id == destination.Id).SingleAsync();
 
-        using var noop = await client.PutAsJsonAsync(
-            Route + "/policies/" + saved.Id,
-            new
-            {
-                saved.Name, saved.ResourceType, saved.ResourceId, saved.DestinationId, saved.Schedule, saved.Suspended,
-                saved.RetentionDays, expectedRevision = saved.Revision
-            });
+        using var noop = await client.PutPolicyAsync(saved, saved.Update(destination.Name));
         noop.EnsureSuccessStatusCode();
-        Assert.Equal(saved.Revision, (await noop.Content.ReadFromJsonAsync<BackupPolicyDto>())!.Revision);
+        Assert.Equal(
+            new SavedBackupResponse(saved.Id, saved.Revision),
+            await noop.Content.ReadFromJsonAsync<SavedBackupResponse>());
         Assert.Equal(beforeNoop, await destinations.Find(value => value.Id == destination.Id).SingleAsync());
         Assert.Equal(baseline + 2, await outbox.CountDocumentsAsync(_ => true));
     }
@@ -152,15 +147,9 @@ public sealed class BackupPolicyWriteTests(
         var archives = mongo.Database.GetCollection<BackupArchive>("BackupArchives");
         var original = await archives.Find(value => value.Id == policy.ArchiveId).SingleAsync();
 
-        using var replaced = await client.PutAsJsonAsync(
-            Route + "/policies/" + policy.Id,
-            new
-            {
-                policy.Name, policy.ResourceType, policy.ResourceId, destinationId = second.Id, policy.Schedule,
-                policy.Suspended, policy.RetentionDays, expectedRevision = policy.Revision
-            });
+        using var replaced = await client.PutPolicyAsync(policy, policy.Update(second.Name));
         replaced.EnsureSuccessStatusCode();
-        var saved = (await replaced.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        var saved = await client.PolicyAsync(policy.Id);
         Assert.NotEqual(original.Id, saved.ArchiveId);
         var retained = await archives.Find(value => value.Id == original.Id).SingleAsync();
         Assert.False(retained.Active);

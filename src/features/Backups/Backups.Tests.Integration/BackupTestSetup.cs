@@ -19,6 +19,7 @@ using Pole.Features.Backups.Events;
 using Pole.Features.Backups.Migrations;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.ResourceConnections.Application;
 using Pole.Features.ResourceDeployments.Contracts;
@@ -137,7 +138,8 @@ internal sealed class BackupTestSetup(
         bool failDestination = false,
         bool failOperation = false,
         bool failPolicy = false,
-        Func<bool>? failHistoryContinuation = null)
+        Func<bool>? failHistoryContinuation = null,
+        IGitOwnership? ownership = null)
     {
         var host = await FeatureTestHost.StartAsync(
             new ConfigurationBuilder().Build(),
@@ -182,6 +184,8 @@ internal sealed class BackupTestSetup(
                         SecretConsumerProjectionPolicy.DeclaredPurposeForAllDeployments,
                         SecretConsumerPlacementRequirement.AllowBeforePlacement,
                         SecretConsumerValueAccess.GrantedKeys));
+                if (ownership is not null)
+                    services.Replace(ServiceDescriptor.Scoped<IGitOwnership>(_ => ownership));
                 services.AddSingleton(mongo.Client);
                 services.AddSingleton(mongo.Database);
                 services.AddFeatureMigrations("pole.backups", typeof(BackupsIndexesMigration).Assembly);

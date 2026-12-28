@@ -6,19 +6,11 @@ using Pole.Database;
 using Pole.Features.Backups.Application.Common;
 using Pole.Features.Backups.Application.Mongo;
 using Pole.Features.Backups.Domain;
-using Pole.Features.GitOps.Contracts;
 using Pole.Features.Outbox.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 
 namespace Pole.Features.Backups.Application.Destinations;
-
-public sealed record DeleteBackupDestinationCommand(
-    string TenantId,
-    string Id,
-    long ExpectedRevision,
-    AuditActor Actor
-);
 
 public sealed record BackupDestinationDeleted;
 
@@ -32,69 +24,15 @@ internal union RemoveBackupDestinationOutcome(
     BackupDestinationCleanupPending,
     BackupDestinationRegistrationConflict);
 
-public union DeleteManualBackupDestinationOutcome(
-    BackupDestinationDeleted,
-    BackupDestinationMissing,
-    BackupDestinationRevisionConflict,
-    BackupDestinationInUse,
-    BackupDestinationCleanupPending,
-    BackupDestinationRegistrationConflict,
-    BackupDestinationGitOwned);
-
 public sealed class BackupDestinationDeletion(
     IMongoCollection<BackupDestination> destinations,
     IMongoCollection<BackupArchive> archives,
-    MongoRunTransaction transactions,
-    IGitOpsMutations git,
     StoreOutboxWrites outbox,
     IResourceRegistrar registrar,
     GetResourceDeploymentFinalizationReadiness readiness,
-    PurgeDeletedResourceDeployments purge,
-    BackupAuditTrail audit
+    PurgeDeletedResourceDeployments purge
 )
 {
-    public Task<DeleteManualBackupDestinationOutcome> ExecuteAsync(
-        DeleteBackupDestinationCommand command,
-        CancellationToken ct) => transactions.InvokeOutcomeAsync<DeleteManualBackupDestinationOutcome>(
-        async (transaction, token) =>
-        {
-            if (!await git.AuthorizeAsync(
-                    new(command.TenantId, BackupDeclarationKinds.Destination, command.Id),
-                    transaction.Session,
-                    token))
-                return transaction.Abort(new DeleteManualBackupDestinationOutcome(new BackupDestinationGitOwned()));
-
-            var current = await destinations.Find(
-                    transaction.Session,
-                    BackupsFilters<BackupDestination>.ById(command.TenantId, command.Id))
-                .SingleOrDefaultAsync(token);
-            if (current is null)
-                return transaction.Abort(new DeleteManualBackupDestinationOutcome(new BackupDestinationMissing()));
-            if (current.Revision != command.ExpectedRevision)
-                return transaction.Abort(
-                    new DeleteManualBackupDestinationOutcome(new BackupDestinationRevisionConflict()));
-
-            var removed = await RemoveAsync(current, transaction.Session, token);
-            DeleteManualBackupDestinationOutcome result = removed switch
-            {
-                BackupDestinationDeleted success => success,
-                BackupDestinationInUse error => error,
-                BackupDestinationCleanupPending error => error,
-                BackupDestinationRegistrationConflict error => error,
-            };
-            if (result is not BackupDestinationDeleted)
-                return transaction.Abort(result);
-
-            await audit.AppendAsync(
-                current.TenantId,
-                BackupAudit.DestinationDeletedEntry(current),
-                command.Actor,
-                transaction.Session,
-                token);
-            return transaction.Commit(result);
-        },
-        ct);
-
     /// <summary>
     ///     Removes a destination that the caller loaded in this session. No archive may refer to it, not even an old one:
     ///     the copies would lose the storage that restores them. The files in the bucket stay.

@@ -21,7 +21,7 @@ import { ProtectionNotices } from './ProtectionNotices'
 import { RestoreForm } from './RestoreForm'
 import type { BackupPolicy } from './types'
 import { useBackupWrites } from './useBackupWrites'
-import { useBackupClient, useProtection, type Protection } from './useProtection'
+import { useBackupClient, useChangePolicy, useProtection, type Protection } from './useProtection'
 
 const parentOf = (href: string) => ({ label: 'Backups', href })
 
@@ -88,6 +88,7 @@ function DatabaseBackups({
 }) {
   const { tenant, navigation } = useAppServices()
   const { client } = useBackupClient()
+  const changePolicy = useChangePolicy()
   const { policy, cluster, state, name, resourceGroupId } = database
   const inGroup = { resourceGroupId }
   const writes = useBackupWrites(resourceGroupId)
@@ -124,7 +125,7 @@ function DatabaseBackups({
   const togglePause = () => {
     if (!policy) return
     writes.run(
-      (signal) => client.savePolicy({ ...policy, suspended: !policy.suspended }, signal, policy),
+      (signal) => changePolicy(policy, { ...policy, suspended: !policy.suspended }, signal),
       { message: `The schedule of ${name} is ${policy.suspended ? 'running again' : 'paused'}.` },
     )
   }

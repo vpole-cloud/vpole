@@ -122,13 +122,7 @@ public sealed class BackupCopyLifecycleTests(
             input with { Name = "secondary", Prefix = "second" });
         second.EnsureSuccessStatusCode();
         var replacement = (await second.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
-        using var changed = await client.PutAsJsonAsync(
-            Route + "/policies/" + policy.Id,
-            new
-            {
-                policy.Name, policy.ResourceType, policy.ResourceId, destinationId = replacement.Id, policy.Schedule,
-                policy.Suspended, policy.RetentionDays, expectedRevision = policy.Revision
-            });
+        using var changed = await client.PutPolicyAsync(policy, policy.Update(replacement.Name));
         changed.EnsureSuccessStatusCode();
         Assert.True(
             await scope.ServiceProvider

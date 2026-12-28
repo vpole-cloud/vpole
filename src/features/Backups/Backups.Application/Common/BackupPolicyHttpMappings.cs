@@ -61,16 +61,6 @@ public static class BackupPolicyHttpMappings
         BackupPolicyGroupLocator.NotFound.Code,
         BackupPolicyGroupLocator.NotFound.Title);
 
-    public static HttpProblem MapPolicyRevisionConflict(BackupPolicyRevisionConflict _) => Problem(
-        409,
-        "backups.revision-conflict",
-        "Backup policy changed");
-
-    public static HttpProblem MapPolicyIdentityImmutable(BackupPolicyIdentityImmutable _) => Problem(
-        409,
-        "backups.policy-identity-immutable",
-        "Backup policy identity cannot change");
-
     public static HttpProblem MapPolicyStopping(BackupPolicyStopping _) => Problem(
         409,
         "backups.policy-stopping",

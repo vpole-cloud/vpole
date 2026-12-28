@@ -1,131 +1,69 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using FluentValidation;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
-using Pole.Features.Backups.Application.Configuration;
-using Pole.Features.Backups.Application.Destinations;
-using Pole.Features.Backups.Domain;
-using Pole.Features.Core.Multitenancy;
-using Pole.Features.Secrets.Contracts;
+using Pole.Features.Backups.Application.Commands;
+using Pole.Features.Backups.Application.Common;
 using Pole.Mediator;
-using Pole.Validation;
-using static Pole.Features.Backups.Application.Common.BackupDestinationHttpMappings;
+using static Pole.Features.Backups.Application.Common.BackupCommandHttpMappings;
 
 namespace Pole.Features.Backups.Application.Endpoints.Destinations;
-
-public sealed record UpdateBackupDestinationBody(
-    string Name,
-    string ResourceGroupId,
-    string IsolationScopeId,
-    string Endpoint,
-    string Bucket,
-    string Prefix,
-    string CredentialSecretId,
-    string AccessKeyIdKey,
-    string SecretAccessKeyKey,
-    long ExpectedRevision
-)
-{
-    public BackupDestinationInput ToInput() => new(
-        Name,
-        ResourceGroupId,
-        IsolationScopeId,
-        Endpoint,
-        Bucket,
-        Prefix,
-        CredentialSecretId,
-        AccessKeyIdKey,
-        SecretAccessKeyKey);
-}
-
-[RequiresTenantPermission(BackupsPermissions.Write)]
-public sealed record UpdateBackupDestinationRequest(
-    [FromTenantHeader] string TenantId,
-    [FromRoute] string Id,
-    [FromBody] UpdateBackupDestinationBody Body
-) : IMediatorRequest<UpdateBackupDestinationOutcome>, ITenantResourceByIdOperation<BackupDestination>;
-
-public union UpdateBackupDestinationOutcome(
-    BackupDestinationDto,
-    BackupDestinationMissing,
-    BackupDestinationRevisionConflict,
-    BackupDestinationIdentityImmutable,
-    BackupDestinationGitOwned);
-
-public sealed class UpdateBackupDestinationValidator : AbstractValidator<UpdateBackupDestinationRequest>
-{
-    public UpdateBackupDestinationValidator()
-    {
-        RuleFor(r => r.Body).NotNull();
-        When(
-            r => r.Body is not null,
-            () =>
-            {
-                RuleFor(r => r.Body.Name).NewBackupName();
-                RuleFor(r => r.Body.ResourceGroupId).MongoObjectId("Resource group ID");
-                RuleFor(r => r.Body.IsolationScopeId).MongoObjectId("Isolation scope ID");
-                RuleFor(r => r.Body.Endpoint).StorageEndpoint();
-                RuleFor(r => r.Body.Bucket).StorageBucket();
-                RuleFor(r => r.Body.Prefix).StoragePrefix();
-                RuleFor(r => r.Body.CredentialSecretId).MongoObjectId("Credential Secret ID");
-                RuleFor(r => r.Body.AccessKeyIdKey).CredentialKey();
-                RuleFor(r => r.Body.SecretAccessKeyKey).CredentialKey();
-                RuleFor(r => r.Body.SecretAccessKeyKey)
-                    .NotEqual(r => r.Body.AccessKeyIdKey)
-                    .WithMessage("Select two distinct credential keys.");
-            });
-        RuleFor(r => r.Id).MongoObjectId("Resource ID");
-        When(r => r.Body is not null, () => RuleFor(r => r.Body.ExpectedRevision).GreaterThan(0));
-    }
-}
-
-public sealed class UpdateBackupDestinationHandler(
-    BackupDestinationWrites writes
-) : IMediatorOutcomeHandler<UpdateBackupDestinationRequest, UpdateBackupDestinationOutcome>
-{
-    public async Task<UpdateBackupDestinationOutcome> HandleAsync(
-        UpdateBackupDestinationRequest request,
-        CancellationToken ct = default)
-    {
-        var input = request.Body.ToInput();
-        var answer = await writes.UpdateAsync(
-            new(request.TenantId, request.Id, request.Body.ExpectedRevision, input),
-            ct);
-        return answer switch
-        {
-            BackupDestination destination => BackupDestinationDto.From(destination),
-            BackupDestinationMissing error => error,
-            BackupDestinationRevisionConflict error => error,
-            BackupDestinationIdentityImmutable error => error,
-            BackupDestinationGitOwned error => error,
-        };
-    }
-}
 
 public static class UpdateBackupDestinationEndpoint
 {
     public static IEndpointRouteBuilder MapUpdateBackupDestination(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPut(
-                "/destinations/{Id}",
+                "/destinations/{Name}",
                 async (
                     IMediator mediator, [AsParameters] UpdateBackupDestinationRequest request,
-                    CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
-                {
-                    BackupDestinationDto value => Results.Ok(value),
-                    BackupDestinationMissing error => MapDestinationMissing(error),
-                    BackupDestinationRevisionConflict error => MapDestinationRevisionConflict(error),
-                    BackupDestinationIdentityImmutable error => MapDestinationIdentityImmutable(error),
-                    BackupDestinationGitOwned error => MapDestinationGitOwned(error),
-                }))
+                    CancellationToken ct) => (await mediator.Send(request.ToCommand(), ct)).ToHttpResult(outcome =>
+                    outcome switch
+                    {
+                        BackupSaved saved => Results.Ok(SavedBackupResponse.From(saved)),
+                        BackupCommandError error => MapCommandError(error),
+                    }))
             .WithName("Backups.UpdateBackupDestination")
-            .WithoutAudit("A destination's identity is immutable: an accepted update changes nothing.")
-            .Produces<BackupDestinationDto>();
+            .WithDescription(
+                "Confirms the storage of the destination with this name. Nothing of it can change after the creation, so " +
+                "the same values change nothing and another value is refused with the name of its field. For new " +
+                "credentials, give new values to the same Secret. With If-Match, only the version that a read returned " +
+                "as its ETag is accepted; otherwise the answer is 412.")
+            .Sends<ConfigureBackupDestination>()
+            .WithoutAudit("The storage of a destination is fixed: an accepted update changes nothing.")
+            .Produces<SavedBackupResponse>();
         return endpoints;
     }
 }
+
+public sealed record UpdateBackupDestinationRequest(
+    [FromRoute] string Name,
+    [FromBody] UpdateBackupDestinationBody Body,
+    [FromTenantHeader] string TenantId,
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
+)
+{
+    public ConfigureBackupDestination ToCommand() => new(
+        TenantId,
+        Name,
+        Body.Endpoint,
+        Body.Bucket,
+        Body.Prefix,
+        Body.Credentials,
+        ResourceETag.ParseIfMatch(IfMatch));
+}
+
+/// <summary>An unknown field is refused, because an accepted one would look like a change of the destination.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record UpdateBackupDestinationBody(
+    string Endpoint,
+    string Bucket,
+    string Prefix,
+    BackupStorageCredentials Credentials
+);

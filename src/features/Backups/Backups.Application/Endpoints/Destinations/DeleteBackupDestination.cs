@@ -1,92 +1,50 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
-using Pole.Features.Backups.Application.Destinations;
-using Pole.Features.Backups.Domain;
-using Pole.Features.Core.Multitenancy;
+using Pole.Features.Backups.Application.Commands;
+using Pole.Features.Backups.Application.Common;
 using Pole.Mediator;
-using Pole.Validation;
-using static Pole.Features.Backups.Application.Common.BackupDestinationHttpMappings;
+using static Pole.Features.Backups.Application.Common.BackupCommandHttpMappings;
 
 namespace Pole.Features.Backups.Application.Endpoints.Destinations;
-
-[RequiresTenantPermission(BackupsPermissions.Delete)]
-public sealed record DeleteBackupDestinationRequest(
-    [FromTenantHeader] string TenantId,
-    [FromRoute] string Id,
-    [FromQuery] long ExpectedRevision,
-    CurrentUser User
-) : IMediatorRequest<DeleteBackupDestinationOutcome>, ITenantResourceByIdOperation<BackupDestination>;
-
-public union DeleteBackupDestinationOutcome(
-    BackupDestinationDeleted,
-    BackupDestinationMissing,
-    BackupDestinationRevisionConflict,
-    BackupDestinationInUse,
-    BackupDestinationCleanupPending,
-    BackupDestinationRegistrationConflict,
-    BackupDestinationGitOwned);
-
-public sealed class DeleteBackupDestinationValidator : AbstractValidator<DeleteBackupDestinationRequest>
-{
-    public DeleteBackupDestinationValidator()
-    {
-        RuleFor(r => r.Id).MongoObjectId("Resource ID");
-        RuleFor(r => r.ExpectedRevision).GreaterThan(0);
-    }
-}
-
-public sealed class DeleteBackupDestinationHandler(
-    BackupDestinationDeletion deletion
-) : IMediatorOutcomeHandler<DeleteBackupDestinationRequest, DeleteBackupDestinationOutcome>
-{
-    public async Task<DeleteBackupDestinationOutcome> HandleAsync(
-        DeleteBackupDestinationRequest request,
-        CancellationToken ct = default)
-    {
-        var answer = await deletion.ExecuteAsync(
-            new(request.TenantId, request.Id, request.ExpectedRevision, BackupAudit.User(request.User)),
-            ct);
-        return answer switch
-        {
-            BackupDestinationDeleted value => value,
-            BackupDestinationMissing error => error,
-            BackupDestinationRevisionConflict error => error,
-            BackupDestinationInUse error => error,
-            BackupDestinationCleanupPending error => error,
-            BackupDestinationRegistrationConflict error => error,
-            BackupDestinationGitOwned error => error,
-        };
-    }
-}
 
 public static class DeleteBackupDestinationEndpoint
 {
     public static IEndpointRouteBuilder MapDeleteBackupDestination(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapDelete(
-                "/destinations/{Id}",
+                "/destinations/{Name}",
                 async (
                     IMediator mediator, [AsParameters] DeleteBackupDestinationRequest request,
-                    CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
-                {
-                    BackupDestinationDeleted => Results.NoContent(),
-                    BackupDestinationMissing error => MapDestinationMissing(error),
-                    BackupDestinationRevisionConflict error => MapDestinationRevisionConflict(error),
-                    BackupDestinationInUse error => MapDestinationInUse(error),
-                    BackupDestinationCleanupPending error => MapDestinationCleanupPending(error),
-                    BackupDestinationRegistrationConflict error => MapDestinationRegistrationConflict(error),
-                    BackupDestinationGitOwned error => MapDestinationGitOwned(error),
-                }))
+                    CancellationToken ct) => (await mediator.Send(request.ToCommand(), ct)).ToHttpResult(outcome =>
+                    outcome switch
+                    {
+                        BackupSaved => Results.NoContent(),
+                        BackupCommandError error => MapCommandError(error),
+                    }))
             .WithName("Backups.DeleteBackupDestination")
+            .WithDescription(
+                "Disconnects the destination with this name. The files in the bucket stay. While an archive refers to it, " +
+                "also an old one, it is not deleted. With If-Match, only the version that a read returned as its ETag " +
+                "is deleted; otherwise the answer is 412.")
+            .Sends<DeleteBackupDestination>()
             .WithAuditActions(BackupAudit.DestinationDeleted)
             .Produces(StatusCodes.Status204NoContent);
         return endpoints;
     }
+}
+
+public sealed record DeleteBackupDestinationRequest(
+    [FromRoute] string Name,
+    [FromTenantHeader] string TenantId,
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
+)
+{
+    public DeleteBackupDestination ToCommand() => new(TenantId, Name, ResourceETag.ParseIfMatch(IfMatch));
 }

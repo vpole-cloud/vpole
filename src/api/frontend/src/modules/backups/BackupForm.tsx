@@ -16,6 +16,7 @@ import {
   backupPolicyConfiguration,
   isBackupPolicyDirty,
   reapplyBackupPolicyChanges,
+  savedBackupPolicyConfiguration,
 } from './configurationModel'
 import { policyType } from './pages'
 import { backupPermissions } from './permissions'
@@ -23,7 +24,7 @@ import type { ProtectedDatabase } from './protection'
 import { describeSchedule } from './texts'
 import type { BackupPolicyInput } from './types'
 import { useBackupWrites } from './useBackupWrites'
-import { useBackupClient, useDestinations } from './useProtection'
+import { useBackupClient, useChangePolicy, useDestinations } from './useProtection'
 
 const policySuffix = '-backups'
 
@@ -76,7 +77,7 @@ export function NewBackupForm({
         if (!isResourceName(name.trim())) return setMoreOpen(true)
         writes.run(
           (signal) =>
-            client.savePolicy(
+            client.createPolicy(
               {
                 ...input,
                 name: name.trim(),
@@ -176,7 +177,7 @@ export function BackupChangeForm({
   locked: boolean
   onDirtyChange: (dirty: boolean) => void
 }) {
-  const { client } = useBackupClient()
+  const changePolicy = useChangePolicy()
   const writes = useBackupWrites(database.resourceGroupId)
   const { policy } = database
   const [state, setState] = useState(() => backupPolicyConfiguration(policy))
@@ -202,10 +203,10 @@ export function BackupChangeForm({
       className="create-layout"
       onSubmit={(event) => {
         event.preventDefault()
-        if (writes.busy || !dirty || conflict || locked) return
-        writes.run((signal) => client.savePolicy(input, signal, version), {
+        if (writes.busy || !version || !dirty || conflict || locked) return
+        writes.run((signal) => changePolicy(version, input, signal), {
           message: `The backups of ${database.name} were changed.`,
-          accepted: (saved) => setState(backupPolicyConfiguration(saved)),
+          accepted: (saved) => setState(savedBackupPolicyConfiguration(state, saved)),
         })
       }}
     >
@@ -347,8 +348,16 @@ function BackupFields({
         </div>
         {moved && (
           <Notice>
-            New copies go to {storage?.name ?? 'the new storage'}, starting with a full one. The
-            copies that exist stay where they are and can still be restored.
+            <p>
+              New copies go to {storage?.name ?? 'the new storage'}.{' '}
+              {input.suspended
+                ? 'The schedule is paused, so choose “Back up now” after the change to make the first one.'
+                : 'The first one starts at the next planned time. Choose “Back up now” after the change to have it earlier.'}
+            </p>
+            <p>
+              The copies that exist stay where they are and can still be restored. vPole no longer
+              removes them when they get old.
+            </p>
           </Notice>
         )}
       </section>

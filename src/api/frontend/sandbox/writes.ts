@@ -412,19 +412,16 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
     ['POST', '/gitops/sources/*/previews/*/confirm', 202, () => ({ runId: plans.runs[0].id })],
 
     ['POST', '/backups/destinations', 201, (r) => ({ ...destination, ...echo(r, 'name') })],
-    [
-      'PUT',
-      '/backups/destinations/*',
-      200,
-      (r) => ({ ...updated(destination), ...echo(r, 'name') }),
-    ],
     ['DELETE', '/backups/destinations/*', 204],
     ['POST', '/backups/policies', 201, (r) => ({ ...policy, ...echo(r, 'name') })],
     [
       'PUT',
       '/backups/policies/*',
       200,
-      (r) => ({ ...updated(policy), ...echo(r, 'name', 'suspended') }),
+      (r) => ({
+        id: at(known.backups.policies, r).id,
+        revision: at(known.backups.policies, r).revision + 1,
+      }),
     ],
     ['DELETE', '/backups/policies/*', 204],
     ['POST', '/backups/policies/*/runs', 202, () => backup],

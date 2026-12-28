@@ -88,9 +88,7 @@ public sealed partial class DatabaseBrowserE2ETests
             var destinationId = dest.GetProperty("id").GetString();
             resources.Defer(
                 "delete archived destination",
-                token => DeleteBackupResourceAsync(
-                    $"/api/v1/backups/destinations/{destinationId}?expectedRevision=1",
-                    token));
+                token => DeleteBackupResourceAsync("/api/v1/backups/destinations/archive", token));
             var policy = await BackupApiAsync(
                 HttpMethod.Post,
                 "/api/v1/backups/policies",
@@ -107,7 +105,7 @@ public sealed partial class DatabaseBrowserE2ETests
                 token => DeleteBackupResourceAsync($"/api/v1/backups/archives/{archiveId}?confirmed=true", token));
             resources.Defer(
                 "retire backup policy",
-                token => DeleteBackupResourceAsync($"/api/v1/backups/policies/{policyId}?expectedRevision=1", token));
+                token => DeleteBackupResourceAsync("/api/v1/backups/policies/daily", token));
             // Release the source before retiring its archive. The earlier registration covers partial setup.
             resources.Defer(
                 "release source before retiring test archive",

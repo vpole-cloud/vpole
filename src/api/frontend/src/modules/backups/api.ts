@@ -15,9 +15,15 @@ import type {
   BackupOperation,
   BackupOperationPage,
   BackupPolicy,
+  BackupPolicyChange,
   BackupPolicyInput,
   BackupRestoreInput,
+  SavedBackup,
 } from './types'
+
+/** Refuses a change of anything but the version that the reader saw. */
+const ifUnchanged = (version?: BackupConfigurationVersion): Record<string, string> =>
+  version ? { 'If-Match': `"${version.id}.${version.revision}"` } : {}
 
 export function backupApi(
   baseUrl: string,
@@ -27,17 +33,23 @@ export function backupApi(
   const url = (path: string) => `${baseUrl}/api/v1/backups/${path}`
   const read = <T>(path: string, signal: AbortSignal) =>
     fetchJson<T>(url(path), { headers: buildHeaders(credential(), tenantId), signal })
-  const write = <T>(path: string, method: string, body: unknown, signal: AbortSignal) =>
+  const write = <T>(
+    path: string,
+    method: string,
+    body: unknown,
+    signal: AbortSignal,
+    version?: BackupConfigurationVersion,
+  ) =>
     sendJson<T>(url(path), {
       method,
-      headers: buildHeaders(credential(), tenantId),
+      headers: { ...buildHeaders(credential(), tenantId), ...ifUnchanged(version) },
       body: JSON.stringify(body),
       signal,
     })
-  const remove = (path: string, revision: number, signal: AbortSignal) =>
-    sendWithoutResponse(url(`${path}?expectedRevision=${revision}`), {
+  const remove = (path: string, version: BackupConfigurationVersion, signal: AbortSignal) =>
+    sendWithoutResponse(url(`${path}/${encodeURIComponent(version.name)}`), {
       method: 'DELETE',
-      headers: buildHeaders(credential(), tenantId),
+      headers: { ...buildHeaders(credential(), tenantId), ...ifUnchanged(version) },
       signal,
     })
   return {
@@ -57,52 +69,26 @@ export function backupApi(
       }),
     catalog: (id: string, signal: AbortSignal) =>
       read<BackupCatalogEntry[]>(`archives/${encodeURIComponent(id)}/backups`, signal),
-    saveDestination: (
-      body: BackupDestinationInput,
+    createDestination: (body: BackupDestinationInput, signal: AbortSignal) =>
+      write<BackupDestination>('destinations', 'POST', body, signal),
+    createPolicy: (body: BackupPolicyInput, signal: AbortSignal) =>
+      write<BackupPolicy>('policies', 'POST', body, signal),
+    changePolicy: (
+      policy: BackupConfigurationVersion,
+      change: BackupPolicyChange,
       signal: AbortSignal,
-      current?: BackupDestination,
     ) =>
-      write<BackupDestination>(
-        current ? `destinations/${encodeURIComponent(current.id)}` : 'destinations',
-        current ? 'PUT' : 'POST',
-        {
-          name: body.name,
-          resourceGroupId: body.resourceGroupId,
-          isolationScopeId: body.isolationScopeId,
-          endpoint: body.endpoint,
-          bucket: body.bucket,
-          prefix: body.prefix,
-          credentialSecretId: body.credentialSecretId,
-          accessKeyIdKey: body.accessKeyIdKey,
-          secretAccessKeyKey: body.secretAccessKeyKey,
-          ...(current && { expectedRevision: current.revision }),
-        },
+      write<SavedBackup>(
+        `policies/${encodeURIComponent(policy.name)}`,
+        'PUT',
+        change,
         signal,
+        policy,
       ),
-    savePolicy: (
-      body: BackupPolicyInput,
-      signal: AbortSignal,
-      current?: BackupConfigurationVersion,
-    ) =>
-      write<BackupPolicy>(
-        current ? `policies/${encodeURIComponent(current.id)}` : 'policies',
-        current ? 'PUT' : 'POST',
-        {
-          name: body.name,
-          resourceType: body.resourceType,
-          resourceId: body.resourceId,
-          destinationId: body.destinationId,
-          schedule: body.schedule,
-          suspended: body.suspended,
-          retentionDays: body.retentionDays,
-          ...(current && { expectedRevision: current.revision }),
-        },
-        signal,
-      ),
-    deletePolicy: (policy: BackupPolicy, signal: AbortSignal) =>
-      remove(`policies/${encodeURIComponent(policy.id)}`, policy.revision, signal),
-    deleteDestination: (destination: BackupDestination, signal: AbortSignal) =>
-      remove(`destinations/${encodeURIComponent(destination.id)}`, destination.revision, signal),
+    deletePolicy: (policy: BackupConfigurationVersion, signal: AbortSignal) =>
+      remove('policies', policy, signal),
+    deleteDestination: (destination: BackupConfigurationVersion, signal: AbortSignal) =>
+      remove('destinations', destination, signal),
     run: (policyId: string, idempotencyKey: string, signal: AbortSignal) =>
       write<BackupOperation>(
         `policies/${encodeURIComponent(policyId)}/runs`,

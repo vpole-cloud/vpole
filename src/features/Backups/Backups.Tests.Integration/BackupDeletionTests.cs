@@ -55,18 +55,13 @@ public sealed class BackupDeletionTests(
         var baseline = await outbox.CountDocumentsAsync(_ => true);
 
         var responses = await Task.WhenAll(
-            client.PutAsJsonAsync(
-                Route + "/policies/" + policy.Id,
-                new
-                {
-                    policy.Name, policy.ResourceType, policy.ResourceId, policy.DestinationId, schedule = "0 3 * * *",
-                    policy.Suspended, policy.RetentionDays, expectedRevision = policy.Revision
-                }),
-            client.DeleteAsync(Route + "/policies/" + policy.Id + "?expectedRevision=" + policy.Revision));
+            client.PutPolicyAsync(policy, policy.Update(destination.Name) with { Schedule = "0 3 * * *" }),
+            client.DeletePolicyAsync(policy));
         using var winner = Assert.Single(responses, response => response.IsSuccessStatusCode);
-        using var loser = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Conflict);
+        using var loser = Assert.Single(responses, response => !response.IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, loser.StatusCode);
         Assert.Equal(
-            "backups.revision-conflict",
+            "backups.version-changed",
             (await loser.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         var saved = await mongo.Database
             .GetCollection<BackupPolicy>("BackupPolicies")
@@ -100,13 +95,11 @@ public sealed class BackupDeletionTests(
         var before = await policies.Find(p => p.Id == policy.Id).SingleAsync();
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var baseline = await outbox.CountDocumentsAsync(_ => true);
-        await using var scope = host.Services.CreateAsyncScope();
-        var deletion = scope.ServiceProvider.GetRequiredService<BeginBackupPolicyDeletion>();
+        using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => deletion.ExecuteAsync(
-            new(policy.TenantId, policy.Id, policy.Revision),
-            BackupTestSetup.Actor,
-            default));
+        using var response = await client.SendVersionAsync(HttpMethod.Delete, "policies/daily", null);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal(before, await policies.Find(p => p.Id == policy.Id).SingleAsync());
         Assert.Equal(baseline, await outbox.CountDocumentsAsync(_ => true));
     }
@@ -144,11 +137,10 @@ public sealed class BackupDeletionTests(
             });
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var baseline = await outbox.CountDocumentsAsync(_ => true);
-        var deletion = scope.ServiceProvider.GetRequiredService<BackupDestinationDeletion>();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => deletion.ExecuteAsync(
-            new(destination.TenantId, destination.Id, destination.Revision, BackupTestSetup.Actor),
-            default));
+        using var response = await client.SendVersionAsync(HttpMethod.Delete, $"destinations/{input.Name}", null);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal(destination, await destinations.Find(d => d.Id == destination.Id).SingleAsync());
         Assert.NotNull(
             await scope.ServiceProvider.GetRequiredService<LoadRegisteredResource>()(

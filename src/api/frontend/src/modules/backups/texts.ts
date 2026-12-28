@@ -58,9 +58,9 @@ export const failureText = (code: string) => failures[code] ?? 'The attempt fail
 /** What the plan of a Git source says about backups, by the codes of the Backups feature. */
 export const backupPlanWarnings: Record<string, string> = {
   BackupsStop:
-    'The scheduled backups of this database stop. The copies made so far stay and can be restored.',
+    'vPole makes no more copies of this database. The copies made so far stay and can be restored.',
   BackupCopiesStayAfterMove:
     'New copies go to another storage. The old copies stay in the previous storage, and vPole no longer removes them.',
   BackupWaitsForSchedule:
-    'The first copy in the new storage starts at the next scheduled time. Use “Back up now” to make one earlier.',
+    'The first copy in the new storage starts at the next scheduled time, and a paused schedule starts none. Use “Back up now” to make one earlier.',
 }

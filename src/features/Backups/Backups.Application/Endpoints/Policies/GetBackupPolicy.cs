@@ -53,7 +53,7 @@ public static class GetBackupPolicyEndpoint
                     IMediator mediator, [AsParameters] GetBackupPolicyRequest request,
                     CancellationToken ct) => (await mediator.Send(request, ct)).ToHttpResult(outcome => outcome switch
                 {
-                    BackupPolicyDto item => Results.Ok(item),
+                    BackupPolicyDto item => Results.Ok(item).WithETag(new ResourceVersion(item.Id, item.Revision)),
                     BackupPolicyMissing error => MapPolicyMissing(error)
                 }))
             .WithName("Backups.GetBackupPolicy")
