@@ -3,6 +3,8 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using Microsoft.Extensions.Options;
+using Pole.Features.Core.Kubernetes;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -81,7 +83,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             (request, ct) =>
                 Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()),
             [],
-            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new NetworkPolicyWaitOptions()));
         var loadPlacement = Services.GetRequiredService<LoadExactResourceDeploymentRuntimePlacement>();
         var resolver = new FunctionResourcePlacementResolver(async (request, ct) =>
         {
@@ -1145,7 +1148,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     })),
             (_, _) => Task.FromResult(baseline()),
             [],
-            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new NetworkPolicyWaitOptions()));
     }
 
     private async Task<FunctionRevisionStartFailures> AssertWaitingAsync(CreateFunctionAppResponse created, int checks)
@@ -1421,6 +1425,10 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             return ApplyResult;
         }
 
+        public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
+            FunctionRevisionInKubernetes revision,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<FunctionRevisionKubernetesMutationOutcome> DeleteAsync(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default) =>
@@ -1464,6 +1472,10 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         public Task<FunctionRevisionKubernetesMutationOutcome> ApplyAsync(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default) => inner.ApplyAsync(revision, cancellationToken);
+
+        public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
+            FunctionRevisionInKubernetes revision,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public Task<FunctionRevisionKubernetesMutationOutcome> DeleteAsync(
             FunctionRevisionInKubernetes revision,

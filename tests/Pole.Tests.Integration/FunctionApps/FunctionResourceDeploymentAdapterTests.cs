@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Microsoft.Extensions.Logging.Abstractions;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Revisions;
 using Pole.Features.Functions.Domain;
@@ -44,7 +45,8 @@ public sealed class FunctionResourceDeploymentAdapterTests
                 return Task.FromResult<ReconcileResourceIngressPolicyOutcome>(
                     policyFailure ? new ResourceIngressPolicyUnavailable() : new ResourceIngressPolicyApplied());
             },
-            (_, _) => throw new XunitException("Deletion needs no telemetry destinations."));
+            (_, _) => throw new XunitException("Deletion needs no telemetry destinations."),
+            NullLogger<FunctionResourceDeploymentAdapter>.Instance);
 
         var result = await subject.DeleteAsync(Context());
 
@@ -91,7 +93,8 @@ public sealed class FunctionResourceDeploymentAdapterTests
             null!,
             null!,
             (_, _) => throw new XunitException("Resolving egress must not write ingress policies."),
-            (_, _) => Task.FromResult<IReadOnlyList<EffectiveTelemetryDestination>>([]));
+            (_, _) => Task.FromResult<IReadOnlyList<EffectiveTelemetryDestination>>([]),
+            NullLogger<FunctionResourceDeploymentAdapter>.Instance);
 
         Assert.Equal(
             ResourceEgressRules.None with { InternetAccess = expected },
@@ -119,7 +122,8 @@ public sealed class FunctionResourceDeploymentAdapterTests
                         "destination",
                         new DeliveredTelemetrySignals(true, false, false),
                         TelemetryDeliverySource.ResourceGroup)),
-            ]));
+            ]),
+            NullLogger<FunctionResourceDeploymentAdapter>.Instance);
 
         Assert.Equal(["telemetry/collector"], (await subject.ResolveEgressAsync(Context())).OptionalDestinations);
     }

@@ -8,7 +8,9 @@ using System.Text;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
@@ -127,7 +129,8 @@ public sealed class FunctionSecretActivationKubernetesTests(
             new TestDeploymentTargetLookup().LookupAsync,
             (_, _) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()),
             [issuer],
-            provider.GetRequiredService<IServiceScopeFactory>());
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         try
         {

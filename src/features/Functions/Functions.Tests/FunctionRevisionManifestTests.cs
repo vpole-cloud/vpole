@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Kubernetes;
@@ -89,6 +90,25 @@ public sealed class FunctionRevisionManifestTests
         Assert.Contains("ALL", container.SecurityContext.Capabilities.Drop);
         Assert.Equal("/tmp", Assert.Single(container.VolumeMounts).MountPath);
         Assert.NotNull(Assert.Single(pod.Volumes).EmptyDir);
+    }
+
+    [Fact]
+    public void Wait_for_the_network_policy_comes_before_the_function_and_gets_nothing_of_it()
+    {
+        var secrets = new Dictionary<string, FunctionSecretProjection>
+            { ["API_KEY"] = new("function-secrets", "API_KEY") };
+
+        var pod = CreateSubject()
+            .ToDeployment(secretProjections: secrets, networkPolicyWaitImage: NetworkPolicyWait.DefaultImage)
+            .Spec.Template.Spec;
+
+        var wait = Assert.Single(pod.InitContainers);
+        Assert.Equal((NetworkPolicyWait.WorkloadContainer, NetworkPolicyWait.DefaultImage), (wait.Name, wait.Image));
+        Assert.Null(wait.Env);
+        Assert.Null(wait.EnvFrom);
+        Assert.Null(wait.VolumeMounts);
+        Assert.True(wait.SecurityContext.RunAsUser > 0);
+        Assert.Null(CreateSubject().ToDeployment(secretProjections: secrets).Spec.Template.Spec.InitContainers);
     }
 
     [Fact]

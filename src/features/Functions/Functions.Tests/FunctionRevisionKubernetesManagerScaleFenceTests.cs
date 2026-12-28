@@ -6,6 +6,8 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Options;
+using Pole.Features.Core.Kubernetes;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -70,7 +72,8 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests
             (id, ct) => LookupTarget(id, NetworkPolicyReadiness.EnforcementAttested),
             ReadyBaseline,
             [],
-            provider.GetRequiredService<IServiceScopeFactory>());
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await manager.ApplyAsync(subject);
         Assert.Equal(ready, result is FunctionRevisionKubernetesMutationCompleted);
@@ -118,7 +121,8 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests
             },
             ReadyBaseline,
             [],
-            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new NetworkPolicyWaitOptions()));
         var result = await manager.ApplyAsync(subject);
         Assert.Equal(allowed, result is FunctionRevisionKubernetesMutationCompleted);
         Assert.Equal(allowed ? 2 : 0, handler.PostRequests.Count);
@@ -140,7 +144,8 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests
             (request, ct) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(
                 new RuntimeCellIngressBaselinePolicyUnavailable(request.RuntimeCellId)),
             [],
-            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var result = await manager.ApplyAsync(subject);
 
@@ -159,7 +164,8 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests
             (id, ct) => LookupTarget(id, NetworkPolicyReadiness.EnforcementAttested, gatewaySource: false),
             ReadyBaseline,
             [],
-            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new NetworkPolicyWaitOptions()));
 
         var apply = await manager.ApplyAsync(subject);
         var provisioningIncrease = await manager.ScaleProvisioningAsync(subject, 2);
@@ -199,7 +205,8 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests
             (id, ct) => LookupTarget(id, NetworkPolicyReadiness.EnforcementRequired),
             ReadyBaseline,
             [],
-            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new NetworkPolicyWaitOptions()));
         var result = provisioning
             ? await manager.ScaleProvisioningAsync(subject, desired)
             : await manager.ScaleAsync(subject, desired, 5);
@@ -218,7 +225,8 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests
             (_, _) => throw new InvalidOperationException("Readiness lookup is forbidden for diagnostics/deletion."),
             ReadyBaseline,
             [],
-            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new NetworkPolicyWaitOptions()));
         Assert.IsType<FunctionReplicaState>((await manager.ReadReplicaStateAsync(subject)).Value);
         Assert.IsType<FunctionRevisionKubernetesMutationCompleted>((await manager.DeleteAsync(subject)).Value);
         Assert.Equal(2, handler.DeleteRequests);
@@ -617,7 +625,8 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests
         lookup ?? ((id, ct) => LookupTarget(id, NetworkPolicyReadiness.EnforcementAttested)),
         baseline ?? ReadyBaseline,
         Array.Empty<IFunctionAgentTrustBundleProvider>(),
-        new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+        new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
+        Options.Create(new NetworkPolicyWaitOptions()));
 
     private static Task<EnsureRuntimeCellIngressBaselineOutcome> ReadyBaseline(
         EnsureRuntimeCellIngressBaselineRequest request,

@@ -41,7 +41,8 @@ public readonly record struct FunctionRevisionInKubernetes(
     public V1Deployment ToDeployment(
         FunctionAgentTrustBundle? trustBundle = null,
         IReadOnlyDictionary<string, FunctionSecretProjection>? secretProjections = null,
-        string? telemetryReceiverHost = null)
+        string? telemetryReceiverHost = null,
+        string? networkPolicyWaitImage = null)
     {
         var selectorLabels = SelectorLabels();
         var labels = Labels();
@@ -113,6 +114,7 @@ public readonly record struct FunctionRevisionInKubernetes(
                         ImagePullSecrets = Revision.Spec.Image.PullSecretName is null
                             ? null
                             : [new V1LocalObjectReference { Name = Revision.Spec.Image.PullSecretName }],
+                        InitContainers = NetworkPolicyWait.ForWorkload(networkPolicyWaitImage),
                         Containers = [container],
                         Volumes =
                         [

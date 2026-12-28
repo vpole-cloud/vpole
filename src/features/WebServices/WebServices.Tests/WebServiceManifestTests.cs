@@ -212,6 +212,39 @@ public sealed class WebServiceManifestTests
     }
 
     [Fact]
+    public void Wait_for_the_network_policy_comes_before_the_service_and_gets_nothing_of_it()
+    {
+        var subject = CreateSubject();
+        var pod = (subject with { NetworkPolicyWaitImage = NetworkPolicyWait.DefaultImage }).ToDeployment()
+            .Spec.Template.Spec;
+
+        var wait = Assert.Single(pod.InitContainers);
+        Assert.Equal(NetworkPolicyWait.DefaultImage, wait.Image);
+        // The container of a service has its name, and two containers of a pod cannot share one.
+        Assert.True(wait.Name.Length > WebServiceName.MaximumLength, wait.Name);
+        Assert.Null(wait.RestartPolicy);
+        Assert.Null(wait.Env);
+        Assert.Null(wait.EnvFrom);
+        Assert.Null(wait.VolumeMounts);
+        // The image names no user, and the pod refuses root.
+        Assert.True(wait.SecurityContext.RunAsUser > 0);
+        Assert.True(wait.SecurityContext.RunAsNonRoot);
+        Assert.True(wait.SecurityContext.ReadOnlyRootFilesystem);
+        Assert.False(wait.SecurityContext.AllowPrivilegeEscalation);
+        Assert.Equal(["ALL"], wait.SecurityContext.Capabilities.Drop);
+        Assert.Equal(
+            ("10m", "16Mi", "64Mi"),
+            (wait.Resources.Requests["cpu"].ToString(), wait.Resources.Requests["memory"].ToString(),
+                wait.Resources.Limits["memory"].ToString()));
+
+        Assert.Null(subject.ToDeployment().Spec.Template.Spec.InitContainers);
+    }
+
+    [Fact]
+    public void Pod_gets_no_variables_of_other_Services() =>
+        Assert.False(CreateSubject().ToDeployment().Spec.Template.Spec.EnableServiceLinks);
+
+    [Fact]
     public void ToDeployment_DeclaresEachTargetPortAndProtocolOnce()
     {
         var manifest = CreateSubject(

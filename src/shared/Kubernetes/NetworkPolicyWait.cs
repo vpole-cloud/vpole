@@ -23,6 +23,12 @@ public static class NetworkPolicyWait
     public const string DefaultImage = "docker.io/library/busybox:1.37.0" +
         "@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
 
+    /// <summary>
+    ///     The name in pods with code of a tenant. It is longer than the name of a web service may be, because the
+    ///     container of the service has that name.
+    /// </summary>
+    public const string WorkloadContainer = "vpole-wait-for-the-network-policy";
+
     private const string Script = """
                                   set -eu
                                   # The shell is process 1 and ignores a signal without a handler.
@@ -53,6 +59,23 @@ public static class NetworkPolicyWait
                                     [ "$closed" -eq 3 ] || sleep 1
                                   done
                                   """;
+
+    /// <summary>
+    ///     The only init container of a pod with code of a tenant, so it ends before that code starts. It gets nothing of
+    ///     the tenant: no configuration, Secrets or volumes.
+    /// </summary>
+    /// <param name="image">Null when the pod need not wait.</param>
+    public static IList<V1Container>? ForWorkload(string? image)
+    {
+        if (image is null)
+            return null;
+
+        var container = Container(WorkloadContainer, image);
+        // The pod sets no user, because its image brings one. BusyBox would run as root, which the pod refuses.
+        container.SecurityContext.RunAsUser = 10001;
+        container.SecurityContext.RunAsGroup = 10001;
+        return [container];
+    }
 
     /// <param name="name">The name of the container, which no other container of the pod may have.</param>
     /// <param name="image">An image with BusyBox.</param>

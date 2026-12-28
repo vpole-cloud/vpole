@@ -1231,6 +1231,10 @@ public sealed class FunctionScalerTests
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
+        public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
+            FunctionRevisionInKubernetes revision,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<FunctionRevisionKubernetesMutationOutcome> DeleteAsync(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();

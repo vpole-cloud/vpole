@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Microsoft.Extensions.Logging;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.FunctionApps;
@@ -20,7 +21,8 @@ public sealed class FunctionResourceDeploymentAdapter(
     IFunctionRevisionKubernetesManager kubernetesManager,
     FunctionFinishedRevisionCleanup finishedRevisionCleanup,
     ReconcileResourceIngressPolicy reconcileIngressPolicy,
-    LoadEffectiveTelemetryDestinations loadTelemetryDestinations
+    LoadEffectiveTelemetryDestinations loadTelemetryDestinations,
+    ILogger<FunctionResourceDeploymentAdapter> logger
 ) : IResourceDeploymentAdapter
 {
     /// <summary>
@@ -82,10 +84,35 @@ public sealed class FunctionResourceDeploymentAdapter(
                 "The Function gateway ingress policy is not ready.");
 
         await finishedRevisionCleanup.RunAsync(app, Placement(deployment), cancellationToken);
+        await UpdateNetworkPolicyWaitAsync(app, Placement(deployment), cancellationToken);
 
         // Revision provisioning remains Function-owned. Marking the placement ready here
         // releases the placement-fenced revision event after RuntimeCell reconciliation.
         return ResourceDeploymentAdapterResult.Succeeded.Create();
+    }
+
+    /// <summary>
+    ///     The Deployment of a revision is written once, so it follows the setting of the cluster only here. A failure
+    ///     delays that until the next verification. Failing the deployment instead would stop the traffic of the app.
+    /// </summary>
+    private async Task UpdateNetworkPolicyWaitAsync(
+        FunctionApp app,
+        FunctionResourcePlacement placement,
+        CancellationToken cancellationToken)
+    {
+        var revisions = await loadFunctionAppRevisionReferences(app, cancellationToken);
+        foreach (var revision in new[] { revisions.ActiveRevision, revisions.PendingRevision }.OfType<FunctionRevision>())
+        {
+            var outcome = await kubernetesManager.UpdateNetworkPolicyWaitAsync(
+                new FunctionRevisionInKubernetes(app, revision, placement),
+                cancellationToken);
+            if (outcome is FunctionRevisionKubernetesOperationError failure)
+                logger.LogWarning(
+                    "[function-network-policy-wait-not-updated] App {FunctionAppId}, revision {RevisionId}: {Reason}",
+                    app.Id,
+                    revision.Id,
+                    failure.Message());
+        }
     }
 
     public async Task<ResourceDeploymentAdapterResult> DeleteAsync(

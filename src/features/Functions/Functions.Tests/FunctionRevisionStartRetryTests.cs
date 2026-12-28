@@ -185,6 +185,10 @@ public sealed class FunctionRevisionStartRetryTests
                 "functions",
                 "507f1f77bcf86cd799439044"));
 
+        public Task<FunctionRevisionKubernetesMutationOutcome> UpdateNetworkPolicyWaitAsync(
+            FunctionRevisionInKubernetes revision,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<FunctionRevisionKubernetesMutationOutcome> DeleteAsync(
             FunctionRevisionInKubernetes revision,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();

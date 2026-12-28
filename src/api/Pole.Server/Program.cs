@@ -11,6 +11,7 @@ using Pole.Features.Telemetry.Events;
 using Pole.Features.Telemetry.Runtime;
 using Pole.Features.ComputeProfiles.Application.Bootstrap;
 using Pole.Features.ContainerRegistries.Application;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Application.Bootstrap;
 using Pole.Features.Functions.Application;
 using Pole.Features.Functions.Application.Common;
@@ -86,6 +87,7 @@ builder.Services
         [],
         development: builder.Environment.IsDevelopment())
     .AddEventBus(configuration, assemblies)
+    .AddNetworkPolicyWait(configuration)
     .AddServiceFeatures(configuration)
     .AddFunctionRuntimeFeature(configuration)
     .AddPrivateAccessRuntime(configuration)
