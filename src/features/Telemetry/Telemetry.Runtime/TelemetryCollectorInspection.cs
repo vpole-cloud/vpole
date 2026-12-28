@@ -21,8 +21,10 @@ public sealed class TelemetryCollectorInspection(
     TimeProvider time
 )
 {
-    /// <summary>The version in Chart.yaml. A test compares them.</summary>
-    /// <summary>Raise it with the version of the chart when vPole needs something that the old chart does not have.</summary>
+    /// <summary>
+    ///     The version in Chart.yaml. A test compares them. Raise both when vPole needs something that the old chart does not
+    ///     have.
+    /// </summary>
     internal const string ChartVersion = "0.2.0";
 
     internal const string ChartVersionKey = PoleMetadataKeys.Prefix + "telemetry-chart-version";

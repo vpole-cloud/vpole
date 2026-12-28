@@ -182,8 +182,9 @@ time that vPole reached the exporter; when it is old, so is the state.
 - A destination that the exporter had to leave out is `Unknown`.
 - A destination can misreport its own reason, but only within this list.
 - The exporter writes differences and not totals, so its restart is neither a success nor a failure.
-- Kubernetes returns only the newest file of a log. When destinations answer with much text, that file can be replaced before
-  vPole has read it. The states then change later, with the next lines.
+- vPole reads at most the newest 20,000 lines of a pod, and Kubernetes returns only the newest file of its log. When
+  destinations fail very often or answer with much text, older lines can be missed. `checkedAtUtc` does not show this. The
+  states then change later, with the next lines.
 
 Who may see the service but not its destination gets the state without the reason.
 
@@ -191,7 +192,7 @@ Who may see the service but not its destination gets the state without the reaso
 [header of vPole](../../../infrastructure/telemetry-collector/README.md#identity) was missing, with the first and the last time.
 It is null one hour after the last time. A restart of the receiver keeps what vPole has read and loses at most the last 15
 seconds. vPole keeps 100 such services of each tenant, so with more of them some are not shown. A few requests that arrive at
-the same moment can be missing in a count. The IDs of these services are never in vPole's own metrics.
+the same moment can be missing in a count, and so can data of a service that sends only every 10 to 20 minutes. The IDs of these services are never in vPole's own metrics.
 
 ## GitOps
 
