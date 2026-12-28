@@ -36,6 +36,7 @@ public sealed class ResourceEgressPolicyTests
     private static readonly ResourceEgressRules InternetRules = ResourceEgressRules.None with { InternetAccess = true };
 
     private readonly FakeKubernetesApi _api = new FakeKubernetesApi().AddNamespace(Namespace).AddNamespace("default");
+    private readonly PauseClock _clock = new();
     private int _setUpReplacements;
     private long _targetRevision = 1;
     private ResourceDeployment _deployment = Deployment();
@@ -220,13 +221,16 @@ public sealed class ResourceEgressPolicyTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Forbidden)]
-    [InlineData(null)]
-    public async Task UnknownAddressOfTheApiServer_KeepsTheStoredPolicyAndIsReported(HttpStatusCode? refusal)
+    [InlineData(HttpStatusCode.Forbidden, 1)]
+    [InlineData(null, 4)]
+    public async Task UnknownAddressOfTheApiServer_KeepsTheStoredPolicyAndIsReported(
+        HttpStatusCode? refusal,
+        int reads)
     {
         SeedApiServer("IPv4", "8.8.4.4");
         await ReconcileAsync(InternetRules);
         var replacements = Replacements;
+        var earlier = AddressReads;
         if (refusal is { } status)
             _api.Fail(request => request.Is("list", "endpointslices"), status);
         else
@@ -237,6 +241,32 @@ public sealed class ResourceEgressPolicyTests
         Assert.IsType<ResourceEgressPolicyApiServerUnknown>(outcome.Value);
         Assert.Equal(["8.8.4.4/32"], ExcludedPublicRanges());
         Assert.Equal(replacements, Replacements);
+        Assert.Equal(reads, AddressReads - earlier);
+    }
+
+    [Fact]
+    public async Task ApiServerThatHasNotPublishedItsAddressYet_IsReadAgain()
+    {
+        var pauses = new List<TimeSpan>();
+        _clock.Paused = pause =>
+        {
+            pauses.Add(pause);
+            if (pauses.Count == 3)
+                SeedApiServer("IPv4", "8.8.4.4");
+        };
+
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(InternetRules)).Value);
+
+        Assert.Equal(["8.8.4.4/32"], ExcludedPublicRanges());
+        Assert.Equal(Enumerable.Repeat(TimeSpan.FromSeconds(2), 3), pauses);
+    }
+
+    [Fact]
+    public async Task ApiServerThatNeverPublishesItsAddress_NeverOpensANewPolicy()
+    {
+        Assert.IsType<ResourceEgressPolicyApiServerUnknown>((await ReconcileAsync(InternetRules)).Value);
+
+        Assert.Null(_api.Get<V1NetworkPolicy>(Namespace, PolicyName));
     }
 
     [Fact]
@@ -679,6 +709,8 @@ public sealed class ResourceEgressPolicyTests
         }
     }
 
+    private int AddressReads => _api.Requests.Count(request => request.Is("list", "endpointslices"));
+
     private void SeedApiServer(string addressType, params string[] addresses) => _api.Seed(
         new V1EndpointSlice
         {
@@ -719,7 +751,8 @@ public sealed class ResourceEgressPolicyTests
                 (_, _) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(
                     new RuntimeCellIngressBaselineReady()),
                 provider),
-            provider);
+            provider,
+            _clock);
         return await subject.InvokeAsync(
             new ResourceEgressPolicyRequest(
                 new ResourcePolicyIdentity(
@@ -802,5 +835,21 @@ public sealed class ResourceEgressPolicyTests
 
         public Task<IKubernetes> GetDefaultAsync(CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("A persisted target is required.");
+    }
+
+    /// <summary>Ends every pause at once and reports its length.</summary>
+    private sealed class PauseClock : TimeProvider
+    {
+        public Action<TimeSpan>? Paused { get; set; }
+
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period)
+        {
+            Paused?.Invoke(dueTime);
+            return base.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
     }
 }
