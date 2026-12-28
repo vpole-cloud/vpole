@@ -78,7 +78,8 @@ export function PlacementFailure({
 
 /**
  * The one status of a resource on its page and in its list. The state of the resource itself is
- * ordinary while it is active, so it appears only when it says something else than the deployment.
+ * ordinary while it is active, so it appears only when it says something else than the deployment. A
+ * deployment without a problem is no news beside a deletion; a failure of it still is.
  */
 export function ResourceStatus({
   lifecycle,
@@ -89,6 +90,9 @@ export function ResourceStatus({
   placement: ResourcePlacement | null
   observed?: ObservedPods['current']
 }) {
+  const settled =
+    placement && ['done', 'success'].includes(observedStatus(placement, observed ?? null).tone)
+  const deleted = ['Deleting', 'Deleted', 'Purging'].includes(lifecycle)
   return (
     <span className="resource-status">
       {lifecycle !== 'Active' &&
@@ -96,7 +100,7 @@ export function ResourceStatus({
           <StatusBadge>{lifecycle}</StatusBadge>
         )}
       {placement ? (
-        <PlacementStatus placement={placement} observed={observed} />
+        !(deleted && settled) && <PlacementStatus placement={placement} observed={observed} />
       ) : (
         <StatusBadge>Deployment unavailable</StatusBadge>
       )}

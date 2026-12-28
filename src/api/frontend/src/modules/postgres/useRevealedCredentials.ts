@@ -1,9 +1,10 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { fetchPostgresConnectionString } from '../../api'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
+import { useForgetOnLeave } from '../../hooks/useForgetOnLeave'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import type { PostgresCluster } from '../../types'
@@ -23,17 +24,7 @@ export function useRevealedCredentials(cluster: PostgresCluster) {
     cancel()
     setShown(undefined)
   }, [cancel])
-  useEffect(() => {
-    const hidden = () => {
-      if (document.visibilityState === 'hidden') hide()
-    }
-    window.addEventListener('blur', hide)
-    document.addEventListener('visibilitychange', hidden)
-    return () => {
-      window.removeEventListener('blur', hide)
-      document.removeEventListener('visibilitychange', hidden)
-    }
-  }, [hide])
+  useForgetOnLeave(hide)
   const { status, observedGeneration, desiredGeneration, endpoints } = cluster.placement
   const show = () =>
     void run(

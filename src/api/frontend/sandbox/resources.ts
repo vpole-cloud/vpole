@@ -159,6 +159,23 @@ type Workload = Record<string, unknown> & { pods?: ReturnType<typeof pod>[] }
 
 /** The workload of a resource with several instances: the last one is in the state that the others left. */
 export const workloadOf = (workload: Workload, resource: object): Workload => {
+  const { mode, existingPostgresId } =
+    (resource as { spec?: { mode?: string; existingPostgresId?: string | null } }).spec ?? {}
+  // The operator of SeaweedFS reports how many pods run, but not which.
+  if (mode) {
+    const pods = mode === 'SingleNode' ? 4 : existingPostgresId ? 12 : 15
+    const ready = workload.pods?.every((item) => item.ready) ? pods : pods - 1
+    return {
+      ...workload,
+      desiredReplicas: pods,
+      currentReplicas: pods,
+      updatedReplicas: pods,
+      readyReplicas: ready,
+      availableReplicas: ready,
+      pods: [],
+      events: [],
+    }
+  }
   const instances = (resource as { spec?: { instances?: number } }).spec?.instances ?? 1
   const { pods } = workload
   if (!pods || instances < 2) return workload
@@ -229,6 +246,13 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       host: `redis-${name}-svc.applications.svc.cluster.local`,
       port: 6379,
       scheme: 'redis',
+    })
+  const storage = (id: string, group: { defaultIsolationScopeId: string }) =>
+    reachable(id, group, {
+      kind: 's3',
+      host: `${id}-s3.customer-data.svc.cluster.local`,
+      port: 8333,
+      scheme: 'http',
     })
 
   const applications = resourceGroup('group-apps', {
@@ -358,12 +382,29 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
     seaweedFSInstance('sw-media', applications, {
       name: 'media-store',
       tags: ['media'],
-      placement: at('sw-media', applications),
+      placement: storage('sw-media', applications),
+    }),
+    seaweedFSInstance('sw-documents', data, {
+      name: 'documents',
+      tags: ['contracts'],
+      spec: {
+        mode: 'Replicated',
+        storage: { sizeGb: 100, storageProfileId: 'standard' },
+        existingPostgresId: 'pg-orders',
+      },
+      placement: storage('sw-documents', data),
+    }),
+    seaweedFSInstance('sw-retired', data, {
+      name: 'retired-store',
+      revision: 3,
+      lifecycle: 'Deleting',
+      deletionDeadlineUtc: '2099-01-01T00:00:00Z',
+      placement: storage('sw-retired', data),
     }),
     ...more(count(30), (number) =>
       seaweedFSInstance(`sw-archive-${number}`, data, {
         name: `archive-${number}`,
-        placement: at(`sw-archive-${number}`, data),
+        placement: storage(`sw-archive-${number}`, data),
       }),
     ),
   ]
@@ -417,6 +458,8 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       lifecycle: 'Deleting',
       deletionDeadlineUtc: '2099-01-01T00:00:00Z',
     }),
+    seaweedFSBucket(seaweedFS[1], 'signed-contracts'),
+    seaweedFSBucket(seaweedFS[2], 'old-site'),
   ]
   const secrets = [
     tenantSecret('secret-db', applications, {

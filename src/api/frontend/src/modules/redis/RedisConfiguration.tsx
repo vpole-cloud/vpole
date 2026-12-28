@@ -1,17 +1,18 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { ApiError, fetchAvailableComputeProfiles, updateRedisService } from '../../api'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
 import { eligibilityKeys } from '../../data/queryKeys'
+import { computeQuotas, fieldRefusal } from '../../data/fieldRefusal'
 import { parseTags } from '../../data/tags'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
+import { useSettingsDraft } from '../../hooks/useSettingsDraft'
 import { groupInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
-import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import type { RedisService } from '../../types'
 import { Button, ConfirmationDialog, Field, Notice } from '../../ui/components'
 import {
@@ -22,20 +23,14 @@ import {
   SettingsSection,
 } from '../../ui/Settings'
 import { computeText } from '../operations/instanceFacts'
-import {
-  changeSetting,
-  conflictsOf,
-  draftForNewVersion,
-  emptyDraft,
-  resolveConflict,
-  savedSettings,
-  withoutSettled,
-  type SettingName,
-} from './configurationDraft'
 import { redisType } from './pages'
-import { computeQuotas, redisRefusal } from './refusals'
 
-const labels: Record<SettingName, string> = { computeProfileId: 'Compute profile', tags: 'Tags' }
+const labels = {
+  /** The profile that the service uses now, or another one. */
+  computeProfileId: 'Compute profile',
+  tags: 'Tags',
+}
+type SettingName = keyof typeof labels
 
 export function RedisConfiguration({
   redis,
@@ -80,34 +75,18 @@ export function RedisConfiguration({
   const mutation = useScopedMutation(`${origin.identity}:${redis.id}:${canConfigure}`)
   const formId = useId()
   const form = useRef<HTMLFormElement>(null)
-  const [draft, setDraft] = useState(emptyDraft)
-  /** The version that the draft was last compared with. */
-  const [seen, setSeen] = useState(redis)
-  /** The revision that an accepted save replaced. The page then waits for the next one. */
-  const [replacedRevision, setReplacedRevision] = useState<number | null>(null)
-  const [discarding, setDiscarding] = useState(false)
-  if (replacedRevision !== null && redis.revision > replacedRevision) {
-    // The page can read the new version before or after the answer to the save arrives.
-    setReplacedRevision(null)
-    setSeen(redis)
-    setDraft(emptyDraft)
-  } else if (redis.revision !== seen.revision) {
-    setSeen(redis)
-    setDraft(draftForNewVersion(redis, draft, savedSettings(seen)))
+  const saved = {
+    computeProfileId: redis.placement?.compute.profile.computeProfileId ?? '',
+    tags: redis.tags.join(', '),
   }
-  // Without the permission nobody could save or discard the draft.
-  if (!canConfigure && draft !== emptyDraft) setDraft(emptyDraft)
-
-  const saved = savedSettings(redis)
-  const changed = withoutSettled(redis, draft)
-  const conflicts = conflictsOf(redis, draft)
-  const accepted = replacedRevision !== null
-  const dirty = Object.keys(changed).length > 0 && !accepted
-  useUnsavedChanges(dirty, redis.name)
-  useEffect(() => {
-    onDirtyChange(dirty)
-    return () => onDirtyChange(false)
-  }, [dirty, onDirtyChange])
+  const draft = useSettingsDraft<SettingName>({
+    resource: redis,
+    saved,
+    editable: canConfigure,
+    onDirtyChange,
+  })
+  const { changed, conflicts, accepted, dirty } = draft
+  const [discarding, setDiscarding] = useState(false)
 
   const current = redis.placement?.compute
   const profiles = compute.resource ?? []
@@ -133,13 +112,13 @@ export function RedisConfiguration({
   const change = (name: SettingName, to: string) => {
     // A refusal is about the values that were sent.
     mutation.clearError()
-    setDraft((before) => changeSetting(redis, before, name, to))
+    draft.change(name, to)
   }
   const errorOf: Record<SettingName, string> = {
     computeProfileId: gone
       ? 'This profile is not available any more. Select another one.'
-      : redisRefusal(mutation.error, 'Placement.ComputeProfile', computeQuotas, 'change'),
-    tags: redisRefusal(mutation.error, 'Tags'),
+      : fieldRefusal(mutation.error, 'Placement.ComputeProfile', computeQuotas, 'change'),
+    tags: fieldRefusal(mutation.error, 'Tags'),
   }
   const was = (name: SettingName) =>
     changed[name] ? `was ${textOf(name, saved[name])}` : undefined
@@ -149,7 +128,7 @@ export function RedisConfiguration({
         text={`Somebody changed this to “${textOf(name, saved[name])}” while you edited it.`}
         server="Use the new value"
         mine="Keep mine"
-        onResolve={(keep) => setDraft((before) => resolveConflict(redis, before, name, keep))}
+        onResolve={(keep) => draft.resolve(name, keep)}
       />
     )
 
@@ -179,7 +158,7 @@ export function RedisConfiguration({
             signal,
           ),
         async () => {
-          setReplacedRevision(revision)
+          draft.accept(revision)
           await onSaved()
           if (origin.isCurrent())
             notifications.publish(
@@ -234,7 +213,7 @@ export function RedisConfiguration({
                     <select
                       className="field__control"
                       aria-invalid={Boolean(errorOf.computeProfileId)}
-                      value={draft.computeProfileId?.to ?? saved.computeProfileId}
+                      value={draft.valueOf('computeProfileId')}
                       onChange={(event) => change('computeProfileId', event.target.value)}
                     >
                       <option value={saved.computeProfileId}>
@@ -308,7 +287,7 @@ export function RedisConfiguration({
                       className="field__control"
                       autoComplete="off"
                       aria-invalid={Boolean(errorOf.tags)}
-                      value={draft.tags?.to ?? saved.tags}
+                      value={draft.valueOf('tags')}
                       onChange={(event) => change('tags', event.target.value)}
                     />
                     {errorOf.tags && <span className="field-error">{errorOf.tags}</span>}
@@ -349,7 +328,7 @@ export function RedisConfiguration({
           confirmLabel="Discard changes"
           onCancel={() => setDiscarding(false)}
           onConfirm={() => {
-            setDraft(emptyDraft)
+            draft.discard()
             mutation.clearError()
             setDiscarding(false)
           }}

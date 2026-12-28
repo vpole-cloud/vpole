@@ -125,4 +125,18 @@ it('shows the state of the resource only when it says something else', async () 
     ),
   ).toEqual(['Deleting'])
   expect(await badges('Active', null)).toEqual(['Deployment unavailable'])
+  const deployed = {
+    status: 'Applied',
+    desiredGeneration: 1,
+    observedGeneration: 1,
+    failedAttempts: 0,
+    retryable: false,
+  }
+  expect(await badges('Active', failing(deployed))).toEqual(['Deployed'])
+  expect(await badges('Prepared', failing(deployed))).toEqual(['Prepared', 'Deployed'])
+  expect(await badges('Deleting', failing(deployed))).toEqual(['Deleting'])
+  expect(await badges('Deleted', failing(deployed))).toEqual(['Deleted'])
+  expect(
+    await badges('Deleted', failing({ status: 'Failed', retryable: false, failedAttempts: 1 })),
+  ).toEqual(['Deleted', 'Failed'])
 })

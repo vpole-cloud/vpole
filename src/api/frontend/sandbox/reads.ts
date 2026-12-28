@@ -600,12 +600,16 @@ export const tenantReads = (
       () => ({ accessKey: 'sandbox-access-key', secretKey: 'sandbox-secret-key' }),
       suffix,
     )
-  api.on('GET', `${v1}/seaweedfs/capacity`, (request) => ({
-    body: {
-      storageGb: Number(parameter(request, 'sizeGb')) * 3,
-      workloadInstances: parameter(request, 'usesExistingPostgres') === 'true' ? 9 : 12,
-    },
-  }))
+  api.on('GET', `${v1}/seaweedfs/capacity`, (request) => {
+    const size = Number(parameter(request, 'sizeGb'))
+    const [storageGb, workloadInstances] =
+      parameter(request, 'mode') !== 'Replicated'
+        ? [size + 2, 4]
+        : parameter(request, 'usesExistingPostgres') === 'true'
+          ? [3 * size + 3, 12]
+          : [3 * size + 6, 15]
+    return { body: { storageGb, workloadInstances } }
+  })
 
   // Secrets and domains
   api.on('GET', `${v1}/secrets`, (request) => {

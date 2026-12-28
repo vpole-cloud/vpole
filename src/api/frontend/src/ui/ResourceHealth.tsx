@@ -122,6 +122,9 @@ export function ObservedPodDetails({
 }) {
   const [podsExpanded, setPodsExpanded] = useState(false)
   const { observed } = pods
+  // Some operators report how many pods run, but not which. Their restarts are unknown then, not zero.
+  const unnamed =
+    observed?.pods.length === 0 && !observed.events.length && observed.currentReplicas > 0
   return (
     <>
       {pods.error && (
@@ -150,62 +153,66 @@ export function ObservedPodDetails({
                 {observed.readyReplicas} / {observed.availableReplicas}
               </dd>
             </div>
-            <div>
-              <dt>Restarts</dt>
-              <dd>{observed.pods.reduce((total, pod) => total + pod.restartCount, 0)}</dd>
-            </div>
+            {!unnamed && (
+              <div>
+                <dt>Restarts</dt>
+                <dd>{observed.pods.reduce((total, pod) => total + pod.restartCount, 0)}</dd>
+              </div>
+            )}
           </dl>
           {observed.podsTruncated && (
             <Notice>
               Pod results are limited. Complete rollout readiness has not been established.
             </Notice>
           )}
-          <details
-            open={podsExpanded}
-            onToggle={(event) => setPodsExpanded(event.currentTarget.open)}
-          >
-            <summary
-              onClick={(event) => {
-                event.preventDefault()
-                setPodsExpanded((expanded) => !expanded)
-              }}
+          {!unnamed && (
+            <details
+              open={podsExpanded}
+              onToggle={(event) => setPodsExpanded(event.currentTarget.open)}
             >
-              Pods and warnings · {observed.pods.length} observed
-            </summary>
-            <DataTable
-              items={observed.pods}
-              itemKey={(pod) => pod.name}
-              label="Observed pods"
-              columns={[
-                { id: 'name', label: 'Pod', render: (pod) => <code>{pod.name}</code> },
-                {
-                  id: 'state',
-                  label: 'State',
-                  render: (pod) =>
-                    `${pod.phase} · ${pod.ready ? 'ready' : 'not ready'}${pod.currentGeneration ? '' : ' · earlier generation'}`,
-                },
-                { id: 'restarts', label: 'Restarts', render: (pod) => pod.restartCount },
-                {
-                  id: 'reason',
-                  label: 'Reason',
-                  render: (pod) => pod.reasons.map(workloadReason).join(', ') || '—',
-                },
-              ]}
-            />
-            {observed.events.map((event, index) => (
-              <p key={`${event.reason}:${index}`} className="field__hint">
-                {workloadReason(event.reason)} · {event.count} occurrence
-                {event.count === 1 ? '' : 's'}
-                {event.lastSeenAtUtc && ` · ${new Date(event.lastSeenAtUtc).toLocaleString()}`}
-              </p>
-            ))}
-            {observed.eventsUnavailableReason && (
-              <Notice>
-                Warnings are unavailable ({observed.eventsUnavailableReason}). Pod observations are
-                shown separately.
-              </Notice>
-            )}
-          </details>
+              <summary
+                onClick={(event) => {
+                  event.preventDefault()
+                  setPodsExpanded((expanded) => !expanded)
+                }}
+              >
+                Pods and warnings · {observed.pods.length} observed
+              </summary>
+              <DataTable
+                items={observed.pods}
+                itemKey={(pod) => pod.name}
+                label="Observed pods"
+                columns={[
+                  { id: 'name', label: 'Pod', render: (pod) => <code>{pod.name}</code> },
+                  {
+                    id: 'state',
+                    label: 'State',
+                    render: (pod) =>
+                      `${pod.phase} · ${pod.ready ? 'ready' : 'not ready'}${pod.currentGeneration ? '' : ' · earlier generation'}`,
+                  },
+                  { id: 'restarts', label: 'Restarts', render: (pod) => pod.restartCount },
+                  {
+                    id: 'reason',
+                    label: 'Reason',
+                    render: (pod) => pod.reasons.map(workloadReason).join(', ') || '—',
+                  },
+                ]}
+              />
+              {observed.events.map((event, index) => (
+                <p key={`${event.reason}:${index}`} className="field__hint">
+                  {workloadReason(event.reason)} · {event.count} occurrence
+                  {event.count === 1 ? '' : 's'}
+                  {event.lastSeenAtUtc && ` · ${new Date(event.lastSeenAtUtc).toLocaleString()}`}
+                </p>
+              ))}
+              {observed.eventsUnavailableReason && (
+                <Notice>
+                  Warnings are unavailable ({observed.eventsUnavailableReason}). Pod observations
+                  are shown separately.
+                </Notice>
+              )}
+            </details>
+          )}
         </>
       )}
     </>

@@ -5,9 +5,16 @@ import { BucketIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { inAnyGroup } from '../../shell/permissions'
+import { seaweedFSSections } from './pages'
 import { seaweedFSPermissions } from './permissions'
-const SeaweedFSView = lazy(() =>
-  import('./SeaweedFSView').then((module) => ({ default: module.SeaweedFSView })),
+const SeaweedFSListPage = lazy(() =>
+  import('./SeaweedFSListPage').then((module) => ({ default: module.SeaweedFSListPage })),
+)
+const NewSeaweedFSPage = lazy(() =>
+  import('./NewSeaweedFSPage').then((module) => ({ default: module.NewSeaweedFSPage })),
+)
+const SeaweedFSPage = lazy(() =>
+  import('./SeaweedFSPage').then((module) => ({ default: module.SeaweedFSPage })),
 )
 
 export const seaweedFSModule: AppModule = {
@@ -18,8 +25,11 @@ export const seaweedFSModule: AppModule = {
       label: 'SeaweedFS',
       path: '/seaweedfs',
       navigation: { group: 'Data', icon: BucketIcon },
-      component: SeaweedFSView,
-      workspace: { defaultSection: 'overview' },
+      component: SeaweedFSListPage,
+      pages: {
+        new: NewSeaweedFSPage,
+        resource: { component: SeaweedFSPage, sections: seaweedFSSections },
+      },
       access: 'tenant',
     },
   ],

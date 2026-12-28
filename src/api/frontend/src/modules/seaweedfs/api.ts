@@ -97,9 +97,9 @@ export function createSeaweedFSBucket(
   name: string,
   signal: AbortSignal,
 ) {
-  return sendWithoutResponse(`${instancePath(api, id)}/buckets`, {
+  return sendJson<SeaweedFSBucket>(`${instancePath(api, id)}/buckets`, {
     method: 'POST',
-    headers: { ...buildHeaders(api.token, api.tenantId), 'Content-Type': 'application/json' },
+    headers: buildHeaders(api.token, api.tenantId),
     body: JSON.stringify({ name }),
     signal,
   })

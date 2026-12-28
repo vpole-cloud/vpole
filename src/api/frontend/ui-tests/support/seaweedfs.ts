@@ -17,7 +17,16 @@ export const seaweedFSInstance = (
     existingPostgresId: null as string | null,
   },
   tags: [] as string[],
-  placement: placement(id, group) as ReturnType<typeof placement> | null,
+  placement: placement(id, group, {
+    endpoints: [
+      {
+        kind: 's3',
+        host: `${id}-s3.${'customer-data-group.'.repeat(3)}svc.cluster.local`,
+        port: 8333,
+        scheme: 'http',
+      },
+    ],
+  }) as ReturnType<typeof placement> | null,
   revision: 1,
   lifecycle: 'Active',
   deletionDeadlineUtc: null as string | null,

@@ -8,6 +8,7 @@ import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } fro
 import { expectReasonInQuestion, refused } from './support/refusals'
 import {
   placement,
+  postgresCluster,
   resourceGroup,
   running,
   serviceWorkspace,
@@ -42,6 +43,8 @@ const path = (item: SeaweedFSInstance, suffix = '') => `/api/v1/seaweedfs/${item
 /** Its change, deletion and restore. */
 const named = (item: SeaweedFSInstance, suffix = '') => `/api/v1/seaweedfs/${item.name}${suffix}`
 const workspace = (item: SeaweedFSInstance) => `/seaweedfs/${item.id}`
+const bucketPage = (item: SeaweedFSInstance, bucket: SeaweedFSBucket) =>
+  `${workspace(item)}/buckets/${bucket.id}`
 const tenantOf = (headers: Record<string, string>) => headers['x-pole-tenant-id']
 
 /** The tenant's SeaweedFS instances and their buckets, healthy unless an instance says otherwise. */
@@ -80,11 +83,15 @@ const world = (
   }
 }
 
+const openDeletion = async (page: Page) => {
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Delete SeaweedFS' }).click()
+}
+
 test.beforeEach(async ({ signIn }) => {
   await signIn(ada)
 })
 
-// An instance has a single overview section, so its workspace shows no section tabs to check.
 test.describe('every SeaweedFS screen fits desktop and phone', () => {
   const metadata = instance('replicated-' + 'metadata-'.repeat(2) + 'store', {
     spec: {
@@ -122,23 +129,61 @@ test.describe('every SeaweedFS screen fits desktop and phone', () => {
     catalog: { url: '/seaweedfs', heading: 'SeaweedFS instances' },
     create: {
       url: `/seaweedfs/new`,
-      heading: 'Create SeaweedFS instance',
+      heading: 'New SeaweedFS instance',
     },
-    'an instance with active and retained buckets': {
+    'an instance': {
       url: workspace(media),
       heading: media.name,
       ready: async (page) => {
-        await expect(page.getByRole('heading', { name: archive.name })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Connect', exact: true })).toBeVisible()
+      },
+    },
+    'the active and the deleted buckets': {
+      url: `${workspace(media)}/buckets`,
+      heading: media.name,
+      ready: async (page) => {
+        await expect(page.getByTestId(`bucket-row-${assets.id}`)).toContainText('Active')
+        await expect(page.getByTestId(`bucket-row-${archive.id}`)).toContainText('Deleted')
+      },
+    },
+    'an active bucket': {
+      url: bucketPage(media, assets),
+      heading: assets.name,
+      ready: async (page) => {
+        await expect(page.getByRole('button', { name: 'Show credentials' })).toBeVisible()
+      },
+    },
+    'a deleted bucket': {
+      url: bucketPage(media, archive),
+      heading: archive.name,
+      ready: async (page) => {
         await expect(page.getByRole('button', { name: 'Restore bucket' })).toBeVisible()
+      },
+    },
+    'the form for a bucket': {
+      url: `${workspace(media)}/buckets/new`,
+      heading: 'New bucket',
+    },
+    'the credentials of an instance': {
+      url: `${workspace(media)}/credentials`,
+      heading: media.name,
+      ready: async (page) => {
+        await expect(page.getByRole('button', { name: 'Show credentials' })).toBeVisible()
+      },
+    },
+    'the configuration with a change': {
+      url: `${workspace(media)}/configuration`,
+      heading: media.name,
+      open: (page) => page.getByRole('textbox', { name: 'Tags' }).fill('archive, private'),
+      ready: async (page) => {
+        await expect(page.getByText('1 change')).toBeVisible()
       },
     },
     'a Git-owned replicated instance on existing PostgreSQL': {
       url: workspace(metadata),
       heading: metadata.name,
       ready: async (page) => {
-        await expect(
-          page.getByRole('button', { name: 'existing PostgreSQL cluster' }),
-        ).toBeVisible()
+        await expect(page.getByRole('main').getByRole('link', { name: 'shared-ha' })).toBeVisible()
       },
     },
     'an instance that is still being created': {
@@ -151,7 +196,7 @@ test.describe('every SeaweedFS screen fits desktop and phone', () => {
     'the deletion of a connected instance': {
       url: workspace(media),
       heading: `Delete ${media.name}?`,
-      open: (page) => page.getByRole('button', { name: 'Delete instance' }).click(),
+      open: openDeletion,
       ready: async (page) => {
         await expect(page.getByText('and 3 connections in groups you cannot see.')).toBeVisible()
       },
@@ -169,6 +214,11 @@ test.describe('every SeaweedFS screen fits desktop and phone', () => {
     for (const [name, screen] of Object.entries(screens))
       test(`${name} in the ${theme} theme`, async ({ page, api }) => {
         await useTheme(page, theme)
+        api.json(
+          'GET',
+          '/api/v1/postgres/pg-shared',
+          postgresCluster('pg-shared', group, { name: 'shared-ha' }),
+        )
         world(api, [media, metadata, prepared, deleting], { [media.id]: [assets, archive] })
 
         await page.goto(screen.url)
@@ -199,8 +249,8 @@ test('an owner reveals the administrator credentials for the active tenant', asy
     secretKey: 'admin-secret',
   })
 
-  await page.goto(workspace(media))
-  await page.getByRole('button', { name: 'Show administrator credentials' }).click()
+  await page.goto(`${workspace(media)}/credentials`)
+  await page.getByRole('button', { name: 'Show credentials' }).click()
 
   await expect(page.getByText('admin-secret')).toBeVisible()
   const [request] = api.requestsTo('GET', path(media, '/credentials'))
@@ -220,14 +270,16 @@ test('credential reveal follows the credentials permission, which a member lacks
     secretKey: 'bucket-secret',
   })
 
-  await page.goto(workspace(media))
+  await page.goto(bucketPage(media, assets))
   await expect(page.getByRole('button', { name: 'Delete bucket' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Show bucket credentials' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Show administrator credentials' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Show credentials' })).toHaveCount(0)
+  await expect(
+    page.getByTestId('section-links').getByRole('link', { name: 'Credentials' }),
+  ).toHaveCount(0)
 
   memberOf(api, { ...alpha, role: 'Admin' })
   await page.reload()
-  await page.getByRole('button', { name: 'Show bucket credentials' }).click()
+  await page.getByRole('button', { name: 'Show credentials' }).click()
 
   await expect(page.getByText('bucket-secret')).toBeVisible()
   expect(api.requestsTo('GET', path(media, '/credentials'))).toEqual([])
@@ -256,15 +308,16 @@ test('bucket deletion, restore and key rotation send the revision the console sh
   })
   const dialog = page.getByRole('dialog')
 
-  await page.goto(workspace(media))
+  await page.goto(bucketPage(media, assets))
   await page.getByRole('button', { name: 'Rotate key' }).click()
   await dialog.getByRole('button', { name: 'Rotate key' }).click()
   await expect(dialog).toHaveCount(0)
   await page.getByRole('button', { name: 'Delete bucket' }).click()
-  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await dialog.getByRole('button', { name: 'Delete bucket' }).click()
   await expect(dialog).toHaveCount(0)
+  await page.goto(bucketPage(media, archive))
   await page.getByRole('button', { name: 'Restore bucket' }).click()
-  await dialog.getByRole('button', { name: 'Restore' }).click()
+  await dialog.getByRole('button', { name: 'Restore bucket' }).click()
   await expect(dialog).toHaveCount(0)
 
   const [rotation] = api.requestsTo('POST', path(media, `/buckets/${assets.id}/rotate-credentials`))
@@ -297,19 +350,19 @@ test('an instance is changed, deleted and restored by its name, at the version t
       body: { id: item.id, placement: item.placement },
     }))
 
-  await page.goto(workspace(media))
-  await page.getByLabel('Tags').fill('archive, private')
-  await page.getByRole('button', { name: 'Save tags' }).click()
-  await expect(page.getByRole('button', { name: 'Discard tag changes' })).toHaveCount(0)
+  await page.goto(`${workspace(media)}/configuration`)
+  await page.getByRole('textbox', { name: 'Tags' }).fill('archive, private')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Discard' })).toHaveCount(0)
   const dialog = page.getByRole('dialog')
-  await page.getByRole('button', { name: 'Delete instance' }).click()
+  await openDeletion(page)
   await expect(dialog.getByText('A restore does not bring connections back.')).toBeVisible()
-  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await dialog.getByRole('button', { name: 'Delete SeaweedFS' }).click()
   await expect(dialog).toHaveCount(0)
   await page.goto(workspace(retired))
   await page.getByRole('button', { name: 'Restore instance' }).click()
   await expect(dialog.getByText('Its connections do not come back')).toBeVisible()
-  await dialog.getByRole('button', { name: 'Restore' }).click()
+  await dialog.getByRole('button', { name: 'Restore instance' }).click()
   await expect(dialog).toHaveCount(0)
 
   const [change] = api.requestsTo('PUT', named(media))
@@ -339,12 +392,14 @@ test('a Git-owned instance keeps bucket operations but not its desired configura
   })
   world(api, [owned], { [owned.id]: [seaweedFSBucket(owned, 'uploads')] })
 
-  await page.goto(workspace(owned))
-
-  await expect(page.getByRole('button', { name: 'Create bucket' })).toBeVisible()
+  await page.goto(`${workspace(owned)}/buckets`)
+  await expect(page.getByRole('link', { name: 'New bucket' })).toBeVisible()
+  await page.getByRole('link', { name: 'uploads' }).click()
   await expect(page.getByRole('button', { name: 'Rotate key' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Delete instance' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Save tags' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0)
+  await page.getByTestId('section-links').getByRole('link', { name: 'Configuration' }).click()
+  await expect(page.getByRole('heading', { name: 'Tags' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Tags' })).toHaveCount(0)
 })
 
 test('a replicated instance can keep its filer metadata on an existing PostgreSQL cluster', async ({
@@ -375,24 +430,18 @@ test('a replicated instance can keep its filer metadata on an existing PostgreSQ
   const created = instance('objects', { lifecycle: 'Prepared' })
   api.json('GET', path(created), created)
   api.json('GET', path(created, '/buckets'), [])
-  running(api, 'pole/seaweedfs', created, group.id, [])
+  running(api, 'pole/seaweedfs', created, group.id, [created.placement!])
 
   await page.goto(`/seaweedfs/new`)
   await expect(
     page.locator('label.field', { has: page.locator('.field__required') }).locator('.field__label'),
-  ).toHaveText([
-    'Name',
-    'Resource group',
-    'Isolation scope',
-    'Data disk per volume server (GiB)',
-    'Storage profile',
-    'Compute profile',
-  ])
+  ).toHaveText(['Name', 'Resource group', 'Disk for files (GiB)'])
   await page.getByLabel('Name', { exact: true }).fill('objects')
-  await page.getByLabel('Deployment mode').selectOption('Replicated')
-  await page.getByLabel('Filer metadata storage').selectOption('existing')
+  await page.getByRole('radio', { name: 'Replicated' }).check()
+  await page.getByText('More settings', { exact: true }).click()
+  await page.getByLabel('Metadata of the files').selectOption('existing')
   await page.getByLabel('PostgreSQL cluster').selectOption('pg-shared')
-  await expect(page.getByText('workload pods requested')).toContainText('9 workload pods')
+  await expect(page.getByRole('region', { name: 'What will be created' })).toContainText('9 pods')
   await page.getByRole('button', { name: 'Create SeaweedFS' }).click()
 
   await expect(
@@ -433,7 +482,7 @@ test('a realtime change refreshes the open instance once provisioning finishes',
   current = { ...current, lifecycle: 'Active', revision: 2 }
   await realtime.change({ topic: 'seaweedfs', tenantId: alpha.id, resourceId: current.id })
 
-  await expect(page.getByRole('button', { name: 'Create bucket' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Connect', exact: true })).toBeVisible()
   await expect(page.getByText('Configuration is pending.')).toHaveCount(0)
 })
 
@@ -442,56 +491,65 @@ const retired = instance('retired', {
   lifecycle: 'Deleting',
   deletionDeadlineUtc: retainedUntil,
 })
-for (const [action, item, method, address, button, confirm] of [
+for (const [action, item, url, method, address, button] of [
   [
     'key rotation',
     media,
+    bucketPage(media, assets),
     'POST',
     path(media, `/buckets/${assets.id}/rotate-credentials`),
-    'Rotate key',
     'Rotate key',
   ],
   [
     'bucket deletion',
     media,
+    bucketPage(media, assets),
     'DELETE',
     path(media, `/buckets/${assets.id}`),
     'Delete bucket',
-    'Delete',
   ],
   [
     'bucket restore',
     media,
+    bucketPage(media, archive),
     'POST',
     path(media, `/buckets/${archive.id}/restore`),
     'Restore bucket',
-    'Restore',
   ],
-  ['instance restore', retired, 'POST', named(retired, '/restore'), 'Restore instance', 'Restore'],
+  [
+    'instance restore',
+    retired,
+    workspace(retired),
+    'POST',
+    named(retired, '/restore'),
+    'Restore instance',
+  ],
 ] as const)
   test(`a refused ${action} is explained in the question`, async ({ page, api }) => {
     world(api, [item], { [media.id]: [assets, archive] })
     api.on(method, address, refused('Another change of the store still runs.'))
-    await page.goto(workspace(item))
+    await page.goto(url)
     await expectReasonInQuestion(page, {
       open: () => page.getByRole('button', { name: button }).click(),
-      confirm,
+      confirm: button,
       reason: 'Another change of the store still runs.',
     })
   })
 
 test('a question does not repeat why an earlier action was refused', async ({ page, api }) => {
   world(api, [media], { [media.id]: [assets] })
-  api.on('POST', path(media, '/buckets'), refused('This bucket name is taken.'))
-  await page.goto(workspace(media))
-  await page.getByLabel('Bucket name').fill('another')
-  await page.getByRole('button', { name: 'Create bucket' }).click()
-  const failure = page.getByText('The request failed. Refresh the instance before retrying.')
-  await expect(failure).toBeVisible()
+  const answer = refused('Another change of the store still runs.')
+  api.on('POST', path(media, `/buckets/${assets.id}/rotate-credentials`), answer)
+  await page.goto(bucketPage(media, assets))
   await page.getByRole('button', { name: 'Rotate key' }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await expect(page.getByRole('dialog').getByRole('alert')).toHaveCount(0)
-  await expect(failure).toHaveCount(0)
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Rotate key' }).click()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Delete bucket' }).click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
 })
 
 test('a bucket that somebody else changed is loaded again before the next attempt', async ({
@@ -501,16 +559,16 @@ test('a bucket that somebody else changed is loaded again before the next attemp
   world(api, [media], { [media.id]: [assets] })
   const address = path(media, `/buckets/${assets.id}/rotate-credentials`)
   api.on('POST', address, () => {
+    // The new name shows when the page has the new version.
     api.json('GET', path(media, '/buckets'), [
-      { ...assets, revision: assets.revision + 1 },
-      archive,
+      { ...assets, name: 'renamed', revision: assets.revision + 1 },
     ])
     return {
       status: 409,
       body: { title: 'Changed', status: 409, code: 'seaweedfs.revision-conflict' },
     }
   })
-  await page.goto(workspace(media))
+  await page.goto(bucketPage(media, assets))
   const rotate = async () => {
     await page.getByRole('button', { name: 'Rotate key' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Rotate key' }).click()
@@ -518,8 +576,7 @@ test('a bucket that somebody else changed is loaded again before the next attemp
   await rotate()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText('The bucket changed after this page loaded it')).toBeVisible()
-  // The next attempt sends the revision that the page has. The other bucket shows that it has the new one.
-  await expect(page.getByRole('heading', { name: archive.name, exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'renamed', exact: true })).toBeVisible()
   await rotate()
   await expect.poll(() => api.requestsTo('POST', address).length).toBe(2)
   expect(api.requestsTo('POST', address).map((request) => request.body)).toEqual([
@@ -528,22 +585,44 @@ test('a bucket that somebody else changed is loaded again before the next attemp
   ])
 })
 
-test('the parts of an instance do not touch each other', async ({ page, api }) => {
-  world(api, [media], { [media.id]: [assets] })
+test('an instance and a bucket keep their place over Reload and Back', async ({ page, api }) => {
+  world(api, [media], { [media.id]: [assets, archive] })
   await page.goto(workspace(media))
-  const main = page.getByRole('main')
-  await expect(main.getByRole('heading', { name: media.name, exact: true }).first()).toBeVisible()
-  const boxes = await Promise.all(
-    [
-      page.getByTestId('workspace-tabs'),
-      main.locator('.ui-page-header').filter({ visible: true }),
-      page.getByTestId('section-tabs').filter({ visible: true }),
-      main.getByRole('tabpanel', { name: 'Overview' }).locator('.panel').first(),
-      main.getByRole('tabpanel', { name: 'Overview' }).locator('.panel').nth(1),
-    ].map(async (part) => (await part.boundingBox())!),
-  )
-  for (const [index, box] of boxes.slice(1).entries())
-    expect(box.y - boxes[index].y - boxes[index].height, `above part ${index + 1}`).toBeGreaterThan(
-      12,
+  await page.getByTestId('section-links').getByRole('link', { name: 'Buckets' }).click()
+  await page.getByRole('link', { name: assets.name }).click()
+  await expect(page).toHaveURL(new RegExp(`${bucketPage(media, assets)}$`))
+  await page.reload()
+  await expect(page.getByRole('heading', { name: assets.name, exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByTestId(`bucket-row-${archive.id}`)).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Connect', exact: true })).toBeVisible()
+})
+
+test('the parts of a bucket page do not touch each other', async ({ page, api }) => {
+  world(api, [media], { [media.id]: [assets] })
+  api.json('GET', path(media, `/buckets/${assets.id}/credentials`), {
+    accessKey: 'bucket-access',
+    secretKey: 'bucket-secret',
+  })
+  await page.goto(bucketPage(media, assets))
+  await page.getByRole('button', { name: 'Show credentials' }).click()
+  await expect(page.getByText('bucket-secret')).toBeVisible()
+  const bucket = page.getByRole('article', { name: `Bucket ${assets.name}` })
+  for (const viewport of [desktop, mobile]) {
+    await page.setViewportSize(viewport)
+    const boxes = await Promise.all(
+      [
+        page.getByTestId('section-links'),
+        bucket.getByRole('button', { name: 'Delete bucket' }),
+        bucket.getByRole('button', { name: 'Hide credentials' }),
+        bucket.getByText('S3 address', { exact: true }),
+      ].map(async (part) => (await part.boundingBox())!),
     )
+    for (const [index, box] of boxes.slice(1).entries())
+      expect(
+        box.y - boxes[index].y - boxes[index].height,
+        `above part ${index + 1} at ${viewport.width} px`,
+      ).toBeGreaterThan(8)
+  }
 })

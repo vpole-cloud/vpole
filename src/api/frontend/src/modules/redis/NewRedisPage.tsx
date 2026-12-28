@@ -11,6 +11,7 @@ import {
   resourceNamePattern,
   resourceNameRule,
 } from '../../data/resourceName'
+import { computeQuotas, fieldRefusal } from '../../data/fieldRefusal'
 import { parseTags } from '../../data/tags'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useResourceChoices } from '../../data/useResourceChoices'
@@ -30,7 +31,6 @@ import {
 import { CreatePage } from '../../ui/ResourcePage'
 import { redisList, redisType } from './pages'
 import { redisPermissions } from './permissions'
-import { computeQuotas, redisRefusal } from './refusals'
 
 /** The fields under "More settings", as the API names them in its errors. */
 const moreFields = ['Placement.IsolationScope', 'Storage.Profile', 'Tags']
@@ -104,7 +104,7 @@ function NewRedisForm() {
   }
 
   const fieldError = (field: string, quotas: string[] = []) => {
-    const message = redisRefusal(mutation.error, field, quotas)
+    const message = fieldRefusal(mutation.error, field, quotas)
     return message && <span className="field-error">{message}</span>
   }
   const note = (field: RequirementName, chosen: string) =>
@@ -189,7 +189,7 @@ function NewRedisForm() {
             },
           )
           .catch((error: unknown) => {
-            if (moreFields.some((field) => redisRefusal(error, field))) setMoreOpen(true)
+            if (moreFields.some((field) => fieldRefusal(error, field))) setMoreOpen(true)
           })
       }}
     >

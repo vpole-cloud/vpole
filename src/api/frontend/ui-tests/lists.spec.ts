@@ -100,7 +100,7 @@ const lists: {
     path: '/seaweedfs',
     title: 'No SeaweedFS instances yet',
     purpose: 'SeaweedFS stores files that applications read over the S3 protocol.',
-    create: 'New storage',
+    create: 'New SeaweedFS',
     opens: '/seaweedfs/new',
     refused: 'SeaweedFS instances, but not create them.',
   },

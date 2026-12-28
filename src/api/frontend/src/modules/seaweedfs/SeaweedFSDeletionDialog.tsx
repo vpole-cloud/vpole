@@ -38,7 +38,7 @@ export function SeaweedFSDeletionDialog({
   return (
     <ConfirmationDialog
       title={`Delete ${instance.name}?`}
-      confirmLabel="Delete"
+      confirmLabel="Delete SeaweedFS"
       busy={mutation.busy}
       confirmDisabled={!confirmed}
       onCancel={onClose}

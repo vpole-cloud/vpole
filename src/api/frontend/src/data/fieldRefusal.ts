@@ -1,11 +1,11 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { ApiError, validationMessage } from '../../api'
-import { quotaRefusal } from '../../data/quotaRefusal'
+import { ApiError, validationMessage } from '../api/transport'
+import { quotaRefusal } from './quotaRefusal'
 
 /** Why the server refused one field, or ''. `quotas` are the quotas that the field decides about. */
-export function redisRefusal(
+export function fieldRefusal(
   error: unknown,
   field: string,
   quotas: readonly string[] = [],
@@ -13,7 +13,7 @@ export function redisRefusal(
 ) {
   const unavailable =
     error instanceof ApiError &&
-    error.code === 'redis-services.reference-unavailable' &&
+    error.code?.endsWith('.reference-unavailable') &&
     String(error.problem?.field).toLowerCase() === field.toLowerCase()
   return (
     validationMessage(error, field) ||

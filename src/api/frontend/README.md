@@ -50,6 +50,14 @@ Platform Storage requires platform administration for both reads and writes. A n
 target selects storage-class/PV/PVC inventory. Profile edits preserve other target mappings and
 send the saved profile revision; changing target, profile or view protects unsaved drafts.
 
+SeaweedFS contributes its list, creation and resource pages (`pole/seaweedfs`) with the sections Overview, Buckets,
+Credentials, Configuration and Activity. Only the tags can change after creation. Each bucket has a page at
+`/seaweedfs/<id>/buckets/<bucket>`, and the form for a new one is at `buckets/new`. The API has no read of a single
+bucket, so that page takes it from the list of the instance. The operator reports how many pods run, but not which
+ones: the overview shows the counts and says nothing about restarts. A deleted instance or bucket keeps its page. It
+says "Deleted" with a deadline and offers the restore until then, and "Deleting" after it, when the server still uses
+one word for both. The credentials of the instance and of a bucket are read on request and disappear when the reader leaves the page.
+
 Domains uses separate zone catalog, reservation and ownership tabs. Zone details link exact
 hostname owners and resource groups and show the persisted state of each deployment. The section
 Domains of a web service adds and removes its addresses (`WebServiceDomains.tsx`). Each one is saved on
@@ -69,7 +77,7 @@ See [WebService dependencies](../../features/WebServices/README.md#application-d
 
 Redis contributes its own list, creation and resource pages (`pole/redis`) with the sections Overview, Configuration,
 Operations and Activity. The creation page asks for a name, a group, the storage and the compute profile; "More
-settings" holds the choices with a default. Configuration works like the one of web services: `configurationDraft.ts`
+settings" holds the choices with a default. Configuration works like the one of web services: `useSettingsDraft`
 keeps only what the reader changed, and the page asks only about a setting that both sides changed. A save without
 another profile keeps the compute values that the service has. Another profile restarts Redis, so the page says what
 happens to the data. That text depends on what Redis does by default, because vPole sets no persistence options.
@@ -401,7 +409,7 @@ section Activity of each resource. "Recent changes" on an overview uses the same
 A resource that the reader may not see has no name, ID or link. Names of a GitOps source and its run are read only
 when a record is opened; a failed read leaves the recorded IDs.
 
-SeaweedFS and Domains still open resources in tabs. Their references are stored under
+Domains still opens resources in tabs. Their references are stored under
 `pole.<module>.workspace.v1.<user-id>.<tenant-id>`: only resource IDs, selected sections and the active tab (up to 50
 restored resources). Creation drafts, form contents, secrets and tokens stay in memory. The address selects the
 active tab, and the stored workspace restores only the other ones. References are never authorization.
