@@ -41,8 +41,9 @@ workloads to the agent, starts the exporter in the namespace `vpole-telemetry-ex
 the agent and the receiver into the namespace of the chart. Their pods wait for these Secrets, so do not use `helm --wait`
 before the source is set.
 
-Add this source only for the agent of this chart. With another Prometheus as the source, vPole would start the exporter too,
-with its two volumes of 20 GiB, and write the certificates into the namespace of that Prometheus.
+vPole finds the DaemonSet and the Deployment of this chart by their labels, so the release can have any name. Without them it
+starts no exporter and writes no certificates: the source can also be another Prometheus that only reads the metrics. vPole
+looks every five minutes, so the exporter can start up to five minutes after the installation.
 
 vPole starts the exporter only when the cluster settings attest that the cluster enforces NetworkPolicies. Tenants choose
 the addresses that the exporter calls, and only a NetworkPolicy keeps it away from the inside of the cluster.
@@ -65,9 +66,10 @@ GET /api/v1/platform/telemetry/collector
 | `ChartNotInstalled`        | Install this chart in the namespace that the network source names                                                                                                                                      |
 | `ChartVersionDiffers`      | Upgrade the chart to `expectedChartVersion`                                                                                                                                                            |
 | `NamespacePrefixDiffers`   | Set `namespacePrefix` to `expectedNamespacePrefix`                                                                                                                                                     |
-| `CertificatesMissing`      | Wait a minute. If it stays, delete a Secret of the same name that vPole did not write                                                                                                                  |
+| `CertificatesMissing`      | Wait five minutes. If it stays, delete a Secret of the same name that vPole did not write                                                                                                              |
 | `AgentNotReady`            | Look at the pods of the DaemonSet                                                                                                                                                                      |
 | `ReceiverNotReady`         | Look at the pods of the receiver                                                                                                                                                                       |
+| `ExporterNotStarted`       | Solve the problems above, then wait up to five minutes. If it stays, look at the log of vPole                                                                                                          |
 | `ExporterNetworkOpen`      | Look at the log of the init container `wait-for-network-policy`. Mostly the API server has a public address: list it as a [network destination](../../docs/deployment-targets.md#network-destinations) |
 | `ExporterNotReady`         | Wait for a rollout to end, then look at the pods in `vpole-telemetry-export` and at the log of vPole                                                                                                   |
 | `DestinationsLeftOut`      | `exporter.leftOut` counts destinations without data by reason. For `NoCapacity`, see [storage](#exporter), the rest is up to the tenants                                                               |
@@ -90,7 +92,8 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
 - **Changes** of destinations, bindings and credentials reach the exporter together, after ten quiet seconds and at most a
   minute after the first one. Its pods are replaced one at a time, at most every two minutes.
 - **Urgent changes** skip the ten seconds and need only one minute between rollouts: changed cluster settings, such as the
-  network source or an allowed address, and revoked access to a Secret.
+  network source or an allowed address, and a consumer that gets or loses access to a Secret of a destination, or to some of
+  its keys. The new consumer does not have to be a destination.
 - **A slow rollout** gets up to five minutes before the next one starts, also before an urgent one.
 - **Credentials that must go.** When a destination is removed or loses its access, the next revision deletes the old
   configuration at once. Old pods that still run five minutes later are deleted too.
@@ -110,21 +113,21 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
 - **Certificates** are renewed 30 days before they end, and the collector reads them again by itself. The authority is valid
   for ten years. To replace it, delete the Secret `vpole-telemetry-exporter-authority` and restart the pods of all three parts
   when vPole has written the new Secrets.
-- **Stop.** Without the network source, vPole stops the exporter and deletes the credentials there. Its volumes stay. To
-  remove the collector, delete the source, wait until the exporter has no pods, then uninstall this chart and delete both
-  namespaces.
+- **Stop.** Without the network source or this chart, vPole stops the exporter within five minutes and deletes the
+  credentials there. Its volumes stay. To remove the collector, delete the source, wait until the exporter has no pods, then
+  uninstall this chart and delete both namespaces. An error of the Kubernetes API stops nothing.
 
 ## Values
 
-| Value                                         | Default             | Meaning                                                                                                             |
-| --------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `image`                                       | Pinned by digest    | The Kubernetes distribution of the OpenTelemetry Collector. Tests check the default version only                    |
-| `metrics.interval`, `metrics.timeout`         | `30s`, `10s`        | How often the agent scrapes, and how long it waits                                                                  |
-| `metrics.limits`                              | 10,000 samples, ... | A target over any limit loses that whole scrape. Other targets keep theirs                                          |
-| `metrics.dropManaged`                         | Empty               | Metrics of managed services that are not collected, as a regular expression                                         |
-| `kubelet.insecureSkipVerify`                  | `false`             | For kubelets with a certificate that the cluster CA did not sign                                                    |
-| `agent.statePath`                             | In `/var/lib`       | Directory on the node with the read positions of log files. Without it, a restarted agent sends the log files again |
-| `agent.resources`, `receiver.resources`, etc. | See `values.yaml`   |                                                                                                                     |
+| Value                                         | Default             | Meaning                                                                                                                                                                                                                                |
+| --------------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `image`                                       | Pinned by digest    | The Kubernetes distribution of the OpenTelemetry Collector. Tests check the default version only                                                                                                                                       |
+| `metrics.interval`, `metrics.timeout`         | `30s`, `10s`        | How often the agent scrapes, and how long it waits                                                                                                                                                                                     |
+| `metrics.limits`                              | 10,000 samples, ... | A target over any limit loses that whole scrape. Other targets keep theirs                                                                                                                                                             |
+| `metrics.dropManaged`                         | S3 latency buckets  | Metrics of managed services that are not collected, as a regular expression. By default the buckets of two SeaweedFS histograms: the sample limit then lasts for about 500 S3 buckets and not 67, but there are no latency percentiles |
+| `kubelet.insecureSkipVerify`                  | `false`             | For kubelets with a certificate that the cluster CA did not sign                                                                                                                                                                       |
+| `agent.statePath`                             | In `/var/lib`       | Directory on the node with the read positions of log files. Without it, a restarted agent sends the log files again                                                                                                                    |
+| `agent.resources`, `receiver.resources`, etc. | See `values.yaml`   |                                                                                                                                                                                                                                        |
 
 ## What can get lost
 

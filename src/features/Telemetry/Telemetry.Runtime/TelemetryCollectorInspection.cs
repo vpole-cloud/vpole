@@ -27,7 +27,6 @@ public sealed class TelemetryCollectorInspection(
     internal const string ChartVersionKey = PoleMetadataKeys.Prefix + "telemetry-chart-version";
     internal const string NamespacePrefixKey = PoleMetadataKeys.Prefix + "telemetry-namespace-prefix";
 
-    private const string ChartSelector = "app.kubernetes.io/name=vpole-telemetry";
     private static readonly TimeSpan LongestCheck = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan LongestNetworkWait = TimeSpan.FromMinutes(1);
 
@@ -82,15 +81,7 @@ public sealed class TelemetryCollectorInspection(
         List<TelemetryCollectorProblem> problems,
         CancellationToken ct)
     {
-        var agent = (await client.AppsV1.ListNamespacedDaemonSetAsync(
-            namespaceName,
-            labelSelector: ChartSelector,
-            cancellationToken: ct)).Items.FirstOrDefault();
-        var receiver = (await client.AppsV1.ListNamespacedDeploymentAsync(
-            namespaceName,
-            labelSelector: ChartSelector,
-            cancellationToken: ct)).Items.FirstOrDefault();
-        if (agent is null || receiver is null)
+        if (await TelemetryCollectorChart.FindAsync(client, namespaceName, ct) is not var (agent, receiver))
         {
             problems.Add(TelemetryCollectorProblem.ChartNotInstalled);
             return status;
@@ -139,7 +130,9 @@ public sealed class TelemetryCollectorInspection(
         var pods = new TelemetryCollectorPods(
             TelemetryExporterManifest.Replicas,
             statefulSet?.Spec.Replicas > 0 ? statefulSet.Status?.ReadyReplicas ?? 0 : 0);
-        if (statefulSet is not null && (await cluster.ListPodsAsync(ct)).Any(WaitsForNetwork))
+        if (state.Content is null)
+            problems.Add(TelemetryCollectorProblem.ExporterNotStarted);
+        else if (statefulSet is not null && (await cluster.ListPodsAsync(ct)).Any(WaitsForNetwork))
             problems.Add(TelemetryCollectorProblem.ExporterNetworkOpen);
         else if (pods.Ready < pods.Wanted || !state.Ready)
             problems.Add(TelemetryCollectorProblem.ExporterNotReady);

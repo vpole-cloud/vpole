@@ -58,6 +58,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
             new Dictionary<string, string>(Restricted.Concat(TelemetryExporterManifest.Labels)),
             ct);
 
+        await CreateEmptyChartAsync(collector, ct);
         var tenantId = ObjectId.GenerateNewId().ToString();
         var cell = await CreateCellAsync(namespaces, tenantId, ct);
 
@@ -200,6 +201,38 @@ public sealed partial class TelemetryCollectorKubernetesTests
     private string Host(string name, int port) => $"{name}-{port}.{NamespaceName}.svc:{port}";
 
     private string Address(string name, int port) => $"http://{Host(name, port)}";
+
+    /// <summary>vPole runs the exporter only beside the chart. This test sends the data itself, so the chart has no pods.</summary>
+    private async Task CreateEmptyChartAsync(string namespaceName, CancellationToken ct)
+    {
+        var labels = new Dictionary<string, string> { ["app.kubernetes.io/name"] = "vpole-telemetry" };
+        var selector = new V1LabelSelector { MatchLabels = labels };
+        var template = new V1PodTemplateSpec
+        {
+            Metadata = new V1ObjectMeta { Labels = labels },
+            Spec = new V1PodSpec
+            {
+                NodeSelector = new Dictionary<string, string> { ["vpole-test/no-such-node"] = "true" },
+                Containers = [new V1Container { Name = "none", Image = TelemetryExporterSettings.DefaultCleanupImage }],
+            },
+        };
+        await Kubernetes.AppsV1.CreateNamespacedDaemonSetAsync(
+            new V1DaemonSet
+            {
+                Metadata = new V1ObjectMeta { Name = "agent", Labels = labels },
+                Spec = new V1DaemonSetSpec { Selector = selector, Template = template },
+            },
+            namespaceName,
+            cancellationToken: ct);
+        await Kubernetes.AppsV1.CreateNamespacedDeploymentAsync(
+            new V1Deployment
+            {
+                Metadata = new V1ObjectMeta { Name = "receiver", Labels = labels },
+                Spec = new V1DeploymentSpec { Replicas = 0, Selector = selector, Template = template },
+            },
+            namespaceName,
+            cancellationToken: ct);
+    }
 
     /// <summary>A pod of a tenant that accepts every connection, so that only the egress rules can stop one.</summary>
     private async Task<V1Pod> CreateReachableWorkloadAsync(

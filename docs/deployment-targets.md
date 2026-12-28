@@ -126,8 +126,9 @@ to nobody else:
 | Web service | The port of its [metrics setting](../src/features/WebServices/README.md#metrics-and-opentelemetry) |
 | Function    | None                                                                                               |
 
-With the source, vPole also runs the [exporter](../infrastructure/telemetry-collector/README.md#exporter), which sends the
-data to the destinations of the tenants. It needs attested NetworkPolicy enforcement.
+With the source and the chart, vPole also runs the [exporter](../infrastructure/telemetry-collector/README.md#exporter), which sends the
+data to the destinations of the tenants. It needs attested NetworkPolicy enforcement. The source can also name your
+own Prometheus: without the chart in that namespace, vPole only opens the ports.
 
 The policy selects all pods of the deployment, so the four SeaweedFS ports are open on every SeaweedFS pod. The internal
 PostgreSQL cluster of a replicated SeaweedFS does not listen on them, and its own metrics port stays closed.

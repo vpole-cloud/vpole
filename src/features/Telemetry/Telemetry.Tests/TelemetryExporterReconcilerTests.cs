@@ -32,7 +32,11 @@ public sealed class TelemetryExporterReconcilerTests
     private bool connected = true;
     private bool enabled = true;
 
-    public TelemetryExporterReconcilerTests() => cluster = new FakeKubernetesApi(clock).AddNamespace(Collector);
+    public TelemetryExporterReconcilerTests()
+    {
+        cluster = new FakeKubernetesApi(clock).AddNamespace(Collector);
+        SeedChart(TelemetryCollectorInspection.ChartVersion, "test-pole", ready: 3);
+    }
 
     [Fact]
     public async Task The_first_turn_closes_the_network_before_it_starts_the_exporter()
@@ -403,19 +407,63 @@ public sealed class TelemetryExporterReconcilerTests
     }
 
     [Fact]
+    public async Task A_network_source_without_the_chart_starts_nothing()
+    {
+        DeleteChart();
+        routes = [Route(1, "one")];
+
+        Assert.Equal(new TelemetryExporterPassResult(false, true), await RunAsync());
+
+        Assert.DoesNotContain(cluster.Requests, request => request.Verb is not ("get" or "list"));
+        Assert.Null(cluster.Get<V1Secret>(Collector, "vpole-telemetry-agent-tls"));
+    }
+
+    [Theory]
+    [InlineData("daemonsets")]
+    [InlineData("deployments")]
+    public async Task Only_a_chart_that_is_gone_stops_the_exporter(string part)
+    {
+        routes = [Route(1, "one")];
+        await RollOutAsync();
+
+        cluster.Fail(request => request.Resource == part, HttpStatusCode.ServiceUnavailable);
+        await Assert.ThrowsAsync<HttpOperationException>(() => RunAsync());
+        Assert.Equal(2, StatefulSet().Spec.Replicas);
+        Assert.True(Knows("one"));
+
+        if (part == "daemonsets")
+            cluster.Delete<V1DaemonSet>(Collector, "agent");
+        else
+            cluster.Delete<V1Deployment>(Collector, "receiver");
+        Assert.Equal(new TelemetryExporterPassResult(false, true), await RunAsync());
+        Assert.Equal(0, StatefulSet().Spec.Replicas);
+        Assert.False(Knows("one"));
+
+        // The release comes back.
+        if (part == "daemonsets")
+            cluster.Delete<V1Deployment>(Collector, "receiver");
+        else
+            cluster.Delete<V1DaemonSet>(Collector, "agent");
+        SeedChart(TelemetryCollectorInspection.ChartVersion, "test-pole", ready: 0);
+        await RunAsync();
+        Assert.Equal((2, 2L), (StatefulSet().Spec.Replicas, Revision()));
+    }
+
+    [Fact]
     public async Task The_installation_check_names_every_missing_step()
     {
+        DeleteChart();
         (readiness, installed) = (NetworkPolicyReadiness.EnforcementRequired, false);
         Assert.Equal(
             [
                 TelemetryCollectorProblem.NetworkSourceMissing, TelemetryCollectorProblem.NetworkPolicyNotEnforced,
-                TelemetryCollectorProblem.ExporterNotReady,
+                TelemetryCollectorProblem.ExporterNotStarted,
             ],
             (await InspectAsync()).Problems);
 
         (readiness, installed) = (NetworkPolicyReadiness.EnforcementAttested, true);
         Assert.Equal(
-            [TelemetryCollectorProblem.ChartNotInstalled, TelemetryCollectorProblem.ExporterNotReady],
+            [TelemetryCollectorProblem.ChartNotInstalled, TelemetryCollectorProblem.ExporterNotStarted],
             (await InspectAsync()).Problems);
 
         SeedChart("0.0.1", "other-pole", ready: 1);
@@ -424,16 +472,17 @@ public sealed class TelemetryExporterReconcilerTests
             [
                 TelemetryCollectorProblem.ChartVersionDiffers, TelemetryCollectorProblem.NamespacePrefixDiffers,
                 TelemetryCollectorProblem.CertificatesMissing, TelemetryCollectorProblem.AgentNotReady,
-                TelemetryCollectorProblem.ReceiverNotReady, TelemetryCollectorProblem.ExporterNotReady,
+                TelemetryCollectorProblem.ReceiverNotReady, TelemetryCollectorProblem.ExporterNotStarted,
             ],
             before.Problems);
         Assert.Equal(("0.0.1", new TelemetryCollectorPods(3, 1)), (before.ChartVersion, before.Agent));
         Assert.Null(before.Exporter);
 
-        cluster.Delete<V1DaemonSet>(Collector, "agent");
-        cluster.Delete<V1Deployment>(Collector, "receiver");
+        DeleteChart();
         SeedChart(TelemetryCollectorInspection.ChartVersion, "test-pole", ready: 3);
         routes = [Route(1, "one"), Route(2, "line\n")];
+        await RunAsync();
+        Assert.Equal([TelemetryCollectorProblem.ExporterNotReady, TelemetryCollectorProblem.DestinationsLeftOut], (await InspectAsync()).Problems);
         await RollOutAsync();
         var after = await InspectAsync();
         Assert.Equal([TelemetryCollectorProblem.DestinationsLeftOut], after.Problems);
@@ -492,6 +541,12 @@ public sealed class TelemetryExporterReconcilerTests
             Options.Create(new TelemetryExporterOptions()),
             () => "test-pole",
             clock).InspectAsync(default);
+    }
+
+    private void DeleteChart()
+    {
+        cluster.Delete<V1DaemonSet>(Collector, "agent");
+        cluster.Delete<V1Deployment>(Collector, "receiver");
     }
 
     private void SeedChart(

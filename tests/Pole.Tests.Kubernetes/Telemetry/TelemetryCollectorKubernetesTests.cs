@@ -164,7 +164,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         Assert.Equal(TelemetryCollectorInspection.ChartVersion, installation.ChartVersion);
         Assert.Equal(new TelemetryCollectorPods(nodes.Length, nodes.Length), installation.Agent);
         // This test starts the exporter itself, so vPole has no state of it.
-        Assert.Equal([TelemetryCollectorProblem.ExporterNotReady], installation.Problems);
+        Assert.Equal([TelemetryCollectorProblem.ExporterNotStarted], installation.Problems);
 
         await AllowMetricsAsync(cellA, a, collector, release, ct);
         await AllowMetricsAsync(cellB, b, collector, release, ct);

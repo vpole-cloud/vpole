@@ -26,7 +26,7 @@ public sealed class TelemetryExporterReconciler(
     ILogger<TelemetryExporterReconciler> logger
 )
 {
-    /// <summary>The network source that names the agent. Without it the collector is not installed.</summary>
+    /// <summary>The network source that names the agent. It can also be a Prometheus of the operator.</summary>
     internal const string CollectorSourceName = "telemetry/collector";
 
     internal const string AgentTlsSecretName = "vpole-telemetry-agent-tls";
@@ -52,7 +52,15 @@ public sealed class TelemetryExporterReconciler(
             return new TelemetryExporterPassResult(false, true);
         }
 
-        return await RunAsync(await clients.GetAsync(target.Id, ct), target, collector.Namespace, pass, ct);
+        var client = await clients.GetAsync(target.Id, ct);
+        if (await TelemetryCollectorChart.FindAsync(client, collector.Namespace, ct) is null)
+        {
+            // Nothing sends to the exporter, and the namespace can belong to a Prometheus of the operator.
+            await StopAsync(client, ct);
+            return new TelemetryExporterPassResult(false, true);
+        }
+
+        return await RunAsync(client, target, collector.Namespace, pass, ct);
     }
 
     /// <summary>
@@ -71,7 +79,7 @@ public sealed class TelemetryExporterReconciler(
         {
             await cluster.WriteStateAsync(stored, stored.State.Stop(), ct);
             logger.LogWarning(
-                "The telemetry exporter is stopped: the cluster settings have no network source {Source}, or NetworkPolicy enforcement is not attested.",
+                "The telemetry exporter is stopped: the cluster settings have no network source {Source}, NetworkPolicy enforcement is not attested, or the collector chart is not installed.",
                 CollectorSourceName);
         }
 
