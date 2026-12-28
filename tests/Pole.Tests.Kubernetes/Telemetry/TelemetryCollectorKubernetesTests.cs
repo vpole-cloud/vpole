@@ -937,6 +937,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         /// <summary>The <see cref="ClosedError.Code" /> of an error that the test does not accept.</summary>
         UnexpectedErrorOfClosedAddress = 33,
         RecordsWithoutProof = 34,
+        RequestsAfterLostNode = 35,
     }
 
     [Flags]

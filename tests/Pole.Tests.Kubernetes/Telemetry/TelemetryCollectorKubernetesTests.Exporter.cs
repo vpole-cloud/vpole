@@ -4,10 +4,12 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using k8s;
+using k8s.Autorest;
 using k8s.Models;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -123,12 +125,13 @@ public sealed partial class TelemetryCollectorKubernetesTests
                         NamespaceName,
                         ImmutableDictionary<string, string>.Empty.Add("app", "open"),
                         [8080]))));
+        var clock = new ShiftedClock();
         var reconciler = new TelemetryExporterReconciler(
             _ => Task.FromResult<LookupDefaultDeploymentTargetOutcome>(target),
             new Clients(Kubernetes),
             _ => Task.FromResult<IReadOnlyList<TelemetryRoute>>(routes),
             Options.Create(ExporterOptions(export)),
-            TimeProvider.System,
+            clock,
             NullLogger<TelemetryExporterReconciler>.Instance);
         await RollOutAsync(reconciler, ct);
         Record(Fact.ExporterStartedByReconciler, 1);
@@ -180,6 +183,29 @@ public sealed partial class TelemetryCollectorKubernetesTests
         var laterErrors = await ReadClosedErrorsAsync(export, closedRoutes, ct);
         Record(Fact.FailedConnectionsToClosedAddresses, errors.Count + laterErrors.Count);
 
+        // The last pod is lost, so the revision without one more destination cannot finish. The other pod gets it anyway.
+        await LosePodAsync(export, TelemetryExporterManifest.Replicas - 1, ct);
+        routes = [.. routes.Where(route => Token(route) != RedirectedToken)];
+        Assert.Equal(
+            new TelemetryExporterPassResult(true, false),
+            await reconciler.RunAsync(new TelemetryExporterPass(true), ct));
+        await WaitForPodAsync(export, TelemetryExporterManifest.Replicas - 1, pod => pod.Status.Phase == "Pending", ct);
+        var survivor = await WaitForPodAsync(export, 0, IsReady, ct);
+        Assert.False((await reconciler.RunAsync(new TelemetryExporterPass(false), ct)).Settled);
+        Assert.Equal(survivor.Metadata.Uid, (await WaitForPodAsync(export, 0, IsReady, ct)).Metadata.Uid);
+        clock.Offset = TimeSpan.FromMinutes(6);
+        await reconciler.RunAsync(new TelemetryExporterPass(false), ct);
+        await WaitForPodAsync(export, 0, pod => pod.Metadata.Uid != survivor.Metadata.Uid && IsReady(pod), ct);
+        var replaced = await ReadEndpointsAsync(endpoints, ct);
+        var afterLoss = await WaitForEndpointsAsync(
+            endpoints,
+            "The exporter did not go on after the loss of a pod.",
+            seen => seen.Now - replaced.Now >= 30 && seen.Count(KeptToken) >= replaced.Count(KeptToken) + 10,
+            ct);
+        Record(Fact.RequestsAfterLostNode, afterLoss.Count(KeptToken) - replaced.Count(KeptToken));
+        Assert.Equal(replaced.Count(RedirectedToken), afterLoss.Count(RedirectedToken));
+        Assert.Equal(0, afterLoss.Count(ClosedToken) + afterLoss.Count(RedirectedToClosedToken));
+
         // Without the network source the exporter does not run, and nothing keeps the credentials.
         target = target with
         {
@@ -197,6 +223,116 @@ public sealed partial class TelemetryCollectorKubernetesTests
         AssertNeverConnected(errors, closedRoutes.Length);
         AssertNeverConnected(laterErrors, closedRoutes.Length);
     }
+
+    /// <summary>
+    ///     The volume of a lost node cannot be mounted elsewhere, so the pod waits for ever. A claim that nobody fulfills has
+    ///     the same effect, and other tests keep their nodes.
+    /// </summary>
+    private async Task LosePodAsync(
+        string namespaceName,
+        int ordinal,
+        CancellationToken ct)
+    {
+        const string quota = "no-new-pods";
+        var pod = $"{TelemetryExporterManifest.Name}-{ordinal}";
+        var claim = $"{TelemetryExporterManifest.QueueVolume}-{pod}";
+        // Otherwise the pod is back, and uses its old claim, before the claim is replaced.
+        await Kubernetes.CoreV1.CreateNamespacedResourceQuotaAsync(
+            new V1ResourceQuota
+            {
+                Metadata = new V1ObjectMeta { Name = quota },
+                Spec = new V1ResourceQuotaSpec
+                    { Hard = new Dictionary<string, ResourceQuantity> { ["pods"] = new("0") } },
+            },
+            namespaceName,
+            cancellationToken: ct);
+        await WaitUntilAsync(
+            "The quota did not take effect.",
+            async () => (await Kubernetes.CoreV1.ReadNamespacedResourceQuotaAsync(
+                quota,
+                namespaceName,
+                cancellationToken: ct)).Status?.Hard?.ContainsKey("pods") == true,
+            ct);
+        await Kubernetes.CoreV1.DeleteNamespacedPodAsync(pod, namespaceName, cancellationToken: ct);
+        await WaitUntilAsync(
+            "The claim of the lost pod was not replaced.",
+            async () =>
+            {
+                try
+                {
+                    await Kubernetes.CoreV1.CreateNamespacedPersistentVolumeClaimAsync(
+                        new V1PersistentVolumeClaim
+                        {
+                            Metadata = new V1ObjectMeta { Name = claim },
+                            Spec = new V1PersistentVolumeClaimSpec
+                            {
+                                AccessModes = ["ReadWriteOnce"],
+                                StorageClassName = "vpole-test-lost-node",
+                                Resources = new V1VolumeResourceRequirements
+                                {
+                                    Requests = new Dictionary<string, ResourceQuantity> { ["storage"] = new("1Gi") },
+                                },
+                            },
+                        },
+                        namespaceName,
+                        cancellationToken: ct);
+                    return true;
+                }
+                catch (HttpOperationException exception) when (exception.Response.StatusCode == HttpStatusCode.Conflict)
+                {
+                    await KubernetesExtensions.DeleteIfExistsAsync(() =>
+                        Kubernetes.CoreV1.DeleteNamespacedPersistentVolumeClaimAsync(
+                            claim,
+                            namespaceName,
+                            cancellationToken: ct));
+                    return false;
+                }
+            },
+            ct);
+        await Kubernetes.CoreV1.DeleteNamespacedResourceQuotaAsync(quota, namespaceName, cancellationToken: ct);
+    }
+
+    private async Task<V1Pod> WaitForPodAsync(
+        string namespaceName,
+        int ordinal,
+        Func<V1Pod, bool> reached,
+        CancellationToken ct)
+    {
+        var name = $"{TelemetryExporterManifest.Name}-{ordinal}";
+        V1Pod? found = null;
+        await WaitUntilAsync(
+            $"The pod {name} did not reach the expected state.",
+            async () =>
+            {
+                found = (await Kubernetes.CoreV1.ListNamespacedPodAsync(namespaceName, cancellationToken: ct)).Items
+                    .SingleOrDefault(pod => pod.Metadata.Name == name && pod.Metadata.DeletionTimestamp is null);
+                return found is not null && reached(found);
+            },
+            ct);
+        return found!;
+    }
+
+    private async Task WaitUntilAsync(
+        string failure,
+        Func<Task<bool>> reached,
+        CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(started) < Patience)
+        {
+            if (await reached())
+                return;
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }
+
+        throw await CreateTimeoutExceptionAsync(failure);
+    }
+
+    private static bool IsReady(V1Pod pod) =>
+        pod.Status.Conditions?.Any(condition => condition is { Type: "Ready", Status: "True" }) == true;
+
+    private static string? Token(TelemetryRoute route) =>
+        (route.Credentials.Value as TelemetryDestinationCredentials)?.Headers["x-token"];
 
     private string Host(string name, int port) => $"{name}-{port}.{NamespaceName}.svc:{port}";
 
@@ -680,6 +816,14 @@ public sealed partial class TelemetryCollectorKubernetesTests
         int Open,
         int OpenAfterClosed
     );
+
+    /// <summary>Real time, except for the minutes that vPole waits before it deletes an old pod.</summary>
+    private sealed class ShiftedClock : TimeProvider
+    {
+        public TimeSpan Offset { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Offset;
+    }
 
     private sealed record TestEndpoint(
         string Namespace,
