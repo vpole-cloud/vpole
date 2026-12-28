@@ -129,6 +129,44 @@ test('a build log starts at its end, stays where the reader scrolled, and does n
   expect((await output.boundingBox())!.height).toBe(place!.height)
 })
 
+test('a page that draws while the reader leaves the end of a log does not hold them back', async ({
+  page,
+  api,
+}) => {
+  const { address, changes } = deploymentsOf(api, 'building')
+  const log = storedLog(api, changes[0].id, steps(1, 70), false)
+  await page.goto(`${address}/${changes[0].id}`)
+  const output = page.getByRole('log', { name: 'Build log output' })
+  await expect(output).toContainText('Step 70')
+  const place = () => output.evaluate((box) => box.scrollTop)
+  await expect.poll(place).toBeGreaterThan(100)
+
+  // The browser moves to the top in many small steps. The page draws right after the first one.
+  await output.focus()
+  await output.evaluate((box) => {
+    const drawing = [...document.querySelectorAll('button')].find(
+      ({ textContent }) => textContent === 'Download the whole log',
+    )!
+    box.addEventListener('scroll', () => drawing.click(), { once: true })
+  })
+  await page.keyboard.press('Home')
+  await expect.poll(place).toBe(0)
+
+  // A few pixels are enough to leave the end, and coming back to it follows the log again.
+  await page.getByRole('button', { name: 'Go to the newest lines' }).press('Enter')
+  await expect.poll(place).toBeGreaterThan(100)
+  const left = await output.evaluate((box) => (box.scrollTop -= 10))
+  log.lines.push(...steps(71, 10))
+  await expect(output).toContainText('Step 80')
+  expect(await place()).toBe(left)
+  await output.evaluate((box) => (box.scrollTop = box.scrollHeight))
+  log.lines.push(...steps(81, 10))
+  await expect(output).toContainText('Step 90')
+  await expect
+    .poll(() => output.evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight))
+    .toBeLessThan(2)
+})
+
 /** The line at the top of what the reader sees. */
 const topLine = (output: Locator) =>
   output.evaluate((box) => {

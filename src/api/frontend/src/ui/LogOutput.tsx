@@ -5,6 +5,9 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from './components'
 import './log.css'
 
+const fromEnd = ({ scrollHeight, scrollTop, clientHeight }: HTMLElement) =>
+  scrollHeight - scrollTop - clientHeight
+
 /**
  * Output that grows at its end. New lines move the view only while the reader is at the end; who scrolled
  * up to read stays there. A log that is read from its beginning starts at the top instead.
@@ -26,9 +29,13 @@ export function LogOutput({
 }) {
   const box = useRef<HTMLDivElement>(null)
   const atEnd = useRef(startAtEnd)
+  const place = useRef(0)
   const [away, setAway] = useState(false)
   const toEnd = () => {
-    if (box.current) box.current.scrollTop = box.current.scrollHeight
+    // Setting the place moves the target of a scroll that the reader has just started, so it needs a reason.
+    if (!box.current || fromEnd(box.current) < 1) return
+    box.current.scrollTop = box.current.scrollHeight
+    place.current = box.current.scrollTop
   }
   useLayoutEffect(() => {
     if (growing && atEnd.current) toEnd()
@@ -44,8 +51,14 @@ export function LogOutput({
         aria-live="off"
         aria-label={label}
         tabIndex={0}
-        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
-          atEnd.current = scrollHeight - scrollTop - clientHeight < 16
+        onScroll={({ currentTarget }) => {
+          const moved = currentTarget.scrollTop - place.current
+          const rest = fromEnd(currentTarget)
+          place.current = currentTarget.scrollTop
+          // The browser scrolls in small steps, so the first one up already leaves the end. A box that
+          // only became larger is still at its end, although its place is a smaller number.
+          if (rest < 1) atEnd.current = true
+          else if (moved) atEnd.current = moved > 0 && rest < 16
           setAway(!atEnd.current)
           onFollow?.(growing && atEnd.current)
         }}
