@@ -762,7 +762,8 @@ public sealed class ResourceEgressPolicyTests
             NetworkPolicyReason.OperatorAttestedSupported,
             DateTime.UnixEpoch,
             NetworkPolicyEvidenceSource.OperatorAttestation,
-            false));
+            OverrideEnabled: false,
+            EnforcedFromPodStart: false));
 
     private static ResourceDeployment Deployment()
     {

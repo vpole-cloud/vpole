@@ -37,13 +37,23 @@ public enum NetworkPolicyEvidenceSource
     OperatorAttestation,
 }
 
+/// <param name="Enforcement">What the platform administrator has attested.</param>
+/// <param name="Readiness">Whether workloads may be placed.</param>
+/// <param name="Reason">Why the readiness is what it is.</param>
+/// <param name="LastCheckedAtUtc">The time of the attestation.</param>
+/// <param name="EvidenceSource">Where the evidence comes from.</param>
+/// <param name="OverrideEnabled">Whether workloads are accepted without enforcement.</param>
+/// <param name="EnforcedFromPodStart">
+///     A platform administrator has confirmed that policies are in effect before a pod starts.
+/// </param>
 public sealed record DeploymentTargetNetworkPolicyDto(
     NetworkPolicyEnforcementStatus Enforcement,
     NetworkPolicyReadiness Readiness,
     NetworkPolicyReason Reason,
     DateTime? LastCheckedAtUtc,
     NetworkPolicyEvidenceSource EvidenceSource,
-    bool OverrideEnabled
+    bool OverrideEnabled,
+    bool EnforcedFromPodStart
 )
 {
     public static DeploymentTargetNetworkPolicyDto Unknown { get; } = new(
@@ -52,9 +62,18 @@ public sealed record DeploymentTargetNetworkPolicyDto(
         NetworkPolicyReason.EnforcementNotEstablished,
         null,
         NetworkPolicyEvidenceSource.None,
-        false);
+        OverrideEnabled: false,
+        EnforcedFromPodStart: false);
 
     [JsonIgnore]
     public bool AllowsWorkloads =>
         Readiness is NetworkPolicyReadiness.EnforcementAttested or NetworkPolicyReadiness.IsolationNotEnforced;
+
+    /// <summary>
+    ///     Whether pods with code of a tenant wait for their policy before they start. Without attested enforcement no
+    ///     policy may ever take effect, so they would wait forever; the administrator has accepted open pods there.
+    /// </summary>
+    [JsonIgnore]
+    public bool PodsWaitForPolicy =>
+        Readiness is NetworkPolicyReadiness.EnforcementAttested && !EnforcedFromPodStart;
 }

@@ -18,10 +18,18 @@ using Pole.Validation;
 
 namespace Pole.Features.DeploymentTargets.Application.Endpoints;
 
+/// <param name="Enforcement">Whether the cluster enforces policies.</param>
+/// <param name="AllowIsolationNotEnforced">Accepts workloads without enforcement.</param>
+/// <param name="Revision">The revision that the caller has read.</param>
+/// <param name="EnforcedFromPodStart">
+///     Whether policies are in effect before a pod starts, so that pods need not wait for them. Without it the stored
+///     value stays.
+/// </param>
 public sealed record UpdateDeploymentTargetNetworkPolicyBody(
     NetworkPolicyEnforcement Enforcement,
     bool AllowIsolationNotEnforced,
-    long Revision
+    long Revision,
+    bool? EnforcedFromPodStart = null
 );
 
 public sealed record UpdateDeploymentTargetNetworkPolicyRequest(
@@ -56,6 +64,7 @@ public sealed class UpdateDeploymentTargetNetworkPolicyHandler(
         var replacement = target.AttestNetworkPolicy(
             request.Body.Enforcement,
             request.Body.AllowIsolationNotEnforced,
+            request.Body.EnforcedFromPodStart,
             now);
         var result = await persistTarget(
             target,
@@ -88,6 +97,10 @@ public sealed class UpdateDeploymentTargetNetworkPolicyValidator
             {
                 RuleFor(request => request.Body.Enforcement).IsInEnum();
                 RuleFor(request => request.Body.Revision).GreaterThan(0);
+                RuleFor(request => request.Body.EnforcedFromPodStart)
+                    .NotEqual(true)
+                    .When(request => request.Body.Enforcement != NetworkPolicyEnforcement.Supported)
+                    .WithMessage("Only supported enforcement can be in effect from the start of a pod.");
             });
     }
 }

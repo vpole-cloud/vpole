@@ -45,7 +45,10 @@ internal static class DeploymentTargetAudit
             new PlatformAuditAction(Updated, ConfigurationFields),
             new PlatformAuditAction(
                 NetworkPolicyAttested,
-                ["networkPolicy.enforcement", "networkPolicy.allowIsolationNotEnforced"]),
+                [
+                    "networkPolicy.enforcement", "networkPolicy.allowIsolationNotEnforced",
+                    "networkPolicy.enforcedFromPodStart",
+                ]),
             new PlatformAuditAction(DeletionRequested, []),
             new PlatformAuditAction(Deleted, []),
             new PlatformAuditAction(CredentialsRotated, [ConnectionKind, ConnectionVersion]),
@@ -64,7 +67,7 @@ internal static class DeploymentTargetAudit
 
     /// <summary>
     ///     The records of an accepted replacement. A configuration change records <c>updated</c>; an operator
-    ///     attestation records <c>network-policy-attested</c> with both attested values, even when it only
+    ///     attestation records <c>network-policy-attested</c> with all attested values, even when it only
     ///     confirms the previous evidence. A replacement that changes neither records nothing.
     /// </summary>
     public static IEnumerable<AppendPlatformAuditRecordRequest> UpdatedRecords(
@@ -91,6 +94,10 @@ internal static class DeploymentTargetAudit
                     "networkPolicy.allowIsolationNotEnforced",
                     AllowsUnenforced(before),
                     AllowsUnenforced(after)),
+                AuditChange.WithValues(
+                    "networkPolicy.enforcedFromPodStart",
+                    before is AttestedNetworkPolicy ? Flag(current.WorkloadConfiguration.EnforcedFromPodStart) : null,
+                    Flag(replacement.WorkloadConfiguration.EnforcedFromPodStart)),
             ]);
     }
 

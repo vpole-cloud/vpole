@@ -270,7 +270,8 @@ public sealed class RuntimeCellVerificationReaderTests(
                         NetworkPolicyReason.EnforcementNotEstablished,
                         DateTime.UnixEpoch,
                         NetworkPolicyEvidenceSource.OperatorAttestation,
-                        false),
+                        OverrideEnabled: false,
+                        EnforcedFromPodStart: false),
                     WorkloadConfiguration = target.WorkloadConfiguration with
                     {
                         NetworkSources = new DeploymentTargetNetworkSourcesDto(

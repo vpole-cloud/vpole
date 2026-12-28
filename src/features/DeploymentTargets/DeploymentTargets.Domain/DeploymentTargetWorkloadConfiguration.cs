@@ -1,15 +1,26 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using MongoDB.Bson.Serialization.Attributes;
 using Pole.Dns;
 
 namespace Pole.Features.DeploymentTargets.Domain;
 
+/// <param name="Revision">Rises with every change of this configuration.</param>
+/// <param name="Ingress">Null when the cluster has no public access.</param>
+/// <param name="NetworkSources">What may connect to workloads.</param>
+/// <param name="NetworkDestinations">What workloads may connect to.</param>
+/// <param name="EnforcedFromPodStart">
+///     A platform administrator has confirmed that a policy is in effect before the first process of a pod starts. It
+///     describes the network of the cluster, so it is kept apart from the evidence that ends with a credential. A
+///     cluster stored without it is not confirmed.
+/// </param>
 public sealed record DeploymentTargetWorkloadConfiguration(
     long Revision,
     DeploymentTargetIngressConfiguration? Ingress,
     DeploymentTargetNetworkSources NetworkSources,
-    DeploymentTargetNetworkDestinations NetworkDestinations
+    DeploymentTargetNetworkDestinations NetworkDestinations,
+    [property: BsonDefaultValue(false)] bool EnforcedFromPodStart
 )
 {
     public DeploymentTargetNetworkPolicy NetworkPolicy { get; init; } = DeploymentTargetNetworkPolicy.Unknown;
@@ -21,7 +32,8 @@ public sealed record DeploymentTargetWorkloadConfiguration(
         Revision: 1,
         NormalizeIngress(ingress),
         networkSources.Validate(),
-        (networkDestinations ?? DeploymentTargetNetworkDestinations.None).Validate());
+        (networkDestinations ?? DeploymentTargetNetworkDestinations.None).Validate(),
+        EnforcedFromPodStart: false);
 
     public DeploymentTargetWorkloadConfiguration Reconfigure(
         DeploymentTargetIngressConfiguration? ingress,
@@ -38,7 +50,8 @@ public sealed record DeploymentTargetWorkloadConfiguration(
                     checked(DeploymentTargetValueGuard.Positive(Revision, nameof(Revision)) + 1),
                     normalizedIngress,
                     networkSources,
-                    networkDestinations)
+                    networkDestinations,
+                    EnforcedFromPodStart)
                 {
                     NetworkPolicy = NetworkPolicy,
                 };

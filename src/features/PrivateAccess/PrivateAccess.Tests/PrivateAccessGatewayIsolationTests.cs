@@ -272,7 +272,8 @@ public sealed class PrivateAccessGatewayIsolationTests
             NetworkPolicyReason.OperatorAttestedSupported,
             DateTime.UnixEpoch,
             NetworkPolicyEvidenceSource.OperatorAttestation,
-            false));
+            OverrideEnabled: false,
+            EnforcedFromPodStart: false));
 
     private sealed class ManualTime : TimeProvider
     {

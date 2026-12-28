@@ -657,7 +657,8 @@ public sealed partial class FunctionRevisionKubernetesManagerScaleFenceTests
                     NetworkPolicyReason.EnforcementNotEstablished,
                     DateTime.UnixEpoch,
                     NetworkPolicyEvidenceSource.OperatorAttestation,
-                    false))));
+                    OverrideEnabled: false,
+                    EnforcedFromPodStart: false))));
 
     private static Kubernetes CreateKubernetes(DelegatingHandler handler) => new(
         new KubernetesClientConfiguration { Host = "http://kubernetes.test" },

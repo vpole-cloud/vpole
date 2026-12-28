@@ -50,13 +50,25 @@ public sealed record DeploymentTarget(
             updatedAtUtc);
     }
 
+    /// <param name="enforcement">Whether the cluster enforces policies.</param>
+    /// <param name="allowIsolationNotEnforced">Accepts workloads without enforcement.</param>
+    /// <param name="enforcedFromPodStart">
+    ///     Null keeps the stored value. Without supported enforcement it is always false, so that a later attestation
+    ///     needs a new confirmation.
+    /// </param>
+    /// <param name="checkedAtUtc">The time of the attestation.</param>
     public DeploymentTarget AttestNetworkPolicy(
         NetworkPolicyEnforcement enforcement,
         bool allowIsolationNotEnforced,
+        bool? enforcedFromPodStart,
         DateTime checkedAtUtc)
     {
         if (!Enum.IsDefined(enforcement))
             throw new ArgumentOutOfRangeException(nameof(enforcement));
+        if (enforcedFromPodStart is true && enforcement != NetworkPolicyEnforcement.Supported)
+            throw new ArgumentException(
+                "Only supported enforcement can be in effect from the start of a pod.",
+                nameof(enforcedFromPodStart));
 
         var observedAtUtc = DeploymentTargetValueGuard.Utc(checkedAtUtc, nameof(checkedAtUtc));
         var policy = new AttestedNetworkPolicy(
@@ -76,6 +88,8 @@ public sealed record DeploymentTarget(
             {
                 Revision = checked(WorkloadConfiguration.Revision + 1),
                 NetworkPolicy = policy,
+                EnforcedFromPodStart = enforcement == NetworkPolicyEnforcement.Supported &&
+                (enforcedFromPodStart ?? WorkloadConfiguration.EnforcedFromPodStart),
             },
             observedAtUtc);
     }

@@ -90,6 +90,7 @@ public sealed class GrantTargetReferenceTests(
             .AttestNetworkPolicy(
                 NetworkPolicyEnforcement.Unsupported,
                 allowIsolationNotEnforced: true,
+                enforcedFromPodStart: null,
                 DateTime.UtcNow.AddSeconds(1));
         await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
         var apply = new MongoApplyDeploymentTargetReferenceChanges(

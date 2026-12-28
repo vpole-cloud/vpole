@@ -459,7 +459,8 @@ public sealed class ResourceIngressPolicyTests
             NetworkPolicyReason.OperatorAttestedSupported,
             DateTime.UtcNow,
             NetworkPolicyEvidenceSource.OperatorAttestation,
-            false));
+            OverrideEnabled: false,
+            EnforcedFromPodStart: false));
 
     private sealed class FixedClientProvider(
         IKubernetes kubernetes

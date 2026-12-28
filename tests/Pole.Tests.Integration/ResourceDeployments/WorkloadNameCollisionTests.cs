@@ -295,5 +295,6 @@ public sealed class WorkloadNameCollisionTests
             NetworkPolicyReason.EnforcementNotEstablished,
             DateTime.UnixEpoch,
             NetworkPolicyEvidenceSource.OperatorAttestation,
-            false));
+            OverrideEnabled: false,
+            EnforcedFromPodStart: false));
 }

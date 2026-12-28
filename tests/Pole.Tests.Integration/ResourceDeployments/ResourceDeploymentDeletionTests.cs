@@ -348,7 +348,8 @@ public sealed class ResourceDeploymentDeletionTests(
                 NetworkPolicyReason.OperatorAttestedSupported,
                 DateTime.UnixEpoch,
                 NetworkPolicyEvidenceSource.OperatorAttestation,
-                false),
+                OverrideEnabled: false,
+                EnforcedFromPodStart: false),
         };
     }
 

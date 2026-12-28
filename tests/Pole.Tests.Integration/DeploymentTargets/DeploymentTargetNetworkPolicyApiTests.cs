@@ -77,6 +77,45 @@ public sealed class DeploymentTargetNetworkPolicyApiTests(
     }
 
     [Fact]
+    public async Task ConfirmationFromPodStart_IsKeptWhenARequestLeavesItOut()
+    {
+        var target = DeploymentTargetNetworkPolicyTests.Target();
+        await Fixture.DbContext.DeploymentTargets.InsertOneAsync(target);
+        await Fixture.DbContext.DeploymentTargetSettings.InsertOneAsync(
+            DeploymentTargetSettings.Create(target.Id, target.CreatedAtUtc));
+        Client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");
+
+        var first = await AttestAsync(new { enforcement = "Supported", revision = target.Revision });
+        Assert.False(first.NetworkPolicy.EnforcedFromPodStart);
+        var confirmed = await AttestAsync(
+            new { enforcement = "Supported", revision = first.Revision, enforcedFromPodStart = true });
+        Assert.True(confirmed.NetworkPolicy.EnforcedFromPodStart);
+        var kept = await AttestAsync(new { enforcement = "Supported", revision = confirmed.Revision });
+        Assert.True(kept.NetworkPolicy.EnforcedFromPodStart);
+
+        using var refused = await PutAsync(
+            new
+            {
+                enforcement = "Unsupported",
+                allowIsolationNotEnforced = true,
+                revision = kept.Revision,
+                enforcedFromPodStart = true,
+            });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+
+        async Task<DeploymentTargetDto> AttestAsync(object body)
+        {
+            using var response = await PutAsync(body);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<DeploymentTargetDto>())!;
+        }
+
+        Task<HttpResponseMessage> PutAsync(object body) => Client.PutAsJsonAsync(
+            $"/api/v1/platform/deployment-targets/{target.Id}/network-policy",
+            body);
+    }
+
+    [Fact]
     public async Task MongoAdmissionFence_UsesSerializedEnumAndCurrentConnection_IndependentlyPerTarget()
     {
         await Fixture.DbContext.AllowSeveralDeploymentTargetsAsync();

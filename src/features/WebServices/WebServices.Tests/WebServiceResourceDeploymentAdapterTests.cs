@@ -140,7 +140,8 @@ public sealed class WebServiceResourceDeploymentAdapterTests
                     NetworkPolicyReason.OperatorAttestedSupported,
                     DateTime.UnixEpoch,
                     NetworkPolicyEvidenceSource.OperatorAttestation,
-                    false))));
+                    OverrideEnabled: false,
+                    EnforcedFromPodStart: false))));
 
     [Fact]
     public async Task Apply_retries_later_without_a_native_write_when_the_values_cannot_be_hashed()

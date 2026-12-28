@@ -444,7 +444,8 @@ public sealed class ResourceIngressPolicyKubernetesTests : KubernetesIntegration
             NetworkPolicyReason.OperatorAttestedSupported,
             DateTime.UtcNow,
             NetworkPolicyEvidenceSource.OperatorAttestation,
-            false));
+            OverrideEnabled: false,
+            EnforcedFromPodStart: false));
 
     private sealed class PeerNamespace(
         KubernetesClusterFixture peerFixture,

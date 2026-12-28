@@ -131,6 +131,10 @@ const fields: Record<string, readonly [name: string, format?: Format]> = {
   name: ['name'],
   networkDestinations: ['network destinations'],
   'networkPolicy.allowIsolationNotEnforced': ['use without network isolation', onOff],
+  'networkPolicy.enforcedFromPodStart': [
+    'network isolation from the start of a pod',
+    oneOf({ true: 'confirmed', false: 'not confirmed' }),
+  ],
   'networkPolicy.enforcement': [
     'network isolation',
     oneOf({ Supported: 'works', Unsupported: 'does not work', Unknown: 'not checked' }),
