@@ -144,6 +144,8 @@ public sealed class NetworkPolicyWaitKubernetesTests(
         {
             Assert.False(pod.ReachedClosedAddress);
             Assert.Contains(pod.Open, item => item.Target == 0);
+            // Three closed answers are enough only while no open one follows a closed one.
+            Assert.Equal(0, pod.Wait!.OpenAfterClosed);
         });
 
     /// <summary>The DNS server, and then only addresses that the policies of the cell close.</summary>
