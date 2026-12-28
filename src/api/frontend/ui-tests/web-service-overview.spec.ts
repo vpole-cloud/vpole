@@ -4,7 +4,7 @@
 import { expect, test } from './support/fixtures'
 import { deploymentScenes, deploymentsOf, type DeploymentScene } from './support/deployments'
 import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } from './support/layout'
-import { ada, alpha, memberOf } from './support/world'
+import { ada, alpha, groupMemberOf, memberOf } from './support/world'
 
 test.beforeEach(async ({ signIn }) => {
   await signIn(ada)
@@ -107,4 +107,66 @@ test('a running release whose last check failed is not said to have failed to st
   )
   await expect(page.getByText('did not start')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Running now' })).toContainText('Release14')
+})
+
+const repository = 'example-organisation/payments-gateway'
+
+test('the overview names the repository and the branch that a service is built from', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { overview } = deploymentsOf(api, 'succeeded')
+  await page.goto(overview)
+  const running = page.getByRole('region', { name: 'Running now' })
+  await expect(running).toContainText(`Source${repository}, branch main`)
+  await expect(running.getByRole('link', { name: repository })).toHaveAttribute(
+    'href',
+    `https://github.com/${repository}`,
+  )
+})
+
+test('a service that waits for its first build names its repository too', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const { overview } = deploymentsOf(api, 'empty')
+  await page.goto(overview)
+  await expect(page.getByRole('region', { name: 'Running now' })).toContainText(
+    `Source${repository}, branch main`,
+  )
+})
+
+test('a member who may not read Git connections sees "Git" and the commit, without an error', async ({
+  page,
+  api,
+}) => {
+  const { overview, service } = deploymentsOf(api, 'succeeded')
+  groupMemberOf(api, alpha, { [service.resourceGroupId]: 'Viewer' })
+  await page.goto(overview)
+  const running = page.getByRole('region', { name: 'Running now' })
+  await expect(running.getByRole('definition').filter({ hasText: /^Git$/ })).toBeVisible()
+  await expect(running).toContainText('Commit4f1c9ab')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(api.requests.filter(({ path }) => path === '/api/v1/source-repositories')).toEqual([])
+})
+
+test('a failed read of the repository leaves the rest of the overview', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const { overview } = deploymentsOf(api, 'succeeded')
+  api.on('GET', '/api/v1/source-repositories', () => ({
+    status: 503,
+    body: { status: 503, title: 'The database did not answer.' },
+  }))
+  await page.goto(overview)
+  const running = page.getByRole('region', { name: 'Running now' })
+  await expect(running).toContainText('SourceGit. The repository could not be read.')
+  await expect(running).toContainText('Release14')
+})
+
+test('a service that runs an image has no source', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const { overview } = deploymentsOf(api, 'fromImage')
+  await page.goto(overview)
+  const running = page.getByRole('region', { name: 'Running now' })
+  await expect(running).toContainText('Release14')
+  await expect(running.getByText('Source', { exact: true })).toHaveCount(0)
 })

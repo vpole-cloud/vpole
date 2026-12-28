@@ -70,6 +70,33 @@ export function useSourceBuildJobs(
   return { ...read, running, building }
 }
 
+/** The build configurations and the linked repositories of the tenant. Every part of a page shares the reads. */
+export function useSourceReads(
+  api: { baseUrl: string; token?: string; tenantId?: string },
+  { enabled, readSources, active }: { enabled: boolean; readSources: boolean; active: boolean },
+) {
+  const { credential } = useApiScope(api)
+  const { baseUrl, tenantId } = api
+  const scope = [baseUrl, tenantId]
+  const configurations = useScopedQuery({
+    scope,
+    key: ['source-builds', 'configurations'],
+    enabled,
+    active,
+    realtime: [{ topic: 'source-builds', tenantId }],
+    load: (signal) => fetchSourceBuildConfigurations(baseUrl, credential(), tenantId, signal),
+  })
+  const sources = useScopedQuery({
+    scope,
+    key: ['git', 'sources'],
+    enabled: enabled && readSources,
+    active,
+    realtime: gitInterests(tenantId, ['git', 'sources']),
+    load: (signal) => fetchSourceRepositories(baseUrl, credential(), tenantId, signal),
+  })
+  return { configurations, sources }
+}
+
 export function useSourceBuildsManager({
   apiBaseUrl,
   token,
@@ -82,24 +109,10 @@ export function useSourceBuildsManager({
   const [visited, setVisited] = useState(enabled)
   if (enabled && !visited) setVisited(true)
   const scope = useApiScope({ baseUrl: apiBaseUrl, token, tenantId })
-  const queryScope = [apiBaseUrl, tenantId]
-  const configurations = useScopedQuery({
-    scope: queryScope,
-    key: ['source-builds', 'configurations'],
-    enabled: visited,
-    active: enabled,
-    realtime: [{ topic: 'source-builds', tenantId }],
-    load: (signal) =>
-      fetchSourceBuildConfigurations(apiBaseUrl, scope.credential(), tenantId, signal),
-  })
-  const sources = useScopedQuery({
-    scope: queryScope,
-    key: ['git', 'sources'],
-    enabled: visited && readSources,
-    active: enabled,
-    realtime: gitInterests(tenantId, ['git', 'sources']),
-    load: (signal) => fetchSourceRepositories(apiBaseUrl, scope.credential(), tenantId, signal),
-  })
+  const { configurations, sources } = useSourceReads(
+    { baseUrl: apiBaseUrl, token, tenantId },
+    { enabled: visited, readSources, active: enabled },
+  )
   const jobs = useSourceBuildJobs({ baseUrl: apiBaseUrl, token, tenantId }, webServiceId, {
     enabled: visited,
     active: enabled,

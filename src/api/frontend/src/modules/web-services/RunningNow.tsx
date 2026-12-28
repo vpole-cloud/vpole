@@ -29,6 +29,7 @@ import type { WebServiceChange } from './changeTypes'
 import { imageAddress } from './imageModel'
 import type { WebService } from './types'
 import { useRelease } from './useRelease'
+import { ServiceSource } from './ServiceSource'
 import { rolloutNow, useSameRelease } from './useSameRelease'
 
 /** The instances and the release that they run. What is newer than that stands on lines of its own. */
@@ -111,6 +112,7 @@ export function RunningNow({
         />
       )}
       <dl className="web-service-facts">
+        <ServiceSource service={service} />
         {started && (
           <div>
             <dt>Restarts</dt>

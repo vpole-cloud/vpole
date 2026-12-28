@@ -129,6 +129,107 @@ test('a build log starts at its end, stays where the reader scrolled, and does n
   expect((await output.boundingBox())!.height).toBe(place!.height)
 })
 
+test('a page that draws while the reader leaves the end of a log does not hold them back', async ({
+  page,
+  api,
+}) => {
+  const { address, changes } = deploymentsOf(api, 'building')
+  const log = storedLog(api, changes[0].id, steps(1, 70), false)
+  await page.goto(`${address}/${changes[0].id}`)
+  const output = page.getByRole('log', { name: 'Build log output' })
+  await expect(output).toContainText('Step 70')
+  const place = () => output.evaluate((box) => box.scrollTop)
+  await expect.poll(place).toBeGreaterThan(100)
+
+  // The browser moves to the top in many small steps. The page draws right after the first one.
+  await output.focus()
+  await output.evaluate((box) => {
+    const drawing = [...document.querySelectorAll('button')].find(
+      ({ textContent }) => textContent === 'Download the whole log',
+    )!
+    box.addEventListener('scroll', () => drawing.click(), { once: true })
+  })
+  await page.keyboard.press('Home')
+  await expect.poll(place).toBe(0)
+
+  // A few pixels are enough to leave the end, and coming back to it follows the log again.
+  await page.getByRole('button', { name: 'Go to the newest lines' }).press('Enter')
+  await expect.poll(place).toBeGreaterThan(100)
+  const left = await output.evaluate((box) => (box.scrollTop -= 10))
+  log.lines.push(...steps(71, 10))
+  await expect(output).toContainText('Step 80')
+  expect(await place()).toBe(left)
+  await output.evaluate((box) => (box.scrollTop = box.scrollHeight))
+  log.lines.push(...steps(81, 10))
+  await expect(output).toContainText('Step 90')
+  await expect
+    .poll(() => output.evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight))
+    .toBeLessThan(2)
+})
+
+test('a log that follows its end keeps following when its box becomes larger', async ({
+  page,
+  api,
+}) => {
+  const { address, changes } = deploymentsOf(api, 'building')
+  const long = steps(1, 200).map((line, index) => line + ' word'.repeat(index % 60))
+  const log = storedLog(api, changes[0].id, long, false)
+  await page.setViewportSize({ width: 1000, height: 400 })
+  await page.goto(`${address}/${changes[0].id}`)
+  // With zoom the place of the box is a fraction, and its heights are rounded.
+  await page.evaluate(() => (document.documentElement.style.zoom = '0.75'))
+  const output = page.getByRole('log', { name: 'Build log output' })
+  await expect(output).toContainText('Step 200')
+  const toEnd = () => output.evaluate((box) => (box.scrollTop = box.scrollHeight))
+  await toEnd()
+  const newest = page.getByRole('button', { name: 'Go to the newest lines' })
+  await expect(newest).toHaveCount(0)
+
+  const lost: number[] = []
+  for (let width = 1005; width <= 1300; width += 5) {
+    await page.setViewportSize({ width, height: 400 })
+    // The scroll event comes with the next frame, and the page draws after it.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    )
+    if (await newest.count()) lost.push(width)
+    // Each width starts at the end of the log.
+    await toEnd()
+  }
+  expect(lost).toEqual([])
+  log.lines.push('the last step')
+  await expect(output).toContainText('the last step')
+  await expect
+    .poll(() => output.evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight))
+    .toBeLessThan(2)
+})
+
+for (const [change, size] of [
+  ['lower', { width: 1440, height: 420 }],
+  ['narrower', mobile],
+] as const)
+  test(`a reader who scrolls up once after the window became ${change} stays there`, async ({
+    page,
+    api,
+  }) => {
+    const { address, changes } = deploymentsOf(api, 'building')
+    const long = steps(1, 200).map((line, index) => line + ' word'.repeat(index % 60))
+    const log = storedLog(api, changes[0].id, long, false)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${address}/${changes[0].id}`)
+    const output = page.getByRole('log', { name: 'Build log output' })
+    await expect(output).toContainText('Step 200')
+    await page.setViewportSize(size)
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    )
+    // One step, as a short drag of the scrollbar makes it.
+    const left = await output.evaluate((box) => (box.scrollTop -= 60))
+    log.lines.push('the last step')
+    await expect(output).toContainText('the last step')
+    expect(await output.evaluate((box) => box.scrollTop)).toBe(left)
+  })
+
 /** The line at the top of what the reader sees. */
 const topLine = (output: Locator) =>
   output.evaluate((box) => {

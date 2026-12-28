@@ -1,9 +1,12 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from './components'
 import './log.css'
+
+const fromEnd = ({ scrollHeight, scrollTop, clientHeight }: HTMLElement) =>
+  scrollHeight - scrollTop - clientHeight
 
 /**
  * Output that grows at its end. New lines move the view only while the reader is at the end; who scrolled
@@ -26,14 +29,30 @@ export function LogOutput({
 }) {
   const box = useRef<HTMLDivElement>(null)
   const atEnd = useRef(startAtEnd)
+  const place = useRef(0)
   const [away, setAway] = useState(false)
   const toEnd = () => {
-    if (box.current) box.current.scrollTop = box.current.scrollHeight
+    // Setting the place moves the target of a scroll that the reader has just started, so it needs a reason.
+    if (box.current && fromEnd(box.current) >= 1) box.current.scrollTop = box.current.scrollHeight
   }
-  useLayoutEffect(() => {
+  /** After a draw or another size: goes back to the end, and remembers a place that the reader did not choose. */
+  const settle = () => {
     if (growing && atEnd.current) toEnd()
+    if (box.current) place.current = box.current.scrollTop
+  }
+  const settled = useRef(settle)
+  useLayoutEffect(() => {
+    settled.current = settle
+    settle()
     onFollow?.(growing && atEnd.current)
   })
+  useEffect(() => {
+    // The tests in jsdom have no layout and no observer.
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => settled.current())
+    observer.observe(box.current!)
+    return () => observer.disconnect()
+  }, [])
   return (
     <div className="log">
       {/* A keyboard has to reach the box to scroll it. New lines are not read out: there can be many. */}
@@ -44,8 +63,13 @@ export function LogOutput({
         aria-live="off"
         aria-label={label}
         tabIndex={0}
-        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
-          atEnd.current = scrollHeight - scrollTop - clientHeight < 16
+        onScroll={({ currentTarget }) => {
+          const moved = currentTarget.scrollTop - place.current
+          const rest = fromEnd(currentTarget)
+          place.current = currentTarget.scrollTop
+          // The browser scrolls in small steps, so the first one up already leaves the end.
+          if (rest < 1) atEnd.current = true
+          else if (moved) atEnd.current = moved > 0 && rest < 16
           setAway(!atEnd.current)
           onFollow?.(growing && atEnd.current)
         }}
