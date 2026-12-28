@@ -10,6 +10,7 @@ using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Secrets.Contracts;
+using Pole.Features.Telemetry.Contracts;
 using Pole.Features.WebServices.Application.Common;
 using Pole.Features.WebServices.Application.Deployments;
 using Pole.Features.WebServices.Application.Queries;
@@ -27,7 +28,9 @@ public sealed class WebServiceResourceDeploymentAdapter(
     ReconcileResourceIngressPolicy reconcileResourceIngressPolicy,
     ResolveResourceConnectionReferences resolveConnectionReferences,
     EnsureConsumerSecretProjections ensureSecretProjections,
-    ComputeConsumerConfigurationHash computeConfigurationHash
+    ComputeConsumerConfigurationHash computeConfigurationHash,
+    LookupDeploymentTarget lookupDeploymentTarget,
+    LoadEffectiveTelemetryDestinations loadTelemetryDestinations
 ) : IResourceDeploymentAdapter
 {
     public async Task<ResourceEgressRules> ResolveEgressAsync(
@@ -41,7 +44,17 @@ public sealed class WebServiceResourceDeploymentAdapter(
             context.Deployment.ResourceRevision,
             context.Deployment.DesiredGeneration,
             cancellationToken);
-        return ResourceEgressRules.None with { InternetAccess = desired?.WebService.Spec.InternetAccess == true };
+        return ResourceEgressRules.None with
+        {
+            OptionalDestinations = await loadTelemetryDestinations.HasDestinationAsync(
+                context.Deployment.TenantId,
+                context.Deployment.ResourceType,
+                context.Deployment.ResourceId,
+                cancellationToken)
+                ? [DeploymentTargetNetworkDestinationsDto.TelemetryCollectorName]
+                : [],
+            InternetAccess = desired?.WebService.Spec.InternetAccess == true,
+        };
     }
 
     public async Task<ImmutableList<NetworkPort>> ResolveMetricsPortsAsync(
@@ -202,6 +215,14 @@ public sealed class WebServiceResourceDeploymentAdapter(
                     },
                 });
 
+        // Without an answer the pods would lose the variables of the collector and restart.
+        if (await lookupDeploymentTarget(context.Deployment.Placement.DeploymentTargetId, cancellationToken) is not
+            DeploymentTargetLookupDto target)
+            return ResourceDeploymentAdapterResult.Failed.Create(
+                "DeploymentTargetNotFound",
+                "The cluster is unavailable.",
+                retryable: true);
+
         var inKubernetes = webService.ToKubernetes(
                 context.Deployment.Placement.KubernetesNamespace,
                 context.Deployment.Placement.Ingress,
@@ -212,6 +233,7 @@ public sealed class WebServiceResourceDeploymentAdapter(
                 // The order of a dictionary differs between processes, and a new order would restart the pods.
                 ResolvedEnvironment = [.. resolvedEnvironment.OrderBy(item => item.Name, StringComparer.Ordinal)],
                 ConfigurationHash = configurationHash,
+                TelemetryReceiverHost = target.WorkloadConfiguration.NetworkDestinations.TelemetryReceiverHost(),
             };
         var metadata = WebServiceResourceDeploymentMetadata.Create(
             desired.ReleaseId,

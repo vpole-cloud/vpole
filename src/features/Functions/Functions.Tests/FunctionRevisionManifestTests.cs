@@ -154,11 +154,28 @@ public sealed class FunctionRevisionManifestTests
         Assert.Contains("OTEL_RESOURCE_ATTRIBUTES", environment.Keys);
     }
 
-    private static Dictionary<string, string> TelemetryEnvironment(FunctionRevisionInKubernetes subject) => Assert
+    [Fact]
+    public void Deployment_sends_OTLP_to_the_collector_when_the_way_is_open()
+    {
+        var subject = CreateSubject();
+
+        var environment = TelemetryEnvironment(subject, "receiver.monitoring.svc");
+
+        Assert.Equal("http://receiver.monitoring.svc:4318", environment["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+        Assert.Equal(
+            $"x-vpole-deployment={subject.Placement.ResourceDeploymentId}",
+            environment["OTEL_EXPORTER_OTLP_HEADERS"]);
+        Assert.DoesNotContain("OTEL_EXPORTER_OTLP_ENDPOINT", TelemetryEnvironment(subject).Keys);
+    }
+
+    private static Dictionary<string, string> TelemetryEnvironment(
+        FunctionRevisionInKubernetes subject,
+        string? telemetryReceiverHost = null) => Assert
         .Single(
             subject.ToDeployment(
                     secretProjections: new Dictionary<string, FunctionSecretProjection>
-                        { ["API_KEY"] = new("function-secrets", "API_KEY") })
+                        { ["API_KEY"] = new("function-secrets", "API_KEY") },
+                    telemetryReceiverHost: telemetryReceiverHost)
                 .Spec.Template.Spec.Containers)
         .Env
         .Where(item => item.Name.StartsWith("OTEL_", StringComparison.Ordinal))

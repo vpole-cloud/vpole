@@ -137,9 +137,9 @@ time:
   that changed since the last working revision can be left out. Without a name, all of these are left out and tested again one
   by one. Nothing of this output is logged, because it can contain credentials.
 - **Unreadable credentials** are not revoked ones: a destination that did not change keeps the settings that the exporter has.
-- **Deny by default.** The NetworkPolicy is written before anything else in the namespace, and an init container waits until it
-  is in effect. Without the network source or the
-  attested enforcement, the exporter is stopped and its configuration deleted.
+- **Deny by default.** The NetworkPolicy is written before anything else in the namespace, and an init container waits until
+  it is in effect. Without the network source, the attested enforcement or the collector chart, the exporter is stopped and
+  its configuration deleted. An error while vPole looks for the chart stops nothing.
 
 `GET /api/v1/platform/telemetry/collector` tells a platform administrator what the installation lacks. It counts the
 destinations that are left out, and does not name them.

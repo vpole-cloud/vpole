@@ -97,7 +97,8 @@ public sealed class FunctionRevisionKubernetesManager(
         {
             var deployment = revision.ToDeployment(
                 trustBundle,
-                ((FunctionSecretProjections)projections.Value).Environment);
+                ((FunctionSecretProjections)projections.Value).Environment,
+                ((WorkloadAdmitted)target.Value).TelemetryReceiverHost);
             var service = revision.ToService();
             await CreateOrReplaceAsync(
                 () => kubernetes.AppsV1.CreateNamespacedDeploymentAsync(
@@ -414,7 +415,7 @@ public sealed class FunctionRevisionKubernetesManager(
             return new FunctionRevisionKubernetesOperationError(
                 new FunctionRevisionGatewaySourceUnavailable(
                     "The Function gateway source is not configured for this target."));
-        return new WorkloadAdmitted();
+        return new WorkloadAdmitted(target.WorkloadConfiguration.NetworkDestinations.TelemetryReceiverHost());
     }
 
     private async Task<WorkloadAdmission> BaselineAdmissionAsync(
@@ -513,7 +514,9 @@ public sealed class FunctionRevisionKubernetesManager(
             (long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out generation) && generation >= 0);
     }
 
-    private sealed record WorkloadAdmitted;
+    private sealed record WorkloadAdmitted(
+        string? TelemetryReceiverHost = null
+    );
 
     private union WorkloadAdmission(WorkloadAdmitted, FunctionRevisionKubernetesOperationError);
 

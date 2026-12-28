@@ -9,7 +9,7 @@ using Pole.Features.Core.Kubernetes;
 namespace Pole.Features.Telemetry.Runtime;
 
 /// <param name="Image">OpenTelemetry Collector, the Kubernetes distribution.</param>
-/// <param name="CleanupImage">An image with a shell, for the init containers. The collector image has none.</param>
+/// <param name="CleanupImage">An image with BusyBox, for the init containers. The collector image has no shell.</param>
 /// <param name="Namespace">Belongs to vPole alone.</param>
 /// <param name="StorageClassName">Null uses the default class of the cluster.</param>
 /// <param name="StorageGib">Size of the volume of each pod. It decides how many destinations fit.</param>
@@ -69,9 +69,22 @@ public static class TelemetryExporterManifest
     ///     and the policy does not allow it. If it still answers, for example because its public address is not in the
     ///     cluster settings, the exporter does not start. The answer of the DNS server proves that the network of the pod
     ///     works, so that a closed port means the policy. It is asked for a name of the cluster, which it knows itself.
+    ///     Before that, nc has to reach a port of the pod itself: without nc, every address looks closed.
     /// </summary>
     private const string NetworkScript = """
                                          set -eu
+                                         # The shell is process 1 and ignores a signal without a handler.
+                                         trap 'exit 1' TERM
+                                         nc -l -s 127.0.0.1 -p 50000 </dev/null >/dev/null 2>&1 &
+                                         tries=0
+                                         until nc -z -w 2 127.0.0.1 50000 2>/dev/null; do
+                                           tries=$((tries + 1))
+                                           if [ "$tries" -ge 5 ]; then
+                                             echo "Failed: nc of this image cannot open a connection."
+                                             exit 1
+                                           fi
+                                           sleep 1
+                                         done
                                          name=$(awk '$1 == "search" { print $2; exit }' /etc/resolv.conf)
                                          closed=0
                                          while [ "$closed" -lt 3 ]; do

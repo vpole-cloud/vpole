@@ -265,6 +265,31 @@ A variable that the user sets wins. When the user's own plain `OTEL_RESOURCE_ATT
 out `OTEL_SERVICE_NAME`, because an SDK would prefer it. An application can send any other values, so these variables are
 defaults and never prove who sent the telemetry. `WorkloadTelemetryIdentity` builds them for web services and functions.
 
+When the cluster settings have the [network destination](../../../docs/deployment-targets.md#telemetry-collector)
+`telemetry/collector`, `WorkloadOtlpEnvironment` also sends OTLP to the collector:
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL`. The protocol is `http/protobuf`, unless the user sets another one:
+  the endpoint follows it.
+- `OTEL_EXPORTER_OTLP_HEADERS` with `x-vpole-deployment=<deployment ID>`. The collector drops data without this header.
+
+They are there also without a telemetry destination, so that a new one restarts nothing. The user's own settings stay:
+
+| The user sets                       | vPole does                                                                                                                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Headers, for all signals or for one | Puts its header before them. Headers from a Secret are joined by Kubernetes, vPole does not read them                                                                           |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`       | Adds none of these variables                                                                                                                                                    |
+| A protocol from a Secret            | Uses the HTTP endpoint, because it cannot see the value. Set the protocol as plain text                                                                                         |
+| An endpoint for one signal          | Leaves this signal alone. Without a protocol for it or for all signals, vPole sets the protocol of the other signals one by one, so the SDK keeps its default for this endpoint |
+
+An application that sets headers in its code has to send this one too. It can read the value from the variable. A signal with an
+own endpoint also gets the header of vPole, unless it has own headers: the header is no secret.
+
+Not every SDK reads the variables for one signal. In .NET, `UseOtlpExporter` does and a plain `AddOtlpExporter` does not. Such
+an application needs `OTEL_EXPORTER_OTLP_PROTOCOL` when it also has an endpoint for one signal.
+
+A request may have 4 MiB, but a single record must stay below 1 MiB. A larger one gets the status 503, so an SDK repeats the
+whole request and can send its other records twice.
+
 ## Mongo document validation
 
 `WebServiceSchemaValidationMigration` is a self-contained historical artifact. It embeds the

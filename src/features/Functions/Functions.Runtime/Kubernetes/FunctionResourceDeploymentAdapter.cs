@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.Functions.Application.Revisions;
 using Pole.Features.Functions.Domain;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.Telemetry.Contracts;
 using Pole.Workloads;
 
 namespace Pole.Features.Functions.Runtime.Kubernetes;
@@ -17,7 +19,8 @@ public sealed class FunctionResourceDeploymentAdapter(
     LoadFunctionAppRevisionReferences loadFunctionAppRevisionReferences,
     IFunctionRevisionKubernetesManager kubernetesManager,
     FunctionFinishedRevisionCleanup finishedRevisionCleanup,
-    ReconcileResourceIngressPolicy reconcileIngressPolicy
+    ReconcileResourceIngressPolicy reconcileIngressPolicy,
+    LoadEffectiveTelemetryDestinations loadTelemetryDestinations
 ) : IResourceDeploymentAdapter
 {
     /// <summary>
@@ -36,6 +39,13 @@ public sealed class FunctionResourceDeploymentAdapter(
         var revisions = await loadFunctionAppRevisionReferences(app, cancellationToken);
         return ResourceEgressRules.None with
         {
+            OptionalDestinations = await loadTelemetryDestinations.HasDestinationAsync(
+                deployment.TenantId,
+                deployment.ResourceType,
+                deployment.ResourceId,
+                cancellationToken)
+                ? [DeploymentTargetNetworkDestinationsDto.TelemetryCollectorName]
+                : [],
             InternetAccess = revisions.ActiveRevision?.Spec.InternetAccess is true ||
             revisions.PendingRevision?.Spec.InternetAccess is true,
         };

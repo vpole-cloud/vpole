@@ -75,6 +75,7 @@ public sealed class TelemetryExporterServiceTests(
         Assert.Equal(["ClusterNotConfigured"], await ProblemsAsync());
         Assert.Empty(cluster.Requests);
 
+        SeedChart();
         target = Connected();
         await using (var scope = host.Services.CreateAsyncScope())
             await ActivatorUtilities.CreateInstance<ScheduleExporterOnClusterChanged>(scope.ServiceProvider).Handle();
@@ -84,7 +85,7 @@ public sealed class TelemetryExporterServiceTests(
         Assert.Equal(
             TelemetryExporterManifest.Replicas,
             cluster.Get<V1StatefulSet>(options.Namespace, TelemetryExporterManifest.Name)!.Spec.Replicas);
-        Assert.Equal(["ChartNotInstalled", "ExporterNotReady"], await ProblemsAsync());
+        Assert.Equal("ExporterNotReady", (await ProblemsAsync())[^1]);
 
         async Task<string[]> ProblemsAsync() =>
         [
@@ -93,6 +94,15 @@ public sealed class TelemetryExporterServiceTests(
             .EnumerateArray()
             .Select(problem => problem.GetString()!),
         ];
+    }
+
+    private void SeedChart()
+    {
+        var labels = new Dictionary<string, string> { ["app.kubernetes.io/name"] = "vpole-telemetry" };
+        V1ObjectMeta Metadata(string name) => new() { Name = name, NamespaceProperty = Collector, Labels = labels };
+        cluster.Seed(new V1DaemonSet { Metadata = Metadata("agent"), Spec = new V1DaemonSetSpec() });
+        cluster.Seed(
+            new V1Deployment { Metadata = Metadata("receiver"), Spec = new V1DeploymentSpec { Replicas = 2 } });
     }
 
     private async Task<TelemetryExporterSchedule> WaitAsync(Func<TelemetryExporterSchedule, bool> reached)

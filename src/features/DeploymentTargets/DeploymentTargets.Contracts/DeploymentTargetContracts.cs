@@ -93,11 +93,23 @@ public sealed record DeploymentTargetNetworkDestinationsDto(
     /// <summary>A cluster DNS address other than the kube-dns pods, such as a node-local cache.</summary>
     public const string ClusterDnsName = "cluster-dns";
 
+    /// <summary>The receiver of the telemetry collector, which takes OTLP from user applications.</summary>
+    public const string TelemetryCollectorName = "telemetry/collector";
+
     public static DeploymentTargetNetworkDestinationsDto None { get; } = new(
         ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto>.Empty);
 
     public DeploymentTargetNetworkDestinationDto? Get(string name) =>
         Entries.TryGetValue(name, out var destination) ? destination : null;
+
+    /// <summary>
+    ///     Name of the receiver's Service, which the collector chart creates in the namespace of its pods. Null without a
+    ///     pod destination, because a CIDR says nothing about the namespace.
+    /// </summary>
+    public string? TelemetryReceiverHost() =>
+        Get(TelemetryCollectorName) is DeploymentTargetPodNetworkDestinationDto pods
+            ? $"vpole-telemetry-receiver.{pods.Namespace}.svc"
+            : null;
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]

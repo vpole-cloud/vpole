@@ -18,6 +18,12 @@ public enum TelemetryCollectorProblem
     /// <summary>The cluster settings have no network source for the collector.</summary>
     NetworkSourceMissing,
 
+    /// <summary>
+    ///     The cluster settings have no pod destination for the receiver, so user applications cannot send OTLP. Logs and
+    ///     managed metrics arrive without it.
+    /// </summary>
+    NetworkDestinationMissing,
+
     /// <summary>Nobody has attested that the cluster enforces NetworkPolicies, so vPole does not start the exporter.</summary>
     NetworkPolicyNotEnforced,
 
@@ -30,11 +36,14 @@ public enum TelemetryCollectorProblem
     /// <summary>The agent looks for logs of another installation.</summary>
     NamespacePrefixDiffers,
 
-    /// <summary>The Secrets with the client certificates are missing or belong to somebody else.</summary>
+    /// <summary>vPole has not written the client certificates yet, or Secrets of somebody else have their names.</summary>
     CertificatesMissing,
 
     AgentNotReady,
     ReceiverNotReady,
+
+    /// <summary>vPole starts the exporter by itself, up to five minutes after the installation is complete.</summary>
+    ExporterNotStarted,
 
     /// <summary>A pod of the exporter waits for more than a minute until its network policy is in effect.</summary>
     ExporterNetworkOpen,
