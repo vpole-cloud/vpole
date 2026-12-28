@@ -13,6 +13,9 @@ internal sealed record BackupDeclarationDestinationNameExists : BackupDeclaratio
 
 internal sealed record BackupDeclarationScopeUnavailable : BackupDeclarationFailure;
 
+/// <summary>The database and the destination are in different resource groups or isolation scopes.</summary>
+internal sealed record BackupDeclarationDestinationElsewhere : BackupDeclarationFailure;
+
 internal sealed record BackupDeclarationRegistrationConflict : BackupDeclarationFailure;
 
 internal sealed record BackupDeclarationDestinationIdentityImmutable : BackupDeclarationFailure;

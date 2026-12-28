@@ -184,6 +184,7 @@ describe('the reason', () => {
     ['BindingNameExists', 'already has the name or address'],
     ['ImmutablePlacementChange', 'cannot be changed after it was created'],
     ['destination-identity-immutable', 'cannot be changed after it was created'],
+    ['destination-in-another-scope', 'same resource group and isolation scope as the database'],
     ['SecretKeysInUse', 'is still in use'],
     ['QuotaUnavailable', 'quota'],
     ['SecretUnavailable', 'cannot use its secret'],

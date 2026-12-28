@@ -184,10 +184,11 @@ public abstract class ResourceCommandParityTestBase(
 
     private protected async Task<GitReconciliationRun> RunRemovalAsync(
         ManifestFile[] kept,
-        Func<Task>? afterApproval = null)
+        Func<Task>? afterApproval = null,
+        string? sourceId = null)
     {
         var sources = Services.GetRequiredService<GitRepositorySources>();
-        var owner = (await sources.LoadAsync(Data.TenantId, source, default))!;
+        var owner = (await sources.LoadAsync(Data.TenantId, sourceId ?? source, default))!;
         var identity = new GitSourceIdentity(owner.TenantId, owner.Id);
         repository.Publish(owner.Repository.ExternalRepositoryId, kept, "removed");
         var previews = Services.GetRequiredService<GitLifecyclePreviews>();

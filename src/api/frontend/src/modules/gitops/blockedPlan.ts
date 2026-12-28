@@ -124,6 +124,10 @@ const kindSentences: readonly [RegExp, string][] = [
     /^(SecretKeysInUse|destination-in-use|telemetry-destination-in-use|ManagedDatabaseDependency)$/,
     '{resource} is still in use.',
   ],
+  [
+    /^destination-in-another-scope$/,
+    'The destination of {resource} must be in the same resource group and isolation scope as the database.',
+  ],
   [/^QuotaUnavailable$/, 'The quota does not allow this change of {resource}.'],
   [
     /^(Secret|Consumer|Bootstrap|Binding|Credential)|credential|^telemetry-secret-/,

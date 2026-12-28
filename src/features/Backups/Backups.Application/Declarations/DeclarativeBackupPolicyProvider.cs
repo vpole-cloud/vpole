@@ -116,7 +116,7 @@ internal sealed class DeclarativeBackupPolicyProvider(
         DeclarationJson.Write(new { policy.ResourceType, policy.ResourceId }),
         DeclarationJson.Write(new { policy.DestinationId, policy.Schedule, policy.Suspended, policy.RetentionDays }));
 
-    protected override async Task<ResolvedBackupDeclaration<BackupPolicyInput>?> ResolveAsync(
+    protected override async Task<ResolveBackupDeclarationOutcome<BackupPolicyInput>> ResolveAsync(
         BackupDeclarationRead read,
         bool fence)
     {
@@ -124,8 +124,20 @@ internal sealed class DeclarativeBackupPolicyProvider(
         var resourceId = await read.ResolveAsync(spec.Service);
         var destinationId = await read.ResolveAsync(new(BackupDeclarationKinds.Destination, spec.Destination));
         if (resourceId is null || destinationId is null || !providers.TryGetValue(spec.Service.Kind, out var provider))
-            return null;
+            return new BackupDeclarationReferenceUnavailable();
         var type = ResourceTypeId.Create(provider.ResourceType);
+        var input = new BackupPolicyInput(
+            read.Declaration.Address.Name,
+            type.Value,
+            resourceId,
+            destinationId,
+            spec.Schedule,
+            spec.Suspended,
+            spec.RetentionDays);
+        // The same plan creates the destination first, so only the run can check its group and scope.
+        if (read.IsPlanned(new(BackupDeclarationKinds.Destination, spec.Destination)))
+            return new ResolvedBackupDeclaration<BackupPolicyInput>(input, Project(input));
+
         var destination = await destinations
             .Find(read.Session, BackupsFilters<BackupDestination>.ById(read.TenantId, destinationId))
             .SingleOrDefaultAsync(read.CancellationToken);
@@ -133,14 +145,18 @@ internal sealed class DeclarativeBackupPolicyProvider(
             new(read.TenantId, type, resourceId),
             read.Session,
             read.CancellationToken);
-        if (destination is null || registration?.Resource.ResourceGroupId != destination.ResourceGroupId ||
-            await loadPlacements(new(read.TenantId, type, resourceId), read.Session, read.CancellationToken) is not
-                ResourceDeploymentPlanningSnapshot { Items.Count: 1 } placements)
-            return null;
+        if (destination is null || registration is null)
+            return new BackupDeclarationReferenceUnavailable();
+        if (registration.Resource.ResourceGroupId != destination.ResourceGroupId)
+            return new BackupDeclarationDestinationElsewhere();
+        if (await loadPlacements(new(read.TenantId, type, resourceId), read.Session, read.CancellationToken) is not
+            ResourceDeploymentPlanningSnapshot { Items.Count: 1 } placements)
+            return new BackupDeclarationReferenceUnavailable();
         var placement = placements.Items[0];
-        if (placement.State != ResourceDeploymentPlanningState.Active ||
-            placement.IsolationScopeId != destination.IsolationScopeId)
-            return null;
+        if (placement.State != ResourceDeploymentPlanningState.Active)
+            return new BackupDeclarationReferenceUnavailable();
+        if (placement.IsolationScopeId != destination.IsolationScopeId)
+            return new BackupDeclarationDestinationElsewhere();
         if (fence)
         {
             var write = await destinations.UpdateOneAsync(
@@ -156,18 +172,10 @@ internal sealed class DeclarativeBackupPolicyProvider(
                     ResourceRegistrationSnapshotFenced ||
                 await fencePlacements(placements, read.Session, read.CancellationToken) is not
                     ResourceDeploymentPlanningFenced)
-                return null;
+                return new BackupDeclarationReferenceUnavailable();
         }
 
-        var input = new BackupPolicyInput(
-            read.Declaration.Address.Name,
-            type.Value,
-            resourceId,
-            destinationId,
-            spec.Schedule,
-            spec.Suspended,
-            spec.RetentionDays);
-        return new(
+        return new ResolvedBackupDeclaration<BackupPolicyInput>(
             input,
             Project(input) with
             {

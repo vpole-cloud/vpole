@@ -39,6 +39,8 @@ next ([#351](https://github.com/vpole-cloud/vpole/issues/351)); both share the s
 
 The plan of a Git source warns when a policy is removed (`BackupsStop`) or moves to another destination
 (`BackupCopiesStayAfterMove`, `BackupWaitsForSchedule`). The texts are in the console, in `modules/backups/texts.ts`.
+One commit can add a destination and move a policy to it. The plan accepts it, and the run checks that the destination is in
+the group and the isolation scope of the database (`destination-in-another-scope`). A refused policy keeps its destination and archive.
 
 Day fields follow Pole's shared cron semantics. A field covering every possible day is unrestricted;
 when both day-of-month and day-of-week are restricted, either match schedules the run. The PostgreSQL

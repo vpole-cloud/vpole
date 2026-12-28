@@ -85,13 +85,16 @@ public abstract class BackupCommandTestBase(
         return database;
     }
 
-    private protected async Task SupplyKeysAsync(string secret) => Assert.IsType<SecretSaved>(
+    private protected async Task SupplyKeysAsync(
+        string secret,
+        string group = Group,
+        string? scope = Scope) => Assert.IsType<SecretSaved>(
         Assert.IsType<SecretCommandOutcome>(
                 (await SendAsync(
                     new CreateSecret(
                         Data.TenantId,
                         secret,
-                        Group,
+                        group,
                         "",
                         ["access", "secret"],
                         new SecretValues(
@@ -99,7 +102,7 @@ public abstract class BackupCommandTestBase(
                             {
                                 ["access"] = SecretLeakProbe.Marker, ["secret"] = SecretLeakProbe.Marker,
                             }),
-                        Scope))).Value)
+                        scope))).Value)
             .Value);
 
     private protected Task<Secret> SecretAsync(string name = Keys) =>
