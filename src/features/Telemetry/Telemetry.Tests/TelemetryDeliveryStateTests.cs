@@ -50,6 +50,10 @@ public sealed class TelemetryDeliveryStateTests
         Assert.Equal(
             (Failing, TelemetryDeliveryReason.DestinationError, At(30)),
             (state.Status, state.Reason, state.SinceUtc));
+
+        // A pod can stop before it reports a delivery. Two errors with hours between them are two short ones.
+        state = delivering.Observe(Retried, At(30)).Observe(Nothing, At(60)).Observe(Retried, At(9_000));
+        Assert.Equal((Delivering, At(0)), (state.Status, state.SinceUtc));
     }
 
     [Fact]

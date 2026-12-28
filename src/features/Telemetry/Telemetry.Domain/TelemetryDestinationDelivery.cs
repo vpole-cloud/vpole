@@ -43,6 +43,7 @@ public sealed record SignalDeliveryObservation(
 /// <summary>Requests that fail and are repeated, since the last delivery.</summary>
 public sealed record TelemetryRetries(
     DateTime SinceUtc,
+    DateTime LastAtUtc,
     [property: BsonRepresentation(BsonType.String)]
     TelemetryDeliveryReason? Reason
 );
@@ -64,6 +65,9 @@ public sealed record SignalDelivery(
     // The exporter waits up to 45 seconds between two attempts, and one attempt can take 10. A short error is no failure.
     private static readonly TimeSpan LongestRetries = TimeSpan.FromSeconds(90);
 
+    // Later, a delivery between them was not seen, for example because the pod stopped before it wrote the count.
+    private static readonly TimeSpan LongestSilence = TimeSpan.FromMinutes(3);
+
     public static SignalDelivery NoData { get; } = new(TelemetryDeliveryStatus.NoData, null, null, null, null);
 
     public SignalDelivery Observe(SignalDeliveryObservation seen, DateTime nowUtc)
@@ -82,7 +86,8 @@ public sealed record SignalDelivery(
             };
         if (!seen.Retried)
             return this;
-        var retries = new TelemetryRetries(Retries?.SinceUtc ?? nowUtc, seen.Reason ?? Retries?.Reason);
+        var earlier = Retries?.LastAtUtc + LongestSilence >= nowUtc ? Retries : null;
+        var retries = new TelemetryRetries(earlier?.SinceUtc ?? nowUtc, nowUtc, seen.Reason ?? earlier?.Reason);
         return (Status == TelemetryDeliveryStatus.Failing || nowUtc - retries.SinceUtc >= LongestRetries
                 ? Fail(retries.Reason ?? Reason, retries.SinceUtc)
                 : this) with

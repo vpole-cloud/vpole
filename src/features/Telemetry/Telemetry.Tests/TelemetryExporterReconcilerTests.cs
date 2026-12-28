@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
@@ -373,6 +374,29 @@ public sealed class TelemetryExporterReconcilerTests
         routes = [Route(1, "two")];
         await RunAsync();
         Assert.Equal(2, Revision());
+    }
+
+    [Fact]
+    public async Task A_state_of_another_version_does_not_stop_the_exporter()
+    {
+        routes = [Route(1, "one")];
+        await RollOutAsync();
+        cluster.Modify<V1Secret>(
+            Exporter,
+            $"{Name}-state",
+            secret =>
+            {
+                var state = JsonNode.Parse(secret.Data["state.json"])!.AsObject();
+                Assert.True(state.Remove("Denied"));
+                secret.Data["state.json"] = Encoding.UTF8.GetBytes(state.ToJsonString());
+            });
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await RollOutAsync();
+
+        Assert.Equal(2, Revision());
+        Assert.Equal([Id(1)], State().Applied.Keys);
+        Assert.Empty(State().Denied);
     }
 
     [Fact]
