@@ -215,6 +215,31 @@ public sealed class SecretCommandTests(
         Assert.Single((await SecretAsync(Requested)).Bindings);
     }
 
+    /// <summary>The Secret and the service are in one group, so only the scope keeps them apart.</summary>
+    [Fact]
+    public async Task Git_does_not_bind_a_consumer_of_another_scope()
+    {
+        var files = ConsumerManifests()
+            .Append(
+                new ManifestFile(
+                    "scope.yaml",
+                    $$"""
+                      apiVersion: gitops.vpole.cloud/v1alpha1
+                      kind: IsolationScope
+                      metadata: {name: restricted}
+                      spec: {resourceGroup: {{Group}}}
+                      """))
+            .ToArray();
+        await ApplyAsync(files);
+        Saved(await SendAsync(Creation() with { IsolationScope = "restricted" }));
+
+        Assert.Equal(
+            "BindingScopeUnavailable",
+            Assert.Single(await BindingBlockersAsync([.. files, BindingManifest(secret: Requested)])));
+
+        Assert.Empty((await SecretAsync(Requested)).Bindings);
+    }
+
     [Fact]
     public async Task A_secret_with_a_binding_is_not_deleted()
     {
