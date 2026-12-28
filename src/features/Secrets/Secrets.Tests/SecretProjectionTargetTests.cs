@@ -258,12 +258,7 @@ public sealed class SecretProjectionTargetTests
         private const string Namespace = "namespace";
         public readonly FakeKubernetesApi Api;
 
-        public readonly SecretBinding Binding = SecretBinding.Create(
-            "binding",
-            "pole/postgresql",
-            "resource",
-            new AllSecretDeployments(),
-            []);
+        public readonly SecretBinding Binding = SecretBinding.Create("binding", "pole/postgresql", "resource", []);
 
         public readonly FakeKubernetesClientProvider Provider = new();
         private readonly ServiceProvider services;

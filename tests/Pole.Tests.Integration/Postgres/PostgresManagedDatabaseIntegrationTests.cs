@@ -85,18 +85,11 @@ public sealed class PostgresManagedDatabaseIntegrationTests(
         Assert.Equal(ManagedSecretSharing.OwnerOnly, management.Sharing);
         Assert.False(credential.AllowsSharing);
         Assert.Equal(1, (await Clusters.Find(item => item.Id == host.Cluster.Id).SingleAsync()).PlanningFence);
-        Assert.IsType<SecretReferenceRejected>(
-            (await Services.GetRequiredService<PersistSecretBinding>()(
-                host.Group.TenantId,
-                credential.Id,
-                SecretBinding.Create(
-                    Id(),
-                    host.Owner.ResourceType,
-                    host.Owner.ResourceId,
-                    new AllSecretDeployments(),
-                    []),
-                Data.Actor,
-                default)).Value);
+        Assert.IsType<SecretBindingSharingDenied>(
+            credential.AddBinding(
+                    SecretBinding.Create(Id(), host.Owner.ResourceType, host.Owner.ResourceId, []),
+                    DateTime.UtcNow)
+                .Value);
         session.StartTransaction();
         var repeated = Assert.IsType<PostgresManagedDatabaseReference>(
             (await Services.GetRequiredService<ClaimPostgresManagedDatabase>()(request, session, default)).Value);

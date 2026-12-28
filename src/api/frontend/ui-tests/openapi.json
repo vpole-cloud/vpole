@@ -1178,6 +1178,7 @@
     "/api/v1/secrets": {
       "post": {
         "tags": ["Secrets"],
+        "description": "Creates a Secret with its values in the resource group with the given name. Without an isolation scope it belongs to the default scope of the group. No read returns the values.",
         "operationId": "CreateSecret",
         "parameters": [
           {
@@ -1205,7 +1206,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SecretMetadata"
+                  "$ref": "#/components/schemas/SavedSecretResponse"
                 }
               }
             }
@@ -10600,7 +10601,7 @@
         }
       },
       "AdoptionBindingView": {
-        "required": ["secret", "consumer", "usage", "targetScope"],
+        "required": ["secret", "consumer", "usage"],
         "type": "object",
         "properties": {
           "secret": {
@@ -10611,9 +10612,6 @@
           },
           "usage": {
             "type": "string"
-          },
-          "targetScope": {
-            "$ref": "#/components/schemas/AdoptionTargetScopeView"
           }
         }
       },
@@ -10712,21 +10710,6 @@
           },
           "resourceId": {
             "type": "string"
-          }
-        }
-      },
-      "AdoptionTargetScopeView": {
-        "required": ["mode", "deploymentIds"],
-        "type": "object",
-        "properties": {
-          "mode": {
-            "type": "string"
-          },
-          "deploymentIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         }
       },
@@ -13013,26 +12996,26 @@
         }
       },
       "CreateSecretBody": {
-        "required": ["resourceGroupId", "isolationScopeId", "name", "purpose", "values"],
+        "required": ["name", "resourceGroup", "purpose", "values"],
         "type": "object",
         "properties": {
-          "resourceGroupId": {
-            "type": "string"
-          },
-          "isolationScopeId": {
-            "type": "string"
-          },
           "name": {
+            "type": "string"
+          },
+          "resourceGroup": {
             "type": "string"
           },
           "purpose": {
             "type": "string"
           },
           "values": {
-            "type": "object",
+            "type": ["null", "object"],
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "isolationScope": {
+            "type": ["null", "string"]
           }
         }
       },

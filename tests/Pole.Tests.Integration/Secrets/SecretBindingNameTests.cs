@@ -75,7 +75,7 @@ public sealed class SecretBindingNameTests(
 
     private async Task<Secret> BindAsync(Secret secret, string? name)
     {
-        var binding = SecretBinding.Create(Id(), "pole/web-service", Id(), new AllSecretDeployments(), []);
+        var binding = SecretBinding.Create(Id(), "pole/web-service", Id(), []);
         var bound = secret.Bind(name is null ? binding : binding with { Name = name }, DateTime.UtcNow);
         await Secrets.ReplaceOneAsync(item => item.Id == secret.Id, bound);
         return bound;

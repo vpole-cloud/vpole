@@ -62,7 +62,6 @@ public sealed class FunctionSecretActivationKubernetesTests(
             "507f1f77bcf86cd799439052",
             FunctionResourceDeployment.ResourceType.Value,
             subject.App.Id,
-            new SelectedSecretDeployments([subject.Placement.ResourceDeploymentId]),
             ImmutableDictionary<string, string>.Empty.Add("password", "sdk-password"));
         secret = secret.Bind(binding, DateTime.UtcNow);
         var projection = SecretProjectionFactory.Create(

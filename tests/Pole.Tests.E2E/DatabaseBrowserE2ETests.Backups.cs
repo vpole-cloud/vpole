@@ -30,7 +30,8 @@ public sealed partial class DatabaseBrowserE2ETests
             // The fixture also checks native namespace ownership on cleanup if setup fails partway.
             fixture.EnableGitOpsNamespaceCleanup();
             var s3 = await fixture.CreateBackupTestStorageAsync(resources, ct);
-            var group = await CreateGroupAsync("backup-" + Guid.NewGuid().ToString("N")[..12], ct);
+            var groupName = "backup-" + Guid.NewGuid().ToString("N")[..12];
+            var group = await CreateGroupAsync(groupName, ct);
             resources.Defer("delete backup resource group", token => DeleteGroupAsync(group, token));
             var profiles = await PrepareStorageProfileAsync("pole/postgresql", ct);
             resources.Defer(
@@ -65,8 +66,7 @@ public sealed partial class DatabaseBrowserE2ETests
                 "/api/v1/secrets",
                 new
                 {
-                    name = ArchiveCredential, purpose = "Barman archive", resourceGroupId = group,
-                    isolationScopeId = scope,
+                    name = ArchiveCredential, purpose = "Barman archive", resourceGroup = groupName,
                     values = new Dictionary<string, string> { ["access"] = s3.AccessKey, ["secret"] = s3.SecretKey },
                 },
                 ct);

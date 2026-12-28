@@ -39,8 +39,7 @@ public sealed class SecretBindingConsumerCatalog
         {
             null or SecretConsumerProjectionPolicy.RuntimeBindings => true,
             SecretConsumerProjectionPolicy.DeclaredPurposeForAllDeployments
-                or SecretConsumerProjectionPolicy.ControlPlaneOnly => binding.Usage == capability.Usage &&
-                binding.Selection is AllSecretDeployments,
+                or SecretConsumerProjectionPolicy.ControlPlaneOnly => binding.Usage == capability.Usage,
             _ => throw new ArgumentOutOfRangeException(nameof(binding)),
         };
     }
@@ -53,8 +52,7 @@ public sealed class SecretBindingConsumerCatalog
         return capability?.Projection switch
         {
             null or SecretConsumerProjectionPolicy.RuntimeBindings => binding.Usage == SecretBindingUsage.Runtime,
-            SecretConsumerProjectionPolicy.DeclaredPurposeForAllDeployments => binding.Usage == capability.Usage &&
-                binding.Selection is AllSecretDeployments,
+            SecretConsumerProjectionPolicy.DeclaredPurposeForAllDeployments => binding.Usage == capability.Usage,
             SecretConsumerProjectionPolicy.ControlPlaneOnly => false,
             _ => throw new ArgumentOutOfRangeException(nameof(capability)),
         };

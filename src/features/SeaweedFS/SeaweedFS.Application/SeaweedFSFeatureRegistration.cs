@@ -28,7 +28,7 @@ public static class SeaweedFSFeatureRegistration
 {
     /// <summary>
     ///     The feature's permissions and how the Mediator finds the group of a targeted SeaweedFS instance, also by its
-    ///     resource type, so a Secret binding can target the instance as its consumer.
+    ///     resource type, so a connection can name the instance.
     /// </summary>
     public static IServiceCollection AddSeaweedFSAuthorization(this IServiceCollection services) => services
         .AddTenantPermissions(SeaweedFSPermissions.Set)

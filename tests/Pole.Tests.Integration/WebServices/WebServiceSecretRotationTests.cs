@@ -111,27 +111,17 @@ public sealed class WebServiceSecretRotationTests(
                 Body = request.Body with { Exposure = WebServiceExposureMode.Private },
             })).AssertSuccess();
         var secret = Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistCreatedSecret>()(
+            await new SecretUserCommands(Services, Data.User).CreateAsync(
                 group.TenantId,
                 group.Id,
                 group.DefaultIsolationScopeId,
                 "service-secret",
-                "test",
-                Values(FirstToken, other: "unused"),
-                Data.Actor,
-                default)).Value);
+                Values(FirstToken, other: "unused")));
         Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistSecretBinding>()(
+            await new SecretUserCommands(Services, Data.User).BindAsync(
                 group.TenantId,
                 secret.Id,
-                SecretBinding.Create(
-                    ObjectId.GenerateNewId().ToString(),
-                    WebServiceResourceDeployment.ResourceType.Value,
-                    created.WebServiceId,
-                    new AllSecretDeployments(),
-                    []),
-                Data.Actor,
-                default)).Value);
+                created.WebServiceId));
         (await Mediator.Send(
             new UpdateWebServiceRequest(
                 created.WebServiceId,
@@ -161,13 +151,11 @@ public sealed class WebServiceSecretRotationTests(
         long expectedVersion,
         string token,
         string other) => Assert.IsType<Secret>(
-        (await Services.GetRequiredService<PersistRotatedSecret>()(
+        await new SecretUserCommands(Services, Data.User).SupplyAsync(
             secret.TenantId,
             secret.Id,
             expectedVersion,
-            Values(token, other),
-            Data.Actor,
-            default)).Value);
+            Values(token, other)));
 
     private static Dictionary<string, string> Values(string token, string other) => new()
     {

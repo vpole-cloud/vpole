@@ -183,13 +183,11 @@ public sealed class PostgresDriftTests(
                 default)).Value);
         await session.CommitTransactionAsync();
         Assert.IsType<Secret>(
-            (await Services.GetRequiredService<PersistRotatedSecret>()(
+            await new SecretUserCommands(Services, Data.User).SupplyAsync(
                 sourceSecret.TenantId,
                 sourceSecret.Id,
                 sourceSecret.CurrentVersion,
-                new Dictionary<string, string> { ["password"] = "later-source-value" },
-                Data.Actor,
-                default)).Value);
+                new Dictionary<string, string> { ["password"] = "later-source-value" }));
         var versionDocuments = Fixture.Database.GetCollection<BsonDocument>("SecretVersions");
         var versionFilter = new BsonDocument { ["SecretId"] = bootstrap.CredentialId, ["Version"] = prepared.Version };
         var encryptedVersion = await versionDocuments.Find(versionFilter).SingleAsync();

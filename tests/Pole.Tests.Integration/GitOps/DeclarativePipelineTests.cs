@@ -544,15 +544,12 @@ public sealed class DeclarativePipelineCoreTests(
                 Builders<OutboxMessage>.Filter.Ne(item => item.EventType, "pole.gitops/v1/source-work-requested")));
         var secret = await Secrets.Find(Builders<Secret>.Filter.Eq(item => item.TenantId, Data.TenantId)).SingleAsync();
         Assert.IsType<SecretGitOwned>(
-            (await Services.GetRequiredService<DeleteStoredSecret>()(current.TenantId, secret.Id, Data.Actor, default))
-            .Value);
+            await new SecretUserCommands(Services, Data.User).DeleteAsync(current.TenantId, secret.Id));
         Assert.IsType<SecretGitOwned>(
-            (await Services.GetRequiredService<RemoveSecretBinding>()(
+            await new SecretUserCommands(Services, Data.User).RemoveBindingAsync(
                 current.TenantId,
                 secret.Id,
-                secret.Bindings.Single().Id,
-                Data.Actor,
-                default)).Value);
+                secret.Bindings.Single().Id));
     }
 
     [Fact]

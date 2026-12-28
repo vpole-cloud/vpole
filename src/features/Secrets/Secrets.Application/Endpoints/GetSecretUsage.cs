@@ -75,10 +75,7 @@ public sealed class GetSecretUsageHandler(
                     },
                     deployments.Where(x =>
                             consumers.GrantsProjection(binding) && x.IsolationScopeId == secret.IsolationScopeId &&
-                            x.DesiredOperation != ResourceDeploymentDesiredOperation.Delete &&
-                            (binding.Selection is AllSecretDeployments ||
-                                (binding.Selection is SelectedSecretDeployments selected &&
-                                    selected.DeploymentIds.Contains(x.DeploymentId))))
+                            x.DesiredOperation != ResourceDeploymentDesiredOperation.Delete)
                         .Select(x => x.DeploymentId)
                         .ToArray()));
         }

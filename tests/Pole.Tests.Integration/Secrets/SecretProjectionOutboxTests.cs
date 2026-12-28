@@ -189,7 +189,7 @@ public sealed class SecretProjectionOutboxTests(
             DateTime.UtcNow);
         return SecretProjectionFactory.Create(
                 secret,
-                SecretBinding.Create("binding", "pole/postgresql", "consumer", new AllSecretDeployments(), []),
+                SecretBinding.Create("binding", "pole/postgresql", "consumer", []),
                 "deployment",
                 "cell",
                 "target",

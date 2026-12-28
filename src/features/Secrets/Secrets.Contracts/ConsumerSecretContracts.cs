@@ -19,7 +19,6 @@ public enum ConsumerSecretReferenceError
     SecretBindingUnavailable,
     SecretValuesMissing,
     SecretKeyUnavailable,
-    SecretDeploymentCoverageUnavailable,
     SecretConsumerUnavailable,
 }
 
@@ -35,7 +34,6 @@ public static class ConsumerSecretReferenceErrorCodes
         ConsumerSecretReferenceError.SecretBindingUnavailable => "SecretBindingUnavailable",
         ConsumerSecretReferenceError.SecretValuesMissing => "SecretValuesMissing",
         ConsumerSecretReferenceError.SecretKeyUnavailable => "SecretKeyUnavailable",
-        ConsumerSecretReferenceError.SecretDeploymentCoverageUnavailable => "SecretDeploymentCoverageUnavailable",
         ConsumerSecretReferenceError.SecretConsumerUnavailable => "SecretConsumerUnavailable",
         _ => throw new ArgumentOutOfRangeException(nameof(reason)),
     };

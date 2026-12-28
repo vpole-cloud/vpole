@@ -147,6 +147,5 @@ public sealed class GitAdoptionCandidates(
                 metadata.Consumer.Address.Kind,
                 metadata.Consumer.Address.Name,
                 metadata.Consumer.ResourceId),
-            metadata.Usage,
-            new AdoptionTargetScopeView(metadata.TargetScope.Mode, metadata.TargetScope.DeploymentIds));
+            metadata.Usage);
 }

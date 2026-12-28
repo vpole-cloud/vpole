@@ -56,12 +56,10 @@ internal sealed class ConsumerSecretPlanningSnapshots(
                     return new ConsumerSecretReferenceUnavailable(
                         id,
                         ConsumerSecretReferenceError.SecretKeyUnavailable);
-                if (request.DeploymentIds.Count == 0 && (!consumers.AllowsBeforePlacement(request.ConsumerType) ||
-                        binding.Selection is not AllSecretDeployments) || request.DeploymentIds.Any(deployment =>
-                        !SecretProjectionAuthority.IncludesDeployment(binding.Selection, deployment)))
+                if (request.DeploymentIds.Count == 0 && !consumers.AllowsBeforePlacement(request.ConsumerType))
                     return new ConsumerSecretReferenceUnavailable(
                         id,
-                        ConsumerSecretReferenceError.SecretDeploymentCoverageUnavailable);
+                        ConsumerSecretReferenceError.SecretConsumerUnavailable);
             }
 
             if (current is not null)

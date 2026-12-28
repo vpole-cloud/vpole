@@ -15,13 +15,6 @@ internal static class SecretProjectionAuthority
         binding.Consumer.ResourceType == projection.ConsumerType &&
         binding.Consumer.ResourceId == projection.ConsumerId;
 
-    public static bool IncludesDeployment(SecretDeploymentSelection selection, string deploymentId) => selection switch
-    {
-        AllSecretDeployments => true,
-        SelectedSecretDeployments selected => selected.DeploymentIds.Contains(deploymentId),
-        _ => throw new InvalidOperationException("Unknown Secret deployment selection."),
-    };
-
     public static bool MatchesPlacement(ResourceDeploymentRuntimePlacementDto placement, SecretProjection projection) =>
         placement.DesiredOperation != ResourceDeploymentDesiredOperation.Delete &&
         placement.IsolationScopeId == projection.IsolationScopeId &&

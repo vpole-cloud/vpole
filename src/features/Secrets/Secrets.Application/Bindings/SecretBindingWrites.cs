@@ -54,10 +54,8 @@ internal sealed class SecretBindingWrites(
                 IsolationScopeId: secret.IsolationScopeId,
                 ConsumerType: type,
                 ConsumerId: binding.Consumer.ResourceId,
-                AllDeployments: binding.Selection is AllSecretDeployments,
-                DeploymentIds: binding.Selection is SelectedSecretDeployments selected
-                    ? selected.DeploymentIds.ToArray()
-                    : []),
+                AllDeployments: true,
+                DeploymentIds: []),
             session: session,
             cancellationToken: cancellationToken) is not ResourceDeploymentReferenceUnavailable
             ? consumer

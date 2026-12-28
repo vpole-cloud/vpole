@@ -50,9 +50,9 @@ internal sealed class SecretBindingAdoption(
                 SecretBindingDeclarationError.BindingPrerequisiteUnavailable);
 
         if ((secret.Management is ProviderManagedSecret owner && owner.BindingId == binding.Id) ||
-            binding.Selection is not AllSecretDeployments || secret.Id != secretId ||
-            binding.Consumer.ResourceId != consumerId || binding.Consumer.ResourceType != ConsumerType(spec).Value ||
-            binding.Usage != spec.Usage || !binding.CanBeNamed(request.Declaration.Address.Name))
+            secret.Id != secretId || binding.Consumer.ResourceId != consumerId ||
+            binding.Consumer.ResourceType != ConsumerType(spec).Value || binding.Usage != spec.Usage ||
+            !binding.CanBeNamed(request.Declaration.Address.Name))
             return SecretBindingPlanning.BindingPlanningBlocked(SecretBindingDeclarationError.ImmutableBindingChange);
 
         var named = await secrets.Find(

@@ -63,7 +63,6 @@ internal sealed class MongoCreateBoundManagedSecret(
             ObjectId.GenerateNewId().ToString(),
             request.Prepared.Owner.ResourceType,
             request.Prepared.Owner.ResourceId,
-            new AllSecretDeployments(),
             []);
         var secret = SecretFactory.CreateManaged(
             request.Prepared.SecretId,

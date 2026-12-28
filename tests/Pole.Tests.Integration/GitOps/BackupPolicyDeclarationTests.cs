@@ -33,14 +33,12 @@ public sealed class BackupPolicyDeclarationTests(
             .SingleAsync();
         var grant = Assert.Single(secret.Bindings);
         Assert.Equal(SecretBindingUsage.BackupStorage, grant.Usage);
-        var result = await Services.GetRequiredService<PersistRotatedSecret>()(
+        var result = await new SecretUserCommands(Services, Data.User).SupplyAsync(
             Data.TenantId,
             secret.Id,
             secret.CurrentVersion,
-            new Dictionary<string, string> { ["access"] = "test-id", ["secret"] = "test-key" },
-            Data.Actor,
-            default);
-        Assert.IsType<Secret>(result.Value);
+            new Dictionary<string, string> { ["access"] = "test-id", ["secret"] = "test-key" });
+        Assert.IsType<Secret>(result);
         await AssertApplied(files);
 
         var policies = Fixture.Database.GetCollection<BackupPolicy>("BackupPolicies");

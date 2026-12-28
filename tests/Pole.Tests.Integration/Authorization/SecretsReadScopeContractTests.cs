@@ -38,6 +38,8 @@ public sealed class SecretsReadScopeContractTests(
 
     protected override bool ListFiltersByResourceGroup => false;
 
+    protected override bool CreatesByGroupName => true;
+
     protected override async Task<string> SeedResourceAsync(
         string tenantId,
         string resourceGroupId,
@@ -117,8 +119,7 @@ public sealed class SecretsReadScopeContractTests(
         TenantRole.Member,
         new
         {
-            resourceGroupId,
-            isolationScopeId = ObjectId.GenerateNewId().ToString(),
+            resourceGroup = new[] { VisibleA, Hidden }.Single(group => group.Id == resourceGroupId).Name,
             name = "scoped-create",
             purpose = "tests",
             values = new Dictionary<string, string> { ["token"] = "synthetic" },
@@ -279,14 +280,13 @@ public sealed class SecretsReadScopeContractTests(
             Route,
             new
             {
-                resourceGroupId = VisibleA.Id,
-                isolationScopeId = VisibleA.DefaultIsolationScopeId,
+                resourceGroup = VisibleA.Name,
                 name,
                 purpose = "tests",
                 values = new Dictionary<string, string> { ["token"] = "synthetic" },
             });
         Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
-        var secret = (await created.Content.ReadFromJsonAsync<SecretMetadata>())!.Id;
+        var secret = (await created.Content.ReadFromJsonAsync<SavedSecretResponse>())!.Id;
         var binding = await AddBindingAsync(secret, "pole/redis", ObjectId.GenerateNewId().ToString());
 
         using (var refused = await Client.DeleteAsync($"{Route}/{name}"))
@@ -348,7 +348,6 @@ public sealed class SecretsReadScopeContractTests(
             bindingId ?? ObjectId.GenerateNewId().ToString(),
             consumerType,
             consumerId,
-            new AllSecretDeployments(),
             []);
         await Secrets.UpdateOneAsync(
             item => item.Id == secretId,

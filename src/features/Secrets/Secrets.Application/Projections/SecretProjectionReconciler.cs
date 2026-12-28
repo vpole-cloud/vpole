@@ -45,7 +45,7 @@ public sealed class SecretProjectionReconciler(
                         ResourceType: ResourceTypeId.Create(binding.Consumer.ResourceType),
                         ResourceId: binding.Consumer.ResourceId),
                     cancellationToken: ct);
-                foreach (var deployment in deployments.Where(x => Selected(secret, binding, x)))
+                foreach (var deployment in deployments.Where(x => Selected(secret, x)))
                 {
                     var placement = await loadPlacement(
                         new LoadExactResourceDeploymentRuntimePlacementRequest(
@@ -75,12 +75,9 @@ public sealed class SecretProjectionReconciler(
                 await ReconcileOneAsync(existing, true, ct);
     }
 
-    private static bool Selected(
-        Secret secret,
-        SecretBinding binding,
-        PlacementSummaryDto deployment) => deployment.IsolationScopeId == secret.IsolationScopeId &&
-        deployment.DesiredOperation != ResourceDeploymentDesiredOperation.Delete &&
-        SecretProjectionAuthority.IncludesDeployment(binding.Selection, deployment.DeploymentId);
+    private static bool Selected(Secret secret, PlacementSummaryDto deployment) =>
+        deployment.IsolationScopeId == secret.IsolationScopeId &&
+        deployment.DesiredOperation != ResourceDeploymentDesiredOperation.Delete;
 
     private async Task<SecretBinding?> CurrentBindingAsync(SecretProjection projection, CancellationToken ct)
     {
@@ -92,8 +89,6 @@ public sealed class SecretProjectionReconciler(
         if (!SecretProjectionAuthority.MatchesScope(current, projection))
             return null;
         if (!SecretProjectionAuthority.MatchesConsumer(binding, projection))
-            return null;
-        if (!SecretProjectionAuthority.IncludesDeployment(binding.Selection, projection.DeploymentId))
             return null;
         var placement = await loadPlacement(
             new LoadExactResourceDeploymentRuntimePlacementRequest(

@@ -17,7 +17,7 @@ namespace Pole.Tests.Architecture;
 public sealed class ResourceCommandBoundaryTests
 {
     /// <summary>Features whose REST and GitOps mutations are already shared.</summary>
-    private static readonly string[] Features = ["RedisServices", "SeaweedFS", "ResourceConnections"];
+    private static readonly string[] Features = ["RedisServices", "SeaweedFS", "ResourceConnections", "Secrets"];
 
     /// <summary>Endpoints of operations that only a user has: Git declares neither buckets nor credentials.</summary>
     private static readonly string[] UserOnlyEndpoints =
@@ -32,10 +32,11 @@ public sealed class ResourceCommandBoundaryTests
     /// <summary>
     ///     What an entry may be given besides its own types: a named read or planning fence, the mediator, and the shared
     ///     services that plan, authorize or record a Git operation. Anything else might change a resource, so a new
-    ///     service is added here deliberately.
+    ///     service is added here deliberately. <c>NameAdoptedSecretBinding</c> does write: it is a step inside the
+    ///     transaction of an adoption, and no user can send it.
     /// </summary>
     private const string AllowedService
-        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission)$";
+        = @"^((Load|Find|Resolve|Select|Fence)[A-Z]\w*|IMongoCollection<\w+>|IMediator|IActorContext|SeaweedFSQueries|AuthorizedNames|ITenantPermissionEvaluator|IGitOpsMutations|IGitOperationCommands|IGitLifecyclePlanGuard|MongoRunTransaction|ResourceGroupLocators|ResourceConnectionEndpointCatalog|ResourceConnectionTopologyAdmission|SecretBindingConsumerCatalog|SecretPlanningFence|NameAdoptedSecretBinding|TimeProvider)$";
 
     [Fact]
     public void Entries_change_resources_only_through_commands()

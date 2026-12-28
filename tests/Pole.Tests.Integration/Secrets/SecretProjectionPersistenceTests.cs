@@ -29,7 +29,7 @@ public sealed class SecretProjectionPersistenceTests(
 
         SecretProjection Projection(string secretId, string deploymentId) => SecretProjectionFactory.Create(
             SecretFactory.Create(secretId, tenant, "group", "scope", "name", "purpose", ["password"], now),
-            SecretBinding.Create("binding", "pole/postgresql", "resource", new AllSecretDeployments(), []),
+            SecretBinding.Create("binding", "pole/postgresql", "resource", []),
             deploymentId,
             "cell",
             "target",
@@ -75,7 +75,7 @@ public sealed class SecretProjectionPersistenceTests(
             "purpose",
             ["password"],
             DateTime.UtcNow);
-        var binding = SecretBinding.Create("binding", "pole/postgresql", "resource", new AllSecretDeployments(), []);
+        var binding = SecretBinding.Create("binding", "pole/postgresql", "resource", []);
         var desired = SecretProjectionFactory.Create(secret, binding, "deployment", "cell", "target", "namespace");
         var claim = Services.GetRequiredService<ClaimSecretProjection>();
         var complete = Services.GetRequiredService<CompleteSecretProjection>();
@@ -109,7 +109,7 @@ public sealed class SecretProjectionPersistenceTests(
             DateTime.UtcNow);
         var desired = SecretProjectionFactory.Create(
             secret,
-            SecretBinding.Create("binding", "pole/postgresql", "resource", new AllSecretDeployments(), []),
+            SecretBinding.Create("binding", "pole/postgresql", "resource", []),
             "deployment",
             "cell",
             "target",

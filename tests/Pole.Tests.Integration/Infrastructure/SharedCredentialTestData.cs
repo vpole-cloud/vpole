@@ -21,8 +21,8 @@ internal static class SharedCredentialTestData
         string ownerType,
         string ownerId)
     {
-        var owner = SecretBinding.Create(Id(), ownerType, ownerId, new AllSecretDeployments(), []);
-        var other = SecretBinding.Create(Id(), "pole/web-service", Id(), new AllSecretDeployments(), []);
+        var owner = SecretBinding.Create(Id(), ownerType, ownerId, []);
+        var other = SecretBinding.Create(Id(), "pole/web-service", Id(), []);
         var id = Id();
         var secret = SecretFactory.CreateMetadata(
                     id,

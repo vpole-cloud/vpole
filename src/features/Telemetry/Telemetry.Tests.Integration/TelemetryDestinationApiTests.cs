@@ -88,7 +88,7 @@ public sealed class TelemetryDestinationApiTests(
         await using var host = await setup.StartAsync();
         using var client = Client(host);
         var placement = await PlacementAsync(client);
-        var second = await SecretAsync(client, placement.GroupId, placement.ScopeId, "second");
+        var second = await SecretAsync(client, "second");
         var destination = await CreateAsync(client, placement, Settings(placement.SecretId));
 
         var otherKey = await UpdateAsync(client, destination.Id, 1, Settings(placement.SecretId, "other"));

@@ -66,8 +66,7 @@ binding its own name, and so does a request to the API. A binding made by anothe
 destination, carries its ID as its name. Adoption by GitOps replaces such a generated name once; a chosen name never
 changes, so a manifest adopts that binding only under the same name.
 `SecretName` is the one rule for chosen names of Secrets and bindings. It accepts neither an ID nor the generated name of
-a provider credential, so nobody can take one. Manifests and new bindings follow it; the creation of a Secret in the API
-does not yet (#349).
+a provider credential, so nobody can take one. Manifests and the API follow it.
 
 ## API and authorization
 
@@ -88,7 +87,7 @@ Every permission applies in a resource group, following the
   (`ITenantResourceByNameOperation<Secret>`). `SecretGroupLocator`
   answers 404 `secrets.not-found` outside the scope; a missing permission in the Secret's group is 403.
   Usage and projections are read through the Secret; bindings only name consumers in its group.
-  Creation declares `ITenantResourceGroupTarget`.
+  Creation names its group (`ITenantResourceGroupByNameTarget`).
 - `GET /api/v1/secret-bindings` starts from the consumer: it needs `pole/secrets.read` and the read permission
   of the consumer's type in the consumer's group. A hidden consumer is that resource's 404, like a missing one.
   The Secrets are filtered by the caller's read scope as well, although a binding never leaves its group.
@@ -114,7 +113,7 @@ Every permission applies in a resource group, following the
 
 | Method | Route                        | Behavior                                                                            |
 | ------ | ---------------------------- | ----------------------------------------------------------------------------------- |
-| POST   | `/`                          | Create from `resourceGroupId`, `isolationScopeId`, `name`, `purpose`, `values`      |
+| POST   | `/`                          | Create from `name`, `resourceGroup`, optional `isolationScope`, `purpose`, `values` |
 | GET    | `/?after=&pageSize=`         | Metadata page `{ items, nextCursor }`, default 50, maximum 200                      |
 | GET    | `/?ownerType=&ownerId=`      | The same page with only the credentials that this resource manages                  |
 | GET    | `/{id}`                      | Metadata with current version and lifecycle; its `ETag` is the version for a change |
@@ -131,9 +130,8 @@ use: `{ items: [{ secret, binding, projections }], nextCursor }`, default 50, ma
 because `bindings` is also a valid name of a Secret. An item has only the binding of that consumer, and the page of a
 web service reads it instead of the usage of every Secret.
 
-Create returns metadata (201). A change by name, also a new binding, returns the ID and the new revision (200), and a
-deletion or a removed binding 204. A missing Secret or binding is 404; duplicate names or consumers, keys in use and a
-deletion while bindings remain are 409; unavailable or foreign references are 422.
+Create returns the ID and the revision (201). A change, also a new binding, returns them too (200), and a deletion or a removed binding 204. A missing Secret or binding, or on creation a missing group, is 404; duplicate names or consumers, keys in use and a
+deletion while bindings remain are 409; other unavailable or foreign references are 422.
 
 A change by name follows the [revision conditions](../../../docs/engineering-guidelines.md#revision-conditions): with
 `If-Match`, another version is 412. Only values require it. A request without a version, or with `*`, is 428, because
@@ -152,8 +150,7 @@ consumer. A consumer has at most one binding per Secret; to change it here, remo
 `SupplySecretValues`, `DeleteSecret`, `BindSecret`, `ConfigureSecretBinding` and `RemoveSecretBinding`. A command names
 its Secret, binding and consumer; the Mediator authorizes those names, and the handler changes exactly the resources that
 were authorized. It never looks a name up again. GitOps sends the commands with the actor of its operation, and the
-endpoints send them for a user. Creation in REST still uses its own write and moves to the command next (#349); both use
-`SecretCreation`.
+endpoints send them for a user.
 
 - **Only a user supplies values.** `SupplySecretValues` is not a command that an automation actor can send, so the
   pipeline refuses it for GitOps. A manifest declares the keys, and the Secret waits for its values.
@@ -173,16 +170,14 @@ endpoints send them for a user. Creation in REST still uses its own write and mo
 
 ## Application and persistence boundaries
 
-Each endpoint owns its request, validator, closed outcome and handler. Handlers depend on named
-persistence capabilities (`LoadSecretById`, `LoadSecretPage`, `PersistCreatedSecret`,
-`PersistRotatedSecret`, `PersistSecretBinding`, `RemoveSecretBinding`, `DeleteStoredSecret`).
-Each capability has one internal Mongo implementation and returns domain values or operation-specific
+Each read endpoint owns its request, validator, closed outcome and handler, and depends on named persistence capabilities
+such as `LoadSecretById` and `LoadSecretPage`. The other endpoints only map a request to a command. Each capability has
+one internal Mongo implementation and returns domain values or operation-specific
 failures. `RemoveConsumerSecretBindings` owns retry-safe cleanup. HTTP metadata is mapped at the
 endpoint boundary; persisted domain bindings are never serialized directly as API responses.
 
 `SecretFactory` owns normalization and initial lifecycle/version/revision. Aggregate key sets,
-bindings and mappings are immutable. Deployment selection has separate `AllSecretDeployments` and
-nonempty `SelectedSecretDeployments` variants. Every new binding covers all deployments.
+bindings and mappings are immutable. A binding covers every deployment of its consumer in the Secret's isolation scope.
 
 Expected conflicts have distinct problem codes: `secrets.name-already-exists`,
 `secrets.version-changed`, `secrets.version-required`, `secrets.mapped-keys-required`, `secrets.binding-limit-reached`,

@@ -40,18 +40,7 @@ internal sealed class SecretBindingCandidates(
                 .Select(item => new DeclarationAdoptionCandidate(
                     item.Id,
                     item.HasGeneratedName ? null : item.Name,
-                    new DeclarationAdoptionBindingMetadata(
-                        related,
-                        consumer,
-                        item.Usage.ToString(),
-                        item.Selection switch
-                        {
-                            AllSecretDeployments => new DeclarationAdoptionCandidateTargetScope("All", []),
-                            SelectedSecretDeployments selected => new DeclarationAdoptionCandidateTargetScope(
-                                "Selected",
-                                selected.DeploymentIds),
-                            _ => throw new ArgumentOutOfRangeException(nameof(item.Selection)),
-                        })))
+                    new DeclarationAdoptionBindingMetadata(related, consumer, item.Usage.ToString())))
                 .ToArray(),
             bindings.Length > request.Page.PageSize);
     }

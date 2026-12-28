@@ -43,8 +43,6 @@ internal static class SecretAudit
             new TenantAuditAction(Detached, AuditVisibility.ResourceReaders, []),
         ]);
 
-    public static AuditActor User(CurrentUser user) => new AuditUserActor(user.UserId, user.Email);
-
     public static ActorAuditEntry CreatedEntry(Secret secret) => Entry(
         secret,
         Created,
@@ -104,30 +102,6 @@ internal static class SecretAudit
                 consumer?.ResourceGroupId ?? secret.ResourceGroupId),
         ],
         changes ?? []);
-
-    // The REST writes that are not commands yet record their entry with the user they were given.
-    public static AppendTenantAuditRecordRequest CreatedRecord(Secret secret, AuditActor actor) =>
-        Record(secret, CreatedEntry(secret), actor);
-
-    public static AppendTenantAuditRecordRequest RotatedRecord(
-        Secret before,
-        Secret after,
-        AuditActor actor) => Record(after, RotatedEntry(before, after), actor);
-
-    public static AppendTenantAuditRecordRequest DeletedRecord(Secret secret, AuditActor actor) =>
-        Record(secret, DeletedEntry(secret), actor);
-
-    public static AppendTenantAuditRecordRequest BindingRecord(
-        Secret secret,
-        SecretBinding binding,
-        string actionId,
-        AuditActor actor,
-        RegisteredResource? consumer) => Record(secret, BindingEntry(secret, binding, actionId, consumer), actor);
-
-    private static AppendTenantAuditRecordRequest Record(
-        Secret secret,
-        ActorAuditEntry entry,
-        AuditActor actor) => new(secret.TenantId, entry.ActionId, actor, entry.Subjects, entry.Changes);
 
     private static ActorAuditEntry Entry(
         Secret secret,

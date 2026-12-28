@@ -367,7 +367,7 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
     ],
     ['POST', '/seaweedfs/*/buckets/*/rotate-credentials', 200, () => updated(bucket)],
 
-    ['POST', '/secrets', 201, (r) => ({ ...secret, ...echo(r, 'name') })],
+    ['POST', '/secrets', 201, () => ({ id: secret.id, revision: secret.revision })],
     [
       'PUT',
       '/secrets/*/values',

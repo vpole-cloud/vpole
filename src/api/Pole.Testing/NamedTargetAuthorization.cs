@@ -39,12 +39,31 @@ public static class NamedTargetAuthorization
                 cancellationToken);
         return access switch
         {
-            ResourceGroupAccessGranted => null,
+            ResourceGroupAccessGranted => await ResolveNamedTargetsAsync(
+                (ITenantOperation)request,
+                authorizer,
+                cancellationToken),
             ResourceGroupResourceNotFound missing => new PipelineRejected(
                 new TenantResourceNotFound(missing.ResourceId, missing.Problem)),
             ResourceGroupPermissionRequired required => new PipelineRejected(
                 new TenantPermissionRequired(required.Permission)),
         };
+    }
+
+    /// <summary>
+    ///     The other resources of the operation: the resolvers of stored targets run as in production, because a handler
+    ///     relies on what they record. Only a target given by name is looked up; the permission checks stay skipped.
+    /// </summary>
+    private static async Task<PipelineRejected?> ResolveNamedTargetsAsync(
+        ITenantOperation operation,
+        ResourceGroupAuthorizer authorizer,
+        CancellationToken cancellationToken)
+    {
+        var targets = await authorizer.AdditionalTargetsAsync(operation, cancellationToken);
+        foreach (var target in targets.Where(item => item.ResourceName is not null))
+            if (Rejection(await authorizer.AuthorizeTargetAsync(operation, target, cancellationToken)) is { } refused)
+                return refused;
+        return null;
     }
 
     private static async Task<PipelineRejected?> ResolveKindsAsync(

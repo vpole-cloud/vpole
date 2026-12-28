@@ -94,7 +94,6 @@ public abstract partial class DeclarativePipelineTestBase
                         Id(),
                         FunctionResourceDeployment.ResourceType.Value,
                         function.Id,
-                        new AllSecretDeployments(),
                         []) with
                     {
                         Name = "manual-function-access",

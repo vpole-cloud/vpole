@@ -30,22 +30,10 @@ public sealed class SecretConsumerCapabilityTests
                 SecretConsumerPlacementRequirement.AllowBeforePlacement,
                 SecretConsumerValueAccess.GrantedKeys),
         ]);
-        var permitted = SecretBinding.Create(
-            "binding",
-            resourceType,
-            "resource",
-            new AllSecretDeployments(),
-            [],
-            SecretBindingUsage.BackupStorage);
+        var permitted = SecretBinding.Create("binding", resourceType, "resource", [], SecretBindingUsage.BackupStorage);
         Assert.True(catalog.GrantsProjection(permitted));
         Assert.True(catalog.AllowsBeforePlacement(type));
         Assert.False(catalog.GrantsProjection(permitted with { Usage = SecretBindingUsage.Runtime }));
-        Assert.False(
-            catalog.GrantsProjection(
-                permitted with
-                {
-                    Selection = new SelectedSecretDeployments(["one-deployment"]),
-                }));
     }
 
     [Fact]
@@ -75,13 +63,7 @@ public sealed class SecretConsumerCapabilityTests
                 SecretConsumerPlacementRequirement.LiveDeployments,
                 SecretConsumerValueAccess.ProjectionOnly),
         ]);
-        var binding = SecretBinding.Create(
-            "binding",
-            type.Value,
-            "resource",
-            new AllSecretDeployments(),
-            [],
-            SecretBindingUsage.Bootstrap);
+        var binding = SecretBinding.Create("binding", type.Value, "resource", [], SecretBindingUsage.Bootstrap);
         Assert.True(catalog.AcceptsBindingPurpose(binding));
         Assert.False(catalog.GrantsProjection(binding));
         Assert.False(catalog.GrantsReferences(binding));
@@ -101,13 +83,7 @@ public sealed class SecretConsumerCapabilityTests
                 SecretConsumerPlacementRequirement.AllowBeforePlacement,
                 SecretConsumerValueAccess.GrantedKeys),
         ]);
-        var grant = SecretBinding.Create(
-            "binding",
-            type.Value,
-            "resource",
-            new AllSecretDeployments(),
-            [],
-            SecretBindingUsage.TelemetryExport);
+        var grant = SecretBinding.Create("binding", type.Value, "resource", [], SecretBindingUsage.TelemetryExport);
         Assert.True(catalog.AcceptsBindingPurpose(grant));
         Assert.False(catalog.GrantsProjection(grant));
         Assert.True(catalog.GrantsReferences(grant));
@@ -123,17 +99,9 @@ public sealed class SecretConsumerCapabilityTests
         var type = ResourceTypeId.Create("sample/workload");
         Assert.Null(catalog.Find(type));
         Assert.False(catalog.AllowsBeforePlacement(type));
-        Assert.True(
-            catalog.GrantsProjection(
-                SecretBinding.Create("binding", type.Value, "resource", new AllSecretDeployments(), [])));
+        Assert.True(catalog.GrantsProjection(SecretBinding.Create("binding", type.Value, "resource", [])));
         Assert.False(
             catalog.GrantsProjection(
-                SecretBinding.Create(
-                    "binding",
-                    type.Value,
-                    "resource",
-                    new AllSecretDeployments(),
-                    [],
-                    SecretBindingUsage.BackupStorage)));
+                SecretBinding.Create("binding", type.Value, "resource", [], SecretBindingUsage.BackupStorage)));
     }
 }

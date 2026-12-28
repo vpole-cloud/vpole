@@ -11,6 +11,7 @@ using Pole.Features.ResourceGroups.Application.ResourceGroups;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Features.Secrets.Application.Secrets;
 using Pole.Features.Secrets.Domain;
+using Pole.Tests.Integration.Infrastructure;
 using Xunit;
 
 namespace Pole.Tests.Integration.GitOps;
@@ -40,15 +41,12 @@ public abstract partial class DeclarativePipelineTestBase
         string tenant,
         string group,
         string scope) => Assert.IsType<Secret>(
-        (await Services.GetRequiredService<PersistCreatedSecret>()(
+        await new SecretUserCommands(Services, Data.User).CreateAsync(
             tenant,
             group,
             scope,
             "manual-child",
-            "manual",
-            new Dictionary<string, string> { ["key"] = "fixture-value" },
-            Data.Actor,
-            default)).Value);
+            new Dictionary<string, string> { ["key"] = "fixture-value" }));
 
     private protected async Task CompleteManagedGroupCleanupAsync(RepositorySource owner, string runId)
     {

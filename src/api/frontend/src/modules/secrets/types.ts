@@ -27,8 +27,8 @@ export interface SecretMetadata {
 }
 
 export interface SecretInput {
-  resourceGroupId: string
-  isolationScopeId: string
+  resourceGroup: string
+  isolationScope: string
   name: string
   purpose: string
   values: Record<string, string>

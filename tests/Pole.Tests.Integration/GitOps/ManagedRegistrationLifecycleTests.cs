@@ -216,8 +216,7 @@ public sealed class ManagedRegistrationLifecycleTests(
                 item => item.Id == credential.Id,
                 credential with
                 {
-                    Bindings = credential.Bindings.Add(
-                        SecretBinding.Create(Id(), "pole/postgresql", Id(), new AllSecretDeployments(), [])),
+                    Bindings = credential.Bindings.Add(SecretBinding.Create(Id(), "pole/postgresql", Id(), [])),
                     Revision = credential.Revision + 1,
                 });
         }

@@ -33,14 +33,13 @@ public sealed class SecretAuditApiTests(
             Route,
             new
             {
-                resourceGroupId = group.Id,
-                isolationScopeId = group.DefaultIsolationScopeId,
+                resourceGroup = group.Name,
                 name = "audited",
                 purpose = "tests",
                 values = new { password = "first-value" },
             });
         await AssertStatusAsync(HttpStatusCode.Created, createdResponse);
-        var secret = (await createdResponse.Content.ReadFromJsonAsync<SecretMetadata>())!.Id;
+        var secret = (await createdResponse.Content.ReadFromJsonAsync<SavedSecretResponse>())!.Id;
 
         using var stale = await Client.SupplySecretValuesAsync("audited", "\"a.1\"", [("password", "stale-value")]);
         await AssertStatusAsync(HttpStatusCode.PreconditionFailed, stale);

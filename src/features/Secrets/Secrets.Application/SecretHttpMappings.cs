@@ -22,30 +22,10 @@ public static class SecretHttpMappings
         "secrets.name-already-exists",
         "Secret name already exists in this tenant");
 
-    public static HttpProblem MapReferenceRejected(SecretReferenceRejected _) => Problem(
-        422,
-        "secrets.reference-rejected",
-        "Secret reference is unavailable or outside its scope");
-
     public static HttpProblem MapEncryptionFailed(SecretEncryptionFailed _) => Problem(
         503,
         "secrets.encryption-unavailable",
         "Secret encryption unavailable");
-
-    public static HttpProblem MapBindingLimitReached(SecretBindingLimitReached _) => Problem(
-        409,
-        "secrets.binding-limit-reached",
-        "Secret binding limit reached");
-
-    public static HttpProblem MapConsumerAlreadyBound(SecretConsumerAlreadyBound _) => Problem(
-        409,
-        "secrets.consumer-already-bound",
-        "Consumer already has a binding to this Secret");
-
-    public static HttpProblem MapUnknownKeys(SecretUnknownKeys _) => Problem(
-        409,
-        "secrets.unknown-keys",
-        "Binding references unknown Secret keys");
 
     /// <summary>Values without the version that they replace.</summary>
     public static HttpProblem VersionRequired { get; } = Problem(
@@ -111,14 +91,17 @@ public static class SecretHttpMappings
             409,
             "secrets.sharing-denied",
             "Only its owning resource can use this credential"),
-        SecretBindingConsumerConflict => MapConsumerAlreadyBound(new SecretConsumerAlreadyBound()),
+        SecretBindingConsumerConflict => Problem(
+            409,
+            "secrets.consumer-already-bound",
+            "Consumer already has a binding to this Secret"),
         SecretBindingNameTaken => Problem(409, "secrets.binding-name-taken", "Another binding has this name"),
         UnknownSecretBindingKeys unknown => Problem(
             409,
             "secrets.unknown-keys",
             "Binding references unknown Secret keys",
             ("keys", unknown.Keys.ToArray())),
-        SecretBindingCapacityExceeded => MapBindingLimitReached(new SecretBindingLimitReached()),
+        SecretBindingCapacityExceeded => Problem(409, "secrets.binding-limit-reached", "Secret binding limit reached"),
         SecretBindingKeysInUse inUse => Problem(
             409,
             "secrets.keys-in-use",

@@ -63,7 +63,7 @@ internal sealed class SecretBindingPlanning(
             binding.Name != request.Address.Name)
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
 
-        if (!secret.AllowsSharing || binding.Selection is not AllSecretDeployments || !consumers.All.Any(item =>
+        if (!secret.AllowsSharing || !consumers.All.Any(item =>
                 item.ResourceType.Value == binding.Consumer.ResourceType && item.Usage == binding.Usage))
             return new DeclarationReadBlocked(
                 new SecretBindingDeclarationRejected(SecretBindingDeclarationError.ImmutableBindingChange));

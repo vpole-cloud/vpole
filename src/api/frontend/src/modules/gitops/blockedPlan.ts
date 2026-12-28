@@ -60,7 +60,7 @@ const sentences: Record<string, string> = {
     'The changes depend on each other in a circle. Split them into two commits.',
   GitLifecycleApprovalStale: 'The approved plan is out of date.',
   DeclarationIdentityChanged:
-    '{resource} does not match what was selected. Compare its name with its manifest in the branch.',
+    '{resource} does not fit this plan. Check its name and whether its manifest is in the branch.',
   DeclarationManagedResourceMissing:
     '{resource} no longer exists, although this source manages it.',
   DeclarationAdoptionRequired: '{resource} already exists outside this source. Adopt it first.',
