@@ -90,7 +90,8 @@ public sealed class PolicySelectorWriterTests
                 1),
             ResourceEgressRules.None with { PeerTcpPorts = [NetworkPort.Create(5432)] },
             new DeploymentTargetNetworkDestinationsDto(
-                ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto>.Empty));
+                ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto>.Empty),
+            apiServer: []);
 
         AssertWritten(policy.Spec.PodSelector.MatchLabels, Pod.ToDictionary());
         AssertWritten(Assert.Single(Assert.Single(policy.Spec.Egress).To).PodSelector.MatchLabels, Pod.ToDictionary());

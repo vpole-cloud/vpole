@@ -1,6 +1,10 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
+using System.Text.Json;
+using k8s.Autorest;
+using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 
@@ -8,7 +12,8 @@ namespace Pole.Features.ResourceDeployments.Application.Kubernetes;
 
 /// <summary>Keeps the one policy that lets a deployment's pods reach each other and the platform addresses.</summary>
 internal sealed class KubernetesResourceEgressPolicyManager(
-    KubernetesResourcePolicyWriter writer
+    KubernetesResourcePolicyWriter writer,
+    IKubernetesClientProvider kubernetesClientProvider
 )
 {
     public async Task<ReconcileResourceEgressPolicyOutcome> InvokeAsync(
@@ -16,6 +21,32 @@ internal sealed class KubernetesResourceEgressPolicyManager(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        IReadOnlyCollection<IPAddress> apiServer = [];
+        if (request.Rules is { InternetAccess: true })
+        {
+            try
+            {
+                var kubernetes = await kubernetesClientProvider.GetAsync(
+                    request.Identity.DeploymentTargetId,
+                    cancellationToken);
+                apiServer = await KubernetesApiServerAddresses.ReadAsync(kubernetes, cancellationToken);
+            }
+            catch (HttpOperationException exception) when (exception.Response?.StatusCode is HttpStatusCode.Forbidden)
+            {
+                return new ResourceEgressPolicyApiServerUnknown();
+            }
+            catch (Exception exception) when (exception is DeploymentTargetUnavailableException
+                                                  or HttpOperationException or HttpRequestException or JsonException ||
+                                              (exception is OperationCanceledException &&
+                                                  !cancellationToken.IsCancellationRequested))
+            {
+                return new ResourceEgressPolicyNotApplied(OwnershipConflict: false);
+            }
+
+            if (apiServer.Count == 0)
+                return new ResourceEgressPolicyApiServerUnknown();
+        }
+
         string? missing = null;
         var written = await writer.InvokeAsync(
             request.Identity,
@@ -31,7 +62,8 @@ internal sealed class KubernetesResourceEgressPolicyManager(
                             TargetWorkloadConfigurationRevision = target.WorkloadConfiguration.Revision,
                         },
                         request.Rules,
-                        configured),
+                        configured,
+                        apiServer),
                     AllowsTraffic: request.Rules is not null);
             },
             cancellationToken);

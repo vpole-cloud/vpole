@@ -217,6 +217,7 @@ public sealed class ResourceDeploymentTargetRoutingTests(
     [Theory]
     [InlineData(null, "KubernetesTransportFailed")]
     [InlineData("kubernetes-api", "NetworkDestinationUnavailable")]
+    [InlineData("", "KubernetesApiAddressUnavailable")]
     public async Task InfrastructureFailure_IsRetryable_AndMissingEgressStopsTheAdapter(
         string? missingDestination,
         string expectedCode)
@@ -263,9 +264,12 @@ public sealed class ResourceDeploymentTargetRoutingTests(
                 [TargetBId] = kubernetes,
             });
         var adapter = new ThrowingTransportAdapter(provider);
-        ReconcileResourceEgressPolicyOutcome egressOutcome = missingDestination is null
-            ? new ResourceEgressPolicyApplied()
-            : new ResourceEgressPolicyDestinationUnavailable(missingDestination);
+        ReconcileResourceEgressPolicyOutcome egressOutcome = missingDestination switch
+        {
+            null => new ResourceEgressPolicyApplied(),
+            "" => new ResourceEgressPolicyApiServerUnknown(),
+            _ => new ResourceEgressPolicyDestinationUnavailable(missingDestination),
+        };
         var settings = new ResourceDeploymentSettings
         {
             ClaimLeaseSeconds = 30,
