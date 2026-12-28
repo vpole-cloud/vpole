@@ -46,6 +46,7 @@ internal sealed class SecretUserCommands(
                 .Find(item => item.Id == scopeId)
                 .SingleAsync()).Name;
         return await SendAsync(
+            tenantId,
             new CreateSecret(tenantId, name, group.Name, "tests", [.. values.Keys], new SecretValues(values), scope));
     }
 
@@ -58,6 +59,7 @@ internal sealed class SecretUserCommands(
     {
         var secret = await FindAsync(secretId);
         return await SendAsync(
+            tenantId,
             new SupplySecretValues(
                 tenantId,
                 secret.Name,
@@ -84,6 +86,7 @@ internal sealed class SecretUserCommands(
             .Find(item => item.Id == webServiceId)
             .SingleAsync();
         return await SendAsync(
+            tenantId,
             new BindSecret(
                 tenantId,
                 (await FindAsync(secretId)).Name,
@@ -99,21 +102,28 @@ internal sealed class SecretUserCommands(
     {
         var secret = await FindAsync(secretId);
         return await SendAsync(
+            tenantId,
             new RemoveSecretBinding(tenantId, secret.Name, secret.Bindings.Single(item => item.Id == bindingId).Name));
     }
 
-    public async Task<object?> DeleteAsync(string tenantId, string secretId) =>
-        await SendAsync(new DeleteSecret(tenantId, (await FindAsync(secretId)).Name));
+    public async Task<object?> DeleteAsync(string tenantId, string secretId) => await SendAsync(
+        tenantId,
+        new DeleteSecret(tenantId, (await FindAsync(secretId)).Name));
 
     private Task<Secret> FindAsync(string id) => Secrets.Find(item => item.Id == id).SingleAsync();
 
-    private async Task<object?> SendAsync<TCommand>(TCommand command)
+    private async Task<object?> SendAsync<TCommand>(string tenantId, TCommand command)
         where TCommand : IMediatorRequest<SecretCommandOutcome>
     {
         await using var request = services.CreateAsyncScope();
         request.ServiceProvider
             .GetRequiredService<ActorContext>()
             .Establish(new UserActor(user.UserId, user.Email, IsPlatformAdministrator: false));
+        request.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current = new TenantContext(
+            tenantId,
+            "Test tenant",
+            TenantRole.Member,
+            ResourceGroupRoles.None);
         var result = await request.ServiceProvider
             .GetRequiredService<IMediator>()
             .Send(command, CancellationToken.None);
