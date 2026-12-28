@@ -210,6 +210,12 @@ ResourceDeployments Domain or Application types.
 Production code has no general `MongoDbContext`. Raw WebService Mongo access is limited to the
 feature persistence directory, historical migrations, and explicit integration-test helpers.
 
+## Environment variables of a pod
+
+A pod gets the variables of its configuration, its connections and telemetry. Kubernetes adds `KUBERNETES_SERVICE_*`.
+The variables that it can add for every other Service of the namespace, such as `API_SERVICE_HOST`, are turned off: use
+the DNS name of a Service.
+
 ## Pod restarts
 
 Kubernetes replaces pods when their template changes, so the template holds only what must restart them
@@ -222,7 +228,9 @@ Deployment itself. Pods restart when:
   `vpole.cloud/configuration-hash` holds a [keyed hash](../Secrets/README.md#configuration-hash) of these names and
   values;
 - someone redeploys the service or updates its image tag, also to the same tag. `RestartRevision` records this.
-  With the same tag, a node pulls the image again only for the tag `latest`: that is the Kubernetes default.
+  With the same tag, a node pulls the image again only for the tag `latest`: that is the Kubernetes default;
+- a platform administrator changes whether pods
+  [wait for their network policy](../../../docs/deployment-targets.md#the-start-of-a-pod), or the image of that wait.
 
 Changes of hostnames, exposure, tags, replicas, autoscaling, internet access or the metrics path keep the pods. A rollback or a retry
 restarts them only when the pod differs. The registry pull credential is not part of the hash, because only the node
