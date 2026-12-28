@@ -156,7 +156,8 @@ public sealed class FunctionFinishedRevisionCleanupTests
                 (_, _) => Task.FromResult(loadRevisions()),
                 new FixedKubernetesClientProvider(api.CreateClient()),
                 NullLogger<FunctionFinishedRevisionCleanup>.Instance),
-            (_, _) => Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied()));
+            (_, _) => Task.FromResult<ReconcileResourceIngressPolicyOutcome>(new ResourceIngressPolicyApplied()),
+            (_, _) => throw new XunitException("Only egress needs the telemetry destinations."));
 
     private static void AssertObjects(FakeKubernetesApi api, params FunctionRevision[] revisions)
     {

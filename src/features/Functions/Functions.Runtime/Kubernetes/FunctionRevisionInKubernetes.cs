@@ -40,7 +40,8 @@ public readonly record struct FunctionRevisionInKubernetes(
 
     public V1Deployment ToDeployment(
         FunctionAgentTrustBundle? trustBundle = null,
-        IReadOnlyDictionary<string, FunctionSecretProjection>? secretProjections = null)
+        IReadOnlyDictionary<string, FunctionSecretProjection>? secretProjections = null,
+        string? telemetryReceiverHost = null)
     {
         var selectorLabels = SelectorLabels();
         var labels = Labels();
@@ -58,7 +59,7 @@ public readonly record struct FunctionRevisionInKubernetes(
                     Protocol = "TCP",
                 },
             ],
-            Env = BuildEnvironment(trustBundle, secretProjections),
+            Env = BuildEnvironment(trustBundle, secretProjections, telemetryReceiverHost),
             Resources = new V1ResourceRequirements
             {
                 Requests = new Dictionary<string, ResourceQuantity>
@@ -152,7 +153,8 @@ public readonly record struct FunctionRevisionInKubernetes(
 
     private List<V1EnvVar> BuildEnvironment(
         FunctionAgentTrustBundle? trustBundle,
-        IReadOnlyDictionary<string, FunctionSecretProjection>? secretProjections)
+        IReadOnlyDictionary<string, FunctionSecretProjection>? secretProjections,
+        string? telemetryReceiverHost)
     {
         var environment = Revision.Spec
             .Configuration
@@ -186,6 +188,13 @@ public readonly record struct FunctionRevisionInKubernetes(
                 Placement.ResourceDeploymentId).ToEnvironment(
                 Revision.Spec.Configuration.EnvironmentVariables,
                 Revision.Spec.Configuration.SecretReferences.Keys));
+        if (telemetryReceiverHost is not null)
+            environment =
+            [
+                .. new WorkloadOtlpEnvironment(telemetryReceiverHost, Placement.ResourceDeploymentId).AddTo(
+                    environment,
+                    new Dictionary<string, string>()),
+            ];
         environment.AddRange(
         [
             Env("ASPNETCORE_URLS", $"http://+:{AgentPort}"),

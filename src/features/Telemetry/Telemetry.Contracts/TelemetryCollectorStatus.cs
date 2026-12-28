@@ -18,6 +18,12 @@ public enum TelemetryCollectorProblem
     /// <summary>The cluster settings have no network source for the collector.</summary>
     NetworkSourceMissing,
 
+    /// <summary>
+    ///     The cluster settings have no pod destination for the receiver, so user applications cannot send OTLP. Logs and
+    ///     managed metrics arrive without it.
+    /// </summary>
+    NetworkDestinationMissing,
+
     /// <summary>Nobody has attested that the cluster enforces NetworkPolicies, so vPole does not start the exporter.</summary>
     NetworkPolicyNotEnforced,
 

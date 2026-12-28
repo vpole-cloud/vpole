@@ -45,8 +45,11 @@ public sealed class WorkloadOtlpEnvironmentTests
         var environment = Otlp.AddTo([Reference("OTHER"), headers], new Dictionary<string, string>());
 
         Assert.Equal(
-            ["OTHER", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_ENDPOINT", "VPOLE_OTEL_EXPORTER_OTLP_HEADERS",
-                "OTEL_EXPORTER_OTLP_HEADERS"],
+            [
+                "OTHER", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_ENDPOINT",
+                "VPOLE_OTEL_EXPORTER_OTLP_HEADERS",
+                "OTEL_EXPORTER_OTLP_HEADERS"
+            ],
             environment.Select(variable => variable.Name));
         Assert.Same(headers.ValueFrom, environment[3].ValueFrom);
         Assert.Null(environment[4].ValueFrom);
@@ -58,7 +61,8 @@ public sealed class WorkloadOtlpEnvironmentTests
     {
         IReadOnlyList<V1EnvVar> referenced = [Reference("OTEL_EXPORTER_OTLP_ENDPOINT")];
 
-        Assert.Empty(Add(("OTEL_EXPORTER_OTLP_ENDPOINT", "https://otlp.example.com"), ("OTEL_EXPORTER_OTLP_HEADERS", "a=b")));
+        Assert.Empty(
+            Add(("OTEL_EXPORTER_OTLP_ENDPOINT", "https://otlp.example.com"), ("OTEL_EXPORTER_OTLP_HEADERS", "a=b")));
         Assert.Same(referenced, Otlp.AddTo(referenced, new Dictionary<string, string>()));
     }
 

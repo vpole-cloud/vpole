@@ -53,6 +53,8 @@ public sealed class TelemetryCollectorInspection(
                 DeploymentTargetPodNetworkSourceDto;
         if (collector is null)
             problems.Add(TelemetryCollectorProblem.NetworkSourceMissing);
+        if (target.WorkloadConfiguration.NetworkDestinations.TelemetryReceiverHost() is null)
+            problems.Add(TelemetryCollectorProblem.NetworkDestinationMissing);
         if (target.NetworkPolicy.Readiness != NetworkPolicyReadiness.EnforcementAttested)
             problems.Add(TelemetryCollectorProblem.NetworkPolicyNotEnforced);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);

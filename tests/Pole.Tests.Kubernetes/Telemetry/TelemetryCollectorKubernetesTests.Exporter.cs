@@ -363,7 +363,13 @@ public sealed partial class TelemetryCollectorKubernetesTests
                 ImmutableDictionary<string, string>.Empty
                     .Add("app.kubernetes.io/instance", release)
                     .Add("app.kubernetes.io/component", "agent"),
-                DeploymentTargetNetworkDestinationsDto.None)),
+                new DeploymentTargetNetworkDestinationsDto(
+                    ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto>.Empty.Add(
+                        DeploymentTargetNetworkDestinationsDto.TelemetryCollectorName,
+                        new DeploymentTargetPodNetworkDestinationDto(
+                            collector,
+                            ImmutableDictionary<string, string>.Empty.Add("app", "receiver"),
+                            [4317, 4318]))))),
         new Clients(Kubernetes),
         Options.Create(ExporterOptions(export)),
         new RuntimeCellNamespaceNameGenerator(new KubernetesOptions { NamespaceNamePrefix = CellPrefix }).Prefix,

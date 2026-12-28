@@ -456,8 +456,8 @@ public sealed class TelemetryExporterReconcilerTests
         (readiness, installed) = (NetworkPolicyReadiness.EnforcementRequired, false);
         Assert.Equal(
             [
-                TelemetryCollectorProblem.NetworkSourceMissing, TelemetryCollectorProblem.NetworkPolicyNotEnforced,
-                TelemetryCollectorProblem.ExporterNotStarted,
+                TelemetryCollectorProblem.NetworkSourceMissing, TelemetryCollectorProblem.NetworkDestinationMissing,
+                TelemetryCollectorProblem.NetworkPolicyNotEnforced, TelemetryCollectorProblem.ExporterNotStarted,
             ],
             (await InspectAsync()).Problems);
 
@@ -482,7 +482,9 @@ public sealed class TelemetryExporterReconcilerTests
         SeedChart(TelemetryCollectorInspection.ChartVersion, "test-pole", ready: 3);
         routes = [Route(1, "one"), Route(2, "line\n")];
         await RunAsync();
-        Assert.Equal([TelemetryCollectorProblem.ExporterNotReady, TelemetryCollectorProblem.DestinationsLeftOut], (await InspectAsync()).Problems);
+        Assert.Equal(
+            [TelemetryCollectorProblem.ExporterNotReady, TelemetryCollectorProblem.DestinationsLeftOut],
+            (await InspectAsync()).Problems);
         await RollOutAsync();
         var after = await InspectAsync();
         Assert.Equal([TelemetryCollectorProblem.DestinationsLeftOut], after.Problems);
@@ -752,7 +754,15 @@ public sealed class TelemetryExporterReconcilerTests
                             Collector,
                             ImmutableDictionary<string, string>.Empty.Add("app", "agent")))
                     : ImmutableDictionary<string, DeploymentTargetNetworkSourceDto>.Empty),
-            DeploymentTargetNetworkDestinationsDto.None),
+            installed
+                ? new DeploymentTargetNetworkDestinationsDto(
+                    ImmutableDictionary<string, DeploymentTargetNetworkDestinationDto>.Empty.Add(
+                        DeploymentTargetNetworkDestinationsDto.TelemetryCollectorName,
+                        new DeploymentTargetPodNetworkDestinationDto(
+                            Collector,
+                            ImmutableDictionary<string, string>.Empty.Add("app", "receiver"),
+                            [4317, 4318])))
+                : DeploymentTargetNetworkDestinationsDto.None),
         1,
         enabled,
         true,

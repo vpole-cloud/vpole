@@ -101,7 +101,8 @@ public sealed class TelemetryExporterServiceTests(
         var labels = new Dictionary<string, string> { ["app.kubernetes.io/name"] = "vpole-telemetry" };
         V1ObjectMeta Metadata(string name) => new() { Name = name, NamespaceProperty = Collector, Labels = labels };
         cluster.Seed(new V1DaemonSet { Metadata = Metadata("agent"), Spec = new V1DaemonSetSpec() });
-        cluster.Seed(new V1Deployment { Metadata = Metadata("receiver"), Spec = new V1DeploymentSpec { Replicas = 2 } });
+        cluster.Seed(
+            new V1Deployment { Metadata = Metadata("receiver"), Spec = new V1DeploymentSpec { Replicas = 2 } });
     }
 
     private async Task<TelemetryExporterSchedule> WaitAsync(Func<TelemetryExporterSchedule, bool> reached)

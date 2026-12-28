@@ -133,6 +133,27 @@ own Prometheus: without the chart in that namespace, vPole only opens the ports.
 The policy selects all pods of the deployment, so the four SeaweedFS ports are open on every SeaweedFS pod. The internal
 PostgreSQL cluster of a replicated SeaweedFS does not listen on them, and its own metrics port stays closed.
 
+The network destination `telemetry/collector` names the pods that take OTLP, which are the receiver of the same chart:
+
+```json
+"telemetry/collector": {
+    "Namespace": "vpole-telemetry",
+    "PodLabels": {
+        "app.kubernetes.io/instance": "vpole-telemetry",
+        "app.kubernetes.io/component": "receiver"
+    },
+    "Ports": [4317, 4318]
+}
+```
+
+It must be a pod destination, because vPole takes the namespace of the receiver from it. With it:
+
+- Web services and functions get the [variables](../src/features/WebServices/README.md#metrics-and-opentelemetry) that send
+  OTLP to the receiver. **Each web service restarts once** when you add, move or remove the destination. A function gets
+  them with its next revision.
+- The way to these ports opens only for a web service or function with an effective telemetry destination, up to about five
+  minutes after it gets one. It closes in the same way.
+
 Without the source, vPole creates no such policy, and deployments work as before. When you add, change or remove the
 source, each running deployment follows with its next regular check, after about five minutes. A removed source is
 therefore not cut off at once.
@@ -156,6 +177,7 @@ Cilium policy.
 | `kubernetes-api`            | CloudNativePG inside PostgreSQL and replicated SeaweedFS pods                           | These resources are not applied and report a reason |
 | `backup-storage`            | PostgreSQL backups and restores                                                         | Backups cannot reach their storage                  |
 | `cluster-dns`               | Every workload, in addition to the `kube-dns` pods in `kube-system`                     | Only the `kube-dns` pods are reachable              |
+| `telemetry/collector`       | Web services and functions with a [telemetry destination](#telemetry-collector)         | Their OTLP is not collected                         |
 | `telemetry-endpoint/<name>` | The [telemetry exporter](../infrastructure/telemetry-collector/README.md#exporter) only | It reaches only public IPv4 addresses               |
 
 A `telemetry-endpoint/` address is open to every tenant: any of them can create a telemetry destination with it. Name only

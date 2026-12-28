@@ -59,3 +59,18 @@ public sealed record EffectiveTelemetryDestination(
 public delegate Task<IReadOnlyList<EffectiveTelemetryDestination>> LoadEffectiveTelemetryDestinations(
     LoadEffectiveTelemetryDestinationsRequest request,
     CancellationToken cancellationToken = default);
+
+public static class EffectiveTelemetryDestinationExtensions
+{
+    /// <summary>Whether the telemetry of this one resource goes anywhere now.</summary>
+    public static async Task<bool> HasDestinationAsync(
+        this LoadEffectiveTelemetryDestinations load,
+        string tenantId,
+        ResourceTypeId resourceType,
+        string resourceId,
+        CancellationToken cancellationToken = default) => (await load(
+        new LoadEffectiveTelemetryDestinationsRequest(
+            tenantId,
+            [new TelemetryResourceIdentity(resourceType, resourceId)]),
+        cancellationToken)).Any(result => result.Delivery is TelemetryDelivered);
+}

@@ -261,9 +261,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                         }),
                     ct));
 
-        var uidsOfA = podsOfA.Concat(withoutProof)
-            .Select(pod => pod.Metadata.Uid)
-            .ToHashSet(StringComparer.Ordinal);
+        var uidsOfA = podsOfA.Concat(withoutProof).Select(pod => pod.Metadata.Uid).ToHashSet(StringComparer.Ordinal);
         string[] sentOverOtlp = ["logs/forged", "metrics/forged", "traces/forged"];
         string[] gathered =
             ["logs/stdout", "metrics/scraped", "metrics/container.cpu.time", "metrics/container.memory.working_set"];
@@ -316,7 +314,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         var final = await WaitForAsync(
             Fact.EveryRecordArrived,
             state => streams.All(item => state.Finals.TryGetValue(item.Stream[2..].Replace('/', '.'), out var sent) &&
-                state.Numbers.TryGetValue(item.Stream, out var numbers) && numbers.Unique == sent &&
+                    state.Numbers.TryGetValue(item.Stream, out var numbers) && numbers.Unique == sent &&
                     numbers.Last == sent - 1) &&
                 withoutProof.All(pod => state.Finals.ContainsKey($"stream.{pod.Metadata.Name}")),
             ct);
@@ -599,8 +597,9 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         string? sink)
     {
         var environment = new Dictionary<string, string> { ["NAME"] = name, ["FORGED"] = claims };
-        foreach (var variable in new WorkloadOtlpEnvironment(receiver, workload.DeploymentId)
-                     .AddTo([], new Dictionary<string, string>()))
+        foreach (var variable in new WorkloadOtlpEnvironment(receiver, workload.DeploymentId).AddTo(
+                     [],
+                     new Dictionary<string, string>()))
             environment[variable.Name] = variable.Value;
         if (sink is not null)
             environment["SINK"] = sink;

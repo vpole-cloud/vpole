@@ -7,6 +7,7 @@ using Pole.Features.Functions.Application.Revisions;
 using Pole.Features.Functions.Domain;
 using Pole.Features.Functions.Runtime.Kubernetes;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.Telemetry.Contracts;
 using Pole.Tests.Integration.ResourceDeployments;
 using Xunit;
 using Xunit.Sdk;
@@ -42,7 +43,8 @@ public sealed class FunctionResourceDeploymentAdapterTests
                 requests.Add(request);
                 return Task.FromResult<ReconcileResourceIngressPolicyOutcome>(
                     policyFailure ? new ResourceIngressPolicyUnavailable() : new ResourceIngressPolicyApplied());
-            });
+            },
+            (_, _) => throw new XunitException("Deletion needs no telemetry destinations."));
 
         var result = await subject.DeleteAsync(Context());
 
@@ -88,11 +90,38 @@ public sealed class FunctionResourceDeploymentAdapterTests
             (_, _) => Task.FromResult(references),
             null!,
             null!,
-            (_, _) => throw new XunitException("Resolving egress must not write ingress policies."));
+            (_, _) => throw new XunitException("Resolving egress must not write ingress policies."),
+            (_, _) => Task.FromResult<IReadOnlyList<EffectiveTelemetryDestination>>([]));
 
         Assert.Equal(
             ResourceEgressRules.None with { InternetAccess = expected },
             await subject.ResolveEgressAsync(Context()));
+    }
+
+    [Fact]
+    public async Task Egress_OpensTheCollectorWithATelemetryDestination()
+    {
+        IResourceDeploymentAdapter subject = new FunctionResourceDeploymentAdapter(
+            (
+                _, _,
+                _) => Task.FromResult<FunctionApp?>(App()),
+            (_, _) => throw new XunitException("Resolving egress must not load every revision."),
+            (_, _) => Task.FromResult(new FunctionAppRevisionReferences(null, null, null)),
+            null!,
+            null!,
+            (_, _) => throw new XunitException("Resolving egress must not write ingress policies."),
+            (request, _) => Task.FromResult<IReadOnlyList<EffectiveTelemetryDestination>>(
+            [
+                new EffectiveTelemetryDestination(
+                    Assert.Single(request.Resources),
+                    GroupId,
+                    new TelemetryDelivered(
+                        "destination",
+                        new DeliveredTelemetrySignals(true, false, false),
+                        TelemetryDeliverySource.ResourceGroup)),
+            ]));
+
+        Assert.Equal(["telemetry/collector"], (await subject.ResolveEgressAsync(Context())).OptionalDestinations);
     }
 
     private static FunctionApp App() => FunctionAppFactory.Create(

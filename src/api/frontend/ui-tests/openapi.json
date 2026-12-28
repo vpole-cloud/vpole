@@ -20942,6 +20942,7 @@
           "ClusterNotConfigured",
           "ClusterDisabled",
           "NetworkSourceMissing",
+          "NetworkDestinationMissing",
           "NetworkPolicyNotEnforced",
           "ClusterUnavailable",
           "ChartNotInstalled",
@@ -20950,6 +20951,7 @@
           "CertificatesMissing",
           "AgentNotReady",
           "ReceiverNotReady",
+          "ExporterNotStarted",
           "ExporterNetworkOpen",
           "ExporterNotReady",
           "DestinationsLeftOut"

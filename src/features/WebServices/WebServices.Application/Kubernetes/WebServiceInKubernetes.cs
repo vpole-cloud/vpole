@@ -69,6 +69,7 @@ public sealed record WebServiceResourceDeploymentMetadata(
 /// <param name="ConfigurationHash">
 ///     Keyed hash of the values that the pod loads by reference, so a new value restarts it. Null without such values.
 /// </param>
+/// <param name="TelemetryReceiverHost">Null when the operator has not opened the way to the telemetry collector.</param>
 public readonly record struct WebServiceInKubernetes(
     WebService WebService,
     string Namespace,
@@ -76,7 +77,8 @@ public readonly record struct WebServiceInKubernetes(
     ResourceDeploymentComputeConfiguration ComputeConfiguration,
     int FixedReplicas,
     WorkloadIdentityLabels PlacementIdentity,
-    string? ConfigurationHash
+    string? ConfigurationHash,
+    string? TelemetryReceiverHost
 )
 {
     public const string RevisionAnnotation = PoleMetadataKeys.Prefix + "revision";
@@ -138,7 +140,8 @@ public readonly record struct WebServiceInKubernetes(
             computeConfiguration,
             fixedReplicas,
             placementIdentity,
-            ConfigurationHash: null);
+            ConfigurationHash: null,
+            TelemetryReceiverHost: null);
     }
 
     private Dictionary<string, string> IdentityLabels() => PlacementIdentity.ToDictionary();
@@ -211,6 +214,11 @@ public readonly record struct WebServiceInKubernetes(
                 .SequenceEqual(ResolvedEnvironment.Select(item => item.Name).Order(StringComparer.Ordinal)))
             throw new InvalidOperationException(
                 "Logical dependency references must be resolved without environment name collisions before rendering.");
+        IReadOnlyList<V1EnvVar> environment =
+        [
+            .. ResolvedEnvironment,
+            .. TelemetryIdentity.ToEnvironment(WebService.Spec.Config.EnvironmentVariables, expectedNames),
+        ];
         // Non-root images can still listen on ports below 1024, regardless of the container runtime's default.
         var podSecurity = RestrictedPodSecurity.Pod();
         podSecurity.Sysctls = [new V1Sysctl { Name = "net.ipv4.ip_unprivileged_port_start", Value = "0" }];
@@ -239,11 +247,7 @@ public readonly record struct WebServiceInKubernetes(
                         },
                     ],
                     // These entries win over the ConfigMap, so they must leave out what the user has set there.
-                    Env =
-                    [
-                        .. ResolvedEnvironment,
-                        .. TelemetryIdentity.ToEnvironment(WebService.Spec.Config.EnvironmentVariables, expectedNames)
-                    ],
+                    Env = [.. WithTelemetryReceiver(environment)],
                     StartupProbe = WebService.Spec.Probes.Startup.ToV1Probe(),
                     LivenessProbe = WebService.Spec.Probes.Liveness.ToV1Probe(),
                     ReadinessProbe = WebService.Spec.Probes.Readiness.ToV1Probe(),
@@ -255,6 +259,13 @@ public readonly record struct WebServiceInKubernetes(
         ComputeConfiguration.ToKubernetesCompute().ApplyTo(podSpec);
         return podSpec;
     }
+
+    private IReadOnlyList<V1EnvVar> WithTelemetryReceiver(IReadOnlyList<V1EnvVar> environment) =>
+        TelemetryReceiverHost is null
+            ? environment
+            : new WorkloadOtlpEnvironment(TelemetryReceiverHost, PlacementIdentity.ResourceDeploymentId).AddTo(
+                environment,
+                WebService.Spec.Config.EnvironmentVariables);
 
     /// <summary>
     ///     Declares each numeric target port once per protocol. A named target port has no number to declare. The metrics
