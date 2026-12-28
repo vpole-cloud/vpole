@@ -175,20 +175,23 @@ time that vPole reached the exporter; when it is old, so is the state.
 | `RequestRefused`        | The destination refuses the data. Check the path of the endpoint, the protocol and the limits of the destination |
 | `Unknown`               | The delivery fails for a reason that vPole does not know. Check the destination, or ask a platform administrator |
 
-- `RequestRefused` includes an answer that accepts only a part of a request: the rest is lost.
+- `RequestRefused` includes an answer that accepts only a part of a request: the rest is lost. An answer that accepts
+  everything and has a warning is a delivery.
 - `AddressNotAllowed` is a guess. A connection that the network policy closes looks like no answer, so vPole then resolves the
   name itself and compares the addresses with the policy. The cluster can resolve a name differently; the policy decides alone.
 - A destination that the exporter had to leave out is `Unknown`.
 - A destination can misreport its own reason, but only within this list.
 - The exporter writes differences and not totals, so its restart is neither a success nor a failure.
+- Kubernetes returns only the newest file of a log. When destinations answer with much text, that file can be replaced before
+  vPole has read it. The states then change later, with the next lines.
 
 Who may see the service but not its destination gets the state without the reason.
 
 `droppedWithoutHeader` in the answer for a service counts, for each signal, the data that the receiver dropped because the
 [header of vPole](../../../infrastructure/telemetry-collector/README.md#identity) was missing, with the first and the last time.
 It is null one hour after the last time. A restart of the receiver keeps what vPole has read and loses at most the last 15
-seconds. vPole keeps 1,000 such services of all tenants together, so with more of them some are not shown. Their IDs are never
-in vPole's own metrics.
+seconds. vPole keeps 100 such services of each tenant, so with more of them some are not shown. A few requests that arrive at
+the same moment can be missing in a count. The IDs of these services are never in vPole's own metrics.
 
 ## GitOps
 

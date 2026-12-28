@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A workload of the collector tests. It claims the identity in FORGED and numbers the records it sends."""
 import http.server
+import itertools
 import json
 import os
 import threading
@@ -30,8 +31,13 @@ def send(signal, kind, scoped):
         return response.status == 200
 
 
+hour = 3_600 * 10 ** 9
+# With ODD_TIMES as from an application that chooses them: always the same one, an old one and one in the future.
+odd = itertools.cycle([time.time_ns(), time.time_ns() - hour, time.time_ns() + 10_000 * hour])
+
+
 def log(*bodies):
-    now = str(time.time_ns())
+    now = str(next(odd) if "ODD_TIMES" in os.environ else time.time_ns())
     return send("logs", "Logs", {"logRecords": [
         {"timeUnixNano": now, "body": {"stringValue": body}, "attributes": values(forged)} for body in bodies]})
 
@@ -60,13 +66,17 @@ def attempt(action):
 
 
 class Metrics(http.server.BaseHTTPRequestHandler):
+    scrapes = 0
+
     def do_GET(self):
         if self.path != "/custom":
             self.send_response(302)
             self.send_header("location", "/custom")
             self.end_headers()
             return
-        claims = ",".join(f'"{key}"="{value}"' for key, value in forged.items())
+        Metrics.scrapes += 1
+        claims = ",".join([f'"{key}"="{value}"' for key, value in forged.items()] +
+                          [f'"label_{index}"="x"' for index in range(int(os.environ.get("LABELS", 0)))])
         self.send_response(200)
         self.send_header("content-type", "text/plain; version=1.0.0; escaping=allow-utf-8")
         self.end_headers()
@@ -116,6 +126,7 @@ def lines():
         time.sleep(0.05)
     finish("stdout", count)
     finish("long", long)
+    finish("scrapes", Metrics.scrapes)
 
 
 if sink:

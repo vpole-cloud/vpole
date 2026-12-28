@@ -160,6 +160,8 @@ public sealed class TelemetryExporterImageTests
                 new(false, false, true, TelemetryDeliveryFailure.CertificateNotTrusted)),
             ("http://127.0.0.1:9", TelemetryDestinationProtocol.Grpc,
                 new(false, false, true, TelemetryDeliveryFailure.NoAnswer)),
+            // The same message in the log, but nothing was refused.
+            ("http://127.0.0.1:9000/warning", TelemetryDestinationProtocol.HttpProtobuf, new(true, false, false, null)),
         ];
         var configuration = TelemetryExporterConfiguration.Create(
             cases.Select((item, index) => new TelemetryExporterDestination(
@@ -274,7 +276,9 @@ public sealed class TelemetryExporterImageTests
                                   path=${path#/}
                                   status=${path%%/*}
                                   type='Content-Type: application/x-protobuf'
-                                  if [ "$status" = partial ]; then
+                                  if [ "$status" = warning ]; then
+                                    printf 'HTTP/1.1 200 OK\r\n%s\r\nContent-Length: 5\r\nConnection: close\r\n\r\n\012\003\022\001x' "$type"
+                                  elif [ "$status" = partial ]; then
                                     printf 'HTTP/1.1 200 OK\r\n%s\r\nContent-Length: 4\r\nConnection: close\r\n\r\n\012\002\010\001' "$type"
                                   else
                                     printf 'HTTP/1.1 %s Answer\r\n%s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n' "$status" "$type"

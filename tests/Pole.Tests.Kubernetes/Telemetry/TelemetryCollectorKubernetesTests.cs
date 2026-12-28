@@ -230,6 +230,20 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 Environment("a-internal", a, receiver, claimedByA, sink)),
             ct);
         podsOfA.Add(internalPart);
+        // It has more labels than the agent takes, beside a-0 on the same node.
+        var overLimit = await CreatePodAsync(
+            cellA,
+            Pod(
+                "a-over-limit",
+                a,
+                "workload.py",
+                nodes[0],
+                new Dictionary<string, string>(Environment("a-over-limit", a, receiver, claimedByA, sink))
+                {
+                    ["LABELS"] = "31",
+                }),
+            ct);
+        podsOfA.Add(overLimit);
         // Neither has an identity: one has no labels, the other claims them outside a namespace of the tenant.
         await CreatePodAsync(
             NamespaceName,
@@ -258,6 +272,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                         new Dictionary<string, string>(Environment(name, a, receiver, claimedByA, sink))
                         {
                             ["OTEL_EXPORTER_OTLP_HEADERS"] = headers,
+                            ["ODD_TIMES"] = "1",
                         }),
                     ct));
 
@@ -315,7 +330,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             Fact.EveryRecordArrived,
             state => streams.All(item => state.Finals.TryGetValue(item.Stream[2..].Replace('/', '.'), out var sent) &&
                     state.Numbers.TryGetValue(item.Stream, out var numbers) && numbers.Unique == sent &&
-                    numbers.Last == sent - 1) &&
+                    numbers.Last == sent - 1) && state.Finals.ContainsKey("scrapes.a-over-limit") &&
                 withoutProof.All(pod => state.Finals.ContainsKey($"stream.{pod.Metadata.Name}")),
             ct);
         Record(Fact.RecordsWithoutProof, withoutProof.Sum(pod => final.Finals[$"stream.{pod.Metadata.Name}"]));
@@ -327,6 +342,11 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             pod => Assert.All(
                 [.. sentOverOtlp, "logs/stream"],
                 kind => Assert.Equal(0, final.Count("a", pod.Metadata.Uid, kind))));
+        // The agent has asked for the metrics, but took none of them. All others go on.
+        Record(Fact.ScrapesOverLimit, final.Finals["scrapes.a-over-limit"]);
+        Assert.True(final.Finals["scrapes.a-over-limit"] > 0);
+        Assert.Equal(0, final.Count("a", overLimit.Metadata.Uid, "metrics/scraped"));
+        Assert.True(final.Count("a", overLimit.Metadata.Uid, "logs/stdout") > 0);
         await WaitForDroppedAsync(
             collector,
             new TelemetrySender(a.TenantId, a.ResourceId),
@@ -992,6 +1012,12 @@ public sealed partial class TelemetryCollectorKubernetesTests(
 
         /// <summary>What the receivers say about <see cref="RecordsWithoutProof" />, with the other data of these pods.</summary>
         DroppedRecordsInLog = 37,
+
+        /// <summary>Answers of a pod with more labels than the agent takes.</summary>
+        ScrapesOverLimit = 38,
+
+        /// <summary>Destinations that deliver after a corrected credential and a moved service.</summary>
+        DeliveryStatesAfterChange = 39,
     }
 
     [Flags]

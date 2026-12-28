@@ -95,12 +95,16 @@ public sealed class TelemetryDeliveryReaderTests
                      Message(Retry, 3, "logs", "context deadline exceeded"),
                      Message("Exporting failed. Rejecting data.", 3, "logs", "sending queue is full"),
                      Message("Partial success response", 4, "traces", null),
+                     // A warning, and nothing was refused.
+                     Message("Partial success response", 5, "logs", null, 0),
+                     Message("Partial success response", 6, "logs", null, 2),
                      // Not lost: the queue is on the volume.
                      Message(Drop, 5, "logs", "interrupted due to shutdown: context deadline exceeded"),
                      Message("Initializing new persistent queue", 5, "logs", null),
                      // What somebody else could write, and what is cut off.
                      $"evil otelcol_exporter_sent_log_records{{exporter=otlp_http/{Id(5)}}} 15",
                      Message(Drop, 5, "logs", "rpc error: code = Unauthenticated desc = no")[..^9],
+                     $"otelcol_exporter_sent_log_records{{exporter=otlp_http/{Id(5)}}} 15\"}}",
                      Message(Drop, 5, "logs", "x").Replace(Id(5), "nop", StringComparison.Ordinal),
                      "otelcol_exporter_sent_log_records{exporter=otlp_http/x} 15", "\t\t\t\t", "",
                  ])
@@ -124,6 +128,9 @@ public sealed class TelemetryDeliveryReaderTests
         Assert.Equal(
             new TelemetrySignalObservation(false, true, false, TelemetryDeliveryFailure.RequestRefused),
             log.Find(Id(4), TelemetrySignalKind.Traces));
+        Assert.Equal(
+            new TelemetrySignalObservation(false, true, false, TelemetryDeliveryFailure.RequestRefused),
+            log.Find(Id(6), TelemetrySignalKind.Logs));
         Assert.Null(log.Find(Id(5), TelemetrySignalKind.Logs));
     }
 
@@ -173,6 +180,34 @@ public sealed class TelemetryDeliveryReaderTests
             second.Destinations[Id(1)]);
         Assert.Empty(second.Dropped);
         Assert.Equal(first.ReadUntil, second.ReadUntil);
+    }
+
+    [Fact]
+    public async Task A_line_from_the_future_hides_no_later_one()
+    {
+        await SeedExporterAsync(state => state, Id(1));
+        SeedPod(exporter, "new-0", "new", $"otelcol_exporter_sent_log_records{{exporter=otlp_http/{Id(1)}}} 1");
+        cluster.Modify<V1Pod>(
+            exporter,
+            "new-0",
+            pod => pod.Status.StartTime = new DateTime(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc));
+
+        var observation = Assert.IsType<TelemetryDeliveryObservation>(await ReadAsync());
+
+        Assert.False(((RunningTelemetryDestination)observation.Destinations[Id(1)]).Logs!.Delivered);
+        Assert.True(Assert.Single(observation.ReadUntil).Value <= clock.GetUtcNow().UtcDateTime);
+    }
+
+    [Fact]
+    public async Task A_long_line_is_cut_and_the_next_one_is_complete()
+    {
+        var text = $"first\n\n{new string('x', TelemetryDeliveryReader.LongestLine + 50_000)}\nlast";
+
+        var lines = new List<string>();
+        await foreach (var line in TelemetryDeliveryReader.ReadLinesAsync(new StringReader(text), default))
+            lines.Add(line);
+
+        Assert.Equal(["first", "", new string('x', TelemetryDeliveryReader.LongestLine), "last"], lines);
     }
 
     [Fact]
@@ -377,13 +412,15 @@ public sealed class TelemetryDeliveryReaderTests
         string message,
         int destination,
         string signal,
-        string? error) => "2026-12-28T10:00:00.000Z\terror\tinternal/queue_sender.go:57\t" + message + "\t" +
+        string? error,
+        long? refused = null) => "2026-12-28T10:00:00.000Z\terror\tinternal/queue_sender.go:57\t" + message + "\t" +
         JsonSerializer.Serialize(
-            new Dictionary<string, string?>
+            new Dictionary<string, object?>
             {
                 ["otelcol.component.id"] = "otlp_http/" + Id(destination),
                 ["otelcol.signal"] = signal,
                 ["error"] = error,
+                ["dropped_log_records"] = refused,
             });
 
     private static string Id(int value) => value.ToString("x24", CultureInfo.InvariantCulture);

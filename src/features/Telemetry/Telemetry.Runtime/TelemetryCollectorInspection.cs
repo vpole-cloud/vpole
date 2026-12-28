@@ -22,7 +22,8 @@ public sealed class TelemetryCollectorInspection(
 )
 {
     /// <summary>The version in Chart.yaml. A test compares them.</summary>
-    internal const string ChartVersion = "0.1.0";
+    /// <summary>Raise it with the version of the chart when vPole needs something that the old chart does not have.</summary>
+    internal const string ChartVersion = "0.2.0";
 
     internal const string ChartVersionKey = PoleMetadataKeys.Prefix + "telemetry-chart-version";
     internal const string NamespacePrefixKey = PoleMetadataKeys.Prefix + "telemetry-namespace-prefix";

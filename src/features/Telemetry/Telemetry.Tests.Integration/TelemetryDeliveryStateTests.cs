@@ -172,10 +172,11 @@ public sealed class TelemetryDeliveryStateTests(
         var now = DateTime.UtcNow;
         var sender = new TelemetrySender(TestPlatformDefaults.TenantId, service);
         var old = new TelemetrySender(TestPlatformDefaults.TenantId, silent);
-        // More senders than vPole keeps, from another tenant.
+        // Another tenant has more senders than vPole keeps, and comes first.
+        var foreign = ObjectId.GenerateNewId().ToString();
         var many = Enumerable.Range(0, 1_100)
             .Select(_ => new DroppedTelemetry(
-                new TelemetrySender(ObjectId.GenerateNewId().ToString(), ObjectId.GenerateNewId().ToString()),
+                new TelemetrySender(foreign, ObjectId.GenerateNewId().ToString()),
                 TelemetrySignalKind.Logs,
                 1,
                 now));
@@ -186,9 +187,9 @@ public sealed class TelemetryDeliveryStateTests(
             {
                 Dropped =
                 [
-                    new DroppedTelemetry(sender, TelemetrySignalKind.Traces, 5, now.AddMinutes(-2)),
+                    .. many, new DroppedTelemetry(sender, TelemetrySignalKind.Traces, 5, now.AddMinutes(-2)),
                     new DroppedTelemetry(old, TelemetrySignalKind.Logs, 5, now.AddMinutes(-61)),
-                    new DroppedTelemetry(null, TelemetrySignalKind.Metrics, 3, now), .. many,
+                    new DroppedTelemetry(null, TelemetrySignalKind.Metrics, 3, now),
                 ],
             });
         await MakeDueAsync();
@@ -208,7 +209,7 @@ public sealed class TelemetryDeliveryStateTests(
         Assert.Equal(
             JsonValueKind.Null,
             (await BindingAsync(client, silent)).GetProperty("droppedWithoutHeader").ValueKind);
-        Assert.Equal(1_000, await Senders.CountDocumentsAsync(_ => true));
+        Assert.Equal(100, await Senders.CountDocumentsAsync(stored => stored.TenantId == foreign));
 
         client.DefaultRequestHeaders.Remove(TenantHeaders.TenantId);
         client.DefaultRequestHeaders.Add("X-Test-Platform-Admin", "true");

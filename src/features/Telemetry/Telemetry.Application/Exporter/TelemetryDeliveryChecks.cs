@@ -20,8 +20,8 @@ public sealed class TelemetryDeliveryChecks(
     TimeProvider time
 )
 {
-    /// <summary>A tenant with many senders must not fill the database. The receiver also counts only a limited number.</summary>
-    internal const int MaximumSenders = 1000;
+    /// <summary>A tenant with many senders must not fill the database, or hide those of others.</summary>
+    internal const int MaximumSendersOfTenant = 100;
 
     // The lease is longer, so that a server that is only slow cannot meet the next one.
     private static readonly TimeSpan LongestCheck = TimeSpan.FromMinutes(2);
@@ -173,7 +173,9 @@ public sealed class TelemetryDeliveryChecks(
         var known = (await senders.Find(session, TelemetryDeliveryFilters.SendersOfAllTenants()).ToListAsync(ct))
             .ToDictionary(sender => (sender.TenantId, sender.Id));
         var changes = new List<WriteModel<TelemetrySenderWithoutHeader>>();
-        var count = known.Count;
+        var counts = known.Keys
+            .CountBy(sender => sender.TenantId, StringComparer.Ordinal)
+            .ToDictionary(StringComparer.Ordinal);
         var added = observation.Dropped
             .Where(drop => drop.Sender is not null)
             .ToLookup(drop => (drop.Sender!.TenantId, Id: drop.Sender.ResourceId));
@@ -189,7 +191,7 @@ public sealed class TelemetryDeliveryChecks(
                 if (before is not null)
                     changes.Add(new DeleteOneModel<TelemetrySenderWithoutHeader>(filter));
             }
-            else if (before is not null || count++ < MaximumSenders)
+            else if (before is not null || Admit(key.TenantId))
                 changes.Add(
                     new ReplaceOneModel<TelemetrySenderWithoutHeader>(
                         filter,
@@ -198,6 +200,14 @@ public sealed class TelemetryDeliveryChecks(
 
         if (changes.Count > 0)
             await senders.BulkWriteAsync(session, changes, cancellationToken: ct);
+        return;
+
+        bool Admit(string tenantId)
+        {
+            var count = counts.GetValueOrDefault(tenantId);
+            counts[tenantId] = count + 1;
+            return count < MaximumSendersOfTenant;
+        }
     }
 
     private static TelemetryDestinationDelivery Observe(

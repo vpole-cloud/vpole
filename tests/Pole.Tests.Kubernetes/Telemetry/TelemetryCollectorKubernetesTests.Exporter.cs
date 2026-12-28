@@ -30,6 +30,10 @@ public sealed partial class TelemetryCollectorKubernetesTests
 {
     private const string KeptToken = "kept-token";
     private const string RevokedToken = "revoked-token";
+    private const string WrongToken = "wrong-token";
+    private const string CorrectedToken = "corrected-token";
+    private const string MovedFromToken = "moved-from-token";
+    private const string MovedToToken = "moved-to-token";
     private const string ClosedToken = "closed-token";
     private const string RedirectedToken = "redirected-token";
     private const string RedirectedToClosedToken = "redirected-to-closed-token";
@@ -97,7 +101,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
                     name,
                     null,
                     "endpoint.py",
-                    environment: new() { ["REDIRECTS"] = string.Join(',', redirects) },
+                    environment: new() { ["REDIRECTS"] = string.Join(',', redirects), ["REFUSED"] = WrongToken },
                     labels: new() { ["app"] = name }),
                 ct);
             foreach (var port in (int[])[8080, 8081])
@@ -108,13 +112,16 @@ public sealed partial class TelemetryCollectorKubernetesTests
 
         var kept = Route(open, KeptToken);
         var revoked = Route(open, RevokedToken);
+        var wrong = Route(open, WrongToken);
+        var movedFrom = Route(open, MovedFromToken);
         TelemetryRoute[] closedRoutes =
         [
             .. redirects.Skip(1).Select(address => Route(address, ClosedToken)),
             .. Enumerable.Range(1, closed.Length)
                 .Select(number => Route($"{open}/to/{number}", RedirectedToClosedToken)),
         ];
-        TelemetryRoute[] routes = [kept, revoked, Route($"{open}/to/0", RedirectedToken), .. closedRoutes];
+        TelemetryRoute[] routes =
+            [kept, revoked, wrong, movedFrom, Route($"{open}/to/0", RedirectedToken), .. closedRoutes];
         var target = ExporterTarget(
             collector,
             ImmutableDictionary<string, string>.Empty.Add("app", "client"),
@@ -148,15 +155,38 @@ public sealed partial class TelemetryCollectorKubernetesTests
         await WaitForEndpointsAsync(
             endpoints,
             "Telemetry did not reach the allowed address.",
-            seen => seen.Count(KeptToken) >= 10 && seen.Count(RevokedToken) >= 10 &&
+            seen => seen.Count(KeptToken) >= 10 && seen.Count(RevokedToken) >= 10 && seen.Count(WrongToken) >= 10 &&
+                seen.Count(MovedFromToken) >= 10 &&
                 // The exporter follows redirects, so the closed ones below stop at the network and not before it.
                 seen.Count(RedirectedToken) >= 10 && seen.Count(RedirectedToClosedToken, redirected: true) >= 10,
             ct);
         Record(Fact.ClosedAddressesReachedByOthers, await WaitForControlsAsync(collector, closed.Length, ct));
         var errors = await ReadClosedErrorsAsync(export, closedRoutes, ct);
-        await WaitForDeliveryStatesAsync(target, export, kept, closedRoutes, ct);
+        // The settings open port 8080 of a pod, and vPole cannot know which pods are behind a Service.
+        await WaitForDeliveryStatesAsync(
+            Fact.DeliveryStates,
+            target,
+            export,
+            [kept, movedFrom],
+            [
+                (wrong, TelemetryDeliveryFailure.CredentialsRejected),
+                .. closedRoutes.Select(route => (route,
+                    new Uri(((ExternalTelemetryConnection)route.Destination.Connection).Endpoint).Port == 8080
+                        ? TelemetryDeliveryFailure.NoAnswer
+                        : TelemetryDeliveryFailure.AddressNotAllowed)),
+            ],
+            ct);
+        foreach (var token in (string[])[KeptToken, RevokedToken, WrongToken])
+            Assert.False(await AnySecretContainsAsync(cell, token, ct));
 
+        // One destination loses its access, one gets the right value, and one service moves to another destination. The pod
+        // that sends the data stays the same.
+        var corrected = Route(open, CorrectedToken);
+        corrected = wrong with { Credentials = corrected.Credentials };
+        var movedTo = Route(open, MovedToToken) with { LogResourceIds = movedFrom.LogResourceIds };
         routes[1] = revoked with { Credentials = new TelemetryDestinationCredentialsDenied() };
+        routes[2] = corrected;
+        routes[3] = movedTo;
         var revokedAt = (await ReadEndpointsAsync(endpoints, ct)).Now;
         await RollOutAsync(reconciler, ct);
         Assert.False(await AnySecretContainsAsync(export, RevokedToken, ct));
@@ -165,9 +195,18 @@ public sealed partial class TelemetryCollectorKubernetesTests
         var last = await WaitForEndpointsAsync(
             endpoints,
             "The exporter did not go on after a revision without the revoked value.",
-            seen => seen.Now - rolledOut.Now >= 30 && seen.Count(KeptToken) >= keptBefore + 10,
+            seen => seen.Now - rolledOut.Now >= 30 && seen.Count(KeptToken) >= keptBefore + 10 &&
+                seen.Count(CorrectedToken) >= 10 && seen.Count(MovedToToken) >= 10,
             ct);
-        Assert.Equal(rolledOut.Count(RevokedToken), last.Count(RevokedToken));
+        foreach (var token in (string[])[RevokedToken, WrongToken, MovedFromToken])
+            Assert.Equal(rolledOut.Count(token), last.Count(token));
+        await WaitForDeliveryStatesAsync(
+            Fact.DeliveryStatesAfterChange,
+            target,
+            export,
+            [kept, corrected, movedTo],
+            [],
+            ct);
 
         Record(Fact.RequestsToAllowedAddress, last.Count(KeptToken));
         Record(Fact.SecondsUntilRevokedValueWasGone, (long)Math.Max(0, last.Last(RevokedToken) - revokedAt));
@@ -685,10 +724,11 @@ public sealed partial class TelemetryCollectorKubernetesTests
 
     /// <summary>What vPole says about the same destinations. It reads the logs with the code of the server.</summary>
     private async Task WaitForDeliveryStatesAsync(
+        Fact fact,
         DeploymentTargetLookupDto target,
         string export,
-        TelemetryRoute delivered,
-        TelemetryRoute[] closed,
+        TelemetryRoute[] delivered,
+        (TelemetryRoute Route, TelemetryDeliveryFailure Reason)[] failed,
         CancellationToken ct)
     {
         var reader = new TelemetryDeliveryReader(
@@ -699,13 +739,6 @@ public sealed partial class TelemetryCollectorKubernetesTests
             (_, _) => Task.FromResult<IPAddress[]>([IPAddress.Parse("10.96.0.1")]),
             TimeProvider.System,
             NullLogger<TelemetryDeliveryReader>.Instance);
-        // The settings open port 8080 of a pod, and vPole cannot know which pods are behind a Service.
-        var expected = closed.ToDictionary(
-            route => route.Destination.DestinationId,
-            route => new Uri(((ExternalTelemetryConnection)route.Destination.Connection).Endpoint).Port == 8080
-                ? TelemetryDeliveryFailure.NoAnswer
-                : TelemetryDeliveryFailure.AddressNotAllowed,
-            StringComparer.Ordinal);
         await WaitUntilAsync(
             "vPole did not read the state of every destination from the exporter.",
             async () =>
@@ -716,15 +749,15 @@ public sealed partial class TelemetryCollectorKubernetesTests
                     ct);
                 if (observation is null)
                     return false;
-                var right = expected.Count(item => Logs(item.Key) is { Delivered: false } logs &&
-                    logs.Failure == item.Value);
-                if (Logs(delivered.Destination.DestinationId) is { Delivered: true, Lost: false, Retried: false })
-                    right++;
-                Record(Fact.DeliveryStates, right);
-                return right == expected.Count + 1;
+                var right = failed.Count(item => Logs(item.Route) is { Delivered: false } logs &&
+                    logs.Failure == item.Reason) + delivered.Count(route => Logs(route) is
+                    { Delivered: true, Lost: false, Retried: false });
+                Record(fact, right);
+                return right == failed.Length + delivered.Length;
 
-                TelemetrySignalObservation? Logs(string id) =>
-                    (observation.Destinations.GetValueOrDefault(id) as RunningTelemetryDestination)?.Logs;
+                TelemetrySignalObservation? Logs(TelemetryRoute route) =>
+                    (observation.Destinations.GetValueOrDefault(route.Destination.DestinationId) as
+                        RunningTelemetryDestination)?.Logs;
             },
             ct);
     }

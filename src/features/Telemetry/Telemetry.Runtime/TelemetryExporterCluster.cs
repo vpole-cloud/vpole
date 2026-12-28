@@ -145,8 +145,8 @@ internal sealed class TelemetryExporterCluster(
         cancellationToken: ct)) is { } existing && IsOwned(existing);
 
     /// <summary>
-    ///     A state that another version of vPole has written can lack something. It then counts as deleted, and the exporter
-    ///     gets a new revision.
+    ///     A state that another version of vPole has written can lack something. The exporter then gets a new revision, and
+    ///     old pods and configurations go as after a revocation: the lost state may have waited for one.
     /// </summary>
     public async Task<StoredTelemetryExporterState> ReadStateAsync(CancellationToken ct)
     {
@@ -163,7 +163,7 @@ internal sealed class TelemetryExporterCluster(
         }
 
         return new StoredTelemetryExporterState(
-            state ?? TelemetryExporterState.Initial,
+            state ?? TelemetryExporterState.Initial with { Revoked = true },
             secret.Metadata.ResourceVersion);
     }
 

@@ -36,7 +36,10 @@ processors:
   # workload could write a line that looks like a count.
   transform/only_count:
     error_mode: propagate
-    metric_statements: [{ context: resource, statements: ['keep_keys(resource.attributes, [])'] }]
+    metric_statements:
+      - { context: resource, statements: ['keep_keys(resource.attributes, [])'] }
+      # A count has the times of the data, which the application chooses. The next processor drops what is not newer.
+      - { context: datapoint, statements: ['set(datapoint.start_time_unix_nano, 0)', 'set(datapoint.time, Now())'] }
   # One line per sender, signal and interval, not one per request. At most 3000 of them are counted in ten minutes.
   delta_to_cumulative: { max_stale: 10m, max_streams: 3000 }
   interval: { interval: 15s }

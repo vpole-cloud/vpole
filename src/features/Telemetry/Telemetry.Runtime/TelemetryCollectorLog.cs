@@ -81,6 +81,9 @@ internal sealed partial class TelemetryDeliveryLog
         {
             using var document = JsonDocument.Parse(fields);
             var error = Text("error") ?? "";
+            // A destination can take everything and still send a warning.
+            if (partial && Dropped(document.RootElement) == 0)
+                return;
             // The request is still in the queue on the volume.
             if (error.StartsWith("interrupted due to shutdown", StringComparison.Ordinal))
                 return;
@@ -95,6 +98,15 @@ internal sealed partial class TelemetryDeliveryLog
                     lost,
                     retried,
                     partial ? TelemetryDeliveryFailure.RequestRefused : Classify(error)));
+
+            static long? Dropped(JsonElement fields)
+            {
+                foreach (var name in (string[])["dropped_log_records", "dropped_data_points", "dropped_spans"])
+                    if (fields.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
+                        value.TryGetInt64(out var dropped))
+                        return dropped;
+                return null;
+            }
 
             string? Text(string name) =>
                 document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
@@ -162,8 +174,9 @@ internal sealed partial class TelemetryDeliveryLog
             : TelemetryDeliveryFailure.NoAnswer;
     }
 
+    // A line that begins with a part of another one has the text of a destination, and then more after a count.
     [GeneratedRegex(
-        @"^otelcol_exporter_(?<result>sent|send_failed|enqueue_failed)_(?<signal>[a-z_]+)\{exporter=otlp_(?:http|grpc)/(?<id>[0-9a-f]{24})\} [0-9]",
+        @"^otelcol_exporter_(?<result>sent|send_failed|enqueue_failed)_(?<signal>[a-z_]+)\{exporter=otlp_(?:http|grpc)/(?<id>[0-9a-f]{24})\} [0-9.e+]+$",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
     private static partial Regex Count();
 

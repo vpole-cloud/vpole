@@ -400,6 +400,28 @@ public sealed class TelemetryExporterReconcilerTests
     }
 
     [Fact]
+    public async Task A_lost_state_does_not_keep_a_revoked_value()
+    {
+        routes = [Route(1, "revoked-value"), Route(2, "two")];
+        await RollOutAsync();
+        SeedPod("old", "old");
+        cluster.Modify<V1StatefulSet>(
+            Exporter,
+            Name,
+            item => item.Status = new V1StatefulSetStatus { Replicas = 2, UpdateRevision = "new" });
+        cluster.Modify<V1Secret>(Exporter, $"{Name}-state", secret => secret.Data["state.json"] = "{}"u8.ToArray());
+
+        routes = [Route(1, new TelemetryDestinationCredentialsDenied()), Route(2, "two")];
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await RunAsync();
+
+        Assert.False(Knows("revoked-value"));
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await RunAsync(mayReplace: false);
+        Assert.Null(cluster.Get<V1Pod>(Exporter, "old"));
+    }
+
+    [Fact]
     public async Task Certificates_are_renewed_before_they_expire_and_the_authority_stays()
     {
         await RollOutAsync();

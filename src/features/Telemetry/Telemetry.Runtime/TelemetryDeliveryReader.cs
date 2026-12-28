@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Text;
 using k8s;
 using k8s.Autorest;
@@ -34,8 +35,14 @@ public sealed class TelemetryDeliveryReader(
     ILogger<TelemetryDeliveryReader> logger
 )
 {
+    // Kubernetes keeps the newest ones. A limit in bytes would keep the oldest, which can all be read already.
     private const int MaximumLines = 20_000;
-    private const int MaximumBytes = 8 * 1024 * 1024;
+
+    /// <summary>A line can repeat a long answer of a destination.</summary>
+    internal const int LongestLine = 1024 * 1024;
+
+    // Each host belongs to a tenant, and a slow DNS server holds a thread.
+    private const int LookupsAtOnce = 8;
 
     // Older lines can belong to a state that vPole has forgotten.
     private static readonly TimeSpan FirstLook = TimeSpan.FromMinutes(1);
@@ -132,15 +139,17 @@ public sealed class TelemetryDeliveryReader(
                     pod.Metadata.Name,
                     pod.Metadata.NamespaceProperty,
                     container: TelemetryExporterManifest.CollectorContainer,
-                    limitBytes: MaximumBytes,
                     sinceSeconds: (int)Math.Clamp((now - after + ClockDifference).TotalSeconds, 1, int.MaxValue),
                     tailLines: MaximumLines,
                     timestamps: true,
                     cancellationToken: limit.Token);
                 using var reader = new StreamReader(stream, Encoding.UTF8);
-                while (await reader.ReadLineAsync(limit.Token) is { } text)
+                await foreach (var text in ReadLinesAsync(reader, limit.Token))
                 {
-                    if (TelemetryLogLine.Parse(text) is not { } line || line.AtUtc <= after)
+                    // The answer can begin with a part of a line, which is text of a destination. A time in the future
+                    // would hide every later line.
+                    if (TelemetryLogLine.Parse(text) is not { } line || line.AtUtc <= after ||
+                        line.AtUtc > now + ClockDifference)
                         continue;
                     read(line);
                     if (line.AtUtc > positions[pod.Metadata.Uid])
@@ -162,6 +171,33 @@ public sealed class TelemetryDeliveryReader(
         }
 
         return answered;
+    }
+
+    /// <summary>Only the beginning of a line that is too long.</summary>
+    internal static async IAsyncEnumerable<string> ReadLinesAsync(
+        TextReader reader,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        var buffer = new char[16 * 1024];
+        var line = new StringBuilder();
+        while (await reader.ReadAsync(buffer, ct) is var count and > 0)
+        {
+            var rest = buffer.AsMemory(0, count);
+            while (rest.Span.IndexOf('\n') is var end and >= 0)
+            {
+                Append(rest[..end]);
+                yield return line.ToString();
+                line.Clear();
+                rest = rest[(end + 1)..];
+            }
+
+            Append(rest);
+        }
+
+        if (line.Length > 0)
+            yield return line.ToString();
+
+        void Append(ReadOnlyMemory<char> part) => line.Append(part[..Math.Min(part.Length, LongestLine - line.Length)]);
     }
 
     private static ImmutableDictionary<string, TelemetryDestinationObservation> Destinations(
@@ -212,14 +248,23 @@ public sealed class TelemetryDeliveryReader(
         var closed = new ConcurrentBag<string>();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(LongestLookup);
-        await Task.WhenAll(
-            silent.Select(async id =>
-            {
-                if (entries.TryGetValue(id, out var entry) && entry.Endpoint() is { } endpoint &&
-                    await IsClosedAsync(endpoint, policy, limit.Token))
-                    closed.Add(id);
-            }));
-        ct.ThrowIfCancellationRequested();
+        try
+        {
+            await Parallel.ForEachAsync(
+                silent,
+                new ParallelOptions { MaxDegreeOfParallelism = LookupsAtOnce, CancellationToken = limit.Token },
+                async (id, token) =>
+                {
+                    if (entries.TryGetValue(id, out var entry) && entry.Endpoint() is { } endpoint &&
+                        await IsClosedAsync(endpoint, policy, token))
+                        closed.Add(id);
+                });
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // The other destinations keep the reason that nobody answers.
+        }
+
         return destinations.SetItems(
             closed.Select(id => KeyValuePair.Create(id, Close((RunningTelemetryDestination)destinations[id]))));
     }
