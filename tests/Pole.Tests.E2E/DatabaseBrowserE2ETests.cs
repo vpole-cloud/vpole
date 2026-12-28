@@ -315,9 +315,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                 .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Configuration" })
                 .ClickAsync();
             // The section "Tags" has the name of its field.
-            var tags = content.GetByRole(
-                AriaRole.Textbox,
-                new LocatorGetByRoleOptions { Name = "Tags", Exact = true });
+            var tags = content.GetByRole(AriaRole.Textbox, new LocatorGetByRoleOptions { Name = "Tags", Exact = true });
             await tags.FillAsync("e2e, updated");
             await page.GetByTestId("section-links")
                 .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Overview" })
@@ -328,9 +326,7 @@ public sealed partial class DatabaseBrowserE2ETests(
             Assert.Contains("updated", await tags.InputValueAsync());
             await BrowserWorkspaceReadiness.AssertAsync(page, id, name);
             var updated = await page.RunAndWaitForResponseAsync(
-                () => content.GetByRole(
-                        AriaRole.Button,
-                        new LocatorGetByRoleOptions { Name = "Save", Exact = true })
+                () => content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save", Exact = true })
                     .ClickAsync(),
                 response => response.Request.Method == "PUT" && new Uri(response.Url).AbsolutePath.EndsWith(
                     $"/redis-services/{name}",
@@ -345,9 +341,7 @@ public sealed partial class DatabaseBrowserE2ETests(
                     AriaRole.Button,
                     new LocatorGetByRoleOptions { Name = "More actions", Exact = true })
                 .ClickAsync();
-            await page.GetByRole(
-                    AriaRole.Menuitem,
-                    new PageGetByRoleOptions { Name = "Delete Redis", Exact = true })
+            await page.GetByRole(AriaRole.Menuitem, new PageGetByRoleOptions { Name = "Delete Redis", Exact = true })
                 .ClickAsync();
             var deleted = await page.RunAndWaitForResponseAsync(
                 () => page.GetByRole(AriaRole.Dialog)
