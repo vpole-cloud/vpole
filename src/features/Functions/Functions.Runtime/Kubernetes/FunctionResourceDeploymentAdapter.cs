@@ -101,7 +101,8 @@ public sealed class FunctionResourceDeploymentAdapter(
         CancellationToken cancellationToken)
     {
         var revisions = await loadFunctionAppRevisionReferences(app, cancellationToken);
-        foreach (var revision in new[] { revisions.ActiveRevision, revisions.PendingRevision }.OfType<FunctionRevision>())
+        foreach (var revision in new[] { revisions.ActiveRevision, revisions.PendingRevision }
+                     .OfType<FunctionRevision>())
         {
             var outcome = await kubernetesManager.UpdateNetworkPolicyWaitAsync(
                 new FunctionRevisionInKubernetes(app, revision, placement),

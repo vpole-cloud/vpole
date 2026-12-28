@@ -74,6 +74,5 @@ public sealed record DeploymentTargetNetworkPolicyDto(
     ///     policy may ever take effect, so they would wait forever; the administrator has accepted open pods there.
     /// </summary>
     [JsonIgnore]
-    public bool PodsWaitForPolicy =>
-        Readiness is NetworkPolicyReadiness.EnforcementAttested && !EnforcedFromPodStart;
+    public bool PodsWaitForPolicy => Readiness is NetworkPolicyReadiness.EnforcementAttested && !EnforcedFromPodStart;
 }

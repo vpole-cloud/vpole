@@ -100,7 +100,9 @@ public sealed class FunctionRevisionManifestTests
 
         var pod = CreateSubject()
             .ToDeployment(secretProjections: secrets, networkPolicyWaitImage: NetworkPolicyWait.DefaultImage)
-            .Spec.Template.Spec;
+            .Spec
+            .Template
+            .Spec;
 
         var wait = Assert.Single(pod.InitContainers);
         Assert.Equal((NetworkPolicyWait.WorkloadContainer, NetworkPolicyWait.DefaultImage), (wait.Name, wait.Image));

@@ -120,8 +120,7 @@ public sealed class DeploymentTargetNetworkPolicyTests
             confirmed.UpdatedAtUtc);
         Assert.Equal(NetworkPolicyEnforcementStatus.Unknown, rotated.ToNetworkPolicyDto().Enforcement);
         Assert.True(rotated.ToNetworkPolicyDto().EnforcedFromPodStart);
-        Assert.False(
-            Attest(rotated, NetworkPolicyEnforcement.Supported, false).ToNetworkPolicyDto().PodsWaitForPolicy);
+        Assert.False(Attest(rotated, NetworkPolicyEnforcement.Supported, false).ToNetworkPolicyDto().PodsWaitForPolicy);
 
         var reconfigured = confirmed.Reconfigure(
             "Renamed",
@@ -157,8 +156,8 @@ public sealed class DeploymentTargetNetworkPolicyTests
 
         var unsupported = Attest(confirmed, NetworkPolicyEnforcement.Unsupported, true);
 
-        Assert.True(Attest(unsupported, NetworkPolicyEnforcement.Supported, false).ToNetworkPolicyDto()
-            .PodsWaitForPolicy);
+        Assert.True(
+            Attest(unsupported, NetworkPolicyEnforcement.Supported, false).ToNetworkPolicyDto().PodsWaitForPolicy);
         Assert.Throws<ArgumentException>(() => Attest(
             confirmed,
             NetworkPolicyEnforcement.Unknown,
@@ -217,9 +216,5 @@ public sealed class DeploymentTargetNetworkPolicyTests
         DeploymentTarget target,
         NetworkPolicyEnforcement enforcement,
         bool allow,
-        bool? fromPodStart = null) => target.AttestNetworkPolicy(
-        enforcement,
-        allow,
-        fromPodStart,
-        target.UpdatedAtUtc);
+        bool? fromPodStart = null) => target.AttestNetworkPolicy(enforcement, allow, fromPodStart, target.UpdatedAtUtc);
 }

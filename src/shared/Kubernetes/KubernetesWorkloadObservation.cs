@@ -351,10 +351,10 @@ public static class KubernetesWorkloadObservation
         var ready = pod.Metadata.DeletionTimestamp is null && pod.Status?.Phase == "Running" &&
             pod.Status.Conditions?.Any(condition => condition.Type == "Ready" && condition.Status == "True") == true &&
             pod.Status.ContainerStatuses?.Count > 0 && pod.Status.ContainerStatuses.All(container => container.Ready);
-        var reasons = new[] { NetworkPolicyWait.Holds(pod) ? WaitingForNetworkPolicy : null }
-            .Concat(containers.Select(container => container.State?.Waiting is { Reason: not null } waiting
-                ? SafeReasonOrNull(waiting.Reason, waiting.Message)
-                : SafeReasonOrNull(container.State?.Terminated?.Reason ?? container.LastState?.Terminated?.Reason)))
+        var reasons = new[] { NetworkPolicyWait.Holds(pod) ? WaitingForNetworkPolicy : null }.Concat(
+                containers.Select(container => container.State?.Waiting is { Reason: not null } waiting
+                    ? SafeReasonOrNull(waiting.Reason, waiting.Message)
+                    : SafeReasonOrNull(container.State?.Terminated?.Reason ?? container.LastState?.Terminated?.Reason)))
             .Concat(
                 pod.Status
                     ?.Conditions

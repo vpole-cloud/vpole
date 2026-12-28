@@ -122,7 +122,10 @@ public sealed class KubernetesWorkloadObservationTests
         { new V1ContainerState { Running = new V1ContainerStateRunning() }, true },
         // The image of vPole and not the one of the tenant.
         { new V1ContainerState { Waiting = new V1ContainerStateWaiting { Reason = "ImagePullBackOff" } }, true },
-        { new V1ContainerState { Terminated = new V1ContainerStateTerminated { ExitCode = 1, Reason = "Error" } }, true },
+        {
+            new V1ContainerState { Terminated = new V1ContainerStateTerminated { ExitCode = 1, Reason = "Error" } },
+            true
+        },
         {
             new V1ContainerState { Terminated = new V1ContainerStateTerminated { ExitCode = 0, Reason = "Completed" } },
             false
@@ -157,9 +160,7 @@ public sealed class KubernetesWorkloadObservationTests
 
         var summary = KubernetesWorkloadObservation.SummarizePod(pod, currentGeneration: true);
 
-        Assert.Equal(
-            waits ? ["WaitingForNetworkPolicy", "PodInitializing"] : ["PodInitializing"],
-            summary.Reasons);
+        Assert.Equal(waits ? ["WaitingForNetworkPolicy", "PodInitializing"] : ["PodInitializing"], summary.Reasons);
         Assert.Equal(1, summary.RestartCount);
     }
 

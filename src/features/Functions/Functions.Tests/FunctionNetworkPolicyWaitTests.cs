@@ -253,8 +253,8 @@ public sealed class FunctionNetworkPolicyWaitTests
             enforcedFromPodStart));
 
     private static IEnumerable<string> WaitImages(FakeKubernetesApi api, FunctionRevision revision) =>
-        (api.Get<V1Deployment>(Namespace, Name(revision))!.Spec.Template.Spec.InitContainers ?? [])
-        .Select(container => container.Image);
+        (api.Get<V1Deployment>(Namespace, Name(revision))!.Spec.Template.Spec.InitContainers ?? []).Select(container =>
+            container.Image);
 
     private static string WithoutTheWait(FakeKubernetesApi api)
     {
