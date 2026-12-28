@@ -4,6 +4,7 @@
 import { useId, type ReactNode } from 'react'
 import { LogoMark } from '../ui/Logo'
 import { navigationGroups, type AppServices, type AppView } from './contracts'
+import { shellPart } from './introductionSteps'
 
 /** The entries of one group; a view within another one has none. */
 const entriesOf = (views: readonly AppView[], group: string) =>
@@ -29,13 +30,13 @@ export function SideNav({
   const currentId =
     current && ('within' in current.navigation ? current.navigation.within : current.id)
   return (
-    <div className="side-nav">
+    <div className="side-nav" {...shellPart('menu')}>
       <a className="side-nav__brand" href="/">
         <LogoMark />
         <span className="side-nav__title">vPole</span>
       </a>
       {tenantMenu}
-      <nav className="side-nav__menu" aria-label="Primary">
+      <nav className="side-nav__menu" aria-label="Primary" {...shellPart('navigation')}>
         {navigationGroups.map((group) => {
           const items = entriesOf(views, group)
           if (!items.length) return null
@@ -54,6 +55,7 @@ export function SideNav({
                       className={`side-nav__item${id === currentId ? ' is-active' : ''}`}
                       aria-current={id === currentId ? 'page' : undefined}
                       href={href(id)}
+                      {...shellPart(`view-${id}`)}
                     >
                       <Icon />
                       {label}

@@ -131,6 +131,8 @@ test('a person without a tenant reads the Guide by keyboard', async ({ page, api
   await expect(page).toHaveURL('/guide')
   await expect(page.getByRole('navigation', { name: 'Primary' })).toHaveCount(0)
   await expect(page.getByText('Ask an owner of a tenant to invite you.')).toBeVisible()
+  // The introduction explains the menu of a tenant.
+  await expect(page.getByRole('button', { name: /See how the console works/ })).toHaveCount(0)
   await page.getByRole('main').getByRole('link', { name: 'Resource groups' }).press('Enter')
   await expect(page).toHaveURL('/guide/resource-groups')
   await expect(page.getByText('Join a tenant to open Resource groups.')).toBeVisible()

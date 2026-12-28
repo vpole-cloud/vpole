@@ -5,6 +5,7 @@ import type { useTenants } from '../hooks/useTenants'
 import type { Tenant } from '../types'
 import { ChevronIcon } from '../ui/icons'
 import { Menu } from '../ui/Menu'
+import { shellPart } from './introductionSteps'
 
 const describe = (tenant: Tenant) =>
   `${tenant.role ?? 'Selected groups'}${tenant.isDefault ? ' · Default' : ''}`
@@ -24,7 +25,12 @@ export function TenantMenu({
         ? 'Loading tenants…'
         : 'No tenants available')
   return (
-    <div className="tenant-menu" data-testid="tenant-menu" data-tenant-id={activeTenant?.id}>
+    <div
+      className="tenant-menu"
+      data-testid="tenant-menu"
+      data-tenant-id={activeTenant?.id}
+      {...shellPart('tenant-menu')}
+    >
       <Menu
         label={`Tenant: ${name}`}
         disabled={items.length === 0}

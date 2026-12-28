@@ -4,6 +4,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Button } from '../ui/components'
 import { CloseIcon } from '../ui/icons'
+import { useModalDialog } from '../ui/useModalDialog'
 
 /** The navigation on a narrow screen, where the sidebar has no room. */
 export function NavigationDrawer({
@@ -14,18 +15,12 @@ export function NavigationDrawer({
   children: ReactNode
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  useModalDialog(dialog)
   useEffect(() => {
-    const element = dialog.current!
-    const previousFocus = document.activeElement as HTMLElement | null
-    element.showModal()
     // On a screen that becomes wide the sidebar returns, and the drawer would cover it.
     const wide = window.matchMedia?.('(min-width: 1001px)')
     wide?.addEventListener('change', onClose)
-    return () => {
-      wide?.removeEventListener('change', onClose)
-      element.close()
-      previousFocus?.focus()
-    }
+    return () => wide?.removeEventListener('change', onClose)
   }, [onClose])
   return (
     <dialog
