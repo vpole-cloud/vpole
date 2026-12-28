@@ -50,7 +50,7 @@ public static class NetworkPolicyWait
                                       closed=$((closed + 1))
                                       echo "Closed: check $closed of 3."
                                     fi
-                                    sleep 1
+                                    [ "$closed" -eq 3 ] || sleep 1
                                   done
                                   """;
 
