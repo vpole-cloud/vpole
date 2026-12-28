@@ -128,7 +128,7 @@ replacement that moves it.
   service's group gets the standard 403. Creation names its group
   and declares `ITenantResourceGroupByNameTarget`: a hidden group is a 404, as a missing one.
 - `AddRedisServicesAuthorization` registers the permission set and the locator together, also under the
-  resource type `pole/redis`, so a Secret binding can target the service as its consumer.
+  resource type `pole/redis`, so a connection can name the service.
   Reconciliation, GitOps and search paths stay tenant-scoped. The `redis` realtime topic is
   group-scoped: subscribers need the read permission in the service's group, and hints carry it.
 

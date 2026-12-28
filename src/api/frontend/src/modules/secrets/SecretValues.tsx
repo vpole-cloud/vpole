@@ -151,6 +151,7 @@ function ReplaceValues({
               void onRefresh().then((latest) => {
                 if (!latest || !origin.isCurrent()) return
                 setBase(stateOf(latest))
+                setFollowed(false)
                 if (fixedKeys) values.replaceKeys(latest.keyNames)
                 mutation.clearError()
                 setValidation(

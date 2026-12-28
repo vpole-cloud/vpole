@@ -137,17 +137,16 @@ public sealed class OperationAccessArchitectureTests
     }
 
     /// <summary>
-    ///     Resource types that are not resource registrations and so can never be a Secret binding consumer. Every other
-    ///     resource type a feature declares may be registered in a group, offered by the console as a consumer and
-    ///     bound, which needs write access to it by name.
+    ///     Resource types that are not resource registrations. Every other resource type a feature declares may be
+    ///     registered in a group, and a request can then name it by its type or kind.
     /// </summary>
     private static readonly string[] NotRegistrableResourceTypes = [];
 
     /// <summary>
-    ///     The console offers every registered resource of the Secret's group as a binding consumer, and bind and
-    ///     detach target that consumer by its type name. Production code registers resources only under a resource
-    ///     type it declares as a static <see cref="Pole.Workloads.ResourceTypeId" /> member, so every such type needs
-    ///     a named locator; otherwise a bind the console offers would be rejected as an unknown type.
+    ///     A request can name any registered resource by its type or kind, such as the end of a connection or the
+    ///     consumer of a Secret. Production code registers resources only under a resource type it declares as a static
+    ///     <see cref="Pole.Workloads.ResourceTypeId" /> member, so every such type needs a named locator; otherwise the
+    ///     request would be rejected as an unknown type.
     /// </summary>
     [Fact]
     public void Every_declared_resource_type_has_a_named_resource_group_locator()

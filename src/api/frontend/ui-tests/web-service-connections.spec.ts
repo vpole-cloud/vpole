@@ -270,6 +270,7 @@ test('a name that another connection has can be changed under More settings', as
   )
   await page.goto(`${list}/new?type=pole%2Fpostgresql&resource=${reports.id}`)
   await expect(page.getByText('The connection is called checkout-reports-db.')).toBeVisible()
+  await expect(page.getByText(/The access to the secret is called \S+\./)).toBeVisible()
   const connect = form(page).getByRole('button', { name: 'Connect', exact: true })
   await connect.click()
   const name = form(page).getByLabel('Name of the connection')

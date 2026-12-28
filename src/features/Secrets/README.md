@@ -71,8 +71,8 @@ does not yet (#349).
 
 ## API and authorization
 
-All routes are under `/api/v1/secrets`, require authentication and `X-Pole-Tenant-ID`, and use the
-standard tenant Mediator authorization pipeline. Reads require `pole/secrets.read` (Viewer);
+The routes are under `/api/v1/secrets`, except `GET /api/v1/secret-bindings`. All of them require authentication and
+`X-Pole-Tenant-ID`, and use the standard tenant Mediator authorization pipeline. Reads require `pole/secrets.read` (Viewer);
 create, update, bind and unbind require `pole/secrets.write` and deletion `pole/secrets.delete`
 (Member). Binding a provider-managed Secret, such as a database or bucket credential, to another
 consumer additionally requires `pole/secrets.managed-bindings.write` (Admin, Owner). A platform

@@ -504,6 +504,22 @@ it.each(['before', 'after'])(
   },
 )
 
+it('never calls the stored values the same after somebody else replaced them', async () => {
+  await open('Values')
+  await fill('Value 1', 'private-canary')
+  secret = { ...secret, revision: 2 }
+  await act(async () => querySession.client.refetchQueries())
+  expect(text()).toContain('The stored values are the same')
+  secret = { ...secret, revision: 3, currentVersion: 2 }
+  await act(async () => querySession.client.refetchQueries())
+  expect(text()).toContain('The secret was changed after you opened this form.')
+  expect(text()).not.toContain('The stored values are the same')
+  await click('Load the current version')
+  expect(text()).toContain('This is version 2 now')
+  expect(text()).not.toContain('The stored values are the same')
+  expect(field('Value 1').value).toBe('private-canary')
+})
+
 it('shows secret activity with the version change and key names by name only', async () => {
   await open('Activity')
   const request = fetchMock.mock.calls

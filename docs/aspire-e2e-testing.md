@@ -206,7 +206,7 @@ Viewer commands and foreign-tenant reads. The source is paused before another co
 published, so later input cannot race its polling.
 
 `BrowserGitOpsLifecycleReviewsExactPlansAndRestoresManualControl` adopts genuine manual resources,
-including an unnamed SecretBinding selected by Secret/consumer metadata. It changes only the owned
+including a SecretBinding selected by Secret/consumer metadata and adopted under the name that it already has. It changes only the owned
 Secret's reference fence in the disposable Mongo database to force a server-side stale-confirmation
 conflict, then requires a new plan and an unchecked data-loss acknowledgment. It exercises explicit
 rename, directory relocation, guarded source deletion and inventory-only detach while Git is denied;

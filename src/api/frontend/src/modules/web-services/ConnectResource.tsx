@@ -496,11 +496,13 @@ function ConnectionForm({
           <Disclosure
             title="More settings"
             closed={
-              opensNetwork
-                ? `The connection is called ${connectionName}.`
-                : accesses.length
-                  ? `The access to the secret is called ${accesses[0].accessName}.`
-                  : 'Give one value a second name.'
+              [
+                opensNetwork && `The connection is called ${connectionName}.`,
+                accesses.length > 0 &&
+                  `The access to the secret is called ${accesses[0].accessName}.`,
+              ]
+                .filter(Boolean)
+                .join(' ') || 'Give one value a second name.'
             }
             open={moreOpen}
             onToggle={setMoreOpen}
