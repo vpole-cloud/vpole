@@ -25,6 +25,7 @@ import { computeText } from '../operations/instanceFacts'
 import {
   changeSetting,
   conflictsOf,
+  draftForNewVersion,
   emptyDraft,
   resolveConflict,
   savedSettings,
@@ -39,6 +40,7 @@ const labels: Record<SettingName, string> = { computeProfileId: 'Compute profile
 export function RedisConfiguration({
   redis,
   active,
+  mayWrite,
   canConfigure,
   onDirtyChange,
   onRefresh,
@@ -47,6 +49,8 @@ export function RedisConfiguration({
   redis: RedisService
   /** Whether the section is open; it stays mounted, so a draft survives a look at another one. */
   active: boolean
+  /** Whether the access of the reader allows changes, whatever the state of the service. */
+  mayWrite: boolean
   canConfigure: boolean
   onDirtyChange: (dirty: boolean) => void
   onRefresh: () => Promise<unknown>
@@ -77,18 +81,19 @@ export function RedisConfiguration({
   const formId = useId()
   const form = useRef<HTMLFormElement>(null)
   const [draft, setDraft] = useState(emptyDraft)
-  const [seenRevision, setSeenRevision] = useState(redis.revision)
+  /** The version that the draft was last compared with. */
+  const [seen, setSeen] = useState(redis)
   /** The revision that an accepted save replaced. The page then waits for the next one. */
   const [replacedRevision, setReplacedRevision] = useState<number | null>(null)
   const [discarding, setDiscarding] = useState(false)
   if (replacedRevision !== null && redis.revision > replacedRevision) {
     // The page can read the new version before or after the answer to the save arrives.
     setReplacedRevision(null)
-    setSeenRevision(redis.revision)
+    setSeen(redis)
     setDraft(emptyDraft)
-  } else if (redis.revision !== seenRevision) {
-    setSeenRevision(redis.revision)
-    setDraft(withoutSettled(redis, draft))
+  } else if (redis.revision !== seen.revision) {
+    setSeen(redis)
+    setDraft(draftForNewVersion(redis, draft, savedSettings(seen)))
   }
   // Without the permission nobody could save or discard the draft.
   if (!canConfigure && draft !== emptyDraft) setDraft(emptyDraft)
@@ -164,7 +169,8 @@ export function RedisConfiguration({
             api.baseUrl,
             redis,
             {
-              tags: parseTags(changed.tags?.to ?? saved.tags),
+              // Unchanged tags go back as they are: one from elsewhere can have a comma inside.
+              tags: changed.tags ? parseTags(changed.tags.to) : redis.tags,
               // Without a profile the service keeps the values that the current one had when it was chosen.
               ...(wanted && { placement: { computeProfile: wanted.technicalName } }),
             },
@@ -191,7 +197,11 @@ export function RedisConfiguration({
     <div className="ui-stack">
       {/* The notice above the sections already says that Git manages the service. */}
       {!canConfigure && !redis.gitOps && redis.lifecycle === 'Active' && (
-        <p>Your access does not allow changing these settings.</p>
+        <p>
+          {mayWrite
+            ? 'vPole knows no deployment of this service, so its settings cannot change now.'
+            : 'Your access does not allow changing these settings.'}
+        </p>
       )}
       {accepted && <Notice>The changes are saved. This page is loading the new version.</Notice>}
       <div className="panel settings">
@@ -262,7 +272,7 @@ export function RedisConfiguration({
                   Saving restarts Redis, and applications cannot reach it until it is back. Before
                   it stops, Redis writes its data to the disk. Nothing is lost if that takes less
                   than 30 seconds.
-                  {current && wanted.resources.requests.memoryMi < current.requests.memoryMi && (
+                  {current && wanted.resources.limits.memoryMi < current.limits.memoryMi && (
                     <>
                       {' '}
                       The new profile has less memory: Redis cannot start again if its data does not

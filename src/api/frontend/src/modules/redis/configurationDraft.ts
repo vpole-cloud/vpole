@@ -42,6 +42,22 @@ export function withoutSettled(redis: RedisService, draft: ConfigurationDraft): 
   )
 }
 
+/**
+ * The draft after somebody saved a new version. A value that the reader typed and took back is no edit, so it
+ * follows the server. After a change by somebody else the same value is a choice between two, and stays.
+ */
+export function draftForNewVersion(
+  redis: RedisService,
+  draft: ConfigurationDraft,
+  before: Settings,
+): ConfigurationDraft {
+  const edits = Object.entries(draft).filter(([key, { from, to }]) => {
+    const name = key as SettingName
+    return !same(name, from, to) || !same(name, from, before[name])
+  })
+  return withoutSettled(redis, Object.fromEntries(edits))
+}
+
 export function changeSetting(
   redis: RedisService,
   draft: ConfigurationDraft,

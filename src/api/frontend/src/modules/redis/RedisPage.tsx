@@ -315,6 +315,7 @@ function Service({
           <RedisConfiguration
             redis={redis}
             active={section === 'configuration'}
+            mayWrite={can.write}
             canConfigure={canWrite && Boolean(deployed)}
             onDirtyChange={setConfigurationDirty}
             onRefresh={onRefresh}

@@ -539,6 +539,7 @@ test('the parts of an instance do not touch each other', async ({ page, api }) =
       main.locator('.ui-page-header').filter({ visible: true }),
       page.getByTestId('section-tabs').filter({ visible: true }),
       main.getByRole('tabpanel', { name: 'Overview' }).locator('.panel').first(),
+      main.getByRole('tabpanel', { name: 'Overview' }).locator('.panel').nth(1),
     ].map(async (part) => (await part.boundingBox())!),
   )
   for (const [index, box] of boxes.slice(1).entries())

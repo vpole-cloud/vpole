@@ -85,7 +85,15 @@ const initial: RedisService = {
     endpoints: [{ kind: 'Redis', host: 'orders.internal', port: 6379, scheme: 'redis' }],
   },
 }
-const tiny = { cpuMillis: 50, memoryMi: 64 }
+const small = {
+  requests: { cpuMillis: 100, memoryMi: 128 },
+  limits: { cpuMillis: 200, memoryMi: 256 },
+}
+const tiny = {
+  requests: { cpuMillis: 50, memoryMi: 64 },
+  limits: { cpuMillis: 100, memoryMi: 128 },
+}
+let offered: typeof tiny
 let root: Root
 let container: HTMLDivElement
 let redis: RedisService
@@ -127,6 +135,7 @@ beforeEach(() => {
   deletion = { confirmation: null, visible: [], hiddenCount: 0 }
   deletionRefusal = undefined
   creationRefusal = undefined
+  offered = tiny
   failUpdate = false
   failList = false
   pendingDetails = undefined
@@ -202,7 +211,7 @@ beforeEach(() => {
             ...redis.placement!.compute,
             displayName: 'Tiny',
             profile: { computeProfileId: 'tiny' },
-            requests: tiny,
+            ...offered,
           },
         }
       return json({ id: redis.id, placement: redis.placement })
@@ -262,14 +271,14 @@ beforeEach(() => {
           technicalName: 'small-name',
           displayName: 'Small',
           isDefault: true,
-          resources: { requests: { cpuMillis: 100, memoryMi: 128 } },
+          resources: small,
         },
         {
           id: 'tiny',
           technicalName: 'tiny-name',
           displayName: 'Tiny',
           isDefault: false,
-          resources: { requests: tiny },
+          resources: offered,
         },
       ])
     if (url.pathname.endsWith('/storage-profiles'))
@@ -744,6 +753,48 @@ it('keeps a draft without a question when somebody changed something else', asyn
   expect(saves()).toEqual([{ tags: ['server-tags'], placement: { computeProfile: 'tiny-name' } }])
 })
 
+it('follows the server at a value that the reader took back', async () => {
+  await open()
+  await section('Configuration')
+  await fill('Tags', 'cache, more')
+  await fill('Tags', 'cache')
+  redis = { ...redis, revision: 2, tags: ['server-tags'] }
+  await reread()
+  expect(field('Tags').value).toBe('server-tags')
+  expect(text()).not.toContain('Somebody changed this')
+  expect(container.querySelector('.save-bar')).toBeNull()
+})
+
+it('keeps the old value when the reader chose it over the one of somebody else', async () => {
+  await open()
+  await section('Configuration')
+  await fill('Tags', 'local-draft')
+  redis = { ...redis, revision: 2, tags: ['server-tags'] }
+  await reread()
+  await fill('Tags', 'cache')
+  redis = { ...redis, revision: 3 }
+  await reread()
+  expect(field('Tags').value).toBe('cache')
+  expect(text()).toContain('Somebody changed this to “server-tags” while you edited it.')
+})
+
+it('sends tags that nobody edited as they are', async () => {
+  redis.tags = ['a,b']
+  await open()
+  await section('Configuration')
+  await fill('Compute profile', 'tiny')
+  await submit('Tags')
+  expect(saves()).toEqual([{ tags: ['a,b'], placement: { computeProfile: 'tiny-name' } }])
+})
+
+it('says that the settings cannot change without a known deployment', async () => {
+  redis.placement = null
+  await open()
+  await section('Configuration')
+  expect(text()).toContain('its settings cannot change now')
+  expect(text()).not.toContain('Your access does not allow')
+})
+
 it('loads the other change after a refused save, so that the reader can choose and save', async () => {
   await open()
   await section('Configuration')
@@ -775,6 +826,18 @@ it('says what a restart does to the data before it sends another compute profile
   expect(saves()).toEqual([{ tags: ['cache'], placement: { computeProfile: 'tiny-name' } }])
   expect(field('Compute profile').value).toBe('tiny')
   expect(container.querySelector('.save-bar')).toBeNull()
+})
+
+it.each([
+  ['less memory at most, with the same request', { cpuMillis: 100, memoryMi: 128 }, 128, true],
+  ['more memory at most, with a smaller request', { cpuMillis: 50, memoryMi: 64 }, 512, false],
+])('compares the memory that Redis can use: %s', async (_name, requests, memoryMi, warns) => {
+  offered = { requests, limits: { cpuMillis: 200, memoryMi } }
+  await open()
+  await section('Configuration')
+  await fill('Compute profile', 'tiny')
+  expect(text()).toContain('Saving restarts Redis')
+  expect(text().includes('The new profile has less memory')).toBe(warns)
 })
 
 it('says how to connect without a user or a password', async () => {
