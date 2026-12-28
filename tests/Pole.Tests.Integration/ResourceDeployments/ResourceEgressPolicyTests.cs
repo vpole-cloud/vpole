@@ -223,9 +223,7 @@ public sealed class ResourceEgressPolicyTests
     [Theory]
     [InlineData(HttpStatusCode.Forbidden, 1)]
     [InlineData(null, 4)]
-    public async Task UnknownAddressOfTheApiServer_KeepsTheStoredPolicyAndIsReported(
-        HttpStatusCode? refusal,
-        int reads)
+    public async Task UnknownAddressOfTheApiServer_KeepsTheStoredPolicyAndIsReported(HttpStatusCode? refusal, int reads)
     {
         SeedApiServer("IPv4", "8.8.4.4");
         await ReconcileAsync(InternetRules);
