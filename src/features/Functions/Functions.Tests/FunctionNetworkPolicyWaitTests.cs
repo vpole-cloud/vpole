@@ -356,7 +356,7 @@ public sealed class FunctionNetworkPolicyWaitTests
     private sealed class BrokenClientProvider : IKubernetesClientProvider
     {
         public Task<IKubernetes> GetAsync(string deploymentTargetId, CancellationToken cancellationToken = default) =>
-            throw new TimeoutException("The database does not answer.");
+            throw new InvalidOperationException("The stored settings cannot be read.");
 
         public Task<IKubernetes> GetForCleanupAsync(
             string deploymentTargetId,
