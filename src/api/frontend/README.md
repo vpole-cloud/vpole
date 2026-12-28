@@ -101,7 +101,7 @@ requests use bearer authentication and `X-Pole-Tenant-ID`. View access and disab
 the user; the server remains authoritative for authorization.
 
 Views remount on user/tenant changes. Cleanup aborts their scoped reads and prevents previous-view
-state from entering the new workspace. A pending server mutation continues after its view closes;
+state from entering the new page. A pending server mutation continues after its view closes;
 completion notifications from a previous tenant are ignored. Neither tokens nor form/secret values
 are persisted by the shell. Theme preference is stored in `pole.console.theme`; the next section
 explains where the tenant is kept.
@@ -137,8 +137,7 @@ Browser Back/Forward uses a native confirmation when leaving a dirty view. Cance
 current view and restores the history position, preserving Forward entries. Resource/section/page
 navigation retains mounted drafts without asking for abandonment confirmation.
 
-The generic navigation service exposes the current query and `setSearch` to registered providers;
-views with workspace tabs own resource and section decoding. The tenant of the browser tab is resolved
+The navigation service exposes the query of the current page and `setSearch`. The tenant of the browser tab is resolved
 only against the current user's tenant discovery results before a view can issue requests. Unavailable
 tenants and unknown addresses have explicit states. Switching tenant opens the list of the current view
 and remounts it. The default tenant of new tabs is stored only after the tenant is confirmed accessible.
@@ -184,10 +183,7 @@ at the same place.
 - `items: true` in a section gives each of its entries a page. The component receives the entry as `item`, and all
   entries belong to the same page of the resource, so a draft in another section stays. The shell does not know which
   entries exist: the section itself says that an entry was not found.
-- A view without `pages` and `workspace`, such as Members, has only its own path.
-- `workspace: { defaultSection }` marks a view that still keeps its resources in workspace tabs. The shell
-  gives it the resource and section of the path as `resource` and `section` in `navigation.search`, and
-  turns them back into a path in `setSearch`. New views use `pages`.
+- A view without `pages`, such as Members, has only its own path.
 - `reservedSegments` in `shell/routes.ts` lists the first segments that no view may use: `/api`,
   `/private-access` and `/.well-known` can belong to the server, `/assets`, `/healthz` and `/config.js`
   to the console image, and `/invitations`, `/signed-out`, `/sandbox` and `/unavailable-resource` to
@@ -303,7 +299,7 @@ Imperative metadata reads use `fetchScopedQuery` to share the same cache envelop
 request as rendered queries. A temporary observer owns the read until completion or scope exit;
 exiting its last active owner cancels it without interrupting other active consumers.
 
-Feature hooks own queries and mutations, `useWorkspaceController` owns tabs/history/persistence,
+Feature hooks own queries and mutations, the address names the open page and section,
 and form models own baseline/draft/revision. Background reads do not replace dirty fields.
 The WebService configuration keeps only what the reader changed, merges it into the latest revision that it
 read and sends that revision as the expected one. It asks only about a setting that both sides changed.
@@ -337,7 +333,7 @@ visible panel. Buttons/fields/dialogs use role or label locators. Lint rejects i
 switches, floating promises, concrete module imports in shared data adapters, and raw fetch outside
 transport. Test fixtures use `strictFetch` and verify unexpected requests after rendering.
 
-## Resource workspaces
+## Resource pages
 
 PostgreSQL contributes its own list, creation and resource pages (`pole/postgresql`) and scoped
 inventory, connection-string and password-rotation requests. CloudNativePG provides the workload.
@@ -411,10 +407,7 @@ section Activity of each resource. "Recent changes" on an overview uses the same
 A resource that the reader may not see has no name, ID or link. Names of a GitOps source and its run are read only
 when a record is opened; a failed read leaves the recorded IDs.
 
-Domains still opens resources in tabs. Their references are stored under
-`pole.<module>.workspace.v1.<user-id>.<tenant-id>`: only resource IDs, selected sections and the active tab (up to 50
-restored resources). Creation drafts, form contents, secrets and tokens stay in memory. The address selects the
-active tab, and the stored workspace restores only the other ones. References are never authorization.
+The console stores no opened resources. Drafts, form contents, secrets and tokens stay in memory.
 
 The list of web services reads every requested page from the tenant API. `page`, `pageSize` (1–100, default 8)
 and `search` survive reload/history. Search applies server-side to service name or exact service
@@ -432,8 +425,7 @@ form.
 
 Links between resources come from `navigation.resourceHref`, which finds the view of a registered
 resource type. The group catalog and group contents use real links that support copying and opening
-a new browser tab. In a view with workspace tabs, reopening an identity selects its existing tab.
-Unregistered resource types show an explicit unavailable-provider state without guessing resource
+a new browser tab. Unregistered resource types show an explicit unavailable-provider state without guessing resource
 endpoints.
 
 Group choices in service forms load every page, rather than just the first six groups. Shared
@@ -441,8 +433,8 @@ inventory hooks preserve loaded rows on failures and fence tenant/page responses
 parses problem details and forms display field validation while retaining input.
 
 This completes #12 for the currently registered resource types: ResourceGroup and WebService.
-Adding a new UI provider still requires its own registration and resource workspace.
-The #90 creation workspace now offers container-image and Git paths. Git selection can use an
+Adding a new UI provider still requires its own registration and pages.
+The #90 creation page now offers container-image and Git paths. Git selection can use an
 existing linked source or select an accessible GitHub account, paginated repository/branch lists,
 analyzed commit and build plan without leaving the service workflow. A missing connection links
 to Integrations. The current WebService contract requires an initial image; the form explains
@@ -460,7 +452,7 @@ The recipe editor changes the executable Dockerfile and manifest path. The sourc
 detected build commands and start command are reference metadata; command changes belong in the
 Dockerfile that the existing executor uses.
 
-#6 adds the header Search control and Ctrl/⌘+K palette in every authenticated tenant workspace.
+#6 adds the header Search control and Ctrl/⌘+K palette on every page of a tenant.
 The dialog supports arrow/Enter/Escape navigation, focus restoration, paginated tenant-scoped
 Search API reads and provider-registered commands. Resource results use the server's stable
 `resourceTypeId` and the same module registry as tree links. A missing UI provider is explicit;
@@ -531,7 +523,7 @@ their previous polling intervals. `VITE_REALTIME_ENABLED=false` (`VPOLE_REALTIME
 also requires `Realtime:Enabled`. Cookie bootstrap sends the current bearer through shared HTTP
 transport without a tenant header. The hub uses cookies with credentials enabled, and browser
 logout deletes that session before IdP logout. Tokens never enter hub URLs or notification data.
-Credential renewal reconnects without replacing workspace tabs or drafts. Revocation cancels and
+Credential renewal reconnects without replacing pages or drafts. Revocation cancels and
 clears affected metadata and revalidates tenant discovery; credential-free BroadcastChannel messages
 coordinate renewal and revocation among tabs for the same API/account. A renewal message carries the
 end of the shared session, so when the renewing tab is hidden or closed, another visible tab renews
@@ -553,9 +545,9 @@ module composition, registration conflicts, tenant races, image mutation/errors,
 dirty-close/navigation/unload guards, restoration, missing resources, URL precedence/history,
 unavailable tenant links, server pagination/search, cancelled page reads, errors and Viewer access.
 The repository's `BrowserSmokeE2ETests` uses real Keycloak/API/Kubernetes for image deployment,
-configuration updates, tab keyboard controls, draft retention, reload, confirmation-dialog focus,
+configuration updates, draft retention, reload, confirmation-dialog focus,
 group metadata drafts/saves, tree/provider navigation, both themes and desktop/narrow screenshots
-of each workspace section. `SourceBuildE2ETests` also covers browser Git creation, recipe edits
+of each section. `SourceBuildE2ETests` also covers browser Git creation, recipe edits
 across refresh, real artifact/reconciliation results, search/command navigation and failed builds.
 Its prerequisites and cleanup are documented in
 [Aspire E2E testing](../../../docs/aspire-e2e-testing.md). Publication requires the full
@@ -692,7 +684,7 @@ coverage, endpoint readiness, network enforcement or database connectivity.
 Visibility releases observation interests and suspends native/query work. Bearer renewal preserves
 ordinary drafts and authorized log reads; tenant/session/permission loss clears sensitive ownership.
 Passwords, credentials and runtime/build output remain outside notification payloads, query/mutation
-caches, URLs and persisted workspace references. Runtime logs remain short-lived bounded HTTP streams.
+caches, URLs and browser storage. Runtime logs remain short-lived bounded HTTP streams.
 
 ## Formatting
 

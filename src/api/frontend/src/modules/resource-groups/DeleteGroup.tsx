@@ -4,7 +4,7 @@
 import { useApiScope } from '../../data/useApiScope'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useAppServices } from '../../shell/AppContext'
-import { catalogId } from '../../shell/workspaceState'
+import { catalogId } from '../../shell/resourceIds'
 import { ConfirmationDialog, Notice } from '../../ui/components'
 import { deleteResourceGroup, fetchResourceGroupResources } from './api'
 import { groupType } from './pages'

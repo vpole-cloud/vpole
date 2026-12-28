@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
-import { catalogId } from '../../shell/workspaceState'
+import { catalogId } from '../../shell/resourceIds'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, EmptyState } from '../../ui/components'
 import { Disclosure } from '../../ui/Disclosure'

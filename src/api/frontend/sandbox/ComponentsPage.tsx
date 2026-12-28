@@ -41,8 +41,6 @@ import { ResourceLink } from '../src/ui/ResourceLink'
 import { ResourceOperations } from '../src/ui/ResourceOperations'
 import { ResourceList } from '../src/ui/ResourceList'
 import { RunningInstances } from '../src/ui/RunningInstances'
-import { ResourceWorkspace } from '../src/ui/ResourceWorkspace'
-import { TabPanel, Tabs } from '../src/ui/Tabs'
 import { TenantAccessGate } from '../src/ui/TenantAccessGate'
 import { alpha } from '../ui-tests/support/world'
 import { sandboxResources } from './resources'
@@ -165,7 +163,6 @@ const longText = 'payments-gateway-for-the-europe-west-region-'.repeat(4)
 export function Components({ theme }: { theme: Theme }) {
   const [choice, setChoice] = useState('one')
   const [open, setOpen] = useState(true)
-  const [tab, setTab] = useState('overview')
   const [dialog, setDialog] = useState<'ready' | 'busy' | 'disabled' | null>(null)
   const [pageNumber, setPageNumber] = useState(2)
   const [pageSize, setPageSize] = useState(20)
@@ -398,29 +395,6 @@ export function Components({ theme }: { theme: Theme }) {
           ]}
         />
       </Group>
-      <Group title="Tabs">
-        {(['workspace', 'section'] as const).map((variant) => (
-          <State key={variant} name={variant}>
-            <Tabs
-              id={`tabs-${variant}`}
-              label={`Tabs, ${variant}`}
-              variant={variant}
-              activeId={tab}
-              onSelect={setTab}
-              tabs={[
-                { id: 'overview', label: 'Overview' },
-                { id: 'changed', label: 'Unsaved', dirty: true, onClose: ignore },
-                { id: 'closable', label: 'Closable', onClose: ignore },
-              ]}
-            />
-            {['overview', 'changed', 'closable'].map((id) => (
-              <TabPanel key={id} id={`tabs-${variant}`} tabId={id} activeId={tab}>
-                Content of {id}
-              </TabPanel>
-            ))}
-          </State>
-        ))}
-      </Group>
       <Group title="Confirmation dialog">
         <div className="row-actions">
           {(['ready', 'busy', 'disabled'] as const).map((state) => (
@@ -496,7 +470,7 @@ export function Components({ theme }: { theme: Theme }) {
           )}
         </State>
       </Group>
-      <Group title="Access and workspace">
+      <Group title="Access">
         <State name="no access">
           {within(
             {},
@@ -506,22 +480,7 @@ export function Components({ theme }: { theme: Theme }) {
             false,
           )}
         </State>
-        <State name="workspace">
-          <ResourceWorkspace
-            id="sandbox-example"
-            label="databases"
-            newLabel="New database"
-            sections={['overview']}
-            defaultSection="overview"
-            createPermission={postgresPermissions.write}
-            Catalog={ExampleCatalog}
-            Create={ExampleCatalog}
-            Resource={ExampleCatalog}
-          />
-        </State>
       </Group>
     </main>,
   )
 }
-
-const ExampleCatalog = () => <EmptyState title="The catalog of a resource type." />

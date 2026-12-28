@@ -41,7 +41,13 @@ const provider = (id: string, type: string, label: string) => ({
       path: `/${id}`,
       navigation: inMenu,
       component: () => <p>The list of {label}</p>,
-      workspace: { defaultSection: 'overview' },
+      pages: {
+        new: () => <p>New {label}</p>,
+        resource: {
+          component: () => <p>One {label}</p>,
+          sections: [{ id: 'overview', label: 'Overview' }],
+        },
+      },
       access: 'tenant' as const,
     },
   ],

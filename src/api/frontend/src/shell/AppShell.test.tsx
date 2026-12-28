@@ -364,47 +364,6 @@ describe('app module composition', () => {
     await act(async () => link('Overview').click())
     expect(container.textContent).toContain('Available view')
   })
-  it('passes the resource of the path to a view that keeps its resources in tabs', async () => {
-    window.history.replaceState({}, '', '/widgets/widget')
-    function Widget() {
-      const { navigation } = useAppServices()
-      const params = new URLSearchParams(navigation.search)
-      return (
-        <p>
-          Widget {params.get('resource')} / {params.get('section')}
-        </p>
-      )
-    }
-    const registry = createAppRegistry([
-      {
-        id: 'widgets',
-        views: [
-          {
-            id: 'widgets',
-            label: 'Widgets',
-            path: '/widgets',
-            navigation: inMenu,
-            component: Widget,
-            workspace: { defaultSection: 'overview' },
-            access: 'tenant',
-          },
-        ],
-        resourceTypes: [{ id: 'test/widget', label: 'Widget', viewId: 'widgets' }],
-      },
-    ])
-    await act(async () =>
-      root.render(
-        <AppShell
-          registry={registry}
-          auth={auth}
-          api={{ baseUrl: '/api' }}
-          tenants={tenants('alpha')}
-        />,
-      ),
-    )
-    expect(container.textContent).toContain('Widget widget / overview')
-    expect(window.location.pathname).toBe('/widgets/widget')
-  })
   it('reports an unknown address and recovers from it', async () => {
     window.history.replaceState({}, '', '/removed-provider/old-resource')
     const registry = createAppRegistry([
@@ -920,7 +879,15 @@ it('constructs resource links with only the destination fragment and clears it o
           path: '/links',
           navigation: inMenu,
           component: Links,
-          workspace: { defaultSection: 'overview' },
+          pages: {
+            resource: {
+              component: Links,
+              sections: [
+                { id: 'overview', label: 'Overview' },
+                { id: 'builds', label: 'Builds' },
+              ],
+            },
+          },
           access: 'tenant',
         },
       ],

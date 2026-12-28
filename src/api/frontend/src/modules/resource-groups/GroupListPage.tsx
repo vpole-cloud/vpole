@@ -3,7 +3,7 @@
 
 import { useEffect } from 'react'
 import { useAppServices } from '../../shell/AppContext'
-import { readListQuery } from '../../shell/workspaceState'
+import { readListQuery } from '../../data/listQuery'
 import { InventorySearch, Pagination } from '../../ui/InventoryControls'
 import { listState, mayCreate, showsListTools } from '../../ui/listState'
 import { ResourceList } from '../../ui/ResourceList'

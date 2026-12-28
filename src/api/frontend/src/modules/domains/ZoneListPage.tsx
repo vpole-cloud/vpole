@@ -4,7 +4,7 @@
 import { useEffect } from 'react'
 import { fetchDomainZones } from '../../api'
 import { useAppServices } from '../../shell/AppContext'
-import { readListQuery } from '../../shell/workspaceState'
+import { readListQuery } from '../../data/listQuery'
 import { InventorySearch, Pagination } from '../../ui/InventoryControls'
 import { listState, mayCreate, showsListTools } from '../../ui/listState'
 import { RelativeTime } from '../../ui/RelativeTime'

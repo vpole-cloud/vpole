@@ -188,9 +188,7 @@ test('one resource of every registered type opens with all its sections', async 
     await page.goto(`${path}/${encodeURIComponent(examples[id])}`)
     await expectLoaded(page, id)
     await expectReadableInBothThemes(page, id)
-    const sections = page
-      .locator('[data-testid=section-links] a, [data-testid=section-tabs] [role=tab]')
-      .filter({ visible: true })
+    const sections = page.locator('[data-testid=section-links] a').filter({ visible: true })
     for (const name of await sections.allTextContents()) {
       await sections.getByText(name, { exact: true }).click()
       await expectLoaded(page, `${id}, ${name}`)

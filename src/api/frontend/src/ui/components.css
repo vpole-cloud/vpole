@@ -478,7 +478,7 @@ form:not([class]) > * + * {
 /* Blocks that follow each other in a panel without a grid of their own */
 .panel
   :where(
-    :is(.row-actions, .button, .ui-page-header) + :is(.ui-table-scroll, .resource-list),
+    :is(.row-actions, .button) + :is(.ui-table-scroll, .resource-list),
     .panel__title + :is(.choice-cards, .field__hint, .field, .field-pair, .ui-table-scroll),
     .field + :is(.choice-cards, .field-pair),
     :is(.choice-cards, .field-pair, .create-summary, .field-error) + *,
@@ -648,9 +648,8 @@ form:not([class]) > * + * {
   text-decoration: underline;
 }
 
-/* Sections of a page, as links or as tabs. Tabs also hold open resources. */
-.section-links,
-.ui-tabs {
+/* Sections of a page. */
+.section-links {
   /* Contains the hidden text of a link, which would widen the page on a phone. */
   position: relative;
   display: flex;
@@ -658,85 +657,22 @@ form:not([class]) > * + * {
   overflow-x: auto;
   border-bottom: 1px solid var(--color-line);
 }
-.ui-tabs {
-  gap: var(--space-1);
-}
-.ui-tabs--section {
-  gap: var(--space-6);
-}
-.section-links a,
-.ui-tab > [role='tab'] {
+.section-links a {
   flex: 0 0 auto;
   padding: var(--space-2) 0;
   color: var(--color-text-soft);
   text-decoration: none;
 }
-.section-links a:hover,
-.ui-tab > [role='tab']:hover {
+.section-links a:hover {
   color: var(--color-text);
 }
-.section-links a:focus-visible,
-.ui-tab > [role='tab']:focus-visible {
+.section-links a:focus-visible {
   outline-offset: -2px;
 }
-.section-links a[aria-current],
-.ui-tabs--section .ui-tab.is-active {
+.section-links a[aria-current] {
   box-shadow: inset 0 -3px var(--color-action);
-}
-.section-links a[aria-current],
-.ui-tab.is-active > [role='tab'] {
   color: var(--color-text);
   font-weight: 600;
-}
-.ui-tab {
-  display: flex;
-  flex: 0 0 auto;
-  max-width: 260px;
-  align-items: center;
-}
-.ui-tab > [role='tab'] {
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  cursor: pointer;
-}
-.ui-tabs:not(.ui-tabs--section) .ui-tab > [role='tab'] {
-  padding: var(--space-2) var(--space-4);
-}
-.ui-tabs:not(.ui-tabs--section) .ui-tab.is-active {
-  box-shadow: inset 0 -3px var(--color-action);
-  background: var(--color-surface);
-}
-.ui-tab > [role='tab'] > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ui-tab__dirty {
-  color: var(--color-link);
-  font-size: var(--text-small);
-}
-.ui-tab__close {
-  margin-right: var(--space-1);
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--corner-inner);
-  color: var(--color-text-soft);
-  background: transparent;
-  cursor: pointer;
-}
-.ui-tab__close:hover {
-  color: var(--color-text);
-  background: var(--color-selected);
-}
-[role='tabpanel'][hidden] {
-  display: none;
-}
-[role='tabpanel'] > * + * {
-  margin-top: var(--space-5);
 }
 
 /* A page of one resource */
@@ -1115,8 +1051,7 @@ form:not([class]) > * + * {
   .web-service-facts {
     grid-template-columns: minmax(0, 1fr);
   }
-  .section-links,
-  .ui-tabs--section {
+  .section-links {
     gap: var(--space-4);
   }
   .ui-notification,
