@@ -16,6 +16,9 @@ internal sealed record BackupDeclarationScopeUnavailable : BackupDeclarationFail
 /// <summary>The database and the destination are in different resource groups or isolation scopes.</summary>
 internal sealed record BackupDeclarationDestinationElsewhere : BackupDeclarationFailure;
 
+/// <summary>A policy cannot be adopted in the plan that creates its destination, because the run adopts first.</summary>
+internal sealed record BackupDeclarationDestinationNotCreated : BackupDeclarationFailure;
+
 internal sealed record BackupDeclarationRegistrationConflict : BackupDeclarationFailure;
 
 internal sealed record BackupDeclarationDestinationIdentityImmutable : BackupDeclarationFailure;

@@ -185,6 +185,7 @@ describe('the reason', () => {
     ['ImmutablePlacementChange', 'cannot be changed after it was created'],
     ['destination-identity-immutable', 'cannot be changed after it was created'],
     ['destination-in-another-scope', 'same resource group and isolation scope as the database'],
+    ['destination-not-created', 'cannot be adopted in the same plan'],
     ['SecretKeysInUse', 'is still in use'],
     ['QuotaUnavailable', 'quota'],
     ['SecretUnavailable', 'cannot use its secret'],
@@ -247,6 +248,13 @@ describe('the reason', () => {
     expect(blockedPlanSentence(reason({ code: 'LifecyclePreviewBlocked', resource: null }))).toBe(
       'vPole has no description for this reason.',
     )
+  })
+
+  it('asks for two commits instead of another plan when an adopted policy gets a new destination', () => {
+    for (const context of ['preview', 'run', 'closed-run'] as const)
+      expect(blockedPlanNextStep('destination-not-created', context)).toBe(
+        'First commit only the destination and apply it. Then adopt the policy with a second commit.',
+      )
   })
 
   it('has no next step when there is nothing to solve', () => {

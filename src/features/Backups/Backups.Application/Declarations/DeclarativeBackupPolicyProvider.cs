@@ -134,9 +134,11 @@ internal sealed class DeclarativeBackupPolicyProvider(
             spec.Schedule,
             spec.Suspended,
             spec.RetentionDays);
-        // The same plan creates the destination first, so only the run can check its group and scope.
+        // The run creates the destination before it changes the policy, and only then its group and scope can be checked.
         if (read.IsPlanned(new(BackupDeclarationKinds.Destination, spec.Destination)))
-            return new ResolvedBackupDeclaration<BackupPolicyInput>(input, Project(input));
+            return read.Adopts
+                ? new BackupDeclarationDestinationNotCreated()
+                : new ResolvedBackupDeclaration<BackupPolicyInput>(input, Project(input));
 
         var destination = await destinations
             .Find(read.Session, BackupsFilters<BackupDestination>.ById(read.TenantId, destinationId))

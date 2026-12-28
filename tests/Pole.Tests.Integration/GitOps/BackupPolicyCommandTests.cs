@@ -12,6 +12,9 @@ using Pole.Features.Backups.Application.Policies;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.GitOps.Application.Jobs;
+using Pole.Features.GitOps.Application.Lifecycle;
+using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
@@ -270,6 +273,67 @@ public sealed class BackupPolicyCommandTests(
         Assert.Equal((before.DestinationId, before.Revision), (kept.DestinationId, kept.Revision));
         Assert.True((await ArchiveAsync(Declared)).Active);
         Assert.Equal(1, await Archives.CountDocumentsAsync(FilterDefinition<BackupArchive>.Empty));
+    }
+
+    /// <summary>An approved run adopts before it creates, so the destination has to exist before the adoption.</summary>
+    [Fact]
+    public async Task A_policy_of_a_user_is_adopted_after_its_new_destination_and_not_together_with_it()
+    {
+        await PrepareAsync();
+        Saved(await SendAsync(Storage()));
+        Saved(await SendAsync(Backups(name: Declared)));
+        var manual = await PolicyAsync(Declared);
+        var backups = Id();
+        ManifestFile[] storage = [StorageManifest("unrelated"), StorageManifest(Other)];
+        ManifestFile[] both = [.. storage, PolicyManifest(Other)];
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply([StorageManifest("unrelated")], backups)).Status);
+
+        var refused = Assert.IsType<GitPreviewRejected>(await PlanAdoptionAsync(backups, manual, both));
+
+        Assert.Equal(
+            "destination-not-created",
+            DeclarationFailureDiagnostics.Code(
+                refused.Failure,
+                Services.GetRequiredService<DeclarativeProviderRegistry>().Find(BackupDeclarationKinds.Policy)!));
+        Assert.Equal(manual.Id, refused.Resource?.ResourceId);
+        Assert.Equal(manual, await PolicyAsync(Declared));
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(storage, backups)).Status);
+        var plan = Assert.IsType<GitOperationPreview>(await PlanAdoptionAsync(backups, manual, both));
+        var identity = plan.Source.Source;
+        var scheduled = Assert.IsType<GitLifecycleScheduled>(
+            (await Services.GetRequiredService<GitLifecyclePreviews>()
+                .ConfirmAsync(
+                    new ConfirmLifecyclePreview(identity, plan.Id, plan.Revision, Data.UserId),
+                    TestAuditActors.User,
+                    default)).Value);
+        await Services.GetRequiredService<RepositorySourceJob>().ProcessAsync(identity, default);
+
+        var run = (await Services.GetRequiredService<GitRepositorySources>()
+            .RunAsync(identity.TenantId, identity.SourceId, scheduled.RunId, default))!;
+        Assert.Equal(GitRunCompletion.ConfigurationApplied, Assert.IsType<GitRunFinished>(run.State).Completion);
+        var adopted = await PolicyAsync(Declared);
+        Assert.Equal((manual.Id, (await DestinationAsync(Other)).Id), (adopted.Id, adopted.DestinationId));
+    }
+
+    private async Task<object?> PlanAdoptionAsync(
+        string sourceId,
+        BackupPolicy policy,
+        ManifestFile[] files)
+    {
+        var owner = (await Services.GetRequiredService<GitRepositorySources>()
+            .LoadAsync(Data.TenantId, sourceId, default))!;
+        repository.Publish(owner.Repository.ExternalRepositoryId, files, "adoption");
+        return (await Services.GetRequiredService<GitLifecyclePreviews>()
+            .CreateAsync(
+                new CreateLifecyclePreview(
+                    new GitSourceIdentity(owner.TenantId, owner.Id),
+                    owner.Revision,
+                    new GitPreviewAdoption(
+                        [new GitResourceIdentity(BackupDeclarationKinds.Policy, policy.Name, policy.Id)])),
+                default)).Value;
     }
 
     [Fact]

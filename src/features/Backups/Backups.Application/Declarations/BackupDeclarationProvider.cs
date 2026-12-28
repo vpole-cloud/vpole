@@ -20,7 +20,8 @@ internal sealed record BackupDeclarationRead(
     IReadOnlyList<GitPreviewResolvedReference>? Preview,
     IGitOpsMutations Git,
     IClientSessionHandle Session,
-    CancellationToken CancellationToken
+    CancellationToken CancellationToken,
+    bool Adopts = false
 )
 {
     /// <summary>Whether the plan under review creates the resource, so that nothing is stored for it yet.</summary>
@@ -104,6 +105,7 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
         {
             BackupDeclarationReferenceUnavailable => "backup-declaration-reference-unavailable",
             BackupDeclarationDestinationElsewhere => "destination-in-another-scope",
+            BackupDeclarationDestinationNotCreated => "destination-not-created",
             BackupDeclarationDestinationNameExists => "destination-name-exists",
             BackupDeclarationScopeUnavailable => "scope-unavailable",
             BackupDeclarationRegistrationConflict => "registration-conflict",
@@ -176,8 +178,10 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
         var current = await ReadCurrentAsync(new(request.TenantId, request.Declaration.Address), session, ct);
         if (current is not CurrentDeclaration found || found.ResourceId != request.ResourceId)
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
+        // Plans preview an adoption and a change in the same way. Only a resource without a source is adopted.
+        var adopts = await git.AuthorizeAsync(new(request.TenantId, Kind, request.ResourceId), session, ct);
         return await ResolveAsync(
-                new(request.TenantId, request.Declaration, null, request.References, git, session, ct),
+                new(request.TenantId, request.Declaration, null, request.References, git, session, ct, adopts),
                 false) switch
             {
                 ResolvedBackupDeclaration<TInput> desired => new GitLifecycleAdoptionPreview(
