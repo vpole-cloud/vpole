@@ -157,7 +157,6 @@ module private DeletePostgresClusterWorkflow =
                             beginDeletion.Invoke(
                                 { Current = plan.Cluster
                                   Replacement = deleting
-                                  Authority = null
                                   ReviewedConnections = null },
                                 transaction.Session,
                                 transactionCancellationToken
@@ -244,48 +243,6 @@ type DeletePostgresClusterHandler
                             plan
                             cancellationToken
             }
-
-type FinalizePostgresClusterDeletionConsumer(finalizeDeletion: FinalizePostgresClusterDeletion) =
-    interface IConsumer<ResourceDeploymentDeletedEvent> with
-        member _.Consume(context) =
-            let message = context.Message
-
-            if message.ResourceType <> PostgresResourceDeployment.ResourceType.Value then
-                Task.CompletedTask
-            else
-                task {
-                    let! result =
-                        finalizeDeletion.Invoke(
-                            message.EventCore.TenantId,
-                            message.ResourceId,
-                            context.CancellationToken
-                        )
-
-                    match result with
-                    | PostgresSuccess() -> ()
-                    | PostgresError(PostgresClusterDeletionFinalizationConflict clusterId) ->
-                        raise (
-                            InvalidOperationException($"PostgreSQL deletion finalization conflicted for '{clusterId}'.")
-                        )
-                    | PostgresError(PostgresClusterDeletionDeploymentPurgeConflict conflict) ->
-                        raise (
-                            InvalidOperationException(
-                                $"PostgreSQL deployment purge conflicted while finalizing '{conflict.ResourceId}'."
-                            )
-                        )
-                    | PostgresError(PostgresClusterDeletionSecretConflict _) ->
-                        raise (
-                            InvalidOperationException(
-                                $"PostgreSQL managed Secret release conflicted while finalizing '{message.ResourceId}'."
-                            )
-                        )
-                    | PostgresError(PostgresClusterDeletionRegistrationConflict _) ->
-                        raise (
-                            InvalidOperationException(
-                                $"PostgreSQL resource registration conflicted while finalizing '{message.ResourceId}'."
-                            )
-                        )
-                }
 
 type DeletePostgresClusterRequestValidator() as this =
     inherit AbstractValidator<DeletePostgresClusterRequest>()

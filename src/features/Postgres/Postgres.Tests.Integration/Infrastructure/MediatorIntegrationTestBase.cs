@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Actors;
 using Pole.Features.Audit.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -84,6 +85,13 @@ public abstract class MediatorIntegrationTestBase(
             .InsertOneAsync(PostgresTestData.SeedComputeProfile());
         await new TenantTestData(Fixture.Database).CreateAsync("Test tenant", PostgresTestData.TenantId);
         _scope = _serviceProvider.CreateScope();
+        // The handlers run as the signed-in user that the HTTP middleware would establish.
+        Services.GetRequiredService<ActorContext>()
+            .Establish(
+                new UserActor(
+                    PostgresTestData.User.UserId,
+                    PostgresTestData.User.Email,
+                    IsPlatformAdministrator: false));
     }
 
     public virtual Task DisposeAsync()

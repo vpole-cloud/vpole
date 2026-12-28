@@ -42,6 +42,7 @@
         <Compile Include="Connections\PostgresConnectionEndpoints.fs"/>
         <Compile Include="Clusters\LoadPostgresClusterById.fs"/>
         <Compile Include="Clusters\LoadPostgresConnectionEndpoints.fs"/>
+        <Compile Include="Clusters\LoadPostgresClusterByName.fs"/>
         <Compile Include="Clusters\LoadPostgresClusterPage.fs"/>
         <Compile Include="Clusters\PostgresClusterGroupLocator.fs"/>
         <Compile Include="Credentials\PostgresCredentialErrors.fs"/>
@@ -53,11 +54,19 @@
         <Compile Include="Credentials\ResolvePostgresClusterCredentials.fs"/>
         <Compile Include="Clusters\PersistCreatedPostgresCluster.fs"/>
         <Compile Include="Clusters\PersistUpdatedPostgresCluster.fs"/>
+        <Compile Include="Clusters\AdoptPostgresCluster.fs"/>
         <Compile Include="Lifecycle\BeginPostgresClusterDeletion.fs"/>
         <Compile Include="Lifecycle\FinalizePostgresClusterDeletion.fs"/>
+        <Compile Include="Lifecycle\FinalizePostgresClusterDeletionConsumer.fs"/>
         <Compile Include="Creation/PostgresCreationErrors.fs"/>
         <Compile Include="Creation/PlacePostgresCluster.fs"/>
         <Compile Include="Creation/CreatePostgresCluster.fs"/>
+        <Compile Include="Commands/PostgresCommandContracts.fs"/>
+        <Compile Include="Commands/PostgresCommandTransaction.fs"/>
+        <Compile Include="Commands/PostgresProvisioning.fs"/>
+        <Compile Include="Commands/PreparePostgres.fs"/>
+        <Compile Include="Commands/ConfigurePostgres.fs"/>
+        <Compile Include="Commands/DeletePostgres.fs"/>
         <Compile Include="Declarations\PostgresDeclaration.fs"/>
         <Compile Include="Declarations\PostgresPlanning.fs"/>
         <Compile Include="Declarations\PostgresDeclarationPlanner.fs"/>

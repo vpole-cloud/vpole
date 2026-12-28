@@ -6,9 +6,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FSharp.Core;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Actors;
+using Pole.Database;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.ComputeProfiles.Domain;
 using Pole.Features.DeploymentTargets.Domain;
+using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Postgres.Application;
@@ -66,11 +69,13 @@ public sealed class PostgresLifecycleTests(
         if (gitOwned)
             authorization.Managed.Add(("SecretBinding", secret.Bindings.Single().Id));
         var events = await DbContext.OutboxMessages.CountDocumentsAsync(_ => true);
+        Services.GetRequiredService<ActorContext>()
+            .Establish(new UserActor(Data.User.UserId, Data.User.Email, IsPlatformAdministrator: false));
         using var session = await Fixture.Client.StartSessionAsync();
         session.StartTransaction();
         var result = await Services.GetRequiredService<BeginPostgresClusterDeletion>()
             .Invoke(
-                new BeginPostgresClusterDeletionRequest(current, current.BeginDeletion(DateTime.UtcNow), null, null),
+                new BeginPostgresClusterDeletionRequest(current, current.BeginDeletion(DateTime.UtcNow), null),
                 session,
                 default);
         if (gitOwned)
@@ -105,14 +110,9 @@ public sealed class PostgresLifecycleTests(
                     new ReadLifecycleResourceRequest(current.TenantId, resource),
                     session,
                     default)).Value);
-            Assert.IsType<GitLifecycleDependencyRetained>(
-                Assert.IsType<DeclarationReadBlocked>(
-                        (await provider.RemoveAsync(
-                            new RemoveLifecycleResourceRequest(authorization.Authority, resource, snapshot.Version),
-                            session,
-                            default)).Value)
-                    .Failure);
             await session.AbortTransactionAsync();
+            Assert.IsType<GitLifecycleDependencyRetained>(
+                Assert.IsType<DeclarationReadBlocked>((await RemoveAsync(resource, snapshot.Version)).Value).Failure);
         }
     }
 
@@ -128,61 +128,48 @@ public sealed class PostgresLifecycleTests(
                 .Set(item => item.Spec.ReplicationMode, PostgresReplicationMode.SynchronousHa));
         var provider = Services.GetServices<IDeclarativeResourceLifecycleProvider>()
             .Single(item => item.Kind == "PostgresCluster");
-        using var session = await Fixture.Client.StartSessionAsync();
-
-        // The claim commits after the snapshot of the removal transaction and before its first write.
-        session.StartTransaction();
         var free = await ReadAsync();
         Assert.Empty(free.RetainedBy ?? []);
-        var consumer = await ManagedDatabaseClaim.CreateAsync(Services, Fixture, Data, resource.ResourceId);
-        var conflict = await Assert.ThrowsAnyAsync<MongoException>(() => RemoveAsync(free.Version));
-        Assert.True(conflict.HasErrorLabel("TransientTransactionError"));
-        await session.AbortTransactionAsync();
+        string? consumer = null;
+        var attempts = 0;
 
-        // The retry sees the claim. The removal refuses by itself, also with the current versions.
-        session.StartTransaction();
+        // The claim commits after the snapshot of the first transaction and before its first write. The transaction runs
+        // again and sees the claim.
+        var claimed = await RemoveAsync(
+            resource,
+            free.Version,
+            beforeRemoval: async session =>
+            {
+                attempts++;
+                _ = await clusters.Find(session, item => item.Id == resource.ResourceId).SingleAsync();
+                consumer ??= await ManagedDatabaseClaim.CreateAsync(Services, Fixture, Data, resource.ResourceId);
+            });
+
+        Assert.Equal(2, attempts);
+        AssertRetained(claimed);
         var retained = await ReadAsync();
         Assert.Equal(GitLifecyclePresence.Active, retained.Presence);
-        Assert.Equal([consumer], retained.RetainedBy);
+        Assert.Equal([consumer!], retained.RetainedBy);
+        // The removal refuses by itself, also with the current versions.
         foreach (var version in new[] { retained.Version, free.Version })
-            Assert.IsType<GitLifecycleDependencyRetained>(
-                Assert.IsType<DeclarationReadBlocked>(await RemoveAsync(version)).Failure);
-        await session.AbortTransactionAsync();
+            AssertRetained(await RemoveAsync(resource, version));
         Assert.IsType<ActivePostgresClusterLifecycle>(
             (await clusters.Find(item => item.Id == resource.ResourceId).SingleAsync()).Lifecycle);
 
-        async Task<GitLifecycleResourceSnapshot> ReadAsync() => Assert.IsType<GitLifecycleResourceSnapshot>(
-            (await provider.ReadLifecycleAsync(
+        async Task<GitLifecycleResourceSnapshot> ReadAsync()
+        {
+            using var session = await Fixture.Client.StartSessionAsync();
+            session.StartTransaction();
+            var read = await provider.ReadLifecycleAsync(
                 new ReadLifecycleResourceRequest(Data.TenantId, resource),
                 session,
-                default)).Value);
-
-        async Task<object?> RemoveAsync(DeclarationVersionToken expected) => (await provider.RemoveAsync(
-            new RemoveLifecycleResourceRequest(authorization.Authority, resource, expected),
-            session,
-            default)).Value;
-    }
-
-    [Fact]
-    public async Task Lifecycle_deletion_requires_an_explicit_reviewed_connection_set()
-    {
-        var resource = await Seed("PostgresCluster");
-        var current = await Services.GetRequiredService<IMongoCollection<PostgresCluster>>()
-            .Find(item => item.Id == resource.ResourceId)
-            .SingleAsync();
-        using var session = await Fixture.Client.StartSessionAsync();
-        session.StartTransaction();
-        var result = await Services.GetRequiredService<BeginPostgresClusterDeletion>()
-            .Invoke(
-                new BeginPostgresClusterDeletionRequest(
-                    current,
-                    current.BeginDeletion(DateTime.UtcNow),
-                    authorization.Authority,
-                    null),
-                session,
                 default);
-        Assert.IsType<PostgresOutcome<Unit, PostgresClusterDeletionConflict>.PostgresError>(result);
-        await session.AbortTransactionAsync();
+            await session.AbortTransactionAsync();
+            return Assert.IsType<GitLifecycleResourceSnapshot>(read.Value);
+        }
+
+        static void AssertRetained(RemoveLifecycleResourceOutcome outcome) =>
+            Assert.IsType<GitLifecycleDependencyRetained>(Assert.IsType<DeclarationReadBlocked>(outcome.Value).Failure);
     }
 
     [Theory]
@@ -342,9 +329,9 @@ public sealed class PostgresLifecycleTests(
                 session,
                 default)).Value);
         Assert.Equal(GitLifecycleProtection.ProtectedData, snapshot.Protection);
-        var request = new RemoveLifecycleResourceRequest(authorization.Authority, resource, snapshot.Version);
-        Assert.IsType<GitLifecycleRemovalRequested>((await provider.RemoveAsync(request, session, default)).Value);
         await session.AbortTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>(
+            (await RemoveAsync(resource, snapshot.Version, commit: false)).Value);
         Assert.Equal(baselineEvents, await DbContext.OutboxMessages.CountDocumentsAsync(_ => true));
         Assert.Equal(initial.Values, (await usages.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Values);
         session.StartTransaction();
@@ -356,8 +343,8 @@ public sealed class PostgresLifecycleTests(
                         session,
                         default)).Value)
                 .Presence);
-        Assert.IsType<GitLifecycleRemovalRequested>((await provider.RemoveAsync(request, session, default)).Value);
-        await session.CommitTransactionAsync();
+        await session.AbortTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(resource, snapshot.Version)).Value);
         Assert.True(await DbContext.OutboxMessages.CountDocumentsAsync(_ => true) > baselineEvents);
         var released = await usages.Find(item => item.TenantId == Data.TenantId).SingleAsync();
         Assert.Equal(0, QuotaValues.GetValue(released.Values, CpuQuota.QuotaKey));
@@ -370,15 +357,8 @@ public sealed class PostgresLifecycleTests(
                 session,
                 default)).Value);
         Assert.Equal(GitLifecyclePresence.Deleting, pending.Presence);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await provider.RemoveAsync(
-                request with
-                {
-                    Expected = pending.Version,
-                },
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
+        await session.AbortTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(resource, pending.Version)).Value);
         Assert.Equal(eventCount, await DbContext.OutboxMessages.CountDocumentsAsync(_ => true));
         Assert.Equal(
             released.AdmissionRevision,
@@ -409,12 +389,8 @@ public sealed class PostgresLifecycleTests(
                         ? item with { Revision = item.Revision + 1 }
                         : item)
                 .ToArray());
-        Assert.IsType<DeclarationPreconditionsChanged>(
-            (await provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authorization.Authority, resource, changed),
-                session,
-                default)).Value);
         await session.AbortTransactionAsync();
+        Assert.IsType<DeclarationPreconditionsChanged>((await RemoveAsync(resource, changed)).Value);
     }
 
     [Fact]
@@ -438,12 +414,8 @@ public sealed class PostgresLifecycleTests(
                 new ReadLifecycleResourceRequest(Data.TenantId, resource),
                 session,
                 default)).Value);
-        Assert.IsType<GitLifecycleRemovalRequested>(
-            (await provider.RemoveAsync(
-                new RemoveLifecycleResourceRequest(authorization.Authority, resource, active.Version),
-                session,
-                default)).Value);
-        await session.CommitTransactionAsync();
+        await session.AbortTransactionAsync();
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(resource, active.Version)).Value);
 
         async Task<DeclarationVersionToken> Read()
         {
@@ -766,6 +738,29 @@ public sealed class PostgresLifecycleTests(
         Assert.Equal(secretCount, await secrets.CountDocumentsAsync(_ => true));
         Assert.Equal(eventCount, await DbContext.OutboxMessages.CountDocumentsAsync(_ => true));
     }
+
+    private Task<RemoveLifecycleResourceOutcome> RemoveAsync(
+        GitLifecycleResourceReference resource,
+        DeclarationVersionToken expected,
+        bool commit = true,
+        Func<IClientSessionHandle, Task>? beforeRemoval = null) => Services.GetRequiredService<MongoRunTransaction>()
+        .InvokeOutcomeAsync<RemoveLifecycleResourceOutcome>(async (transaction, ct) =>
+        {
+            if (beforeRemoval is not null)
+                await beforeRemoval(transaction.Session);
+            await using var scope = Services.GetRequiredService<GitActorScopes>()
+                .Create(new GitRemovalActor(authorization.Authority, resource), transaction.AllowJoin());
+            var outcome = await scope.ServiceProvider
+                .GetServices<IDeclarativeResourceLifecycleProvider>()
+                .Single(item => item.Kind == resource.Address.Kind)
+                .RemoveAsync(
+                    new RemoveLifecycleResourceRequest(authorization.Authority, resource, expected),
+                    transaction.Session,
+                    ct);
+            return commit && outcome is GitLifecycleRemovalRequested
+                ? transaction.Commit(outcome)
+                : transaction.Abort(outcome);
+        });
 
     private async Task<GitLifecycleResourceReference> Seed(string kind)
     {

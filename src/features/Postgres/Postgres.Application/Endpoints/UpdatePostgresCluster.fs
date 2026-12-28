@@ -282,8 +282,7 @@ module private UpdatePostgresClusterWorkflow =
                         let! persisted =
                             persistUpdatedCluster.Invoke(
                                 { Current = plan.Cluster
-                                  Replacement = plan.UpdatedCluster
-                                  Mutation = None },
+                                  Replacement = plan.UpdatedCluster },
                                 transaction.Session,
                                 ct
                             )

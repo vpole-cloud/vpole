@@ -33,10 +33,15 @@ module PostgresFilters =
     let byName tenantId name : FilterDefinition<PostgresCluster> =
         clusters.And(visibleToTenant tenantId, clusters.Eq((fun (cluster: PostgresCluster) -> cluster.Name), name))
 
-    let atRevision (cluster: PostgresCluster) : FilterDefinition<PostgresCluster> =
+    let atBusinessRevision (cluster: PostgresCluster) : FilterDefinition<PostgresCluster> =
         clusters.And(
             byId cluster.TenantId cluster.Id,
-            clusters.Eq((fun (candidate: PostgresCluster) -> candidate.Revision), cluster.Revision),
+            clusters.Eq((fun (candidate: PostgresCluster) -> candidate.Revision), cluster.Revision)
+        )
+
+    let atRevision (cluster: PostgresCluster) : FilterDefinition<PostgresCluster> =
+        clusters.And(
+            atBusinessRevision cluster,
             clusters.Eq((fun (candidate: PostgresCluster) -> candidate.PlanningFence), cluster.PlanningFence)
         )
 

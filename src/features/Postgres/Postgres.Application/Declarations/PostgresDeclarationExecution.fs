@@ -6,347 +6,125 @@ namespace Pole.Features.Postgres.Application.Declarations
 open System
 open System.Threading
 open System.Threading.Tasks
-open MongoDB.Bson
-open Pole.Features.Audit.Contracts
-open MongoDB.Driver
 open Pole.Database
 open Pole.Features.GitOps.Contracts
 open Pole.Features.GitOps.Primitives
-open Pole.Features.Postgres.Application.Common
-open Pole.Features.Postgres.Application
-open Pole.Features.Postgres.Application.Mongo
-open Pole.Features.Postgres.Application.Credentials
 open Pole.Features.Postgres.Application.Clusters
+open Pole.Features.Postgres.Application.Commands
+open Pole.Features.Postgres.Application.Creation
 open Pole.Features.Postgres.Domain
-open Pole.Features.Quotas.Contracts
 open Pole.Features.ResourceDeployments.Contracts
-open Pole.Features.ResourceGroups.Contracts
-open Pole.Features.Secrets.Contracts
+open Pole.Mediator
 
-type private PostgresDeclarationExecutionInput =
-    { Operation: GitOperation
-      Dependencies: PostgresPlanningDependencies }
-
+/// Sends the command of a planned operation, with the IDs that Git accepted for its names, and translates the outcome.
+/// The command itself decides and writes; it runs as the scope's Git actor.
 type PostgresDeclarationExecution
     (
-        resources: IMongoCollection<PostgresCluster>,
+        commands: IGitOperationCommands,
         reader: PostgresPlanningReader,
         transactions: MongoRunTransaction,
-        git: IGitOpsMutations,
-        quotas: IQuotaAdmissionExecutor,
-        registrar: IResourceRegistrar,
-        createPlacement: CreateResourceDeployment,
-        applyPlacements: RequestResourceDeploymentSetApply,
-        persistCreated: PersistCreatedPostgresCluster,
-        persistUpdated: PersistUpdatedPostgresCluster,
-        bootstrap: PostgresBootstrapInitializer,
-        appendAuditRecord: AppendTenantAuditRecord
+        mediator: IMediator
     ) =
 
-    let gitOpsActor (operation: GitOperation) =
-        PostgresAudit.gitOps operation.Context.SourceId operation.Context.RunId
+    let failed (operation: GitOperation) (failure: IDeclarationFailure) =
+        GitOperationResult(operation.ResourceId, failure)
 
-    let rejected resourceId reason =
-        GitOperationResult(resourceId, PostgresDeclarations.failure reason)
+    let rejected operation reason =
+        failed operation (PostgresDeclarations.failure reason)
 
-    let block operation failure ct =
-        git.ExecuteAsync(operation, (fun _ _ -> Task.FromResult(GitOperationResult(operation.ResourceId, failure))), ct)
+    let changed operation =
+        failed operation (DeclarationPreconditionsChanged())
 
-    let prepare (input: PostgresDeclarationExecutionInput) session ct =
-        task {
-            let operation = input.Operation
-            let data = input.Dependencies
-            let catalog = data.Catalog
-            let spec = DeclarationJson.Read<PostgresDeclaration> operation.Declaration.Spec
+    let toCommand (operation: GitOperation) (accepted: PostgresPlanningDependencies) =
+        let tenantId = operation.Context.TenantId
+        let name = operation.Declaration.Address.Name
+        let spec = DeclarationJson.Read<PostgresDeclaration> operation.Declaration.Spec
+        let catalog = accepted.Catalog
 
-            let resource =
-                PostgresCluster.CreatePrepared(
-                    operation.Context.TenantId,
-                    operation.Declaration.Address.Name,
-                    catalog.Scope.ResourceGroupId,
-                    spec.Version,
-                    catalog.Storage.Configuration.StorageProfileId,
-                    { Id = Some operation.ResourceId
-                      Instances = PostgresDeclarations.instances spec
-                      Storage = spec.Storage.SizeGb
-                      ReplicationMode = PostgresDeclarations.replicationMode spec },
-                    PostgresBootstrapCredential.Create(
-                        data.BootstrapSecretId,
-                        spec.BootstrapPassword.Key,
-                        ObjectId.GenerateNewId().ToString()
-                    )
-                )
-
-            let! created = persistCreated.Invoke(session, resource, ct)
-
-            match created with
-            | PostgresError _ -> return rejected resource.Id PostgresDeclarationError.ExplicitAdoptionRequired
-            | PostgresSuccess() ->
-                let! registered =
-                    registrar.RegisterAsync(
-                        RegisterResourceRequest(
-                            resource.TenantId,
-                            resource.ResourceGroupId,
-                            ResourceRegistrationDescriptor(
-                                PostgresResourceDeployment.ResourceType,
-                                resource.Id,
-                                resource.Name
-                            )
-                        ),
-                        session,
-                        ct
-                    )
-
-                match TypedResultInterop.resourceRegistration registered with
-                | Error _ -> return rejected resource.Id PostgresDeclarationError.ResourceRegistrationUnavailable
-                | Ok _ ->
-                    let target = catalog.Target.Target
-
-                    let request =
-                        PostgresPreparedPlacements.createRequest
-                            resource
-                            { DeploymentId = ObjectId.GenerateNewId().ToString()
-                              IsolationScopeId = catalog.Scope.IsolationScopeId
-                              Target =
-                                ResolvedResourceDeploymentTarget(target.Id, target.WorkloadConfiguration.Revision, null)
-                              Compute = catalog.Compute
-                              Storage = catalog.Storage.Configuration }
-
-                    let! placement = createPlacement.Invoke(request, session, ct)
-
-                    match placement.Value with
-                    | :? PlacementSummaryDto ->
-                        do!
-                            appendAuditRecord.Invoke(
-                                PostgresAudit.record
-                                    resource
-                                    PostgresAudit.Created
-                                    (gitOpsActor operation)
-                                    (PostgresAudit.creationChanges
-                                        resource
-                                        (catalog.Storage.DisplayName
-                                         |> Option.ofObj
-                                         |> Option.defaultValue spec.Storage.Profile)
-                                        catalog.Compute.DisplayName),
-                                session,
-                                ct
-                            )
-
-                        return GitOperationResult(resource.Id, Changed = true)
-                    | :? CreateResourceDeploymentError ->
-                        return rejected resource.Id PostgresDeclarationError.PlacementUnavailable
-                    | _ -> return invalidOp "Unsupported PostgreSQL placement creation outcome."
-        }
-
-    let configureRoot (input: PostgresDeclarationExecutionInput) session ct =
-        task {
-            let current = input.Dependencies.Current |> Option.get
-
-            let spec =
-                DeclarationJson.Read<PostgresDeclaration> input.Operation.Declaration.Spec
-
-            let capacity =
+        if operation.Phase = DeclarationPhase.Prepare then
+            { TenantId = tenantId
+              Name = name
+              ResourceGroup = spec.ResourceGroup
+              Version = spec.Version
+              Capacity =
                 { Instances = PostgresDeclarations.instances spec
                   Storage = spec.Storage.SizeGb
                   ReplicationMode = PostgresDeclarations.replicationMode spec }
+              Bootstrap =
+                { Secret = spec.BootstrapPassword.Secret
+                  Key = spec.BootstrapPassword.Key }
+              Accepted =
+                { ClusterId = operation.ResourceId
+                  ResourceGroupId = catalog.Scope.ResourceGroupId
+                  IsolationScopeId = catalog.Scope.IsolationScopeId
+                  DeploymentTargetId = catalog.Target.Target.Id
+                  ComputeProfileId = catalog.Compute.ComputeProfileId
+                  StorageProfileId = catalog.Storage.Configuration.StorageProfileId
+                  BootstrapSecretId = accepted.BootstrapSecretId } }
+            :> IMediatorRequest<PostgresCommandOutcome>
+        else
+            { TenantId = tenantId
+              Name = name
+              Instances = Some(PostgresDeclarations.instances spec)
+              StorageSizeGb = Some spec.Storage.SizeGb
+              ReplicationMode = Some(PostgresDeclarations.replicationMode spec)
+              ComputeProfile = Some spec.Placement.ComputeProfile
+              ExpectedVersions = None
+              Accepted =
+                Some
+                    { ClusterId = operation.ResourceId
+                      ComputeProfileId = catalog.Compute.ComputeProfileId } }
+            :> IMediatorRequest<PostgresCommandOutcome>
 
-            if not current.IsPrepared then
-                return Ok(current.UpdateDesiredState(capacity.Instances, capacity.Storage, capacity.ReplicationMode))
-            else
-                let placement = (input.Dependencies.Placements |> Option.get).Items[0]
+    let creationFailed operation error =
+        match error with
+        | CreateNameAlreadyExists _
+        | CreateState _ -> rejected operation PostgresDeclarationError.ExplicitAdoptionRequired
+        | CreateTarget _ -> rejected operation PostgresDeclarationError.DeploymentTargetUnavailable
+        | CreateCompute _ -> rejected operation PostgresDeclarationError.ComputeProfileUnavailable
+        | CreateStorage _ -> rejected operation PostgresDeclarationError.StorageProfileUnavailable
+        | CreateRegistration _ -> rejected operation PostgresDeclarationError.ResourceRegistrationUnavailable
+        | CreateDeployment _ -> rejected operation PostgresDeclarationError.PlacementUnavailable
+        | CreateCredential _ -> rejected operation PostgresDeclarationError.BootstrapCredentialUnavailable
+        | CreateQuota _ -> rejected operation PostgresDeclarationError.QuotaUnavailable
 
-                let! initialized =
-                    bootstrap.InvokeAsync(
-                        { Cluster = current
-                          Placement =
-                            BootstrapSecretPlacement(
-                                current.ResourceGroupId,
-                                input.Dependencies.Catalog.Scope.IsolationScopeId,
-                                placement.DeploymentId
-                            )
-                          Capacity = capacity },
-                        session,
-                        ct
-                    )
+    let refused (operation: GitOperation) error =
+        match error with
+        | PostgresCommandError.Declined declined -> (declined :?> GitActorDeclined).Result
+        | PostgresCommandError.NameNotFound _
+        | PostgresCommandError.RevisionChanged _
+        | PostgresCommandError.BootstrapSecretChanged -> changed operation
+        | PostgresCommandError.Conflict(_, PostgresMutationConflictReason.GitOwnedConfiguration) ->
+            failed operation (GitDeclarationOwnershipConflict())
+        | PostgresCommandError.Conflict _ -> changed operation
+        | PostgresCommandError.Placement error ->
+            match error.Value with
+            | :? ResourceDeploymentChanged
+            | :? ResourceDeploymentComputeConfigurationChanged -> changed operation
+            | _ -> rejected operation PostgresDeclarationError.PlacementUnavailable
+        | PostgresCommandError.ClusterDeleting _ -> rejected operation PostgresDeclarationError.ResourceDeleting
+        | PostgresCommandError.StorageShrinkUnsupported _ ->
+            rejected operation PostgresDeclarationError.StorageShrinkUnsupported
+        | PostgresCommandError.ComputeRuntimeClassUnsupported ->
+            rejected operation PostgresDeclarationError.ComputeRuntimeClassUnsupported
+        | PostgresCommandError.ComputeProfileNameUnavailable _
+        | PostgresCommandError.Compute _ -> rejected operation PostgresDeclarationError.ComputeProfileUnavailable
+        | PostgresCommandError.Storage _ -> rejected operation PostgresDeclarationError.StorageProfileUnavailable
+        | PostgresCommandError.Creation error -> creationFailed operation error
+        | PostgresCommandError.Quota _ -> rejected operation PostgresDeclarationError.QuotaUnavailable
+        | PostgresCommandError.BootstrapSecretUnavailable reason ->
+            failed operation ({ Reason = reason }: PostgresSecretDeclarationRejected)
+        | PostgresCommandError.BootstrapProtectionUnavailable ->
+            rejected operation PostgresDeclarationError.BootstrapProtectionUnavailable
+        | PostgresCommandError.BootstrapValuesTooLarge ->
+            rejected operation PostgresDeclarationError.BootstrapValuesTooLarge
+        // The schema of the declaration already refuses such a replication mode, and only a removal has the others.
+        | PostgresCommandError.SynchronousHaRequired _
+        | PostgresCommandError.ConnectionsNotConfirmed _
+        | PostgresCommandError.DeletionPlacementMissing _ ->
+            rejected operation PostgresDeclarationError.UnexpectedOperation
 
-                match initialized with
-                | PostgresBootstrapInitialized configured -> return Ok configured
-                | PostgresBootstrapUnavailable reason ->
-                    return Error(({ Reason = reason }: PostgresSecretDeclarationRejected) :> IDeclarationFailure)
-                | PostgresBootstrapChanged -> return Error(DeclarationPreconditionsChanged() :> IDeclarationFailure)
-                | PostgresBootstrapProtectionUnavailable ->
-                    return PostgresPlanning.rejected PostgresDeclarationError.BootstrapProtectionUnavailable
-                | PostgresBootstrapValuesTooLarge ->
-                    return PostgresPlanning.rejected PostgresDeclarationError.BootstrapValuesTooLarge
-        }
-
-    let configure (input: PostgresDeclarationExecutionInput) session ct =
-        task {
-            let operation = input.Operation
-            let data = input.Dependencies
-            let current = data.Current |> Option.get
-            let! configured = configureRoot input session ct
-
-            match configured with
-            | Error failure -> return GitOperationResult(current.Id, failure)
-            | Ok next ->
-                let placement = (data.Placements |> Option.get).Items[0]
-
-                let! applied =
-                    applyPlacements.Invoke(
-                        ResourceDeploymentSetApplyRequest(
-                            current.TenantId,
-                            PostgresResourceDeployment.ResourceType,
-                            current.Id,
-                            next.Revision,
-                            [| ResourceDeploymentSetApplyItem(
-                                   placement.DeploymentId,
-                                   placement.Revision,
-                                   ComputeProfileReference(placement.Compute.ComputeProfileId),
-                                   PreserveIngress(),
-                                   data.Catalog.Compute,
-                                   FixedReplicas = Nullable next.Spec.Instances
-                               ) |]
-                        ),
-                        session,
-                        ct
-                    )
-
-                match applied.Value with
-                | :? ResourceDeploymentMutationError as error ->
-                    match error.Value with
-                    | :? ResourceDeploymentChanged
-                    | :? ResourceDeploymentComputeConfigurationChanged ->
-                        return GitOperationResult(current.Id, DeclarationPreconditionsChanged())
-                    | _ -> return rejected current.Id PostgresDeclarationError.PlacementUnavailable
-                | :? MutatedResourceDeployments ->
-                    let! persisted =
-                        persistUpdated.Invoke(
-                            { Current = current
-                              Replacement = next
-                              Mutation = Some operation.Context },
-                            session,
-                            ct
-                        )
-
-                    match persisted with
-                    | PostgresSuccess() ->
-                        let changes =
-                            PostgresAudit.updateChanges
-                                current
-                                next
-                                (placement.Compute.ComputeProfileId, placement.Compute.DisplayName)
-                                (data.Catalog.Compute.ComputeProfileId, data.Catalog.Compute.DisplayName)
-
-                        if not changes.IsEmpty then
-                            do!
-                                appendAuditRecord.Invoke(
-                                    PostgresAudit.record next PostgresAudit.Updated (gitOpsActor operation) changes,
-                                    session,
-                                    ct
-                                )
-
-                        return GitOperationResult(current.Id, Changed = true)
-                    | PostgresError conflict when conflict.Reason = PostgresMutationConflictReason.GitOwnedConfiguration ->
-                        return GitOperationResult(current.Id, GitDeclarationOwnershipConflict())
-                    | PostgresError _ -> return GitOperationResult(current.Id, DeclarationPreconditionsChanged())
-                | _ -> return invalidOp "Unsupported PostgreSQL placement apply outcome."
-        }
-
-    let execute (operation: GitOperation) (data: PostgresPlanningDependencies) ct =
-        let spec = DeclarationJson.Read<PostgresDeclaration> operation.Declaration.Spec
-        let compute = data.Catalog.Compute
-
-        let nextQuota =
-            PostgresQuotaInput.create
-                compute.Requests.CpuMillis
-                compute.Requests.MemoryMi
-                (int64 spec.Storage.SizeGb)
-                (int64 (PostgresDeclarations.instances spec))
-
-        let mutation: QuotaMutation<PostgresQuotaInput> =
-            match data.Current, data.Placements with
-            | None, _ -> CreateQuotaMutation<PostgresQuotaInput>(nextQuota)
-            | Some current, Some placements ->
-                let previous = placements.Items[0].Compute
-
-                UpdateQuotaMutation<PostgresQuotaInput>(
-                    PostgresQuotaInput.create
-                        previous.Requests.CpuMillis
-                        previous.Requests.MemoryMi
-                        (int64 current.Spec.Storage)
-                        (int64 current.Spec.Instances),
-                    nextQuota
-                )
-            | _ -> invalidOp "An existing PostgreSQL cluster requires its pinned placement."
-
-        quotas.ExecuteOutcomeAsync<PostgresQuotaInput, GitOperationResult>(
-            ExecuteQuotaAdmissionRequest<PostgresQuotaInput, GitOperationResult>(
-                operation.Context.TenantId,
-                PostgresQuotaResourceKey.create operation.ResourceId,
-                mutation,
-                (fun _ -> rejected operation.ResourceId PostgresDeclarationError.QuotaUnavailable),
-                (fun transaction token ->
-                    task {
-                        let! rejected = git.BeginAsync(operation, transaction.Session, token)
-
-                        if not (isNull (box rejected)) then
-                            return transaction.Abort rejected
-                        else
-                            let! authoritative =
-                                resources
-                                    .Find(
-                                        transaction.Session,
-                                        PostgresFilters.byId operation.Context.TenantId operation.ResourceId
-                                    )
-                                    .FirstOrDefaultAsync(token)
-
-                            let current =
-                                if isNull (box authoritative) then
-                                    None
-                                else
-                                    Some authoritative
-
-                            if Option.map _.Revision current <> Option.map _.Revision data.Current then
-                                return
-                                    transaction.Abort(
-                                        GitOperationResult(operation.ResourceId, DeclarationPreconditionsChanged())
-                                    )
-                            else
-                                let input =
-                                    { Operation = operation
-                                      Dependencies = { data with Current = current } }
-
-                                let! outcome =
-                                    match operation.Phase, current with
-                                    | DeclarationPhase.Prepare, None -> prepare input transaction.Session token
-                                    | DeclarationPhase.Configure, Some _ -> configure input transaction.Session token
-                                    | _ ->
-                                        Task.FromResult(
-                                            GitOperationResult(operation.ResourceId, DeclarationPreconditionsChanged())
-                                        )
-
-                                if not outcome.Applied then
-                                    return transaction.Abort outcome
-                                else
-                                    let! completed =
-                                        git.CompleteAsync(
-                                            CompleteGitOperationRequest(operation, outcome),
-                                            transaction.Session,
-                                            token
-                                        )
-
-                                    return
-                                        if completed.Applied then
-                                            transaction.Commit completed
-                                        else
-                                            transaction.Abort completed
-                    })
-            ),
-            ct
-        )
-
-    member _.ApplyAsync(operation: GitOperation, ct: CancellationToken) =
+    let send (operation: GitOperation) (ct: CancellationToken) =
         task {
             let actionable =
                 operation.Plan.Decision :? CreateDeclarationPlan
@@ -357,7 +135,7 @@ type PostgresDeclarationExecution
                 || (operation.Phase <> DeclarationPhase.Prepare
                     && operation.Phase <> DeclarationPhase.Configure)
             then
-                return! block operation (PostgresDeclarations.failure PostgresDeclarationError.UnexpectedOperation) ct
+                return rejected operation PostgresDeclarationError.UnexpectedOperation
             else
                 let! loaded =
                     transactions.InvokeOutcomeAsync<Result<PostgresPlanningDependencies, IDeclarationFailure>>(
@@ -370,13 +148,27 @@ type PostgresDeclarationExecution
                     )
 
                 match loaded with
-                | Error failure -> return! block operation failure ct
-                | Ok data ->
-                    let! result = execute operation data ct
+                | Error failure -> return failed operation failure
+                // The cluster appeared or disappeared after the plan was made.
+                | Ok accepted when (operation.Phase = DeclarationPhase.Prepare) <> accepted.Current.IsNone ->
+                    return changed operation
+                | Ok accepted ->
+                    let! sent = mediator.Send(toCommand operation accepted, ct)
 
-                    match result.Failure with
-                    | null -> return result
-                    | :? DeclarationPreconditionsChanged
-                    | :? StaleGitExecution -> return result
-                    | failure -> return! block operation failure ct
+                    return
+                        match sent.Value with
+                        | :? PostgresCommandOutcome as outcome ->
+                            match outcome with
+                            | PostgresCommandSaved _ -> GitOperationResult(operation.ResourceId, Changed = true)
+                            | PostgresCommandRefused error -> refused operation error
+                        // The operation's actor covers exactly this command, so the pipeline has no reason to refuse it.
+                        | :? PipelineRejected -> rejected operation PostgresDeclarationError.UnexpectedOperation
+                        | _ -> invalidOp "Unsupported PostgreSQL command result."
         }
+
+    member _.ApplyAsync(operation: GitOperation, ct: CancellationToken) : Task<GitOperationResult> =
+        commands.RunAsync(
+            operation,
+            Func<CancellationToken, Task<GitOperationResult>>(fun token -> send operation token),
+            ct
+        )
