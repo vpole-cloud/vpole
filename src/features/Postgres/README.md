@@ -24,6 +24,7 @@ replacement that moves it.
 - `GET /managed-database-candidates` also declares `ITenantReadScopedOperation` and offers only clusters in
   the scope. `GET /supported-versions` returns settings and declares the read scope too; any group with
   `pole/postgres.read` suffices.
+- `GET /{ClusterId}` answers with an `ETag` of the cluster's ID and revision.
 - Reads, updates, deletes and the credential endpoints declare `ITenantResourceOperation<PostgresCluster>`.
   `PostgresClusterGroupLocator` answers 404 `postgres.not-found` outside the scope; a role without the
   permission in the cluster's group gets the standard 403. Creation declares `ITenantResourceGroupTarget`.
@@ -66,6 +67,9 @@ as a recovery input. A separate backup policy can enable WAL archiving for the n
 and lifecycle state. Its owning group is `ResourceGroupId` (`resourceGroupId` in the API and events);
 the record implements `IResourceGroupOwned` explicitly, and the group never changes after creation. Credentials are managed by the [Secrets feature](../Secrets/README.md). Kubernetes placement and its resolved infrastructure configuration are
 stored in `ResourceDeployment`.
+
+`PostgresName` in the Domain is the one name rule of a new cluster: a technical name of at most 30 characters.
+Creation through REST and declarations use it. A restored cluster still takes any name of up to 63 characters.
 
 Provisioning is separate from deletion lifecycle. Manual creation explicitly initializes `Direct` provisioning.
 The declarative construction path initializes `Prepared` with a pinned bootstrap Secret/key and managed credential ID. Prepared clusters cannot produce workload manifests, apply ingress or Secrets,

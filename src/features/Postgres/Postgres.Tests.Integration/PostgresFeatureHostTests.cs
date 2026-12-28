@@ -14,6 +14,7 @@ using Pole.Features.Outbox.Application;
 using Pole.Features.Outbox.Application.Delivery;
 using Pole.Features.Postgres.Application;
 using Pole.Features.Postgres.Application.Endpoints;
+using Pole.Features.Postgres.Domain;
 using Pole.Features.Postgres.Events;
 using Pole.Features.Postgres.Migrations;
 using Pole.Features.Postgres.Tests.Integration.Infrastructure;
@@ -101,12 +102,25 @@ public sealed class PostgresFeatureHostTests(
             .GetCollection<ComputeProfile>("ComputeProfiles")
             .InsertOneAsync(PostgresTestData.SeedComputeProfile());
         var group = await store.InsertResourceGroupAsync(PostgresTestData.SeedResourceGroup());
+        foreach (var name in new[] { "", "Postgres", "orders/db", new string('a', PostgresName.MaximumLength + 1) })
+        {
+            using var refusedName = await client.PostAsJsonAsync(
+                route,
+                PostgresTestData.CreatePostgresClusterRequest(group.Id, name).Body);
+            Assert.Equal(HttpStatusCode.BadRequest, refusedName.StatusCode);
+            using var nameProblem = JsonDocument.Parse(await refusedName.Content.ReadAsStringAsync());
+            var error = Assert.Single(nameProblem.RootElement.GetProperty("errors").EnumerateObject());
+            Assert.Equal("Body.Name", error.Name);
+            Assert.Contains("maximum 30 characters", Assert.Single(error.Value.EnumerateArray()).GetString());
+        }
+
         using var created = await client.PostAsJsonAsync(
             route,
             PostgresTestData.CreatePostgresClusterRequest(group.Id).Body);
         Assert.True(created.StatusCode == HttpStatusCode.Accepted, await created.Content.ReadAsStringAsync());
         using var createdBody = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
         var clusterId = createdBody.RootElement.GetProperty("id").GetString()!;
+        await AssertVersionAsync(1);
         foreach (var invalidUpdate in new object[]
                  {
                      new { storage = 25 }, new { expectedRevision = 0, storage = 25 },
@@ -126,6 +140,7 @@ public sealed class PostgresFeatureHostTests(
         Assert.True(
             acceptedUpdate.StatusCode == HttpStatusCode.Accepted,
             await acceptedUpdate.Content.ReadAsStringAsync());
+        await AssertVersionAsync(2);
         using var staleUpdate = await client.PutAsJsonAsync(
             route + clusterId,
             new { expectedRevision = 1, storage = 30 });
@@ -172,5 +187,12 @@ public sealed class PostgresFeatureHostTests(
             await fixture.Database
                 .GetCollection<BsonDocument>("SecretVersions")
                 .CountDocumentsAsync(new BsonDocument()));
+
+        async Task AssertVersionAsync(long revision)
+        {
+            using var details = await client.GetAsync(route + clusterId);
+            Assert.Equal(HttpStatusCode.OK, details.StatusCode);
+            Assert.Equal($"\"{clusterId}.{revision}\"", details.Headers.ETag!.ToString());
+        }
     }
 }

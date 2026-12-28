@@ -13,6 +13,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Compile Include="PostgresName.fs"/>
         <Compile Include="PostgresProvisioning.fs"/>
         <Compile Include="PostgresRecovery.fs"/>
         <Compile Include="PostgresCluster.fs"/>
@@ -21,5 +22,6 @@
 
     <ItemGroup>
         <ProjectReference Include="../../../shared/Multitenancy.Primitives/Multitenancy.Primitives.csproj"/>
+        <ProjectReference Include="../../../shared/Workloads/Workloads.csproj"/>
     </ItemGroup>
 </Project>

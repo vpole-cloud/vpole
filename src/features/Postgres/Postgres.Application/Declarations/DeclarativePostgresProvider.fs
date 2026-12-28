@@ -24,7 +24,7 @@ type DeclarativePostgresProvider
 
     interface IDeclarativeResourceProvider with
         member _.Kind = PostgresDeclarations.Kind
-        member _.MaximumNameLength = 63
+        member _.MaximumNameLength = PostgresName.MaximumLength
         member _.DescribeFailure(failure) = PostgresDeclarations.describe failure
 
         member _.NormalizeAndValidate(spec) =

@@ -91,7 +91,14 @@ type CreatePostgresClusterValidator(settings: PostgresSettings) as this =
     inherit AbstractValidator<CreatePostgresClusterRequest>()
 
     do
-        this.RuleFor(_.Body.Name).NotEmpty().WithMessage("Name is required.") |> ignore
+        this
+            .RuleFor(_.Body.Name)
+            .Must(fun name -> PostgresName.IsValid name)
+            .WithMessage(
+                "Name must start with a lowercase letter, end with a letter or digit, and contain only lowercase "
+                + $"letters, digits and hyphens (maximum {PostgresName.MaximumLength} characters)."
+            )
+        |> ignore
 
         this.RuleFor(_.Body.ResourceGroupId).NotEmpty().WithMessage("ResourceGroupId is required.").MongoObjectId("Resource group ID")
         |> ignore
