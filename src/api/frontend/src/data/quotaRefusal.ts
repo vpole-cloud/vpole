@@ -9,6 +9,7 @@ const quotas: Record<string, { name: string; unit: string }> = {
   WorkloadInstances: { name: 'instances', unit: 'instances' },
   StorageGb: { name: 'storage', unit: 'GiB' },
   PostgresClusterCount: { name: 'PostgreSQL databases', unit: 'databases' },
+  RedisServiceCount: { name: 'Redis services', unit: 'services' },
 }
 
 /**

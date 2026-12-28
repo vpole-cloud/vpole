@@ -2,12 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useState } from 'react'
-import {
-  deletePostgresCluster,
-  fetchPostgresCluster,
-  fetchResourceGroup,
-  retryResourceDeployment,
-} from '../../api'
+import { deletePostgresCluster, fetchPostgresCluster, fetchResourceGroup } from '../../api'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
@@ -17,6 +12,7 @@ import { groupInterests, resourceInterests } from '../../realtime/resourceIntere
 import { useAppServices } from '../../shell/AppContext'
 import type { PostgresCluster } from '../../types'
 import { Button, ConfirmationDialog, EmptyState, Notice } from '../../ui/components'
+import { DeploymentDetails } from '../../ui/DeploymentDetails'
 import { Disclosure } from '../../ui/Disclosure'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { ChevronIcon } from '../../ui/icons'
@@ -24,11 +20,13 @@ import { Menu } from '../../ui/Menu'
 import { PlacementFailure, ResourceStatus } from '../../ui/PlacementSummary'
 import { ResourceOperations } from '../../ui/ResourceOperations'
 import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePage'
-import { RunningInstances } from '../../ui/RunningInstances'
+import { RunningNow } from '../../ui/RunningNow'
 import { RecentChanges } from '../audit/RecentChanges'
 import { ResourceActivity } from '../audit/ResourceActivity'
 import { isUnsettled } from '../operations/deploymentStatus'
+import { computeText, restarts } from '../operations/instanceFacts'
 import { resourceDeploymentPermissions } from '../operations/permissions'
+import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { useObservedPods } from '../operations/useObservedPods'
 import { postgresReplicationLabels } from './configurationModel'
 import { postgresList, postgresSections, postgresType } from './pages'
@@ -36,7 +34,6 @@ import { postgresPermissions } from './permissions'
 import { PostgresConfiguration } from './PostgresConfiguration'
 import { PostgresConnect } from './PostgresConnect'
 import { PostgresCredentials } from './PostgresCredentials'
-import { PostgresDeploymentDetails } from './PostgresDeploymentDetails'
 
 export function PostgresPage({ id, section }: { id: string; section: string }) {
   const { api, navigation } = useAppServices()
@@ -133,6 +130,7 @@ function Database({
   })
   const pods = useObservedPods({ placement, resourceType: postgresType })
   const mutation = useScopedMutation(scopeKey)
+  const retryDeployment = useDeploymentRetry()
   const [deleting, setDeleting] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [visited, setVisited] = useState(section === 'configuration')
@@ -156,19 +154,7 @@ function Database({
   }
   const retry = () =>
     void mutation
-      .run(
-        (signal) =>
-          retryResourceDeployment(
-            api.baseUrl,
-            placement.deploymentId,
-            placement.deploymentRevision,
-            placement.desiredOperation,
-            origin.credential(),
-            api.tenantId,
-            signal,
-          ),
-        afterWrite,
-      )
+      .run((signal) => retryDeployment(placement.deploymentId, placement, signal), afterWrite)
       .catch(() => {})
   const operable = cluster.lifecycle === 'Active'
   const canWrite = canEditDesiredConfiguration(can.write && operable, cluster.gitOps)
@@ -269,39 +255,16 @@ function Database({
             canReveal={canReadCredentials}
           />
           <div className="page-columns">
-            <section className="panel" aria-label="Running now">
-              <h2 className="panel__title">Running now</h2>
-              <RunningInstances pods={pods} />
-              <dl className="web-service-facts">
-                <div>
-                  <dt>Instances</dt>
-                  <dd>{spec.instances}</dd>
-                </div>
-                <div>
-                  <dt>Replication</dt>
-                  <dd>{postgresReplicationLabels[spec.replicationMode]}</dd>
-                </div>
-                <div>
-                  <dt>Restarts</dt>
-                  <dd>
-                    {pods.current
-                      ? pods.current.pods.reduce((total, pod) => total + pod.restartCount, 0)
-                      : 'Unknown'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Storage</dt>
-                  <dd>{spec.storage} GiB each</dd>
-                </div>
-                <div>
-                  <dt>Compute</dt>
-                  <dd>
-                    {placement.compute.displayName}: {placement.compute.requests.cpuMillis} mCPU,{' '}
-                    {placement.compute.requests.memoryMi} MiB each
-                  </dd>
-                </div>
-              </dl>
-            </section>
+            <RunningNow
+              pods={pods}
+              facts={[
+                ['Instances', spec.instances],
+                ['Replication', postgresReplicationLabels[spec.replicationMode]],
+                ['Restarts', restarts(pods)],
+                ['Storage', `${spec.storage} GiB each`],
+                ['Compute', `${computeText(placement.compute)} each`],
+              ]}
+            />
             <RecentChanges
               resourceType={postgresType}
               resourceId={id}
@@ -310,7 +273,14 @@ function Database({
             />
           </div>
           <Disclosure title="Deployment details" open={detailsOpen} onToggle={setDetailsOpen}>
-            <PostgresDeploymentDetails cluster={cluster} pods={pods} tags={group.resource?.tags} />
+            <DeploymentDetails
+              resourceType={postgresType}
+              resource={{ ...cluster, storageProfileId: spec.storageProfileId }}
+              what="the database"
+              operator="CloudNativePG"
+              pods={pods}
+              groupTags={group.resource?.tags}
+            />
           </Disclosure>
         </>
       )}
@@ -353,16 +323,8 @@ function Database({
           onAccepted={afterWrite}
           onRetry={
             can.retry
-              ? (operation, signal) =>
-                  retryResourceDeployment(
-                    api.baseUrl,
-                    operation.deployment.id,
-                    operation.deployment.placement.deploymentRevision!,
-                    operation.deployment.placement.desiredOperation!,
-                    origin.credential(),
-                    api.tenantId,
-                    signal,
-                  )
+              ? ({ deployment }, signal) =>
+                  retryDeployment(deployment.id, deployment.placement, signal)
               : undefined
           }
         />

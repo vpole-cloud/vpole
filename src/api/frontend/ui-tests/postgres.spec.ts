@@ -235,7 +235,7 @@ test('every state of the instances says in words what they do', async ({ page, a
     {
       workload: { ready: false, pods: [pod('orders-1', false, ['CrashLoopBackOff'])] },
       status: 'Not ready',
-      tile: 'Instance 1Not readyCrashLoopBackOff',
+      tile: 'Instance 1Not readyThe container stops soon after each start. Its logs may say why.CrashLoopBackOff',
     },
     { workload: { ready: false, pods: [] }, status: 'Starting', tile: 'Instance 1Not started' },
   ]

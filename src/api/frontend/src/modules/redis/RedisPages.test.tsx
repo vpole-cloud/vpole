@@ -3,7 +3,7 @@
 
 // @vitest-environment jsdom
 import { openCluster } from '../../test/cluster'
-import { act } from 'react'
+import { act, useLayoutEffect, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { requiredLabels } from '../../test/requiredLabels'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -11,18 +11,43 @@ import { strictFetch } from '../../test/http'
 import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
+import { useQuerySession, type QuerySession } from '../../data/querySession'
 import type { RedisService } from '../../types'
 import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import { guideModule } from '../guide/GuideModule'
 import { redisModule } from './RedisModule'
 import { overviewModule } from '../platform/PlatformModules'
-import { RedisView } from './RedisView'
+import { NewRedisPage } from './NewRedisPage'
+import { redisSections } from './pages'
+import { RedisListPage } from './RedisListPage'
+import { RedisPage } from './RedisPage'
 import { isResourceName, resourceNamePattern } from '../../data/resourceName'
 import { OverviewView } from '../platform/PlatformViews'
 
+let querySession: QuerySession
+/** The page itself instead of its lazy import, reporting the query session it renders in. */
+function observed<Props extends object>(Page: ComponentType<Props>) {
+  return function ObservedPage(props: Props) {
+    const session = useQuerySession()
+    useLayoutEffect(() => {
+      querySession = session
+    }, [session])
+    return <Page {...props} />
+  }
+}
 const registry = createAppRegistry([
   guideModule,
-  { ...redisModule, views: redisModule.views.map((view) => ({ ...view, component: RedisView })) },
+  {
+    ...redisModule,
+    views: redisModule.views.map((view) => ({
+      ...view,
+      component: observed(RedisListPage),
+      pages: {
+        new: observed(NewRedisPage),
+        resource: { component: observed(RedisPage), sections: redisSections },
+      },
+    })),
+  },
   {
     ...overviewModule,
     views: overviewModule.views.map((view) => ({ ...view, component: OverviewView })),
@@ -60,6 +85,15 @@ const initial: RedisService = {
     endpoints: [{ kind: 'Redis', host: 'orders.internal', port: 6379, scheme: 'redis' }],
   },
 }
+const small = {
+  requests: { cpuMillis: 100, memoryMi: 128 },
+  limits: { cpuMillis: 200, memoryMi: 256 },
+}
+const tiny = {
+  requests: { cpuMillis: 50, memoryMi: 64 },
+  limits: { cpuMillis: 100, memoryMi: 128 },
+}
+let offered: typeof tiny
 let root: Root
 let container: HTMLDivElement
 let redis: RedisService
@@ -101,6 +135,7 @@ beforeEach(() => {
   deletion = { confirmation: null, visible: [], hiddenCount: 0 }
   deletionRefusal = undefined
   creationRefusal = undefined
+  offered = tiny
   failUpdate = false
   failList = false
   pendingDetails = undefined
@@ -167,8 +202,18 @@ beforeEach(() => {
             { status: 400 },
           ),
         )
-      const { tags } = JSON.parse(init.body as string)
+      const { tags, placement } = JSON.parse(init.body as string)
       redis = { ...redis, tags, revision: redis.revision + 1 }
+      if (placement)
+        redis.placement = {
+          ...redis.placement!,
+          compute: {
+            ...redis.placement!.compute,
+            displayName: 'Tiny',
+            profile: { computeProfileId: 'tiny' },
+            ...offered,
+          },
+        }
       return json({ id: redis.id, placement: redis.placement })
     }
     if (url.pathname.endsWith('/redis-services/orders/deletion')) return json(deletion)
@@ -221,7 +266,20 @@ beforeEach(() => {
     if (url.pathname.endsWith('/cluster')) return json(openCluster)
     if (url.pathname.endsWith('/compute-profiles/available'))
       return json([
-        { id: 'small', technicalName: 'small-name', displayName: 'Small', isDefault: true },
+        {
+          id: 'small',
+          technicalName: 'small-name',
+          displayName: 'Small',
+          isDefault: true,
+          resources: small,
+        },
+        {
+          id: 'tiny',
+          technicalName: 'tiny-name',
+          displayName: 'Tiny',
+          isDefault: false,
+          resources: offered,
+        },
       ])
     if (url.pathname.endsWith('/storage-profiles'))
       return json([
@@ -308,10 +366,10 @@ async function click(name: string) {
     element.click()
   })
 }
-async function tab(name: string) {
+async function section(name: string) {
   await act(async () =>
-    [...container.querySelectorAll<HTMLButtonElement>('[role=tab]')]
-      .find((element) => visible(element) && element.getAttribute('title') === name)!
+    [...container.querySelectorAll<HTMLAnchorElement>('nav[aria-label="orders sections"] a')]
+      .find((element) => element.textContent!.replace(' ●, unsaved changes', '') === name)!
       .click(),
   )
 }
@@ -332,6 +390,34 @@ async function fill(name: string, value: string) {
     )
   })
 }
+/** What a realtime hint or the reread of every minute does. */
+const reread = () =>
+  act(async () => {
+    await querySession.client.refetchQueries({ type: 'active' })
+  })
+const submit = (name: string) =>
+  act(async () =>
+    field(name)
+      .closest('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  )
+/** The menu item, or nothing when the menu does not offer it. */
+async function chooseDeletion() {
+  await act(async () =>
+    [...container.querySelectorAll('button')]
+      .find((element) => element.textContent!.trim() === 'More actions')!
+      .click(),
+  )
+  await act(async () =>
+    [...document.querySelectorAll<HTMLElement>('[role=menuitem]')]
+      .find((element) => element.textContent === 'Delete Redis')!
+      .click(),
+  )
+}
+const saves = () =>
+  fetchMock.mock.calls
+    .filter(([, init]) => init?.method === 'PUT')
+    .map(([, init]) => JSON.parse(init!.body as string))
 async function open() {
   await render()
   await click('orders')
@@ -339,7 +425,7 @@ async function open() {
 
 it('shows the Redis service activity from its resource history', async () => {
   await open()
-  await tab('Activity')
+  await section('Activity')
   const request = fetchMock.mock.calls
     .map(([url]) => new URL(String(url), 'http://localhost'))
     .filter((url) => url.pathname.endsWith('/audit-records/resource'))
@@ -363,18 +449,14 @@ it('creates the backend Redis shape with the default profiles and normalized tag
   expect(requiredLabels(container)).toEqual([
     'Name',
     'Resource group',
-    'Isolation scope',
     'Storage (GiB)',
-    'Storage profile',
     'Compute profile',
   ])
+  expect(text()).toContain('Defaults: Production scope, Standard disk, no tags.')
+  await act(async () => container.querySelector('summary')!.click())
   await fill('Name', 'new-cache')
   await fill('Tags', ' cache, cache, app ')
-  await act(async () =>
-    field('Name')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Name')
   const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!
   expect(JSON.parse(post[1]!.body as string)).toEqual({
     name: 'new-cache',
@@ -409,11 +491,7 @@ it('says at the size which quota refused the service', async () => {
   await click('New Redis')
   await fill('Name', 'new-cache')
   await fill('Storage (GiB)', '12')
-  await act(async () =>
-    field('Name')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Name')
   expect(field('Storage (GiB)').closest('label')!.textContent).toContain(
     'This needs 12 GiB. The tenant quota for storage is 10 GiB',
   )
@@ -426,12 +504,10 @@ it.each(['1cache', '-cache', 'cache-', 'Cache', 'cache_1', 'a'.repeat(31)])(
     await render()
     await click('New Redis')
     await fill('Name', name)
-    await act(async () =>
-      field('Name')
-        .closest('form')!
-        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+    await submit('Name')
+    expect(container.querySelector('.create-layout__summary')?.textContent).toContain(
+      'Name: Up to 30 lowercase letters, digits or hyphens.',
     )
-    expect(text()).toContain('Start with a letter and end with a letter or digit. Use 1–1000 GiB')
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
   },
 )
@@ -445,34 +521,34 @@ it('uses the Redis name rule as a pattern that browsers accept', () => {
   expect(isResourceName('a'.repeat(31))).toBe(false)
 })
 
-it('preserves drafts and typed errors, keeps compute snapshot on update and confirms dirty close', async () => {
+it('keeps a draft through sections and a reread, shows a refusal at its field and saves only the tags', async () => {
   await open()
-  await tab('Configuration')
+  await section('Configuration')
   await fill('Tags', 'cache, updated')
-  await tab('Overview')
-  await click('Refresh Redis')
-  await tab('Configuration')
+  expect(text()).toContain('Tags from cache to cache, updated')
+  await section('Overview')
+  await reread()
+  await section('Configuration')
   expect(field('Tags').value).toBe('cache, updated')
-  expect(field('Storage (GiB)').disabled).toBe(true)
-  await click('Close orders')
-  expect(container.querySelector('dialog')?.textContent).toContain('Discard changes')
+  await click('Redis services')
+  expect(dialog().textContent).toContain('Your changes in orders will be lost.')
   await click('Cancel')
   failUpdate = true
-  await act(async () =>
-    field('Storage (GiB)')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  expect(text()).toContain('Tags must not be blank.')
+  await submit('Tags')
+  expect(field('Tags').closest('label')!.textContent).toContain('Tags must not be blank.')
   expect(field('Tags').value).toBe('cache, updated')
   failUpdate = false
-  await act(async () =>
-    field('Storage (GiB)')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
-  expect(JSON.parse(put[1]!.body as string)).toEqual({ tags: ['cache', 'updated'] })
+  await submit('Tags')
+  expect(saves().at(-1)).toEqual({ tags: ['cache', 'updated'] })
+  expect(container.querySelector('.save-bar')).toBeNull()
+})
+
+it('does not call another order of the tags a change', async () => {
+  redis.tags = ['cache', 'app']
+  await open()
+  await section('Configuration')
+  await fill('Tags', 'app, cache')
+  expect(container.querySelector('.save-bar')).toBeNull()
 })
 
 it('pages and searches on the server while preserving rows after a failed refresh', async () => {
@@ -484,18 +560,14 @@ it('pages and searches on the server while preserving rows after a failed refres
     ),
   ).toBe(true)
   await fill('Search', 'cache')
-  await act(async () =>
-    field('Search')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
+  await submit('Search')
   expect(
     fetchMock.mock.calls.some(
       ([input]) => new URL(String(input)).searchParams.get('search') === 'cache',
     ),
   ).toBe(true)
   failList = true
-  await click('Refresh Redis services')
+  await reread()
   expect(text()).toContain('orders')
   expect(text()).toContain('Catalog unavailable')
 })
@@ -504,12 +576,13 @@ it('has read-only viewer controls and represents missing placement without fake 
   redis.placement = null
   await render('Viewer')
   await click('orders')
-  await tab('Configuration')
-  expect(text()).toContain('Redis configuration is read-only.')
-  expect(text()).not.toContain('Delete Redis')
-  expect(text()).not.toContain('Save changes')
-  await tab('Overview')
-  expect(text()).toContain('Deployment metadata is unavailable.')
+  await section('Configuration')
+  expect(text()).toContain('Your access does not allow changing these settings.')
+  expect(container.querySelector('#app-content input, #app-content select')).toBeNull()
+  expect(text()).not.toContain('More actions')
+  await section('Overview')
+  expect(text()).toContain('vPole knows no deployment of this service, so it has no address.')
+  expect(text()).not.toContain('Running now')
 })
 
 it('retries only failed deployment, including failed deletion, and confirms delete before sending it', async () => {
@@ -530,14 +603,14 @@ it('retries only failed deployment, including failed deletion, and confirms dele
         init?.method === 'POST',
     ),
   ).toBe(true)
-  expect(text()).not.toContain('Delete Redis')
+  expect(text()).not.toContain('More actions')
   redis.lifecycle = 'Active'
   Object.assign(redis.placement!, { status: 'Applied', failedAttempts: 0, retryable: false })
-  await click('Refresh Redis')
-  await click('Delete Redis')
+  await reread()
+  await chooseDeletion()
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
   await click('Cancel')
-  await click('Delete Redis')
+  await chooseDeletion()
   await confirmDeletion()
   const [sent] = deletions()
   expect(sent.url.search).toBe('')
@@ -569,7 +642,7 @@ const connection = (name: string) => ({
 it('confirms the connections on the screen, and shows the new list when they changed', async () => {
   deletion = { confirmation: 'first', visible: [connection('sessions')], hiddenCount: 2 }
   await open()
-  await click('Delete Redis')
+  await chooseDeletion()
   expect(dialog().textContent).toContain('sessions · checkout → orders')
   expect(dialog().textContent).toContain('and 2 connections in groups you cannot see.')
 
@@ -600,7 +673,7 @@ it('confirms the connections on the screen, and shows the new list when they cha
 it('deletes a service that changed only after the user confirms its current revision', async () => {
   redis.lifecycle = 'Prepared'
   await open()
-  await click('Delete Redis')
+  await chooseDeletion()
   redis = { ...redis, revision: 2 }
   deletionRefusal = {
     status: 412,
@@ -636,11 +709,11 @@ it('aborts detail reads on tenant change and suppresses their late metadata', as
 it('preserves Redis drafts through credential renewal and uses the new token', async () => {
   await render()
   await click('orders')
-  await tab('Configuration')
+  await section('Configuration')
   await fill('Tags', 'local-draft')
   await render('Owner', 'alpha', 'renewed-token')
   expect(field('Tags').value).toBe('local-draft')
-  await click('Refresh Redis')
+  await reread()
   const reads = fetchMock.mock.calls.filter(([url]) =>
     String(url).endsWith('/redis-services/database'),
   )
@@ -650,69 +723,129 @@ it('preserves Redis drafts through credential renewal and uses the new token', a
   expect(field('Tags').value).toBe('local-draft')
 })
 
-it('reviews a known concurrent Redis revision before reapplying its draft', async () => {
+it.each([
+  ['Use the new value', 'server-tags', []],
+  ['Keep mine', 'local-draft', [{ tags: ['local-draft'] }]],
+])('asks at the field about a change of somebody else: %s', async (answer, value, sent) => {
   await open()
-  await tab('Configuration')
+  await section('Configuration')
   await fill('Tags', 'local-draft')
   redis = { ...redis, revision: 2, tags: ['server-tags'] }
-  await click('Refresh Redis')
-  expect(text()).toContain('The Redis configuration changed since revision 1')
-  await act(async () =>
-    field('Tags')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
-  await click('Review and reapply draft')
-  await click('Reapply changes')
-  expect(field('Tags').value).toBe('local-draft')
-  await act(async () =>
-    field('Tags')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
-  expect(JSON.parse(put[1]!.body as string)).toEqual({ tags: ['local-draft'] })
+  await reread()
+  expect(text()).toContain('Somebody changed this to “server-tags” while you edited it.')
+  await submit('Tags')
+  expect(saves()).toEqual([])
+  await click(answer)
+  expect(field('Tags').value).toBe(value)
+  if (container.querySelector('.save-bar')) await submit('Tags')
+  expect(saves()).toEqual(sent)
 })
 
-it('loads the other change after a refused save, so that the draft can be reviewed and saved', async () => {
-  const save = () =>
-    act(async () =>
-      field('Tags')
-        .closest('form')!
-        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-    )
+it('keeps a draft without a question when somebody changed something else', async () => {
   await open()
-  await tab('Configuration')
+  await section('Configuration')
+  await fill('Compute profile', 'tiny')
+  redis = { ...redis, revision: 2, tags: ['server-tags'] }
+  await reread()
+  expect(field('Tags').value).toBe('server-tags')
+  expect(text()).not.toContain('Somebody changed this')
+  await submit('Tags')
+  expect(saves()).toEqual([{ tags: ['server-tags'], placement: { computeProfile: 'tiny-name' } }])
+})
+
+it('follows the server at a value that the reader took back', async () => {
+  await open()
+  await section('Configuration')
+  await fill('Tags', 'cache, more')
+  await fill('Tags', 'cache')
+  redis = { ...redis, revision: 2, tags: ['server-tags'] }
+  await reread()
+  expect(field('Tags').value).toBe('server-tags')
+  expect(text()).not.toContain('Somebody changed this')
+  expect(container.querySelector('.save-bar')).toBeNull()
+})
+
+it('keeps the old value when the reader chose it over the one of somebody else', async () => {
+  await open()
+  await section('Configuration')
+  await fill('Tags', 'local-draft')
+  redis = { ...redis, revision: 2, tags: ['server-tags'] }
+  await reread()
+  await fill('Tags', 'cache')
+  redis = { ...redis, revision: 3 }
+  await reread()
+  expect(field('Tags').value).toBe('cache')
+  expect(text()).toContain('Somebody changed this to “server-tags” while you edited it.')
+})
+
+it('sends tags that nobody edited as they are', async () => {
+  redis.tags = ['a,b']
+  await open()
+  await section('Configuration')
+  await fill('Compute profile', 'tiny')
+  await submit('Tags')
+  expect(saves()).toEqual([{ tags: ['a,b'], placement: { computeProfile: 'tiny-name' } }])
+})
+
+it('says that the settings cannot change without a known deployment', async () => {
+  redis.placement = null
+  await open()
+  await section('Configuration')
+  expect(text()).toContain('its settings cannot change now')
+  expect(text()).not.toContain('Your access does not allow')
+})
+
+it('loads the other change after a refused save, so that the reader can choose and save', async () => {
+  await open()
+  await section('Configuration')
   await fill('Tags', 'local-draft')
   // Somebody else saves, and this page has not heard about it.
   redis = { ...redis, revision: 2, tags: ['server-tags'] }
-  await save()
+  await submit('Tags')
   expect(redis.tags).toEqual(['server-tags'])
-  expect(text()).toContain('Redis service changed after you read it')
-  expect(text()).toContain('The Redis configuration changed since revision 1')
-  expect(text()).toContain('Server tags: server-tags')
+  expect(text()).toContain('Somebody changed this to “server-tags” while you edited it.')
   expect(field('Tags').value).toBe('local-draft')
-  await click('Review and reapply draft')
-  await click('Reapply changes')
-  await save()
+  await click('Keep mine')
+  await submit('Tags')
   expect(redis).toMatchObject({ revision: 3, tags: ['local-draft'] })
 })
 
-it('sends a changed compute profile by its name', async () => {
+it('says what a restart does to the data before it sends another compute profile', async () => {
   await open()
-  await tab('Configuration')
-  await fill('Compute profile', 'small')
-  await act(async () =>
-    field('Tags')
-      .closest('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  await section('Configuration')
+  expect(text()).toContain('After a crash it returns to the last copy that it saved')
+  expect(text()).not.toContain('Saving restarts Redis')
+  await fill('Compute profile', 'tiny')
+  expect(text()).toContain(
+    'Saving restarts Redis, and applications cannot reach it until it is back.',
   )
-  const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')!
-  expect(JSON.parse(put[1]!.body as string)).toEqual({
-    tags: ['cache'],
-    placement: { computeProfile: 'small-name' },
-  })
+  expect(text()).toContain('Nothing is lost if that takes less than 30 seconds.')
+  expect(text()).toContain('Redis cannot start again if its data does not fit.')
+  expect(container.querySelector('.save-bar__save')!.textContent).toBe('Save and restart')
+  await submit('Tags')
+  expect(saves()).toEqual([{ tags: ['cache'], placement: { computeProfile: 'tiny-name' } }])
+  expect(field('Compute profile').value).toBe('tiny')
+  expect(container.querySelector('.save-bar')).toBeNull()
+})
+
+it.each([
+  ['less memory at most, with the same request', { cpuMillis: 100, memoryMi: 128 }, 128, true],
+  ['more memory at most, with a smaller request', { cpuMillis: 50, memoryMi: 64 }, 512, false],
+])('compares the memory that Redis can use: %s', async (_name, requests, memoryMi, warns) => {
+  offered = { requests, limits: { cpuMillis: 200, memoryMi } }
+  await open()
+  await section('Configuration')
+  await fill('Compute profile', 'tiny')
+  expect(text()).toContain('Saving restarts Redis')
+  expect(text().includes('The new profile has less memory')).toBe(warns)
+})
+
+it('says how to connect without a user or a password', async () => {
+  await open()
+  const connect = container.querySelector('[aria-label="Connect"]')!.textContent
+  expect(connect).toContain('orders.internal')
+  expect(connect).toContain('6379')
+  expect(connect).toContain('This Redis asks for no user and no password.')
 })
 
 it('keeps Git-owned configuration read-only while allowing deployment retry', async () => {
@@ -726,11 +859,11 @@ it('keeps Git-owned configuration read-only while allowing deployment retry', as
   Object.assign(redis.placement!, { status: 'Failed', failedAttempts: 1, retryable: true })
   await open()
   expect(text()).toContain('Git manages this configuration.')
-  expect(text()).not.toContain('Delete Redis')
+  expect(text()).not.toContain('More actions')
   await click('Retry now')
-  await tab('Configuration')
-  expect(text()).toContain('Redis configuration is read-only.')
-  expect(text()).not.toContain('Save changes')
+  await section('Configuration')
+  expect(container.querySelector('#app-content input, #app-content select')).toBeNull()
+  expect(text()).not.toContain('Your access does not allow')
   expect(
     fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT' || init?.method === 'DELETE'),
   ).toBe(false)

@@ -1,14 +1,20 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ApiError } from '../../api'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { accessDenied } from '../../shell/permissions'
 import { Button, ConfirmationDialog, Field, Notice } from '../../ui/components'
-import { EditedSetting, ReadOnlySetting, SaveBar, SettingsSection } from '../../ui/Settings'
+import {
+  ConflictQuestion,
+  EditedSetting,
+  ReadOnlySetting,
+  SaveBar,
+  SettingsSection,
+} from '../../ui/Settings'
 import { gitProviderPermissions } from '../platform/permissions'
 import { saveWebServiceConfiguration } from './api'
 import {
@@ -617,25 +623,3 @@ export function WebServiceConfiguration({
 
 const isOutdated = (error: unknown) =>
   error instanceof ApiError && error.code === 'web-services.update.concurrent-change'
-
-function ConflictQuestion({
-  text,
-  server,
-  mine,
-  onResolve,
-}: {
-  text: ReactNode
-  server: string
-  mine: string
-  onResolve: (keep: 'mine' | 'server') => void
-}) {
-  return (
-    <div className="setting-conflict" role="alert">
-      <p>{text}</p>
-      <div className="row-actions">
-        <Button onClick={() => onResolve('server')}>{server}</Button>
-        <Button onClick={() => onResolve('mine')}>{mine}</Button>
-      </div>
-    </div>
-  )
-}

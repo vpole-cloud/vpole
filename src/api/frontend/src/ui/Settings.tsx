@@ -55,6 +55,29 @@ export function EditedSetting({
   )
 }
 
+/** Asks which value to keep, at a field that somebody else changed while the reader edited it. */
+export function ConflictQuestion({
+  text,
+  server,
+  mine,
+  onResolve,
+}: {
+  text: ReactNode
+  server: string
+  mine: string
+  onResolve: (keep: 'mine' | 'server') => void
+}) {
+  return (
+    <div className="setting-conflict" role="alert">
+      <p>{text}</p>
+      <div className="row-actions">
+        <Button onClick={() => onResolve('server')}>{server}</Button>
+        <Button onClick={() => onResolve('mine')}>{mine}</Button>
+      </div>
+    </div>
+  )
+}
+
 /** Stays at the bottom of the window while a settings page has unsaved changes. */
 export function SaveBar({
   changes,

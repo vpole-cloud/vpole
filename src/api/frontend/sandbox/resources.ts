@@ -208,22 +208,28 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
   const at = (id: string, group: { defaultIsolationScopeId: string }) =>
     placement(id, group, stateOf(state.deployments, id).placement)
 
-  const database = (id: string, group: { defaultIsolationScopeId: string }) => {
+  const reachable = (
+    id: string,
+    group: { defaultIsolationScopeId: string },
+    endpoint: { kind: string; host: string; port: number; scheme: string },
+  ) => {
     const placement = at(id, group)
-    return {
-      ...placement,
-      endpoints: placement.observedGeneration
-        ? [
-            {
-              kind: 'PostgreSql',
-              host: `${id}-rw.customer-data.svc.cluster.local`,
-              port: 5432,
-              scheme: 'postgresql',
-            },
-          ]
-        : [],
-    }
+    return { ...placement, endpoints: placement.observedGeneration ? [endpoint] : [] }
   }
+  const database = (id: string, group: { defaultIsolationScopeId: string }) =>
+    reachable(id, group, {
+      kind: 'PostgreSql',
+      host: `${id}-rw.customer-data.svc.cluster.local`,
+      port: 5432,
+      scheme: 'postgresql',
+    })
+  const cache = (id: string, name: string, group: { defaultIsolationScopeId: string }) =>
+    reachable(id, group, {
+      kind: 'Redis',
+      host: `redis-${name}-svc.applications.svc.cluster.local`,
+      port: 6379,
+      scheme: 'redis',
+    })
 
   const applications = resourceGroup('group-apps', {
     name: 'Applications',
@@ -338,12 +344,13 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
   const redis = [
     redisService('rd-sessions', applications, {
       name: 'sessions-cache',
-      placement: at('rd-sessions', applications),
+      tags: ['sessions', 'checkout'],
+      placement: cache('rd-sessions', 'sessions-cache', applications),
     }),
     ...more(count(40), (number) =>
       redisService(`rd-cache-${number}`, cacheGroup(number), {
         name: `cache-${number}`,
-        placement: at(`rd-cache-${number}`, cacheGroup(number)),
+        placement: cache(`rd-cache-${number}`, `cache-${number}`, cacheGroup(number)),
       }),
     ),
   ]

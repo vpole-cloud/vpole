@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Pole.Testing;
 using Pole.Tests.E2E.Infrastructure;
@@ -279,18 +280,21 @@ public sealed partial class DatabaseBrowserE2ETests(
                     new LocatorGetByRoleOptions { Name = "Redis services", Exact = true })
                 .WaitForAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.List, "Redis services");
-            await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "New Redis", Exact = true })
+            // An empty list repeats the link of its heading.
+            await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "New Redis", Exact = true })
+                .First
                 .ClickAsync();
             await content.GetByLabel("Resource group").SelectOptionAsync(group);
+            await OpenMoreSettingsAsync(content, timeout.Token);
             await content.GetByLabel("Storage profile").SelectOptionAsync(placement.ProfileId);
-            await content.GetByLabel("Name").FillAsync(name);
+            await content.GetByLabel("Name", new LocatorGetByLabelOptions { Exact = true }).FillAsync(name);
             await content.GetByLabel("Tags").FillAsync("e2e, cache");
             var create = content.GetByRole(
                 AriaRole.Button,
                 new LocatorGetByRoleOptions { Name = "Create Redis", Exact = true });
             await Assertions.Expect(create)
                 .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 20_000 });
-            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "Create Redis service");
+            await BrowserWorkspaceReadiness.AssertAsync(page, ConsoleAddress.New, "New Redis service");
             var accepted = await page.RunAndWaitForResponseAsync(
                 () => create.ClickAsync(),
                 response => response.Request.Method == "POST" &&
@@ -304,48 +308,42 @@ public sealed partial class DatabaseBrowserE2ETests(
             await WaitForAppliedAsync("redis-services", id, timeout.Token);
             await content.GetByRole(AriaRole.Heading, new LocatorGetByRoleOptions { Name = name, Exact = true })
                 .WaitForAsync();
-            await content.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Refresh Redis", Exact = true })
-                .ClickAsync();
+            await content.GetByText("Deployment details", new LocatorGetByTextOptions { Exact = true }).ClickAsync();
             await Assertions.Expect(content.GetByText("redis · TCP", new LocatorGetByTextOptions { Exact = true }))
                 .ToBeVisibleAsync();
             await BrowserWorkspaceReadiness.AssertAsync(page, id, name);
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Configuration", Exact = true })
+            await page.GetByTestId("section-links")
+                .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Configuration" })
                 .ClickAsync();
-            Assert.True(
-                await content.GetByLabel("Storage (GiB)", new LocatorGetByLabelOptions { Exact = true })
-                    .IsDisabledAsync());
-            await content.GetByLabel("Tags").FillAsync("e2e, updated");
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Overview", Exact = true })
+            // The section "Tags" has the name of its field.
+            var tags = content.GetByRole(AriaRole.Textbox, new LocatorGetByRoleOptions { Name = "Tags", Exact = true });
+            await tags.FillAsync("e2e, updated");
+            await page.GetByTestId("section-links")
+                .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Overview" })
                 .ClickAsync();
-            await content.GetByRole(AriaRole.Tab, new LocatorGetByRoleOptions { Name = "Configuration", Exact = true })
+            await page.GetByTestId("section-links")
+                .GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Configuration" })
                 .ClickAsync();
-            Assert.Contains("updated", await content.GetByLabel("Tags").InputValueAsync());
-            await BrowserWorkspaceReadiness.AssertAsync(page, id, "Redis configuration");
+            Assert.Contains("updated", await tags.InputValueAsync());
+            await BrowserWorkspaceReadiness.AssertAsync(page, id, name);
             var updated = await page.RunAndWaitForResponseAsync(
-                () => content.GetByRole(
-                        AriaRole.Button,
-                        new LocatorGetByRoleOptions { Name = "Save changes", Exact = true })
+                () => content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save", Exact = true })
                     .ClickAsync(),
                 response => response.Request.Method == "PUT" && new Uri(response.Url).AbsolutePath.EndsWith(
                     $"/redis-services/{name}",
                     StringComparison.Ordinal));
             Assert.Equal(202, updated.Status);
             await page.ReloadAsync();
-            await content.GetByRole(
-                    AriaRole.Heading,
-                    new LocatorGetByRoleOptions { Name = "Redis configuration", Exact = true })
-                .WaitForAsync();
-            Assert.Equal(
-                "1",
-                await content.GetByLabel("Storage (GiB)", new LocatorGetByLabelOptions { Exact = true })
-                    .InputValueAsync());
-            Assert.Contains("updated", await content.GetByLabel("Tags").InputValueAsync());
+            // The server keeps tags as a set, and their order differs between two of its processes.
+            await Assertions.Expect(tags).ToHaveValueAsync(new Regex("^(e2e, updated|updated, e2e)$"));
+            await Assertions.Expect(content.GetByText("1 GiB", new LocatorGetByTextOptions { Exact = true }))
+                .ToBeVisibleAsync();
             await WaitForAppliedAsync("redis-services", id, timeout.Token);
             await content.GetByRole(
                     AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Delete Redis", Exact = true })
+                    new LocatorGetByRoleOptions { Name = "More actions", Exact = true })
+                .ClickAsync();
+            await page.GetByRole(AriaRole.Menuitem, new PageGetByRoleOptions { Name = "Delete Redis", Exact = true })
                 .ClickAsync();
             var deleted = await page.RunAndWaitForResponseAsync(
                 () => page.GetByRole(AriaRole.Dialog)
