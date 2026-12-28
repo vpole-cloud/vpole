@@ -5,9 +5,16 @@ import { LayersIcon } from '../../ui/icons'
 import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { inAnyGroup } from '../../shell/permissions'
+import { redisSections } from './pages'
 import { redisPermissions } from './permissions'
-const RedisView = lazy(() =>
-  import('./RedisView').then((module) => ({ default: module.RedisView })),
+const RedisListPage = lazy(() =>
+  import('./RedisListPage').then((module) => ({ default: module.RedisListPage })),
+)
+const NewRedisPage = lazy(() =>
+  import('./NewRedisPage').then((module) => ({ default: module.NewRedisPage })),
+)
+const RedisPage = lazy(() =>
+  import('./RedisPage').then((module) => ({ default: module.RedisPage })),
 )
 
 export const redisModule: AppModule = {
@@ -18,8 +25,11 @@ export const redisModule: AppModule = {
       label: 'Redis',
       path: '/redis',
       navigation: { group: 'Data', icon: LayersIcon },
-      component: RedisView,
-      workspace: { defaultSection: 'overview' },
+      component: RedisListPage,
+      pages: {
+        new: NewRedisPage,
+        resource: { component: RedisPage, sections: redisSections },
+      },
       access: 'tenant',
     },
   ],

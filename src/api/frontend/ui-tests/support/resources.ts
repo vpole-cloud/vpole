@@ -633,6 +633,19 @@ export const availableComputeProfile = {
   revision: 1,
 }
 
+/** Another choice, for a resource that uses the first one. */
+export const largerComputeProfile = {
+  ...availableComputeProfile,
+  id: 'medium',
+  technicalName: 'medium',
+  displayName: 'Medium',
+  isDefault: false,
+  resources: {
+    requests: { cpuMillis: 500, memoryMi: 512 },
+    limits: { cpuMillis: 500, memoryMi: 512 },
+  },
+}
+
 /** `storageProfile` as it is offered to a tenant. */
 export const availableStorageProfile = {
   id: storageProfile.id,

@@ -6,7 +6,7 @@ import { useScopedQuery } from '../../data/useScopedQuery'
 import { useResourceGroupChoices } from '../../hooks/useResourceGroupChoices'
 import { groupContentInterests } from '../../realtime/resourceInterests'
 import { useAppServices } from '../../shell/AppContext'
-import { workloadReason } from '../../ui/workloadReasons'
+import { kubernetesReason, workloadReason } from '../../ui/workloadReasons'
 import { podErrors, type DeploymentStatus } from '../operations/deploymentStatus'
 import type { ObservedWorkloadPod } from '../operations/types'
 import type { ResourceRegistration } from '../../types'
@@ -177,12 +177,6 @@ export type GroupContents = ReturnType<typeof useGroupContents>
 const openAction = (item?: GroupItem) =>
   item?.href ? { label: `Open ${item.name}`, href: item.href } : null
 
-const reasons: Record<string, string> = {
-  ImagePullBackOff: 'The image could not be pulled from the registry. The cluster keeps trying.',
-  ErrImagePull: 'The image could not be pulled from the registry. The cluster keeps trying.',
-  CrashLoopBackOff: 'The container stops soon after each start. Its logs may say why.',
-}
-
 /** What is wrong with a resource, and what vPole does about it. */
 function explain(
   name: string,
@@ -194,7 +188,9 @@ function explain(
     const [code] = pods.flatMap(podErrors)
     return {
       title: `${name} is not ready`,
-      text: code ? (reasons[code] ?? `${workloadReason(code)}.`) : 'An instance reports a problem.',
+      text: code
+        ? (kubernetesReason(code) ?? `${workloadReason(code)}.`)
+        : 'An instance reports a problem.',
     }
   }
   const next = deployment?.retryNotBeforeUtc

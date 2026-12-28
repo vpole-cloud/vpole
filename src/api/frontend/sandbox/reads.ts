@@ -7,6 +7,7 @@ import type { FakePoleApi, RecordedRequest } from '../ui-tests/support/fakePoleA
 import {
   availableComputeProfile,
   connectionEndpoints,
+  largerComputeProfile,
   defaultIsolationScope,
   deploymentTarget,
   hostnameBinding,
@@ -496,7 +497,10 @@ export const tenantReads = (
     const type = parameter(request, 'resourceType') ?? ''
     const id = parameter(request, 'resourceId')
     const item = running.find((candidate) => candidate.resource.id === id)
-    return item ? { body: connectionEndpoints(type, item.resource, endpoints(type)) } : notFound
+    const withSource = Boolean(parameter(request, 'sourceResourceId'))
+    return item
+      ? { body: connectionEndpoints(type, item.resource, endpoints(type), withSource) }
+      : notFound
   })
 
   // Source builds
@@ -767,7 +771,10 @@ export const tenantReads = (
   api.json('GET', `${v1}/private-access/grants/manage`, [])
 
   // Choices in create forms
-  api.json('GET', `${v1}/compute-profiles/available`, [availableComputeProfile])
+  api.json('GET', `${v1}/compute-profiles/available`, [
+    availableComputeProfile,
+    largerComputeProfile,
+  ])
   const { requirements } = state
   api.json('GET', `${v1}/cluster`, requirements === 'no-target' ? pausedCluster : openCluster)
   api.json(

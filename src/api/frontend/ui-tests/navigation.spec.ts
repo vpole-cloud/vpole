@@ -31,6 +31,8 @@ const world = (api: FakePoleApi) => {
   running(api, 'pole/redis', redis, group.id, [redis.placement])
 }
 const service = (page: Page) => page.getByRole('main').getByRole('link', { name: redis.name })
+const section = (page: Page, name: string) =>
+  page.getByRole('main').getByRole('link', { name, exact: true })
 const heading = (page: Page) =>
   page.getByRole('main').getByRole('heading', { name: redis.name, exact: true }).first()
 
@@ -47,14 +49,14 @@ test('a resource address survives a reload, and Back and Forward follow it', asy
   await service(page).click()
   await expect(page).toHaveURL(`/redis/${redis.id}`)
   await expect(heading(page)).toBeVisible()
-  await page.getByRole('tab', { name: 'Configuration' }).click()
+  await section(page, 'Configuration').click()
   await expect(page).toHaveURL(`/redis/${redis.id}/configuration`)
 
   await page.reload()
-  await expect(page.getByRole('tab', { name: 'Configuration', selected: true })).toBeVisible()
+  await expect(section(page, 'Configuration')).toHaveAttribute('aria-current', 'page')
 
   await page.goBack()
-  await expect(page.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible()
+  await expect(section(page, 'Overview')).toHaveAttribute('aria-current', 'page')
   await page.goBack()
   await expect(page).toHaveURL('/redis')
   await expect(service(page)).toBeVisible()

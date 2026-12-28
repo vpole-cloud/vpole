@@ -8,6 +8,7 @@ import { desktop, expectFitsViewport, expectReadableText, mobile, useTheme } fro
 import {
   availableComputeProfile,
   availableStorageProfile,
+  largerComputeProfile,
   postgresCluster,
   redisService,
   resourceGroup,
@@ -44,7 +45,10 @@ const world = (api: FakePoleApi, inBeta: (typeof orders)[] = []) => {
   api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
   running(api, 'pole/redis', redis, group.id, [redis.placement])
   api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
-  api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
+  api.json('GET', '/api/v1/compute-profiles/available', [
+    availableComputeProfile,
+    largerComputeProfile,
+  ])
 }
 const main = (page: Page) => page.getByRole('main')
 const title = (page: Page, name: string) => main(page).getByRole('heading', { level: 1, name })
@@ -214,10 +218,7 @@ test('a missing database stays on the screen while it is read again', async ({
   await expect(look).toBeFocused()
 })
 
-test('a draft is kept between a page and a view with tabs until the user discards it', async ({
-  page,
-  api,
-}) => {
+test('a draft is kept until the user discards it', async ({ page, api }) => {
   world(api)
   const primary = page.getByRole('navigation', { name: 'Primary' })
   await page.goto(`/postgres/${orders.id}/configuration`)
@@ -237,8 +238,8 @@ test('a draft is kept between a page and a view with tabs until the user discard
   await unsaved(page).getByRole('button', { name: 'Discard and continue' }).click()
 
   await main(page).getByRole('link', { name: redis.name }).click()
-  await page.getByRole('tab', { name: 'Configuration' }).click()
-  await page.getByLabel('Compute profile').selectOption(availableComputeProfile.id)
+  await main(page).getByRole('link', { name: 'Configuration', exact: true }).click()
+  await page.getByLabel('Compute profile').selectOption(largerComputeProfile.id)
   await primary.getByRole('link', { name: 'PostgreSQL', exact: true }).click()
   await expect(unsaved(page)).toContainText(redis.name)
   await unsaved(page).getByRole('button', { name: 'Discard and continue' }).click()
@@ -303,26 +304,4 @@ test('a created database replaces the form in the history', async ({ page, api }
   await page.goBack()
   await expect(page).toHaveURL('/postgres')
   await expect(title(page, 'PostgreSQL databases')).toBeVisible()
-})
-
-test('the parts of a resource that opens in tabs do not touch each other', async ({
-  page,
-  api,
-}) => {
-  world(api)
-  await page.goto(`/redis/${redis.id}`)
-  await expect(title(page, redis.name)).toBeVisible()
-  const boxes = await Promise.all(
-    [
-      page.getByTestId('workspace-tabs'),
-      main(page).locator('.ui-page-header').filter({ visible: true }),
-      page.getByTestId('section-tabs').filter({ visible: true }),
-      main(page).getByRole('tabpanel', { name: 'Overview' }).locator('> .panel').first(),
-      main(page).getByRole('tabpanel', { name: 'Overview' }).locator('> .panel').nth(1),
-    ].map(async (part) => (await part.boundingBox())!),
-  )
-  for (const [index, box] of boxes.slice(1).entries())
-    expect(box.y - boxes[index].y - boxes[index].height, `above part ${index + 1}`).toBeGreaterThan(
-      12,
-    )
 })

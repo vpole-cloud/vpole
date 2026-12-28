@@ -397,7 +397,7 @@ const choose = (title: string) =>
 const toggle = (title: string) =>
   act(async () =>
     [...container.querySelectorAll('summary')]
-      .find((summary) => summary.textContent === title)!
+      .find((summary) => summary.querySelector('h2')?.textContent === title)!
       .click(),
   )
 const created = () =>

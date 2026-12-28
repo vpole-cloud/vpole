@@ -391,7 +391,22 @@ function NewPostgresForm() {
             </Field>
           </div>
         </section>
-        <Disclosure title="More settings" open={moreOpen} onToggle={setMoreOpen}>
+        <Disclosure
+          title="More settings"
+          closed={
+            choicesReady &&
+            selectedVersion &&
+            `${more || reliability === 'Custom' ? 'Settings' : 'Defaults'}: ${[
+              `PostgreSQL ${selectedVersion}`,
+              postgresReplicationLabels[replicationMode].toLowerCase().replace('ha', 'HA'),
+              `${scopes.items.find((item) => item.id === isolation)?.name} scope`,
+              profile?.displayName,
+              ownPassword === null ? 'a generated password' : 'your own password',
+            ].join(', ')}.`
+          }
+          open={moreOpen}
+          onToggle={setMoreOpen}
+        >
           <div className="field-pair">
             <Field
               label="Version"
@@ -522,19 +537,6 @@ function NewPostgresForm() {
           )}
           {fieldError('Password')}
         </Disclosure>
-        {!moreOpen && choicesReady && selectedVersion && (
-          <p className="field__hint">
-            {more || reliability === 'Custom' ? 'Settings' : 'Defaults'}:{' '}
-            {[
-              `PostgreSQL ${selectedVersion}`,
-              postgresReplicationLabels[replicationMode].toLowerCase().replace('ha', 'HA'),
-              `${scopes.items.find((item) => item.id === isolation)?.name} scope`,
-              profile?.displayName,
-              ownPassword === null ? 'a generated password' : 'your own password',
-            ].join(', ')}
-            .
-          </p>
-        )}
       </fieldset>
       <section className="panel create-layout__summary" aria-label="What will be created">
         <h2 className="panel__title">What will be created</h2>

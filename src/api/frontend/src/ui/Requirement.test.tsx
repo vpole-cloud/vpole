@@ -3,15 +3,17 @@
 
 // @vitest-environment jsdom
 import { openCluster, pausedCluster } from '../test/cluster'
-import { act, useLayoutEffect } from 'react'
+import { act, useLayoutEffect, type ComponentType } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useQuerySession, type QuerySession } from '../data/querySession'
 import { NewPostgresPage } from '../modules/postgres/NewPostgresPage'
 import { postgresModule } from '../modules/postgres/PostgresModule'
 import { resourceGroupsModule, storageModule } from '../modules/platform/PlatformModules'
+import { NewRedisPage } from '../modules/redis/NewRedisPage'
 import { redisModule } from '../modules/redis/RedisModule'
 import { seaweedFSModule } from '../modules/seaweedfs/SeaweedFSModule'
+import type { AppModule } from '../shell/contracts'
 import { createAppRegistry } from '../shell/moduleRegistry'
 import { jsonResponse, strictFetch } from '../test/http'
 import { accessFor } from '../test/permissionCatalog'
@@ -19,24 +21,26 @@ import { TestAppShell } from '../test/tenantAccess'
 import { overrideTenantAccess, withTenantAccess } from '../test/tenantAccessFetch'
 
 let querySession: QuerySession
-/** The PostgreSQL creation page, also reporting the query session it renders in. */
-function ObservedPostgresPage() {
-  const session = useQuerySession()
-  useLayoutEffect(() => {
-    querySession = session
-  }, [session])
-  return <NewPostgresPage />
-}
-const observedPostgres = {
-  ...postgresModule,
-  views: postgresModule.views.map((view) => ({
-    ...view,
-    pages: view.pages && { ...view.pages, new: ObservedPostgresPage },
-  })),
+/** A module whose creation page also reports the query session it renders in. */
+function observed(module: AppModule, NewPage: ComponentType): AppModule {
+  function ObservedPage() {
+    const session = useQuerySession()
+    useLayoutEffect(() => {
+      querySession = session
+    }, [session])
+    return <NewPage />
+  }
+  return {
+    ...module,
+    views: module.views.map((view) => ({
+      ...view,
+      pages: view.pages && { ...view.pages, new: ObservedPage },
+    })),
+  }
 }
 const registry = createAppRegistry([
-  observedPostgres,
-  redisModule,
+  observed(postgresModule, NewPostgresPage),
+  observed(redisModule, NewRedisPage),
   seaweedFSModule,
   resourceGroupsModule,
   storageModule,
@@ -60,10 +64,7 @@ const requests = strictFetch()
 
 // The pages load on demand. On a busy computer the first load alone can take longer than `open` waits.
 beforeAll(async () => {
-  await Promise.all([
-    import('../modules/redis/RedisView'),
-    import('../modules/seaweedfs/SeaweedFSView'),
-  ])
+  await import('../modules/seaweedfs/SeaweedFSView')
 }, 60_000)
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -196,7 +197,7 @@ const refresh = () =>
 const moreSettings = () =>
   act(async () =>
     [...container.querySelectorAll('summary')]
-      .find((item) => item.textContent === 'More settings')!
+      .find((item) => item.querySelector('h2')?.textContent === 'More settings')!
       .click(),
   )
 
@@ -330,7 +331,7 @@ describe.each(forms)('sending the $resource form', ({ path, resource, create }) 
     answers['/isolation-scopes'] = () => jsonResponse([scope('main', true), scope('other', false)])
     await open(path)
     await complete()
-    if (resource === 'PostgreSQL') await moreSettings()
+    if (resource !== 'SeaweedFS') await moreSettings()
     await select('Isolation scope', 'other')
     answers['/isolation-scopes'] = () => jsonResponse([scope('main', true)])
     await refresh()
@@ -397,7 +398,7 @@ describe('other requirements', () => {
     await select('Storage profile', 'one')
     expect(notes()).toEqual({})
     answers['/storage-profiles'] = () => jsonResponse([both[1]])
-    await act(async () => button('Refresh choices').click())
+    await refresh()
     await vi.waitFor(() =>
       expect(notes()).toEqual({
         'Storage profile':

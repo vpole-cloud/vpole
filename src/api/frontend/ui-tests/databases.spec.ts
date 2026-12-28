@@ -25,6 +25,7 @@ import {
   running,
   serviceWorkspace,
   availableStorageProfile,
+  largerComputeProfile,
 } from './support/resources'
 import { runtimeDiagnostics, runtimeInstance, runtimeLogStream } from './support/runtime'
 import { ada, alpha, memberOf, page as pageOf } from './support/world'
@@ -156,7 +157,7 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     'redis catalog': { url: '/redis', heading: 'Redis services' },
     'redis create': {
       url: `/redis/new`,
-      heading: 'Create Redis service',
+      heading: 'New Redis service',
     },
     'redis overview': { url: workspace('redis', redis.id, 'overview'), heading: redis.name },
     'redis operations': {
@@ -165,7 +166,16 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     },
     'redis configuration': {
       url: workspace('redis', redis.id, 'configuration'),
-      heading: 'Redis configuration',
+      heading: redis.name,
+    },
+    'redis configuration with changes': {
+      url: workspace('redis', redis.id, 'configuration'),
+      heading: redis.name,
+      open: async (page) => {
+        await page.getByLabel('Compute profile').selectOption(largerComputeProfile.id)
+        await page.getByRole('textbox', { name: 'Tags' }).fill('sessions-'.repeat(8))
+        await expect(page.getByRole('button', { name: 'Save and restart' })).toBeVisible()
+      },
     },
     'redis activity': {
       url: workspace('redis', redis.id, 'activity'),
@@ -176,7 +186,8 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
       url: workspace('redis', redis.id, 'overview'),
       heading: `Delete ${redis.name}?`,
       open: async (page) => {
-        await page.getByRole('button', { name: 'Delete Redis' }).click()
+        await page.getByRole('button', { name: 'More actions' }).click()
+        await page.getByRole('menuitem', { name: 'Delete Redis' }).click()
         await expect(page.getByText('and 3 connections in groups you cannot see.')).toBeVisible()
       },
     },
@@ -188,7 +199,10 @@ test.describe('every PostgreSQL and Redis screen fits desktop and phone', () => 
     api.on('GET', '/api/v1/postgres', (request) => ({ body: pageOf(request, [postgres]) }))
     api.json('GET', `/api/v1/postgres/${postgres.id}`, postgres)
     api.json('GET', '/api/v1/postgres/supported-versions', { from: 15, to: 17 })
-    api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
+    api.json('GET', '/api/v1/compute-profiles/available', [
+      availableComputeProfile,
+      largerComputeProfile,
+    ])
     api.on('GET', '/api/v1/redis-services', (request) => ({ body: pageOf(request, [redis]) }))
     api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
     api.json('GET', `/api/v1/redis-services/${redis.name}/deletion`, {

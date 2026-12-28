@@ -91,7 +91,7 @@ const lists: {
   {
     path: '/redis',
     title: 'No Redis services yet',
-    purpose: 'Redis keeps sessions, caches and other short-lived data.',
+    purpose: 'Create a Redis service, then connect a web service to it.',
     create: 'New Redis',
     opens: '/redis/new',
     refused: 'Redis services, but not create them.',
@@ -299,7 +299,7 @@ test('a search without results offers to clear it and keeps the create action', 
 
   await page.goto('/redis?search=orders')
   await expect(page.getByText('No Redis service matches “orders”')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New Redis' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'New Redis' })).toBeVisible()
   await page.getByRole('button', { name: 'Clear filters' }).click()
 
   await expect(page.getByTestId(`resource-row-${sessions.id}`)).toBeVisible()

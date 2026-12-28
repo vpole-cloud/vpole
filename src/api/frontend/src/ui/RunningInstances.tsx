@@ -6,7 +6,7 @@ import { inInstanceOrder } from '../modules/operations/instanceOrder'
 import type { ObservedPods } from '../modules/operations/useObservedPods'
 import { Button, Notice } from './components'
 import { AttentionIcon, CheckIcon, UpdatingIcon } from './icons'
-import { observationProblem, workloadReason } from './workloadReasons'
+import { kubernetesReason, observationProblem, workloadReason } from './workloadReasons'
 
 /** The observed pods as numbered instances. Pod names and numbers belong to the deployment details. */
 export function RunningInstances({ pods }: { pods: ObservedPods }) {
@@ -44,6 +44,7 @@ export function RunningInstances({ pods }: { pods: ObservedPods }) {
                 <Icon />
                 {word}
               </span>
+              {error && kubernetesReason(error) && <span>{kubernetesReason(error)}</span>}
               {error && <span>{workloadReason(error)}</span>}
             </li>
           )

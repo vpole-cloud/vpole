@@ -11,6 +11,15 @@ const explanations: Record<string, string> = {
 /** Explains the reasons that need a change to the image; other codes are shown as reported. */
 export const workloadReason = (code: string) => explanations[code] ?? code
 
+const kubernetesReasons: Record<string, string> = {
+  ImagePullBackOff: 'The image could not be pulled from the registry. The cluster keeps trying.',
+  ErrImagePull: 'The image could not be pulled from the registry. The cluster keeps trying.',
+  CrashLoopBackOff: 'The container stops soon after each start. Its logs may say why.',
+}
+
+/** What a reason that Kubernetes reports for a pod means, for the common ones. */
+export const kubernetesReason = (code: string): string | undefined => kubernetesReasons[code]
+
 const observationProblems: Record<string, string> = {
   Unsupported: 'This provider does not publish runtime observations.',
   Forbidden: 'vPole may not read this workload.',

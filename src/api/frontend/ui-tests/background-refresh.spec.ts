@@ -9,6 +9,7 @@ import type { FakePoleApi, HttpMethod } from './support/fakePoleApi'
 import {
   availableComputeProfile,
   availableStorageProfile,
+  largerComputeProfile,
   deploymentTarget,
   postgresCluster,
   redisService,
@@ -115,7 +116,10 @@ const actions: Record<
       api.json('GET', `/api/v1/redis-services/${redis.id}`, redis)
       running(api, 'pole/redis', redis, group.id, [redis.placement])
       api.json('GET', '/api/v1/storage-profiles', [availableStorageProfile])
-      api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
+      api.json('GET', '/api/v1/compute-profiles/available', [
+        availableComputeProfile,
+        largerComputeProfile,
+      ])
       api.json(
         'PUT',
         `/api/v1/redis-services/${redis.name}`,
@@ -124,9 +128,9 @@ const actions: Record<
       )
     },
     prepare: async (page) => {
-      await page.getByLabel('Compute profile').selectOption(availableComputeProfile.id)
+      await page.getByLabel('Compute profile').selectOption(largerComputeProfile.id)
     },
-    button: (page) => page.getByRole('button', { name: 'Save changes' }),
+    button: (page) => page.getByRole('button', { name: 'Save and restart' }),
     sends: ['PUT', `/api/v1/redis-services/${redis.name}`],
   },
   'creating a Secret': {

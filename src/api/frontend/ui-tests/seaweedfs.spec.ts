@@ -527,3 +527,22 @@ test('a bucket that somebody else changed is loaded again before the next attemp
     { expectedRevision: assets.revision + 1 },
   ])
 })
+
+test('the parts of an instance do not touch each other', async ({ page, api }) => {
+  world(api, [media], { [media.id]: [assets] })
+  await page.goto(workspace(media))
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: media.name, exact: true }).first()).toBeVisible()
+  const boxes = await Promise.all(
+    [
+      page.getByTestId('workspace-tabs'),
+      main.locator('.ui-page-header').filter({ visible: true }),
+      page.getByTestId('section-tabs').filter({ visible: true }),
+      main.getByRole('tabpanel', { name: 'Overview' }).locator('.panel').first(),
+    ].map(async (part) => (await part.boundingBox())!),
+  )
+  for (const [index, box] of boxes.slice(1).entries())
+    expect(box.y - boxes[index].y - boxes[index].height, `above part ${index + 1}`).toBeGreaterThan(
+      12,
+    )
+})
