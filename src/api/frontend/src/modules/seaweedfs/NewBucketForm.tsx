@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError, createSeaweedFSBucket, validationMessage } from '../../api'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
@@ -13,23 +13,36 @@ import type { SeaweedFSInstance } from './types'
 export function NewBucketForm({
   instance,
   mayWrite,
+  active,
+  onDirtyChange,
   onChanged,
 }: {
   instance: SeaweedFSInstance
   mayWrite: boolean
+  /** Whether the form is shown. With a typed name it stays mounted behind another section. */
+  active: boolean
+  onDirtyChange: (dirty: boolean) => void
   onChanged: () => Promise<unknown>
 }) {
-  const { api, navigation } = useAppServices()
+  const { api, navigation, notifications } = useAppServices()
   const origin = useProviderInvalidation(api)
   const mutation = useScopedMutation(`${origin.identity}:${instance.id}:create-bucket`)
   const [name, setName] = useState('')
-  const [created, setCreated] = useState(false)
-  useUnsavedChanges(Boolean(name) && !created, 'New bucket')
+  const dirty = Boolean(name)
+  useUnsavedChanges(dirty, 'New bucket')
+  useEffect(() => {
+    onDirtyChange(dirty)
+    return () => onDirtyChange(false)
+  }, [dirty, onDirtyChange])
+  const shown = useRef(active)
+  useLayoutEffect(() => {
+    shown.current = active
+  }, [active])
   const list = navigation.href('seaweedfs', instance.id, 'buckets')
   const back = <a href={list}>All buckets</a>
   if (!mayWrite || instance.lifecycle !== 'Active')
     return (
-      <>
+      <div className="ui-stack">
         {back}
         <EmptyState
           title={
@@ -38,7 +51,7 @@ export function NewBucketForm({
               : 'Your tenant access cannot create a bucket here.'
           }
         />
-      </>
+      </div>
     )
   const taken =
     mutation.error instanceof ApiError && mutation.error.code === 'seaweedfs.bucket-name-conflict'
@@ -46,7 +59,7 @@ export function NewBucketForm({
       : ''
   const refused = taken || validationMessage(mutation.error, 'Name')
   return (
-    <>
+    <div className="ui-stack">
       {back}
       <form
         className="panel"
@@ -66,7 +79,12 @@ export function NewBucketForm({
               async (bucket) => {
                 await Promise.all([origin.invalidate([['seaweedfs', 'buckets']]), onChanged()])
                 if (!origin.isCurrent()) return
-                setCreated(true)
+                setName('')
+                // The reader may have gone to another section meanwhile, and stays there.
+                if (!shown.current) {
+                  notifications.publish(`Bucket ${bucket.name} was created.`)
+                  return
+                }
                 navigation.openResource(
                   {
                     resourceTypeId: 'pole/seaweedfs',
@@ -109,11 +127,11 @@ export function NewBucketForm({
           <Button variant="primary" type="submit" disabled={mutation.busy}>
             {mutation.busy ? 'Creating…' : 'Create bucket'}
           </Button>
-          <a className="button" href={list}>
+          <a className="button" href={list} onClick={() => setName('')}>
             Cancel
           </a>
         </div>
       </form>
-    </>
+    </div>
   )
 }

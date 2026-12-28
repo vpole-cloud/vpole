@@ -798,6 +798,19 @@ it('does not delete a group that still has resources', async () => {
   expect((action('Delete group', dialog()) as HTMLButtonElement).disabled).toBe(true)
 })
 
+it('keeps the typed name of a new isolation scope over a look at another section', async () => {
+  await open('/resource-groups/group/isolation')
+  await click('New isolation scope')
+  await fill('Name', 'staging')
+  await click('Overview')
+  await click('Isolation ●, unsaved changes')
+  expect(field('Name').value).toBe('staging')
+  await click('Cancel')
+  await click('Overview')
+  await click('Isolation')
+  expect(action('New isolation scope')).toBeDefined()
+})
+
 it('creates and deletes an isolation scope', async () => {
   await open('/resource-groups/group/isolation')
   expect(main().querySelector('tbody')!.textContent).toContain('pole-default')
