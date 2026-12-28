@@ -59,11 +59,14 @@ public sealed record UpdateBackupPolicyRequest(
         ResourceETag.ParseIfMatch(IfMatch));
 }
 
-/// <summary>The database of a policy never changes, so a request that names one is refused as unknown.</summary>
+/// <summary>
+///     The database of a policy never changes, so a request that names one is refused as unknown. A request must say
+///     whether the schedule is suspended: a default would resume a paused schedule without a word.
+/// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateBackupPolicyBody(
     string Destination,
     string Schedule,
     int RetentionDays,
-    bool Suspended = false
+    [property: JsonRequired] bool Suspended
 );

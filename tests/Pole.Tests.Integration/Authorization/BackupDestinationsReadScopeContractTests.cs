@@ -36,6 +36,8 @@ public sealed class BackupDestinationsReadScopeContractTests(
 
     protected override bool ListFiltersByResourceGroup => false;
 
+    protected override bool CreatesByGroupName => true;
+
     protected override async Task<string> SeedResourceAsync(
         string tenantId,
         string resourceGroupId,
@@ -89,9 +91,7 @@ public sealed class BackupDestinationsReadScopeContractTests(
         TenantRole.Member,
         IfMatch: StaleVersion);
 
-    protected override GuardedAction Create(string resourceGroupId) => CreateWith(
-        resourceGroupId,
-        ObjectId.GenerateNewId().ToString());
+    protected override GuardedAction Create(string resourceGroupId) => CreateWith(resourceGroupId, "missing");
 
     /// <summary>The destination list is one array of every visible destination.</summary>
     protected override async Task<IReadOnlyList<string>> ReadAllPagesAsync(string? resourceGroupId, int expectedTotal)
@@ -135,27 +135,21 @@ public sealed class BackupDestinationsReadScopeContractTests(
         Assert.Equal(before, await CountResourcesAsync(Data.TenantId));
     }
 
-    private static GuardedAction CreateWith(string resourceGroupId, string credentialSecretId) => new(
+    private GuardedAction CreateWith(string resourceGroupId, string secret) => new(
         "create",
         "POST",
         Route,
         BackupsPermissions.Write,
         TenantRole.Member,
-        Body("scoped-create", resourceGroupId, credentialSecretId));
-
-    private static DestinationBody Body(
-        string name,
-        string resourceGroupId,
-        string credentialSecretId) => new(
-        name,
-        resourceGroupId,
-        ObjectId.GenerateNewId().ToString(),
-        "https://s3.example.test",
-        "backups",
-        name,
-        credentialSecretId,
-        "access-key",
-        "secret-key");
+        new
+        {
+            name = "scoped-create",
+            resourceGroup = new[] { VisibleA, Hidden }.Single(group => group.Id == resourceGroupId).Name,
+            endpoint = "https://s3.example.test",
+            bucket = "backups",
+            prefix = "scoped-create",
+            credentials = new { secret, accessKeyIdKey = "access-key", secretAccessKeyKey = "secret-key" },
+        });
 
     private async Task<string> SeedSecretAsync(string resourceGroupId)
     {
@@ -169,18 +163,6 @@ public sealed class BackupDestinationsReadScopeContractTests(
             ["access-key", "secret-key"],
             DateTime.UtcNow);
         await Fixture.Database.GetCollection<Secret>("Secrets").InsertOneAsync(secret);
-        return secret.Id;
+        return secret.Name;
     }
-
-    private sealed record DestinationBody(
-        string Name,
-        string ResourceGroupId,
-        string IsolationScopeId,
-        string Endpoint,
-        string Bucket,
-        string Prefix,
-        string CredentialSecretId,
-        string AccessKeyIdKey,
-        string SecretAccessKeyKey
-    );
 }

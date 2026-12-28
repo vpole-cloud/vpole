@@ -188,9 +188,7 @@ public sealed class BackupRestoreProfileTests(
     private async Task<BackupArchiveDto> ArchiveAsync(FeatureTestHost host, HttpClient client)
     {
         var input = await BackupTestSetup.StorageAsync(client);
-        using var destinationResponse = await client.PostAsJsonAsync(Route + "/destinations", input);
-        destinationResponse.EnsureSuccessStatusCode();
-        var destination = (await destinationResponse.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(input);
         var sourceId = ObjectId.GenerateNewId().ToString();
         await using (var scope = host.Services.CreateAsyncScope())
             await setup.SeedSourceAsync(
@@ -199,10 +197,7 @@ public sealed class BackupRestoreProfileTests(
                 ResourceTypeId.Create(TestBackupSource.Type),
                 sourceId,
                 ObjectId.GenerateNewId().ToString());
-        using var policy = await client.PostAsJsonAsync(
-            Route + "/policies",
-            new BackupPolicyInput("daily", TestBackupSource.Type, sourceId, destination.Id, "0 2 * * *", false, 30));
-        policy.EnsureSuccessStatusCode();
+        await client.BackUpAsync(sourceId, destination);
         host.Services.GetRequiredService<TestBackupProvider>().Catalog =
             [new("copy", DateTimeOffset.UtcNow.AddDays(-1))];
         return Assert.Single((await client.GetFromJsonAsync<BackupArchiveDto[]>(Route + "/archives"))!);

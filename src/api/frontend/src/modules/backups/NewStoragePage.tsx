@@ -13,7 +13,7 @@ import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
 import { Button, Field, Notice, RequiredFieldsNote } from '../../ui/components'
 import { CreatePage } from '../../ui/ResourcePage'
 import { secretPermissions } from '../secrets/permissions'
-import { fetchBackupCredentialChoices } from './api'
+import { fetchBackupCredentialChoices, fetchSecretPlacement } from './api'
 import { storageType } from './pages'
 import { backupPermissions } from './permissions'
 import { useBackupWrites } from './useBackupWrites'
@@ -115,18 +115,25 @@ function NewStorageForm() {
         event.preventDefault()
         if (writes.busy || !secret) return
         writes.run(
-          (signal) =>
+          async (signal) =>
             client.createDestination(
               {
                 name: name.trim(),
-                resourceGroupId: secret.resourceGroupId,
-                isolationScopeId: secret.isolationScopeId,
+                ...(await fetchSecretPlacement(
+                  api.baseUrl,
+                  origin.credential,
+                  api.tenantId,
+                  secret,
+                  signal,
+                )),
                 endpoint: endpoint.trim(),
                 bucket: bucket.trim(),
                 prefix: prefix.trim(),
-                credentialSecretId: secret.id,
-                accessKeyIdKey: accessKey,
-                secretAccessKeyKey: secretKey,
+                credentials: {
+                  secret: secret.name,
+                  accessKeyIdKey: accessKey,
+                  secretAccessKeyKey: secretKey,
+                },
               },
               signal,
             ),

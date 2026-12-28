@@ -39,18 +39,12 @@ public sealed class BackupDeletionTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var storage = await BackupTestSetup.StorageAsync(client);
-        using var destinationResponse = await client.PostAsJsonAsync(Route + "/destinations", storage);
-        destinationResponse.EnsureSuccessStatusCode();
-        var destination = (await destinationResponse.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(storage);
         await using var scope = host.Services.CreateAsyncScope();
         var type = ResourceTypeId.Create(host.Services.GetRequiredService<TestBackupProvider>().ResourceType);
         var sourceId = Id();
         await setup.SeedSourceAsync(scope.ServiceProvider, storage, type, sourceId, Id());
-        using var created = await client.PostAsJsonAsync(
-            Route + "/policies",
-            new BackupPolicyInput("daily", type.Value, sourceId, destination.Id, "0 2 * * *", false, 30));
-        created.EnsureSuccessStatusCode();
-        var policy = (await created.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        var policy = await client.BackUpAsync(sourceId, destination);
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var baseline = await outbox.CountDocumentsAsync(_ => true);
 

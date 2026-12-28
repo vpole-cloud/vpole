@@ -35,9 +35,7 @@ public sealed class BackupAuditTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var storage = await BackupTestSetup.StorageAsync(client) with { Prefix = "nightly/payments" };
-        using var destinationResponse = await client.PostAsJsonAsync(Route + "/destinations", storage);
-        destinationResponse.EnsureSuccessStatusCode();
-        var destination = (await destinationResponse.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(storage);
         var provider = host.Services.GetRequiredService<TestBackupProvider>();
         var type = ResourceTypeId.Create(provider.ResourceType);
         var sourceId = ObjectId.GenerateNewId().ToString();
@@ -48,10 +46,7 @@ public sealed class BackupAuditTests(
                 type,
                 sourceId,
                 ObjectId.GenerateNewId().ToString());
-        var input = new BackupPolicyInput("daily", type.Value, sourceId, destination.Id, "0 2 * * *", false, 30);
-        using var policyResponse = await client.PostAsJsonAsync(Route + "/policies", input);
-        policyResponse.EnsureSuccessStatusCode();
-        var policy = (await policyResponse.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        var policy = await client.BackUpAsync(sourceId, destination);
         var archive = await mongo.Database
             .GetCollection<BackupArchive>("BackupArchives")
             .Find(item => item.Id == policy.ArchiveId)
@@ -199,10 +194,8 @@ public sealed class BackupAuditTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var storage = await BackupTestSetup.StorageAsync(client);
-        using var created = await client.PostAsJsonAsync(Route + "/destinations", storage);
-        created.EnsureSuccessStatusCode();
-        var destination = (await created.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
-        using var duplicate = await client.PostAsJsonAsync(Route + "/destinations", storage);
+        var destination = await client.ConnectAsync(storage);
+        using var duplicate = await client.PostDestinationAsync(storage);
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         using var update = await client.SendVersionAsync(
             HttpMethod.Put,

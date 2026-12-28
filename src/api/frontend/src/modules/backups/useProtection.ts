@@ -11,7 +11,7 @@ import { postgresPermissions } from '../postgres/permissions'
 import { backupPermissions } from './permissions'
 import { protectedDatabases } from './protection'
 import type { BackupConfigurationVersion } from './configurationModel'
-import type { BackupArchive, BackupDestination, BackupPolicyInput } from './types'
+import type { BackupArchive, BackupDestination, BackupPolicyDraft } from './types'
 
 /** The requests of the module in the scope of the signed-in user and the active tenant. */
 export function useBackupClient() {
@@ -35,21 +35,36 @@ export function useDestinations() {
   })
 }
 
-/** Changes a policy. A page knows its storage by ID, and a change names it. */
-export function useChangePolicy() {
+/** Creates and changes policies. A page knows the storage by ID, and a request names it. */
+export function usePolicyWrites() {
   const { client } = useBackupClient()
   const destinations = useDestinations()
-  return async (
-    policy: BackupConfigurationVersion,
-    { destinationId, schedule, retentionDays, suspended }: BackupPolicyInput,
+  const settings = async (
+    { destinationId, schedule, retentionDays, suspended }: BackupPolicyDraft,
     signal: AbortSignal,
   ) => {
     const chosen = (items: readonly BackupDestination[] | null) =>
       items?.find((item) => item.id === destinationId)
     const storage = chosen(destinations.resource) ?? chosen(await client.destinations(signal))
     if (!storage) throw new Error('The storage was not found. Select another one.')
-    const change = { destination: storage.name, schedule, retentionDays, suspended }
-    return client.changePolicy(policy, change, signal)
+    return { destination: storage.name, schedule, retentionDays, suspended }
+  }
+  return {
+    /** Backs up the PostgreSQL database with the given name. */
+    create: async (name: string, database: string, draft: BackupPolicyDraft, signal: AbortSignal) =>
+      client.createPolicy(
+        {
+          name,
+          service: { kind: 'PostgresCluster', name: database },
+          ...(await settings(draft, signal)),
+        },
+        signal,
+      ),
+    change: async (
+      policy: BackupConfigurationVersion,
+      draft: BackupPolicyDraft,
+      signal: AbortSignal,
+    ) => client.changePolicy(policy, await settings(draft, signal), signal),
   }
 }
 

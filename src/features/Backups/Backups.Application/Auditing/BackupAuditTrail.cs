@@ -20,17 +20,6 @@ public sealed class BackupAuditTrail(
     AppendTenantAuditRecord append
 )
 {
-    // The REST writes that are not commands yet record their entry with the user they were given.
-    internal Task AppendAsync(
-        string tenantId,
-        ActorAuditEntry entry,
-        AuditActor actor,
-        IClientSessionHandle session,
-        CancellationToken ct) => append(
-        new(tenantId, entry.ActionId, actor, entry.Subjects, entry.Changes),
-        session,
-        ct);
-
     /// <summary>What changed for the readers of a policy; <see langword="null" /> when nothing did.</summary>
     internal async Task<ActorAuditEntry?> PolicyUpdatedAsync(
         BackupPolicy before,

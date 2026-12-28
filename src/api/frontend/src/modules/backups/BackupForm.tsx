@@ -22,9 +22,9 @@ import { policyType } from './pages'
 import { backupPermissions } from './permissions'
 import type { ProtectedDatabase } from './protection'
 import { describeSchedule } from './texts'
-import type { BackupPolicyInput } from './types'
+import type { BackupPolicyDraft } from './types'
 import { useBackupWrites } from './useBackupWrites'
-import { useBackupClient, useChangePolicy, useDestinations } from './useProtection'
+import { useDestinations, usePolicyWrites } from './useProtection'
 
 const policySuffix = '-backups'
 
@@ -49,7 +49,7 @@ export function NewBackupForm({
   initialDatabase: string
 }) {
   const { navigation } = useAppServices()
-  const { client } = useBackupClient()
+  const { create } = usePolicyWrites()
   const writes = useBackupWrites()
   const [chosen, setChosen] = useState(initialDatabase)
   const [input, setInput] = useState(() => backupPolicyConfiguration().draft)
@@ -60,6 +60,12 @@ export function NewBackupForm({
   const [initial] = useState(input)
   const database = candidates?.find((item) => item.id === chosen)
   const name = ownName ?? (database ? policyName(database.name) : '')
+  const nameTaken = writes.errorCode === 'backups.policy-name-exists'
+  const [shownErrorCode, setShownErrorCode] = useState('')
+  if (writes.errorCode !== shownErrorCode) {
+    setShownErrorCode(writes.errorCode)
+    if (nameTaken) setMoreOpen(true)
+  }
   useUnsavedChanges(
     !saved &&
       (chosen !== initialDatabase ||
@@ -75,28 +81,16 @@ export function NewBackupForm({
         if (writes.busy || !database) return
         // A closed panel has no field that the browser could point at.
         if (!isResourceName(name.trim())) return setMoreOpen(true)
-        writes.run(
-          (signal) =>
-            client.createPolicy(
-              {
-                ...input,
-                name: name.trim(),
-                resourceType: database.resourceType,
-                resourceId: database.id,
-              },
-              signal,
-            ),
-          {
-            message: `Backups of ${database.name} are set up.`,
-            accepted: () => {
-              setSaved(true)
-              navigation.openResource(
-                { resourceTypeId: policyType, resourceId: database.id },
-                { replace: true },
-              )
-            },
+        writes.run((signal) => create(name.trim(), database.name, input, signal), {
+          message: `Backups of ${database.name} are set up.`,
+          accepted: () => {
+            setSaved(true)
+            navigation.openResource(
+              { resourceTypeId: policyType, resourceId: database.id },
+              { replace: true },
+            )
           },
-        )
+        })
       }}
     >
       <BackupFields
@@ -146,8 +140,15 @@ export function NewBackupForm({
               maxLength={resourceNameMaximumLength}
               pattern={resourceNamePattern}
               value={name}
-              onChange={(event) => setOwnName(event.target.value)}
+              aria-invalid={nameTaken}
+              onChange={(event) => {
+                setOwnName(event.target.value)
+                if (nameTaken) writes.clearError()
+              }}
             />
+            {nameTaken && (
+              <span className="field-error">Other backups have this name. Enter another one.</span>
+            )}
           </Field>
         </Disclosure>
       </BackupFields>
@@ -177,7 +178,7 @@ export function BackupChangeForm({
   locked: boolean
   onDirtyChange: (dirty: boolean) => void
 }) {
-  const changePolicy = useChangePolicy()
+  const { change: changePolicy } = usePolicyWrites()
   const writes = useBackupWrites(database.resourceGroupId)
   const { policy } = database
   const [state, setState] = useState(() => backupPolicyConfiguration(policy))
@@ -276,8 +277,8 @@ function BackupFields({
   moved = false,
   children,
 }: {
-  input: BackupPolicyInput
-  onChange: (changes: Partial<BackupPolicyInput>) => void
+  input: BackupPolicyDraft
+  onChange: (changes: Partial<BackupPolicyDraft>) => void
   database?: ProtectedDatabase
   busy: boolean
   databaseField?: ReactNode
@@ -395,7 +396,7 @@ function BackupFields({
   )
 }
 
-function BackupSummary({ input, children }: { input: BackupPolicyInput; children: ReactNode }) {
+function BackupSummary({ input, children }: { input: BackupPolicyDraft; children: ReactNode }) {
   const destinations = useDestinations()
   const storage = destinations.resource?.find((item) => item.id === input.destinationId)
   return (

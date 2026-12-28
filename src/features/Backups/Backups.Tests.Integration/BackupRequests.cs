@@ -2,20 +2,68 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using Pole.ASP.Helpers;
 using Pole.Features.Backups.Application.Configuration;
+using Pole.Features.Backups.Application.Endpoints.Destinations;
 using Pole.Features.Backups.Application.Endpoints.Policies;
+using Xunit;
 
 namespace Pole.Features.Backups.Tests.Integration;
 
-/// <summary>Changes by name, as the console sends them: with the version that the reader saw.</summary>
+/// <summary>Writes by name, as the console sends them: a change has the version that the reader saw.</summary>
 internal static class BackupRequests
 {
     private const string Route = "/api/v1/backups";
 
     public static string ETagOf(string id, long revision) =>
         string.Create(CultureInfo.InvariantCulture, $"\"{id}.{revision}\"");
+
+    /// <summary>The request that stores this configuration in the group and with the Secret of the test setup.</summary>
+    public static CreateBackupDestinationBody Creation(this BackupDestinationInput input) => new(
+        input.Name,
+        BackupTestSetup.Group,
+        input.Endpoint,
+        input.Bucket,
+        input.Prefix,
+        new(BackupTestSetup.Secret, input.AccessKeyIdKey, input.SecretAccessKeyKey));
+
+    /// <summary>A daily policy for a source of <see cref="BackupTestSetup.SeedSourceAsync" />.</summary>
+    public static CreateBackupPolicyBody Policy(string sourceId, string destination) => new(
+        "daily",
+        new(TestBackupSource.Kind, TestBackupSource.NameOf(sourceId)),
+        destination,
+        "0 2 * * *",
+        30);
+
+    public static Task<HttpResponseMessage>
+        PostDestinationAsync(this HttpClient client, BackupDestinationInput input) =>
+        client.PostAsJsonAsync($"{Route}/destinations", input.Creation());
+
+    public static Task<HttpResponseMessage> PostPolicyAsync(this HttpClient client, CreateBackupPolicyBody policy) =>
+        client.PostAsJsonAsync($"{Route}/policies", policy);
+
+    public static async Task<BackupDestinationDto> ConnectAsync(this HttpClient client, BackupDestinationInput input)
+    {
+        using var created = await client.PostDestinationAsync(input);
+        return await client.CreatedAsync<BackupDestinationDto>(created);
+    }
+
+    public static async Task<BackupPolicyDto> BackUpAsync(
+        this HttpClient client,
+        string sourceId,
+        BackupDestinationDto destination)
+    {
+        using var created = await client.PostPolicyAsync(Policy(sourceId, destination.Name));
+        return await client.CreatedAsync<BackupPolicyDto>(created);
+    }
+
+    private static async Task<T> CreatedAsync<T>(this HttpClient client, HttpResponseMessage created)
+    {
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        return (await client.GetFromJsonAsync<T>(created.Headers.Location))!;
+    }
 
     public static UpdateBackupPolicyBody Update(this BackupPolicyDto policy, string destination) => new(
         destination,

@@ -4,7 +4,6 @@
 using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Backups.Application.Archives;
-using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Application.Mongo;
 using Pole.Features.Backups.Application.Providers;
 using Pole.Features.Backups.Contracts;
@@ -14,13 +13,6 @@ using Pole.Features.Outbox.Contracts;
 using Pole.Scheduling;
 
 namespace Pole.Features.Backups.Application.Policies;
-
-public sealed record CreateBackupPolicyCommand(
-    string TenantId,
-    string Id,
-    BackupPolicyInput Input,
-    AuditActor Actor
-);
 
 public sealed record BackupPolicyMissing;
 
@@ -58,18 +50,6 @@ internal sealed record StoredBackupPolicy(
     ActorAuditEntry? AuditEntry
 );
 
-public union CreateBackupPolicyWriteOutcome(
-    BackupPolicy,
-    BackupPolicyNameAlreadyExists,
-    BackupPolicySourceAlreadyBound,
-    BackupPolicyDestinationUnavailable,
-    BackupSourceUnavailable,
-    BackupSourceUnsupported,
-    BackupSourcePlacementUnavailable,
-    BackupSourceRevisionChanged,
-    BackupDestinationPlacementUnavailable,
-    BackupRetentionInvalid);
-
 internal union StoreBackupPolicyOutcome(
     StoredBackupPolicy,
     BackupPolicyNameAlreadyExists,
@@ -99,52 +79,11 @@ public sealed class BackupPolicyWrites(
     BackupProviderCatalog providers,
     CreateBackupArchive createArchive,
     RetireBackupArchive retireArchive,
-    MongoRunTransaction transactions,
     StoreOutboxWrites outbox,
     TimeProvider clock,
     BackupAuditTrail audit
 )
 {
-    public Task<CreateBackupPolicyWriteOutcome> CreateAsync(CreateBackupPolicyCommand command, CancellationToken ct) =>
-        transactions.InvokeOutcomeAsync<CreateBackupPolicyWriteOutcome>(
-            async (transaction, token) =>
-            {
-                var stored = await StoreAsync(
-                    new(
-                        command.TenantId,
-                        command.Id,
-                        command.Input.Name,
-                        command.Input.ResourceType,
-                        command.Input.ResourceId,
-                        Settings(command.Input)),
-                    transaction.Session,
-                    token);
-                CreateBackupPolicyWriteOutcome result = stored switch
-                {
-                    StoredBackupPolicy created => created.Policy,
-                    BackupPolicyNameAlreadyExists error => error,
-                    BackupPolicySourceAlreadyBound error => error,
-                    BackupPolicyDestinationUnavailable error => error,
-                    BackupSourceUnavailable error => error,
-                    BackupSourceUnsupported error => error,
-                    BackupSourcePlacementUnavailable error => error,
-                    BackupSourceRevisionChanged error => error,
-                    BackupDestinationPlacementUnavailable error => error,
-                    BackupRetentionInvalid error => error,
-                };
-                await RecordAsync(stored.Value as StoredBackupPolicy, command.Actor, transaction.Session, token);
-                return result is BackupPolicy ? transaction.Commit(result) : transaction.Abort(result);
-            },
-            ct);
-
-    private Task RecordAsync(
-        StoredBackupPolicy? stored,
-        AuditActor actor,
-        IClientSessionHandle session,
-        CancellationToken ct) => stored is { AuditEntry: { } entry }
-        ? audit.AppendAsync(stored.Policy.TenantId, entry, actor, session, ct)
-        : Task.CompletedTask;
-
     /// <summary>
     ///     Stores a policy with its first archive in the caller's transaction, which must abort on every refusal.
     /// </summary>
@@ -304,12 +243,6 @@ public sealed class BackupPolicyWrites(
         BackupsFilters<BackupDestination>.ById(tenantId, destinationId),
         Builders<BackupDestination>.Update.Inc(destination => destination.ReferenceFence, 1),
         cancellationToken: ct);
-
-    private static BackupPolicySettings Settings(BackupPolicyInput input) => new(
-        input.DestinationId,
-        input.Schedule,
-        input.Suspended,
-        input.RetentionDays);
 
     private static BackupSchedule Schedule(BackupPolicySettings settings) => new(
         UtcCronSchedule.Parse(settings.Schedule).Expression,

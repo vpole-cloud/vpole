@@ -38,33 +38,13 @@ public sealed class BackupDestinationWriteTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var input = await BackupTestSetup.StorageAsync(client);
-        using var created = await client.PostAsJsonAsync(Route, input);
-        created.EnsureSuccessStatusCode();
+        await client.ConnectAsync(input);
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
         var baseline = await outbox.CountDocumentsAsync(_ => true);
-        await using var scope = host.Services.CreateAsyncScope();
-        var writes = scope.ServiceProvider.GetRequiredService<BackupDestinationWrites>();
-        var duplicateId = ObjectId.GenerateNewId().ToString();
-        Assert.IsType<BackupDestinationNameAlreadyExists>(
-            (await writes.CreateAsync(
-                new(TestPlatformDefaults.TenantId, duplicateId, input, BackupTestSetup.Actor),
-                default)).Value);
-        var registration = await scope.ServiceProvider.GetRequiredService<LoadRegisteredResource>()(
-            new(TestPlatformDefaults.TenantId, BackupResourceTypes.Destination, duplicateId),
-            default);
-        Assert.Null(registration);
-        var grant = await scope.ServiceProvider.GetRequiredService<ReadConsumerSecretValues>()(
-            new(
-                TestPlatformDefaults.TenantId,
-                input.ResourceGroupId,
-                input.IsolationScopeId,
-                BackupResourceTypes.Destination,
-                duplicateId,
-                input.CredentialSecretId,
-                [input.AccessKeyIdKey]),
-            default);
-        Assert.IsType<ConsumerSecretAccessDenied>(grant.Value);
-        using var duplicate = await client.PostAsJsonAsync(Route, input);
+        var before = await RegistrationsAndGrantsAsync();
+
+        using var duplicate = await client.PostDestinationAsync(input);
+
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
         Assert.Equal(
             "backups.destination-name-exists",
@@ -73,7 +53,23 @@ public sealed class BackupDestinationWriteTests(
             1,
             await mongo.Database.GetCollection<BackupDestination>("BackupDestinations").CountDocumentsAsync(_ => true));
         Assert.Equal(baseline, await outbox.CountDocumentsAsync(_ => true));
+        Assert.Equal(before, await RegistrationsAndGrantsAsync());
     }
+
+    /// <summary>What a creation stages before the destination itself.</summary>
+    private async Task<BsonDocument[]> RegistrationsAndGrantsAsync() =>
+    [
+        .. await mongo.Database
+            .GetCollection<BsonDocument>("ResourceRegistrations")
+            .Find(FilterDefinition<BsonDocument>.Empty)
+            .SortBy(item => item["_id"])
+            .ToListAsync(),
+        .. await mongo.Database
+            .GetCollection<BsonDocument>("Secrets")
+            .Find(FilterDefinition<BsonDocument>.Empty)
+            .SortBy(item => item["_id"])
+            .ToListAsync(),
+    ];
 
     [Fact]
     public async Task The_same_values_change_nothing_and_another_value_is_refused_with_its_field()
@@ -81,9 +77,7 @@ public sealed class BackupDestinationWriteTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var input = await BackupTestSetup.StorageAsync(client);
-        using var created = await client.PostAsJsonAsync(Route, input);
-        created.EnsureSuccessStatusCode();
-        var destination = (await created.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(input);
         var documents = mongo.Database.GetCollection<BackupDestination>("BackupDestinations");
         var before = await documents.Find(d => d.Id == destination.Id).SingleAsync();
         var outbox = mongo.Database.GetCollection<OutboxMessage>("OutboxMessages");
@@ -152,17 +146,28 @@ public sealed class BackupDestinationWriteTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var input = await BackupTestSetup.StorageAsync(client);
-        input = input with { CredentialSecretId = ObjectId.GenerateNewId().ToString() };
-        await using var scope = host.Services.CreateAsyncScope();
-        var writes = scope.ServiceProvider.GetRequiredService<BackupDestinationWrites>();
-        var id = ObjectId.GenerateNewId().ToString();
-        Assert.IsType<BackupDestinationCredentialGrantDenied>(
-            (await writes.CreateAsync(new(TestPlatformDefaults.TenantId, id, input, BackupTestSetup.Actor), default))
-            .Value);
-        Assert.Null(
-            await scope.ServiceProvider.GetRequiredService<LoadRegisteredResource>()(
-                new(TestPlatformDefaults.TenantId, BackupResourceTypes.Destination, id),
-                default));
+        using var group = await client.PostAsJsonAsync(
+            "/api/v1/resource-groups/",
+            new { name = "other-tests", description = "", tags = Array.Empty<string>() });
+        group.EnsureSuccessStatusCode();
+        using var secret = await client.PostAsJsonAsync(
+            "/api/v1/secrets/",
+            new
+            {
+                resourceGroup = "other-tests", name = "elsewhere", purpose = "Another group",
+                values = new { id = "other-id", key = "other-value" }
+            });
+        secret.EnsureSuccessStatusCode();
+        var before = await RegistrationsAndGrantsAsync();
+        var valid = input.Creation();
+
+        // The user may use both, but a Secret serves only its own group.
+        using var response = await client.PostAsJsonAsync(
+            Route,
+            valid with { Credentials = valid.Credentials with { Secret = "elsewhere" } });
+
+        await AssertProblemAsync(response, HttpStatusCode.UnprocessableEntity, "backups.credential-grant-denied");
+        Assert.Equal(before, await RegistrationsAndGrantsAsync());
         Assert.Equal(
             0,
             await mongo.Database.GetCollection<BackupDestination>("BackupDestinations").CountDocumentsAsync(_ => true));
@@ -174,23 +179,16 @@ public sealed class BackupDestinationWriteTests(
         await using var host = await setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
         var input = await BackupTestSetup.StorageAsync(client);
-        using var created = await client.PostAsJsonAsync(Route, input);
-        created.EnsureSuccessStatusCode();
+        await client.ConnectAsync(input);
         var documents = mongo.Database.GetCollection<BackupDestination>("BackupDestinations");
         await documents.Indexes.CreateOneAsync(
             new CreateIndexModel<BackupDestination>(
                 Builders<BackupDestination>.IndexKeys.Ascending(d => d.TenantId).Ascending(d => d.ResourceGroupId),
                 new CreateIndexOptions { Name = "UX_tests_Destination_Group", Unique = true }));
-        await using var scope = host.Services.CreateAsyncScope();
-        var writes = scope.ServiceProvider.GetRequiredService<BackupDestinationWrites>();
-        var error = await Assert.ThrowsAsync<MongoWriteException>(() => writes.CreateAsync(
-            new(
-                TestPlatformDefaults.TenantId,
-                ObjectId.GenerateNewId().ToString(),
-                input with { Name = "secondary" },
-                BackupTestSetup.Actor),
-            default));
-        Assert.Equal(ServerErrorCategory.DuplicateKey, error.WriteError.Category);
+
+        using var response = await client.PostDestinationAsync(input with { Name = "secondary" });
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal(1, await documents.CountDocumentsAsync(_ => true));
     }
 }

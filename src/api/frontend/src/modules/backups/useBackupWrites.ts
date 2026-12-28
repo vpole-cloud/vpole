@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { ApiError } from '../../api/transport'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
@@ -36,6 +37,8 @@ export function useBackupWrites(resourceGroupId?: string) {
   return {
     busy: mutation.busy,
     error: mutation.error instanceof Error ? mutation.error.message : '',
+    /** The code of the problem that the server answered with; empty for any other failure. */
+    errorCode: mutation.error instanceof ApiError ? mutation.error.code : '',
     clearError: mutation.clearError,
     run<T>(
       command: (signal: AbortSignal) => Promise<T>,

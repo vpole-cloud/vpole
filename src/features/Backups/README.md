@@ -4,7 +4,7 @@ Backups owns backup destinations, policies, manual backups and restores for tena
 
 ## Configure a destination and a policy
 
-Create a tenant Secret containing the S3 access key ID and secret access key. Use the same resource group and isolation scope as the source service. Configure a destination with the HTTP(S) endpoint origin, bucket, prefix, Secret ID and the two key names. The endpoint has to be reachable from the control plane for catalog reads and from the workload target for backups and recovery. The platform operator has to list its address as the `backup-storage` [network destination](../../../docs/deployment-targets.md#network-destinations) of the target; otherwise WAL archiving, backups and recovery cannot connect. Object storage can be on a shared private network. An endpoint reachable only inside the workload cluster is covered by [#113](https://github.com/vpole-cloud/vpole/issues/113).
+Create a tenant Secret containing the S3 access key ID and secret access key. Use the same resource group and isolation scope as the source service. Configure a destination with the HTTP(S) endpoint origin, bucket, prefix, Secret name and the two key names. The endpoint has to be reachable from the control plane for catalog reads and from the workload target for backups and recovery. The platform operator has to list its address as the `backup-storage` [network destination](../../../docs/deployment-targets.md#network-destinations) of the target; otherwise WAL archiving, backups and recovery cannot connect. Object storage can be on a shared private network. An endpoint reachable only inside the workload cluster is covered by [#113](https://github.com/vpole-cloud/vpole/issues/113).
 
 Creating the destination through the API binds the selected keys to that destination with `BackupStorage` usage in the same transaction. For GitOps, declare a `SecretBinding` with `usage: BackupStorage`, the matching `BackupDestination` consumer, and mappings for its credential keys. The purpose-specific grant permits the control plane to use these keys for that destination. Workload access uses a Secrets-managed Kubernetes projection on the source target. Both paths resolve the currently authorized Secret version. Rotate values through the existing Secret version operation. A failed catalog read, revoked grant or unreadable metadata produces an error on the affected source. A successful empty list means no completed copies were found.
 
@@ -22,9 +22,8 @@ The API, the console and manifests accept the same names. A name is unique in it
 `ConfigureBackupDestination`, `DeleteBackupDestination`, `CreateBackupPolicy`, `ConfigureBackupPolicy` and
 `DeleteBackupPolicy`. A command names its resources; the Mediator authorizes those names, and the handler changes exactly
 the resources that were authorized. It never looks a name up again. GitOps sends the commands with the actor of its
-operation and the IDs of its accepted plan. The API sends the same commands to change and delete; its two creation
-endpoints still use their own entry points and move to the commands next
-([#351](https://github.com/vpole-cloud/vpole/issues/351)). Both share the same writes.
+operation and the IDs of its accepted plan. The API sends the same commands with the actor of the user, so both refuse the
+same things. Starting a backup, restoring and forgetting an archive are not commands: they are single operations of a user.
 
 - **A destination and the binding of its keys are created together.** A user needs `pole/backups.write` in the group and
   `pole/secrets.write` for the Secret. Keys without a value are refused by their names. A command from Git binds nothing,
@@ -132,8 +131,13 @@ lists filtered by group after the tenant prefix and need no group index.
 | POST        | `/archives/{id}/restores`         | Confirm a restore from a selected copy or to a timestamp                           |
 | GET         | `/operations`, `/operations/{id}` | Inspect durable execution history and progress                                     |
 
+A creation names what it uses: a destination its `resourceGroup`, `isolationScope` (without it the default one of the
+group) and the Secret in `credentials`, a policy its database in `service` (`kind` and `name`) and its `destination`. A new
+policy is not suspended unless the request says so. A change has to say it: without `suspended` it is refused, because
+leaving it out would start a paused schedule. A creation and a change answer the ID and the revision.
+
 A read by ID returns an `ETag`. A change or a deletion sends it as `If-Match`, and another current version answers 412
-`backups.version-changed`; without the header the current version changes. A change answers the ID and the new revision.
+`backups.version-changed`; without the header the current version changes.
 A field that the resource cannot change is refused: 400 when the request does not know it, and 422
 `backups.destination-field-fixed` with its name for another value of a destination.
 

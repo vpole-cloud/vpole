@@ -7993,6 +7993,7 @@
     "/api/v1/backups/destinations": {
       "post": {
         "tags": ["Pole.Server"],
+        "description": "Connects an existing S3 bucket in the resource group with the given name. Without an isolation scope the destination belongs to the default scope of the group. It gets access to the two named keys of the Secret, which needs the permission to change that Secret.",
         "operationId": "Backups.CreateBackupDestination",
         "parameters": [
           {
@@ -8020,7 +8021,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BackupDestinationDto"
+                  "$ref": "#/components/schemas/SavedBackupResponse"
                 }
               }
             }
@@ -8149,6 +8150,7 @@
     "/api/v1/backups/policies": {
       "post": {
         "tags": ["Pole.Server"],
+        "description": "Backs up a database, given by its kind and name, to the destination with the given name. A database has one policy, and both belong to one resource group and isolation scope. The first copy is made at the next scheduled time.",
         "operationId": "Backups.CreateBackupPolicy",
         "parameters": [
           {
@@ -8176,7 +8178,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BackupPolicyDto"
+                  "$ref": "#/components/schemas/SavedBackupResponse"
                 }
               }
             }
@@ -12418,26 +12420,13 @@
         }
       },
       "CreateBackupDestinationBody": {
-        "required": [
-          "name",
-          "resourceGroupId",
-          "isolationScopeId",
-          "endpoint",
-          "bucket",
-          "prefix",
-          "credentialSecretId",
-          "accessKeyIdKey",
-          "secretAccessKeyKey"
-        ],
+        "required": ["name", "resourceGroup", "endpoint", "bucket", "prefix", "credentials"],
         "type": "object",
         "properties": {
           "name": {
             "type": "string"
           },
-          "resourceGroupId": {
-            "type": "string"
-          },
-          "isolationScopeId": {
+          "resourceGroup": {
             "type": "string"
           },
           "endpoint": {
@@ -12449,53 +12438,42 @@
           "prefix": {
             "type": "string"
           },
-          "credentialSecretId": {
-            "type": "string"
+          "credentials": {
+            "$ref": "#/components/schemas/BackupStorageCredentials"
           },
-          "accessKeyIdKey": {
-            "type": "string"
-          },
-          "secretAccessKeyKey": {
-            "type": "string"
+          "isolationScope": {
+            "type": ["null", "string"]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateBackupPolicyBody": {
-        "required": [
-          "name",
-          "resourceType",
-          "resourceId",
-          "destinationId",
-          "schedule",
-          "suspended",
-          "retentionDays"
-        ],
+        "required": ["name", "service", "destination", "schedule", "retentionDays"],
         "type": "object",
         "properties": {
           "name": {
             "type": "string"
           },
-          "resourceType": {
-            "type": "string"
+          "service": {
+            "$ref": "#/components/schemas/ResourceReference"
           },
-          "resourceId": {
-            "type": "string"
-          },
-          "destinationId": {
+          "destination": {
             "type": "string"
           },
           "schedule": {
             "type": "string"
           },
-          "suspended": {
-            "type": "boolean"
-          },
           "retentionDays": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"
+          },
+          "suspended": {
+            "type": "boolean",
+            "default": false
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateComputeProfileRequestBody": {
         "required": [
@@ -22338,7 +22316,7 @@
         "additionalProperties": false
       },
       "UpdateBackupPolicyBody": {
-        "required": ["destination", "schedule", "retentionDays"],
+        "required": ["destination", "schedule", "retentionDays", "suspended"],
         "type": "object",
         "properties": {
           "destination": {
@@ -22353,8 +22331,7 @@
             "format": "int32"
           },
           "suspended": {
-            "type": "boolean",
-            "default": false
+            "type": "boolean"
           }
         },
         "additionalProperties": false

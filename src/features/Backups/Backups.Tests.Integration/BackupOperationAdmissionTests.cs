@@ -136,9 +136,7 @@ public sealed class BackupOperationAdmissionTests(
     private async Task<BackupPolicyDto> PolicyAsync(FeatureTestHost host, HttpClient client)
     {
         var storage = await BackupTestSetup.StorageAsync(client);
-        using var destinationResponse = await client.PostAsJsonAsync(Route + "/destinations", storage);
-        destinationResponse.EnsureSuccessStatusCode();
-        var destination = (await destinationResponse.Content.ReadFromJsonAsync<BackupDestinationDto>())!;
+        var destination = await client.ConnectAsync(storage);
         await using var scope = host.Services.CreateAsyncScope();
         var type = ResourceTypeId.Create(host.Services.GetRequiredService<TestBackupProvider>().ResourceType);
         var sourceId = ObjectId.GenerateNewId().ToString();
@@ -148,11 +146,7 @@ public sealed class BackupOperationAdmissionTests(
             type,
             sourceId,
             ObjectId.GenerateNewId().ToString());
-        using var created = await client.PostAsJsonAsync(
-            Route + "/policies",
-            new BackupPolicyInput("daily", type.Value, sourceId, destination.Id, "0 2 * * *", false, 30));
-        created.EnsureSuccessStatusCode();
-        return (await created.Content.ReadFromJsonAsync<BackupPolicyDto>())!;
+        return await client.BackUpAsync(sourceId, destination);
     }
 
     private static async Task<string> AssertOneOperationAsync(HttpResponseMessage[] responses)

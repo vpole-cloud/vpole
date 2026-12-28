@@ -3,6 +3,7 @@
 
 import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
 import { fetchPostgresClusters } from '../postgres/api'
+import { fetchIsolationScopes, fetchResourceGroup } from '../resource-groups/api'
 import { fetchSecrets } from '../secrets/api'
 import type { BackupConfigurationVersion } from './configurationModel'
 import type { SecretMetadata } from '../secrets/types'
@@ -70,9 +71,9 @@ export function backupApi(
     catalog: (id: string, signal: AbortSignal) =>
       read<BackupCatalogEntry[]>(`archives/${encodeURIComponent(id)}/backups`, signal),
     createDestination: (body: BackupDestinationInput, signal: AbortSignal) =>
-      write<BackupDestination>('destinations', 'POST', body, signal),
+      write<SavedBackup>('destinations', 'POST', body, signal),
     createPolicy: (body: BackupPolicyInput, signal: AbortSignal) =>
-      write<BackupPolicy>('policies', 'POST', body, signal),
+      write<SavedBackup>('policies', 'POST', body, signal),
     changePolicy: (
       policy: BackupConfigurationVersion,
       change: BackupPolicyChange,
@@ -120,6 +121,24 @@ export async function fetchBackupCredentialChoices(
     cursor = page.nextCursor ?? undefined
   } while (cursor)
   return items
+}
+
+/** The names of the resource group and the isolation scope of a secret, which has only their IDs. */
+export async function fetchSecretPlacement(
+  baseUrl: string,
+  credential: () => string | undefined,
+  tenantId: string | undefined,
+  { resourceGroupId, isolationScopeId }: SecretMetadata,
+  signal: AbortSignal,
+) {
+  const [group, scopes] = await Promise.all([
+    fetchResourceGroup(baseUrl, resourceGroupId, credential(), tenantId, signal),
+    fetchIsolationScopes(baseUrl, resourceGroupId, credential(), tenantId, signal),
+  ])
+  const scope = scopes.find((item) => item.id === isolationScopeId)
+  if (!scope)
+    throw new Error('The isolation scope of this secret was not found. Select another secret.')
+  return { resourceGroup: group.name, isolationScope: scope.name }
 }
 
 export async function fetchBackupClusterChoices(
