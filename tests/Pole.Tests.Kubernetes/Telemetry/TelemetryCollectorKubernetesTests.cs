@@ -169,7 +169,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         await AllowMetricsAsync(cellA, a, collector, release, ct);
         await AllowMetricsAsync(cellB, b, collector, release, ct);
 
-        var otlp = $"http://{release}-receiver.{collector}.svc:4318";
+        var receiver = $"vpole-telemetry-receiver.{collector}.svc";
         await CreateScriptAsync(cellA, "workload.py", ct);
         await CreateScriptAsync(cellB, "workload.py", ct);
         await CreateScriptAsync(NamespaceName, "workload.py", ct);
@@ -181,11 +181,11 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 b,
                 "workload.py",
                 nodes[0],
-                new Dictionary<string, string>(Environment("b", otlp, claimedByB, sink)) { ["LONG"] = "1" }),
+                new Dictionary<string, string>(Environment("b", b, receiver, claimedByB, sink)) { ["LONG"] = "1" }),
             ct);
         await CreatePodAsync(
             cellB,
-            Pod("c", c, "workload.py", nodes[^1], Environment("c", otlp, claimedByB, sink)),
+            Pod("c", c, "workload.py", nodes[^1], Environment("c", c, receiver, claimedByB, sink)),
             ct);
         var claimedByA = Claims(b, podB.Metadata.Uid);
         await CreateServiceAsync(
@@ -206,15 +206,18 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                         a,
                         "workload.py",
                         nodes[index],
-                        Environment($"a-{index}", otlp, claimedByA, index == 0 ? sink : null)),
+                        Environment($"a-{index}", a, receiver, claimedByA, index == 0 ? sink : null)),
                     ct));
         var overGrpc = Pod(
             "a-grpc",
             aOverGrpc,
             "workload.py",
             nodes[^1],
-            Environment("a-grpc", "http://127.0.0.1:4318", claimedByA, sink));
-        overGrpc.Spec.Containers.Add(GrpcClient($"{release}-receiver.{collector}.svc:4317"));
+            new Dictionary<string, string>(Environment("a-grpc", aOverGrpc, receiver, claimedByA, sink))
+            {
+                ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:4318",
+            });
+        overGrpc.Spec.Containers.Add(GrpcClient($"{receiver}:4317", aOverGrpc.DeploymentId));
         podsOfA.Add(await CreatePodAsync(cellA, overGrpc, ct));
         // It carries the labels of a resource, but no feature declares that this container has logs or metrics.
         var internalPart = await CreatePodAsync(
@@ -224,20 +227,43 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 a with { ResourceType = "SeaweedFS" },
                 "workload.py",
                 nodes[0],
-                Environment("a-internal", otlp, claimedByA, sink)),
+                Environment("a-internal", a, receiver, claimedByA, sink)),
             ct);
         podsOfA.Add(internalPart);
         // Neither has an identity: one has no labels, the other claims them outside a namespace of the tenant.
         await CreatePodAsync(
             NamespaceName,
-            Pod("outsider", null, "workload.py", environment: Environment("outsider", otlp, claimedByA, null)),
+            Pod("outsider", null, "workload.py", environment: Environment("outsider", a, receiver, claimedByA, null)),
             ct);
         await CreatePodAsync(
             NamespaceName,
-            Pod("impostor", a, "workload.py", environment: Environment("impostor", otlp, claimedByA, null)),
+            Pod("impostor", a, "workload.py", environment: Environment("impostor", a, receiver, claimedByA, null)),
             ct);
 
-        var uidsOfA = podsOfA.Select(pod => pod.Metadata.Uid).ToHashSet(StringComparer.Ordinal);
+        // Pods of a whose header is missing or names another deployment, as after a reused address. Only OTLP is dropped.
+        var withoutProof = new List<V1Pod>();
+        foreach (var (name, headers) in ((string, string)[])
+                 [
+                     ("a-no-header", ""),
+                     ("a-other-header", $"{WorkloadOtlpEnvironment.DeploymentHeader}={b.DeploymentId}"),
+                 ])
+            withoutProof.Add(
+                await CreatePodAsync(
+                    cellA,
+                    Pod(
+                        name,
+                        a,
+                        "workload.py",
+                        nodes[0],
+                        new Dictionary<string, string>(Environment(name, a, receiver, claimedByA, sink))
+                        {
+                            ["OTEL_EXPORTER_OTLP_HEADERS"] = headers,
+                        }),
+                    ct));
+
+        var uidsOfA = podsOfA.Concat(withoutProof)
+            .Select(pod => pod.Metadata.Uid)
+            .ToHashSet(StringComparer.Ordinal);
         string[] sentOverOtlp = ["logs/forged", "metrics/forged", "traces/forged"];
         string[] gathered =
             ["logs/stdout", "metrics/scraped", "metrics/container.cpu.time", "metrics/container.memory.working_set"];
@@ -291,8 +317,18 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             Fact.EveryRecordArrived,
             state => streams.All(item => state.Finals.TryGetValue(item.Stream[2..].Replace('/', '.'), out var sent) &&
                 state.Numbers.TryGetValue(item.Stream, out var numbers) && numbers.Unique == sent &&
-                numbers.Last == sent - 1),
+                    numbers.Last == sent - 1) &&
+                withoutProof.All(pod => state.Finals.ContainsKey($"stream.{pod.Metadata.Name}")),
             ct);
+        Record(Fact.RecordsWithoutProof, withoutProof.Sum(pod => final.Finals[$"stream.{pod.Metadata.Name}"]));
+        // The receiver took all of them, and the log lines of the same pods arrived.
+        Assert.All(withoutProof, pod => Assert.True(final.Finals[$"stream.{pod.Metadata.Name}"] > 0));
+        Assert.All(withoutProof, pod => Assert.True(final.Count("a", pod.Metadata.Uid, "logs/stdout") > 0));
+        Assert.All(
+            withoutProof,
+            pod => Assert.All(
+                [.. sentOverOtlp, "logs/stream"],
+                kind => Assert.Equal(0, final.Count("a", pod.Metadata.Uid, kind))));
         // c is left out: nothing that it sent can arrive.
         Record(Fact.RecordsSent, streams.Sum(item => final.Numbers[item.Stream].Unique));
         foreach (var (fact, stream) in streams)
@@ -525,7 +561,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
     };
 
     /// <summary>Takes OTLP over HTTP on the loopback address and sends it over gRPC, as most SDKs do.</summary>
-    private static V1Container GrpcClient(string receiver) => new()
+    private static V1Container GrpcClient(string receiver, string deploymentId) => new()
     {
         Name = "otlp-grpc-client",
         Image = TelemetryExporterSettings.DefaultImage,
@@ -533,6 +569,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         [
             "--config=yaml:receivers::otlp::protocols::http::endpoint: 127.0.0.1:4318",
             $"--config=yaml:exporters::otlp_grpc::endpoint: {receiver}",
+            $"--config=yaml:exporters::otlp_grpc::headers::{WorkloadOtlpEnvironment.DeploymentHeader}: '{deploymentId}'",
             "--config=yaml:exporters::otlp_grpc::tls::insecure: true",
             "--config=yaml:service::telemetry::metrics::level: none",
             .. new[] { "logs", "metrics", "traces" }.SelectMany(signal => new[]
@@ -556,11 +593,15 @@ public sealed partial class TelemetryCollectorKubernetesTests(
 
     private static Dictionary<string, string> Environment(
         string name,
-        string otlp,
+        Workload workload,
+        string receiver,
         string claims,
         string? sink)
     {
-        var environment = new Dictionary<string, string> { ["NAME"] = name, ["OTLP"] = otlp, ["FORGED"] = claims };
+        var environment = new Dictionary<string, string> { ["NAME"] = name, ["FORGED"] = claims };
+        foreach (var variable in new WorkloadOtlpEnvironment(receiver, workload.DeploymentId)
+                     .AddTo([], new Dictionary<string, string>()))
+            environment[variable.Name] = variable.Value;
         if (sink is not null)
             environment["SINK"] = sink;
         return environment;
@@ -896,6 +937,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
 
         /// <summary>The <see cref="ClosedError.Code" /> of an error that the test does not accept.</summary>
         UnexpectedErrorOfClosedAddress = 33,
+        RecordsWithoutProof = 34,
     }
 
     [Flags]

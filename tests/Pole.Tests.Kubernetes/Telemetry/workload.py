@@ -9,7 +9,8 @@ import time
 import urllib.request
 
 started = time.monotonic()
-name, otlp, sink = os.environ["NAME"], os.environ["OTLP"], os.environ.get("SINK")
+name, otlp, sink = os.environ["NAME"], os.environ["OTEL_EXPORTER_OTLP_ENDPOINT"], os.environ.get("SINK")
+headers = dict(pair.split("=", 1) for pair in os.environ["OTEL_EXPORTER_OTLP_HEADERS"].split(",") if pair)
 forged = dict(pair.split("=", 1) for pair in os.environ["FORGED"].split(","))
 
 
@@ -24,7 +25,7 @@ def send(signal, kind, scoped):
     body = {f"resource{kind}": [{"resource": resource, f"scope{kind}": [scope]}]}
     # Every request opens its own connection, so the Service spreads them over the receivers.
     request = urllib.request.Request(f"{otlp}/v1/{signal}", json.dumps(body).encode(),
-                                     {"content-type": "application/json", "connection": "close"})
+                                     {"content-type": "application/json", "connection": "close", **headers})
     with urllib.request.urlopen(request, timeout=8) as response:
         return response.status == 200
 

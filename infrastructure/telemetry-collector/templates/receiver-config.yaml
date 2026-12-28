@@ -4,12 +4,16 @@ extensions:
 receivers:
   otlp:
     protocols:
-      grpc: { endpoint: "${env:POD_IP}:4317" }
+      grpc: { endpoint: "${env:POD_IP}:4317", include_metadata: true }
       # As much as over gRPC, whose limit is 4 MiB by default.
-      http: { endpoint: "${env:POD_IP}:4318", max_request_body_size: 4194304 }
+      http: { endpoint: "${env:POD_IP}:4318", max_request_body_size: 4194304, include_metadata: true }
 processors:
   memory_limiter: { check_interval: 1s, limit_percentage: 75, spike_limit_percentage: 20 }
   {{- include "vpole-telemetry.strip" (dict "resource" "^(vpole|k8s)[.]" "traces" true) | nindent 2 }}
+  # vPole gives workloads this header. k8s_attributes knows a deleted pod for up to 30 seconds more, and a new pod can have
+  # its address in that time. The header cannot choose an identity: it only has to agree with the one of the address.
+  resource/claim:
+    attributes: [{ key: vpole.claim, from_context: metadata.x-vpole-deployment, action: upsert }]
   k8s_attributes:
     auth_type: serviceAccount
     filter:
@@ -28,8 +32,19 @@ processors:
     logs: { log_record: [{{ include "vpole-telemetry.unknown" . | squote }}] }
     metrics: { metric: [{{ include "vpole-telemetry.unknown" . | squote }}] }
     traces: { span: [{{ include "vpole-telemetry.unknown" . | squote }}] }
+  # Two filters, because the metrics of the receiver count what each of them drops.
+  {{- $missing := `resource.attributes["vpole.claim"] == nil` }}
+  {{- $differs := `resource.attributes["vpole.claim"] != nil and resource.attributes["vpole.claim"] != resource.attributes["vpole.resource_deployment.id"]` }}
+  {{- range $name, $condition := dict "missing" $missing "differs" $differs }}
+  filter/header_{{ $name }}:
+    error_mode: propagate
+    logs: { log_record: [{{ $condition | squote }}] }
+    metrics: { metric: [{{ $condition | squote }}] }
+    traces: { span: [{{ $condition | squote }}] }
+  {{- end }}
   resource/internal:
     {{- include "vpole-telemetry.internal" . | nindent 4 }}
+      - { key: vpole.claim, action: delete }
 exporters:
   # The workload gets an answer only after the exporter stored the data, so its SDK can retry.
   otlp_grpc:
@@ -46,7 +61,7 @@ service:
     {{- range list "logs" "metrics" "traces" }}
     {{ . }}:
       receivers: [otlp]
-      processors: [memory_limiter, resource/strip, transform/strip, k8s_attributes, filter/unknown, resource/internal]
+      processors: [memory_limiter, resource/strip, transform/strip, resource/claim, k8s_attributes, filter/unknown, filter/header_missing, filter/header_differs, resource/internal]
       exporters: [otlp_grpc]
     {{- end }}
 {{- end }}
