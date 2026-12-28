@@ -303,7 +303,12 @@ public sealed class TelemetryExporterTests
         var file = Read(Create(Destination(1)), "base.json");
 
         Assert.Equal(["file_storage", "health_check"], file["extensions"]!.AsObject().Select(item => item.Key).Order());
-        Assert.Equal(["otlp"], file["receivers"]!.AsObject().Select(item => item.Key));
+        // The second one does not listen. It asks the exporter itself.
+        Assert.Equal(["otlp", "prometheus/self"], file["receivers"]!.AsObject().Select(item => item.Key));
+        Assert.Equal(
+            "127.0.0.1:8888",
+            file["receivers"]!["prometheus/self"]!["config"]!["scrape_configs"]![0]!["static_configs"]![0]!["targets"]!
+                [0]!.GetValue<string>());
         var protocol = Assert.Single(file["receivers"]!["otlp"]!["protocols"]!.AsObject()).Value!;
         Assert.NotNull(protocol["tls"]!["client_ca_file"]);
         Assert.Equal(["logs", "metrics"], file["service"]!["telemetry"]!.AsObject().Select(item => item.Key).Order());

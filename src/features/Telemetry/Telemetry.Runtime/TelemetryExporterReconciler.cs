@@ -204,6 +204,7 @@ public sealed class TelemetryExporterReconciler(
         var routes = await loadRoutes(ct);
         var destinations = new List<TelemetryExporterDestination>();
         var revisions = new Dictionary<string, long>(StringComparer.Ordinal);
+        var denied = new List<string>();
         foreach (var route in routes)
         {
             var id = route.Destination.DestinationId;
@@ -218,6 +219,7 @@ public sealed class TelemetryExporterReconciler(
                     break;
                 default:
                     // Denied. Its queue goes too: whatever waits there was meant for access that no longer exists.
+                    denied.Add(id);
                     continue;
             }
 
@@ -260,6 +262,8 @@ public sealed class TelemetryExporterReconciler(
                     item => item.Problem,
                     StringComparer.Ordinal),
             };
+        if (!state.Denied.SetEquals(denied))
+            state = state with { Denied = denied.ToImmutableSortedSet(StringComparer.Ordinal) };
         var content = Content(settings, configuration);
         await cluster.EnsureServiceAsync(ct);
         if (state.Content == content)
@@ -272,11 +276,21 @@ public sealed class TelemetryExporterReconciler(
             return new TelemetryExporterPassResult(false, state.Ready);
         }
 
+        var signals = destinations.ToDictionary(
+            destination => destination.DestinationId,
+            destination => new TelemetryDestinationSignals(
+                !destination.Resources.Logs.IsEmpty,
+                !destination.Resources.Metrics.IsEmpty,
+                !destination.Resources.Traces.IsEmpty),
+            StringComparer.Ordinal);
         state = state.Start(
             content,
             configuration.Entries.ToImmutableSortedDictionary(
                 entry => entry.Key,
-                entry => new AppliedTelemetryDestination(revisions[entry.Key], entry.Value.Fingerprint())),
+                entry => new AppliedTelemetryDestination(
+                    revisions[entry.Key],
+                    entry.Value.Fingerprint(),
+                    signals[entry.Key])),
             now);
         // First of all: the write fails when another server has started a revision.
         await cluster.WriteStateAsync(stored, state, ct);
@@ -348,7 +362,7 @@ public sealed class TelemetryExporterReconciler(
         return ended is null || ended.Reason == "OOMKilled" ? null : ended.Message ?? "";
     }
 
-    private static bool HasRevision(V1StatefulSet statefulSet, long revision) => Revision(statefulSet) == revision;
+    internal static bool HasRevision(V1StatefulSet statefulSet, long revision) => Revision(statefulSet) == revision;
 
     private static long Revision(V1StatefulSet statefulSet) =>
         statefulSet.Metadata.Annotations?.TryGetValue(TelemetryExporterManifest.RevisionKey, out var value) == true &&

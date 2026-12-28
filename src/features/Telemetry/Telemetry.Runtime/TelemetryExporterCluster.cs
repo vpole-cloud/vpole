@@ -31,6 +31,8 @@ internal sealed class TelemetryExporterCluster(
 {
     private const string StateName = TelemetryExporterManifest.Name + "-state";
     private const string StateKey = "state.json";
+
+    private static readonly JsonSerializerOptions StateJson = new() { RespectRequiredConstructorParameters = true };
     private const string AuthorityName = TelemetryExporterManifest.Name + "-authority";
     private const string PodRevisionLabel = "controller-revision-hash";
 
@@ -142,13 +144,28 @@ internal sealed class TelemetryExporterCluster(
         namespaceName,
         cancellationToken: ct)) is { } existing && IsOwned(existing);
 
-    public async Task<StoredTelemetryExporterState> ReadStateAsync(CancellationToken ct) =>
-        await ReadSecretAsync(Namespace, StateName, ct) is { } secret
-            ? new StoredTelemetryExporterState(
-                JsonSerializer.Deserialize<TelemetryExporterState>(secret.Data[StateKey]) ??
-                throw new JsonException("The state of the telemetry exporter is empty."),
-                secret.Metadata.ResourceVersion)
-            : new StoredTelemetryExporterState(TelemetryExporterState.Initial, null);
+    /// <summary>
+    ///     A state that another version of vPole has written can lack something. The exporter then gets a new revision, and
+    ///     old pods and configurations go as after a revocation: the lost state may have waited for one.
+    /// </summary>
+    public async Task<StoredTelemetryExporterState> ReadStateAsync(CancellationToken ct)
+    {
+        if (await ReadSecretAsync(Namespace, StateName, ct) is not { } secret)
+            return new StoredTelemetryExporterState(TelemetryExporterState.Initial, null);
+        TelemetryExporterState? state = null;
+        try
+        {
+            state = JsonSerializer.Deserialize<TelemetryExporterState>(secret.Data[StateKey], StateJson);
+        }
+        catch (JsonException)
+        {
+            // Written again with the next revision.
+        }
+
+        return new StoredTelemetryExporterState(
+            state ?? TelemetryExporterState.Initial with { Revoked = true },
+            secret.Metadata.ResourceVersion);
+    }
 
     /// <summary>Fails with a conflict when another server has written the state since it was read.</summary>
     public async Task<StoredTelemetryExporterState> WriteStateAsync(

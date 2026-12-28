@@ -14198,7 +14198,7 @@
         }
       },
       "EffectiveTelemetryDtoEffectiveDeliveredDto": {
-        "required": ["destination", "signals", "source"],
+        "required": ["destination", "signals", "source", "delivery"],
         "type": "object",
         "properties": {
           "kind": {
@@ -14213,6 +14213,9 @@
           },
           "source": {
             "$ref": "#/components/schemas/TelemetryDeliverySourceDto"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/TelemetryDeliveryStateDto"
           }
         }
       },
@@ -19444,7 +19447,7 @@
         }
       },
       "ResourceTelemetryDto": {
-        "required": ["resourceType", "resourceId", "binding", "effective"],
+        "required": ["resourceType", "resourceId", "binding", "effective", "droppedWithoutHeader"],
         "type": "object",
         "properties": {
           "resourceType": {
@@ -19465,6 +19468,16 @@
           },
           "effective": {
             "$ref": "#/components/schemas/EffectiveTelemetryDto"
+          },
+          "droppedWithoutHeader": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryDropCounts"
+              }
+            ]
           }
         }
       },
@@ -21080,6 +21093,16 @@
           "checkedAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "droppedWithOtherHeader": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryDropCounts"
+              }
+            ]
           }
         }
       },
@@ -21171,8 +21194,84 @@
           }
         }
       },
+      "TelemetryDeliveryReason": {
+        "enum": [
+          "CredentialsRejected",
+          "NoAnswer",
+          "CertificateNotTrusted",
+          "AddressNotAllowed",
+          "SecretNotReadable",
+          "RateLimited",
+          "DestinationError",
+          "RequestRefused",
+          "SettingsUnusable",
+          "CollectorUnavailable",
+          "Unknown",
+          null
+        ]
+      },
       "TelemetryDeliverySourceDto": {
         "enum": ["Resource", "ResourceGroup"]
+      },
+      "TelemetryDeliveryStateDto": {
+        "required": ["state", "reason", "sinceUtc", "checkedAtUtc", "logs", "metrics", "traces"],
+        "type": "object",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/TelemetryDeliveryStateKind"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryDeliveryReason"
+              }
+            ]
+          },
+          "sinceUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "checkedAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "logs": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetrySignalStateDto"
+              }
+            ]
+          },
+          "metrics": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetrySignalStateDto"
+              }
+            ]
+          },
+          "traces": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetrySignalStateDto"
+              }
+            ]
+          }
+        }
+      },
+      "TelemetryDeliveryStateKind": {
+        "enum": ["NotUsed", "NoData", "Delivering", "Failing"]
       },
       "TelemetryDestinationDto": {
         "required": [
@@ -21214,6 +21313,16 @@
           "updatedAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "delivery": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryDeliveryStateDto"
+              }
+            ]
           },
           "gitOps": {
             "oneOf": [
@@ -21303,6 +21412,61 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"
+          }
+        }
+      },
+      "TelemetryDropCount": {
+        "required": ["count", "sinceUtc", "lastAtUtc"],
+        "type": "object",
+        "properties": {
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "sinceUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TelemetryDropCounts": {
+        "required": ["logs", "metrics", "traces"],
+        "type": "object",
+        "properties": {
+          "logs": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryDropCount"
+              }
+            ]
+          },
+          "metrics": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryDropCount"
+              }
+            ]
+          },
+          "traces": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryDropCount"
+              }
+            ]
           }
         }
       },
@@ -21397,6 +21561,33 @@
           },
           "traces": {
             "type": "boolean"
+          }
+        }
+      },
+      "TelemetrySignalStateDto": {
+        "required": ["state", "reason", "sinceUtc", "lastAcceptedAtUtc"],
+        "type": "object",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/TelemetryDeliveryStateKind"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryDeliveryReason"
+              }
+            ]
+          },
+          "sinceUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
+          },
+          "lastAcceptedAtUtc": {
+            "type": ["null", "string"],
+            "format": "date-time"
           }
         }
       },

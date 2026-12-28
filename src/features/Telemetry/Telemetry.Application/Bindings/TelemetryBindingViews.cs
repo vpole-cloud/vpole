@@ -6,6 +6,7 @@ using Pole.Features.GitOps.Contracts;
 using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Telemetry.Application.Common;
 using Pole.Features.Telemetry.Application.Destinations;
+using Pole.Features.Telemetry.Application.Exporter;
 using Pole.Features.Telemetry.Domain;
 using Pole.Workloads;
 
@@ -18,6 +19,7 @@ namespace Pole.Features.Telemetry.Application.Bindings;
 public sealed class TelemetryBindingViews(
     EffectiveTelemetryReads effective,
     TelemetryDestinationReads destinations,
+    TelemetryDeliveryReads deliveries,
     IGitOpsMutations git,
     ITenantPermissionEvaluator permissions
 )
@@ -39,7 +41,8 @@ public sealed class TelemetryBindingViews(
                 resourceType,
                 resourceId,
                 telemetry.Binding is { } binding ? await BindingAsync(binding, ct) : null,
-                await EffectiveAsync(tenantId, telemetry.Effective, ct));
+                await EffectiveAsync(tenantId, telemetry.Effective, ct),
+                await deliveries.LoadDroppedAsync(tenantId, resourceId, ct));
     }
 
     public async Task<TelemetryGroupDefaultDto> FromAsync(TelemetryGroupDefault groupDefault, CancellationToken ct) =>
@@ -71,13 +74,29 @@ public sealed class TelemetryBindingViews(
         EffectiveTelemetry telemetry,
         CancellationToken ct) => telemetry switch
     {
-        EffectiveDelivery(var delivery, var fromGroupDefault) => new EffectiveDeliveredDto(
-            await ReferenceAsync(tenantId, delivery.DestinationId, ct),
-            delivery.Signals.ToDto(),
-            fromGroupDefault ? TelemetryDeliverySourceDto.ResourceGroup : TelemetryDeliverySourceDto.Resource),
+        EffectiveDelivery(var delivery, var fromGroupDefault) => await DeliveredAsync(
+            tenantId,
+            delivery,
+            fromGroupDefault ? TelemetryDeliverySourceDto.ResourceGroup : TelemetryDeliverySourceDto.Resource,
+            ct),
         EffectiveOptOut => new EffectiveOptedOutDto(),
         EffectiveNotConfigured => new EffectiveNotConfiguredDto(),
     };
+
+    private async Task<EffectiveDeliveredDto> DeliveredAsync(
+        string tenantId,
+        DestinationDelivery delivery,
+        TelemetryDeliverySourceDto source,
+        CancellationToken ct)
+    {
+        var destination = await ReferenceAsync(tenantId, delivery.DestinationId, ct);
+        var state = await deliveries.LoadAsync(tenantId, delivery, ct);
+        return new EffectiveDeliveredDto(
+            destination,
+            delivery.Signals.ToDto(),
+            source,
+            destination.Visible ? state : state.WithoutReason());
+    }
 
     private async Task<TelemetryDestinationReferenceDto> ReferenceAsync(
         string tenantId,

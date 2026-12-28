@@ -117,6 +117,9 @@ vPole creates everything in the namespace of the exporter. Its settings are in t
 - **Certificates** are renewed 30 days before they end, and the collector reads them again by itself. The authority is valid
   for ten years. To replace it, delete the Secret `vpole-telemetry-exporter-authority` and restart the pods of all three parts
   when vPole has written the new Secrets.
+- **State of the deliveries.** vPole reads the logs of the exporter and the receiver every 30 seconds, so its identity needs
+  `get` on `pods/log` in both namespaces. Without this right everything is delivered as before, but the destinations keep their
+  last state or show no data, and the log of vPole says why.
 - **Stop.** Without the network source or this chart, vPole stops the exporter within five minutes and deletes the
   credentials there. Its volumes stay. To remove the collector, delete the source, wait until the exporter has no pods, then
   uninstall this chart and delete both namespaces. An error of the Kubernetes API stops nothing.
@@ -156,9 +159,13 @@ resource attributes that it gets, and takes data only from holders of a client c
 The receiver can know a deleted pod for up to 30 seconds more, and a new pod can get its address in this time. So OTLP needs
 the header `x-vpole-deployment` with the ID of the deployment, which vPole puts into `OTEL_EXPORTER_OTLP_HEADERS`. Data
 without this header, or with another ID than the pod at that address has, is dropped, and the application gets no error.
-The header is no secret and cannot choose an identity. The receiver counts what it drops in its own metric
-`otelcol_processor_filter_logs_filtered`, and in the same one for `datapoints` and `spans`, with `filter/header_missing` and
-`filter/header_differs` as the label `filter`.
+The header is no secret and cannot choose an identity. The receiver writes every 15 seconds into its log what it has dropped,
+and vPole [reads these lines](../../src/features/Telemetry/README.md#delivery-state):
+
+- `vpole.missing_header.logs{vpole.tenant.id=…,vpole.resource.id=…} 40`, and the same for `metrics` and `traces`. The page of
+  the service shows it. It is mostly an application that sets its headers in the code.
+- `vpole.other_header.logs{} 40`. It names nobody, because the address belonged to somebody else. A platform administrator sees
+  the sum as `droppedWithOtherHeader` at `GET /api/v1/platform/telemetry/collector`. A few after a rollout are normal.
 
 Attributes of span links are the exception: the collector cannot change them. Only the resource attributes say where data
 comes from.

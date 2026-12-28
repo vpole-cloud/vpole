@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Globalization;
+using System.Net;
 using k8s.Models;
 using Pole.Features.DeploymentTargets.Contracts;
 
@@ -68,6 +70,23 @@ internal static class TelemetryExporterNetworkPolicy
             ],
         },
     };
+
+    /// <summary>
+    ///     Whether <paramref name="policy" /> certainly refuses TCP to the address. A rule for pods with the same port makes
+    ///     it uncertain, because the address can be a Service in front of them.
+    /// </summary>
+    public static bool Closes(
+        V1NetworkPolicy policy,
+        IPAddress address,
+        int port)
+    {
+        var target = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        return !policy.Spec.Egress.Any(rule =>
+            (rule.Ports is null || rule.Ports.Any(allowed =>
+                allowed.Protocol == "TCP" && allowed.Port.Value == port.ToString(CultureInfo.InvariantCulture))) &&
+            rule.To.Any(peer => peer.IpBlock is not { } block || (IPNetwork.Parse(block.Cidr).Contains(target) &&
+                block.Except?.Any(except => IPNetwork.Parse(except).Contains(target)) != true)));
+    }
 
     private static V1LabelSelector Namespace(string name) => new()
     {

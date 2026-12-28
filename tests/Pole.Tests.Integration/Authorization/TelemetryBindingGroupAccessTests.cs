@@ -84,8 +84,17 @@ public sealed class TelemetryBindingGroupAccessTests(
         Grant(TenantRole.Member, TenantRole.Member);
         (await BindAsync(0)).Dispose();
         (await SetDefaultAsync(0)).Dispose();
+        await Fixture.Database
+            .GetCollection<TelemetryDestinationDelivery>("TelemetryDestinationDeliveries")
+            .InsertOneAsync(
+                TelemetryDestinationDelivery.Create(destination.Id, Data.TenantId)
+                    .Stop(TelemetryDeliveryReason.SecretNotReadable, DateTime.UtcNow));
+        Assert.Contains("SecretNotReadable", await Client.GetStringAsync(Query()));
 
         access.Select(Data.TenantId, serviceGroup);
+        var hidden = await Client.GetStringAsync(Query());
+        Assert.Contains("\"state\":\"Failing\"", hidden);
+        Assert.DoesNotContain("SecretNotReadable", hidden);
         foreach (var route in new[] { Query(), $"{Defaults}/{serviceGroup}" })
         {
             var json = await Client.GetStringAsync(route);

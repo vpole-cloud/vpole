@@ -5,6 +5,8 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
@@ -139,6 +141,37 @@ public sealed class TelemetryExporterReconcilerTests
         await RunAsync(mayReplace: false);
         Assert.Null(cluster.Get<V1Pod>(Exporter, "old"));
         Assert.NotNull(cluster.Get<V1Pod>(Exporter, "new"));
+    }
+
+    [Fact]
+    public async Task The_state_tells_since_which_revision_the_settings_are_the_same_and_who_was_denied()
+    {
+        routes = [Route(1, "one"), Route(2, "two")];
+        await RollOutAsync();
+        routes = [Route(1, "one"), Route(2, "changed")];
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await RollOutAsync();
+        Assert.Equal([(Id(1), 1), (Id(2), 2)], SettingsSince());
+        Assert.Empty(State().Denied);
+        Assert.All(
+            State().Applied.Values,
+            applied => Assert.Equal(new TelemetryDestinationSignals(true, false, false), applied.Signals));
+
+        routes = [Route(1, "one"), Route(2, new TelemetryDestinationCredentialsDenied())];
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await RollOutAsync();
+        Assert.Equal([(Id(1), 1)], SettingsSince());
+        Assert.Equal([Id(2)], State().Denied);
+
+        // The same credentials again are a new beginning.
+        routes = [Route(1, "one"), Route(2, "changed")];
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await RollOutAsync();
+        Assert.Equal([(Id(1), 1), (Id(2), 4)], SettingsSince());
+        Assert.Empty(State().Denied);
+
+        IEnumerable<(string, long)> SettingsSince() =>
+            State().Applied.Select(applied => (applied.Key, applied.Value.SettingsSince));
     }
 
     [Fact]
@@ -341,6 +374,51 @@ public sealed class TelemetryExporterReconcilerTests
         routes = [Route(1, "two")];
         await RunAsync();
         Assert.Equal(2, Revision());
+    }
+
+    [Fact]
+    public async Task A_state_of_another_version_does_not_stop_the_exporter()
+    {
+        routes = [Route(1, "one")];
+        await RollOutAsync();
+        cluster.Modify<V1Secret>(
+            Exporter,
+            $"{Name}-state",
+            secret =>
+            {
+                var state = JsonNode.Parse(secret.Data["state.json"])!.AsObject();
+                Assert.True(state.Remove("Denied"));
+                secret.Data["state.json"] = Encoding.UTF8.GetBytes(state.ToJsonString());
+            });
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await RollOutAsync();
+
+        Assert.Equal(2, Revision());
+        Assert.Equal([Id(1)], State().Applied.Keys);
+        Assert.Empty(State().Denied);
+    }
+
+    [Fact]
+    public async Task A_lost_state_does_not_keep_a_revoked_value()
+    {
+        routes = [Route(1, "revoked-value"), Route(2, "two")];
+        await RollOutAsync();
+        SeedPod("old", "old");
+        cluster.Modify<V1StatefulSet>(
+            Exporter,
+            Name,
+            item => item.Status = new V1StatefulSetStatus { Replicas = 2, UpdateRevision = "new" });
+        cluster.Modify<V1Secret>(Exporter, $"{Name}-state", secret => secret.Data["state.json"] = "{}"u8.ToArray());
+
+        routes = [Route(1, new TelemetryDestinationCredentialsDenied()), Route(2, "two")];
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await RunAsync();
+
+        Assert.False(Knows("revoked-value"));
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await RunAsync(mayReplace: false);
+        Assert.Null(cluster.Get<V1Pod>(Exporter, "old"));
     }
 
     [Fact]
@@ -662,6 +740,9 @@ public sealed class TelemetryExporterReconcilerTests
         });
 
     private V1StatefulSet StatefulSet() => cluster.Get<V1StatefulSet>(Exporter, Name)!;
+
+    private TelemetryExporterState State() => JsonSerializer.Deserialize<TelemetryExporterState>(
+        cluster.Get<V1Secret>(Exporter, $"{Name}-state")!.Data["state.json"])!;
 
     private long Revision() => long.Parse(
         StatefulSet().Metadata.Annotations[TelemetryExporterManifest.RevisionKey],

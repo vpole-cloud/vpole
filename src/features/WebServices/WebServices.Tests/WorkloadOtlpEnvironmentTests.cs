@@ -30,6 +30,9 @@ public sealed class WorkloadOtlpEnvironmentTests
     [InlineData("", Header)]
     [InlineData(" ", Header)]
     [InlineData("a=b,c=d", Header + ",a=b,c=d")]
+    // The .NET SDK does not start with a name that is there twice.
+    [InlineData("x-vpole-deployment=d2", Header)]
+    [InlineData("a=b, X-Vpole-Deployment =d2,c=x-vpole-deployment", Header + ",a=b,c=x-vpole-deployment")]
     // Kubernetes expands $(NAME) here, and it does not in the ConfigMap that the value comes from.
     [InlineData("a=$(HOME)$", Header + ",a=$$(HOME)$$")]
     public void Own_headers_stay_beside_the_one_of_the_deployment(string headers, string expected)

@@ -230,6 +230,20 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                 Environment("a-internal", a, receiver, claimedByA, sink)),
             ct);
         podsOfA.Add(internalPart);
+        // It has more labels than the agent takes, beside a-0 on the same node.
+        var overLimit = await CreatePodAsync(
+            cellA,
+            Pod(
+                "a-over-limit",
+                a,
+                "workload.py",
+                nodes[0],
+                new Dictionary<string, string>(Environment("a-over-limit", a, receiver, claimedByA, sink))
+                {
+                    ["LABELS"] = "31",
+                }),
+            ct);
+        podsOfA.Add(overLimit);
         // Neither has an identity: one has no labels, the other claims them outside a namespace of the tenant.
         await CreatePodAsync(
             NamespaceName,
@@ -258,6 +272,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                         new Dictionary<string, string>(Environment(name, a, receiver, claimedByA, sink))
                         {
                             ["OTEL_EXPORTER_OTLP_HEADERS"] = headers,
+                            ["ODD_TIMES"] = "1",
                         }),
                     ct));
 
@@ -315,7 +330,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             Fact.EveryRecordArrived,
             state => streams.All(item => state.Finals.TryGetValue(item.Stream[2..].Replace('/', '.'), out var sent) &&
                     state.Numbers.TryGetValue(item.Stream, out var numbers) && numbers.Unique == sent &&
-                    numbers.Last == sent - 1) &&
+                    numbers.Last == sent - 1) && state.Finals.ContainsKey("scrapes.a-over-limit") &&
                 withoutProof.All(pod => state.Finals.ContainsKey($"stream.{pod.Metadata.Name}")),
             ct);
         Record(Fact.RecordsWithoutProof, withoutProof.Sum(pod => final.Finals[$"stream.{pod.Metadata.Name}"]));
@@ -327,6 +342,17 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             pod => Assert.All(
                 [.. sentOverOtlp, "logs/stream"],
                 kind => Assert.Equal(0, final.Count("a", pod.Metadata.Uid, kind))));
+        // The agent has asked for the metrics, but took none of them. All others go on.
+        Record(Fact.ScrapesOverLimit, final.Finals["scrapes.a-over-limit"]);
+        Assert.True(final.Finals["scrapes.a-over-limit"] > 0);
+        Assert.Equal(0, final.Count("a", overLimit.Metadata.Uid, "metrics/scraped"));
+        Assert.True(final.Count("a", overLimit.Metadata.Uid, "logs/stdout") > 0);
+        await WaitForDroppedAsync(
+            collector,
+            new TelemetrySender(a.TenantId, a.ResourceId),
+            final.Finals["stream.a-no-header"],
+            final.Finals["stream.a-other-header"],
+            ct);
         // c is left out: nothing that it sent can arrive.
         Record(Fact.RecordsSent, streams.Sum(item => final.Numbers[item.Stream].Unique));
         foreach (var (fact, stream) in streams)
@@ -833,6 +859,48 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         return await reader.ReadToEndAsync(ct);
     }
 
+    /// <summary>The receivers name who forgot the header, and vPole reads it from their logs.</summary>
+    private async Task WaitForDroppedAsync(
+        string namespaceName,
+        TelemetrySender sender,
+        long withoutHeader,
+        long withOtherHeader,
+        CancellationToken ct)
+    {
+        await WaitUntilAsync(
+            "The receivers did not report the data that they dropped.",
+            async () =>
+            {
+                var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(
+                    namespaceName,
+                    labelSelector: "app.kubernetes.io/component=receiver",
+                    cancellationToken: ct);
+                var dropped = new List<DroppedTelemetry>();
+                foreach (var pod in pods.Items)
+                {
+                    await using var log = await Kubernetes.CoreV1.ReadNamespacedPodLogAsync(
+                        pod.Metadata.Name,
+                        namespaceName,
+                        timestamps: true,
+                        cancellationToken: ct);
+                    using var reader = new StreamReader(log);
+                    dropped.AddRange(
+                        (await reader.ReadToEndAsync(ct)).Split('\n')
+                        .Select(TelemetryLogLine.Parse)
+                        .OfType<TelemetryLogLine>()
+                        .Select(TelemetryDropLog.Read)
+                        .OfType<DroppedTelemetry>());
+                }
+
+                Assert.All(dropped, drop => Assert.True(drop.Sender is null || drop.Sender == sender));
+                var logs = dropped.Where(drop => drop.Signal == TelemetrySignalKind.Logs)
+                    .ToLookup(drop => drop.Sender is null, drop => drop.Count);
+                Record(Fact.DroppedRecordsInLog, logs.Sum(counts => counts.Sum()));
+                return logs[false].Sum() >= withoutHeader && logs[true].Sum() >= withOtherHeader;
+            },
+            ct);
+    }
+
     /// <summary>The agent runs as root, so it must not even open the log of a pod outside the runtime cells.</summary>
     private async Task AssertOpenedFilesAsync(string namespaceName, CancellationToken ct)
     {
@@ -938,6 +1006,18 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         UnexpectedErrorOfClosedAddress = 33,
         RecordsWithoutProof = 34,
         RequestsAfterLostNode = 35,
+
+        /// <summary>Destinations whose delivery state vPole has read from the exporter.</summary>
+        DeliveryStates = 36,
+
+        /// <summary>What the receivers say about <see cref="RecordsWithoutProof" />, with the other data of these pods.</summary>
+        DroppedRecordsInLog = 37,
+
+        /// <summary>Answers of a pod with more labels than the agent takes.</summary>
+        ScrapesOverLimit = 38,
+
+        /// <summary>Destinations that deliver after a corrected credential and a moved service.</summary>
+        DeliveryStatesAfterChange = 39,
     }
 
     [Flags]

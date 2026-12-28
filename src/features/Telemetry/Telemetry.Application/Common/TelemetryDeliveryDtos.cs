@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using FluentValidation;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
+using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Domain;
 using Pole.Validation;
 
@@ -77,7 +78,8 @@ public closed record EffectiveTelemetryDto;
 public sealed record EffectiveDeliveredDto(
     TelemetryDestinationReferenceDto Destination,
     TelemetrySignalsDto Signals,
-    TelemetryDeliverySourceDto Source
+    TelemetryDeliverySourceDto Source,
+    TelemetryDeliveryStateDto Delivery
 ) : EffectiveTelemetryDto;
 
 public sealed record EffectiveOptedOutDto : EffectiveTelemetryDto;
@@ -85,11 +87,20 @@ public sealed record EffectiveOptedOutDto : EffectiveTelemetryDto;
 public sealed record EffectiveNotConfiguredDto : EffectiveTelemetryDto;
 
 /// <summary><see cref="Binding" /> is null while the resource follows its group.</summary>
+/// <param name="ResourceType">The type of the resource.</param>
+/// <param name="ResourceId">The ID of the resource.</param>
+/// <param name="Binding">The own choice of the resource, or null.</param>
+/// <param name="Effective">What happens to the telemetry of the resource.</param>
+/// <param name="DroppedWithoutHeader">
+///     OTLP that did not arrive, because the application replaces the headers that vPole sets. Null when nothing was
+///     dropped in the last hour.
+/// </param>
 public sealed record ResourceTelemetryDto(
     string ResourceType,
     string ResourceId,
     TelemetryBindingDto? Binding,
-    EffectiveTelemetryDto Effective
+    EffectiveTelemetryDto Effective,
+    TelemetryDropCounts? DroppedWithoutHeader
 );
 
 public sealed record TelemetryGroupDefaultDto(

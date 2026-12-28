@@ -9,9 +9,22 @@ namespace Pole.Features.Telemetry.Runtime;
 
 /// <param name="Revision">Revision of the destination in vPole.</param>
 /// <param name="Fingerprint">See <see cref="TelemetryExporterEntry.Fingerprint" />.</param>
+/// <param name="Signals">The signals that somebody sends to the destination.</param>
+/// <param name="SettingsSince">
+///     The first revision of the exporter with this fingerprint. Unlike the fingerprint it says nothing about the
+///     credentials, so it can leave the Secret.
+/// </param>
 internal sealed record AppliedTelemetryDestination(
     long Revision,
-    string Fingerprint
+    string Fingerprint,
+    TelemetryDestinationSignals Signals,
+    long SettingsSince = 0
+);
+
+internal sealed record TelemetryDestinationSignals(
+    bool Logs,
+    bool Metrics,
+    bool Traces
 );
 
 /// <param name="Fingerprint">The settings that are left out. Other settings of the destination get a new chance.</param>
@@ -38,6 +51,7 @@ internal sealed record LeftOutTelemetryDestination(
 /// <param name="Proven">Fingerprints of the last revision that became ready.</param>
 /// <param name="LeftOut">Destinations with settings that stopped the exporter.</param>
 /// <param name="Rejected">Every destination that the revision does not contain, with the reason.</param>
+/// <param name="Denied">Destinations that may not use their credentials any more.</param>
 /// <param name="RetestAt">When the next destination that is not confirmed gets another chance.</param>
 /// <param name="Retested">The destination that has its second chance now.</param>
 /// <param name="Unexplained">The revision does not start, and no destination is the reason.</param>
@@ -52,6 +66,7 @@ internal sealed record TelemetryExporterState(
     ImmutableSortedDictionary<string, string> Proven,
     ImmutableSortedDictionary<string, LeftOutTelemetryDestination> LeftOut,
     ImmutableSortedDictionary<string, TelemetryDestinationProblem> Rejected,
+    ImmutableSortedSet<string> Denied,
     DateTimeOffset RetestAt,
     string? Retested,
     bool Unexplained
@@ -70,6 +85,7 @@ internal sealed record TelemetryExporterState(
         ImmutableSortedDictionary<string, string>.Empty,
         ImmutableSortedDictionary<string, LeftOutTelemetryDestination>.Empty,
         ImmutableSortedDictionary<string, TelemetryDestinationProblem>.Empty,
+        ImmutableSortedSet<string>.Empty,
         DateTimeOffset.UnixEpoch,
         null,
         false);
@@ -83,7 +99,15 @@ internal sealed record TelemetryExporterState(
         Content = content,
         StartedAt = now,
         Ready = false,
-        Applied = applied,
+        Applied = applied.ToImmutableSortedDictionary(
+            item => item.Key,
+            item => item.Value with
+            {
+                SettingsSince = Applied.TryGetValue(item.Key, out var current) &&
+                current.Fingerprint == item.Value.Fingerprint
+                    ? current.SettingsSince
+                    : checked(Revision + 1),
+            }),
         Exposed = Exposed.Union(applied.Keys),
         Unexplained = false,
     };
@@ -104,6 +128,7 @@ internal sealed record TelemetryExporterState(
         Applied = Initial.Applied,
         Exposed = Initial.Exposed,
         Rejected = Initial.Rejected,
+        Denied = Initial.Denied,
     };
 
     public TelemetryExporterState BecomeReady() => this with

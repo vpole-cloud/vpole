@@ -282,7 +282,9 @@ They are there also without a telemetry destination, so that a new one restarts 
 | An endpoint for one signal          | Leaves this signal alone. Without a protocol for it or for all signals, vPole sets the protocol of the other signals one by one, so the SDK keeps its default for this endpoint |
 
 An application that sets headers in its code has to send this one too. It can read the value from the variable. A signal with an
-own endpoint also gets the header of vPole, unless it has own headers: the header is no secret.
+own endpoint also gets the header of vPole, unless it has own headers: the header is no secret. When the user's plain headers
+already contain it, vPole leaves out that entry, because the .NET SDK does not start with the same name twice. vPole cannot
+see the headers of a Secret: there, this name or a value of only spaces or line breaks stops an application with that SDK.
 
 Not every SDK reads the variables for one signal. In .NET, `UseOtlpExporter` does and a plain `AddOtlpExporter` does not. Such
 an application needs `OTEL_EXPORTER_OTLP_PROTOCOL` when it also has an endpoint for one signal.

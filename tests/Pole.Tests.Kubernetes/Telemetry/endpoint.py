@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An address inside the cluster. It counts requests by the token that they carry, on each of its PORTS.
 
-POST /to/<n>/... answers with a redirect to number n of the addresses in REDIRECTS.
+A request with the token of REFUSED gets the status 401. POST /to/<n>/... answers with a redirect to number n of the addresses in REDIRECTS.
 """
 import http.server
 import json
@@ -13,6 +13,7 @@ import time
 lock = threading.Lock()
 requests = {}
 redirects = os.environ.get("REDIRECTS", "").split(",")
+refused = os.environ.get("REFUSED")
 PATHS = {f"/v1/{signal}" for signal in ("logs", "metrics", "traces")}
 
 
@@ -39,6 +40,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if redirected:
             # 307 keeps the method and the body.
             self.answer(307, headers=[("location", target)])
+        elif refused and self.headers.get("x-token") == refused:
+            self.answer(401)
         else:
             # An empty answer is a valid one in protobuf.
             self.answer(200)

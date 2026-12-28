@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Security;
@@ -121,6 +122,168 @@ public sealed class TelemetryExporterImageTests
         var log = output + errors;
         Assert.Equal([guilty], TelemetryExporterLog.DestinationIds(log[^Math.Min(log.Length, 2048)..]));
     }
+
+    /// <summary>
+    ///     vPole takes the state of a delivery from the log of the collector. A new version that writes another text must
+    ///     fail here, and not hide a loss.
+    /// </summary>
+    [Fact]
+    public async Task The_log_of_the_collector_says_what_was_delivered_and_why_not()
+    {
+        const int fullQueue = 7;
+        (string Path, TelemetryDestinationProtocol Protocol, TelemetrySignalObservation Expected)[] cases =
+        [
+            ("http://127.0.0.1:9000/200", TelemetryDestinationProtocol.HttpProtobuf, new(true, false, false, null)),
+            ("http://127.0.0.1:9000/partial", TelemetryDestinationProtocol.HttpProtobuf,
+                new(true, true, false, TelemetryDeliveryFailure.RequestRefused)),
+            ("http://127.0.0.1:9000/401", TelemetryDestinationProtocol.HttpProtobuf,
+                new(false, true, false, TelemetryDeliveryFailure.CredentialsRejected)),
+            ("http://127.0.0.1:9000/404", TelemetryDestinationProtocol.HttpProtobuf,
+                new(false, true, false, TelemetryDeliveryFailure.RequestRefused)),
+            ("http://127.0.0.1:9000/429", TelemetryDestinationProtocol.HttpProtobuf,
+                new(false, false, true, TelemetryDeliveryFailure.RateLimited)),
+            ("http://127.0.0.1:9000/503", TelemetryDestinationProtocol.HttpProtobuf,
+                new(false, false, true, TelemetryDeliveryFailure.DestinationError)),
+            ("http://127.0.0.1:9000/503", TelemetryDestinationProtocol.HttpProtobuf,
+                new(false, true, true, TelemetryDeliveryFailure.DestinationError)),
+            ("http://127.0.0.1:9", TelemetryDestinationProtocol.HttpProtobuf,
+                new(false, false, true, TelemetryDeliveryFailure.NoAnswer)),
+            ("http://no-such-host.invalid", TelemetryDestinationProtocol.HttpProtobuf,
+                new(false, false, true, TelemetryDeliveryFailure.NoAnswer)),
+            // Its health check speaks HTTP without TLS.
+            ("https://127.0.0.1:13133", TelemetryDestinationProtocol.HttpProtobuf,
+                new(false, false, true, TelemetryDeliveryFailure.RequestRefused)),
+            // The exporter itself: nobody trusts its certificate.
+            ("https://127.0.0.1:4317", TelemetryDestinationProtocol.HttpProtobuf,
+                new(false, false, true, TelemetryDeliveryFailure.CertificateNotTrusted)),
+            ("https://127.0.0.1:4317", TelemetryDestinationProtocol.Grpc,
+                new(false, false, true, TelemetryDeliveryFailure.CertificateNotTrusted)),
+            ("http://127.0.0.1:9", TelemetryDestinationProtocol.Grpc,
+                new(false, false, true, TelemetryDeliveryFailure.NoAnswer)),
+            // The same message in the log, but nothing was refused.
+            ("http://127.0.0.1:9000/warning", TelemetryDestinationProtocol.HttpProtobuf, new(true, false, false, null)),
+        ];
+        var configuration = TelemetryExporterConfiguration.Create(
+            cases.Select((item, index) => new TelemetryExporterDestination(
+                Id(index + 1),
+                new ExternalTelemetryConnection(
+                    item.Path,
+                    item.Protocol,
+                    item.Path.StartsWith("https", StringComparison.Ordinal)
+                        ? TelemetryDestinationTlsMode.SystemTrust
+                        : TelemetryDestinationTlsMode.Insecure,
+                    []),
+                new TelemetryDestinationCredentials(1, ImmutableDictionary<string, string>.Empty, null),
+                new TelemetryExporterResources([Id(1_001 + index)], [], []))),
+            10L << 30,
+            TelemetryExporterHistory.None);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var certificate = Certificate(key, HashAlgorithmName.SHA256);
+        // The test sends without a certificate, and one queue takes only a few records.
+        var test = $$"""
+                     {
+                       "receivers": { "otlp": { "protocols": { "http": { "endpoint": "0.0.0.0:4318" } } } },
+                       "exporters": { "otlp_http/{{Id(fullQueue)}}": { "sending_queue": {
+                         "queue_size": 400, "batch": { "min_size": 100, "max_size": 200 } } } }
+                     }
+                     """;
+        await using var collector = Collector(
+                configuration with
+                {
+                    Files = new Dictionary<string, string>(configuration.Files) { ["test.json"] = test },
+                },
+                key,
+                certificate)
+            .WithPortBinding(4318, true)
+            .WithWaitStrategy(
+                Wait.ForUnixContainer()
+                    .UntilHttpRequestIsSucceeded(request => request.ForPort(TelemetryExporterConfiguration.HealthPort)
+                        .ForStatusCode(HttpStatusCode.OK)))
+            .Build();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var ct = timeout.Token;
+        await collector.StartAsync(ct);
+        await using var destination = new ContainerBuilder(TelemetryExporterSettings.DefaultCleanupImage)
+            .WithTestOwnership(TestRunIdentity.Create())
+            .WithCreateParameterModifier(parameters => parameters.HostConfig!.NetworkMode = $"container:{collector.Id}")
+            .WithResourceMapping(Encoding.ASCII.GetBytes(Answer), FilePath.Of("/answer.sh"))
+            .WithCommand("nc", "-lk", "-p", "9000", "-e", "sh", "/answer.sh")
+            .Build();
+        await destination.StartAsync(ct);
+
+        using var client = new HttpClient();
+        client.BaseAddress = new Uri($"http://{collector.Hostname}:{collector.GetMappedPublicPort(4318)}");
+        // The counts come every 15 seconds, and a queue has to fill up.
+        var expected = cases.Select((item, index) => (index, item.Path, (TelemetrySignalObservation?)item.Expected))
+            .ToArray();
+        var seen = expected;
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            for (var index = 0; index < cases.Length; index++)
+            {
+                using var response = await client.PostAsync(
+                    "/v1/logs",
+                    new StringContent(Log(Id(1_001 + index)), Encoding.UTF8, "application/json"),
+                    ct);
+                response.EnsureSuccessStatusCode();
+            }
+
+            await Task.Delay(1_000, ct);
+            var log = (await ReadAsync()).Log;
+            seen =
+            [
+                .. cases.Select((item, index) => (index, item.Path, log.Find(Id(index + 1), TelemetrySignalKind.Logs))),
+            ];
+            if (seen.SequenceEqual(expected))
+                break;
+        }
+
+        Assert.Equal(expected, seen);
+        // A normal end is no error, and the requests that still wait are not lost.
+        await destination.StopAsync(ct);
+        await collector.StopAsync(ct);
+        Assert.Equal(0, await collector.GetExitCodeAsync(ct));
+        var ended = await ReadAsync();
+        Assert.Contains("interrupted due to shutdown", ended.Text, StringComparison.Ordinal);
+        Assert.False(ended.Log.Find(Id(6), TelemetrySignalKind.Logs)!.Lost);
+        return;
+
+        async Task<(string Text, TelemetryDeliveryLog Log)> ReadAsync()
+        {
+            var (output, errors) = await collector.GetLogsAsync(timestampsEnabled: false, ct: ct);
+            var log = new TelemetryDeliveryLog();
+            foreach (var line in (output + errors).Split('\n'))
+                log.Read(line);
+            return (output + errors, log);
+        }
+
+        static string Log(string resource) => $$$"""
+                                                 {"resourceLogs":[{"resource":{"attributes":[{"key":"vpole.resource.id","value":{"stringValue":"{{{resource}}}"}}]},
+                                                 "scopeLogs":[{"logRecords":[{"body":{"stringValue":"text"}}]}]}]}
+                                                 """;
+    }
+
+    /// <summary>A destination whose answer is the first part of the path.</summary>
+    private const string Answer = """
+                                  read -r method path version
+                                  length=0
+                                  while read -r name value; do
+                                    value=$(printf %s "$value" | tr -d '\r')
+                                    case "$name" in [Cc]ontent-[Ll]ength:) length=$value ;; esac
+                                    [ "$(printf %s "$name" | tr -d '\r')" ] || break
+                                  done
+                                  head -c "$length" > /dev/null
+                                  path=${path#/}
+                                  status=${path%%/*}
+                                  type='Content-Type: application/x-protobuf'
+                                  if [ "$status" = warning ]; then
+                                    printf 'HTTP/1.1 200 OK\r\n%s\r\nContent-Length: 5\r\nConnection: close\r\n\r\n\012\003\022\001x' "$type"
+                                  elif [ "$status" = partial ]; then
+                                    printf 'HTTP/1.1 200 OK\r\n%s\r\nContent-Length: 4\r\nConnection: close\r\n\r\n\012\002\010\001' "$type"
+                                  else
+                                    printf 'HTTP/1.1 %s Answer\r\n%s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n' "$status" "$type"
+                                  fi
+                                  """;
 
     private static string[] Arguments(TelemetryExporterConfiguration configuration) =>
     [

@@ -149,6 +149,11 @@ public sealed record TelemetryExporterConfiguration(
             : (entry, null);
     }
 
+    /// <remarks>
+    ///     The pipeline <c>metrics/self</c> prints what each queue has delivered and lost since the last time, and
+    ///     <see cref="TelemetryDeliveryReader" /> reads it from the log. Other attributes stay out of it: one is the path of
+    ///     the destination, which can be a secret.
+    /// </remarks>
     private static JsonObject Base() => Parse(
         $$"""
           {
@@ -159,20 +164,40 @@ public sealed record TelemetryExporterConfiguration(
             "receivers": {
               "otlp": { "protocols": { "grpc": { "endpoint": "${env:POD_IP}:{{OtlpPort}}", "tls": {
                 "cert_file": "{{TlsDirectory}}/tls.crt", "key_file": "{{TlsDirectory}}/tls.key", "reload_interval": "1m",
-                "client_ca_file": "{{TlsDirectory}}/ca.crt", "client_ca_file_reload": true } } } }
+                "client_ca_file": "{{TlsDirectory}}/ca.crt", "client_ca_file_reload": true } } } },
+              "prometheus/self": { "config": { "scrape_configs": [{
+                "job_name": "self", "scrape_interval": "15s", "scrape_timeout": "5s",
+                "static_configs": [{ "targets": ["127.0.0.1:8888"] }],
+                "metric_relabel_configs": [{ "action": "keep", "source_labels": ["__name__", "exporter"],
+                  "regex": "otelcol_exporter_(sent|send_failed|enqueue_failed)_[a-z_]+;otlp_.+" }]
+              }] } }
             },
             "processors": {
               "memory_limiter": { "check_interval": "1s", "limit_percentage": 80, "spike_limit_percentage": 15 },
-              "batch": { "send_batch_size": 1 }
+              "batch": { "send_batch_size": 1 },
+              "cumulative_to_delta/self": { "initial_value": "keep" },
+              "filter/self": { "error_mode": "propagate", "metrics": { "datapoint": [
+                "metric.type != METRIC_DATA_TYPE_SUM or value_double == 0"] } },
+              "transform/self": { "error_mode": "propagate", "metric_statements": [
+                { "context": "resource", "statements": ["keep_keys(resource.attributes, [])"] },
+                { "context": "datapoint", "statements": ["keep_keys(datapoint.attributes, [\"exporter\"])"] }] }
             },
-            "exporters": { "nop": {} },
+            "exporters": {
+              "nop": {},
+              "debug/self": { "verbosity": "normal", "use_internal_logger": false, "sending_queue": { "enabled": false } }
+            },
             "service": {
               "extensions": ["health_check", "file_storage"],
               "telemetry": {
                 "logs": { "sampling": { "enabled": false } },
                 "metrics": { "level": "normal", "readers": [
                   { "pull": { "exporter": { "prometheus": { "host": "127.0.0.1", "port": 8888 } } } }] }
-              }
+              },
+              "pipelines": { "metrics/self": {
+                "receivers": ["prometheus/self"],
+                "processors": ["cumulative_to_delta/self", "filter/self", "transform/self"],
+                "exporters": ["debug/self"]
+              } }
             }
           }
           """);

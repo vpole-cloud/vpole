@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -22,6 +23,9 @@ public static class TelemetryRuntime
         services.AddScoped<InspectTelemetryCollector>(provider =>
             provider.GetRequiredService<TelemetryCollectorInspection>().InspectAsync);
         services.AddHostedService<TelemetryExporterReconciliationService>();
+        services.TryAddSingleton<ResolveTelemetryHost>(_ => Dns.GetHostAddressesAsync);
+        services.AddScoped<TelemetryDeliveryReader>();
+        services.AddHostedService<TelemetryDeliveryCheckService>();
         return services;
     }
 }

@@ -153,6 +153,9 @@ public sealed class TelemetryExporterStateTests
             "content",
             destinations.ToImmutableSortedDictionary(
                 id => id,
-                id => new AppliedTelemetryDestination(1, "fingerprint " + id)),
+                id => new AppliedTelemetryDestination(
+                    1,
+                    "fingerprint " + id,
+                    new TelemetryDestinationSignals(true, true, true))),
             Now);
 }

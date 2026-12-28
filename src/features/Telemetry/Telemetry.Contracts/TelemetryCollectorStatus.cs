@@ -99,6 +99,9 @@ public sealed record TelemetryExporterStatus(
 /// <param name="Receiver">Pods that take OTLP from workloads.</param>
 /// <param name="Exporter">Null when vPole has not started it.</param>
 /// <param name="CheckedAtUtc">When the cluster was asked.</param>
+/// <param name="DroppedWithOtherHeader">
+///     OTLP of all tenants with a header that belongs to another pod. Null when nothing was dropped in the last hour.
+/// </param>
 public sealed record TelemetryCollectorStatus(
     IReadOnlyList<TelemetryCollectorProblem> Problems,
     string ExpectedChartVersion,
@@ -107,7 +110,24 @@ public sealed record TelemetryCollectorStatus(
     TelemetryCollectorPods? Agent,
     TelemetryCollectorPods? Receiver,
     TelemetryExporterStatus? Exporter,
-    DateTime CheckedAtUtc
+    DateTime CheckedAtUtc,
+    TelemetryDropCounts? DroppedWithOtherHeader = null
+);
+
+/// <summary>OTLP that the receiver dropped, by signal. A signal is null when nothing was dropped in the last hour.</summary>
+public sealed record TelemetryDropCounts(
+    TelemetryDropCount? Logs,
+    TelemetryDropCount? Metrics,
+    TelemetryDropCount? Traces
+);
+
+/// <param name="Count">Log records, data points or spans.</param>
+/// <param name="SinceUtc">The first of them.</param>
+/// <param name="LastAtUtc">The last of them.</param>
+public sealed record TelemetryDropCount(
+    long Count,
+    DateTime SinceUtc,
+    DateTime LastAtUtc
 );
 
 public delegate Task<TelemetryCollectorStatus> InspectTelemetryCollector(CancellationToken cancellationToken = default);
