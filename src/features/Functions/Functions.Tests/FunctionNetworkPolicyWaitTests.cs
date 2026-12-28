@@ -163,6 +163,9 @@ public sealed class FunctionNetworkPolicyWaitTests
 
         api.Fail(request => request.Is("list", "pods"), HttpStatusCode.Forbidden);
         Assert.False(await Manager(api).IsWaitingForNetworkPolicyAsync(InKubernetes(Pending)));
+        Assert.False(
+            await Manager(api, clients: new BrokenClientProvider())
+                .IsWaitingForNetworkPolicyAsync(InKubernetes(Pending)));
     }
 
     private static V1Pod HeldPod(FunctionRevision revision) => new()
@@ -212,8 +215,9 @@ public sealed class FunctionNetworkPolicyWaitTests
     private static FunctionRevisionKubernetesManager Manager(
         FakeKubernetesApi api,
         NetworkPolicyReadiness readiness = NetworkPolicyReadiness.EnforcementAttested,
-        bool enforcedFromPodStart = false) => new(
-        new FixedKubernetesClientProvider(api.CreateClient()),
+        bool enforcedFromPodStart = false,
+        IKubernetesClientProvider? clients = null) => new(
+        clients ?? new FixedKubernetesClientProvider(api.CreateClient()),
         (id, _) => Task.FromResult(new LookupDeploymentTargetOutcome(Target(id, readiness, enforcedFromPodStart))),
         (_, _) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(new RuntimeCellIngressBaselineReady()),
         [],
@@ -347,4 +351,18 @@ public sealed class FunctionNetworkPolicyWaitTests
                 Ingress: null,
                 Storage: null,
                 Compute: null!)));
+
+    /// <summary>The settings of the cluster cannot be read, which is no error of Kubernetes.</summary>
+    private sealed class BrokenClientProvider : IKubernetesClientProvider
+    {
+        public Task<IKubernetes> GetAsync(string deploymentTargetId, CancellationToken cancellationToken = default) =>
+            throw new TimeoutException("The database does not answer.");
+
+        public Task<IKubernetes> GetForCleanupAsync(
+            string deploymentTargetId,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<IKubernetes> GetDefaultAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
 }

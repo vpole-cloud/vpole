@@ -212,7 +212,7 @@ public static class KubernetesWorkloadDiagnostics
                         .Select(entry => new DiagnosticWorkloadEvent(
                             item.Kind,
                             item.Metadata.Name,
-                            KubernetesWorkloadObservation.SafeReason(entry.Reason, entry.Message),
+                            KubernetesWorkloadObservation.EventReason(entry),
                             entry.Count ?? 1,
                             entry.LastTimestamp ?? entry.EventTime)));
             }

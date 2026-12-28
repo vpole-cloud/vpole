@@ -55,6 +55,11 @@ public static class KubernetesWorkloadObservation
         _ => SafeReason(reason),
     };
 
+    /// <summary>The tenant can change nothing about the wait of vPole, so its events never look like those of the application.</summary>
+    public static string EventReason(Corev1Event warning) => warning.InvolvedObject?.FieldPath == WaitFieldPath
+        ? WaitingForNetworkPolicy
+        : SafeReason(warning.Reason, warning.Message);
+
     private static string? SafeReasonOrNull(string? reason, string? message = null) =>
         string.IsNullOrWhiteSpace(reason) ? null : SafeReason(reason, message);
 
@@ -307,9 +312,7 @@ public static class KubernetesWorkloadObservation
                     recent.Items
                         .Where(item => item.InvolvedObject.Uid == uid && item.Type == "Warning")
                         .Select(item => new ObservedWorkloadEvent(
-                            item.InvolvedObject.FieldPath == WaitFieldPath
-                                ? WaitingForNetworkPolicy
-                                : SafeReason(item.Reason, item.Message),
+                            EventReason(item),
                             item.Count ?? 1,
                             item.LastTimestamp ?? item.EventTime)));
             }

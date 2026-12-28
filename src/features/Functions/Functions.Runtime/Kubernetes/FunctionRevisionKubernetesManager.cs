@@ -55,7 +55,7 @@ public interface IFunctionRevisionKubernetesManager
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Only for the message of a failed start, so false also when Kubernetes gives no answer.</summary>
+    /// <summary>Only for the message of a failed start, so false also when there is no answer.</summary>
     Task<bool> IsWaitingForNetworkPolicyAsync(
         FunctionRevisionInKubernetes revision,
         CancellationToken cancellationToken = default);
@@ -449,9 +449,9 @@ public sealed class FunctionRevisionKubernetesManager(
                 cancellationToken: cancellationToken);
             return pods.Items?.Any(NetworkPolicyWait.Holds) == true;
         }
-        catch (Exception exception) when (exception is OperationCanceledException ||
-                                          FunctionRevisionKubernetesFailures.IsKubernetesFailure(exception))
+        catch (Exception)
         {
+            // The answer only adds a sentence to the message of a failure, so it must never replace that failure.
             return false;
         }
     }

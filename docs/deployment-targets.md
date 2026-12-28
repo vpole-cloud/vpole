@@ -464,9 +464,18 @@ spec:
     template:
         spec:
             restartPolicy: Never
+            securityContext:
+                runAsNonRoot: true
+                runAsUser: 65532
+                seccompProfile:
+                    type: RuntimeDefault
             containers:
                 - name: check
                   image: docker.io/library/busybox:1.37.0
+                  securityContext:
+                      allowPrivilegeEscalation: false
+                      capabilities:
+                          drop: [ALL]
                   command:
                       - sh
                       - -c
