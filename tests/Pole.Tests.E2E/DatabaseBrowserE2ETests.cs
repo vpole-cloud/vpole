@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Pole.Testing;
 using Pole.Tests.E2E.Infrastructure;
@@ -333,7 +334,8 @@ public sealed partial class DatabaseBrowserE2ETests(
                     StringComparison.Ordinal));
             Assert.Equal(202, updated.Status);
             await page.ReloadAsync();
-            await Assertions.Expect(tags).ToHaveValueAsync("e2e, updated");
+            // The server keeps tags as a set, and their order differs between two of its processes.
+            await Assertions.Expect(tags).ToHaveValueAsync(new Regex("^(e2e, updated|updated, e2e)$"));
             await Assertions.Expect(content.GetByText("1 GiB", new LocatorGetByTextOptions { Exact = true }))
                 .ToBeVisibleAsync();
             await WaitForAppliedAsync("redis-services", id, timeout.Token);
