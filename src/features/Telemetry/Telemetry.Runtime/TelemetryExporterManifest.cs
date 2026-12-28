@@ -25,8 +25,7 @@ public sealed record TelemetryExporterSettings(
         = "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s:0.167.0" +
         "@sha256:53f16a8cca602d54c74f5f54da68911ee3a18c04a7ad3be7ef8ec5877c50fa51";
 
-    public const string DefaultCleanupImage = "docker.io/library/busybox:1.37.0" +
-        "@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
+    public const string DefaultCleanupImage = NetworkPolicyWait.DefaultImage;
 }
 
 /// <summary>
@@ -62,45 +61,6 @@ public static class TelemetryExporterManifest
                                              if [ -f "$file" ] && ! grep -qxF -- "$file" {{QueueListDirectory}}/{{QueueList}}; then rm -- "$file"; fi
                                            done
                                            """;
-
-    /// <summary>
-    ///     The collector starts when the network policy of the pod is in effect. On K3s a new pod runs before its rules
-    ///     exist, and a connection from that time stays open. The API server shows it: it always listens,
-    ///     and the policy does not allow it. If it still answers, for example because its public address is not in the
-    ///     cluster settings, the exporter does not start. The answer of the DNS server proves that the network of the pod
-    ///     works, so that a closed port means the policy. It is asked for a name of the cluster, which it knows itself.
-    ///     Before that, nc has to reach a port of the pod itself: without nc, every address looks closed.
-    /// </summary>
-    private const string NetworkScript = """
-                                         set -eu
-                                         # The shell is process 1 and ignores a signal without a handler.
-                                         trap 'exit 1' TERM
-                                         nc -l -s 127.0.0.1 -p 50000 </dev/null >/dev/null 2>&1 &
-                                         tries=0
-                                         until nc -z -w 2 127.0.0.1 50000 2>/dev/null; do
-                                           tries=$((tries + 1))
-                                           if [ "$tries" -ge 5 ]; then
-                                             echo "Failed: nc of this image cannot open a connection."
-                                             exit 1
-                                           fi
-                                           sleep 1
-                                         done
-                                         name=$(awk '$1 == "search" { print $2; exit }' /etc/resolv.conf)
-                                         closed=0
-                                         while [ "$closed" -lt 3 ]; do
-                                           if ! nslookup "${name:-cluster.local}" | grep -q '^Server:'; then
-                                             closed=0
-                                             echo "Waiting: the DNS server does not answer."
-                                           elif nc -z -w 2 "$KUBERNETES_SERVICE_HOST" "$KUBERNETES_SERVICE_PORT"; then
-                                             closed=0
-                                             echo "Waiting: the API server is still reachable."
-                                           else
-                                             closed=$((closed + 1))
-                                             echo "Closed: check $closed of 3."
-                                           fi
-                                           sleep 1
-                                         done
-                                         """;
 
     /// <summary>On the Secrets and the StatefulSet: which revision they belong to.</summary>
     public const string RevisionKey = PoleMetadataKeys.Prefix + "telemetry-exporter-revision";
@@ -277,14 +237,9 @@ public static class TelemetryExporterManifest
                             { Name = "queue-list", MountPath = QueueListDirectory, ReadOnlyProperty = true },
                     ],
                 },
-                new V1Container
-                {
-                    Name = NetworkContainer,
-                    Image = settings.CleanupImage,
-                    Command = ["sh", "-c", NetworkScript],
-                    SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
-                    Resources = Resources("10m", "16Mi", "64Mi"),
-                },
+                // The API server stays reachable when it has a public address that the operator has not listed. Then the
+                // exporter does not start.
+                NetworkPolicyWait.Container(NetworkContainer, settings.CleanupImage),
             ],
             Containers =
             [
