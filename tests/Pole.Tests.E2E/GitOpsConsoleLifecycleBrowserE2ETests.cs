@@ -79,7 +79,7 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         await ConsoleField(page, AriaRole.Textbox, "Secret").FillAsync(ConsoleAdoptedSecret);
         await ConsoleField(page, AriaRole.Combobox, "Kind of its user").SelectOptionAsync("WebService");
         await ConsoleField(page, AriaRole.Textbox, "Name of its user").FillAsync(ConsoleAdoptedWeb);
-        await ConsoleField(page, AriaRole.Textbox, "Name in Git").FillAsync(ConsoleAdoptedBinding);
+        await ConsoleField(page, AriaRole.Textbox, "Name in Git").FillAsync("another-name");
         var candidates = await page.RunAndWaitForResponseAsync(
             () => find.ClickAsync(),
             response => response.Request.Method == "GET" &&
@@ -88,10 +88,16 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         Assert.Equal(200, candidates.Status);
         var bindingCandidate
             = Assert.Single((await candidates.JsonAsync())!.Value.GetProperty("items").EnumerateArray());
-        Assert.Equal(JsonValueKind.Null, bindingCandidate.GetProperty("name").ValueKind);
+        Assert.Equal(ConsoleAdoptedBinding, bindingCandidate.GetProperty("name").GetString());
         Assert.Equal(identities.Binding, bindingCandidate.GetProperty("resourceId").GetString());
         AssertConsoleSafePayload(bindingCandidate, value);
         await ConsoleButton(content.GetByTestId($"gitops-candidate-{identities.Binding}"), "Add").ClickAsync();
+        // The binding has a name already, so it is adopted under that one and not under the entered one.
+        var adoptedResources = content.GetByRole(
+            AriaRole.Region,
+            new LocatorGetByRoleOptions { Name = "Resources to adopt", Exact = true });
+        await Assertions.Expect(adoptedResources).ToContainTextAsync(ConsoleAdoptedBinding);
+        await Assertions.Expect(adoptedResources).Not.ToContainTextAsync("another-name");
         var adoptedPreview = await BuildConsolePreviewAsync(page, source);
         AssertConsoleSafePayload(adoptedPreview, value);
         var adoptionActions = adoptedPreview.GetProperty("actions")

@@ -314,44 +314,48 @@ describe('adopting', () => {
     ])
   })
 
-  it('finds a secret binding by its secret and user and names it as in Git', async () => {
-    let asked = {}
-    server.answer = (_, path, query) => {
-      if (path.endsWith('/adoption-candidates')) asked = Object.fromEntries(query)
-      return undefined
-    }
-    server.candidates = [
-      candidate(null, {
+  it.each([
+    [null, 'app-auth'],
+    ['app-access', 'app-access'],
+  ])(
+    'finds a secret binding named %s by its secret and user and adopts it as %s',
+    async (existing, adopted) => {
+      let asked = {}
+      server.answer = (_, path, query) => {
+        if (path.endsWith('/adoption-candidates')) asked = Object.fromEntries(query)
+        return undefined
+      }
+      server.candidates = [
+        candidate(existing, {
+          kind: 'SecretBinding',
+          binding: {
+            secret: { name: 'auth', resourceId: 'secret' },
+            consumer: { kind: 'WebService', name: 'app', resourceId: 'app-id' },
+            usage: 'Runtime',
+            targetScope: { mode: 'All', deploymentIds: [] },
+          },
+        }),
+      ]
+      await view.open(`${form}adopt`)
+      await view.fill('Kind', 'SecretBinding')
+      await view.fill('Secret', 'auth')
+      await view.fill('Name of its user', 'app')
+      expect(view.button('Find')!.disabled).toBe(true)
+      await view.fill('Name in Git', 'app-auth')
+      await view.click('Find')
+      expect(asked).toMatchObject({
         kind: 'SecretBinding',
-        binding: {
-          secret: { name: 'auth', resourceId: 'secret' },
-          consumer: { kind: 'WebService', name: 'app', resourceId: 'app-id' },
-          usage: 'Runtime',
-          targetScope: { mode: 'All', deploymentIds: [] },
-        },
-      }),
-    ]
-    await view.open(`${form}adopt`)
-    await view.fill('Kind', 'SecretBinding')
-    await view.fill('Secret', 'auth')
-    await view.fill('Name of its user', 'app')
-    expect(view.button('Find')!.disabled).toBe(true)
-    await view.fill('Name in Git', 'app-auth')
-    await view.click('Find')
-    expect(asked).toMatchObject({
-      kind: 'SecretBinding',
-      relatedKind: 'Secret',
-      relatedName: 'auth',
-      consumerKind: 'WebService',
-      consumerName: 'app',
-    })
-    expect(asked).not.toHaveProperty('name')
-    expect(view.text()).toContain('auth for WebService app')
-    await view.click('Add')
-    expect(view.text()).toContain(
-      'SecretBinding app-auth'.replace('SecretBinding', 'Secret binding'),
-    )
-  })
+        relatedKind: 'Secret',
+        relatedName: 'auth',
+        consumerKind: 'WebService',
+        consumerName: 'app',
+      })
+      expect(asked).not.toHaveProperty('name')
+      expect(view.text()).toContain('auth for WebService app')
+      await view.click('Add')
+      expect(view.text()).toContain(`Secret binding ${adopted}`)
+    },
+  )
 
   it('does not take what another source manages', async () => {
     server.candidates = [candidate('owned', { selectable: false, blocker: 'OwnershipConflict' })]

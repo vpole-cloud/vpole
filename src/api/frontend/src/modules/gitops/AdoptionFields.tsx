@@ -20,7 +20,7 @@ const blockers: Record<string, string> = {
   ResourceDeleting: 'It is being deleted',
 }
 
-/** Finds existing resources by their exact names. A secret binding has no name, so its secret and user find it. */
+/** Finds existing resources by their exact names. A secret binding can have no name, so its secret and user find it. */
 export function AdoptionFields({
   source,
   active,
@@ -113,7 +113,12 @@ export function AdoptionFields({
               </select>
             </Field>
             {text('Name of its user', consumer, setConsumer)}
-            {text('Name in Git', name, setName, 'The name of the binding in its manifest.')}
+            {text(
+              'Name in Git',
+              name,
+              setName,
+              'The name of the binding in its manifest. If the binding has a name already, the manifest must use that one.',
+            )}
           </>
         ) : (
           text('Name', name, setName, 'The exact name, the same as in the manifest.')
@@ -175,7 +180,7 @@ export function AdoptionFields({
               id: 'select',
               label: 'Choice',
               render: (item) => {
-                // A binding gets the name of its manifest; the others keep their own.
+                // A binding without a name gets the one of its manifest; everything else keeps its own.
                 const resource = {
                   kind: item.kind,
                   name: item.name ?? name.trim(),
