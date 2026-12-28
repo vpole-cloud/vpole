@@ -175,7 +175,13 @@ describe('observedStatus', () => {
     expect(label(observed(true, { ready: true, reasons: [] }))).toBe('Ready')
     expect(label(observed(false))).toBe('Starting')
     // A pod that starts, and a reason that the server does not know.
-    for (const reason of ['ContainerCreating', 'PodInitializing', 'ContainersNotReady', 'Other'])
+    for (const reason of [
+      'WaitingForNetworkPolicy',
+      'ContainerCreating',
+      'PodInitializing',
+      'ContainersNotReady',
+      'Other',
+    ])
       expect(label(observed(false, { ready: false, reasons: [reason] }))).toBe('Starting')
     for (const reason of ['CrashLoopBackOff', 'ImagePullBackOff', 'Unschedulable'])
       expect(label(observed(false, { ready: false, reasons: [reason] }))).toBe('Not ready')

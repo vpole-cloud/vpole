@@ -208,3 +208,36 @@ it('names the storage limit of a tenant', () => {
   )
   expect(text(limit)).toContain('changed the limits of Alpha: storage from 50 to 100 GiB')
 })
+
+it.each([
+  [['Unknown', 'Supported'], [null, 'false'], 'confirmed network isolation of the cluster'],
+  [
+    ['Supported', 'Supported'],
+    ['false', 'true'],
+    'confirmed that network isolation of the cluster works from the start of a pod',
+  ],
+  [
+    ['Supported', 'Supported'],
+    ['true', 'false'],
+    'withdrew the confirmation that network isolation of the cluster works from the start of a pod',
+  ],
+  [['Supported', 'Supported'], ['true', 'true'], 'confirmed network isolation of the cluster'],
+  [
+    ['Supported', 'Unsupported'],
+    ['true', 'false'],
+    'changed the network isolation of the cluster: does not work',
+  ],
+])(
+  'says what an administrator attested about network policies: %j %j',
+  (enforcement, start, expected) => {
+    const attested = record(
+      'pole/deployment-target.network-policy-attested',
+      [subject('pole/deployment-target', 'Main')],
+      [
+        change('networkPolicy.enforcement', enforcement[0], enforcement[1]),
+        change('networkPolicy.enforcedFromPodStart', start[0], start[1]),
+      ],
+    )
+    expect(text(attested)).toBe(`ada ${expected}`)
+  },
+)

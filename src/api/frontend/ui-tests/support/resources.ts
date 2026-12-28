@@ -603,6 +603,7 @@ export const deploymentTarget = {
     lastCheckedAtUtc: null,
     evidenceSource: 'OperatorAttestation',
     overrideEnabled: false,
+    enforcedFromPodStart: false,
   },
 }
 

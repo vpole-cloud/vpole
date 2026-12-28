@@ -186,12 +186,19 @@ const templates: Record<string, Template> = {
   // An installation has one cluster, so a sentence does not name it; the details do.
   'pole/deployment-target.created': 'connected the cluster',
   'pole/deployment-target.updated': 'changed the settings of the cluster: {changes}',
-  'pole/deployment-target.network-policy-attested': ({ changes }) =>
-    changes.some(
-      ({ field, values }) => field === 'networkPolicy.enforcement' && values?.after === 'Supported',
-    )
-      ? 'confirmed network isolation of the cluster'
-      : 'changed the network isolation of the cluster: {networkPolicy.enforcement}',
+  'pole/deployment-target.network-policy-attested': ({ changes }) => {
+    const values = (name: string) =>
+      changes.find(({ field }) => field === `networkPolicy.${name}`)?.values
+    // The record names every setting, also those that stayed.
+    const fromPodStart = values('enforcedFromPodStart')
+    if (values('enforcement')?.after !== 'Supported')
+      return 'changed the network isolation of the cluster: {networkPolicy.enforcement}'
+    if (fromPodStart?.after === 'true' && fromPodStart.before !== 'true')
+      return 'confirmed that network isolation of the cluster works from the start of a pod'
+    if (fromPodStart?.after === 'false' && fromPodStart.before === 'true')
+      return 'withdrew the confirmation that network isolation of the cluster works from the start of a pod'
+    return 'confirmed network isolation of the cluster'
+  },
   'pole/deployment-target.deletion-requested': 'started to disconnect the cluster',
   'pole/deployment-target.deleted': 'disconnected the cluster',
   'pole/deployment-target.credentials-rotated': 'replaced the credentials of the cluster',

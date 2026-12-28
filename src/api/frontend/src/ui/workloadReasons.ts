@@ -20,6 +20,10 @@ const kubernetesReasons: Record<string, string> = {
 /** What a reason that Kubernetes reports for a pod means, for the common ones. */
 export const kubernetesReason = (code: string): string | undefined => kubernetesReasons[code]
 
+/** Said once for all instances that wait for their network policy. Their code may not run before that. */
+export const waitsForNetworkRules =
+  'An instance waits for its network rules. This normally takes a few seconds and needs no action. If it lasts longer, ask your platform administrator.'
+
 const observationProblems: Record<string, string> = {
   Unsupported: 'This provider does not publish runtime observations.',
   Forbidden: 'vPole may not read this workload.',
