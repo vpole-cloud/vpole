@@ -17,6 +17,11 @@ export interface TenantDomainZone {
   updatedAtUtc: string
 }
 
+/** A zone in the list, with the number of its addresses. */
+export interface DomainZoneListItem extends TenantDomainZone {
+  addressCount: number
+}
+
 export interface HostnameBinding {
   gitOps?: GitOpsStatus | null
   id: string

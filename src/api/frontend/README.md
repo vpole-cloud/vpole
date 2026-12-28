@@ -58,9 +58,11 @@ ones: the overview shows the counts and says nothing about restarts. A deleted i
 says "Deleted" with a deadline and offers the restore until then, and "Deleting" after it, when the server still uses
 one word for both. The credentials of the instance and of a bucket are read on request and disappear when the reader leaves the page.
 
-Domains uses separate zone catalog, reservation and ownership tabs. Zone details link exact
-hostname owners and resource groups and show the persisted state of each deployment. The section
-Domains of a web service adds and removes its addresses (`WebServiceDomains.tsx`). Each one is saved on
+Domains contributes its list, reservation and zone pages with the sections Overview and Activity.
+Nothing of a zone can change after the reservation. Its page lists the addresses that use it, each with its web
+service, group and the persisted status of the service. The list shows `addressCount`, which the server counts for the
+same addresses, whether or not the reader may open their services. The card
+Domains in the configuration of a web service adds and removes its addresses (`WebServiceDomains.tsx`). Each one is saved on
 its own and not with the settings around it. An address comes with a release, so `serviceAddresses.ts`
 compares it with the last successful release: "Set up" means that the cluster has the address, and
 vPole does not check DNS or the certificate. To replace an address, add the new one and then remove the

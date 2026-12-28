@@ -58,7 +58,8 @@ export interface AppServices {
      */
     search: string
     setSearch: (params: URLSearchParams, options?: { replace?: boolean }) => void
-    goTo: (viewId: string, resourceId?: string) => void
+    /** Opens a view or an entry of it. `replace` means the same as for `openResource`. */
+    goTo: (viewId: string, resourceId?: string, options?: { replace?: boolean }) => void
     /** The address of a view, or of its resource. A plain `<a href>` with it stays in the console. */
     href: (viewId: string, resourceId?: string, section?: string, item?: string) => string
     /**

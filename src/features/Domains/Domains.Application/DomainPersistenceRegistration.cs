@@ -69,6 +69,9 @@ public static class DomainPersistenceRegistration
         services.AddScoped<MongoLoadDomainZoneBindingPage>();
         services.AddScoped<LoadDomainZoneBindingPage>(provider =>
             provider.GetRequiredService<MongoLoadDomainZoneBindingPage>().InvokeAsync);
+        services.AddScoped<MongoCountDomainZoneBindings>();
+        services.AddScoped<CountDomainZoneBindings>(provider =>
+            provider.GetRequiredService<MongoCountDomainZoneBindings>().InvokeAsync);
         services.AddScoped<LoadHostnameBindingsForDeployment>(provider =>
             provider.GetRequiredService<MongoLoadHostnameBindingsForDeployment>().InvokeAsync);
         services.AddScoped<MongoLoadHostnameBindingsForDeploymentInTransaction>();

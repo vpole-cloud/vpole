@@ -109,6 +109,12 @@ internal static class DomainFilters
             Builders<HostnameBinding>.Filter.ForTenant(tenantId),
             BindingsForZone(zoneId));
 
+    public static FilterDefinition<HostnameBinding> BindingsForTenantZones(
+        string tenantId,
+        IReadOnlyCollection<string> zoneIds) => Builders<HostnameBinding>.Filter.And(
+        Builders<HostnameBinding>.Filter.ForTenant(tenantId),
+        BindingsForZones(zoneIds));
+
     public static FilterDefinition<HostnameBinding> GeneratedBindingConflicts(
         string tenantId,
         IReadOnlyCollection<string> hostnames,

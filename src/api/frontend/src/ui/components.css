@@ -626,6 +626,9 @@ form:not([class]) > * + * {
   max-width: 240px;
   overflow-wrap: anywhere;
 }
+.ui-table .narrow-only {
+  display: none;
+}
 .ui-table tr.is-selected {
   background: var(--color-selected);
 }
@@ -1133,6 +1136,15 @@ form:not([class]) > * + * {
   .ui-table th {
     padding: var(--space-2);
   }
+  .ui-table .wide-only {
+    display: none;
+  }
+  .ui-table .narrow-only {
+    display: block;
+  }
+  .ui-table__long {
+    overflow-wrap: anywhere;
+  }
 }
 
 /* A settings page: subjects in one panel, the name of each at the left and its fields at the right. */
@@ -1297,4 +1309,20 @@ form:not([class]) > * + * {
   .edited-setting--wide {
     grid-column: auto;
   }
+}
+
+/* A control with the text that follows what the user types, such as a domain. */
+.field__with-suffix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.field__with-suffix > .field__control {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.field__suffix {
+  color: var(--color-text-soft);
+  overflow-wrap: anywhere;
 }

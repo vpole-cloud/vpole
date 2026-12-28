@@ -64,7 +64,7 @@ The suite covers:
   deletion and readable single-target placement.
 - Secret browser metadata/create/full-map rotation, version-aware writes, generic resource
   binding, native projection convergence and detach cleanup.
-- Domain zone reservation in a separate workspace, exact target hostname ownership, protected
+- Domain zone reservation on a page of its own, exact target hostname ownership, protected
   generated names, adding and replacing an address, reload and confirmed removal. Zone details link the owning
   resource and group.
 

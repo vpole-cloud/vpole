@@ -54,12 +54,13 @@ test('services are offered for change only in the groups that allow it', async (
 })
 
 for (const [view, title] of [
-  ['domains', 'Domains'],
+  ['domains', 'Domain zones'],
+  ['domains/zone-1', 'Domain zones'],
   ['gitops', 'GitOps sources'],
   ['integrations', 'Integrations'],
   ['members', 'Members'],
 ]) {
-  test(`${title} explains that it covers the whole tenant`, async ({ page, api }) => {
+  test(`/${view} explains that it covers the whole tenant`, async ({ page, api }) => {
     api.on('GET', '/api/v1/resource-groups', (request) => ({ body: pageOf(request, [apps]) }))
 
     await page.goto(`/${view}`)

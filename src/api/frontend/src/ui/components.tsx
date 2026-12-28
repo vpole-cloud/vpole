@@ -125,11 +125,14 @@ export function Field({
   label,
   hint,
   note,
+  suffix,
   required = false,
   children,
 }: {
   label: string
   hint?: string
+  /** What follows the typed text, such as the domain after a name. It stands beside the control. */
+  suffix?: string
   /**
    * Phrasing content that describes the current state of the field, such as `RequirementNote`. It may
    * hold a link but no button, which the surrounding label would claim as its control.
@@ -141,27 +144,42 @@ export function Field({
   const labelId = useId()
   const hintId = `${labelId}-hint`
   const noteId = `${labelId}-note`
+  const suffixId = `${labelId}-suffix`
   const marked =
     required || Children.toArray(children).some((child) => isControl(child) && child.props.required)
+  const beside = (control: ReactElement) =>
+    suffix ? (
+      <span className="field__with-suffix">
+        {control}
+        <span className="field__suffix" id={suffixId}>
+          {suffix}
+        </span>
+      </span>
+    ) : (
+      control
+    )
   const control = Children.map(children, (child) =>
     isControl(child)
-      ? cloneElement(child, {
-          ...(!child.props['aria-label'] && !child.props['aria-labelledby']
-            ? { 'aria-labelledby': labelId }
-            : {}),
-          ...(hint || note
-            ? {
-                'aria-describedby': [
-                  child.props['aria-describedby'],
-                  hint && hintId,
-                  note && noteId,
-                ]
-                  .filter(Boolean)
-                  .join(' '),
-              }
-            : {}),
-          ...(required && !child.props.required ? { 'aria-required': true } : {}),
-        })
+      ? beside(
+          cloneElement(child, {
+            ...(!child.props['aria-label'] && !child.props['aria-labelledby']
+              ? { 'aria-labelledby': labelId }
+              : {}),
+            ...(hint || note || suffix
+              ? {
+                  'aria-describedby': [
+                    child.props['aria-describedby'],
+                    suffix && suffixId,
+                    hint && hintId,
+                    note && noteId,
+                  ]
+                    .filter(Boolean)
+                    .join(' '),
+                }
+              : {}),
+            ...(required && !child.props.required ? { 'aria-required': true } : {}),
+          }),
+        )
       : child,
   )
   return (
@@ -206,6 +224,8 @@ export function FieldAction({ children }: { children: ReactNode }) {
 export interface TableColumn<T> {
   id: string
   label: string
+  /** Leaves the column out on a phone. Another cell then says the same, in an element `narrow-only`. */
+  wideOnly?: boolean
   render: (item: T) => ReactNode
 }
 
@@ -231,7 +251,7 @@ export function DataTable<T>({
         <thead>
           <tr>
             {columns.map((column) => (
-              <th scope="col" key={column.id}>
+              <th scope="col" key={column.id} className={column.wideOnly ? 'wide-only' : undefined}>
                 {column.label}
               </th>
             ))}
@@ -245,7 +265,9 @@ export function DataTable<T>({
               className={itemKey(item) === selectedKey ? 'is-selected' : ''}
             >
               {columns.map((column) => (
-                <td key={column.id}>{column.render(item)}</td>
+                <td key={column.id} className={column.wideOnly ? 'wide-only' : undefined}>
+                  {column.render(item)}
+                </td>
               ))}
             </tr>
           ))}

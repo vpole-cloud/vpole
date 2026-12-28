@@ -17,6 +17,18 @@ public sealed class DomainsRoleMatrixTests(
         new()
         {
             new GuardedAction(
+                "list domain zones",
+                "GET",
+                "/api/v1/domain-zones",
+                DomainsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "read the addresses of a domain zone",
+                "GET",
+                $"/api/v1/domain-zones/{GuardedAction.NewId()}/bindings",
+                DomainsPermissions.Read,
+                TenantRole.Viewer),
+            new GuardedAction(
                 "read domain zone",
                 "GET",
                 $"/api/v1/domain-zones/{GuardedAction.NewId()}",

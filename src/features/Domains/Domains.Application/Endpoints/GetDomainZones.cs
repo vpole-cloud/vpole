@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Domains.Application.DomainZones;
+using Pole.Features.Domains.Application.HostnameBindings;
 using Pole.Features.GitOps.Contracts;
 using Pole.Mediator;
 using Pole.Validation;
@@ -26,10 +27,10 @@ public static class GetDomainZones
                         CancellationToken cancellationToken) =>
                     (await mediator.Send(request, cancellationToken)).ToHttpResult(outcome => outcome switch
                     {
-                        IReadOnlyList<DomainZoneDto> zones => Results.Ok(zones),
+                        IReadOnlyList<DomainZoneListItemDto> zones => Results.Ok(zones),
                     }))
             .WithName("GetDomainZones")
-            .Produces<IReadOnlyList<DomainZoneDto>>();
+            .Produces<IReadOnlyList<DomainZoneListItemDto>>();
         return app;
     }
 }
@@ -39,7 +40,7 @@ public sealed record GetDomainZonesRequest(
     [FromTenantHeader] string TenantId
 ) : IMediatorRequest<GetDomainZonesOutcome>, ITenantOperation;
 
-public union GetDomainZonesOutcome(IReadOnlyList<DomainZoneDto>);
+public union GetDomainZonesOutcome(IReadOnlyList<DomainZoneListItemDto>);
 
 public sealed class GetDomainZonesRequestValidator : AbstractValidator<GetDomainZonesRequest>
 {
@@ -51,6 +52,7 @@ public sealed class GetDomainZonesRequestValidator : AbstractValidator<GetDomain
 
 public sealed class GetDomainZonesHandler(
     LoadTenantDomainZones loadTenantDomainZones,
+    CountDomainZoneBindings countBindings,
     IGitOpsMutations git
 ) : IMediatorOutcomeHandler<GetDomainZonesRequest, GetDomainZonesOutcome>
 {
@@ -60,11 +62,17 @@ public sealed class GetDomainZonesHandler(
     {
         var zones = await loadTenantDomainZones(request.TenantId, cancellationToken);
         if (zones.Count == 0)
-            return Array.Empty<DomainZoneDto>();
+            return Array.Empty<DomainZoneListItemDto>();
 
+        var zoneIds = zones.Select(item => item.Id).ToArray();
         var ownership = await git.StatusesAsync(
-            new LoadGitResourceStatusesRequest(request.TenantId, "DomainZone", zones.Select(item => item.Id).ToArray()),
+            new LoadGitResourceStatusesRequest(request.TenantId, "DomainZone", zoneIds),
             cancellationToken);
-        return zones.Select(zone => DomainZoneDto.FromSnapshot(zone, ownership.GetValueOrDefault(zone.Id))).ToArray();
+        var addressCounts = await countBindings(request.TenantId, zoneIds, cancellationToken);
+        return zones.Select(zone => DomainZoneListItemDto.FromSnapshot(
+                zone,
+                ownership.GetValueOrDefault(zone.Id),
+                addressCounts.GetValueOrDefault(zone.Id)))
+            .ToArray();
     }
 }

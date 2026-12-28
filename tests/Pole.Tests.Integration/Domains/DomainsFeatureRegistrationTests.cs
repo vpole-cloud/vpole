@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Pole.ASP.Helpers;
 using Pole.Features.Domains.Application;
 using Pole.Features.Domains.Application.DomainZones;
+using Pole.Features.Domains.Application.HostnameBindings;
 using Pole.Features.Domains.Contracts;
 using Xunit;
 
@@ -23,6 +24,7 @@ public sealed class DomainsFeatureRegistrationTests
         AssertScoped<LoadTenantDomainZone>(services);
         AssertScoped<MongoLoadTenantDomainZones>(services);
         AssertScoped<LoadTenantDomainZones>(services);
+        AssertScoped<CountDomainZoneBindings>(services);
         AssertScoped<MongoCreateManagedDomainZoneReservation>(services);
         AssertScoped<CreateManagedDomainZoneReservation>(services);
         AssertScoped<MongoDeleteManagedDomainZone>(services);

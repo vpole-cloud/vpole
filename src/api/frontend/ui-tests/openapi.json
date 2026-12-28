@@ -6104,7 +6104,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/DomainZoneDto"
+                    "$ref": "#/components/schemas/DomainZoneListItemDto"
                   }
                 }
               }
@@ -14171,6 +14171,70 @@
                 "$ref": "#/components/schemas/GitResourceStatus"
               }
             ]
+          }
+        }
+      },
+      "DomainZoneListItemDto": {
+        "required": [
+          "id",
+          "tenantId",
+          "label",
+          "domain",
+          "kind",
+          "revision",
+          "createdAtUtc",
+          "updatedAtUtc",
+          "technicalName",
+          "gitOps",
+          "addressCount"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "technicalName": {
+            "type": ["null", "string"]
+          },
+          "gitOps": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GitResourceStatus"
+              }
+            ]
+          },
+          "addressCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
           }
         }
       },

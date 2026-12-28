@@ -31,6 +31,8 @@ public sealed class TenantWideViewsGroupOnlyTests(
     public static TheoryData<string, string> TenantWideViews =>
         new()
         {
+            { "/api/v1/domain-zones", DomainsPermissions.Read },
+            { $"/api/v1/domain-zones/{GuardedAction.NewId()}", DomainsPermissions.Read },
             { $"/api/v1/domain-zones/{GuardedAction.NewId()}/bindings", DomainsPermissions.Read },
             { "/api/v1/gitops/sources", GitOpsPermissions.Read },
             { $"/api/v1/gitops/sources/{GuardedAction.NewId()}/runs", GitOpsPermissions.Read },

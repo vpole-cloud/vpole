@@ -12,8 +12,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
-import type { HostnameBinding, TenantDomainZone, WebService } from '../../types'
-import { DomainsView } from './DomainsView'
+import type { DomainZoneListItem, HostnameBinding, TenantDomainZone, WebService } from '../../types'
+import { NewZonePage } from './NewZonePage'
+import { zoneSections } from './pages'
+import { ZoneListPage } from './ZoneListPage'
+import { ZonePage } from './ZonePage'
 import { SessionQueries } from '../../data/SessionQueries'
 import { RealtimeProvider } from '../../realtime/RealtimeProvider'
 import { createRealtimeConnection } from '../../realtime/connection'
@@ -58,12 +61,14 @@ let root: Root
 let container: HTMLDivElement
 let liveConnection: FakeConnection
 let heldZones: Promise<Response> | undefined
-let zoneRows: TenantDomainZone[]
+let zoneRows: DomainZoneListItem[]
 let zonesFail: boolean
 let currentZone: TenantDomainZone
 let ownerCount: number
 let bindingOwnership: TenantDomainZone['gitOps']
 let ownersFail: boolean
+/** Why the server refuses to remove the zone. */
+let removalRefusal: string
 let zoneFail: boolean
 let heldZone: Promise<Response> | undefined
 let heldOwners: Promise<Response> | undefined
@@ -79,7 +84,8 @@ const registry = createAppRegistry([
         label: 'Domains',
         path: '/domains',
         navigation: inMenu,
-        component: DomainsView,
+        component: ZoneListPage,
+        pages: { new: NewZonePage, resource: { component: ZonePage, sections: zoneSections } },
         access: 'tenant',
       },
     ],
@@ -92,8 +98,17 @@ const registry = createAppRegistry([
         label: 'Web services',
         path: '/web-services',
         navigation: inMenu,
-        workspace: { defaultSection: 'overview' },
         component: () => null,
+        pages: {
+          new: () => null,
+          resource: {
+            component: () => null,
+            sections: [
+              { id: 'overview', label: 'Overview' },
+              { id: 'configuration', label: 'Configuration' },
+            ],
+          },
+        },
         access: 'tenant',
       },
     ],
@@ -108,6 +123,16 @@ const registry = createAppRegistry([
         path: '/resource-groups',
         navigation: inMenu,
         component: () => null,
+        pages: {
+          new: () => null,
+          resource: {
+            component: () => null,
+            sections: [
+              { id: 'overview', label: 'Overview' },
+              { id: 'configuration', label: 'Configuration' },
+            ],
+          },
+        },
         access: 'tenant',
       },
     ],
@@ -158,12 +183,13 @@ beforeEach(() => {
   paused = false
   createFails = false
   heldZones = undefined
-  zoneRows = [zone]
+  zoneRows = [{ ...zone, addressCount: 26 }]
   zonesFail = false
   currentZone = { ...zone }
   ownerCount = 26
   bindingOwnership = null
   ownersFail = false
+  removalRefusal = ''
   zoneFail = false
   heldZone = undefined
   heldOwners = undefined
@@ -203,7 +229,12 @@ beforeEach(() => {
       )
     }
     if (url.pathname.endsWith('/domain-zones/zone')) {
-      if (init?.method === 'DELETE') return Promise.resolve(new Response(null, { status: 204 }))
+      if (init?.method === 'DELETE')
+        return Promise.resolve(
+          removalRefusal
+            ? Response.json({ code: removalRefusal }, { status: 409 })
+            : new Response(null, { status: 204 }),
+        )
       return (
         heldZone?.then((response) => response.clone()) ??
         (zoneFail ? Promise.resolve(new Response('{}', { status: 503 })) : json(currentZone))
@@ -216,8 +247,13 @@ beforeEach(() => {
           ? Promise.resolve(new Response('{}', { status: 503 }))
           : json(ownerSnapshot(Number(url.searchParams.get('pageNumber')))))
       )
-    if (url.pathname.endsWith('/resource-groups/group'))
-      return json({ id: 'group', name: 'Production' })
+    if (url.pathname.endsWith('/resource-groups'))
+      return json({
+        items: [{ id: 'group', name: 'Production' }],
+        totalCount: 1,
+        pageNumber: 1,
+        pageSize: 200,
+      })
     // Whoever acted in the activity is named after the members of the tenant.
     if (url.pathname.endsWith('/members')) return json([])
     if (url.pathname.endsWith('/audit-records/resource'))
@@ -261,7 +297,11 @@ async function render(
   token = 'token',
   live = false,
 ) {
-  window.history.replaceState(null, '', path)
+  if (path !== window.location.pathname + window.location.search)
+    await act(async () => {
+      window.history.replaceState(null, '', path)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
   const tenant = { id: tenantId, name: tenantId, role, isDefault: true }
   const content = (
     <TestAppShell
@@ -330,33 +370,102 @@ async function fill(name: string, value: string) {
     )
   })
 }
+const button = (label: string) =>
+  [...container.querySelectorAll('button')].find(
+    (item) => visible(item) && item.textContent?.trim() === label,
+  )
 
-it('separates create and ownership, links resource/group and shows target failure with bounded pages', async () => {
+const main = () => container.querySelector('#app-content')!
+const rows = () =>
+  [...main().querySelectorAll('tbody tr')].map((row) =>
+    [...row.querySelectorAll('td')].map((cell) => cell.textContent),
+  )
+const submit = () =>
+  act(async () =>
+    container
+      .querySelector('form.create-layout')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  )
+const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')
+const gitOps = {
+  sourceId: 'source',
+  sourceUrl: 'https://github.com/pole/declarations',
+  blocker: null,
+  pendingRemoval: false,
+  configurationApplied: true,
+}
+
+it('lists who manages each zone and how many addresses it has', async () => {
+  zoneRows = [
+    { ...zone, addressCount: 26 },
+    { ...zone, id: 'git', domain: 'git.apps.test', gitOps, addressCount: 1 },
+    { ...zone, id: 'own', domain: 'made.apps.test', kind: 'generated', addressCount: 0 },
+  ]
+  await render('Viewer')
+  expect(rows().map((cells) => cells.slice(0, 3))).toEqual([
+    ['company.apps.test', '26', 'This tenant'],
+    ['git.apps.test', '1', 'Git'],
+    ['made.apps.test', '0', 'vPole'],
+  ])
+  expect(main().querySelector('a[href="/domains/new"]')).toBeNull()
+})
+
+it('keeps the search and the page of the list in the address', async () => {
+  zoneRows = Array.from({ length: 10 }, (_, index) => ({
+    ...zone,
+    id: `zone-${index}`,
+    domain: `team-${index}.apps.test`,
+    addressCount: index,
+  }))
   await render()
-  expect(container.querySelector('form')).toBeNull()
-  await click(zone.domain)
-  expect(text()).toContain('Production')
-  expect(text()).toContain('IngressApplyFailed')
-  expect(text()).toContain('Generation 1/2')
-  const owner = [...container.querySelectorAll<HTMLAnchorElement>('a')].find(
-    (item) => item.textContent === 'Application',
-  )!
-  expect(owner.pathname).toMatch(/^\/web-services\/[^/]+\/configuration$/)
+  expect(rows()).toHaveLength(8)
+  await click('Next page')
+  expect(window.location.search).toContain('page=2')
+  expect(rows().map(([domain]) => domain)).toEqual(['team-8.apps.test', 'team-9.apps.test'])
+
+  await render('Owner', 'alpha', '/domains?search=TEAM-3')
+  expect(rows().map(([domain]) => domain)).toEqual(['team-3.apps.test'])
+  // A page that a removal emptied leads to the last one that is left.
+  await render('Owner', 'alpha', '/domains?page=9')
+  expect(window.location.search).toContain('page=2')
+  expect(rows()).toHaveLength(2)
+})
+
+it('shows each address with its web service, its state and its group, in pages', async () => {
+  await render('Owner', 'alpha', '/domains/zone')
+  expect(text()).toContain('api.company.apps.test')
+  expect(text()).toContain('Failed')
+  const [service, group] = ['Application', 'Production'].map((name) =>
+    [...main().querySelectorAll('a')].find((item) => item.textContent === name)!,
+  )
+  expect(service.pathname).toBe('/web-services/app/configuration')
+  expect(group.pathname).toBe('/resource-groups/group')
+  await click('Next page')
+  expect(window.location.search).toContain('page=2')
   expect(
-    [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-      (item) => item.textContent === 'Remove reservation',
-    )!.disabled,
-  ).toBe(true)
-  await click('Next owners')
-  expect(
-    fetchMock.mock.calls.some(([url]) => String(url).includes('pageNumber=2&pageSize=25')),
+    fetchMock.mock.calls.some(([url]) => String(url).includes('pageNumber=2&pageSize=8')),
   ).toBe(true)
 })
 
+it('names the service and the group also under the address, for a phone', async () => {
+  await render('Owner', 'alpha', '/domains/zone')
+  const address = main().querySelector('tbody td')!
+  expect(address.querySelector('.narrow-only')?.textContent).toBe('Application in Production')
+  expect(
+    [...main().querySelectorAll('thead .wide-only')].map((heading) => heading.textContent),
+  ).toEqual(['Web service', 'Resource group'])
+})
+
+it('says which addresses Git manages', async () => {
+  bindingOwnership = gitOps
+  await render('Owner', 'alpha', '/domains/zone')
+  expect(rows()[0].at(-1)).toBe('Git')
+})
+
 it('shows zone activity from the zone timeline', async () => {
-  await render()
-  await click(zone.domain)
+  await render('Owner', 'alpha', '/domains/zone')
   await click('Activity')
+  expect(window.location.pathname).toBe('/domains/zone/activity')
   const request = fetchMock.mock.calls
     .map(([url]) => new URL(String(url), 'http://localhost'))
     .filter((url) => url.pathname.endsWith('/audit-records/resource'))
@@ -364,35 +473,53 @@ it('shows zone activity from the zone timeline', async () => {
   expect(request?.searchParams.get('resourceType')).toBe('pole/domain-zone')
   expect(request?.searchParams.get('resourceId')).toBe(zone.id)
   expect(text()).toContain('ada created the domain zone')
-  const owners = [...container.querySelectorAll('h2')].find(
-    (item) => item.textContent === 'Hostname owners',
-  )!
-  expect(visible(owners)).toBe(false)
+  expect(text()).not.toContain(custom.hostname)
 })
 
-it('retains a dirty reservation across workspace tabs and exposes safe conflict guidance', async () => {
-  await render()
-  await click('Reserve zone')
-  await fill('Zone label', 'company')
-  await fill('Technical name', 'company-zone')
-  await click('All zones')
-  await click('Reserve zone')
-  expect(field('Zone label').value).toBe('company')
+it('reserves a zone with a technical name made of its name, and opens it', async () => {
+  await render('Owner', 'alpha', '/domains/new')
+  await fill('Name', 'Company')
+  expect(text()).toContain('company.apps.test')
+  expect(text()).toContain('Technical name company.')
+  await submit()
+  expect(JSON.parse(String(posts()[0][1]!.body))).toEqual({
+    label: 'company',
+    technicalName: 'company',
+  })
+  expect(window.location.pathname).toBe('/domains/zone')
+})
+
+it('asks for a technical name when the name of the zone gives none', async () => {
+  await render('Owner', 'alpha', '/domains/new')
+  const more = () => container.querySelector('details')!
+  expect(more().open).toBe(false)
+  await fill('Name', '2026')
+  expect(more().open).toBe(true)
+  expect(text()).toContain('vPole cannot make one from this name, so choose it.')
+  await submit()
+  expect(posts()).toHaveLength(0)
+  await fill('Technical name', 'year-2026')
+  await submit()
+  expect(JSON.parse(String(posts()[0][1]!.body))).toEqual({
+    label: '2026',
+    technicalName: 'year-2026',
+  })
+})
+
+it('says at the name that it is taken, but not by whom, and stores no draft', async () => {
   createFails = true
-  await act(async () =>
-    container
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  expect(text()).toContain('already reserved')
+  await render('Owner', 'alpha', '/domains/new')
+  await fill('Name', 'company')
+  await submit()
+  expect(field('Name').closest('label')?.textContent).toContain('This name is taken already.')
   expect(text()).not.toContain('foreign-private-canary')
+  expect(field('Name').value).toBe('company')
   expect(JSON.stringify(localStorage)).not.toContain('company')
 })
 
 it('reserves no zone while new applications are paused', async () => {
   paused = true
-  await render()
-  await click('Reserve zone')
+  await render('Owner', 'alpha', '/domains/new')
   expect(text()).toContain('New applications are paused')
   expect(text()).not.toContain('The cluster has no public access')
   expect(container.querySelector('fieldset')!.disabled).toBe(true)
@@ -400,38 +527,22 @@ it('reserves no zone while new applications are paused', async () => {
 
 it('reserves no zone without public access, and says who can configure it', async () => {
   targetAvailable = false
-  await render()
-  await click('Reserve zone')
-  await fill('Zone label', 'company')
-  await fill('Technical name', 'company-zone')
-  expect(text()).toContain('The cluster has no public access. Ask a platform administrator')
-  await act(async () =>
-    container
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  await render('Owner', 'alpha', '/domains/new')
+  await fill('Name', 'company')
+  expect(text()).toContain('The cluster has no public access, so no zone can be reserved.')
+  expect(text()).toContain('Ask a platform administrator')
+  await submit()
+  expect(posts()).toHaveLength(0)
 })
 
-it('preserves a reservation draft when credentials refresh and sends the new credential', async () => {
-  await render()
-  await click('Reserve zone')
-  expect(requiredLabels(container)).toEqual(['Technical name', 'Zone label'])
-  await fill('Zone label', 'draft')
-  await fill('Technical name', 'draft-zone')
-  expect(text()).toContain('draft.apps.test')
-  await render('Owner', 'alpha', '/domains', 'fresh')
-  expect(field('Zone label').value).toBe('draft')
-  await act(async () =>
-    container
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
-  )
-  const post = fetchMock.mock.calls.find(
-    ([url, init]) => String(url).endsWith('/domain-zones') && init?.method === 'POST',
-  )!
-  expect(new Headers(post[1]?.headers).get('Authorization')).toBe('Bearer fresh')
-  expect(JSON.parse(String(post[1]!.body))).toEqual({ label: 'draft', technicalName: 'draft-zone' })
+it('keeps a draft when the credentials are refreshed and sends the new ones', async () => {
+  await render('Owner', 'alpha', '/domains/new')
+  expect(requiredLabels(container)).toEqual(['Name'])
+  await fill('Name', 'draft')
+  await render('Owner', 'alpha', '/domains/new', 'fresh')
+  expect(field('Name').value).toBe('draft')
+  await submit()
+  expect(new Headers(posts()[0][1]?.headers).get('Authorization')).toBe('Bearer fresh')
 })
 
 async function domainHint() {
@@ -445,19 +556,21 @@ async function domainHint() {
   )
   await act(async () => vi.advanceTimersByTimeAsync(250))
 }
-
-const reservationDeletes = () =>
+const removals = () =>
   fetchMock.mock.calls.filter(
     ([url, init]) => String(url).endsWith('/domain-zones/zone') && init?.method === 'DELETE',
   )
-const reservationButton = () =>
-  [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-    (item) => visible(item) && item.textContent === 'Remove reservation',
-  )!
-const reservationConfirm = () =>
-  [...container.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(
-    (item) => item.textContent === 'Remove reservation',
-  )!
+const dialog = () => container.querySelector('dialog[open]')
+const confirmation = () =>
+  [...dialog()!.querySelectorAll('button')].find((item) => item.textContent === 'Remove zone')!
+const openRemoval = async () => {
+  await click('More actions')
+  await act(async () =>
+    [...container.querySelectorAll<HTMLElement>('[role=menuitem]')]
+      .find((item) => item.textContent === 'Remove zone')!
+      .click(),
+  )
+}
 function ownerSnapshot(pageNumber = 1) {
   return {
     items: ownerCount
@@ -478,36 +591,45 @@ function ownerSnapshot(pageNumber = 1) {
       : [],
     totalCount: ownerCount,
     pageNumber,
-    pageSize: 25,
+    pageSize: 8,
   }
 }
-async function removableReservation() {
+async function removableZone() {
   vi.useFakeTimers()
   ownerCount = 0
-  await render('Owner', 'alpha', '/domains', 'token', true)
-  await click(zone.domain)
+  await render('Owner', 'alpha', '/domains/zone', 'token', true)
   await act(async () => vi.advanceTimersByTimeAsync(500))
 }
 
+it('says how many addresses keep a zone in use, and where to remove them', async () => {
+  await render('Owner', 'alpha', '/domains/zone')
+  await openRemoval()
+  expect(dialog()?.textContent).toContain('26 addresses use this zone.')
+  expect(dialog()?.textContent).toContain('in the section Configuration of the web services')
+  expect(confirmation().disabled).toBe(true)
+  await click('Remove zone')
+  expect(removals()).toHaveLength(0)
+})
+
 it.each(['zone', 'owners', 'both'] as const)(
-  'removes the exact loaded reservation during held %s push reads without treating fetch activity as missing ownership evidence',
+  'removes the zone while a held %s read refreshes the page, and returns to the list',
   async (heldRead) => {
-    await removableReservation()
+    await removableZone()
     const zoneRead = deferred<Response>()
     const ownerRead = deferred<Response>()
     if (heldRead !== 'owners') heldZone = zoneRead.promise
     if (heldRead !== 'zone') heldOwners = ownerRead.promise
     await domainHint()
-    expect.soft(reservationButton().disabled).toBe(false)
-    await click('Remove reservation')
-    expect(container.querySelector('dialog[open]')).not.toBeNull()
-    await click('Remove reservation')
-    expect(reservationDeletes()).toHaveLength(1)
-    const [url, command] = reservationDeletes()[0]
+    await openRemoval()
+    expect(dialog()?.textContent).toContain('No address uses this zone.')
+    await click('Remove zone')
+    expect(removals()).toHaveLength(1)
+    const [url, command] = removals()[0]
     expect(String(url)).toBe('http://localhost/api/v1/domain-zones/zone')
     expect(new Headers(command?.headers).get('X-Pole-Tenant-ID')).toBe('alpha')
     expect(new Headers(command?.headers).get('Authorization')).toBe('Bearer token')
-    expect(command?.body).toBeUndefined()
+    expect(window.location.pathname).toBe('/domains')
+    expect(container.textContent).toContain('company.apps.test is not reserved any more.')
     heldZone = undefined
     heldOwners = undefined
     await act(async () => {
@@ -517,101 +639,61 @@ it.each(['zone', 'owners', 'both'] as const)(
   },
 )
 
-it.each(['zone', 'owners'] as const)(
-  'blocks an open reservation removal after a %s read failure and throughout its held retry',
-  async (failedRead) => {
-    await removableReservation()
-    await click('Remove reservation')
-    zoneFail = failedRead === 'zone'
-    ownersFail = failedRead === 'owners'
-    await domainHint()
-    expect.soft(reservationConfirm().disabled).toBe(true)
-    await click('Remove reservation')
-    expect(reservationDeletes()).toHaveLength(0)
-    zoneFail = false
-    ownersFail = false
-    const read = deferred<Response>()
-    if (failedRead === 'zone') heldZone = read.promise
-    else heldOwners = read.promise
-    await domainHint()
-    expect(reservationConfirm().disabled).toBe(true)
-    await click('Remove reservation')
-    expect(reservationDeletes()).toHaveLength(0)
-    heldZone = undefined
-    heldOwners = undefined
-    await act(async () =>
-      read.resolve(
-        new Response(JSON.stringify(failedRead === 'zone' ? currentZone : ownerSnapshot())),
-      ),
-    )
-    expect(reservationConfirm().disabled).toBe(false)
-  },
-)
-
-it.each(['owners', 'revision', 'kind'] as const)(
-  'does not retarget an open reservation removal when current %s metadata changes',
-  async (changedField) => {
-    await removableReservation()
-    await click('Remove reservation')
-    if (changedField === 'owners') ownerCount = 1
-    if (changedField === 'revision') currentZone = { ...currentZone, revision: 2 }
-    if (changedField === 'kind') currentZone = { ...currentZone, kind: 'generated' }
-    await domainHint()
-    expect.soft(reservationConfirm().disabled).toBe(true)
-    await click('Remove reservation')
-    expect(reservationDeletes()).toHaveLength(0)
-  },
-)
-
-it('requires initial owner evidence and current tenant management rights for reservation removal', async () => {
-  ownerCount = 0
-  const read = deferred<Response>()
-  heldOwners = read.promise
-  await render()
-  await click(zone.domain)
-  expect(reservationButton().disabled).toBe(true)
-  heldOwners = undefined
-  await act(async () => read.resolve(new Response(JSON.stringify(ownerSnapshot()))))
-  await click('Remove reservation')
-  await render('Viewer')
-  expect(reservationConfirm()?.disabled ?? true).toBe(true)
-  expect(reservationDeletes()).toHaveLength(0)
-  await render('Owner', 'beta')
-  expect(container.querySelector('dialog[open]')).toBeNull()
-  expect(reservationDeletes()).toHaveLength(0)
+it('does not claim that a zone is unused when its addresses cannot be read', async () => {
+  await removableZone()
+  await openRemoval()
+  ownersFail = true
+  await domainHint()
+  expect(dialog()?.textContent).not.toContain('No address uses this zone.')
+  expect(dialog()?.textContent).toContain('It is not known now whether an address uses this zone.')
+  // The server decides, and its refusal names the reason.
+  removalRefusal = 'domains.zone.delete.has-hostname-bindings'
+  ownersFail = false
+  ownerCount = 1
+  await click('Remove zone')
+  expect(removals()).toHaveLength(1)
+  expect(dialog()?.textContent).toContain('An address uses this zone. Remove its addresses first')
+  expect(dialog()?.textContent).toContain('One address uses this zone.')
+  expect(confirmation().disabled).toBe(true)
 })
 
-it('shows GitOps ownership and prevents manual removal of a managed reservation', async () => {
-  currentZone = {
-    ...zone,
-    gitOps: {
-      sourceId: 'source',
-      sourceUrl: 'https://github.com/pole/declarations',
-      blocker: null,
-      pendingRemoval: false,
-      configurationApplied: true,
-    },
-  }
-  ownerCount = 0
-  await render()
-  await click(zone.domain)
-  expect(text()).toContain('Managed by GitOps')
-  const remove = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-    (item) => item.textContent === 'Remove reservation',
-  )!
-  expect(remove.disabled).toBe(true)
+it('blocks an open removal when an address was added meanwhile', async () => {
+  await removableZone()
+  await openRemoval()
+  ownerCount = 1
+  await domainHint()
+  expect(dialog()?.textContent).toContain('One address uses this zone.')
+  expect(confirmation().disabled).toBe(true)
 })
 
-it('shows independent GitOps ownership on a hostname usage', async () => {
-  bindingOwnership = {
-    sourceId: 'hostname-source',
-    sourceUrl: 'https://github.com/pole/domains',
-    blocker: null,
-    pendingRemoval: false,
-    configurationApplied: true,
-  }
-  await render()
-  await click(zone.domain)
-  expect(text()).toContain('Managed by GitOps')
-  expect(text()).toContain(custom.hostname)
+it.each([
+  ['vPole keeps the zone for itself', { kind: 'generated' }],
+  ['Git manages the zone', { gitOps }],
+])('closes an open removal when %s', async (_, change) => {
+  await removableZone()
+  await openRemoval()
+  currentZone = { ...currentZone, ...change }
+  await domainHint()
+  expect(dialog()).toBeNull()
+  expect(button('More actions')).toBeUndefined()
+})
+
+it('offers no removal without the permission, and forgets the question in another tenant', async () => {
+  ownerCount = 0
+  await render('Owner', 'alpha', '/domains/zone')
+  await openRemoval()
+  await render('Viewer', 'alpha', '/domains/zone')
+  expect(dialog()).toBeNull()
+  expect(button('More actions')).toBeUndefined()
+  await render('Owner', 'beta', '/domains/zone')
+  expect(dialog()).toBeNull()
+  expect(removals()).toHaveLength(0)
+})
+
+it('says that Git manages a zone and offers no removal that Git would undo', async () => {
+  currentZone = { ...zone, gitOps }
+  ownerCount = 0
+  await render('Owner', 'alpha', '/domains/zone')
+  expect(text()).toContain('Git manages this configuration.')
+  expect(button('More actions')).toBeUndefined()
 })

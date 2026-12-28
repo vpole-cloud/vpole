@@ -10,6 +10,7 @@ import { expectReasonInQuestion } from './support/refusals'
 import {
   availableComputeProfile,
   domainZone,
+  listedZone,
   hostnameBinding,
   resourceGroup,
   serviceChange,
@@ -71,7 +72,11 @@ const world = (
   memberOf(api, tenant)
   serviceWorkspace(api, group, [open as typeof checkout])
   api.json('GET', '/api/v1/compute-profiles/available', [availableComputeProfile])
-  api.json('GET', '/api/v1/domain-zones', zones)
+  api.json(
+    'GET',
+    '/api/v1/domain-zones',
+    zones.map((item) => listedZone(item)),
+  )
   api.json('GET', list, addresses)
 }
 /** Accepts an address as the server does: it comes with a new release, which rolls out. */

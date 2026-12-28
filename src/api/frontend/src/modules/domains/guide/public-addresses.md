@@ -21,15 +21,17 @@ For an address that you give to others, reserve a zone. For example, if the doma
 
 ## Add an address
 
-1. On the **Domains** page, choose **Reserve zone** and enter the label of the zone, such as `shop`.
+1. On the **Domains** page, choose **Reserve zone** and enter its name, such as `shop`.
 2. Open the web service and go to its **Configuration** section.
 3. Choose **Add an address**, enter the first part of the address, such as `api`, and choose the zone. Enter `@` to use
    the name of the zone itself.
 4. Choose **Add address**. vPole saves it at once and rolls it out. If the service waits for its first build, the
    address comes with that.
 
-Both forms also have a technical name, which vPole suggests for an address. Git declarations use it, and it cannot be
-changed later. A service can have several addresses. The generated one stays.
+Both forms also have a technical name, which vPole suggests. Git declarations use it, and it cannot be changed later. A
+service can have several addresses. The generated one stays.
+
+The page of a zone lists its addresses, each with its web service.
 
 ## When an address does not open
 
@@ -47,4 +49,5 @@ platform administrator to check both.
 - The generated address cannot be removed while the service is public.
 - Remove the addresses that you added before you make a service private. vPole refuses the change until then. The
   generated address goes with it.
-- A zone can be removed only when no service uses it.
+- A zone can be removed only when it has no addresses. Its page says how many it has: open **More actions** and choose
+  **Remove zone**.

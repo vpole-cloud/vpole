@@ -58,6 +58,7 @@ export type {
   TenantDomainZone,
   HostnameBinding,
   DomainZoneBindingUsage,
+  DomainZoneListItem,
 } from './modules/domains/types'
 export type {
   ResourceGroup,

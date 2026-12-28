@@ -662,19 +662,45 @@ export const tenantReads = (
     ),
   }))
   byId(api, `${v1}/secrets`, known.secrets, projectionsOf, '/projections')
-  api.json('GET', `${v1}/domain-zones`, listed.zones)
+  const [, payments, storefront, ...workers] = known.services
+  const zoneAddress = (
+    zone: (typeof known.zones)[number],
+    service: (typeof known.services)[number],
+    changes = {},
+    gitOps: (typeof known.zones)[number]['gitOps'] = null,
+  ) => {
+    const usage = hostnameUsage(service, groupOf(service.resourceGroupId)!)
+    const hostname = `${service.name}.${zone.domain}`
+    return {
+      ...usage,
+      gitOps,
+      binding: { ...usage.binding, tenantDomainZoneId: zone.id, hostname, ...changes },
+    }
+  }
+  const addressesOf = (zone: (typeof known.zones)[number]) =>
+    zone.id === known.zones[0].id
+      ? [
+          zoneAddress(zone, checkout),
+          zoneAddress(zone, payments, {}, known.zones.find(({ gitOps }) => gitOps)?.gitOps),
+          zoneAddress(zone, storefront, { relativeName: '@', hostname: zone.domain }),
+          ...workers.map((worker) => zoneAddress(zone, worker)),
+        ]
+      : zone.kind === 'generated'
+        ? [checkout, storefront].map((service) =>
+            zoneAddress(zone, service, { kind: 'generated', technicalName: null }),
+          )
+        : []
+  api.json(
+    'GET',
+    `${v1}/domain-zones`,
+    listed.zones.map((zone) => ({ ...zone, addressCount: addressesOf(zone).length })),
+  )
   byId(api, `${v1}/domain-zones`, known.zones)
   byId(
     api,
     `${v1}/domain-zones`,
     known.zones,
-    (zone, request) =>
-      listing(
-        request,
-        zone.id === known.zones[0].id
-          ? [hostnameUsage(checkout, groupOf(checkout.resourceGroupId)!)]
-          : [],
-      ),
+    (zone, request) => listing(request, addressesOf(zone)),
     '/bindings',
   )
 
