@@ -27,7 +27,8 @@ public sealed class TelemetryDeliveryReads(
     {
         if (destinationIds.Count == 0)
             return new Dictionary<string, TelemetryDeliveryStateDto>();
-        var used = (await bindings.Find(TelemetryBindingFilters.ToDestinations(tenantId, destinationIds))
+        var used
+            = (await bindings.Find(TelemetryBindingFilters.ToDestinations(tenantId, destinationIds))
                 .Project(binding => binding.Delivery)
                 .ToListAsync(ct)).OfType<DestinationDelivery>()
             .Concat(

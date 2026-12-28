@@ -84,8 +84,11 @@ public sealed record SignalDelivery(
             return this;
         var retries = new TelemetryRetries(Retries?.SinceUtc ?? nowUtc, seen.Reason ?? Retries?.Reason);
         return (Status == TelemetryDeliveryStatus.Failing || nowUtc - retries.SinceUtc >= LongestRetries
-            ? Fail(retries.Reason ?? Reason, retries.SinceUtc)
-            : this) with { Retries = retries };
+                ? Fail(retries.Reason ?? Reason, retries.SinceUtc)
+                : this) with
+            {
+                Retries = retries
+            };
     }
 
     /// <summary>Another reason does not begin a new failure.</summary>

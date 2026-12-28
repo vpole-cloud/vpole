@@ -102,7 +102,11 @@ public sealed class TelemetryExporterServiceTests(
         V1ObjectMeta Metadata(string name) => new() { Name = name, NamespaceProperty = Collector, Labels = labels };
         cluster.Seed(new V1DaemonSet { Metadata = Metadata("agent"), Spec = new V1DaemonSetSpec() });
         cluster.Seed(
-            new V1Deployment { Metadata = Metadata("receiver"), Spec = new V1DeploymentSpec { Replicas = 2 } });
+            new V1Deployment
+            {
+                Metadata = Metadata("receiver"),
+                Spec = new V1DeploymentSpec { Replicas = 2, Selector = new V1LabelSelector { MatchLabels = labels } },
+            });
     }
 
     private async Task<TelemetryExporterSchedule> WaitAsync(Func<TelemetryExporterSchedule, bool> reached)

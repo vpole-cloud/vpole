@@ -99,9 +99,13 @@ public sealed record WorkloadOtlpEnvironment(
             yield break;
         }
 
+        // The .NET SDK does not start with the same name twice, and an own entry can name only a wrong deployment.
+        var own = (headers?.Value ?? "").Split(',')
+            .Where(entry => !entry.Split('=')[0].Trim().Equals(DeploymentHeader, StringComparison.OrdinalIgnoreCase));
+        var others = string.Join(',', own);
         yield return new V1EnvVar
         {
-            Name = name, Value = string.IsNullOrWhiteSpace(headers?.Value) ? header : $"{header},{headers.Value}",
+            Name = name, Value = string.IsNullOrWhiteSpace(others) ? header : $"{header},{others}",
         };
     }
 }

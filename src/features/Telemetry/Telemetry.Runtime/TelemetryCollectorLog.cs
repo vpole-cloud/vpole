@@ -107,7 +107,10 @@ internal sealed partial class TelemetryDeliveryLog
         }
     }
 
-    private void Add(string destinationId, TelemetrySignalKind signal, TelemetrySignalObservation added)
+    private void Add(
+        string destinationId,
+        TelemetrySignalKind signal,
+        TelemetrySignalObservation added)
     {
         var current = Find(destinationId, signal) ?? new TelemetrySignalObservation(false, false, false, null);
         seen[(destinationId, signal)] = new TelemetrySignalObservation(
@@ -141,16 +144,18 @@ internal sealed partial class TelemetryDeliveryLog
                 "Unavailable" when NoConnection().IsMatch(error) => ClassifyConnection(error),
                 _ => TelemetryDeliveryFailure.DestinationError,
             };
-        return error.Contains("failed to make an HTTP request", StringComparison.Ordinal) ||
-            error.Contains("context deadline exceeded", StringComparison.Ordinal)
-                ? ClassifyConnection(error)
-                : TelemetryDeliveryFailure.Unknown;
+        return error.Contains("failed to make an HTTP request", StringComparison.Ordinal) || error.Contains(
+            "context deadline exceeded",
+            StringComparison.Ordinal)
+            ? ClassifyConnection(error)
+            : TelemetryDeliveryFailure.Unknown;
     }
 
     private static TelemetryDeliveryFailure ClassifyConnection(string error)
     {
-        if (error.Contains("x509: ", StringComparison.Ordinal) ||
-            error.Contains("failed to verify certificate", StringComparison.Ordinal))
+        if (error.Contains("x509: ", StringComparison.Ordinal) || error.Contains(
+                "failed to verify certificate",
+                StringComparison.Ordinal))
             return TelemetryDeliveryFailure.CertificateNotTrusted;
         return OtherProtocol().IsMatch(error)
             ? TelemetryDeliveryFailure.RequestRefused
@@ -191,8 +196,10 @@ internal static partial class TelemetryDropLog
     public static DroppedTelemetry? Read(TelemetryLogLine line)
     {
         if (Count().Match(line.Text) is not { Success: true } match ||
-            !Enum.TryParse<TelemetrySignalKind>(match.Groups["signal"].Value, true, out var signal) ||
-            !long.TryParse(match.Groups["count"].Value, CultureInfo.InvariantCulture, out var count) || count <= 0)
+            !Enum.TryParse<TelemetrySignalKind>(match.Groups["signal"].Value, true, out var signal) || !long.TryParse(
+                match.Groups["count"].Value,
+                CultureInfo.InvariantCulture,
+                out var count) || count <= 0)
             return null;
         if (match.Groups["reason"].Value == "other_header")
             return new DroppedTelemetry(null, signal, count, line.AtUtc);

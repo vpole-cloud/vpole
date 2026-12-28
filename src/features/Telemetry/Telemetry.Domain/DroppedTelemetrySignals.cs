@@ -16,7 +16,10 @@ public sealed record DroppedSignal(
 {
     private static readonly TimeSpan Remembered = TimeSpan.FromHours(1);
 
-    public static DroppedSignal Add(DroppedSignal? current, long count, DateTime atUtc) => current is null
+    public static DroppedSignal Add(
+        DroppedSignal? current,
+        long count,
+        DateTime atUtc) => current is null
         ? new DroppedSignal(count, atUtc, atUtc)
         : current with
         {
@@ -37,7 +40,10 @@ public sealed record DroppedSignals(
 
     [BsonIgnore] public bool HasAny => Logs is not null || Metrics is not null || Traces is not null;
 
-    public DroppedSignals At(DateTime nowUtc) => new(Current(Logs, nowUtc), Current(Metrics, nowUtc), Current(Traces, nowUtc));
+    public DroppedSignals At(DateTime nowUtc) => new(
+        Current(Logs, nowUtc),
+        Current(Metrics, nowUtc),
+        Current(Traces, nowUtc));
 
     private static DroppedSignal? Current(DroppedSignal? signal, DateTime nowUtc) =>
         signal?.IsCurrent(nowUtc) == true ? signal : null;

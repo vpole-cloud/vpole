@@ -191,8 +191,8 @@ but no longer knows operations that were still open. An installation that starts
 - **Telemetry collector.** Install the [chart](../infrastructure/telemetry-collector/README.md) to send logs and metrics of
   workloads to the telemetry destinations of their tenants. vPole then runs an exporter in the namespace
   `vpole-telemetry-export`. The kubeconfig identity of vPole must be able to create this namespace, to manage StatefulSets,
-  Services, Secrets and NetworkPolicies there, and to list and delete pods there. In the namespace of the chart it must manage
-  Secrets and list DaemonSets and Deployments.
+  Services, Secrets and NetworkPolicies there, and to list and delete pods and read their logs (`pods/log`) there. In the
+  namespace of the chart it must manage Secrets, list DaemonSets, Deployments and pods, and read the logs of these pods.
 - **Client location in the audit log.** Audit records keep the client address, user agent and
   session of user and token changes; set `Audit:RecordRequestContext` to `false` to keep none.
   To add the country, city and network of public addresses, download an MMDB database and list it

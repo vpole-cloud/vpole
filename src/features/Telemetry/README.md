@@ -4,8 +4,8 @@ Telemetry owns the places that tenants send OpenTelemetry data to. A telemetry d
 resource group and isolation scope. Its settings are a closed set of kinds; `External` is an OTLP endpoint
 outside vPole. A resource is bound to a destination, opts out, or follows the default of its group.
 
-vPole sends logs, metrics of managed services and web services, and CPU and memory of containers. OTLP that applications
-send themselves follows in [#197](https://github.com/vpole-cloud/vpole/issues/197).
+vPole sends logs, metrics of managed services and web services, CPU and memory of containers, and OTLP that web services and
+functions send themselves.
 
 ## Settings of an external destination
 
@@ -144,7 +144,51 @@ time:
 `GET /api/v1/platform/telemetry/collector` tells a platform administrator what the installation lacks. It counts the
 destinations that are left out, and does not name them.
 
-An upgrade of the collector changes `TelemetryExporterSettings.DefaultImage` and the values of the chart together.
+An upgrade of the collector changes `TelemetryExporterSettings.DefaultImage` and the values of the chart together. The state of
+the deliveries depends on texts in its log: `TelemetryExporterImageTests` fails when a new version writes them differently.
+
+## Delivery state
+
+A destination, and the effective destination of a service, have `delivery`: whether data arrives, for each signal and
+together. `TelemetryDeliveryReader` reads it every 30 seconds, on one server at a time, from the log of the exporter. Nothing of a
+line is stored or returned, because it can contain an answer of the destination: only a reason from the list below.
+
+| State        | Meaning                                                                                                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `NotUsed`    | No service and no default has chosen the destination, or none sends this signal                                        |
+| `NoData`     | Nothing was sent since the first use, or since the endpoint, the headers or a credential changed                       |
+| `Delivering` | The last attempt worked. It stays without new data, so look at `lastAcceptedAtUtc` too                                 |
+| `Failing`    | Data was lost, or requests were repeated for 90 seconds without one that worked. It stays until the next one that does |
+
+A signal that is not used is null. The state of the destination is `Failing` when one signal fails. `checkedAtUtc` is the last
+time that vPole reached the exporter; when it is old, so is the state.
+
+| Reason                  | Text for users                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `CredentialsRejected`   | The destination rejects the credentials                                                                          |
+| `NoAnswer`              | The destination does not answer                                                                                  |
+| `CertificateNotTrusted` | The certificate of the destination is not trusted                                                                |
+| `AddressNotAllowed`     | vPole does not allow this address                                                                                |
+| `SecretNotReadable`     | vPole may not read the credentials any more                                                                      |
+| `RateLimited`           | The destination limits the rate                                                                                  |
+| `DestinationError`      | The destination has an error. It answers, but cannot take the data now. vPole tries again                        |
+| `RequestRefused`        | The destination refuses the data. Check the path of the endpoint, the protocol and the limits of the destination |
+| `Unknown`               | The delivery fails for a reason that vPole does not know. Check the destination, or ask a platform administrator |
+
+- `RequestRefused` includes an answer that accepts only a part of a request: the rest is lost.
+- `AddressNotAllowed` is a guess. A connection that the network policy closes looks like no answer, so vPole then resolves the
+  name itself and compares the addresses with the policy. The cluster can resolve a name differently; the policy decides alone.
+- A destination that the exporter had to leave out is `Unknown`.
+- A destination can misreport its own reason, but only within this list.
+- The exporter writes differences and not totals, so its restart is neither a success nor a failure.
+
+Who may see the service but not its destination gets the state without the reason.
+
+`droppedWithoutHeader` in the answer for a service counts, for each signal, the data that the receiver dropped because the
+[header of vPole](../../../infrastructure/telemetry-collector/README.md#identity) was missing, with the first and the last time.
+It is null one hour after the last time. A restart of the receiver keeps what vPole has read and loses at most the last 15
+seconds. vPole keeps 1,000 such services of all tenants together, so with more of them some are not shown. Their IDs are never
+in vPole's own metrics.
 
 ## GitOps
 
@@ -168,7 +212,7 @@ Routes are under `/api/v1/telemetry` and need a tenant selected with `X-Pole-Ten
 | ------ | ------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------- |
 | POST   | `/destinations`                                         | `pole/telemetry.destinations.write`  | Create from `name`, `resourceGroupId`, `isolationScopeId`, `settings` |
 | GET    | `/destinations?pageNumber=&pageSize=`                   | `pole/telemetry.destinations.read`   | Page of visible destinations, default 20, maximum 100                 |
-| GET    | `/destinations/{id}`                                    | `pole/telemetry.destinations.read`   | One destination                                                       |
+| GET    | `/destinations/{id}`                                    | `pole/telemetry.destinations.read`   | One destination, with its [delivery state](#delivery-state)           |
 | PUT    | `/destinations/{id}`                                    | `pole/telemetry.destinations.write`  | Replace `settings` at `expectedRevision`                              |
 | DELETE | `/destinations/{id}?expectedRevision=`                  | `pole/telemetry.destinations.delete` | Delete at the expected revision                                       |
 | GET    | `/bindings?resourceType=&resourceId=`                   | `pole/telemetry.bindings.read`       | The resource's binding, or null, and the effective result             |
@@ -200,8 +244,9 @@ removed, but not set.
 
 - `Telemetry.Tests`: settings rules, transitions, stored shape, the event contract and the generated exporter.
 - `Telemetry.Tests.Integration`: sources of a new type, and the API on Mongo, with grants, rollback, concurrency, tenant isolation, audit and the schema.
+- `TelemetryDeliveryStateTests` in both projects: the rules of the state, and the way from an observation to the API.
 - `TelemetryExporterImageTests` in `Telemetry.Tests.Integration`: the pinned collector starts with every accepted setting
-  and expands none, and only unused queues are deleted.
+  and expands none, only unused queues are deleted, and its log has the texts that the delivery state needs.
 - `TelemetryCollectorKubernetesTests` in `tests/Pole.Tests.Kubernetes`: the chart and the exporter on a cluster, with forged
   identities, failing destinations and replaced exporters.
 - `TelemetryDeclarationTests` in `tests/Pole.Tests.Integration`: apply, resync, blocking, ownership, replacement and

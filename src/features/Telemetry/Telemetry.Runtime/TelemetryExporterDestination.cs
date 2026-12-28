@@ -42,13 +42,12 @@ public sealed record TelemetryExporterEntry(
         SHA256.HashData(Encoding.UTF8.GetBytes($"{Type} {Settings.ToJsonString()}")));
 
     /// <summary>Null for an entry without a valid endpoint.</summary>
-    public Uri? Endpoint() =>
-        Settings["endpoint"]?.GetValue<string>() is { } endpoint && Uri.TryCreate(
-            endpoint.Replace("$$", "$", StringComparison.Ordinal),
-            UriKind.Absolute,
-            out var uri)
-            ? uri
-            : null;
+    public Uri? Endpoint() => Settings["endpoint"]?.GetValue<string>() is { } endpoint && Uri.TryCreate(
+        endpoint.Replace("$$", "$", StringComparison.Ordinal),
+        UriKind.Absolute,
+        out var uri)
+        ? uri
+        : null;
 
     private bool PrintMembers(StringBuilder builder)
     {

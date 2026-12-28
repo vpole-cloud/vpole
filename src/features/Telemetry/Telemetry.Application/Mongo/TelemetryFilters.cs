@@ -120,9 +120,7 @@ internal static class TelemetryDeliveryFilters
             TelemetryDeliveryCheckpoint.OnlyId);
 
     internal static FilterDefinition<TelemetryDeliveryCheckpoint> AtRevision(TelemetryDeliveryCheckpoint checkpoint) =>
-        Checkpoint() & Builders<TelemetryDeliveryCheckpoint>.Filter.Eq(
-            stored => stored.Revision,
-            checkpoint.Revision);
+        Checkpoint() & Builders<TelemetryDeliveryCheckpoint>.Filter.Eq(stored => stored.Revision, checkpoint.Revision);
 
     internal static FilterDefinition<TelemetryDestinationDelivery> Delivery(string tenantId, string destinationId) =>
         Deliveries(tenantId, [destinationId]);

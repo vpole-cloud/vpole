@@ -24,16 +24,15 @@ public sealed record TelemetryDestinationDto(
     public static TelemetryDestinationDto From(
         TelemetryDestination destination,
         GitResourceStatus? gitOps = null,
-        TelemetryDeliveryStateDto? delivery = null) =>
-        new(
-            destination.Id,
-            destination.Name,
-            destination.ResourceGroupId,
-            destination.IsolationScopeId,
-            destination.Settings.ToDto(),
-            destination.Revision,
-            destination.Timestamps.CreatedAtUtc,
-            destination.Timestamps.UpdatedAtUtc,
-            delivery,
-            gitOps);
+        TelemetryDeliveryStateDto? delivery = null) => new(
+        destination.Id,
+        destination.Name,
+        destination.ResourceGroupId,
+        destination.IsolationScopeId,
+        destination.Settings.ToDto(),
+        destination.Revision,
+        destination.Timestamps.CreatedAtUtc,
+        destination.Timestamps.UpdatedAtUtc,
+        delivery,
+        gitOps);
 }

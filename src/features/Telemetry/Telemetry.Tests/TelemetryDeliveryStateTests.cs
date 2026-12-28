@@ -108,8 +108,11 @@ public sealed class TelemetryDeliveryStateTests
         Assert.False(dropped.At(At(4_200)).HasAny);
     }
 
-    private static SignalDeliveryObservation Retried { get; }
-        = new(false, false, true, TelemetryDeliveryReason.DestinationError);
+    private static SignalDeliveryObservation Retried { get; } = new(
+        false,
+        false,
+        true,
+        TelemetryDeliveryReason.DestinationError);
 
     private static SignalDeliveryObservation Lost(TelemetryDeliveryReason? reason) => new(false, true, false, reason);
 

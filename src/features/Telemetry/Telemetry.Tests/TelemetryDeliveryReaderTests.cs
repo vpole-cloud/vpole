@@ -22,7 +22,9 @@ public sealed class TelemetryDeliveryReaderTests
     private const string Collector = "vpole-telemetry";
     private const string Retry = "Exporting failed. Will retry the request after interval.";
     private const string Drop = "Exporting failed. Dropping data.";
-    private const string Http = "error exporting items, request to https://a.example/v1/logs responded with HTTP Status Code ";
+
+    private const string Http
+        = "error exporting items, request to https://a.example/v1/logs responded with HTTP Status Code ";
 
     private readonly Clock clock = new();
     private readonly FakeKubernetesApi cluster;
@@ -39,7 +41,9 @@ public sealed class TelemetryDeliveryReaderTests
 
     // The texts are those of the pinned image, which TelemetryExporterImageTests compares.
     [Theory]
-    [InlineData("Permanent error: rpc error: code = Unauthenticated desc = " + Http + "401, Message=", "CredentialsRejected")]
+    [InlineData(
+        "Permanent error: rpc error: code = Unauthenticated desc = " + Http + "401, Message=",
+        "CredentialsRejected")]
     [InlineData("rpc error: code = PermissionDenied desc = " + Http + "403, Message=", "CredentialsRejected")]
     [InlineData("Throttle (2s), error: rpc error: code = ResourceExhausted desc = " + Http + "429", "RateLimited")]
     [InlineData("rpc error: code = Unavailable desc = " + Http + "503, Message=", "DestinationError")]
@@ -74,8 +78,9 @@ public sealed class TelemetryDeliveryReaderTests
     [InlineData("context deadline exceeded", "NoAnswer")]
     [InlineData("something new", "Unknown")]
     [InlineData("sending queue is full", null)]
-    public void The_reason_comes_from_the_error(string error, string? reason) =>
-        Assert.Equal(reason, TelemetryDeliveryLog.Classify(error)?.ToString());
+    public void The_reason_comes_from_the_error(string error, string? reason) => Assert.Equal(
+        reason,
+        TelemetryDeliveryLog.Classify(error)?.ToString());
 
     [Fact]
     public void The_log_tells_deliveries_retries_and_losses_apart()
@@ -101,14 +106,18 @@ public sealed class TelemetryDeliveryReaderTests
                  ])
             log.Read(line);
 
-        Assert.Equal(new TelemetrySignalObservation(true, false, false, null), log.Find(Id(1), TelemetrySignalKind.Logs));
+        Assert.Equal(
+            new TelemetrySignalObservation(true, false, false, null),
+            log.Find(Id(1), TelemetrySignalKind.Logs));
         Assert.Equal(
             new TelemetrySignalObservation(true, false, false, null),
             log.Find(Id(1), TelemetrySignalKind.Metrics));
         Assert.Equal(
             new TelemetrySignalObservation(false, true, false, null),
             log.Find(Id(1), TelemetrySignalKind.Traces));
-        Assert.Equal(new TelemetrySignalObservation(false, true, false, null), log.Find(Id(2), TelemetrySignalKind.Logs));
+        Assert.Equal(
+            new TelemetrySignalObservation(false, true, false, null),
+            log.Find(Id(2), TelemetrySignalKind.Logs));
         Assert.Equal(
             new TelemetrySignalObservation(false, true, true, TelemetryDeliveryFailure.NoAnswer),
             log.Find(Id(3), TelemetrySignalKind.Logs));
@@ -143,9 +152,7 @@ public sealed class TelemetryDeliveryReaderTests
         Assert.Equal(
             new RunningTelemetryDestination(1, new TelemetrySignalObservation(true, false, false, null), null, null),
             first.Destinations[Id(1)]);
-        Assert.Equal(
-            new StoppedTelemetryDestination(TelemetryDeliveryFailure.Unknown),
-            first.Destinations[Id(2)]);
+        Assert.Equal(new StoppedTelemetryDestination(TelemetryDeliveryFailure.Unknown), first.Destinations[Id(2)]);
         Assert.Equal(
             new StoppedTelemetryDestination(TelemetryDeliveryFailure.SecretNotReadable),
             first.Destinations[Id(3)]);
@@ -314,8 +321,8 @@ public sealed class TelemetryDeliveryReaderTests
         cluster.SetPodLog(namespaceName, name, string.Join('\n', lines));
     }
 
-    private static Dictionary<string, string> ReceiverLabels { get; }
-        = new() { ["app.kubernetes.io/name"] = "vpole-telemetry", ["app.kubernetes.io/component"] = "receiver" };
+    private static Dictionary<string, string> ReceiverLabels { get; } = new()
+        { ["app.kubernetes.io/name"] = "vpole-telemetry", ["app.kubernetes.io/component"] = "receiver" };
 
     private void SeedChart()
     {

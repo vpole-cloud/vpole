@@ -132,8 +132,8 @@ public sealed class TelemetryDeliveryChecks(
         DateTime now,
         CancellationToken ct)
     {
-        var known = (await deliveries.Find(session, TelemetryDeliveryFilters.DeliveriesOfAllTenants())
-            .ToListAsync(ct)).ToDictionary(delivery => delivery.Id, StringComparer.Ordinal);
+        var known = (await deliveries.Find(session, TelemetryDeliveryFilters.DeliveriesOfAllTenants()).ToListAsync(ct))
+            .ToDictionary(delivery => delivery.Id, StringComparer.Ordinal);
         // The exporter does not know tenants, and a destination can be deleted while it still runs there.
         var existing = await destinations
             .Find(session, TelemetryDestinationFilters.OfAllTenants(observation.Destinations.Keys))
@@ -170,11 +170,12 @@ public sealed class TelemetryDeliveryChecks(
         DateTime now,
         CancellationToken ct)
     {
-        var known = (await senders.Find(session, TelemetryDeliveryFilters.SendersOfAllTenants())
-            .ToListAsync(ct)).ToDictionary(sender => (sender.TenantId, sender.Id));
+        var known = (await senders.Find(session, TelemetryDeliveryFilters.SendersOfAllTenants()).ToListAsync(ct))
+            .ToDictionary(sender => (sender.TenantId, sender.Id));
         var changes = new List<WriteModel<TelemetrySenderWithoutHeader>>();
         var count = known.Count;
-        var added = observation.Dropped.Where(drop => drop.Sender is not null)
+        var added = observation.Dropped
+            .Where(drop => drop.Sender is not null)
             .ToLookup(drop => (drop.Sender!.TenantId, Id: drop.Sender.ResourceId));
         foreach (var key in known.Keys.Union(added.Select(sender => sender.Key)))
         {

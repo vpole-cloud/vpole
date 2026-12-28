@@ -203,8 +203,7 @@ public sealed class TelemetryExporterImageTests
         await collector.StartAsync(ct);
         await using var destination = new ContainerBuilder(TelemetryExporterSettings.DefaultCleanupImage)
             .WithTestOwnership(TestRunIdentity.Create())
-            .WithCreateParameterModifier(parameters =>
-                parameters.HostConfig!.NetworkMode = $"container:{collector.Id}")
+            .WithCreateParameterModifier(parameters => parameters.HostConfig!.NetworkMode = $"container:{collector.Id}")
             .WithResourceMapping(Encoding.ASCII.GetBytes(Answer), FilePath.Of("/answer.sh"))
             .WithCommand("nc", "-lk", "-p", "9000", "-e", "sh", "/answer.sh")
             .Build();
@@ -256,11 +255,10 @@ public sealed class TelemetryExporterImageTests
             return (output + errors, log);
         }
 
-        static string Log(string resource) =>
-            $$$"""
-               {"resourceLogs":[{"resource":{"attributes":[{"key":"vpole.resource.id","value":{"stringValue":"{{{resource}}}"}}]},
-               "scopeLogs":[{"logRecords":[{"body":{"stringValue":"text"}}]}]}]}
-               """;
+        static string Log(string resource) => $$$"""
+                                                 {"resourceLogs":[{"resource":{"attributes":[{"key":"vpole.resource.id","value":{"stringValue":"{{{resource}}}"}}]},
+                                                 "scopeLogs":[{"logRecords":[{"body":{"stringValue":"text"}}]}]}]}
+                                                 """;
     }
 
     /// <summary>A destination whose answer is the first part of the path.</summary>

@@ -104,9 +104,9 @@ internal sealed record TelemetryExporterState(
             item => item.Value with
             {
                 SettingsSince = Applied.TryGetValue(item.Key, out var current) &&
-                    current.Fingerprint == item.Value.Fingerprint
-                        ? current.SettingsSince
-                        : checked(Revision + 1),
+                current.Fingerprint == item.Value.Fingerprint
+                    ? current.SettingsSince
+                    : checked(Revision + 1),
             }),
         Exposed = Exposed.Union(applied.Keys),
         Unexplained = false,

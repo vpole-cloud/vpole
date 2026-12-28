@@ -38,19 +38,19 @@ public sealed class GetTelemetryDestinationHandler(
     IGitOpsMutations git
 ) : IMediatorOutcomeHandler<GetTelemetryDestinationRequest, GetTelemetryDestinationOutcome>
 {
-    public async Task<GetTelemetryDestinationOutcome> HandleAsync(
-        GetTelemetryDestinationRequest request,
-        CancellationToken ct = default) => await reads.LoadAsync(request.TenantId, request.Id, ct) is { } destination
-        ? TelemetryDestinationDto.From(
-            destination,
-            await git.StatusAsync(
-                new LoadGitResourceStatusRequest(
-                    request.TenantId,
-                    TelemetryDeclarationKinds.Destination,
-                    destination.Id),
-                ct),
-            (await deliveries.LoadAsync(request.TenantId, [destination.Id], ct))[destination.Id])
-        : new TelemetryDestinationMissing();
+    public async Task<GetTelemetryDestinationOutcome>
+        HandleAsync(GetTelemetryDestinationRequest request, CancellationToken ct = default) =>
+        await reads.LoadAsync(request.TenantId, request.Id, ct) is { } destination
+            ? TelemetryDestinationDto.From(
+                destination,
+                await git.StatusAsync(
+                    new LoadGitResourceStatusRequest(
+                        request.TenantId,
+                        TelemetryDeclarationKinds.Destination,
+                        destination.Id),
+                    ct),
+                (await deliveries.LoadAsync(request.TenantId, [destination.Id], ct))[destination.Id])
+            : new TelemetryDestinationMissing();
 }
 
 public static class GetTelemetryDestinationEndpoint

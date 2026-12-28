@@ -75,7 +75,10 @@ internal static class TelemetryExporterNetworkPolicy
     ///     Whether <paramref name="policy" /> certainly refuses TCP to the address. A rule for pods with the same port makes
     ///     it uncertain, because the address can be a Service in front of them.
     /// </summary>
-    public static bool Closes(V1NetworkPolicy policy, IPAddress address, int port)
+    public static bool Closes(
+        V1NetworkPolicy policy,
+        IPAddress address,
+        int port)
     {
         var target = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
         return !policy.Spec.Egress.Any(rule =>

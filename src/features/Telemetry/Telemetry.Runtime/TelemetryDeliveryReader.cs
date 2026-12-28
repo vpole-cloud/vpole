@@ -149,9 +149,9 @@ public sealed class TelemetryDeliveryReader(
 
                 answered = true;
             }
-            catch (Exception exception) when (exception is HttpOperationException or HttpRequestException
-                                                  or IOException ||
-                                              (exception is OperationCanceledException && !ct.IsCancellationRequested))
+            catch (Exception exception) when
+                (exception is HttpOperationException or HttpRequestException or IOException ||
+                 (exception is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 logger.LogWarning(
                     "The log of the telemetry pod {Pod} cannot be read ({FailureType} {Status}). vPole needs the right to get pods/log in its namespace.",
@@ -168,8 +168,8 @@ public sealed class TelemetryDeliveryReader(
         TelemetryExporterState state,
         TelemetryDeliveryLog log)
     {
-        var destinations = ImmutableDictionary.CreateBuilder<string, TelemetryDestinationObservation>(
-            StringComparer.Ordinal);
+        var destinations
+            = ImmutableDictionary.CreateBuilder<string, TelemetryDestinationObservation>(StringComparer.Ordinal);
         foreach (var (id, applied) in state.Applied)
         {
             destinations[id] = new RunningTelemetryDestination(
@@ -224,7 +224,10 @@ public sealed class TelemetryDeliveryReader(
             closed.Select(id => KeyValuePair.Create(id, Close((RunningTelemetryDestination)destinations[id]))));
     }
 
-    private async Task<bool> IsClosedAsync(Uri endpoint, V1NetworkPolicy policy, CancellationToken ct)
+    private async Task<bool> IsClosedAsync(
+        Uri endpoint,
+        V1NetworkPolicy policy,
+        CancellationToken ct)
     {
         try
         {

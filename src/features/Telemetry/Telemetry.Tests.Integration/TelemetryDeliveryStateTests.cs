@@ -25,8 +25,11 @@ public sealed class TelemetryDeliveryStateTests(
     private static readonly TelemetrySignalObservation Nothing = new(false, false, false, null);
     private static readonly TelemetrySignalObservation Delivered = new(true, false, false, null);
 
-    private static readonly TelemetrySignalObservation Rejected
-        = new(false, true, false, TelemetryDeliveryFailure.CredentialsRejected);
+    private static readonly TelemetrySignalObservation Rejected = new(
+        false,
+        true,
+        false,
+        TelemetryDeliveryFailure.CredentialsRejected);
 
     private readonly TelemetryTestSetup setup = new(mongo);
 
@@ -59,7 +62,8 @@ public sealed class TelemetryDeliveryStateTests(
         Assert.True(await CheckAsync(host, Observation((used, new(1, Rejected, Delivered, null)))));
 
         using var page = JsonDocument.Parse(await client.GetStringAsync(Route));
-        var listed = page.RootElement.GetProperty("items")
+        var listed = page.RootElement
+            .GetProperty("items")
             .EnumerateArray()
             .ToDictionary(item => item.GetProperty("id").GetString()!, item => item.GetProperty("delivery"));
         Assert.Equal("NotUsed", State(listed[unused]));
@@ -75,9 +79,7 @@ public sealed class TelemetryDeliveryStateTests(
             Assert.NotEqual(JsonValueKind.Null, state.GetProperty("checkedAtUtc").ValueKind);
             Assert.Equal("Failing", State(state.GetProperty("logs")));
             Assert.Equal("Delivering", State(state.GetProperty("metrics")));
-            Assert.Equal(
-                JsonValueKind.String,
-                state.GetProperty("metrics").GetProperty("lastAcceptedAtUtc").ValueKind);
+            Assert.Equal(JsonValueKind.String, state.GetProperty("metrics").GetProperty("lastAcceptedAtUtc").ValueKind);
             Assert.Equal(JsonValueKind.Null, state.GetProperty("traces").ValueKind);
         }
 
@@ -149,9 +151,8 @@ public sealed class TelemetryDeliveryStateTests(
                 // This server was too slow: its lease has ended, and another one has read the same lines.
                 await Checkpoints.UpdateOneAsync(
                     _ => true,
-                    Builders<TelemetryDeliveryCheckpoint>.Update.Set(
-                            checkpoint => checkpoint.LeaseExpiresAtUtc,
-                            DateTime.UnixEpoch)
+                    Builders<TelemetryDeliveryCheckpoint>.Update
+                        .Set(checkpoint => checkpoint.LeaseExpiresAtUtc, DateTime.UnixEpoch)
                         .Set(checkpoint => checkpoint.DueAtUtc, DateTime.UnixEpoch));
                 Assert.True(await CheckAsync(host, dropped));
                 return dropped;
@@ -221,9 +222,7 @@ public sealed class TelemetryDeliveryStateTests(
     private static TelemetryDeliveryObservation Observation(
         params (string Id, RunningTelemetryDestination Destination)[] destinations) => new(
         ImmutableDictionary<string, DateTime>.Empty,
-        destinations.ToImmutableDictionary(
-            item => item.Id,
-            item => (TelemetryDestinationObservation)item.Destination),
+        destinations.ToImmutableDictionary(item => item.Id, item => (TelemetryDestinationObservation)item.Destination),
         []);
 
     private static Task<bool> CheckAsync(FeatureTestHost host, TelemetryDeliveryObservation? observation) =>
@@ -241,7 +240,10 @@ public sealed class TelemetryDeliveryStateTests(
         _ => true,
         Builders<TelemetryDeliveryCheckpoint>.Update.Set(checkpoint => checkpoint.DueAtUtc, DateTime.UnixEpoch));
 
-    private static async Task<string> DestinationAsync(HttpClient client, TelemetryPlacement placement, string name)
+    private static async Task<string> DestinationAsync(
+        HttpClient client,
+        TelemetryPlacement placement,
+        string name)
     {
         using var response = await client.PostAsJsonAsync(Route, Body(placement, Settings(null), name));
         response.EnsureSuccessStatusCode();
