@@ -67,9 +67,12 @@ the draft's expected revision. Conflicts preserve the draft and require review b
 a newer revision. Disconnect and detach confirmations identify their effects on shared resources.
 See [WebService dependencies](../../features/WebServices/README.md#application-dependencies).
 
-Redis owns a paginated/searchable catalog and URL-backed create, overview and configuration tabs.
-Its forms use backend-eligible storage/compute profiles and send `spec.storage` and
-tags. Updates preserve the existing compute snapshot unless a replacement profile is selected.
+Redis contributes its own list, creation and resource pages (`pole/redis`) with the sections Overview, Configuration,
+Operations and Activity. The creation page asks for a name, a group, the storage and the compute profile; "More
+settings" holds the choices with a default. Configuration works like the one of web services: `configurationDraft.ts`
+keeps only what the reader changed, and the page asks only about a setting that both sides changed. A save without
+another profile keeps the compute values that the service has. Another profile restarts Redis, so the page says what
+happens to the data. That text depends on what Redis does by default, because vPole sets no persistence options.
 Deletion is confirmed, deleting resources are read-only, and failed reconciliation can be retried.
 The Redis dialog lists the connections that go with the service, and only counts those in groups the
 user cannot see. It sends back the confirmation of that list; after a 409 it shows the new list.
@@ -294,8 +297,8 @@ Feature hooks own queries and mutations, `useWorkspaceController` owns tabs/hist
 and form models own baseline/draft/revision. Background reads do not replace dirty fields.
 The WebService configuration keeps only what the reader changed, merges it into the latest revision that it
 read and sends that revision as the expected one. It asks only about a setting that both sides changed.
-PostgreSQL updates send the draft's expected revision. Redis sends it as
-`If-Match`, for a deletion too; after a 412 it loads the current revision, so the draft can be reviewed. PostgreSQL
+PostgreSQL updates send the draft's expected revision. Redis sends the revision that the page
+shows as `If-Match`, for a deletion too; after a 412 it loads the current one and keeps the draft. PostgreSQL
 sends only changed fields and requires explicit discard or review/reapply against a newer revision.
 An accepted write whose refresh fails is not a failed write: retain the accepted state and retry
 its read before permitting another save.
@@ -398,7 +401,7 @@ section Activity of each resource. "Recent changes" on an overview uses the same
 A resource that the reader may not see has no name, ID or link. Names of a GitOps source and its run are read only
 when a record is opened; a failed read leaves the recorded IDs.
 
-Redis, SeaweedFS and Domains still open resources in tabs. Their references are stored under
+SeaweedFS and Domains still open resources in tabs. Their references are stored under
 `pole.<module>.workspace.v1.<user-id>.<tenant-id>`: only resource IDs, selected sections and the active tab (up to 50
 restored resources). Creation drafts, form contents, secrets and tokens stay in memory. The address selects the
 active tab, and the stored workspace restores only the other ones. References are never authorization.
