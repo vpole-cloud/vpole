@@ -246,10 +246,12 @@ Tenants can allow internet access for a web service or Function App. It opens ev
 never the CIDRs of any destination listed here. Private, carrier-grade NAT, link-local and other reserved ranges stay
 closed too, and so does IPv6.
 
-vPole also closes the addresses behind the `kubernetes` Service, which are those of the API server. It reads them again
-with each regular check of a deployment, so a new address is closed after about five minutes. The platform identity
-needs `list` on `endpointslices` (`discovery.k8s.io`) in the namespace `default`. Without it, a web service or function
-with internet access fails with `KubernetesApiAddressUnavailable`, and its existing policy stays as it is.
+For web services and functions, vPole also closes the addresses behind the `kubernetes` Service, which are those of the
+API server. It reads them again with each regular check of a deployment, so a new address is closed after about five
+minutes. The platform identity needs `list` on `endpointslices` (`discovery.k8s.io`) in the namespace `default`. Without
+it, the deployment of a web service or function with internet access fails with `KubernetesApiAddressUnavailable`. Its
+existing policy stays as it is, so addresses that you list in the meantime are not closed for it either. The
+[telemetry exporter](../infrastructure/telemetry-collector/README.md#exporter) closes only the addresses that you list.
 
 vPole does not detect other public addresses of the cluster. If the nodes, the pod or Service network, or other systems
 you protect have public addresses, list them under any name, for example `cluster-nodes`: a name that no provider uses
@@ -286,8 +288,8 @@ interruption for them. SeaweedFS data that an earlier version wrote as root can 
 5. Validate each target.
 6. Wait for the PostgreSQL and SeaweedFS deployments that failed in the meantime: they retry on their own within
    15 minutes. A tenant member with write access can retry one earlier; the platform administrator role cannot.
-7. If nodes or other protected systems have public addresses, list them as destinations before tenants allow internet
-   access.
+7. If nodes or other protected systems have public addresses, list them as [destinations](#network-destinations) before
+   tenants allow internet access. That section also says which addresses of the API server to list.
 8. Tell tenants to set `internetAccess` on the web services and Function Apps that need the internet. In GitOps
    repositories, change the YAML only after the upgrade: earlier versions reject the whole snapshot with this field.
 9. Find the pods that [still run without `runAsNonRoot`](workload-placement.md#pod-security), then fix their images or
@@ -296,9 +298,13 @@ interruption for them. SeaweedFS data that an earlier version wrote as root can 
 #### Upgrade to a version that closes the API server by itself
 
 Before the upgrade, allow the platform identity to `list` `endpointslices` (`discovery.k8s.io`) in the namespace
-`default`. An identity with cluster-admin rights already may. Without this right, web services and functions with
-internet access keep running with their existing policy, but each check and each new release of them fails with
-`KubernetesApiAddressUnavailable`. They recover on their own after you add it:
+`default`. An identity with cluster-admin rights already may. Without this right, the deployment of each web service and
+function with internet access fails with `KubernetesApiAddressUnavailable` within about five minutes after the upgrade:
+
+- **Functions stop serving.** Requests get 503 and timers wait, except during the short retries.
+- Web services keep running, but new releases of them do not start.
+
+After you add the right, they recover on their own within 15 minutes:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
