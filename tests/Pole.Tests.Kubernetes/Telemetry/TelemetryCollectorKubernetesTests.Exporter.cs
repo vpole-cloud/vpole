@@ -154,6 +154,7 @@ public sealed partial class TelemetryCollectorKubernetesTests
             ct);
         Record(Fact.ClosedAddressesReachedByOthers, await WaitForControlsAsync(collector, closed.Length, ct));
         var errors = await ReadClosedErrorsAsync(export, closedRoutes, ct);
+        await WaitForDeliveryStatesAsync(target, export, kept, closedRoutes, ct);
 
         routes[1] = revoked with { Credentials = new TelemetryDestinationCredentialsDenied() };
         var revokedAt = (await ReadEndpointsAsync(endpoints, ct)).Now;
@@ -680,6 +681,52 @@ public sealed partial class TelemetryCollectorKubernetesTests
     {
         Assert.Empty(errors.Where(error => !error.IsExpected).Select(error => error.Code).Distinct());
         Assert.Equal(Enumerable.Range(1, destinations), errors.Select(error => error.Position).Distinct().Order());
+    }
+
+    /// <summary>What vPole says about the same destinations. It reads the logs with the code of the server.</summary>
+    private async Task WaitForDeliveryStatesAsync(
+        DeploymentTargetLookupDto target,
+        string export,
+        TelemetryRoute delivered,
+        TelemetryRoute[] closed,
+        CancellationToken ct)
+    {
+        var reader = new TelemetryDeliveryReader(
+            _ => Task.FromResult<LookupDefaultDeploymentTargetOutcome>(target),
+            new Clients(Kubernetes),
+            Options.Create(ExporterOptions(export)),
+            // The test runs outside the cluster and cannot resolve its names. Every Service has a private address.
+            (_, _) => Task.FromResult<IPAddress[]>([IPAddress.Parse("10.96.0.1")]),
+            TimeProvider.System,
+            NullLogger<TelemetryDeliveryReader>.Instance);
+        // The settings open port 8080 of a pod, and vPole cannot know which pods are behind a Service.
+        var expected = closed.ToDictionary(
+            route => route.Destination.DestinationId,
+            route => new Uri(((ExternalTelemetryConnection)route.Destination.Connection).Endpoint).Port == 8080
+                ? TelemetryDeliveryFailure.NoAnswer
+                : TelemetryDeliveryFailure.AddressNotAllowed,
+            StringComparer.Ordinal);
+        await WaitUntilAsync(
+            "vPole did not read the state of every destination from the exporter.",
+            async () =>
+            {
+                // Without positions a check reads the last minute, which has an attempt for each destination.
+                var observation = await reader.ReadAsync(
+                    new TelemetryDeliveryCheck(ImmutableDictionary<string, DateTime>.Empty),
+                    ct);
+                if (observation is null)
+                    return false;
+                var right = expected.Count(item => Logs(item.Key) is { Delivered: false } logs &&
+                    logs.Failure == item.Value);
+                if (Logs(delivered.Destination.DestinationId) is { Delivered: true, Lost: false, Retried: false })
+                    right++;
+                Record(Fact.DeliveryStates, right);
+                return right == expected.Count + 1;
+
+                TelemetrySignalObservation? Logs(string id) =>
+                    (observation.Destinations.GetValueOrDefault(id) as RunningTelemetryDestination)?.Logs;
+            },
+            ct);
     }
 
     /// <summary>How each pod of the exporter waited for its network policy.</summary>

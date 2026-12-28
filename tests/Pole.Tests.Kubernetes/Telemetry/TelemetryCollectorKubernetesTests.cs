@@ -327,6 +327,12 @@ public sealed partial class TelemetryCollectorKubernetesTests(
             pod => Assert.All(
                 [.. sentOverOtlp, "logs/stream"],
                 kind => Assert.Equal(0, final.Count("a", pod.Metadata.Uid, kind))));
+        await WaitForDroppedAsync(
+            collector,
+            new TelemetrySender(a.TenantId, a.ResourceId),
+            final.Finals["stream.a-no-header"],
+            final.Finals["stream.a-other-header"],
+            ct);
         // c is left out: nothing that it sent can arrive.
         Record(Fact.RecordsSent, streams.Sum(item => final.Numbers[item.Stream].Unique));
         foreach (var (fact, stream) in streams)
@@ -833,6 +839,48 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         return await reader.ReadToEndAsync(ct);
     }
 
+    /// <summary>The receivers name who forgot the header, and vPole reads it from their logs.</summary>
+    private async Task WaitForDroppedAsync(
+        string namespaceName,
+        TelemetrySender sender,
+        long withoutHeader,
+        long withOtherHeader,
+        CancellationToken ct)
+    {
+        await WaitUntilAsync(
+            "The receivers did not report the data that they dropped.",
+            async () =>
+            {
+                var pods = await Kubernetes.CoreV1.ListNamespacedPodAsync(
+                    namespaceName,
+                    labelSelector: "app.kubernetes.io/component=receiver",
+                    cancellationToken: ct);
+                var dropped = new List<DroppedTelemetry>();
+                foreach (var pod in pods.Items)
+                {
+                    await using var log = await Kubernetes.CoreV1.ReadNamespacedPodLogAsync(
+                        pod.Metadata.Name,
+                        namespaceName,
+                        timestamps: true,
+                        cancellationToken: ct);
+                    using var reader = new StreamReader(log);
+                    dropped.AddRange(
+                        (await reader.ReadToEndAsync(ct)).Split('\n')
+                        .Select(TelemetryLogLine.Parse)
+                        .OfType<TelemetryLogLine>()
+                        .Select(TelemetryDropLog.Read)
+                        .OfType<DroppedTelemetry>());
+                }
+
+                Assert.All(dropped, drop => Assert.True(drop.Sender is null || drop.Sender == sender));
+                var logs = dropped.Where(drop => drop.Signal == TelemetrySignalKind.Logs)
+                    .ToLookup(drop => drop.Sender is null, drop => drop.Count);
+                Record(Fact.DroppedRecordsInLog, logs.Sum(counts => counts.Sum()));
+                return logs[false].Sum() >= withoutHeader && logs[true].Sum() >= withOtherHeader;
+            },
+            ct);
+    }
+
     /// <summary>The agent runs as root, so it must not even open the log of a pod outside the runtime cells.</summary>
     private async Task AssertOpenedFilesAsync(string namespaceName, CancellationToken ct)
     {
@@ -938,6 +986,12 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         UnexpectedErrorOfClosedAddress = 33,
         RecordsWithoutProof = 34,
         RequestsAfterLostNode = 35,
+
+        /// <summary>Destinations whose delivery state vPole has read from the exporter.</summary>
+        DeliveryStates = 36,
+
+        /// <summary>What the receivers say about <see cref="RecordsWithoutProof" />, with the other data of these pods.</summary>
+        DroppedRecordsInLog = 37,
     }
 
     [Flags]
