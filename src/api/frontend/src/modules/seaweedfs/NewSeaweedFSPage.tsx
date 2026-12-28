@@ -3,6 +3,7 @@
 
 import { useState } from 'react'
 import {
+  ApiError,
   createSeaweedFS,
   fetchPostgresManagedDatabaseCandidates,
   getSeaweedFSCapacity,
@@ -43,6 +44,11 @@ import { modeLabels, seaweedFSList } from './pages'
 import { seaweedFSPermissions } from './permissions'
 import { seaweedFSType, type SeaweedFSMode } from './types'
 
+/** The quotas that each field decides about. */
+const fieldQuotas: Record<string, readonly string[]> = {
+  'Storage.SizeGb': ['StorageGb'],
+  'Placement.ComputeProfile': computeQuotas,
+}
 /** The fields under "More settings", as the API names them in its errors. */
 const moreFields = [
   'Metadata.PostgresCluster',
@@ -51,6 +57,13 @@ const moreFields = [
   'Placement.ComputeProfile',
   'Tags',
 ]
+/** Refusals that name no field, although a choice under "More settings" caused them. */
+const moreCodes = [
+  'seaweedfs.runtime-class-unsupported',
+  'seaweedfs.metadata-postgres-unavailable',
+  'seaweedfs.metadata-postgres-ineligible',
+]
+const refusalAt = (error: unknown, field: string) => fieldRefusal(error, field, fieldQuotas[field])
 const maximumSize = 16384
 
 const modes: Choice<SeaweedFSMode>[] = [
@@ -180,8 +193,8 @@ function NewSeaweedFSForm() {
     if (needsMore) setMoreOpen(true)
   }
 
-  const fieldError = (field: string, quotas: string[] = []) => {
-    const message = fieldRefusal(mutation.error, field, quotas)
+  const fieldError = (field: string) => {
+    const message = refusalAt(mutation.error, field)
     return message && <span className="field-error">{message}</span>
   }
   const podRefusal = quotaRefusal(mutation.error, ['WorkloadInstances'])
@@ -269,7 +282,11 @@ function NewSeaweedFSForm() {
             },
           )
           .catch((error: unknown) => {
-            if (moreFields.some((field) => fieldRefusal(error, field))) setMoreOpen(true)
+            if (
+              moreFields.some((field) => refusalAt(error, field)) ||
+              (error instanceof ApiError && moreCodes.includes(error.code ?? ''))
+            )
+              setMoreOpen(true)
           })
       }}
     >
@@ -337,7 +354,7 @@ function NewSeaweedFSForm() {
                 value={size}
                 onChange={(event) => setSize(Number(event.target.value))}
               />
-              {fieldError('Storage.SizeGb', ['StorageGb'])}
+              {fieldError('Storage.SizeGb')}
             </Field>
           </div>
         </section>
@@ -493,7 +510,7 @@ function NewSeaweedFSForm() {
                   </option>
                 ))}
               </select>
-              {fieldError('Placement.ComputeProfile', computeQuotas)}
+              {fieldError('Placement.ComputeProfile')}
             </Field>
             <Field label="Tags" hint="Separate tags with commas.">
               <input

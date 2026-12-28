@@ -304,7 +304,11 @@ function Instance({
           {deployed && (
             <PlacementFailure
               placement={deployed.placement}
-              newAttempt="A change of the tags starts a new attempt."
+              newAttempt={
+                active
+                  ? 'A change of the tags starts a new attempt.'
+                  : 'Ask a platform administrator to check the cluster.'
+              }
               busy={mutation.busy}
               onRetry={
                 canRetry

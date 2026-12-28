@@ -488,6 +488,31 @@ it('says at the disk size which quota refused the instance', async () => {
   expect(container.textContent).toContain('6 GiB of storage')
 })
 
+it.each([
+  [
+    { code: 'quotas.reservation.exceeded', quota: 'CpuMillis', limit: 1000, requested: 1500 },
+    'This needs 1500 mCPU. The tenant quota for CPU is 1000 mCPU',
+  ],
+  [
+    { code: 'seaweedfs.runtime-class-unsupported', title: 'Select another compute profile' },
+    'Select another compute profile',
+  ],
+])('opens "More settings" when the server refuses a choice in it', async (problem, message) => {
+  command = () => Promise.resolve(Response.json(problem, { status: 422 }))
+  await render('Owner', '/seaweedfs/new')
+  await type('Name', 'media')
+  const more = () => container.querySelector('details')!
+  expect(more().open).toBe(false)
+  await act(async () =>
+    container
+      .querySelector('form.create-layout')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+  )
+  expect(more().open).toBe(true)
+  expect(more().textContent).toContain('Compute profile')
+  expect(container.textContent).toContain(message)
+})
+
 it.each(['1media', '-media', 'media-', 'Media', 'a'.repeat(31)])(
   'explains the name rule instead of sending the name %s',
   async (name) => {
@@ -587,6 +612,24 @@ it('retries a failed deployment only for a user who may', async () => {
   ])
   expect(container.textContent).toContain('The next attempt is in progress.')
   expect(button('Retry now')).toBeUndefined()
+})
+
+it.each([
+  ['Active', 'A change of the tags starts a new attempt.'],
+  ['Deleting', 'Ask a platform administrator to check the cluster.'],
+])('says what helps after the last attempt when the instance is %s', async (lifecycle, help) => {
+  instanceOverride = {
+    lifecycle,
+    deletionDeadlineUtc: lifecycle === 'Deleting' ? '2099-01-01T00:00:00Z' : null,
+    placement: {
+      ...deployed,
+      status: 'Failed',
+      failureCode: 'SeaweedFSNotReady',
+      retryable: false,
+    },
+  }
+  await render('Owner')
+  expect(container.textContent).toContain('vPole does not retry this failure. ' + help)
 })
 
 const outdated = () =>
