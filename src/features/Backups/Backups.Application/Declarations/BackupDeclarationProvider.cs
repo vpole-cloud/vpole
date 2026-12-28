@@ -20,9 +20,14 @@ internal sealed record BackupDeclarationRead(
     IReadOnlyList<GitPreviewResolvedReference>? Preview,
     IGitOpsMutations Git,
     IClientSessionHandle Session,
-    CancellationToken CancellationToken
+    CancellationToken CancellationToken,
+    bool Adopts = false
 )
 {
+    /// <summary>Whether the plan under review creates the resource, so that nothing is stored for it yet.</summary>
+    public bool IsPlanned(ResourceAddress address) =>
+        Preview?.Any(item => item.Address == address && item.State == GitPreviewReferenceState.Planned) == true;
+
     public Task<string?> ResolveAsync(ResourceAddress address)
     {
         if (Preview is not null)
@@ -40,6 +45,8 @@ internal sealed record ResolvedBackupDeclaration<T>(
     T Input,
     DeclarationProjection Projection
 );
+
+internal union ResolveBackupDeclarationOutcome<T>(ResolvedBackupDeclaration<T>, BackupDeclarationFailure);
 
 /// <summary>The command that brings a resource to its declaration, or why the declaration cannot be applied.</summary>
 internal union BackupDeclarationCommand(IMediatorRequest<BackupCommandOutcome>, BackupDeclarationFailure);
@@ -60,7 +67,10 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
     public abstract DeclarationFacts Facts(JsonElement spec);
     public abstract IReadOnlyList<DeclarationStep> Steps(ResourceAddress address, JsonElement spec);
     protected abstract DeclarationProjection Project(T entity);
-    protected abstract Task<ResolvedBackupDeclaration<TInput>?> ResolveAsync(BackupDeclarationRead read, bool fence);
+
+    protected abstract Task<ResolveBackupDeclarationOutcome<TInput>> ResolveAsync(
+        BackupDeclarationRead read,
+        bool fence);
 
     /// <summary>The command for a declaration with the IDs that Git accepted; <paramref name="current" /> exists already.</summary>
     protected abstract BackupDeclarationCommand Command(
@@ -94,6 +104,8 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
         return declared switch
         {
             BackupDeclarationReferenceUnavailable => "backup-declaration-reference-unavailable",
+            BackupDeclarationDestinationElsewhere => "destination-in-another-scope",
+            BackupDeclarationDestinationNotCreated => "destination-not-created",
             BackupDeclarationDestinationNameExists => "destination-name-exists",
             BackupDeclarationScopeUnavailable => "scope-unavailable",
             BackupDeclarationRegistrationConflict => "registration-conflict",
@@ -149,12 +161,13 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
         IClientSessionHandle session,
         CancellationToken ct)
     {
-        var desired = await ResolveAsync(
-            new(request.TenantId, request.Declaration, request.Operation, null, git, session, ct),
-            false);
-        if (desired is null)
-            return Unavailable();
-        return desired.Projection;
+        return await ResolveAsync(
+                new(request.TenantId, request.Declaration, request.Operation, null, git, session, ct),
+                false) switch
+            {
+                ResolvedBackupDeclaration<TInput> desired => desired.Projection,
+                BackupDeclarationFailure failure => new DeclarationReadBlocked(failure),
+            };
     }
 
     public async Task<PreviewLifecycleAdoptionOutcome> PreviewAdoptionAsync(
@@ -165,12 +178,18 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
         var current = await ReadCurrentAsync(new(request.TenantId, request.Declaration.Address), session, ct);
         if (current is not CurrentDeclaration found || found.ResourceId != request.ResourceId)
             return new DeclarationReadBlocked(new DeclarationIdentityChanged());
-        var desired = await ResolveAsync(
-            new(request.TenantId, request.Declaration, null, request.References, git, session, ct),
-            false);
-        if (desired is null)
-            return Unavailable();
-        return new GitLifecycleAdoptionPreview(found, desired.Projection, request.References);
+        // Plans preview an adoption and a change in the same way. Only a resource without a source is adopted.
+        var adopts = await git.AuthorizeAsync(new(request.TenantId, Kind, request.ResourceId), session, ct);
+        return await ResolveAsync(
+                new(request.TenantId, request.Declaration, null, request.References, git, session, ct, adopts),
+                false) switch
+            {
+                ResolvedBackupDeclaration<TInput> desired => new GitLifecycleAdoptionPreview(
+                    found,
+                    desired.Projection,
+                    request.References),
+                BackupDeclarationFailure failure => new DeclarationReadBlocked(failure),
+            };
     }
 
     public async Task<FenceDeclarationOutcome> FenceAsync(
@@ -179,8 +198,8 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
         CancellationToken ct)
     {
         var op = request.Operation;
-        var desired = await ResolveAsync(new(op.Context.TenantId, op.Declaration, op, null, git, session, ct), true);
-        if (desired is null ||
+        var resolved = await ResolveAsync(new(op.Context.TenantId, op.Declaration, op, null, git, session, ct), true);
+        if (resolved is not ResolvedBackupDeclaration<TInput> desired ||
             desired.Projection.Dependencies?.Documents.Any(v => !request.Expected.Documents.Contains(v)) == true)
             return new DeclarationPreconditionsChanged();
         var key = DeclarationVersionKeys.Resource(Kind, op.ResourceId);
@@ -230,12 +249,16 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
         CancellationToken ct)
     {
         var tenantId = operation.Context.TenantId;
-        var desired = await ResolveAsync(
-            new(tenantId, operation.Declaration, operation.Input, null, git, session, ct),
-            false);
-        return desired is null
-            ? new BackupDeclarationReferenceUnavailable()
-            : Command(operation, desired.Input, await ByIdAsync(tenantId, operation.ResourceId, session, ct));
+        return await ResolveAsync(
+                new(tenantId, operation.Declaration, operation.Input, null, git, session, ct),
+                false) switch
+            {
+                ResolvedBackupDeclaration<TInput> desired => Command(
+                    operation,
+                    desired.Input,
+                    await ByIdAsync(tenantId, operation.ResourceId, session, ct)),
+                BackupDeclarationFailure failure => failure,
+            };
     }
 
     public async Task<ReadLifecycleResourceOutcome> ReadLifecycleAsync(
@@ -284,6 +307,4 @@ internal abstract class BackupDeclarationProvider<T, TInput>(
             PipelineRejected => new DeclarationReadBlocked(new GitLifecycleUnsupported()),
         };
     }
-
-    private static DeclarationReadBlocked Unavailable() => new(new BackupDeclarationReferenceUnavailable());
 }

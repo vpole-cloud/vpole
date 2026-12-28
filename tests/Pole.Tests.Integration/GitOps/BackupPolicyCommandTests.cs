@@ -12,6 +12,9 @@ using Pole.Features.Backups.Application.Policies;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.GitOps.Application.Jobs;
+using Pole.Features.GitOps.Application.Lifecycle;
+using Pole.Features.GitOps.Application.Sources;
 using Pole.Features.GitOps.Compiler;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Domain;
@@ -32,6 +35,8 @@ public sealed class BackupPolicyCommandTests(
 ) : BackupCommandTestBase(fixture)
 {
     private const string Other = "other-storage";
+    private const string ForeignGroup = "other-group";
+    private const string ForeignKeys = "other-group-keys";
     private int _reads;
 
     private protected override ComparedResource Resource { get; } = new(
@@ -200,6 +205,135 @@ public sealed class BackupPolicyCommandTests(
             .Where(item => item.Resource.Kind == BackupDeclarationKinds.Policy)
             .SelectMany(item => item.Warnings)
         ];
+    }
+
+    [Fact]
+    public async Task A_plan_shows_a_move_to_a_destination_that_the_same_commit_adds()
+    {
+        await PrepareAsync();
+        await ApplyAsync(StorageManifest(), PolicyManifest());
+
+        var plan = await PlanAsync(StorageManifest(), StorageManifest(Other), PolicyManifest(Other));
+
+        var move = Assert.Single(plan.Operations, item => item.Resource.Kind == BackupDeclarationKinds.Policy);
+        Assert.Equal(["BackupCopiesStayAfterMove", "BackupWaitsForSchedule"], move.Warnings.ToArray());
+    }
+
+    [Fact]
+    public async Task An_approved_plan_creates_the_destination_and_moves_the_policy_to_it()
+    {
+        await PrepareAsync();
+        await ApplyAsync(StorageManifest(), PolicyManifest());
+        var before = await PolicyAsync(Declared);
+
+        var run = await RunRemovalAsync(
+            [.. PostgresSnapshot(), StorageManifest(), StorageManifest(Other), PolicyManifest(Other)]);
+
+        Assert.Equal(GitRunCompletion.ConfigurationApplied, Assert.IsType<GitRunFinished>(run.State).Completion);
+        var moved = await PolicyAsync(Declared);
+        Assert.Equal((await DestinationAsync(Other)).Id, moved.DestinationId);
+        Assert.NotEqual(before.ArchiveId, moved.ArchiveId);
+        Assert.False((await Archives.Find(item => item.Id == before.ArchiveId).SingleAsync()).Active);
+    }
+
+    /// <summary>
+    ///     The plan cannot check the group and the scope of a destination that does not exist yet, so the run does it. In
+    ///     one repository the manifests already contradict each other, so the database belongs to another source here.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_run_refuses_a_move_to_a_new_destination_outside_the_group_or_the_scope(bool otherGroup)
+    {
+        await PrepareAsync();
+        await ApplyAsync(
+            new ManifestFile(
+                "other-group.yaml",
+                $$"""
+                  apiVersion: gitops.vpole.cloud/v1alpha1
+                  kind: ResourceGroup
+                  metadata: { name: {{ForeignGroup}} }
+                  spec: { description: Another group }
+                  """));
+        var group = otherGroup ? ForeignGroup : Group;
+        await SupplyKeysAsync(ForeignKeys, group, scope: null);
+        var backups = Id();
+        var applied = await Apply([StorageManifest(), PolicyManifest()], backups);
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, applied.Status);
+        var before = await PolicyAsync(Declared);
+
+        var run = await RunRemovalAsync(
+            [StorageManifest(), InDefaultScope(StorageManifest(Other), group), PolicyManifest(Other)],
+            sourceId: backups);
+
+        Assert.Equal(GitRunCompletion.Blocked, Assert.IsType<GitRunFinished>(run.State).Completion);
+        Assert.Contains(run.Diagnostics, item => item.Code == "destination-in-another-scope");
+        await DestinationAsync(Other);
+        var kept = await PolicyAsync(Declared);
+        Assert.Equal((before.DestinationId, before.Revision), (kept.DestinationId, kept.Revision));
+        Assert.True((await ArchiveAsync(Declared)).Active);
+        Assert.Equal(1, await Archives.CountDocumentsAsync(FilterDefinition<BackupArchive>.Empty));
+    }
+
+    /// <summary>An approved run adopts before it creates, so the destination has to exist before the adoption.</summary>
+    [Fact]
+    public async Task A_policy_of_a_user_is_adopted_after_its_new_destination_and_not_together_with_it()
+    {
+        await PrepareAsync();
+        Saved(await SendAsync(Storage()));
+        Saved(await SendAsync(Backups(name: Declared)));
+        var manual = await PolicyAsync(Declared);
+        var backups = Id();
+        ManifestFile[] storage = [StorageManifest("unrelated"), StorageManifest(Other)];
+        ManifestFile[] both = [.. storage, PolicyManifest(Other)];
+        Assert.Equal(
+            RepositoryPipelineStatus.ConfigurationApplied,
+            (await Apply([StorageManifest("unrelated")], backups)).Status);
+
+        var refused = Assert.IsType<GitPreviewRejected>(await PlanAdoptionAsync(backups, manual, both));
+
+        Assert.Equal(
+            "destination-not-created",
+            DeclarationFailureDiagnostics.Code(
+                refused.Failure,
+                Services.GetRequiredService<DeclarativeProviderRegistry>().Find(BackupDeclarationKinds.Policy)!));
+        Assert.Equal(manual.Id, refused.Resource?.ResourceId);
+        Assert.Equal(manual, await PolicyAsync(Declared));
+
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply(storage, backups)).Status);
+        var plan = Assert.IsType<GitOperationPreview>(await PlanAdoptionAsync(backups, manual, both));
+        var identity = plan.Source.Source;
+        var scheduled = Assert.IsType<GitLifecycleScheduled>(
+            (await Services.GetRequiredService<GitLifecyclePreviews>()
+                .ConfirmAsync(
+                    new ConfirmLifecyclePreview(identity, plan.Id, plan.Revision, Data.UserId),
+                    TestAuditActors.User,
+                    default)).Value);
+        await Services.GetRequiredService<RepositorySourceJob>().ProcessAsync(identity, default);
+
+        var run = (await Services.GetRequiredService<GitRepositorySources>()
+            .RunAsync(identity.TenantId, identity.SourceId, scheduled.RunId, default))!;
+        Assert.Equal(GitRunCompletion.ConfigurationApplied, Assert.IsType<GitRunFinished>(run.State).Completion);
+        var adopted = await PolicyAsync(Declared);
+        Assert.Equal((manual.Id, (await DestinationAsync(Other)).Id), (adopted.Id, adopted.DestinationId));
+    }
+
+    private async Task<object?> PlanAdoptionAsync(
+        string sourceId,
+        BackupPolicy policy,
+        ManifestFile[] files)
+    {
+        var owner = (await Services.GetRequiredService<GitRepositorySources>()
+            .LoadAsync(Data.TenantId, sourceId, default))!;
+        repository.Publish(owner.Repository.ExternalRepositoryId, files, "adoption");
+        return (await Services.GetRequiredService<GitLifecyclePreviews>()
+            .CreateAsync(
+                new CreateLifecyclePreview(
+                    new GitSourceIdentity(owner.TenantId, owner.Id),
+                    owner.Revision,
+                    new GitPreviewAdoption(
+                        [new GitResourceIdentity(BackupDeclarationKinds.Policy, policy.Name, policy.Id)])),
+                default)).Value;
     }
 
     [Fact]
@@ -416,6 +550,14 @@ public sealed class BackupPolicyCommandTests(
         Assert.Equal((await DestinationAsync(Requested)).Id, stored.DestinationId);
         Assert.Equal(14, stored.RetentionDays);
     }
+
+    private static ManifestFile InDefaultScope(ManifestFile storage, string group) => storage with
+    {
+        Content = storage.Content
+            .Replace($"resourceGroup: {Group}", $"resourceGroup: {group}", StringComparison.Ordinal)
+            .Replace($"  isolationScope: {Scope}\n", "", StringComparison.Ordinal)
+            .Replace($"secret: {Keys}", $"secret: {ForeignKeys}", StringComparison.Ordinal),
+    };
 
     /// <summary>Makes room for a user's policy: the declared one and its archive disappear, its history stays.</summary>
     private async Task ForgetDeclaredPolicyAsync()

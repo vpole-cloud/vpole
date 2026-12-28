@@ -177,6 +177,8 @@ public class BackupDeclarationTests
         (IDeclarativeResourceProvider Provider, IDeclarationFailure Failure, string Code)[] cases =
         [
             (destination, new BackupDeclarationReferenceUnavailable(), "backup-declaration-reference-unavailable"),
+            (policy, new BackupDeclarationDestinationElsewhere(), "destination-in-another-scope"),
+            (policy, new BackupDeclarationDestinationNotCreated(), "destination-not-created"),
             (destination, new BackupDeclarationDestinationNameExists(), "destination-name-exists"),
             (destination, new BackupDeclarationScopeUnavailable(), "scope-unavailable"),
             (destination, new BackupDeclarationRegistrationConflict(), "registration-conflict"),

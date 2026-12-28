@@ -124,7 +124,7 @@ internal sealed class DeclarativeBackupDestinationProvider(
         DeclarationJson.Write(new { resourceGroupId = group, isolationScopeId = scope, storage }),
         DeclarationJson.Write(new { }));
 
-    protected override async Task<ResolvedBackupDeclaration<BackupDestinationInput>?> ResolveAsync(
+    protected override async Task<ResolveBackupDeclarationOutcome<BackupDestinationInput>> ResolveAsync(
         BackupDeclarationRead read,
         bool fence)
     {
@@ -137,9 +137,9 @@ internal sealed class DeclarativeBackupDestinationProvider(
         if (groupId is null || secretId is null || value.IsolationScope is not null && scopeId is null ||
             await loadScope(new(read.TenantId, groupId, scopeId), read.Session, read.CancellationToken) is not
                 IsolationScopePlanningSnapshot scope)
-            return null;
+            return new BackupDeclarationReferenceUnavailable();
         if (fence && await fenceScope(scope, read.Session, read.CancellationToken) is not IsolationScopePlanningFenced)
-            return null;
+            return new BackupDeclarationReferenceUnavailable();
 
         List<DeclarationDocumentVersion> deps =
         [
@@ -173,7 +173,7 @@ internal sealed class DeclarativeBackupDestinationProvider(
                 read.CancellationToken);
             if (verification is not ConsumerSecretPlanningSnapshot snapshot || fence &&
                 await fenceSecret(snapshot, read.Session, read.CancellationToken) is not ConsumerSecretPlanningFenced)
-                return null;
+                return new BackupDeclarationReferenceUnavailable();
             foreach (var version in snapshot.Secrets)
             {
                 deps.Add(new(SecretVersionKeys.Revision(version.SecretId), version.Revision));
@@ -181,7 +181,9 @@ internal sealed class DeclarativeBackupDestinationProvider(
             }
         }
 
-        return new(input, Project(groupId, scope.IsolationScopeId, input.Storage()) with { Dependencies = new(deps) });
+        return new ResolvedBackupDeclaration<BackupDestinationInput>(
+            input,
+            Project(groupId, scope.IsolationScopeId, input.Storage()) with { Dependencies = new(deps) });
     }
 
     protected override BackupDeclarationCommand Command(
