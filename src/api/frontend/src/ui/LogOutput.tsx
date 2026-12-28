@@ -7,6 +7,7 @@ import './log.css'
 
 const fromEnd = ({ scrollHeight, scrollTop, clientHeight }: HTMLElement) =>
   scrollHeight - scrollTop - clientHeight
+const sizeOf = ({ scrollHeight, clientHeight }: HTMLElement) => `${scrollHeight}:${clientHeight}`
 
 /**
  * Output that grows at its end. New lines move the view only while the reader is at the end; who scrolled
@@ -30,6 +31,7 @@ export function LogOutput({
   const box = useRef<HTMLDivElement>(null)
   const atEnd = useRef(startAtEnd)
   const place = useRef(0)
+  const size = useRef('')
   const [away, setAway] = useState(false)
   const toEnd = () => {
     // Setting the place moves the target of a scroll that the reader has just started, so it needs a reason.
@@ -39,6 +41,7 @@ export function LogOutput({
   }
   useLayoutEffect(() => {
     if (growing && atEnd.current) toEnd()
+    if (box.current) size.current = sizeOf(box.current)
     onFollow?.(growing && atEnd.current)
   })
   return (
@@ -53,12 +56,14 @@ export function LogOutput({
         tabIndex={0}
         onScroll={({ currentTarget }) => {
           const moved = currentTarget.scrollTop - place.current
+          const resized = sizeOf(currentTarget) !== size.current
           const rest = fromEnd(currentTarget)
           place.current = currentTarget.scrollTop
-          // The browser scrolls in small steps, so the first one up already leaves the end. A box that
-          // only became larger is still at its end, although its place is a smaller number.
-          if (rest < 1) atEnd.current = true
-          else if (moved) atEnd.current = moved > 0 && rest < 16
+          size.current = sizeOf(currentTarget)
+          // The browser scrolls in small steps, so the first one up already leaves the end. A window that
+          // changes its size moves the place too, but then it was not the reader.
+          if (rest < 1 || (resized && rest < 16)) atEnd.current = true
+          else if (moved && !resized) atEnd.current = moved > 0 && rest < 16
           setAway(!atEnd.current)
           onFollow?.(growing && atEnd.current)
         }}

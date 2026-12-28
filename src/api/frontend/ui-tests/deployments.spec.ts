@@ -167,6 +167,43 @@ test('a page that draws while the reader leaves the end of a log does not hold t
     .toBeLessThan(2)
 })
 
+test('a log that follows its end keeps following when its box becomes larger', async ({
+  page,
+  api,
+}) => {
+  const { address, changes } = deploymentsOf(api, 'building')
+  const long = steps(1, 200).map((line, index) => line + ' word'.repeat(index % 60))
+  const log = storedLog(api, changes[0].id, long, false)
+  await page.setViewportSize({ width: 1000, height: 400 })
+  await page.goto(`${address}/${changes[0].id}`)
+  // With zoom the place of the box is a fraction, and its heights are rounded.
+  await page.evaluate(() => (document.documentElement.style.zoom = '0.75'))
+  const output = page.getByRole('log', { name: 'Build log output' })
+  await expect(output).toContainText('Step 200')
+  const toEnd = () => output.evaluate((box) => (box.scrollTop = box.scrollHeight))
+  await toEnd()
+  const newest = page.getByRole('button', { name: 'Go to the newest lines' })
+  await expect(newest).toHaveCount(0)
+
+  const lost: number[] = []
+  for (let width = 1005; width <= 1300; width += 5) {
+    await page.setViewportSize({ width, height: 400 })
+    // The scroll event comes with the next frame, and the page draws after it.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    )
+    if (await newest.count()) lost.push(width)
+    // Each width starts at the end of the log.
+    await toEnd()
+  }
+  expect(lost).toEqual([])
+  log.lines.push('the last step')
+  await expect(output).toContainText('the last step')
+  await expect
+    .poll(() => output.evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight))
+    .toBeLessThan(2)
+})
+
 /** The line at the top of what the reader sees. */
 const topLine = (output: Locator) =>
   output.evaluate((box) => {
