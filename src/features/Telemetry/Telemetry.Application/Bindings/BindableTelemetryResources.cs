@@ -3,6 +3,7 @@
 
 using System.Collections.Frozen;
 using Pole.Features.Telemetry.Contracts;
+using Pole.Features.Telemetry.Domain;
 using Pole.Workloads;
 
 namespace Pole.Features.Telemetry.Application.Bindings;
@@ -13,7 +14,7 @@ namespace Pole.Features.Telemetry.Application.Bindings;
 /// </summary>
 public sealed class BindableTelemetryResources
 {
-    private readonly FrozenSet<string> types;
+    private readonly FrozenDictionary<string, TelemetrySignals> signalsByType;
     private readonly FrozenDictionary<string, ResourceTypeId> typesByKind;
 
     public BindableTelemetryResources(IEnumerable<BindableTelemetryResource> resources)
@@ -22,14 +23,24 @@ public sealed class BindableTelemetryResources
         RejectRepeated(registered.Select(resource => resource.ResourceType.Value), "telemetry resource type");
         RejectRepeated(registered.Select(resource => resource.DeclarationKind), "telemetry declaration kind");
 
-        types = registered.Select(resource => resource.ResourceType.Value).ToFrozenSet(StringComparer.Ordinal);
+        signalsByType = registered.ToFrozenDictionary(
+            resource => resource.ResourceType.Value,
+            resource => new TelemetrySignals(
+                resource.Sources.Signals.Logs,
+                resource.Sources.Signals.Metrics,
+                resource.Sources.Signals.Traces),
+            StringComparer.Ordinal);
         typesByKind = registered.ToFrozenDictionary(
             resource => resource.DeclarationKind,
             resource => resource.ResourceType,
             StringComparer.Ordinal);
     }
 
-    public bool Contains(string resourceType) => types.Contains(resourceType);
+    public bool Contains(string resourceType) => signalsByType.ContainsKey(resourceType);
+
+    /// <summary>What a resource of the type can send. Nothing when its telemetry cannot be bound.</summary>
+    public TelemetrySignals SignalsOf(string resourceType) => signalsByType.GetValueOrDefault(resourceType) ??
+        new TelemetrySignals(false, false, false);
 
     /// <summary>The type that a manifest kind declares, or null when its telemetry cannot be bound.</summary>
     public ResourceTypeId? FindByKind(string? declarationKind) =>

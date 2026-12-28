@@ -95,9 +95,11 @@ public sealed record EffectiveNotConfiguredDto : EffectiveTelemetryDto;
 ///     OTLP that did not arrive, because the application replaces the headers that vPole sets. Null when nothing was
 ///     dropped in the last hour.
 /// </param>
+/// <param name="CanSend">The signals that a resource of this type can send, whatever was chosen.</param>
 public sealed record ResourceTelemetryDto(
     string ResourceType,
     string ResourceId,
+    TelemetrySignalsDto CanSend,
     TelemetryBindingDto? Binding,
     EffectiveTelemetryDto Effective,
     TelemetryDropCounts? DroppedWithoutHeader
@@ -107,6 +109,7 @@ public sealed record TelemetryGroupDefaultDto(
     string ResourceGroupId,
     TelemetryDestinationReferenceDto Destination,
     TelemetrySignalsDto Signals,
+    TelemetryDeliveryStateDto Delivery,
     long Revision,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc

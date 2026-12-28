@@ -8721,6 +8721,62 @@
         }
       }
     },
+    "/api/v1/telemetry/destinations/{Id}/users": {
+      "get": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.ListDestinationUsers",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PageNumber",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": ["integer", "string"],
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryDestinationUsersDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/telemetry/bindings": {
       "get": {
         "tags": ["Pole.Server"],
@@ -8959,6 +9015,42 @@
         "responses": {
           "204": {
             "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/telemetry/group-defaults/{ResourceGroupId}/services": {
+      "get": {
+        "tags": ["Pole.Server"],
+        "operationId": "Telemetry.GetGroupServices",
+        "parameters": [
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResourceGroupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryGroupServicesDto"
+                }
+              }
+            }
           }
         }
       }
@@ -16822,6 +16914,44 @@
           }
         }
       },
+      "PaginatedResponseOfTelemetryDestinationUserDto": {
+        "required": ["items", "totalCount", "pageNumber", "pageSize"],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TelemetryDestinationUserDto"
+            }
+          },
+          "totalCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "pageNumber": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "pageSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "totalPages": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hasPrevious": {
+            "type": "boolean"
+          },
+          "hasNext": {
+            "type": "boolean"
+          }
+        }
+      },
       "PaginatedResponseOfWebServiceDto": {
         "required": ["items", "totalCount", "pageNumber", "pageSize"],
         "type": "object",
@@ -19447,7 +19577,14 @@
         }
       },
       "ResourceTelemetryDto": {
-        "required": ["resourceType", "resourceId", "binding", "effective", "droppedWithoutHeader"],
+        "required": [
+          "resourceType",
+          "resourceId",
+          "canSend",
+          "binding",
+          "effective",
+          "droppedWithoutHeader"
+        ],
         "type": "object",
         "properties": {
           "resourceType": {
@@ -19455,6 +19592,9 @@
           },
           "resourceId": {
             "type": "string"
+          },
+          "canSend": {
+            "$ref": "#/components/schemas/TelemetrySignalsDto"
           },
           "binding": {
             "oneOf": [
@@ -21333,6 +21473,16 @@
                 "$ref": "#/components/schemas/GitResourceStatus"
               }
             ]
+          },
+          "usedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TelemetryDestinationUsageDto"
+              }
+            ]
           }
         }
       },
@@ -21412,6 +21562,103 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"
+          }
+        }
+      },
+      "TelemetryDestinationUsageDto": {
+        "required": ["groupDefaults", "firstGroupIds", "resources", "hiddenUsers"],
+        "type": "object",
+        "properties": {
+          "groupDefaults": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "firstGroupIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "resources": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "hiddenUsers": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TelemetryDestinationUserDto": {
+        "required": ["kind"],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TelemetryDestinationUserDtoTelemetryGroupDefaultUserDto"
+          },
+          {
+            "$ref": "#/components/schemas/TelemetryDestinationUserDtoTelemetryResourceUserDto"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "GroupDefault": "#/components/schemas/TelemetryDestinationUserDtoTelemetryGroupDefaultUserDto",
+            "Resource": "#/components/schemas/TelemetryDestinationUserDtoTelemetryResourceUserDto"
+          }
+        }
+      },
+      "TelemetryDestinationUserDtoTelemetryGroupDefaultUserDto": {
+        "required": ["resourceGroupId", "signals"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["GroupDefault"],
+            "type": "string"
+          },
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "signals": {
+            "$ref": "#/components/schemas/TelemetrySignalsDto"
+          }
+        }
+      },
+      "TelemetryDestinationUserDtoTelemetryResourceUserDto": {
+        "required": ["resourceType", "resourceId", "name", "resourceGroupId", "signals"],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": ["Resource"],
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": ["null", "string"]
+          },
+          "resourceGroupId": {
+            "type": "string"
+          },
+          "signals": {
+            "$ref": "#/components/schemas/TelemetrySignalsDto"
+          }
+        }
+      },
+      "TelemetryDestinationUsersDto": {
+        "required": ["visible", "hiddenUsers"],
+        "type": "object",
+        "properties": {
+          "visible": {
+            "$ref": "#/components/schemas/PaginatedResponseOfTelemetryDestinationUserDto"
+          },
+          "hiddenUsers": {
+            "type": "boolean"
           }
         }
       },
@@ -21495,6 +21742,7 @@
           "resourceGroupId",
           "destination",
           "signals",
+          "delivery",
           "revision",
           "createdAtUtc",
           "updatedAtUtc"
@@ -21510,6 +21758,9 @@
           "signals": {
             "$ref": "#/components/schemas/TelemetrySignalsDto"
           },
+          "delivery": {
+            "$ref": "#/components/schemas/TelemetryDeliveryStateDto"
+          },
           "revision": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
@@ -21522,6 +21773,53 @@
           "updatedAtUtc": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "TelemetryGroupServiceDto": {
+        "required": ["resourceType", "resourceId", "name"],
+        "type": "object",
+        "properties": {
+          "resourceType": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TelemetryGroupServicesDto": {
+        "required": ["followDefault", "ownDestination", "optedOut"],
+        "type": "object",
+        "properties": {
+          "followDefault": {
+            "$ref": "#/components/schemas/TelemetryGroupServicesPartDto"
+          },
+          "ownDestination": {
+            "$ref": "#/components/schemas/TelemetryGroupServicesPartDto"
+          },
+          "optedOut": {
+            "$ref": "#/components/schemas/TelemetryGroupServicesPartDto"
+          }
+        }
+      },
+      "TelemetryGroupServicesPartDto": {
+        "required": ["count", "first"],
+        "type": "object",
+        "properties": {
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int32"
+          },
+          "first": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TelemetryGroupServiceDto"
+            }
           }
         }
       },

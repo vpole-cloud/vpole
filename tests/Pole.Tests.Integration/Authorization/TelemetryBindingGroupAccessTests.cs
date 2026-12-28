@@ -99,6 +99,8 @@ public sealed class TelemetryBindingGroupAccessTests(
         {
             var json = await Client.GetStringAsync(route);
             Assert.Contains("\"visible\":false", json);
+            Assert.Contains("\"state\":\"Failing\"", json);
+            Assert.DoesNotContain("SecretNotReadable", json);
             Assert.DoesNotContain(destination.Id, json);
             Assert.DoesNotContain(destination.Name, json);
         }
@@ -128,9 +130,50 @@ public sealed class TelemetryBindingGroupAccessTests(
     }
 
     [Fact]
+    public async Task A_reader_who_cannot_see_the_users_of_a_destination_learns_only_that_there_are_some()
+    {
+        const string nobody = "\"groupDefaults\":0,\"firstGroupIds\":[],\"resources\":0";
+        var one = $"/api/v1/telemetry/destinations/{destination.Id}";
+        var users = $"{one}/users";
+        await AssertHiddenAsync(false);
+
+        Grant(TenantRole.Member, TenantRole.Member);
+        (await BindAsync(0)).Dispose();
+        Assert.Contains("\"name\":\"web-api\"", await Client.GetStringAsync(users));
+        await AssertHiddenAsync(true);
+
+        Grant(TenantRole.Member, TenantRole.Member);
+        (await Client.DeleteAsync($"{Query()}&expectedRevision=1")).Dispose();
+        await AssertHiddenAsync(false);
+        Grant(TenantRole.Member, TenantRole.Member);
+        (await SetDefaultAsync(0)).Dispose();
+        Assert.Contains(serviceGroup, await Client.GetStringAsync(users));
+        Assert.Contains(
+            $"\"groupDefaults\":1,\"firstGroupIds\":[\"{serviceGroup}\"]",
+            await Client.GetStringAsync(one));
+        await AssertHiddenAsync(true);
+
+        async Task AssertHiddenAsync(bool used)
+        {
+            access.Select(Data.TenantId, destinationGroup);
+            foreach (var route in new[] { users, one, "/api/v1/telemetry/destinations" })
+            {
+                var json = await Client.GetStringAsync(route);
+                Assert.Contains($"\"hiddenUsers\":{(used ? "true" : "false")}", json);
+                Assert.Contains(route == users ? "\"items\":[],\"totalCount\":0" : nobody, json);
+                Assert.DoesNotContain(serviceGroup, json);
+                Assert.DoesNotContain(service, json);
+                Assert.DoesNotContain("web-api", json);
+            }
+        }
+    }
+
+    [Fact]
     public async Task A_caller_without_the_resource_group_finds_neither_resource_nor_default()
     {
         access.Select(Data.TenantId, destinationGroup);
+        using var services = await Client.GetAsync($"{Defaults}/{serviceGroup}/services");
+        Assert.Equal(HttpStatusCode.NotFound, services.StatusCode);
         using var read = await Client.GetAsync(Query());
         Assert.Equal(HttpStatusCode.NotFound, read.StatusCode);
         Assert.Contains("web-services.not-found", await read.Content.ReadAsStringAsync());

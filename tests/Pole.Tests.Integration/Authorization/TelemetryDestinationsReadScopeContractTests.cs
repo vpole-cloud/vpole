@@ -39,7 +39,8 @@ public sealed class TelemetryDestinationsReadScopeContractTests(
         .TelemetryDestinations()
         .CountDocumentsAsync(destination => destination.TenantId == tenantId);
 
-    protected override IEnumerable<string> ReadRoutes(string resourceId) => [$"{Route}/{resourceId}"];
+    protected override IEnumerable<string> ReadRoutes(string resourceId) =>
+        [$"{Route}/{resourceId}", $"{Route}/{resourceId}/users"];
 
     protected override async Task<string> StoredStateAsync(string tenantId, string resourceId) => (await Fixture
         .Database

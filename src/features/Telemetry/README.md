@@ -149,9 +149,11 @@ the deliveries depends on texts in its log: `TelemetryExporterImageTests` fails 
 
 ## Delivery state
 
-A destination, and the effective destination of a service, have `delivery`: whether data arrives, for each signal and
-together. `TelemetryDeliveryReader` reads it every 30 seconds, on one server at a time, from the log of the exporter. Nothing of a
-line is stored or returned, because it can contain an answer of the destination: only a reason from the list below.
+A destination, the default of a group and the effective destination of a service have `delivery`: whether data arrives, for
+each signal and together. A service counts only the chosen signals that its type can send (`canSend`), because traces of
+others can fail at the same destination. `TelemetryDeliveryReader` reads it every 30 seconds, on one server at a time, from
+the log of the exporter. Nothing of a line is stored or returned, because it can contain an answer of the destination: only a
+reason from the list below.
 
 | State        | Meaning                                                                                                                |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------- |
@@ -195,7 +197,7 @@ time that vPole read the exporter or found it stopped; when it is old, so is the
   destinations fail very often or answer with much text, older lines can be missed. `checkedAtUtc` does not show this. The
   states then change later, with the next lines.
 
-Who may see the service but not its destination gets the state without the reason.
+Who may see the service or the group, but not the destination, gets the state without the reason.
 
 `droppedWithoutHeader` in the answer for a service counts, for each signal, the data that the receiver dropped because the
 [header of vPole](../../../infrastructure/telemetry-collector/README.md#identity) was missing, with the first and the last time.
@@ -222,19 +224,25 @@ The kinds `TelemetryDestination` and `TelemetryBinding` are described in the
 
 Routes are under `/api/v1/telemetry` and need a tenant selected with `X-Pole-Tenant-ID`.
 
-| Method | Route                                                   | Permission                           | Behavior                                                              |
-| ------ | ------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------- |
-| POST   | `/destinations`                                         | `pole/telemetry.destinations.write`  | Create from `name`, `resourceGroupId`, `isolationScopeId`, `settings` |
-| GET    | `/destinations?pageNumber=&pageSize=`                   | `pole/telemetry.destinations.read`   | Page of visible destinations, default 20, maximum 100                 |
-| GET    | `/destinations/{id}`                                    | `pole/telemetry.destinations.read`   | One destination, with its [delivery state](#delivery-state)           |
-| PUT    | `/destinations/{id}`                                    | `pole/telemetry.destinations.write`  | Replace `settings` at `expectedRevision`                              |
-| DELETE | `/destinations/{id}?expectedRevision=`                  | `pole/telemetry.destinations.delete` | Delete at the expected revision                                       |
-| GET    | `/bindings?resourceType=&resourceId=`                   | `pole/telemetry.bindings.read`       | The resource's binding, or null, and the effective result             |
-| PUT    | `/bindings`                                             | `pole/telemetry.bindings.write`      | Set `delivery` at `expectedRevision`, which is 0 without a binding    |
-| DELETE | `/bindings?resourceType=&resourceId=&expectedRevision=` | `pole/telemetry.bindings.write`      | Follow the group again                                                |
-| GET    | `/group-defaults/{resourceGroupId}`                     | `pole/telemetry.bindings.read`       | The group's default, or 404                                           |
-| PUT    | `/group-defaults/{resourceGroupId}`                     | `pole/telemetry.bindings.write`      | Set the default at `expectedRevision`, which is 0 without one         |
-| DELETE | `/group-defaults/{resourceGroupId}?expectedRevision=`   | `pole/telemetry.bindings.write`      | Remove the default                                                    |
+| Method | Route                                                   | Permission                           | Behavior                                                                                            |
+| ------ | ------------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| POST   | `/destinations`                                         | `pole/telemetry.destinations.write`  | Create from `name`, `resourceGroupId`, `isolationScopeId`, `settings`                               |
+| GET    | `/destinations?pageNumber=&pageSize=`                   | `pole/telemetry.destinations.read`   | Page of visible destinations, default 20, maximum 100                                               |
+| GET    | `/destinations/{id}`                                    | `pole/telemetry.destinations.read`   | One destination, with its [delivery state](#delivery-state) and `usedBy`                            |
+| GET    | `/destinations/{id}/users?pageNumber=&pageSize=`        | `pole/telemetry.destinations.read`   | Group defaults, then services that have chosen it; default 20, maximum 100                          |
+| PUT    | `/destinations/{id}`                                    | `pole/telemetry.destinations.write`  | Replace `settings` at `expectedRevision`                                                            |
+| DELETE | `/destinations/{id}?expectedRevision=`                  | `pole/telemetry.destinations.delete` | Delete at the expected revision                                                                     |
+| GET    | `/bindings?resourceType=&resourceId=`                   | `pole/telemetry.bindings.read`       | The resource's binding, or null, the effective result and `canSend`                                 |
+| PUT    | `/bindings`                                             | `pole/telemetry.bindings.write`      | Set `delivery` at `expectedRevision`, which is 0 without a binding                                  |
+| DELETE | `/bindings?resourceType=&resourceId=&expectedRevision=` | `pole/telemetry.bindings.write`      | Follow the group again                                                                              |
+| GET    | `/group-defaults/{resourceGroupId}`                     | `pole/telemetry.bindings.read`       | The group's default, or 404                                                                         |
+| GET    | `/group-defaults/{resourceGroupId}/services`            | `pole/telemetry.bindings.read`       | Services that follow the default, have an own destination or are off: counts and the first 10 names |
+| PUT    | `/group-defaults/{resourceGroupId}`                     | `pole/telemetry.bindings.write`      | Set the default at `expectedRevision`, which is 0 without one                                       |
+| DELETE | `/group-defaults/{resourceGroupId}?expectedRevision=`   | `pole/telemetry.bindings.write`      | Remove the default                                                                                  |
+
+`usedBy` of a destination, `/users` and `/services` are for the console. They show users only in groups where the caller has
+`pole/telemetry.bindings.read`. `hiddenUsers` says that there are others, without their number, names or groups; the refused
+deletion of a used destination says the same.
 
 Viewers read; Members also write and delete. The permissions are `ResourceGroup`-scoped, and a destination outside
 the caller's read scope is 404 `telemetry.destination-not-found`. The name is unique in the tenant and, like the
@@ -258,6 +266,7 @@ removed, but not set.
 
 - `Telemetry.Tests`: settings rules, transitions, stored shape, the event contract and the generated exporter.
 - `Telemetry.Tests.Integration`: sources of a new type, and the API on Mongo, with grants, rollback, concurrency, tenant isolation, audit and the schema.
+- `TelemetryDestinationUsersTests`: the users of a destination, the services of a group, and the queries that a page needs.
 - `TelemetryDeliveryStateTests` in both projects: the rules of the state, and the way from an observation to the API.
 - `TelemetryExporterImageTests` in `Telemetry.Tests.Integration`: the pinned collector starts with every accepted setting
   and expands none, only unused queues are deleted, and its log has the texts that the delivery state needs.

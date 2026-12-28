@@ -58,6 +58,8 @@ public static class TelemetryFeature
         services.AddScoped<TelemetryDestinationSecretAccess>();
         services.AddScoped<TelemetryDestinationWrites>();
         services.AddScoped<TelemetryDestinationReads>();
+        services.AddScoped<TelemetryDestinationUsers>();
+        services.AddScoped<TelemetryDestinationViews>();
         services.AddScoped<TelemetryDestinationReferences>();
         services.AddScoped<TelemetryDestinationConnections>();
         services.AddScoped<TelemetryCredentialChanges>();
@@ -97,12 +99,14 @@ public static class TelemetryFeature
         group.MapCreateTelemetryDestination();
         group.MapGetTelemetryDestination();
         group.MapListTelemetryDestinations();
+        group.MapListTelemetryDestinationUsers();
         group.MapUpdateTelemetryDestination();
         group.MapDeleteTelemetryDestination();
         group.MapGetTelemetryBinding();
         group.MapSetTelemetryBinding();
         group.MapRemoveTelemetryBinding();
         group.MapGetTelemetryGroupDefault();
+        group.MapGetTelemetryGroupServices();
         group.MapSetTelemetryGroupDefault();
         group.MapRemoveTelemetryGroupDefault();
         endpoints.MapGroup("/platform/telemetry")

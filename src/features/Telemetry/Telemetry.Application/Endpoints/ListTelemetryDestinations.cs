@@ -8,11 +8,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
-using Pole.Features.GitOps.Contracts;
 using Pole.Features.Request;
 using Pole.Features.Telemetry.Application.Common;
 using Pole.Features.Telemetry.Application.Destinations;
-using Pole.Features.Telemetry.Application.Exporter;
 using Pole.Mediator;
 using Pole.Validation;
 
@@ -37,8 +35,7 @@ public sealed class ListTelemetryDestinationsValidator : AbstractValidator<ListT
 
 public sealed class ListTelemetryDestinationsHandler(
     TelemetryDestinationReads reads,
-    TelemetryDeliveryReads deliveries,
-    IGitOpsMutations git,
+    TelemetryDestinationViews views,
     ITenantPermissionEvaluator permissions
 ) : IMediatorOutcomeHandler<ListTelemetryDestinationsRequest, ListTelemetryDestinationsOutcome>
 {
@@ -51,23 +48,8 @@ public sealed class ListTelemetryDestinationsHandler(
             request.PageNumber,
             request.PageSize,
             ct);
-        var states = await deliveries.LoadAsync(
-            request.TenantId,
-            page.Items.Select(destination => destination.Id).ToArray(),
-            ct);
-        var gitOps = await git.StatusesAsync(
-            new LoadGitResourceStatusesRequest(
-                request.TenantId,
-                TelemetryDeclarationKinds.Destination,
-                page.Items.Select(destination => destination.Id).ToArray()),
-            ct);
         return new PaginatedResponse<TelemetryDestinationDto>(
-            page.Items
-                .Select(destination => TelemetryDestinationDto.From(
-                    destination,
-                    gitOps.GetValueOrDefault(destination.Id),
-                    states[destination.Id]))
-                .ToArray(),
+            await views.LoadAsync(request.TenantId, page.Items, ct),
             page.TotalCount,
             request.PageNumber,
             request.PageSize);

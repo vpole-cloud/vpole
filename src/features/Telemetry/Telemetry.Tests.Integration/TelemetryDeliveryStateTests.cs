@@ -98,6 +98,33 @@ public sealed class TelemetryDeliveryStateTests(
     }
 
     [Fact]
+    public async Task Failing_traces_of_others_are_no_failure_of_a_service_that_cannot_send_traces()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = Client(host);
+        var placement = await PlacementAsync(client);
+        var destination = await DestinationAsync(client, placement, "shared");
+        // As PostgreSQL, the kind of this service has no OTLP. It follows a default that also has traces.
+        var service = await RegisterServiceAsync(host, placement.GroupId);
+        using var saved = await client.PutAsJsonAsync(
+            $"/api/v1/telemetry/group-defaults/{placement.GroupId}",
+            new
+            {
+                expectedRevision = 0,
+                delivery = new
+                    { destinationId = destination, signals = new { logs = true, metrics = true, traces = true } },
+            });
+        saved.EnsureSuccessStatusCode();
+
+        Assert.True(await CheckAsync(host, Observation((destination, new(1, Delivered, Delivered, Rejected)))));
+
+        Assert.Equal("Failing", State(await DestinationStateAsync(client, destination)));
+        var state = (await BindingAsync(client, service)).GetProperty("effective").GetProperty("delivery");
+        Assert.Equal("Delivering", State(state));
+        Assert.Equal(JsonValueKind.Null, state.GetProperty("traces").ValueKind);
+    }
+
+    [Fact]
     public async Task Without_an_answer_the_last_state_and_its_time_stay()
     {
         await using var host = await setup.StartAsync();

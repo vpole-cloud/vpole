@@ -20,6 +20,7 @@ public sealed class TelemetryBindingViews(
     EffectiveTelemetryReads effective,
     TelemetryDestinationReads destinations,
     TelemetryDeliveryReads deliveries,
+    BindableTelemetryResources bindable,
     IGitOpsMutations git,
     ITenantPermissionEvaluator permissions
 )
@@ -35,24 +36,34 @@ public sealed class TelemetryBindingViews(
             tenantId,
             [new RegisteredResourceIdentity(ResourceTypeId.Create(resourceType), resourceId)],
             ct)).SingleOrDefault();
+        var canSend = bindable.SignalsOf(resourceType);
         return telemetry is null
             ? null
             : new ResourceTelemetryDto(
                 resourceType,
                 resourceId,
+                canSend.ToDto(),
                 telemetry.Binding is { } binding ? await BindingAsync(binding, ct) : null,
-                await EffectiveAsync(tenantId, telemetry.Effective, ct),
+                await EffectiveAsync(tenantId, telemetry.Effective, canSend, ct),
                 await deliveries.LoadDroppedAsync(tenantId, resourceId, ct));
     }
 
-    public async Task<TelemetryGroupDefaultDto> FromAsync(TelemetryGroupDefault groupDefault, CancellationToken ct) =>
-        new(
+    public async Task<TelemetryGroupDefaultDto> FromAsync(TelemetryGroupDefault groupDefault, CancellationToken ct)
+    {
+        var (destination, state) = await StateAsync(
+            groupDefault.TenantId,
+            groupDefault.Delivery.DestinationId,
+            groupDefault.Delivery.Signals,
+            ct);
+        return new TelemetryGroupDefaultDto(
             groupDefault.ResourceGroupId,
-            await ReferenceAsync(groupDefault.TenantId, groupDefault.Delivery.DestinationId, ct),
+            destination,
             groupDefault.Delivery.Signals.ToDto(),
+            state,
             groupDefault.Revision,
             groupDefault.Timestamps.CreatedAtUtc,
             groupDefault.Timestamps.UpdatedAtUtc);
+    }
 
     private async Task<TelemetryBindingDto> BindingAsync(TelemetryBinding binding, CancellationToken ct) => new(
         binding.Delivery switch
@@ -72,11 +83,13 @@ public sealed class TelemetryBindingViews(
     private async Task<EffectiveTelemetryDto> EffectiveAsync(
         string tenantId,
         EffectiveTelemetry telemetry,
+        TelemetrySignals canSend,
         CancellationToken ct) => telemetry switch
     {
         EffectiveDelivery(var delivery, var fromGroupDefault) => await DeliveredAsync(
             tenantId,
             delivery,
+            canSend,
             fromGroupDefault ? TelemetryDeliverySourceDto.ResourceGroup : TelemetryDeliverySourceDto.Resource,
             ct),
         EffectiveOptOut => new EffectiveOptedOutDto(),
@@ -86,16 +99,28 @@ public sealed class TelemetryBindingViews(
     private async Task<EffectiveDeliveredDto> DeliveredAsync(
         string tenantId,
         DestinationDelivery delivery,
+        TelemetrySignals canSend,
         TelemetryDeliverySourceDto source,
         CancellationToken ct)
     {
-        var destination = await ReferenceAsync(tenantId, delivery.DestinationId, ct);
-        var state = await deliveries.LoadAsync(tenantId, delivery, ct);
-        return new EffectiveDeliveredDto(
-            destination,
-            delivery.Signals.ToDto(),
-            source,
-            destination.Visible ? state : state.WithoutReason());
+        // Signals of others at the same destination say nothing about this resource.
+        var (destination, state) = await StateAsync(
+            tenantId,
+            delivery.DestinationId,
+            delivery.Signals.And(canSend),
+            ct);
+        return new EffectiveDeliveredDto(destination, delivery.Signals.ToDto(), source, state);
+    }
+
+    private async Task<(TelemetryDestinationReferenceDto Destination, TelemetryDeliveryStateDto State)> StateAsync(
+        string tenantId,
+        string destinationId,
+        TelemetrySignals signals,
+        CancellationToken ct)
+    {
+        var destination = await ReferenceAsync(tenantId, destinationId, ct);
+        var state = await deliveries.LoadAsync(tenantId, destinationId, signals, ct);
+        return (destination, destination.Visible ? state : state.WithoutReason());
     }
 
     private async Task<TelemetryDestinationReferenceDto> ReferenceAsync(
