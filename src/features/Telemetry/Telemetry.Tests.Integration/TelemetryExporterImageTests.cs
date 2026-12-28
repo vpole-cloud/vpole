@@ -269,12 +269,18 @@ public sealed class TelemetryExporterImageTests
         await container.StartAsync(ct);
         await ShellAsync("printf 'search a.svc.cluster.example\\nnameserver 127.0.0.1\\n' > /etc/resolv.conf");
 
-        // Without DNS a closed port proves nothing.
-        Assert.Equal((143, "Waiting: the DNS server does not answer."), await WaitAsync(6));
+        // Without a working nc every address looks closed.
+        await ShellAsync("mkdir /broken && printf '#!/bin/sh\\nexit 1\\n' > /broken/nc && chmod +x /broken/nc");
+        Assert.Equal(
+            (1, "Failed: nc of this image cannot open a connection."),
+            await WaitAsync(30, "PATH=/broken:$PATH "));
+
+        // Without DNS a closed port proves nothing. The signal of timeout ends the script through its own handler.
+        Assert.Equal((1, "Waiting: the DNS server does not answer."), await WaitAsync(6));
 
         // It never closes.
         await ShellAsync("dnsd -c /dns.conf >/dev/null 2>&1 & nc -lk -p 6443 -e true >/dev/null 2>&1 & sleep 1");
-        Assert.Equal((143, "Waiting: the API server is still reachable."), await WaitAsync(6));
+        Assert.Equal((1, "Waiting: the API server is still reachable."), await WaitAsync(6));
 
         // It closes while the pod waits.
         await ShellAsync("(sleep 3; killall nc) >/dev/null 2>&1 &");

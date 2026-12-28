@@ -204,7 +204,6 @@ public sealed partial class TelemetryCollectorKubernetesTests
             ct);
         Record(Fact.RequestsAfterLostNode, afterLoss.Count(KeptToken) - replaced.Count(KeptToken));
         Assert.Equal(replaced.Count(RedirectedToken), afterLoss.Count(RedirectedToken));
-        Assert.Equal(0, afterLoss.Count(ClosedToken) + afterLoss.Count(RedirectedToClosedToken));
 
         // Without the network source the exporter does not run, and nothing keeps the credentials.
         target = target with
@@ -219,7 +218,12 @@ public sealed partial class TelemetryCollectorKubernetesTests
         await WaitForNoPodsAsync(export, ct);
         Assert.False(await AnySecretContainsAsync(export, KeptToken, ct));
 
-        // At the end, so that one run on a cluster shows the result of every step.
+        // At the end, so that one run on a cluster shows the result of every step. An address that answers gives no error,
+        // so the last count includes the time in which the errors were read.
+        var end = await ReadEndpointsAsync(endpoints, ct);
+        arrived = end.Count(ClosedToken) + end.Count(RedirectedToClosedToken);
+        Record(Fact.RequestsToClosedAddresses, arrived);
+        Assert.Equal(0, arrived);
         AssertNeverConnected(errors, closedRoutes.Length);
         AssertNeverConnected(laterErrors, closedRoutes.Length);
     }
@@ -618,7 +622,8 @@ public sealed partial class TelemetryCollectorKubernetesTests
 
     /// <summary>
     ///     What the exporter says about the closed destinations, when it has tried each of them or the test has waited long
-    ///     enough. It names the last address that it called, also after a redirect.
+    ///     enough. A connection that failed names the last address, also after a redirect. A timeout names only the first
+    ///     one, so it does not show that the redirect was followed.
     /// </summary>
     private async Task<IReadOnlyList<ClosedError>> ReadClosedErrorsAsync(
         string namespaceName,
@@ -725,8 +730,9 @@ public sealed partial class TelemetryCollectorKubernetesTests
 
     /// <summary>
     ///     The texts of <see cref="ConnectionErrors.NotOpened" /> and <see cref="ConnectionErrors.Timeout" /> are exactly
-    ///     those that the pinned collector image gave for an address that is refused, not routed or dropped, also after a
-    ///     redirect. They begin with "failed to make an HTTP request", so these words are no sign of an answer.
+    ///     those that the pinned collector image gave for an address that is refused, not routed or dropped. Refused and
+    ///     dropped ones were also tried after a redirect. They begin with "failed to make an HTTP request", so these words
+    ///     are no sign of an answer.
     /// </summary>
     private static ConnectionErrors Kind(string error) => error switch
     {
