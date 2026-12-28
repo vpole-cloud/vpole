@@ -118,7 +118,7 @@ for (const [old, current, heading] of [
   ['builds', 'deployments', 'Create the service'],
   ['releases', 'deployments', 'Create the service'],
   ['operations', 'deployments', 'Create the service'],
-  ['dependencies', 'connections', 'Application dependencies'],
+  ['dependencies', 'connections', 'Connections'],
   ['domains', 'configuration', 'Domains'],
 ] as const)
   test(`the old address /${old} opens ${current}, also after Reload, and Back leaves it`, async ({

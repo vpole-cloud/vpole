@@ -25,7 +25,8 @@ For an address that you give to others, reserve a zone. For example, if the doma
 2. Open the web service and go to its **Configuration** section.
 3. Choose **Add an address**, enter the first part of the address, such as `api`, and choose the zone. Enter `@` to use
    the name of the zone itself.
-4. Choose **Add address**. vPole saves it at once and rolls it out.
+4. Choose **Add address**. vPole saves it at once and rolls it out. If the service waits for its first build, the
+   address comes with that.
 
 Both forms also have a technical name, which vPole suggests for an address. Git declarations use it, and it cannot be
 changed later. A service can have several addresses. The generated one stays.

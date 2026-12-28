@@ -77,25 +77,6 @@
   flex-direction: column;
   gap: var(--space-5);
 }
-.dependency-workflow {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-.dependency-connection {
-  padding-block: var(--space-4);
-  border-bottom: 1px solid var(--color-line);
-}
-.dependency-reference {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  gap: var(--space-4);
-  align-items: end;
-  padding-block: var(--space-4);
-}
-.dependency-host {
-  overflow-wrap: anywhere;
-}
 .database-form legend {
   padding: 0 var(--space-2);
   font-weight: 600;
@@ -592,10 +573,6 @@
 }
 #domain-zones-workspace .ui-page-header h1 {
   overflow-wrap: anywhere;
-}
-.web-service-domains {
-  display: grid;
-  gap: var(--space-4);
 }
 .ui-page-header p {
   color: var(--color-text-soft);

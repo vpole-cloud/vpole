@@ -51,6 +51,13 @@ export interface SecretUsage {
   affectedDeploymentIds: string[]
 }
 
+/** A Secret that one resource may use, with the state of its copies for that resource. */
+export interface ConsumerSecretBinding {
+  secret: SecretMetadata
+  binding: SecretUsage['binding']
+  projections: SecretProjection[]
+}
+
 export interface SecretProjection {
   resourceDeploymentId: string
   bindingId: string

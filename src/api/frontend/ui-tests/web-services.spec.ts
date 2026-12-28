@@ -3,6 +3,7 @@
 
 import type { Page } from '@playwright/test'
 import type { Tenant } from '../src/types'
+import { connectionsOf, network } from './support/connections'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
 import {
@@ -14,15 +15,8 @@ import {
   namesSection,
   useTheme,
 } from './support/layout'
-import {
-  registration,
-  resourceGroup,
-  running,
-  serviceChange,
-  serviceWorkspace,
-  webService,
-} from './support/resources'
-import { secretUsage, tenantSecret } from './support/secrets'
+import { resourceGroup, serviceChange, serviceWorkspace, webService } from './support/resources'
+import { tenantSecret } from './support/secrets'
 import { ada, alpha, memberOf, page as pageOf } from './support/world'
 
 const services = '/api/v1/web-services'
@@ -57,97 +51,6 @@ test('the inventory lists each service with its state, group and address', async
   await expect(row).toContainText('Private')
   await expect(row.getByTestId('deployment-status')).toBeVisible()
   await expect(page.getByRole('link', { name: 'New service' })).toBeVisible()
-})
-
-test('a connection is created and deleted by name, and a changed one is confirmed again', async ({
-  page,
-  api,
-}) => {
-  const connections = '/api/v1/resource-connections'
-  const cache = { id: 'redis-cache', name: 'orders-cache' }
-  let listed: { id: string; name: string; generation: number }[] = []
-  memberOf(api, alpha)
-  serviceWorkspace(api, applications, [checkout])
-  running(
-    api,
-    'pole/redis',
-    cache,
-    applications.id,
-    [],
-    [
-      {
-        id: 'redis',
-        displayName: 'Redis',
-        protocol: 'redis',
-        transport: 'TCP',
-        port: 6379,
-        configuration: [],
-      },
-    ],
-  )
-  api.on('GET', `${groups}/${applications.id}/resources`, (request) => ({
-    body: pageOf(request, [
-      registration('pole/web-service', checkout),
-      registration('pole/redis', cache),
-    ]),
-  }))
-  api.on('GET', connections, (request) => ({
-    body: pageOf(
-      request,
-      listed.map((item) => ({
-        ...item,
-        sourceResourceType: 'pole/web-service',
-        sourceResourceId: checkout.id,
-        sourceResourceGroupId: applications.id,
-        destinationResourceType: 'pole/redis',
-        destinationResourceId: cache.id,
-        destinationResourceGroupId: applications.id,
-        endpointId: 'redis',
-        status: 'Applied',
-        targets: [],
-        gitOps: null,
-      })),
-    ),
-  }))
-  api.on('POST', connections, () => {
-    listed = [{ id: 'connection-1', name: 'checkout-cache', generation: 1 }]
-    return { status: 202, body: { ...listed[0], endpointId: 'redis', status: 'Pending' } }
-  })
-  api.on('DELETE', `${connections}/checkout-cache`, (request) => {
-    if (request.headers['if-match'] === '"connection-1.2"') {
-      listed = []
-      return { status: 202, body: { id: 'connection-1', generation: 3, status: 'Deleting' } }
-    }
-    listed = [{ ...listed[0], generation: 2 }]
-    return { status: 412, body: { title: 'Connection changed after you read it', status: 412 } }
-  })
-
-  await page.goto(`${catalog}/${checkout.id}/connections`)
-  await page.getByLabel('Destination resource', { exact: true }).selectOption(cache.name)
-  await page.getByLabel('Connection endpoint').selectOption('redis')
-  await page.getByLabel('Connection name').fill('checkout-cache')
-  await page.getByRole('button', { name: 'Create network access' }).click()
-  await page.getByRole('button', { name: 'Disconnect network access' }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'Disconnect network' }).click()
-
-  await expect(dialog).toContainText('changed after you opened it')
-  await dialog.getByRole('button', { name: 'Disconnect network' }).click()
-  await expect(dialog).toHaveCount(0)
-  await expect(page.getByText('No network access declared.')).toBeVisible()
-
-  const [creation] = api.requestsTo('POST', connections)
-  expect(creation.body).toEqual({
-    name: 'checkout-cache',
-    source: { kind: 'WebService', name: 'checkout' },
-    destination: { kind: 'RedisService', name: 'orders-cache' },
-    endpoint: 'redis',
-  })
-  expect(
-    api
-      .requestsTo('DELETE', `${connections}/checkout-cache`)
-      .map((request) => request.headers['if-match']),
-  ).toEqual(['"connection-1.1"', '"connection-1.2"'])
 })
 
 test('a viewer cannot create or delete services', async ({ page, api }) => {
@@ -353,7 +256,7 @@ test.describe('every web service and resource group screen fits desktop and phon
     },
     connections: {
       url: resource('connections'),
-      heading: 'Application dependencies',
+      heading: 'Connections',
     },
     logs: {
       url: resource('logs'),
@@ -541,42 +444,33 @@ test.describe('web service operation, release and dependency states fit desktop 
           buildsIncluded: true,
         }),
     },
-    'failed dependency': {
+    'failed connection': {
       section: 'connections',
-      ready: 'payments-database-connection-for-the-primary-region',
+      ready: 'NetworkPolicyMissingForTheDestinationNamespace',
       arrange: (api) => {
-        api.json('GET', '/api/v1/secrets', { items: [secret], nextCursor: null })
-        running(api, 'pole/postgresql', { id: 'postgres-payments', name: 'payments' }, group.id, [])
-        api.json('GET', `/api/v1/secrets/${secret.id}/usage`, [
-          secretUsage(service, 'PAYMENTS_DATABASE_PASSWORD_FOR_THE_PRIMARY_REGION'),
-        ])
-        api.on('GET', '/api/v1/resource-connections', (request) => ({
-          body: pageOf(request, [
-            {
-              id: 'connection-1',
-              name: 'payments-database-connection-for-the-primary-region',
-              sourceResourceType: 'pole/web-service',
-              sourceResourceId: service.id,
-              sourceResourceGroupId: group.id,
-              destinationResourceType: 'pole/postgresql',
-              destinationResourceId: 'postgres-payments',
-              destinationResourceGroupId: group.id,
-              endpointId: 'primary',
-              status: 'Active',
-              generation: 2,
-              targets: [
-                {
-                  phase: 'Apply',
-                  status: 'Failed',
-                  host: 'postgres-payments.' + 'group-apps-default.'.repeat(3) + 'svc',
-                  port: 5432,
-                  failureCode: 'NetworkPolicyMissingForTheDestinationNamespace',
-                },
-              ],
-              gitOps: null,
-            },
-          ]),
-        }))
+        const to = { id: 'postgres-payments', name: 'payments-database-of-the-primary-region' }
+        connectionsOf(api, group, service, {
+          networks: [
+            network(
+              'network-payments',
+              service,
+              { ...to, group: group.id },
+              {
+                targets: [
+                  {
+                    phase: 'Apply',
+                    status: 'Failed',
+                    host: 'postgres-payments.' + 'group-apps-default.'.repeat(3) + 'svc',
+                    port: 5432,
+                    failureCode: 'NetworkPolicyMissingForTheDestinationNamespace',
+                  },
+                ],
+              },
+            ),
+          ],
+          secrets: [secret],
+          bound: [secret.id],
+        })
       },
     },
   }

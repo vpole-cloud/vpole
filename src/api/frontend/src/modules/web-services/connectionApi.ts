@@ -25,6 +25,22 @@ export function fetchResourceConnections(
   )
 }
 
+/** Every network connection that starts at one service. */
+export async function fetchServiceNetworks(
+  base: string,
+  serviceId: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) {
+  const items: ResourceConnection[] = []
+  for (let page = 1; ; page++) {
+    const next = await fetchResourceConnections(base, serviceId, page, token, tenantId, signal)
+    items.push(...next.items)
+    if (items.length >= next.totalCount || !next.items.length) return items
+  }
+}
+
 /** Names a resource as a manifest does. */
 export interface ResourceReference {
   kind: string

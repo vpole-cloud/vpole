@@ -132,10 +132,12 @@ For example, use `nginxinc/nginx-unprivileged` instead of the stock `nginx` imag
 
 ## Application dependencies
 
-The WebService Connections section exposes three independent persisted steps: a directed network
-connection, an optional Secret binding, and explicitly chosen application environment references.
-Reload reconstructs completed steps. Retrying one step does not undo the others or delete a shared
-database or Secret. Network policy `Applied` and Secret projection `Ready` acknowledge their own
+The Connections section shows what a service uses. A database and its password are one entry there, but three
+independent persisted steps make it work: a directed network connection, a Secret binding and the application
+environment references. No transaction covers them. Each press of "Connect" reads what exists and does only the
+rest, so a repeated press does not create anything twice, and an entry without one of its halves is "Not complete".
+"Disconnect" first saves the service without the variables, then removes the binding and the connection, and never
+deletes the database or the Secret. Network policy `Applied` and Secret projection `Ready` acknowledge their own
 infrastructure operations; application SQL or Redis operations are still needed to prove connectivity.
 
 `Spec.Config.ConnectionEnvironmentReferences` maps application environment names to a logical

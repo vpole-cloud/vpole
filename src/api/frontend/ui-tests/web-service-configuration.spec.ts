@@ -130,6 +130,27 @@ test('one save sends all changes, with the keyboard alone, and names them before
   expect(body).not.toHaveProperty('computeProfileId')
 })
 
+test('a new variable gets the focus also when the page is just drawing something else', async ({
+  page,
+  api,
+}) => {
+  world(api)
+  await page.goto(settingsPage)
+  const add = page.getByRole('button', { name: 'Add variable' })
+  // The first edit marks the section as unsaved. The press comes right after that is drawn.
+  await add.evaluate((button: HTMLElement) => {
+    const sections = document.querySelector('[data-testid="section-links"]')!
+    const observer = new MutationObserver(() => {
+      if (!sections.textContent?.includes('unsaved changes')) return
+      observer.disconnect()
+      button.click()
+    })
+    observer.observe(sections, { childList: true, subtree: true, characterData: true })
+  })
+  await page.getByLabel('Instances').fill('3')
+  await expect(page.getByLabel('Name of the new variable')).toBeFocused()
+})
+
 test('pasted lines become variables, and a name that is taken cannot be saved', async ({
   page,
   api,

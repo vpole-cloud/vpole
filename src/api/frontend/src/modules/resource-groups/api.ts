@@ -72,11 +72,14 @@ export async function fetchResourceGroupResources(
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
+  filter: { search?: string; resourceType?: string } = {},
 ) {
   const query = new URLSearchParams({
     pageNumber: pageNumber.toString(),
     pageSize: pageSize.toString(),
   })
+  if (filter.search?.trim()) query.set('search', filter.search.trim())
+  if (filter.resourceType) query.set('resourceType', filter.resourceType)
 
   return fetchJson<PaginatedResponse<ResourceRegistration>>(
     `${apiBaseUrl}/api/v1/resource-groups/${encodeURIComponent(resourceGroupId)}/resources?${query.toString()}`,

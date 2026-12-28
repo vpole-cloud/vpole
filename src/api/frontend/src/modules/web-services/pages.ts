@@ -8,7 +8,7 @@ export const webServiceSections = [
   { id: 'overview', label: 'Overview' },
   { id: 'deployments', label: 'Deployments', items: true },
   { id: 'logs', label: 'Logs' },
-  { id: 'connections', label: 'Connections' },
+  { id: 'connections', label: 'Connections', items: true },
   { id: 'configuration', label: 'Configuration' },
   { id: 'activity', label: 'Activity' },
 ] as const

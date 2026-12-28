@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
@@ -11,6 +12,7 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Domain;
+using Pole.Features.Secrets.Application.Endpoints;
 using Pole.Features.Secrets.Domain;
 using Pole.Features.Secrets.Migrations;
 using Pole.Tests.Integration.Infrastructure;
@@ -140,6 +142,58 @@ public sealed class ConsumerSecretBindingsApiTests(
         Assert.DoesNotContain("private-name", page.RootElement.GetRawText());
     }
 
+    /// <summary>
+    ///     Every role that may read Secrets may read their consumers today, so no request can show that both are checked.
+    /// </summary>
+    [Fact]
+    public void The_caller_also_needs_to_read_the_consumer()
+    {
+        var consumer = ObjectId.GenerateNewId().ToString();
+        ITenantMultiResourceOperation request = new ListConsumerSecretBindingsRequest(
+            WebService,
+            consumer,
+            null,
+            null,
+            Data.TenantId);
+
+        Assert.Equal(
+            ResourceTarget.Named(WebService, consumer, ResourceAccess.Read, "consumerType"),
+            Assert.Single(request.AdditionalTargets));
+    }
+
+    /// <summary>How the console finds the password of a database without reading every Secret.</summary>
+    [Fact]
+    public async Task The_credentials_of_one_resource_are_found_by_their_owner()
+    {
+        var visible = await InsertGroupAsync("visible");
+        var hidden = await InsertGroupAsync("hidden");
+        const string database = "pole/postgresql";
+        var owner = ObjectId.GenerateNewId().ToString();
+        var concealed = ObjectId.GenerateNewId().ToString();
+        var credential = Manage(NewSecret(visible, "orders-credential"), database, owner);
+        await Secrets.InsertManyAsync(
+        [
+            credential,
+            Manage(NewSecret(visible, "other-credential"), database, ObjectId.GenerateNewId().ToString()),
+            // Two types never share an ID; the type still has to match.
+            Manage(NewSecret(visible, "other-type"), "pole/redis", owner),
+            Manage(NewSecret(hidden, "private-name"), database, concealed),
+            NewSecret(visible, "by-hand"),
+        ]);
+        groupAccess.Grant(Data.TenantId, new Dictionary<string, TenantRole> { [visible.Id] = TenantRole.Viewer });
+
+        var page = await Client.GetFromJsonAsync<SecretPage>(OwnedBy(database, owner));
+        var foreign = await Client.GetFromJsonAsync<SecretPage>(OwnedBy(database, concealed));
+
+        Assert.Equal(credential.Id, Assert.Single(page!.Items).Id);
+        Assert.Empty(foreign!.Items);
+        foreach (var query in new[] { $"ownerId={owner}", $"ownerType={database}", $"ownerType=x&ownerId={owner}" })
+        {
+            using var refused = await Client.GetAsync("/api/v1/secrets/?" + query);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+    }
+
     [Theory]
     [InlineData("pole/not-a-consumer", "", "consumerType")]
     [InlineData("not a type", "", "ConsumerType")]
@@ -166,6 +220,23 @@ public sealed class ConsumerSecretBindingsApiTests(
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode} {body}");
         return JsonDocument.Parse(body);
     }
+
+    private static string OwnedBy(string type, string owner) =>
+        $"/api/v1/secrets/?ownerType={Uri.EscapeDataString(type)}&ownerId={owner}";
+
+    private static Secret Manage(
+        Secret secret,
+        string type,
+        string owner) => secret with
+    {
+        Management = new ProviderManagedSecret(
+            type,
+            owner,
+            "bootstrap",
+            ObjectId.GenerateNewId().ToString(),
+            KubernetesSecretType.BasicAuthentication,
+            ManagedSecretSharing.Shareable),
+    };
 
     private static string Route(string type, string consumer) =>
         $"/api/v1/secret-bindings?consumerType={Uri.EscapeDataString(type)}&consumerId={consumer}";

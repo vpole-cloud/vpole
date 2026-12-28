@@ -17,6 +17,8 @@ export interface ResourceIdentity {
   fragment?: string
   /** The resource group that a creation page starts with. */
   group?: string
+  /** What else the page starts with. */
+  query?: Record<string, string>
 }
 
 export interface AppServices {

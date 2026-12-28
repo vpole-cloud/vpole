@@ -38,10 +38,16 @@ Only connected resources can open the service, unless you choose otherwise in **
 A service reaches a database or another service only through a connection. If the resource is in another group, you need
 the role Member or higher in both groups. In the **Connections** section of the service:
 
-1. Create the network access to the resource.
-2. If the application needs a password, give the service access to the secret that holds it. For a password that vPole
-   created, such as the one of a PostgreSQL database, this needs the role Admin.
-3. Choose the names of the environment variables that receive the address and the password.
+1. Choose **Connect a resource** and select the resource or the secret.
+2. Check the names of the environment variables that receive the address and the password. Empty
+   the field of a value that the application does not need.
+3. Choose **Connect**. vPole opens the network access, gives the service the secret and rolls out the variables.
+
+To share a password that vPole created, such as the one of a PostgreSQL database, you need the role Admin in the group.
+A Member can connect the address, and an Admin adds the password later with **Edit**. **Not complete** in the list
+means that a step is missing: **Finish** does the rest.
+
+A service can use a password only from its own group and isolation scope. From another group it gets the address alone.
 
 Connections to the internet are blocked until you turn on **The application may call addresses on the internet**,
 when you create the service or later in its **Configuration** section.

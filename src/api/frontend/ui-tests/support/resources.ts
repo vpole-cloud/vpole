@@ -366,6 +366,7 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   )
   api.on('GET', '/api/v1/resource-connections', (request) => ({ body: page(request) }))
   api.json('GET', '/api/v1/secrets', { items: [], nextCursor: null })
+  api.json('GET', '/api/v1/secret-bindings', { items: [], nextCursor: null })
   api.json('GET', '/api/v1/domain-zones', [domainZone])
   for (const service of services) {
     api.json('GET', `/api/v1/web-services/${service.id}/hostnames`, [

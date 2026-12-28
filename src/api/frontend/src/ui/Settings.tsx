@@ -72,7 +72,7 @@ export function SaveBar({
   /** Why the changes cannot be saved yet. */
   blocked?: string
   /** Why the last save did not work. */
-  failure?: string
+  failure?: ReactNode
   saveLabel: string
   onDiscard: () => void
 }) {
