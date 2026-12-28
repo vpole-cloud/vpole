@@ -1018,6 +1018,7 @@ public sealed partial class TelemetryCollectorKubernetesTests(
 
         /// <summary>Destinations that deliver after a corrected credential and a moved service.</summary>
         DeliveryStatesAfterChange = 39,
+        ConflictsOfFullTurn = 40,
     }
 
     [Flags]
