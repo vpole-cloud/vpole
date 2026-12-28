@@ -26,7 +26,9 @@ public sealed record ResourcePolicyIdentity(
 /// <param name="PeerTcpPorts">Ports between the pods of this same deployment.</param>
 /// <param name="RequiredDestinations">The workload cannot run without these.</param>
 /// <param name="OptionalDestinations">Opened when the operator has configured them.</param>
-/// <param name="InternetAccess">Opens public addresses, except those the operator has configured.</param>
+/// <param name="InternetAccess">
+///     Opens public addresses, except those the operator has configured and those of the API server.
+/// </param>
 public sealed record ResourceEgressRules(
     ImmutableList<NetworkPort> PeerTcpPorts,
     ImmutableList<string> RequiredDestinations,
@@ -73,10 +75,17 @@ public sealed record ResourceEgressPolicyDestinationUnavailable(
     string Destination
 );
 
+/// <summary>
+///     The policy was left as it was: internet access must exclude the addresses of the API server, and vPole could not
+///     learn them. A later reconciliation can succeed.
+/// </summary>
+public sealed record ResourceEgressPolicyApiServerUnknown;
+
 public union ReconcileResourceEgressPolicyOutcome(
     ResourceEgressPolicyApplied,
     ResourceEgressPolicyNotApplied,
-    ResourceEgressPolicyDestinationUnavailable);
+    ResourceEgressPolicyDestinationUnavailable,
+    ResourceEgressPolicyApiServerUnknown);
 
 public delegate Task<ReconcileResourceEgressPolicyOutcome> ReconcileResourceEgressPolicy(
     ResourceEgressPolicyRequest request,

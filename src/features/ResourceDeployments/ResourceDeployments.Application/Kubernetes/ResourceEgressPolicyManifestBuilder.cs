@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using System.Net;
 using k8s.Models;
 using Pole.Features.Core.Kubernetes;
 using Pole.Features.DeploymentTargets.Contracts;
@@ -15,10 +16,12 @@ internal static class ResourceEgressPolicyManifestBuilder
     /// <param name="identity">The deployment whose pods the policy selects.</param>
     /// <param name="rules">Null builds a policy that allows nothing.</param>
     /// <param name="configured">The current destinations of the deployment target.</param>
+    /// <param name="apiServer">The addresses of the API server, which internet access never opens.</param>
     public static V1NetworkPolicy Build(
         ResourcePolicyIdentity identity,
         ResourceEgressRules? rules,
-        DeploymentTargetNetworkDestinationsDto configured)
+        DeploymentTargetNetworkDestinationsDto configured,
+        IReadOnlyCollection<IPAddress> apiServer)
     {
         var podLabels = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -55,7 +58,7 @@ internal static class ResourceEgressPolicyManifestBuilder
             if (configured.Get(DeploymentTargetNetworkDestinationsDto.ClusterDnsName) is { } dns)
                 egress.Add(DeploymentTargetEgressRules.To(dns, "UDP", "TCP"));
             if (rules.InternetAccess)
-                egress.Add(DeploymentTargetEgressRules.PublicIPv4(configured));
+                egress.Add(DeploymentTargetEgressRules.PublicIPv4(configured, apiServer));
         }
 
         return new V1NetworkPolicy

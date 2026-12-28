@@ -312,7 +312,8 @@ public sealed class ResourceDeploymentDeletionTests(
             lookupTarget,
             baseline,
             new KubernetesResourceEgressPolicyManager(
-                new KubernetesResourcePolicyWriter(loadDeployment, lookupTarget, baseline, provider)).InvokeAsync,
+                new KubernetesResourcePolicyWriter(loadDeployment, lookupTarget, baseline, provider),
+                provider).InvokeAsync,
             new KubernetesResourceIngressPolicyManager(
                 loadDeployment,
                 lookupTarget,

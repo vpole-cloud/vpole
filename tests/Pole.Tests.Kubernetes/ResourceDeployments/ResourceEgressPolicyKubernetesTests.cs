@@ -118,7 +118,8 @@ public sealed class ResourceEgressPolicyKubernetesTests : KubernetesIntegrationT
                     Assert.IsType<Unit>((await baseline.EnsureCreatedAsync(cell, cancellationToken)).Value);
                     return new RuntimeCellIngressBaselineReady();
                 },
-                provider));
+                provider),
+            provider);
         await ApplyAsync(ResourceEgressRules.None);
         await ExpectAsync([], ct);
 

@@ -33,7 +33,9 @@ public sealed class ResourceEgressPolicyTests
         [DeploymentTargetNetworkDestinationsDto.BackupStorageName],
         InternetAccess: false);
 
-    private readonly FakeKubernetesApi _api = new FakeKubernetesApi().AddNamespace(Namespace);
+    private static readonly ResourceEgressRules InternetRules = ResourceEgressRules.None with { InternetAccess = true };
+
+    private readonly FakeKubernetesApi _api = new FakeKubernetesApi().AddNamespace(Namespace).AddNamespace("default");
     private int _setUpReplacements;
     private long _targetRevision = 1;
     private ResourceDeployment _deployment = Deployment();
@@ -154,8 +156,9 @@ public sealed class ResourceEgressPolicyTests
             (DeploymentTargetNetworkDestinationsDto.KubernetesApiName,
                 new DeploymentTargetCidrNetworkDestinationDto(["10.1.2.3/32", "93.184.216.10/32"], [6443])),
             ("cluster-nodes", new DeploymentTargetCidrNetworkDestinationDto(["192.0.0.0/8", "2001:db8::/32"], [22])));
+        SeedApiServer("IPv4", "10.0.0.2");
 
-        await ReconcileAsync(ResourceEgressRules.None with { InternetAccess = true });
+        await ReconcileAsync(InternetRules);
 
         var rule = Assert.Single(Policy().Spec.Egress);
         Assert.Null(rule.Ports);
@@ -174,6 +177,95 @@ public sealed class ResourceEgressPolicyTests
 
         await ReconcileAsync(ResourceEgressRules.None);
         Assert.Empty(Policy().Spec.Egress ?? []);
+    }
+
+    [Fact]
+    public async Task InternetAccess_ExcludesThePublicAddressesOfTheApiServer()
+    {
+        // 93.184.216.10 is already inside a range that the operator lists, and a private address is never open.
+        _destinations = Destinations(
+            ("cluster-nodes", new DeploymentTargetCidrNetworkDestinationDto(["93.184.216.0/24"], [22])));
+        SeedApiServer("IPv4", "8.8.4.4", "8.8.8.8", "93.184.216.10", "10.0.0.2");
+        SeedApiServer("IPv6", "2001:4860:4860::8888");
+
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(InternetRules)).Value);
+
+        Assert.Equal(["8.8.4.4/32", "8.8.8.8/32", "93.184.216.0/24"], ExcludedPublicRanges());
+    }
+
+    [Fact]
+    public async Task ChangedAddressOfTheApiServer_IsExcludedByTheNextCheck()
+    {
+        SeedApiServer("IPv4", "8.8.4.4");
+        await ReconcileAsync(InternetRules);
+        _api.Delete<V1EndpointSlice>("default", "kubernetes-ipv4");
+        SeedApiServer("IPv4", "8.8.8.8");
+
+        await ReconcileAsync(InternetRules);
+        var replacements = Replacements;
+        await ReconcileAsync(InternetRules);
+
+        Assert.Equal(["8.8.8.8/32"], ExcludedPublicRanges());
+        Assert.Equal(replacements, Replacements);
+    }
+
+    [Fact]
+    public async Task ApiServerWithOnlyIPv6_NeedsNoExclusion()
+    {
+        SeedApiServer("IPv6", "2001:4860:4860::8888");
+
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(InternetRules)).Value);
+
+        Assert.Empty(ExcludedPublicRanges());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(null)]
+    public async Task UnknownAddressOfTheApiServer_KeepsTheStoredPolicyAndIsReported(HttpStatusCode? refusal)
+    {
+        SeedApiServer("IPv4", "8.8.4.4");
+        await ReconcileAsync(InternetRules);
+        var replacements = Replacements;
+        if (refusal is { } status)
+            _api.Fail(request => request.Is("list", "endpointslices"), status);
+        else
+            _api.Delete<V1EndpointSlice>("default", "kubernetes-ipv4");
+
+        var outcome = await ReconcileAsync(InternetRules);
+
+        Assert.IsType<ResourceEgressPolicyApiServerUnknown>(outcome.Value);
+        Assert.Equal(["8.8.4.4/32"], ExcludedPublicRanges());
+        Assert.Equal(replacements, Replacements);
+    }
+
+    [Fact]
+    public async Task UnreadableApiServerAddress_NeverOpensANewPolicy()
+    {
+        _api.Fail(request => request.Is("list", "endpointslices"), HttpStatusCode.Forbidden);
+
+        Assert.IsType<ResourceEgressPolicyApiServerUnknown>((await ReconcileAsync(InternetRules)).Value);
+
+        Assert.Null(_api.Get<V1NetworkPolicy>(Namespace, PolicyName));
+    }
+
+    [Fact]
+    public async Task UnavailableKubernetes_IsNotReportedAsAMissingRight()
+    {
+        _api.Fail(request => request.Is("list", "endpointslices"), HttpStatusCode.InternalServerError);
+
+        Assert.False(
+            Assert.IsType<ResourceEgressPolicyNotApplied>((await ReconcileAsync(InternetRules)).Value)
+                .OwnershipConflict);
+    }
+
+    [Fact]
+    public async Task RulesWithoutInternetAccess_DoNotNeedTheAddressOfTheApiServer()
+    {
+        _api.Fail(request => request.Is("list", "endpointslices"), HttpStatusCode.Forbidden);
+
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(DatabaseRules)).Value);
+        Assert.IsType<ResourceEgressPolicyApplied>((await ReconcileAsync(null)).Value);
     }
 
     [Fact]
@@ -587,18 +679,47 @@ public sealed class ResourceEgressPolicyTests
         }
     }
 
+    private void SeedApiServer(string addressType, params string[] addresses) => _api.Seed(
+        new V1EndpointSlice
+        {
+            ApiVersion = "discovery.k8s.io/v1",
+            Kind = "EndpointSlice",
+            Metadata = new V1ObjectMeta
+            {
+                Name = $"kubernetes-{addressType.ToLowerInvariant()}",
+                NamespaceProperty = "default",
+                Labels = new Dictionary<string, string> { ["kubernetes.io/service-name"] = "kubernetes" },
+            },
+            AddressType = addressType,
+            Endpoints = [.. addresses.Select(address => new V1Endpoint { Addresses = [address] })],
+            Ports = [new Discoveryv1EndpointPort { Name = "https", Port = 6443, Protocol = "TCP" }],
+        });
+
+    /// <summary>The exclusions of the internet rule beyond the ranges that are never public.</summary>
+    private IEnumerable<string> ExcludedPublicRanges() => Assert.Single(Assert.Single(Policy().Spec.Egress).To)
+        .IpBlock
+        .Except
+        .Except(
+            DeploymentTargetEgressRules.PublicIPv4(DeploymentTargetNetworkDestinationsDto.None)
+                .To
+                .Single()
+                .IpBlock
+                .Except);
+
     private V1NetworkPolicy Policy() => _api.Get<V1NetworkPolicy>(Namespace, PolicyName)!;
 
     private async Task<ReconcileResourceEgressPolicyOutcome> ReconcileAsync(ResourceEgressRules? rules)
     {
         using var kubernetes = _api.CreateClient();
+        var provider = new FixedClientProvider(kubernetes);
         var subject = new KubernetesResourceEgressPolicyManager(
             new KubernetesResourcePolicyWriter(
                 (_, _) => Task.FromResult<ResourceDeployment?>(_deployment),
                 (_, _) => Task.FromResult<LookupDeploymentTargetOutcome>(Target()),
                 (_, _) => Task.FromResult<EnsureRuntimeCellIngressBaselineOutcome>(
                     new RuntimeCellIngressBaselineReady()),
-                new FixedClientProvider(kubernetes)));
+                provider),
+            provider);
         return await subject.InvokeAsync(
             new ResourceEgressPolicyRequest(
                 new ResourcePolicyIdentity(

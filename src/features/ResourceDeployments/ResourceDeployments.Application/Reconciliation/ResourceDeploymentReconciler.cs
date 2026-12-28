@@ -332,6 +332,9 @@ public sealed class ResourceDeploymentReconciler(
             ResourceEgressPolicyDestinationUnavailable missing => ResourceDeploymentAdapterResult.Failed.Create(
                 "NetworkDestinationUnavailable",
                 $"The cluster does not configure the network destination '{missing.Destination}'."),
+            ResourceEgressPolicyApiServerUnknown => ResourceDeploymentAdapterResult.Failed.Create(
+                "KubernetesApiAddressUnavailable",
+                "vPole could not read the address of the Kubernetes API server, which internet access must keep closed."),
         };
 
     private async Task PersistAdapterInfrastructureFailureAsync(

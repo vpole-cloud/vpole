@@ -39,33 +39,48 @@ public static class DeploymentTargetEgressRules
     ///     Every port of public IPv4 addresses. Policies are additive, so addresses the operator lists as destinations
     ///     are excluded here and open only where a rule asks for them. IPv6 stays closed.
     /// </summary>
-    public static V1NetworkPolicyEgressRule PublicIPv4(DeploymentTargetNetworkDestinationsDto configured) => new()
+    /// <param name="configured">The destinations that the operator has listed.</param>
+    /// <param name="closed">Further addresses that stay closed; private ones and IPv6 are closed anyway.</param>
+    public static V1NetworkPolicyEgressRule PublicIPv4(
+        DeploymentTargetNetworkDestinationsDto configured,
+        params IEnumerable<IPAddress> closed)
     {
-        To =
-        [
-            new V1NetworkPolicyPeer
-            {
-                IpBlock = new V1IPBlock
+        var listed = configured.Entries
+            .Values
+            .OfType<DeploymentTargetCidrNetworkDestinationDto>()
+            .SelectMany(destination => destination.Cidrs)
+            .Select(IPNetwork.Parse)
+            .Where(IsPublicIPv4)
+            .ToArray();
+        var excluded = closed.Where(address => address.AddressFamily == AddressFamily.InterNetwork)
+            .Select(address => new IPNetwork(address, prefixLength: 32))
+            .Where(network => IsPublicIPv4(network) && !listed.Any(range => Covers(range, network)))
+            .Concat(listed)
+            .Select(range => range.ToString())
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal);
+        return new V1NetworkPolicyEgressRule
+        {
+            To =
+            [
+                new V1NetworkPolicyPeer
                 {
-                    Cidr = AllIPv4,
-                    Except = NonPublicRanges.Select(range => range.ToString())
-                        .Concat(
-                            configured.Entries
-                                .Values
-                                .OfType<DeploymentTargetCidrNetworkDestinationDto>()
-                                .SelectMany(destination => destination.Cidrs)
-                                .Where(cidr => IsPublicIPv4(IPNetwork.Parse(cidr)))
-                                .Distinct(StringComparer.Ordinal)
-                                .Order(StringComparer.Ordinal))
-                        .ToList(),
+                    IpBlock = new V1IPBlock
+                    {
+                        Cidr = AllIPv4,
+                        Except = NonPublicRanges.Select(range => range.ToString()).Concat(excluded).ToList(),
+                    },
                 },
-            },
-        ],
-    };
+            ],
+        };
+    }
 
     private static bool IsPublicIPv4(IPNetwork network) =>
-        network.BaseAddress.AddressFamily == AddressFamily.InterNetwork && !NonPublicRanges.Any(range =>
-            range.PrefixLength <= network.PrefixLength && range.Contains(network.BaseAddress));
+        network.BaseAddress.AddressFamily == AddressFamily.InterNetwork &&
+        !NonPublicRanges.Any(range => Covers(range, network));
+
+    private static bool Covers(IPNetwork range, IPNetwork network) =>
+        range.PrefixLength <= network.PrefixLength && range.Contains(network.BaseAddress);
 
     public static V1NetworkPolicyEgressRule To(
         DeploymentTargetNetworkDestinationDto destination,
