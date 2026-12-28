@@ -204,6 +204,32 @@ test('a log that follows its end keeps following when its box becomes larger', a
     .toBeLessThan(2)
 })
 
+for (const [change, size] of [
+  ['lower', { width: 1440, height: 420 }],
+  ['narrower', mobile],
+] as const)
+  test(`a reader who scrolls up once after the window became ${change} stays there`, async ({
+    page,
+    api,
+  }) => {
+    const { address, changes } = deploymentsOf(api, 'building')
+    const long = steps(1, 200).map((line, index) => line + ' word'.repeat(index % 60))
+    const log = storedLog(api, changes[0].id, long, false)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${address}/${changes[0].id}`)
+    const output = page.getByRole('log', { name: 'Build log output' })
+    await expect(output).toContainText('Step 200')
+    await page.setViewportSize(size)
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    )
+    // One step, as a short drag of the scrollbar makes it.
+    const left = await output.evaluate((box) => (box.scrollTop -= 60))
+    log.lines.push('the last step')
+    await expect(output).toContainText('the last step')
+    expect(await output.evaluate((box) => box.scrollTop)).toBe(left)
+  })
+
 /** The line at the top of what the reader sees. */
 const topLine = (output: Locator) =>
   output.evaluate((box) => {
