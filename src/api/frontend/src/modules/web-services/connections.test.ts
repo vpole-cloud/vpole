@@ -54,7 +54,7 @@ const secret = (changes: object = {}, binding: object = {}, projection: object |
       managedBy: { resourceType: 'pole/postgresql', resourceId: 'pg-1' },
       ...changes,
     },
-    binding: { id: 'b-1', allDeployments: true, deploymentIds: [], ...binding },
+    binding: { id: 'b-1', name: 'shop-orders', ...binding },
     projections: projection ? [{ health: 'Ready', appliedVersion: 2, ...projection }] : [],
   }) as unknown as ConsumerSecretBinding
 const reads = { networks: [network()], secrets: [secret()], names: new Map(), seesAll: true }
@@ -111,9 +111,8 @@ it.each<[string, Partial<ServiceConnection>]>([
   ['Connecting', { secrets: [secret({}, {}, { appliedVersion: 1 })] }],
   ['Not connected', { secrets: [secret({}, {}, { health: 'Failed' })] }],
   ['Waits for values', { secrets: [secret({ missingValueKeys: ['password'] })] }],
-  ['Not connected', { secrets: [secret({}, { allDeployments: false, deploymentIds: ['other'] })] }],
 ])('is "%s" for %j', (label, changes) => {
-  expect(connectionState(connection(changes), { deploymentId: 'mine' }).label).toBe(label)
+  expect(connectionState(connection(changes)).label).toBe(label)
 })
 
 it('suggests short names, and the name of the resource when they are taken', () => {

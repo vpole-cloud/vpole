@@ -88,13 +88,12 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         var secretId = secret.GetProperty("id").GetString()!;
         await JsonAsync(
             HttpMethod.Post,
-            $"/api/v1/secrets/{secretId}/bindings",
+            $"/api/v1/secrets/{ConsoleAdoptedSecret}/bindings",
             new
             {
-                consumerType = "pole/web-service",
-                consumerId = webId,
-                allDeployments = true,
-                deploymentIds = Array.Empty<string>(),
+                // A manifest adopts a binding only under the name that the binding already has.
+                name = ConsoleAdoptedBinding,
+                consumer = new { kind = "WebService", name = ConsoleAdoptedWeb },
             },
             ct);
         var usage = await JsonAsync(HttpMethod.Get, $"/api/v1/secrets/{secretId}/usage", null, ct);

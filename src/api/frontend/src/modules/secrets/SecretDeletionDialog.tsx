@@ -40,7 +40,7 @@ export function SecretDeletionDialog({
         void mutation
           .run(
             (signal) =>
-              deleteSecret(api.baseUrl, secret.id, origin.credential(), api.tenantId, signal),
+              deleteSecret(api.baseUrl, secret, origin.credential(), api.tenantId, signal),
             async () => {
               navigation.openResource(
                 { resourceTypeId: secretType, resourceId: catalogId },

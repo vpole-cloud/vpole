@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchResourceEndpoints, fetchSecret } from '../../api'
+import { ApiError } from '../../api/transport'
 import { isResourceName, resourceNameRule } from '../../data/resourceName'
 import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
@@ -10,6 +11,7 @@ import { Button, Field, Notice } from '../../ui/components'
 import { Disclosure } from '../../ui/Disclosure'
 import { endpointInterests } from '../operations/endpointRealtime'
 import { fetchResourceCredentials } from '../secrets/api'
+import { accessNameOf } from '../secrets/model'
 import { secretPermissions } from '../secrets/permissions'
 import { secretInterests } from '../secrets/realtime'
 import {
@@ -236,13 +238,19 @@ function ConnectionForm({
   const [edit, setEdit] = useState<{ before: VariableRow[]; rows: VariableRow[] } | null>(null)
   const rows = edit?.rows ?? initialRows()
   const [ownName, setOwnName] = useState<string | null>(null)
+  /** The names that the reader gave to the access to a Secret, by the ID of the Secret. */
+  const [ownAccess, setOwnAccess] = useState<Record<string, string>>({})
   const [moreOpen, setMoreOpen] = useState(false)
   const [tried, setTried] = useState(false)
   // A further endpoint of the same resource is a connection of its own.
   const connectionName =
     ownName ??
     connectionNameOf(service.name, networks.length ? `${name}-${endpointId}` : (name ?? ''))
-  const dirty = edit !== null || ownName !== null || chosenEndpoint !== null
+  const dirty =
+    edit !== null ||
+    ownName !== null ||
+    chosenEndpoint !== null ||
+    Object.keys(ownAccess).length > 0
   const writes = useConnectionWrites(service, { allowed: true, seesAll }, onChanged)
   // A refusal is not read yet while the reader looks at something else, so the form keeps it.
   const state = writes.busy ? 'saving' : dirty || writes.error ? 'dirty' : 'clean'
@@ -265,6 +273,17 @@ function ConnectionForm({
       (isSecret ||
         filled.some(({ source }) => source.from === 'secret' && source.secretId === secret.id)),
   )
+  const accesses = newSecrets.map((secret) => ({
+    id: secret.id,
+    name: secret.name,
+    // The credentials of a resource have long generated names, so the name of the resource says more.
+    accessName:
+      ownAccess[secret.id] ??
+      accessNameOf(
+        service.name,
+        isSecret || usable.length === 1 ? (name ?? '') : `${name}-${secret.name}`,
+      ),
+  }))
   const changesVariables = !sameVariables(before, rows)
   const boundElsewhere =
     Object.keys(service.spec.config.connectionEnvironmentReferences ?? {}).length +
@@ -272,6 +291,7 @@ function ConnectionForm({
     own.size
   const tooMany = boundElsewhere + filled.length > mostBoundVariables
   const nameProblem = opensNetwork && !isResourceName(connectionName) ? resourceNameRule : ''
+  const accessProblem = accesses.some(({ accessName }) => !isResourceName(accessName))
 
   const reason = discovery.resource?.topology.reasonCode
   const obstacle = broken.length
@@ -291,14 +311,17 @@ function ConnectionForm({
         : null
   const nothing = !opensNetwork && !newSecrets.length && !changesVariables
   const failure = writes.error ? connectionRefusal(writes.error) : ''
-  const nameRefused = failure.includes('under More settings')
+  const code = writes.error instanceof ApiError ? writes.error.code : ''
+  const nameRefused = code === 'resource-connections.name-exists'
+  // The Secrets are bound one after another, so the first one without access is the refused one.
+  const accessRefused = code === 'secrets.binding-name-taken'
   const form = useRef<HTMLFormElement>(null)
 
   const submit = () => {
     if (writes.busy || loading || obstacle || !name) return
     setTried(true)
-    if (Object.keys(problems).length || nameProblem || tooMany || nothing) {
-      if (nameProblem) setMoreOpen(true)
+    if (Object.keys(problems).length || nameProblem || accessProblem || tooMany || nothing) {
+      if (nameProblem || accessProblem) setMoreOpen(true)
       requestAnimationFrame(() =>
         form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
       )
@@ -309,7 +332,7 @@ function ConnectionForm({
         resource: { type, id, name },
         endpointId: isSecret ? null : endpointId,
         connectionName,
-        secretIds: newSecrets.map((secret) => secret.id),
+        secrets: accesses,
         before: edit?.before ?? before,
         rows: filled,
       },
@@ -324,7 +347,7 @@ function ConnectionForm({
   const [shownError, setShownError] = useState<unknown>(null)
   if (writes.error !== shownError) {
     setShownError(writes.error)
-    if (nameRefused) setMoreOpen(true)
+    if (nameRefused || accessRefused) setMoreOpen(true)
     // The form goes on from what is saved now.
     if (writes.error instanceof VariablesChanged) setEdit(null)
   }
@@ -473,9 +496,13 @@ function ConnectionForm({
           <Disclosure
             title="More settings"
             closed={
-              opensNetwork
-                ? `The connection is called ${connectionName}.`
-                : 'Give one value a second name.'
+              [
+                opensNetwork && `The connection is called ${connectionName}.`,
+                accesses.length > 0 &&
+                  `The access to the secret is called ${accesses[0].accessName}.`,
+              ]
+                .filter(Boolean)
+                .join(' ') || 'Give one value a second name.'
             }
             open={moreOpen}
             onToggle={setMoreOpen}
@@ -496,6 +523,34 @@ function ConnectionForm({
                 {nameRefused && <span className="field-error">{failure}</span>}
               </Field>
             )}
+            {accesses.map((access, index) => {
+              const refused = accessRefused && index === 0
+              return (
+                <Field
+                  key={access.id}
+                  label={
+                    accesses.length > 1
+                      ? `Name of the access to ${access.name}`
+                      : 'Name of the access to the secret'
+                  }
+                  hint={resourceNameRule}
+                  required
+                >
+                  <input
+                    className="field__control"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={access.accessName}
+                    aria-invalid={refused || !isResourceName(access.accessName)}
+                    onChange={(event) => {
+                      writes.clearError()
+                      setOwnAccess({ ...ownAccess, [access.id]: event.target.value })
+                    }}
+                  />
+                  {refused && <span className="field-error">{failure}</span>}
+                </Field>
+              )
+            })}
             {offers.length > 0 && (
               <Field
                 label="Give one value a second name"

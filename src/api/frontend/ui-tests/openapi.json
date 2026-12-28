@@ -1303,13 +1303,16 @@
             }
           }
         }
-      },
-      "delete": {
+      }
+    },
+    "/api/v1/secrets/{Name}": {
+      "put": {
         "tags": ["Secrets"],
-        "operationId": "DeleteSecret",
+        "description": "Changes the purpose and the keys of the Secret with this name. With If-Match, only the version that a read returned as its ETag is changed; otherwise the answer is 412.",
+        "operationId": "UpdateSecret",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -1320,6 +1323,65 @@
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSecretBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSecretResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Secrets"],
+        "description": "Deletes the Secret with this name and all its values. A Secret that still has bindings is not deleted. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
+        "operationId": "DeleteSecret",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -1332,13 +1394,14 @@
         }
       }
     },
-    "/api/v1/secrets/{Id}/versions": {
-      "post": {
+    "/api/v1/secrets/{Name}/values": {
+      "put": {
         "tags": ["Secrets"],
-        "operationId": "RotateSecret",
+        "description": "Replaces all values of the Secret with this name. If-Match must name the version that a read returned as its ETag, because nobody can read the old values to restore them. Without a version the answer is 428, also for *; when the Secret has changed, it is 412.",
+        "operationId": "SupplySecretValues",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -1352,13 +1415,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RotateSecretBody"
+                "$ref": "#/components/schemas/SupplySecretValuesBody"
               }
             }
           },
@@ -1370,7 +1440,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SecretMetadata"
+                  "$ref": "#/components/schemas/SavedSecretResponse"
                 }
               }
             }
@@ -1378,13 +1448,14 @@
         }
       }
     },
-    "/api/v1/secrets/{Id}/bindings": {
+    "/api/v1/secrets/{Name}/bindings": {
       "post": {
         "tags": ["Secrets"],
+        "description": "Lets a consumer, such as a WebService, use the Secret with this name. Without key mappings the consumer gets every key under its own name. The user needs the write permission for the consumer too. With If-Match, only the version that a read returned as its ETag is changed; otherwise the answer is 412.",
         "operationId": "BindSecret",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -1395,6 +1466,13 @@
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -1416,7 +1494,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SecretMetadata"
+                  "$ref": "#/components/schemas/SavedSecretResponse"
                 }
               }
             }
@@ -1424,13 +1502,14 @@
         }
       }
     },
-    "/api/v1/secrets/{Id}/bindings/{BindingId}": {
+    "/api/v1/secrets/{Name}/bindings/{Binding}": {
       "delete": {
         "tags": ["Secrets"],
-        "operationId": "DetachSecretBinding",
+        "description": "Removes the binding with this name from the Secret, also while a workload uses it. With If-Match, only the version of the Secret that a read returned as its ETag is changed; otherwise the answer is 412.",
+        "operationId": "RemoveSecretBinding",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -1438,7 +1517,7 @@
             }
           },
           {
-            "name": "BindingId",
+            "name": "Binding",
             "in": "path",
             "required": true,
             "schema": {
@@ -1452,18 +1531,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecretMetadata"
-                }
-              }
-            }
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -11489,23 +11568,14 @@
         }
       },
       "BindSecretBody": {
-        "required": ["consumerType", "consumerId", "allDeployments", "deploymentIds"],
+        "required": ["name", "consumer"],
         "type": "object",
         "properties": {
-          "consumerType": {
+          "name": {
             "type": "string"
           },
-          "consumerId": {
-            "type": "string"
-          },
-          "allDeployments": {
-            "type": "boolean"
-          },
-          "deploymentIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+          "consumer": {
+            "$ref": "#/components/schemas/ResourceReference"
           },
           "keyMappings": {
             "type": ["null", "object"],
@@ -19638,23 +19708,6 @@
           }
         }
       },
-      "RotateSecretBody": {
-        "required": ["expectedVersion", "values"],
-        "type": "object",
-        "properties": {
-          "expectedVersion": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": ["integer", "string"],
-            "format": "int64"
-          },
-          "values": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          }
-        }
-      },
       "RunBackupBody": {
         "required": ["idempotencyKey"],
         "type": "object",
@@ -19739,6 +19792,20 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int32"
+          }
+        }
+      },
+      "SavedSecretResponse": {
+        "required": ["id", "revision"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
           }
         }
       },
@@ -19962,18 +20029,13 @@
         }
       },
       "SecretBindingDto": {
-        "required": [
-          "id",
-          "consumerType",
-          "consumerId",
-          "usage",
-          "allDeployments",
-          "deploymentIds",
-          "keyMappings"
-        ],
+        "required": ["id", "name", "consumerType", "consumerId", "usage", "keyMappings"],
         "type": "object",
         "properties": {
           "id": {
+            "type": "string"
+          },
+          "name": {
             "type": "string"
           },
           "consumerType": {
@@ -19984,15 +20046,6 @@
           },
           "usage": {
             "type": "string"
-          },
-          "allDeployments": {
-            "type": "boolean"
-          },
-          "deploymentIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "keyMappings": {
             "type": "object",
@@ -20882,6 +20935,18 @@
           "tenantIds": {
             "type": "array",
             "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SupplySecretValuesBody": {
+        "required": ["values"],
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": ["null", "object"],
+            "additionalProperties": {
               "type": "string"
             }
           }
@@ -22099,6 +22164,21 @@
           },
           "placement": {
             "$ref": "#/components/schemas/PlacementSummaryDto"
+          }
+        }
+      },
+      "UpdateSecretBody": {
+        "required": ["purpose", "keys"],
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

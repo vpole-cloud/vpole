@@ -8,6 +8,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.ResourceGroups.Domain;
 using Pole.Tests.Integration.Infrastructure;
@@ -158,7 +159,7 @@ public abstract class ResourceGroupReadScopeContractTestBase(
             foreach (var route in ReadRoutes(id))
                 await AssertNotFoundAsync(HttpMethod.Get, route);
             foreach (var write in Writes(id))
-                await AssertNotFoundAsync(new HttpMethod(write.Method), write.Route, write.Body);
+                await AssertNotFoundAsync(new HttpMethod(write.Method), write.Route, write.Body, write.IfMatch);
             Assert.Equal(before, await StoredStateAsync(Data.TenantId, id));
         }
     }
@@ -272,9 +273,10 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     protected async Task<string> AssertNotFoundAsync(
         HttpMethod method,
         string route,
-        object? body = null)
+        object? body = null,
+        string? ifMatch = null)
     {
-        using var response = await SendAsync(method, route, body);
+        using var response = await SendAsync(method, route, body, ifMatch);
         var content = await response.Content.ReadAsStringAsync();
         Assert.True(
             response.StatusCode == HttpStatusCode.NotFound,
@@ -284,7 +286,7 @@ public abstract class ResourceGroupReadScopeContractTestBase(
 
     protected async Task AssertForbiddenAsync(GuardedAction action)
     {
-        using var response = await SendAsync(new HttpMethod(action.Method), action.Route, action.Body);
+        using var response = await SendAsync(new HttpMethod(action.Method), action.Route, action.Body, action.IfMatch);
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{action}: {response.StatusCode} {body}");
         Assert.Contains(PermissionRequired, body);
@@ -293,7 +295,7 @@ public abstract class ResourceGroupReadScopeContractTestBase(
 
     private async Task AssertAuthorizedAsync(GuardedAction action)
     {
-        using var response = await SendAsync(new HttpMethod(action.Method), action.Route, action.Body);
+        using var response = await SendAsync(new HttpMethod(action.Method), action.Route, action.Body, action.IfMatch);
         Assert.True(
             response.StatusCode is not (HttpStatusCode.Forbidden or HttpStatusCode.NotFound),
             $"{action}: {response.StatusCode} {await response.Content.ReadAsStringAsync()}");
@@ -302,9 +304,12 @@ public abstract class ResourceGroupReadScopeContractTestBase(
     protected Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string route,
-        object? body)
+        object? body,
+        string? ifMatch = null)
     {
         var request = new HttpRequestMessage(method, route);
+        if (ifMatch is not null)
+            request.Headers.TryAddWithoutValidation(ResourceETag.IfMatch, ifMatch);
         if (body is not null)
             request.Content = JsonContent.Create(body);
         return Client.SendAsync(request);

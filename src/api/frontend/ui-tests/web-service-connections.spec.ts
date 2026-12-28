@@ -114,7 +114,7 @@ const form = (page: Page, name = 'reports-db') =>
 const choose = (page: Page, name: string) => page.getByRole('radio', { name }).check()
 const connections = '/api/v1/resource-connections'
 const service = `/api/v1/web-services/${checkout.id}`
-const bindings = (secret: Secret) => `/api/v1/secrets/${secret.id}/bindings`
+const bindings = (secret: Secret) => `/api/v1/secrets/${secret.name}/bindings`
 type Config = typeof checkout.spec.config
 const savedConfig = (api: FakePoleApi) =>
   api
@@ -207,7 +207,13 @@ test('a second database is connected with the keyboard: network, password and va
     destination: { kind: 'PostgresCluster', name: 'reports-db' },
     endpoint: 'postgres',
   })
-  expect(api.requestsTo('POST', bindings(reportsPassword))).toHaveLength(1)
+  expect(api.requestsTo('POST', bindings(reportsPassword)).map(({ body }) => body)).toEqual([
+    {
+      name: 'checkout-reports-db',
+      consumer: { kind: 'WebService', name: 'checkout' },
+      keyMappings: {},
+    },
+  ])
   const [config] = savedConfig(api)
   expect(config.connectionEnvironmentReferences).toEqual({
     ...checkout.spec.config.connectionEnvironmentReferences,
@@ -264,6 +270,7 @@ test('a name that another connection has can be changed under More settings', as
   )
   await page.goto(`${list}/new?type=pole%2Fpostgresql&resource=${reports.id}`)
   await expect(page.getByText('The connection is called checkout-reports-db.')).toBeVisible()
+  await expect(page.getByText(/The access to the secret is called \S+\./)).toBeVisible()
   const connect = form(page).getByRole('button', { name: 'Connect', exact: true })
   await connect.click()
   const name = form(page).getByLabel('Name of the connection')
@@ -358,7 +365,10 @@ test('"Disconnect" removes the variables first, and a refusal says what is left'
     connectionEnvironmentReferences: {},
     secretEnvironmentReferences: { PAYMENTS_KEY: { secretId: payments.id, key: 'API_KEY' } },
   })
-  expect(api.requestsTo('DELETE', /\/bindings\//)).toHaveLength(1)
+  const removals = api.requestsTo('DELETE', /\/bindings\//)
+  expect(removals.map(({ headers }) => headers['if-match'])).toEqual([
+    expect.stringMatching(/^"[a-z-]+\.1"$/),
+  ])
   const deletions = api.requestsTo('DELETE', new RegExp(connections))
   // Only the connection that the page read is removed.
   expect(deletions.map(({ headers }) => headers['if-match'])).toEqual([
@@ -460,7 +470,7 @@ test('a connection is finished also when the reader looks at the list meanwhile'
   await choose(page, 'reports-db PostgreSQL')
   api.on('POST', bindings(reportsPassword), async () => {
     state.bound.push(reportsPassword.id)
-    return { status: 200, body: reportsPassword, delayMs: 1500 }
+    return { status: 200, body: { id: reportsPassword.id, revision: 2 }, delayMs: 1500 }
   })
   await form(page).getByRole('button', { name: 'Connect', exact: true }).click()
   await expect.poll(() => api.requestsTo('POST', bindings(reportsPassword))).toHaveLength(1)
@@ -482,7 +492,7 @@ test.describe('a page that is left while it connects', () => {
     api.on('POST', bindings(reportsPassword), async () => {
       state.bound.push(reportsPassword.id)
       await answered
-      return { status: 200, body: reportsPassword }
+      return { status: 200, body: { id: reportsPassword.id, revision: 2 } }
     })
     await page.goto(`${list}/new?type=pole%2Fpostgresql&resource=${reports.id}`)
     await form(page).getByRole('button', { name: 'Connect', exact: true }).click()
@@ -1016,4 +1026,34 @@ test('a Secret gives its keys as variables without a network connection', async 
   await expect(row(page, 'payments-key')).toContainText('API_KEY')
   expect(api.requestsTo('POST', connections)).toHaveLength(0)
   expect(api.requestsTo('POST', bindings(payments))).toHaveLength(1)
+})
+
+test('the access to a Secret gets another name when somebody has the proposed one', async ({
+  page,
+  api,
+}) => {
+  const state = world(api, { service: base, networks: [], bound: [] })
+  api.problem('POST', bindings(payments), 409, {
+    code: 'secrets.binding-name-taken',
+    detail: 'Another binding has this name.',
+  })
+  await page.goto(`${list}/new`)
+  await choose(page, 'payments-key Secret')
+  const key = form(page, 'payments-key')
+  await expect(key).toContainText('The access to the secret is called svc-checkout-payments-key.')
+  await key.getByRole('button', { name: 'Connect', exact: true }).click()
+  const name = key.getByLabel('Name of the access to the secret')
+  await expect(name).toHaveAttribute('aria-invalid', 'true')
+  await expect(key).toContainText('Another access has this name.')
+
+  api.on('POST', bindings(payments), () => {
+    state.bound.push(payments.id)
+    return { status: 200, body: { id: payments.id, revision: 2 } }
+  })
+  await name.fill('checkout-payments')
+  await key.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(row(page, 'payments-key')).toContainText('API_KEY')
+  expect(
+    api.requestsTo('POST', bindings(payments)).map(({ body }) => (body as { name: string }).name),
+  ).toEqual(['svc-checkout-payments-key', 'checkout-payments'])
 })

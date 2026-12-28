@@ -106,7 +106,7 @@ export function useServiceConnections(service: WebService, active: boolean) {
         })
       : null
   const moving = known?.connections.some((connection) =>
-    ['info', 'neutral'].includes(connectionState(connection, service.placement).tone),
+    ['info', 'neutral'].includes(connectionState(connection).tone),
   )
   const refresh = async () => {
     await Promise.all([networks.refresh(), secrets.refresh(), named.refresh()])

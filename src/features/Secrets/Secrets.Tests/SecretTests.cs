@@ -8,6 +8,7 @@ using MongoDB.Bson.Serialization;
 using Pole.ASP.Helpers;
 using Pole.Features.Events.Abstractions;
 using Pole.Features.Secrets.Application;
+using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Application.Endpoints;
 using Pole.Features.Secrets.Application.Projections;
 using Pole.Features.Secrets.Contracts;
@@ -16,6 +17,8 @@ using Pole.Features.Secrets.Events;
 using Pole.Features.Secrets.Primitives;
 using Pole.Workloads;
 using Xunit;
+using SupplySecretValues = Pole.Features.Secrets.Application.Commands.SupplySecretValues;
+using SupplySecretValuesValidator = Pole.Features.Secrets.Application.Commands.SupplySecretValuesValidator;
 
 namespace Pole.Features.Secrets.Tests;
 
@@ -330,73 +333,27 @@ public sealed class SecretTests
             Assert.DoesNotContain("Values", json);
         }
 
-        var body = new RotateSecretBody(
-            1,
-            new Dictionary<string, string>
-            {
-                ["password"] = "synthetic-sensitive-value",
-            });
-        Assert.DoesNotContain("synthetic-sensitive-value", body.ToString());
-        Assert.DoesNotContain(
-            "synthetic-sensitive-value",
-            new RotateSecretRequest(
-                ObjectId.GenerateNewId().ToString(),
-                body,
-                "tenant",
-                new CurrentUser("test-user", null)).ToString());
+        var request = new SupplySecretValuesRequest(
+            "name",
+            new SupplySecretValuesBody(new Dictionary<string, string> { ["password"] = "synthetic-sensitive-value" }),
+            "tenant",
+            "\"id.1\"");
+        foreach (var text in new[] { request.Body.ToString(), request.ToString(), request.ToCommand()!.ToString() })
+            Assert.DoesNotContain("synthetic-sensitive-value", text);
     }
 
     [Fact]
     public void ValidatorsRejectBadShapesWithoutEchoingValues()
     {
         var id = ObjectId.GenerateNewId().ToString();
-        var validator = new RotateSecretValidator();
-        var bad = new RotateSecretRequest(
-            id,
-            new RotateSecretBody(
-                0,
-                new Dictionary<string, string>
-                {
-                    ["invalid/key"] = "synthetic-sensitive-value",
-                }),
-            id,
-            new CurrentUser("test-user", null));
-        var errors = validator.Validate(bad);
+        var errors = new SupplySecretValuesValidator().Validate(
+            new SupplySecretValues(
+                id,
+                "name",
+                new SecretValues(new Dictionary<string, string> { ["invalid/key"] = "synthetic-sensitive-value" }),
+                []));
         Assert.False(errors.IsValid);
         Assert.DoesNotContain("synthetic-sensitive-value", string.Join(" ", errors.Errors.Select(x => x.ErrorMessage)));
-        Assert.False(
-            new BindSecretValidator().Validate(
-                    new BindSecretRequest(
-                        id,
-                        new BindSecretBody("pole/web-service", id, true, [id], new Dictionary<string, string>()),
-                        id,
-                        new CurrentUser("test-user", null)))
-                .IsValid);
-        Assert.True(
-            validator.Validate(
-                    new RotateSecretRequest(
-                        id,
-                        new RotateSecretBody(
-                            1,
-                            new Dictionary<string, string>
-                            {
-                                ["password"] = "value",
-                            }),
-                        id,
-                        new CurrentUser("test-user", null)))
-                .IsValid);
-    }
-
-    [Fact]
-    public void DeploymentSelectionRejectsCaseAliasesOfTheSameIdentity()
-    {
-        const string id = "507f1f77bcf86cd799439011";
-        var request = new BindSecretRequest(
-            id,
-            new BindSecretBody("pole/web-service", id, false, [id, id.ToUpperInvariant()]),
-            id,
-            new CurrentUser("test-user", null));
-        Assert.False(new BindSecretValidator().Validate(request).IsValid);
     }
 
     [Fact]

@@ -81,14 +81,11 @@ public sealed partial class GitOpsRepositoryFlowE2ETests
         var value = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         var secret = await JsonAsync(HttpMethod.Get, $"/api/v1/secrets/{ids["Secret"]}", null, ct);
         await JsonAsync(
-            HttpMethod.Post,
-            $"/api/v1/secrets/{ids["Secret"]}/versions",
-            new
-            {
-                expectedVersion = secret.GetProperty("currentVersion").GetInt64(),
-                values = new Dictionary<string, string> { ["password"] = value },
-            },
-            ct);
+            HttpMethod.Put,
+            $"/api/v1/secrets/{secret.GetProperty("name").GetString()}/values",
+            new { values = new Dictionary<string, string> { ["password"] = value } },
+            ct,
+            $"\"{ids["Secret"]}.{secret.GetProperty("revision").GetInt64()}\"");
         var applied = await AppliedAsync(source, commit, ct);
         Assert.Equal(15, applied.GetProperty("inventory").GetProperty("owned").GetInt64());
         Assert.NotEqual(blockedRun, LatestRunId(applied));

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useCallback, useEffect, useState } from 'react'
-import { rotateSecret, SecretApiError } from '../../api'
+import { SecretApiError, supplySecretValues } from '../../api'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
 import { useUnsavedChanges } from '../../shell/useUnsavedChanges'
@@ -58,6 +58,12 @@ export function SecretValues({
   )
 }
 
+const stateOf = ({ revision, currentVersion, keyNames }: SecretMetadata) => ({
+  revision,
+  version: currentVersion,
+  keys: keyNames,
+})
+
 function ReplaceValues({
   secret,
   active,
@@ -68,8 +74,10 @@ function ReplaceValues({
   const { api, notifications } = useAppServices()
   const origin = useSecretScope(secret.resourceGroupId)
   const values = useWriteOnlyValues(secret.keyNames)
-  /** The version whose keys the form started from. */
-  const [base, setBase] = useState({ version: secret.currentVersion, keys: secret.keyNames })
+  /** The state of the secret that the entries were made for. */
+  const [base, setBase] = useState(() => stateOf(secret))
+  /** Whether the secret changed under a draft, but not in its keys or values. */
+  const [followed, setFollowed] = useState(false)
   const [validation, setValidation] = useState('')
   const [confirming, setConfirming] = useState(false)
   const mutation = useScopedMutation(`${origin.writeIdentity}:${secret.id}`)
@@ -99,11 +107,18 @@ function ReplaceValues({
     base.version !== secret.currentVersion || base.keys.join() !== secret.keyNames.join()
   // An untouched form follows the secret; a draft waits for its author.
   if (changed && !dirty && !mutation.busy) {
-    setBase({ version: secret.currentVersion, keys: secret.keyNames })
+    setBase(stateOf(secret))
+    setFollowed(false)
     values.replaceKeys(secret.keyNames)
   }
-  const refused =
-    mutation.error instanceof SecretApiError && mutation.error.code === 'secrets.version-conflict'
+  // Another user or purpose of the secret changes nothing that the entries depend on.
+  if (!changed && base.revision < secret.revision && !mutation.busy) {
+    setBase(stateOf(secret))
+    setFollowed(dirty)
+  }
+  const outdated =
+    mutation.error instanceof SecretApiError && mutation.error.code === 'secrets.version-changed'
+  const refused = outdated && !followed
   // Only a draft can be in conflict; an accepted replacement or five minutes away leave no draft.
   const conflict = dirty && (changed || refused)
   const missing = Boolean(secret.missingValueKeys?.length)
@@ -135,7 +150,8 @@ function ReplaceValues({
             onClick={() =>
               void onRefresh().then((latest) => {
                 if (!latest || !origin.isCurrent()) return
-                setBase({ version: latest.currentVersion, keys: latest.keyNames })
+                setBase(stateOf(latest))
+                setFollowed(false)
                 if (fixedKeys) values.replaceKeys(latest.keyNames)
                 mutation.clearError()
                 setValidation(
@@ -146,6 +162,13 @@ function ReplaceValues({
           >
             Load the current version
           </Button>
+        </Notice>
+      )}
+      {!conflict && followed && dirty && (
+        <Notice>
+          Something else about this secret was changed after you opened this form, for example who
+          may use it. The stored values are the same, and your entries are still here. You can save
+          them.
         </Notice>
       )}
       <form
@@ -167,7 +190,7 @@ function ReplaceValues({
           />
         </fieldset>
         {validation && <Notice tone="warning">{validation}</Notice>}
-        {!conflict && mutation.error instanceof Error && (
+        {!conflict && !(outdated && followed) && mutation.error instanceof Error && (
           <Notice tone="error">{mutation.error.message}</Notice>
         )}
         <div className="row-actions">
@@ -184,29 +207,34 @@ function ReplaceValues({
           onCancel={() => setConfirming(false)}
           onConfirm={() => {
             if (!stillEntered()) return
+            setFollowed(false)
             void mutation
               .run(
                 (signal) =>
-                  rotateSecret(
+                  supplySecretValues(
                     api.baseUrl,
-                    secret.id,
-                    base.version,
+                    { id: secret.id, name: secret.name, revision: base.revision },
                     Object.fromEntries(values.rows.map((row) => [row.key, row.value])),
                     origin.credential(),
                     api.tenantId,
                     signal,
                   ),
-                async (updated) => {
+                async ({ revision }) => {
+                  const keys = values.rows.map((row) => row.key).sort()
+                  // The server accepted the values for exactly this version, so they are the next one.
+                  const version = base.version + 1
                   setConfirming(false)
-                  setBase({ version: updated.currentVersion, keys: updated.keyNames })
-                  values.restart(updated.keyNames)
+                  setBase({ revision, version, keys })
+                  values.restart(keys)
                   await onSaved()
-                  if (origin.isCurrent())
-                    notifications.publish(`Version ${updated.currentVersion} was saved.`)
+                  if (origin.isCurrent()) notifications.publish(`Version ${version} was saved.`)
                 },
               )
-              .catch(() => {
-                if (origin.isCurrent()) setConfirming(false)
+              .catch((failure: unknown) => {
+                if (!origin.isCurrent()) return
+                setConfirming(false)
+                // The current state tells whether the values changed or only something else.
+                if (failure instanceof SecretApiError && failure.status === 412) void onRefresh()
               })
           }}
         >

@@ -6,6 +6,7 @@ using Pole.Features.Core.Multitenancy;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.SeaweedFS.Application.Common;
+using Pole.Features.Secrets.Application;
 using Pole.Features.Secrets.Contracts;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.WebServices.Application.Common;
@@ -112,17 +113,40 @@ public sealed class OperationAccessArchitectureTests
     }
 
     /// <summary>
-    ///     Resource types that are not resource registrations and so can never be a Secret binding consumer. Every other
-    ///     resource type a feature declares may be registered in a group, offered by the console as a consumer and
-    ///     bound, which needs write access to it by name.
+    ///     A binding stays in the group of its Secret and its name often contains the name of the consumer. The usage of
+    ///     a Secret returns that name to every reader of the Secret, so each of them must be able to read the consumer.
+    /// </summary>
+    [Fact]
+    public void Every_reader_of_a_secret_can_read_the_resources_that_use_it()
+    {
+        var consumers = DeclaredResourceTypes().Select(type => Locators.FindNamed(type)!.Named!).ToArray();
+
+        Assert.NotEmpty(consumers);
+        Assert.Equal(TenantPermissionScope.ResourceGroup, Catalog.ScopeOf(SecretsPermissions.Read));
+        Assert.All(
+            consumers,
+            consumer =>
+            {
+                Assert.Equal(TenantPermissionScope.ResourceGroup, Catalog.ScopeOf(consumer.ReadPermission));
+                Assert.All(
+                    Enum.GetValues<TenantRole>().Where(role => Catalog.Grants(role, SecretsPermissions.Read)),
+                    role => Assert.True(
+                        Catalog.Grants(role, consumer.ReadPermission),
+                        $"{role} reads a Secret but not its consumer '{consumer.Name}'."));
+            });
+    }
+
+    /// <summary>
+    ///     Resource types that are not resource registrations. Every other resource type a feature declares may be
+    ///     registered in a group, and a request can then name it by its type or kind.
     /// </summary>
     private static readonly string[] NotRegistrableResourceTypes = [];
 
     /// <summary>
-    ///     The console offers every registered resource of the Secret's group as a binding consumer, and bind and
-    ///     detach target that consumer by its type name. Production code registers resources only under a resource
-    ///     type it declares as a static <see cref="Pole.Workloads.ResourceTypeId" /> member, so every such type needs
-    ///     a named locator; otherwise a bind the console offers would be rejected as an unknown type.
+    ///     A request can name any registered resource by its type or kind, such as the end of a connection or the
+    ///     consumer of a Secret. Production code registers resources only under a resource type it declares as a static
+    ///     <see cref="Pole.Workloads.ResourceTypeId" /> member, so every such type needs a named locator; otherwise the
+    ///     request would be rejected as an unknown type.
     /// </summary>
     [Fact]
     public void Every_declared_resource_type_has_a_named_resource_group_locator()

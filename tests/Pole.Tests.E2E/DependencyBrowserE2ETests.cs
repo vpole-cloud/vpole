@@ -236,27 +236,15 @@ public sealed class DependencyBrowserE2ETests(
             await WaitProbeAsync(groupId, appName, "MissingConfiguration", "ConnectionRejected", ct);
 
             // A connection that stopped halfway: the password is shared and used, and the network is still closed.
+            var bindings = $"/api/v1/secrets/{Text(credential, "name")}/bindings";
             await SendAsync(
                 HttpMethod.Post,
-                $"/api/v1/secrets/{secretId}/bindings",
-                new
-                {
-                    consumerType = "pole/web-service",
-                    consumerId = appId,
-                    allDeployments = true,
-                    deploymentIds = Array.Empty<string>(),
-                    keyMappings = new { },
-                },
+                bindings,
+                new { name = appName, consumer = new { kind = "WebService", name = appName } },
                 ct);
-            var shared = await SendAsync(HttpMethod.Get, $"/api/v1/secrets/{secretId}/usage", null, ct);
-            var bindingId = Text(
-                shared.EnumerateArray()
-                    .Select(item => item.GetProperty("binding"))
-                    .Single(item => Text(item, "consumerId") == appId),
-                "id");
             resources.Defer(
                 "detach dependency credential sharing",
-                cleanup => DeleteIfPresentAsync($"/api/v1/secrets/{secretId}/bindings/{bindingId}", cleanup));
+                cleanup => DeleteIfPresentAsync($"{bindings}/{appName}", cleanup));
             await UpdateConfigurationAsync(
                 appId,
                 config => config["secretEnvironmentReferences"] = new JsonObject

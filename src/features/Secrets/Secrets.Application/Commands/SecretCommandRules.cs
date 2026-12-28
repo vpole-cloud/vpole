@@ -6,7 +6,7 @@ using FluentValidation;
 using Pole.Features.Secrets.Application.Declarations;
 using Pole.Features.Secrets.Application.Values;
 using Pole.Features.Secrets.Contracts;
-using Pole.Workloads;
+using Pole.Features.Secrets.Domain;
 
 namespace Pole.Features.Secrets.Application.Commands;
 
@@ -18,11 +18,10 @@ internal static class SecretCommandRules
 
     private const string KeyRule = "letters, digits, underscores, hyphens and dots";
 
-    public static void NewSecretName<T>(this IRuleBuilderInitial<T, string> name) => name
-        .Must(ResourceTechnicalName.IsValid)
+    public static void NewSecretName<T>(this IRuleBuilderInitial<T, string> name) => name.Must(SecretName.IsValid)
         .WithMessage(
             "Name must start with a lowercase letter, end with a letter or digit, and contain only lowercase " +
-            $"letters, digits and hyphens (at most {ResourceTechnicalName.MaximumLength} characters).");
+            $"letters, digits and hyphens (at most {SecretName.MaximumLength} characters).");
 
     public static void SecretPurpose<T>(this IRuleBuilderInitial<T, string> purpose) => purpose
         .Must(value => value is { Length: <= SecretDeclarationRules.MaximumPurposeLength })

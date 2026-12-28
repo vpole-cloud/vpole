@@ -471,8 +471,8 @@ id, access | permission)` when the server chooses a named type: another feature'
   blames a request field. A named type resolves through the registry of named locators, keyed by the stable
   resource type (`pole/web-service`, `pole/function-app`, `pole/postgresql`, `pole/redis`, `pole/seaweedfs`,
   `pole/backup-destination`, `pole/secret`, `pole/resource-connection`, `pole/telemetry-destination`); `ResourceAccess.Read`/`Write` maps
-  to the read/write permission the type registers. Every resource type a feature declares registers a name, because the console offers any
-  registered resource of a Secret's group as a binding consumer.
+  to the read/write permission the type registers. Every resource type a feature declares registers a name, because a
+  request can name any of them by its type or kind, such as the end of a connection or the consumer of a Secret.
 - `ITenantStoredTargetsOperation` marks targets that only stored data identifies, such as the consumer
   of the binding a detach names. Its `IStoredResourceTargets<TOperation>` resolver, registered with
   `AddStoredResourceTargets<TOperation, TResolver>()`, runs after the primary target passed and may load

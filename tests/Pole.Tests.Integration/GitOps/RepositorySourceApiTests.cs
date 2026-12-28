@@ -398,13 +398,7 @@ public sealed class RepositorySourceApiCoreTests(
             .GetCollection<Secret>("Secrets")
             .Find(item => item.TenantId == Data.TenantId)
             .SingleAsync();
-        using var supplied = await Client.PostAsJsonAsync(
-            $"/api/v1/secrets/{secret.Id}/versions",
-            new
-            {
-                expectedVersion = 0,
-                values = new Dictionary<string, string> { ["API_TOKEN"] = "synthetic-secret" },
-            });
+        using var supplied = await Client.SupplySecretValuesAsync(secret.Id, ("API_TOKEN", "synthetic-secret"));
         Assert.Equal(HttpStatusCode.OK, supplied.StatusCode);
         var nextCommit = repository.Publish("repo", DeclarativePipelineTestBase.Snapshot("2"));
         var readCount = repository.ReadCommits.Count;
@@ -548,9 +542,7 @@ public sealed class RepositorySourceApiCoreTests(
             .GetCollection<Secret>("Secrets")
             .Find(Builders<Secret>.Filter.Eq(item => item.TenantId, Data.TenantId))
             .SingleAsync();
-        using var supplied = await Client.PostAsJsonAsync(
-            $"/api/v1/secrets/{secret.Id}/versions",
-            new { expectedVersion = 0, values = new Dictionary<string, string> { ["API_TOKEN"] = "" } });
+        using var supplied = await Client.SupplySecretValuesAsync(secret.Id, ("API_TOKEN", ""));
         Assert.Equal(HttpStatusCode.OK, supplied.StatusCode);
         using var resumed = await Retry(source.Id);
         Assert.Equal(HttpStatusCode.Accepted, resumed.StatusCode);
@@ -720,9 +712,7 @@ public sealed class RepositorySourceApiCoreGlobalTests(
             .GetCollection<Secret>("Secrets")
             .Find(Builders<Secret>.Filter.Empty)
             .SingleAsync();
-        using var supplied = await Client.PostAsJsonAsync(
-            $"/api/v1/secrets/{secret.Id}/versions",
-            new { expectedVersion = 0, values = new Dictionary<string, string> { ["API_TOKEN"] = "" } });
+        using var supplied = await Client.SupplySecretValuesAsync(secret.Id, ("API_TOKEN", ""));
         Assert.Equal(HttpStatusCode.OK, supplied.StatusCode);
         using var resumed = await Retry(source.Id);
         Assert.Equal(HttpStatusCode.Accepted, resumed.StatusCode);

@@ -38,12 +38,12 @@ export {
   fetchSecrets,
   fetchSecret,
   createSecret,
-  rotateSecret,
+  supplySecretValues,
   deleteSecret,
   fetchSecretUsage,
   fetchSecretProjections,
   bindSecret,
-  detachSecret,
+  removeSecretBinding,
 } from './modules/secrets/api'
 export {
   fetchDomainZones,

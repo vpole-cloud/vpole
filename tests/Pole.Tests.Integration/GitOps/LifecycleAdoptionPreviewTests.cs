@@ -161,6 +161,34 @@ public sealed class LifecycleAdoptionPreviewTests(
         Assert.Equal("SecretBinding", owned.Kind);
     }
 
+    [Fact]
+    public async Task A_binding_with_a_name_is_not_adopted_under_another_one()
+    {
+        await Apply();
+        await Supply();
+        Assert.Equal(RepositoryPipelineStatus.ConfigurationApplied, (await Apply()).Status);
+        await RetainAsManualAsync();
+        var binding = Assert.Single(
+            (await Secrets.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Bindings);
+        Assert.False(binding.HasGeneratedName);
+        var document = JsonNode.Parse(AdoptionManifest("SecretBinding", Snapshot()).Content)!;
+        document["metadata"]!["name"] = "another-name";
+        var adopter = await AdoptionSourceAsync([new ManifestFile("binding.yaml", document.ToJsonString())]);
+
+        var outcome = await Services.GetRequiredService<GitLifecyclePreviews>()
+            .CreateAsync(
+                new CreateLifecyclePreview(
+                    new GitSourceIdentity(adopter.TenantId, adopter.Id),
+                    adopter.Revision,
+                    new GitPreviewAdoption([new GitResourceIdentity("SecretBinding", "another-name", binding.Id)])),
+                default);
+
+        Assert.Equal(new DeclarationIdentityChanged(), Assert.IsType<GitPreviewRejected>(outcome.Value).Failure);
+        Assert.Equal(
+            binding.Name,
+            Assert.Single((await Secrets.Find(item => item.TenantId == Data.TenantId).SingleAsync()).Bindings).Name);
+    }
+
     /// <summary>The name in the manifest belongs to a binding of another Secret, so the adopted one cannot get it.</summary>
     [Fact]
     public async Task A_binding_is_not_adopted_under_the_name_of_another_binding()

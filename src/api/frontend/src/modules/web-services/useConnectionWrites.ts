@@ -6,7 +6,7 @@ import { fetchWebService, updateWebServiceDependencies } from '../../api'
 import { ApiError } from '../../api/transport'
 import { useApiScope } from '../../data/useApiScope'
 import { useAppServices } from '../../shell/AppContext'
-import { bindSecret, detachSecret, fetchConsumerSecretBindings } from '../secrets/api'
+import { bindSecret, fetchConsumerSecretBindings, removeSecretBinding } from '../secrets/api'
 import {
   createResourceConnection,
   deleteResourceConnection,
@@ -32,8 +32,8 @@ export interface ConnectCommand {
   /** The endpoint that the service has to reach, or null for a Secret. */
   endpointId: string | null
   connectionName: string
-  /** The Secrets that the service has to be able to read. */
-  secretIds: readonly string[]
+  /** The Secrets that the service has to be able to read, with the name of its access to each. */
+  secrets: readonly { id: string; name: string; accessName: string }[]
   /** The variables when the form was opened. */
   before: readonly VariableRow[]
   rows: readonly VariableRow[]
@@ -58,6 +58,9 @@ const refusals: Record<string, string> = {
     'The connection was changed at the same moment. Try again.',
   'resource-connections.deletion-conflict':
     'The connection was changed at the same moment. Try again.',
+  'secrets.binding-name-taken':
+    'Another access has this name. Give this one another name under More settings.',
+  'secrets.version-changed': 'The secret was changed at the same moment. Try again.',
   'web-services.update.concurrent-change': 'The service was changed at the same moment. Try again.',
 }
 const missingParts: Record<string, string> = {
@@ -128,7 +131,7 @@ export function useConnectionWrites(
 
   const connect = (command: ConnectCommand, accepted: () => void) => {
     setDone([])
-    const { resource, endpointId, connectionName, secretIds, before, rows } = command
+    const { resource, endpointId, connectionName, before, rows } = command
     return run(async (signal) => {
       const networks = await read.networks(signal)
       let created: string | undefined
@@ -159,18 +162,16 @@ export function useConnectionWrites(
         setDone((steps) => [...steps, 'network'])
       }
       const secrets = await read.secrets(signal)
-      const absent = secretIds.filter(
-        (secretId) => !secrets.some(({ secret }) => secret.id === secretId),
+      const absent = command.secrets.filter(
+        ({ id: secretId }) => !secrets.some(({ secret }) => secret.id === secretId),
       )
-      for (const secretId of absent)
+      for (const { name, accessName } of absent)
         await bindSecret(
           api.baseUrl,
-          secretId,
+          name,
           {
-            consumerType: webServiceType,
-            consumerId: id,
-            allDeployments: true,
-            deploymentIds: [],
+            name: accessName,
+            consumer: { kind: 'WebService', name: service.name },
             keyMappings: {},
           },
           credential(),
@@ -271,7 +272,14 @@ export function useConnectionWrites(
       }
       for (const { secret, binding } of secrets)
         if (parts.secretIds.includes(secret.id))
-          await detachSecret(api.baseUrl, secret.id, binding.id, credential(), api.tenantId, signal)
+          await removeSecretBinding(
+            api.baseUrl,
+            secret,
+            binding.name,
+            credential(),
+            api.tenantId,
+            signal,
+          )
       if (parts.secretIds.length) setDone((steps) => [...steps, 'secret'])
       for (const network of networks)
         if (parts.networkIds.includes(network.id) && network.status !== 'Deleting')
