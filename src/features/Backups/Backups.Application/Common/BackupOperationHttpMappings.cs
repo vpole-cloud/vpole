@@ -26,6 +26,11 @@ public static class BackupOperationHttpMappings
         "backups.policy-changed",
         "Backup policy changed during the request");
 
+    public static HttpProblem MapRestoreNameInvalid(BackupRestoreNameInvalid error) => Problem(
+        422,
+        "backups.invalid-restore-name",
+        error.Rule);
+
     public static HttpProblem MapRestoreStorageTooSmall(BackupRestoreStorageTooSmall _) => Problem(
         422,
         "backups.insufficient-restore-storage",

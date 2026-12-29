@@ -140,7 +140,7 @@ the record implements `IResourceGroupOwned` explicitly, and the group never chan
 stored in `ResourceDeployment`.
 
 `PostgresName` in the Domain is the one name rule of a new cluster: a technical name of at most 30 characters.
-Creation through REST and declarations use it. A restored cluster still takes any name of up to 63 characters.
+Creation through REST, declarations and restores use it.
 
 Provisioning is separate from deletion lifecycle. Manual creation explicitly initializes `Direct` provisioning.
 The declarative construction path initializes `Prepared` with a pinned bootstrap Secret/key and managed credential ID. Prepared clusters cannot produce workload manifests, apply ingress or Secrets,

@@ -26,6 +26,13 @@ internal sealed class TestBackupProvider(
         ? new BackupScheduleAccepted()
         : new BackupRetentionInvalid();
 
+    /// <summary>Longer than the limit of any real provider, so a rule kept outside the provider would differ.</summary>
+    public const int MaximumRestoreNameLength = 80;
+
+    public ValidateBackupRestoreNameOutcome ValidateRestoreName(string name) => name.Length <= MaximumRestoreNameLength
+        ? new BackupRestoreNameAccepted()
+        : new BackupRestoreNameInvalid("Use a shorter test name.");
+
     public IReadOnlyList<BackupCatalogEntry> Catalog { get; set; } = [];
     public BackupServiceSnapshot Service { get; set; } = new("17", 4, 1, 1);
     public RestoreBackupResource? RestoreResource { get; private set; }

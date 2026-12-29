@@ -85,6 +85,31 @@ public sealed class BackupOperationAdmissionTests(
         Assert.Equal(baseline + 4, await outbox.CountDocumentsAsync(_ => true));
     }
 
+    [Fact]
+    public async Task The_provider_decides_the_name_of_a_restored_resource()
+    {
+        await using var host = await setup.StartAsync();
+        using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
+        var policy = await PolicyAsync(host, client);
+        host.Services.GetRequiredService<TestBackupProvider>().Catalog =
+            [new("copy", DateTimeOffset.UtcNow.AddDays(-1))];
+        var operations = mongo.Database.GetCollection<BackupOperation>("BackupOperations");
+
+        using var refused = await RestoreAsync(TestBackupProvider.MaximumRestoreNameLength + 1);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("backups.invalid-restore-name", problem.GetProperty("code").GetString());
+        Assert.Equal("Use a shorter test name.", problem.GetProperty("title").GetString());
+        Assert.Equal(0, await operations.CountDocumentsAsync(_ => true));
+
+        using var accepted = await RestoreAsync(TestBackupProvider.MaximumRestoreNameLength);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+
+        Task<HttpResponseMessage> RestoreAsync(int length) => client.PostAsJsonAsync(
+            Route + "/archives/" + policy.ArchiveId + "/restores",
+            new { idempotencyKey = "restore", name = new string('a', length), backupId = "copy", confirmed = true });
+    }
+
     public static TheoryData<ReadBackupCatalogOutcome, string> CatalogErrors =>
         new()
         {

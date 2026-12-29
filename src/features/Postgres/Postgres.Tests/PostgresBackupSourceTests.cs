@@ -37,6 +37,18 @@ public sealed class PostgresBackupSourceTests
     }
 
     [Fact]
+    public void A_restored_cluster_gets_the_name_rule_of_a_new_one()
+    {
+        IBackupProvider provider = new PostgresBackupProvider(null!, null!, null!);
+        Assert.IsType<BackupRestoreNameAccepted>(
+            provider.ValidateRestoreName(new('a', PostgresName.MaximumLength)).Value);
+        foreach (var refused in new[] { "", "Orders", "orders-", new string('a', PostgresName.MaximumLength + 1) })
+            Assert.Equal(
+                PostgresName.Rule,
+                Assert.IsType<BackupRestoreNameInvalid>(provider.ValidateRestoreName(refused).Value).Rule);
+    }
+
+    [Fact]
     public async Task Describe_preserves_cancellation_instead_of_turning_it_into_a_business_failure()
     {
         using var cancellation = new CancellationTokenSource();

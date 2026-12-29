@@ -3,6 +3,12 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
+import {
+  isResourceName,
+  resourceNameMaximumLength,
+  resourceNamePattern,
+  resourceNameRule,
+} from '../../data/resourceName'
 import { useCluster } from '../../data/useCluster'
 import { useNow } from '../../hooks/useNow'
 import { useAppServices } from '../../shell/AppContext'
@@ -130,7 +136,7 @@ export function RestoreForm({
       ? `The state of ${formatMoment(target)}`
       : `The copy of ${formatMoment(target)}`
   const ready =
-    Boolean(name.trim() && target && base) &&
+    Boolean(target && base) &&
     sizeAccepted &&
     profiles.compute.ready &&
     profiles.storage.ready &&
@@ -147,10 +153,11 @@ export function RestoreForm({
     !profiles.storage.requestedId
   const alive = database.cluster !== null
   const review = () => {
-    if (!ready || !target || !base || cluster.paused) return
+    // The browser explains a name that does not match the pattern of the input.
+    if (!ready || !target || !base || !isResourceName(name) || cluster.paused) return
     const choice = {
       ...(byTime ? { targetTime: target } : { backupId: base.backupId }),
-      name: name.trim(),
+      name,
       confirmed: true,
       ...(size && { storageGiB: Number(size) }),
       ...(profiles.compute.requestedId && { computeProfileId: profiles.compute.requestedId }),
@@ -319,15 +326,17 @@ export function RestoreForm({
           <RequiredFieldsNote />
           <Field
             label="Name"
-            hint={
+            hint={`${resourceNameRule} ${
               alive
                 ? `The data goes into a new database. ${database.name} keeps running and is not changed.`
                 : 'The data goes into a new database.'
-            }
+            }`}
           >
             <input
               className="field__control"
               required
+              maxLength={resourceNameMaximumLength}
+              pattern={resourceNamePattern}
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
@@ -382,7 +391,7 @@ export function RestoreForm({
         <dl className="create-summary">
           <div>
             <dt>New database</dt>
-            <dd>{name.trim() || 'No name yet'}</dd>
+            <dd>{name || 'No name yet'}</dd>
           </div>
           <div>
             <dt>Data</dt>
@@ -405,7 +414,7 @@ export function RestoreForm({
           <Button
             variant="primary"
             type="submit"
-            disabled={writes.busy || cluster.paused || (!ready && Boolean(name.trim()))}
+            disabled={writes.busy || cluster.paused || (!ready && Boolean(name))}
           >
             Restore to a new database
           </Button>

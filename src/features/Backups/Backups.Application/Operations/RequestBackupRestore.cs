@@ -6,6 +6,7 @@ using MongoDB.Driver;
 using Pole.Database;
 using Pole.Features.Backups.Application.Archives;
 using Pole.Features.Backups.Application.Mongo;
+using Pole.Features.Backups.Application.Providers;
 using Pole.Features.Backups.Application.Reconciliation;
 using Pole.Features.Backups.Contracts;
 using Pole.Features.Backups.Domain;
@@ -32,6 +33,7 @@ public union RequestBackupRestoreOutcome(
     BackupOperation,
     BackupArchiveMissing,
     BackupCommandIdempotencyConflict,
+    BackupRestoreNameInvalid,
     BackupRestoreStorageTooSmall,
     DeploymentTargetWorkloadAdmissionError,
     BackupRestoreProfileChoiceRequired,
@@ -51,6 +53,7 @@ public union RequestBackupRestoreOutcome(
 public sealed class RequestBackupRestore(
     IMongoCollection<BackupArchive> archives,
     IMongoCollection<BackupOperation> operations,
+    BackupProviderCatalog providers,
     AdmitDeploymentTargetForWorkload admitTarget,
     CheckBackupRestoreProfiles checkProfiles,
     VerifyBackupRestoreTarget verify,
@@ -70,6 +73,10 @@ public sealed class RequestBackupRestore(
             .SingleOrDefaultAsync(ct);
         if (archive is null)
             return new BackupArchiveMissing();
+        if (providers.Find(archive.ResourceType) is not { } provider)
+            return new BackupSourceUnsupported();
+        if (provider.ValidateRestoreName(command.Name) is BackupRestoreNameInvalid invalid)
+            return invalid;
         if (command.StorageGiB is { } storage && storage < archive.StorageGiB)
             return new BackupRestoreStorageTooSmall();
 

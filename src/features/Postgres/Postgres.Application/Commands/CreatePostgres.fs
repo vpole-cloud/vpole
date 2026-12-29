@@ -57,10 +57,7 @@ type CreatePostgresValidator(settings: PostgresSettings) as this =
         this
             .RuleFor(_.Name)
             .Must(fun name -> PostgresName.IsValid name)
-            .WithMessage(
-                "Name must start with a lowercase letter, end with a letter or digit, and contain only lowercase "
-                + $"letters, digits and hyphens (maximum {PostgresName.MaximumLength} characters)."
-            )
+            .WithMessage(PostgresName.Rule)
         |> ignore
 
         this.RuleFor(_.ResourceGroup).NotEmpty() |> ignore

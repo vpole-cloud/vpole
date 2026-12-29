@@ -216,6 +216,8 @@ public class BackupDeclarationTests
             ? new BackupScheduleAccepted()
             : new BackupRetentionInvalid();
 
+        public ValidateBackupRestoreNameOutcome ValidateRestoreName(string name) => throw new NotSupportedException();
+
         public Task<DescribeBackupSourceOutcome> DescribeAsync(BackupSourceIdentity source, CancellationToken ct) =>
             throw new NotSupportedException();
 

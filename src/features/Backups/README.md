@@ -176,6 +176,10 @@ A caller with `pole/backups.restore` in the selected tenant confirms the archive
 Restore creates a separate PostgreSQL resource on the source DeploymentTarget, subject to placement, storage and quota admission. Its single owner connection string uses the SQL superuser `postgres` and database `postgres`, with a fresh managed password. It also recovers customer databases and roles. The recovered resource starts under manual ownership and can be explicitly adopted by GitOps later
 through preview → adopt without replacing its managed password or recovery origin.
 
+The provider decides which names the new resource can have (`IBackupProvider.ValidateRestoreName`). PostgreSQL applies
+[the rule of a new cluster](../Postgres/README.md#workload-model), and the request returns `422`
+(`backups.invalid-restore-name`) with that rule as its title.
+
 ### Restore profiles
 
 A restore creates a new placement on the retained target, so its compute and storage profiles must be available
