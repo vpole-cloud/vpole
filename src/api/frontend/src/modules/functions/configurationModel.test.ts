@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../api/transport'
 import { changeSetting, withoutSettled } from '../../data/settingsDraft'
 import {
+  alwaysReady,
   changedHandler,
   changeTexts,
   newHandlerItem,
@@ -382,6 +383,21 @@ describe('the compute profile of an older release', () => {
   })
 })
 
+describe('instances that are always ready', () => {
+  it.each([
+    ['0', null, false],
+    ['0', '5', false],
+    ['0', '0', true],
+    ['00', '00', true],
+    ['', '', true],
+    ['3', null, true],
+  ])('%j after %j was typed: %s', (value, typed, always) => {
+    const state = alwaysReady(value, typed)
+    expect(state.always).toBe(always)
+    expect('minInstances' in state.problems).toBe(always && /^0+$/.test(value))
+  })
+})
+
 describe('another trigger for a new handler', () => {
   const fields = readHandler(newHandlerItem({}, '8')[1])
 
@@ -393,6 +409,13 @@ describe('another trigger for a new handler', () => {
 
   it('keeps a number that the reader typed', () => {
     expect(newTrigger({ ...fields, concurrency: '3' }, 'timer', '8')).toEqual({ trigger: 'timer' })
+  })
+
+  it('has one run at a time also when the limit of the function changed before', () => {
+    expect(newTrigger({ ...fields, concurrency: '10' }, 'timer', '20')).toEqual({
+      trigger: 'timer',
+      concurrency: '1',
+    })
   })
 })
 

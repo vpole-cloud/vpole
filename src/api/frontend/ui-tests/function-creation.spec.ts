@@ -274,7 +274,7 @@ test('a taken name or route is said at its field, and another one can be sent', 
 test('a quota and a choice that is gone are said at their fields', async ({ page, api }) => {
   world(api)
   const answers = [
-    refused(409, 'quotas.exceeded', {
+    refused(422, 'quotas.reservation.exceeded', {
       quota: 'WorkloadInstances',
       requested: 5,
       limit: 3,
@@ -286,7 +286,11 @@ test('a quota and a choice that is gone are said at their fields', async ({ page
     refused(400, 'validation', {
       errors: { ResourceGroup: ['This group is gone.'], Tags: ['A tag is too long.'] },
     }),
-    refused(409, 'quotas.exceeded', { quota: 'FunctionAppCount', requested: 1, limit: 2 }),
+    refused(422, 'quotas.reservation.exceeded', {
+      quota: 'FunctionAppCount',
+      requested: 1,
+      limit: 2,
+    }),
   ]
   api.on('POST', post, () => answers.shift()!)
   await fill(page)
@@ -343,6 +347,47 @@ test('an open form asks before it is lost', async ({ page, api }) => {
   await expect(question).toContainText('Your changes in New function will be lost.')
   await question.getByRole('button', { name: 'Discard and continue' }).click()
   await expect(page).toHaveURL('/functions')
+})
+
+test('what is typed stays, also a zero on the way to another number', async ({ page, api }) => {
+  world(api)
+  api.on('POST', post, created)
+  await page.goto('/functions/new')
+  await nameField(page).pressSequentially('re')
+  // A short name is still being typed, so the route that follows it says nothing.
+  await expect(route(page)).toHaveAttribute('aria-invalid', 'false')
+  await fill(page)
+  await page.getByLabel('Max instances').fill('30')
+  await page.getByRole('radio', { name: 'Always ready' }).check()
+  const ready = page.getByLabel('Instances always ready')
+  await ready.fill('10')
+  await ready.press('Home')
+  await page.keyboard.press('Delete')
+  await expect(ready).toHaveAttribute('aria-invalid', 'true')
+  await create(page).click()
+  await expect(ready).toBeFocused()
+  await page.keyboard.press('Home')
+  await page.keyboard.type('2')
+  await expect(ready).toHaveValue('20')
+  await create(page).click()
+  await expect(page).toHaveURL(`/functions/${id}`)
+  expect(api.requestsTo('POST', post).map(({ body }) => body)).toMatchObject([
+    { spec: { scaling: { minInstances: 20, maxInstances: 30 } } },
+  ])
+})
+
+test('changes that were taken back are not asked about', async ({ page, api }) => {
+  world(api)
+  await page.goto('/functions/new')
+  await image(page).fill('x')
+  await image(page).fill('')
+  await page.getByRole('radio', { name: 'Always ready' }).check()
+  await page.getByRole('radio', { name: 'Scale to zero' }).check()
+  await page.getByRole('radio', { name: 'Timer' }).check()
+  await page.getByRole('radio', { name: 'HTTP' }).check()
+  await page.getByRole('link', { name: 'Cancel' }).click()
+  await expect(page).toHaveURL('/functions')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
 test('when the first release does not start, its notice leads to the settings', async ({

@@ -140,7 +140,8 @@ function writtenHandler(fields: HandlerFields): FunctionSpec['handlers'][number]
 
 /**
  * Another trigger for a new handler, with the number of calls or runs at the same time that fits it: a timer
- * normally has one run at a time. A number that the reader typed stays.
+ * normally has one run at a time. Another number that the reader typed stays. The first number counts as not
+ * typed also after another limit, because a timer with ten runs at a time is worse than a number to type again.
  */
 export function newTrigger(
   { trigger: before, concurrency }: HandlerFields,
@@ -148,7 +149,9 @@ export function newTrigger(
   limit: string,
 ): Partial<HandlerFields> {
   const usual = { http: limit, timer: '1' }
-  return { trigger, ...(concurrency === usual[before] && { concurrency: usual[trigger] }) }
+  const untouched =
+    concurrency === usual[before] || (before === 'http' && concurrency === newHandler.concurrency)
+  return { trigger, ...(untouched && { concurrency: usual[trigger] }) }
 }
 
 /** The fields that the page shows for this trigger. */
@@ -358,6 +361,23 @@ function readImage(text: string, knownServer: string) {
     : undefined
 }
 
+const alwaysReadyProblem = 'Use a whole number from 1.'
+/**
+ * Whether instances are always ready. A zero that the reader types is only on the way to another number, so
+ * the field stays and has a problem. `typed` is the last text that came from the field.
+ */
+export function alwaysReady(
+  value: string,
+  typed: string | null,
+): { always: boolean; problems: Record<string, string> } {
+  const isZero = /^0+$/.test(value.trim())
+  const typedZero = isZero && typed === value
+  return {
+    always: !isZero || typedZero,
+    problems: typedZero ? { minInstances: alwaysReadyProblem } : {},
+  }
+}
+
 const greatest = 2 ** 31 - 1
 const isWhole = (text: string, least: number, most = greatest) =>
   /^\d+$/.test(text.trim()) && Number(text) >= least && Number(text) <= most
@@ -399,7 +419,7 @@ function handlerProblems(
     problems.name = 'Another handler has this name.'
   if (!isWhole(fields.concurrency, 1)) problems.concurrency = 'Use a whole number from 1.'
   else if (isWhole(limit, 1) && Number(fields.concurrency) > Number(limit))
-    problems.concurrency = `Use at most ${Number(limit)}, the limit of the whole function under Advanced.`
+    problems.concurrency = `Use at most ${Number(limit)}, the limit of the whole function.`
   if (fields.trigger === 'http') {
     const route = fields.route.trim()
     if (!fields.methods.length) problems.methods = 'Choose at least one method.'
@@ -459,6 +479,8 @@ export function problemsOf(saved: FunctionSettings, changed: FunctionDraft) {
     return false
   }
   const minimum = number('minInstances', 0)
+  // "Scale to zero" is a choice of its own, so the field takes only what is always ready.
+  if (!minimum) problems.minInstances = alwaysReadyProblem
   if (
     number('maxInstances', 1) &&
     minimum &&

@@ -28,6 +28,7 @@ import { computeText } from '../operations/instanceFacts'
 import { createFunction } from './api'
 import {
   advancedSettings,
+  alwaysReady,
   cardsOf,
   chosenProfile,
   handlerItems,
@@ -47,6 +48,7 @@ import {
   firstHandler,
   handlersSummary,
   identityRefusal,
+  isChanged,
   nameProblem,
   newFunctionProblems,
   newSettings,
@@ -86,6 +88,8 @@ function NewFunctionForm() {
   const [tags, setTags] = useState('')
   const [draft, setDraft] = useState(firstDraft)
   const [openHandlers, setOpenHandlers] = useState<ReadonlySet<string>>(new Set([firstHandler]))
+  /** The last text that the reader typed as the number of instances that are always ready. */
+  const [typedMinimum, setTypedMinimum] = useState<string | null>(null)
   /** After the first try to create, a field that is still empty shows its problem too. */
   const [tried, setTried] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -108,7 +112,7 @@ function NewFunctionForm() {
         isolationScopeId ||
         computeId ||
         tags ||
-        draft !== firstDraft,
+        isChanged(draft),
       ),
     'New function',
   )
@@ -127,14 +131,17 @@ function NewFunctionForm() {
   const valueOf = (setting: ScalarName) => draft[setting]?.to ?? newSettings[setting]
 
   const { error } = mutation
-  const problems: Record<string, string> = newFunctionProblems(draft)
+  const minimum = alwaysReady(valueOf('minInstances'), typedMinimum)
+  const problems: Record<string, string> = { ...newFunctionProblems(draft), ...minimum.problems }
   const problemOf = (setting: string, value: string) =>
     (tried || value.trim() ? problems[setting] : undefined) || undefined
   const nameError =
     ((tried || name) && nameProblem(name)) || identityRefusal(error, 'Name') || undefined
   const routeError =
-    // Until the reader gives a route, a problem of the name says enough.
-    ((tried || route) && !(ownRoute === null && nameProblem(name)) && routeProblem(route)) ||
+    // Until the reader gives a route, a problem of the name says enough, and a short name is still being typed.
+    ((tried || (ownRoute ?? '') || route.length > 2) &&
+      !(ownRoute === null && nameProblem(name)) &&
+      routeProblem(route)) ||
     identityRefusal(error, 'FunctionRoute') ||
     undefined
   const wrongIdentity = Boolean(nameProblem(name) || routeProblem(route))
@@ -241,7 +248,10 @@ function NewFunctionForm() {
           inputMode="numeric"
           aria-invalid={Boolean(problem)}
           value={valueOf(setting)}
-          onChange={({ target }) => change(setting, target.value)}
+          onChange={({ target }) => {
+            if (setting === 'minInstances') setTypedMinimum(target.value)
+            change(setting, target.value)
+          }}
         />
         {problem && <span className="field-error">{problem}</span>}
       </Field>
@@ -258,9 +268,9 @@ function NewFunctionForm() {
   // Nothing here is a change of something else, so the cards have no mark.
   const handlers = handlerItems(newSettings, draft).map((item) => ({ ...item, changed: false }))
   const variables = variableItems(newSettings, draft).map((item) => ({ ...item, changed: false }))
-  const always = valueOf('minInstances').trim() !== '0'
+  const { always } = minimum
   const most = valueOf('maxInstances').trim() || '?'
-  const least = (always && valueOf('minInstances').trim()) || '1'
+  const least = (always && !problems.minInstances && valueOf('minInstances').trim()) || '1'
   const profile = compute.resource?.find((item) => item.id === computeProfile)
   const address = `/functions/${route || '…'}`
   const moreText = `${[
@@ -376,7 +386,10 @@ function NewFunctionForm() {
           <ChoiceCards
             label="Without calls"
             value={always ? 'ready' : 'zero'}
-            onChange={(value) => change('minInstances', value === 'zero' ? '0' : '1')}
+            onChange={(value) => {
+              setTypedMinimum(null)
+              change('minInstances', value === 'zero' ? '0' : '1')
+            }}
             choices={[
               {
                 value: 'zero',

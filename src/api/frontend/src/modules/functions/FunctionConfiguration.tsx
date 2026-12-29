@@ -26,6 +26,7 @@ import { resourceDeploymentPermissions } from '../operations/permissions'
 import { updateFunction } from './api'
 import {
   advancedSettings,
+  alwaysReady,
   cardsOf,
   changeTexts,
   chosenProfile,
@@ -177,6 +178,8 @@ function Settings({
   const [openHandlers, setOpenHandlers] = useState<ReadonlySet<string>>(new Set())
   /** After the first try to save, a field that is still empty shows its problem too. */
   const [tried, setTried] = useState(false)
+  /** The last text that the reader typed as the number of instances that are always ready. */
+  const [typedMinimum, setTypedMinimum] = useState<string | null>(null)
   /** Whether the last save was a new attempt with the same settings. */
   const [repeated, setRepeated] = useState(false)
 
@@ -212,7 +215,8 @@ function Settings({
       : `${cpuMillis} mCPU, ${memoryMi} MiB`
   }
 
-  const problems = problemsOf(saved, changed)
+  const minimum = alwaysReady(draft.valueOf('minInstances'), typedMinimum)
+  const problems: Record<string, string> = { ...problemsOf(saved, changed), ...minimum.problems }
   const refusalOf: Partial<Record<string, string>> = {
     compute: gone
       ? 'This profile is not available any more. Select another one.'
@@ -319,6 +323,7 @@ function Settings({
   }
   const restore = (older: FunctionSettings) => {
     mutation.clearError()
+    setTypedMinimum(null)
     for (const [setting, value] of restoredSettings(saved, changed, older, profiles))
       draft.change(setting, value)
   }
@@ -474,10 +479,14 @@ function Settings({
               {canConfigure ? (
                 <Minimum
                   value={draft.valueOf('minInstances')}
+                  always={minimum.always}
                   saved={saved.minInstances}
                   problem={problemOf('minInstances', draft.valueOf('minInstances'))}
                   conflict={conflictOf('minInstances')}
-                  onChange={(value) => change('minInstances', value)}
+                  onChange={(value, typed) => {
+                    setTypedMinimum(typed ? value : null)
+                    change('minInstances', value)
+                  }}
                 />
               ) : (
                 <ReadOnlySetting label="Without calls">
@@ -682,6 +691,7 @@ function Settings({
           onCancel={() => setDiscarding(false)}
           onConfirm={() => {
             draft.discard()
+            setTypedMinimum(null)
             mutation.clearError()
             setTried(false)
             setDiscarding(false)
@@ -704,39 +714,39 @@ const minimumText = (value: string) =>
 /** How many instances run without calls: none, or a number of them. */
 function Minimum({
   value,
+  always,
   saved,
   problem,
   conflict,
   onChange,
 }: {
   value: string
+  always: boolean
   saved: string
   problem?: string
   conflict: ReactNode
-  onChange: (value: string) => void
+  /** `typed` is true for a text of the field, and false for the choice above it. */
+  onChange: (value: string, typed: boolean) => void
 }) {
-  const scalesToZero = value.trim() === '0'
   return (
     <EditedSetting changed={value !== saved}>
       <Field
         label="Without calls"
         note={value !== saved && `was ${minimumText(saved).toLowerCase()}`}
-        hint={
-          scalesToZero ? 'No instance runs. The next call or run waits for a start.' : undefined
-        }
+        hint={always ? undefined : 'No instance runs. The next call or run waits for a start.'}
       >
         <select
           className="field__control"
-          value={scalesToZero ? 'zero' : 'ready'}
+          value={always ? 'ready' : 'zero'}
           onChange={({ target }) =>
-            onChange(target.value === 'zero' ? '0' : saved === '0' ? '1' : saved)
+            onChange(target.value === 'zero' ? '0' : saved === '0' ? '1' : saved, false)
           }
         >
           <option value="zero">Scale to zero</option>
           <option value="ready">Always ready</option>
         </select>
       </Field>
-      {!scalesToZero && (
+      {always && (
         <Field label={scalarLabels.minInstances}>
           <input
             className="field__control"
@@ -744,7 +754,7 @@ function Minimum({
             inputMode="numeric"
             aria-invalid={Boolean(problem)}
             value={value}
-            onChange={({ target }) => onChange(target.value)}
+            onChange={({ target }) => onChange(target.value, true)}
           />
           {problem && <span className="field-error">{problem}</span>}
         </Field>

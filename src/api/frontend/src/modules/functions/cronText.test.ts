@@ -20,9 +20,15 @@ it.each([
 })
 
 // The pauses are not equal, or the rule needs more words than the expression itself.
-it.each(['*/7 * * * *', '0 */5 * * *', '0 9 13 * 1', '0 9 * 1 *', '0,30 9 * * *', '0 3 * *'])(
-  'leaves %s without words instead of a wrong sentence',
-  (schedule) => {
-    expect(cronText(schedule)).toBeUndefined()
-  },
-)
+it.each([
+  '*/7 * * * *',
+  '0 */5 * * *',
+  '0 9 13 * 1',
+  '0 9 * 1 *',
+  '0,30 9 * * *',
+  '0 3 * *',
+  '0 25 * * *',
+  '0 9 32 * *',
+])('leaves %s without words instead of a wrong sentence', (schedule) => {
+  expect(cronText(schedule)).toBeUndefined()
+})

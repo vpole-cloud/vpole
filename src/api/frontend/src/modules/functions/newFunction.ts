@@ -38,6 +38,10 @@ export { change as changeNewFunction }
 /** The form starts with one empty handler, because a function needs one. */
 export const [firstHandler, firstHandlerText] = newHandlerItem({}, newSettings.maxConcurrency)
 export const firstDraft = change({}, firstHandler, firstHandlerText)
+/** Whether the form has something to lose. A change that was taken back is none. */
+export const isChanged = (draft: FunctionDraft) =>
+  Object.keys(draft).length !== Object.keys(firstDraft).length ||
+  Object.entries(firstDraft).some(([setting, edit]) => draft[setting]?.to !== edit!.to)
 
 /** The server's `FunctionRoute`: a DNS label that is not a path of vPole itself. */
 export const longestRoute = 63
