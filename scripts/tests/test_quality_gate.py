@@ -662,22 +662,32 @@ class EvidenceTests(unittest.TestCase):
             gate.run_backend(self.root / output, profile="pr", lane="e2e", shard=shard)
         return projects, calls
 
-    def test_lanes_partition_the_profile_into_fast_integration_and_e2e(self):
+    def test_lanes_partition_each_profile(self):
         projects = ["tests/A.Tests.csproj", "tests/A.Tests.Integration.csproj", "tests/Pole.Tests.Integration.csproj",
-                    "tests/A.Tests.Kubernetes.csproj", "tests/Pole.Tests.E2E.csproj"]
+                    "tests/A.Tests.Kubernetes.csproj", "tests/Pole.Tests.Kubernetes.csproj", "tests/Pole.Tests.E2E.csproj"]
         with patch.object(gate, "test_projects", return_value=projects):
             lanes = {lane: gate.selected_projects("pr", lane=lane) for lane in ("fast", "integration", "e2e")}
-            self.assertEqual({"fast": projects[:2], "integration": [projects[2]], "e2e": [projects[4]]}, lanes)
-            self.assertEqual([projects[0], projects[1], projects[3]], gate.selected_projects("full", lane="fast"))
+            self.assertEqual({"fast": projects[:2], "integration": [projects[2]], "e2e": [projects[5]]}, lanes)
+            for lane in ("kubernetes", "kubernetes-features"):
+                self.assertEqual([], gate.selected_projects("pr", lane=lane))
+            full = {lane: gate.selected_projects("full", lane=lane) for lane in gate.LANES if lane != "all"}
+            self.assertEqual({**lanes, "kubernetes": [projects[4]], "kubernetes-features": [projects[3]]}, full)
             with self.assertRaises(gate.GateError):
                 gate.selected_projects("pr", lane="unknown")
 
-    def test_ci_matrix_runs_pr_lanes_in_parallel_and_full_in_one_job(self):
+    def test_ci_matrix_runs_the_lanes_of_each_profile_in_parallel(self):
         pr = gate.ci_matrix("pr", shards=3)
         self.assertEqual(["fast", "integration", "e2e-1", "e2e-2", "e2e-3"], [job["name"] for job in pr])
         self.assertEqual(["1/3", "2/3", "3/3"], [job["shard"] for job in pr if job["lane"] == "e2e"])
         self.assertIn("--integration-max-parallel-threads 4", pr[1]["args"])
-        self.assertEqual([("all", "1/1", "full")], [(job["lane"], job["shard"], job["profile"]) for job in gate.ci_matrix("full")])
+        self.assertFalse(any(job["lab"] for job in pr))
+        full = gate.ci_matrix("full")
+        self.assertEqual([("fast", "1/1", False), ("integration", "1/1", False), ("kubernetes", "1/1", True),
+                          ("kubernetes-features", "1/1", True), ("e2e", "1/2", True), ("e2e", "2/2", True)],
+                         [(job["lane"], job["shard"], job["lab"]) for job in full])
+        self.assertEqual(["fast", "integration", "kubernetes", "kubernetes-features", "e2e-1", "e2e-2"], [job["name"] for job in full])
+        self.assertEqual({"full"}, {job["profile"] for job in full})
+        self.assertIn("--integration-max-parallel-threads 4", full[1]["args"])
 
     def test_shards_assign_whole_classes_deterministically_and_balance_heavy_ones(self):
         weights = {"Heavy1": 300, "Heavy2": 290, "Mid": 90}.get
@@ -688,8 +698,11 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual([["Heavy1"], ["Heavy2"], ["Mid", "Small1", "Small2"]], shards)
 
     def test_repository_shard_weights_are_valid(self):
-        weight = gate.load_shard_weights()
-        self.assertGreater(weight("Pole.Tests.E2E.RealtimeBrowserE2ETests"), weight("Unknown.Class"))
+        for mode in ("stub", "lab"):
+            weight = gate.load_shard_weights(mode)
+            self.assertGreater(weight("Pole.Tests.E2E.RealtimeBrowserE2ETests"), weight("Unknown.Class"))
+        heavy = "Pole.Tests.E2E.DatabaseBrowserE2ETests"
+        self.assertGreater(gate.load_shard_weights("lab")(heavy), gate.load_shard_weights("stub")(heavy))
 
     def test_class_filter_matches_whole_class_names_only(self):
         self.assertEqual("FullyQualifiedName~A.B.|FullyQualifiedName~A.C+D.", gate.class_filter(["A.C+D", "A.B"]))
@@ -717,6 +730,21 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(["Pole.E2E.Light.B", "Pole.E2E.Other.C"], evidence["planned"])
         self.assertEqual((4, ["Pole.E2E.Heavy.Lab"], "Requires!=DataPlane"),
                          (evidence["listed"], evidence["excluded"], evidence["filter"]))
+
+    def test_full_e2e_shard_runs_every_scenario_of_its_classes_on_the_lab(self):
+        executed = ("Pole.E2E.Heavy.A", "Pole.E2E.Heavy.Lab")
+        projects, calls, execute = self.e2e_fixture(executed=executed, listed=self.SHARDED)
+        with patch.object(gate, "ROOT", self.root), patch.object(gate, "test_projects", return_value=projects), \
+                patch.object(gate, "execute", side_effect=execute), patch.object(gate, "capture_headroom") as headroom, \
+                patch.object(gate, "load_shard_weights", return_value=lambda name: 100 if name.endswith("Heavy") else 1) as weights:
+            gate.run_backend(self.root / "output", profile="full", lane="e2e", shard="1/2")
+        weights.assert_called_once_with("lab")
+        self.assertTrue(all(call.kwargs["include_lab"] for call in headroom.call_args_list))
+        run = calls[-1][1]
+        self.assertEqual("FullyQualifiedName~Pole.E2E.Heavy.", run[run.index("--filter") + 1])
+        evidence = json.loads((self.root / "output" / "backend-manifest.json").read_text())["e2e"]
+        self.assertEqual(("lab", [], list(executed)), (evidence["mode"], evidence["excluded"], evidence["planned"]))
+        self.assertNotIn("filter", evidence)
 
     def test_fast_and_integration_lanes_run_and_check_only_their_own_projects(self):
         projects, calls, execute = self.backend_fixture(names=("A", "Pole.Tests.Integration", "Pole.Tests.E2E"))
@@ -785,6 +813,57 @@ class EvidenceTests(unittest.TestCase):
                     self.write_lanes(receipts, lanes)
                     with self.assertRaisesRegex(gate.GateError, message):
                         gate.check_backend_lanes(receipts, self.root, "pr", shards=2)
+
+    def full_lane_receipts(self):
+        receipts, projects, data = self.lane_receipts()
+        counts = {"total": 1, "passed": 1}
+        for lane, project in (("kubernetes", "tests/Pole.Tests.Kubernetes.csproj"),
+                              ("kubernetes-features", "tests/A.Tests.Kubernetes.csproj")):
+            projects.append(project)
+            data[f"{lane}-1-1"] = {**data["fast-1-1"], "lane": lane, "projects": [project], "tests": {project: counts}}
+        for receipt in data.values():
+            receipt["profile"] = "full"
+            if "e2e" in receipt:
+                receipt["e2e"].update(mode="lab", excluded=[])
+                del receipt["e2e"]["filter"]
+        data["e2e-1-2"]["e2e"]["planned"].append("Pole.E2E.Heavy.Lab")
+        return receipts, projects, data
+
+    def test_full_lane_receipts_must_cover_every_ci_job_and_project_exactly_once(self):
+        receipts, projects, data = self.full_lane_receipts()
+
+        def without(name):
+            return {key: value for key, value in data.items() if key != name}
+
+        def shard(name, **changes):
+            return {**data, name: {**data[name], "e2e": {**data[name]["e2e"], **changes}}}
+
+        everything = {**data["fast-1-1"], "lane": "all", "projects": projects, "tests": {p: {"total": 1, "passed": 1} for p in projects}}
+        repeated = {**data["kubernetes-1-1"], "projects": [projects[3]] * 2}
+        extra = {**data["kubernetes-1-1"], "projects": [projects[3], projects[4]]}
+        broken = {
+            **{f"missing {name}": (without(name), "differ from the full CI jobs") for name in data},
+            "repeated job": ({**data, "again": data["kubernetes-1-1"]}, "differ from the full CI jobs"),
+            "single job of the old form": ({"all": everything}, "differ from the full CI jobs"),
+            "old job beside the new ones": ({**data, "all": everything}, "differ from the full CI jobs"),
+            "other commit": ({**data, "kubernetes-1-1": {**data["kubernetes-1-1"], "head": "other"}}, "different commits"),
+            "pull request receipt": ({**data, "fast-1-1": {**data["fast-1-1"], "profile": "pr"}}, "did not pass the full"),
+            "project repeated in its job": ({**data, "kubernetes-1-1": repeated}, "exactly once"),
+            "project of another job": ({**data, "kubernetes-1-1": extra}, "different project inventory"),
+            "missing scenario": (shard("e2e-1-2", planned=["Pole.E2E.Heavy.A"]), "cover every unexcluded"),
+            "scenario that ran twice": (shard("e2e-2-2", classes=["Pole.E2E.Heavy", "Pole.E2E.Light", "Pole.E2E.Other"],
+                                              planned=["Pole.E2E.Heavy.A", "Pole.E2E.Light.B", "Pole.E2E.Other.C"]), "overlap"),
+            "stub clusters": (shard("e2e-2-2", mode="stub"), "lab cluster mode"),
+            "excluded scenarios": (shard("e2e-2-2", filter="Requires!=DataPlane"), "lab cluster mode"),
+        }
+        with patch.object(gate, "test_projects", return_value=projects):
+            self.write_lanes(receipts, data)
+            gate.check_backend_lanes(receipts, self.root, "full")
+            for case, (lanes, message) in broken.items():
+                with self.subTest(case=case):
+                    self.write_lanes(receipts, lanes)
+                    with self.assertRaisesRegex(gate.GateError, message):
+                        gate.check_backend_lanes(receipts, self.root, "full")
 
     def test_lane_receipt_records_only_a_passed_run_of_its_lane(self):
         _, calls = self.sharded_run("1/2", ("Pole.E2E.Heavy.A",))

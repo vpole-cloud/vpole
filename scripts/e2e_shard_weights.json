@@ -1,20 +1,41 @@
 {
-  "source": "Approximate per-class stub E2E seconds from a pr-profile run; weights only balance CI shards and never select tests.",
+  "source": "Approximate per-class E2E seconds: stub from a pr-profile run, lab from the median of five green full runs; weights only balance CI shards and never select tests.",
   "defaultSeconds": 5,
   "seconds": {
-    "Pole.Tests.E2E.RealtimeBrowserE2ETests": 313,
-    "Pole.Tests.E2E.GitOpsRepositoryFlowE2ETests": 295,
-    "Pole.Tests.E2E.RealtimeProviderBrowserE2ETests": 87,
-    "Pole.Tests.E2E.ReleaseBrowserE2ETests": 58,
-    "Pole.Tests.E2E.BrowserSmokeE2ETests": 37,
-    "Pole.Tests.E2E.TenantAccessRealtimeJourney": 29,
-    "Pole.Tests.E2E.RealtimeObservationBrowserE2ETests": 29,
-    "Pole.Tests.E2E.DatabaseBrowserE2ETests": 22,
-    "Pole.Tests.E2E.PublicServiceBindingsJourney": 18,
-    "Pole.Tests.E2E.HealthBrowserE2ETests": 18,
-    "Pole.Tests.E2E.TenantWorkspaceBrowserE2ETests": 17,
-    "Pole.Tests.E2E.PlaywrightBrowserContainerTests": 16,
-    "Pole.Tests.E2E.TenantInvitationBrowserTests": 15,
-    "Pole.Tests.E2E.MultiClusterWebServiceE2ETests": 10
+    "stub": {
+      "Pole.Tests.E2E.RealtimeBrowserE2ETests": 313,
+      "Pole.Tests.E2E.GitOpsRepositoryFlowE2ETests": 295,
+      "Pole.Tests.E2E.RealtimeProviderBrowserE2ETests": 87,
+      "Pole.Tests.E2E.ReleaseBrowserE2ETests": 58,
+      "Pole.Tests.E2E.BrowserSmokeE2ETests": 37,
+      "Pole.Tests.E2E.TenantAccessRealtimeJourney": 29,
+      "Pole.Tests.E2E.RealtimeObservationBrowserE2ETests": 29,
+      "Pole.Tests.E2E.DatabaseBrowserE2ETests": 22,
+      "Pole.Tests.E2E.PublicServiceBindingsJourney": 18,
+      "Pole.Tests.E2E.HealthBrowserE2ETests": 18,
+      "Pole.Tests.E2E.TenantWorkspaceBrowserE2ETests": 17,
+      "Pole.Tests.E2E.PlaywrightBrowserContainerTests": 16,
+      "Pole.Tests.E2E.TenantInvitationBrowserTests": 15,
+      "Pole.Tests.E2E.MultiClusterWebServiceE2ETests": 10
+    },
+    "lab": {
+      "Pole.Tests.E2E.DatabaseBrowserE2ETests": 1747,
+      "Pole.Tests.E2E.GitOpsRepositoryFlowE2ETests": 569,
+      "Pole.Tests.E2E.RealtimeBrowserE2ETests": 419,
+      "Pole.Tests.E2E.SourceBuildE2ETests": 177,
+      "Pole.Tests.E2E.BrowserSmokeE2ETests": 165,
+      "Pole.Tests.E2E.DependencyBrowserE2ETests": 122,
+      "Pole.Tests.E2E.ReleaseBrowserE2ETests": 92,
+      "Pole.Tests.E2E.RealtimeObservationBrowserE2ETests": 89,
+      "Pole.Tests.E2E.RealtimeProviderBrowserE2ETests": 88,
+      "Pole.Tests.E2E.TenantAccessRealtimeJourney": 83,
+      "Pole.Tests.E2E.RuntimeLogsBrowserE2ETests": 83,
+      "Pole.Tests.E2E.HealthBrowserE2ETests": 59,
+      "Pole.Tests.E2E.PublicServiceBindingsJourney": 50,
+      "Pole.Tests.E2E.MultiClusterWebServiceE2ETests": 44,
+      "Pole.Tests.E2E.TenantWorkspaceBrowserE2ETests": 40,
+      "Pole.Tests.E2E.TenantInvitationBrowserTests": 24,
+      "Pole.Tests.E2E.ResourceGroupRolesJourney": 9
+    }
   }
 }

@@ -81,10 +81,12 @@ E2E_LANES = {"pr": {"mode": "stub", "filter": "Requires!=DataPlane", "excluded":
 
 
 # CI splits one profile into independent jobs. A lane is a disjoint slice of the selected projects;
-# "all" keeps the single-process behavior that local runs and the full CI profile use.
-LANES = ("all", "fast", "integration", "e2e")
+# "all" keeps the single-process behavior of local runs.
+LANES = ("all", "fast", "integration", "kubernetes", "kubernetes-features", "e2e")
+LAB_LANES = ("all", "kubernetes", "kubernetes-features", "e2e")
 CENTRAL_INTEGRATION = "Pole.Tests.Integration"
-CI_E2E_SHARDS = 3
+CENTRAL_KUBERNETES = "Pole.Tests.Kubernetes"
+CI_E2E_SHARDS = {"pr": 3, "full": 2}
 CI_INTEGRATION_MAX_PARALLEL_THREADS = 4
 SHARD_WEIGHTS = ROOT / "scripts" / "e2e_shard_weights.json"
 LANE_RECEIPT = "backend-lane.json"
@@ -103,8 +105,11 @@ def project_group(project):
 
 
 def project_lane(project):
-    if project_group(project) == "e2e":
+    group = project_group(project)
+    if group == "e2e":
         return "e2e"
+    if group == "kubernetes":
+        return "kubernetes" if Path(project).stem == CENTRAL_KUBERNETES else "kubernetes-features"
     return "integration" if Path(project).stem == CENTRAL_INTEGRATION else "fast"
 
 
@@ -115,6 +120,11 @@ def selected_projects(profile, root=ROOT, lane="all"):
         raise GateError(f"Unknown backend lane: {lane}")
     return [project for project in test_projects(root) if project_group(project) in PROFILES[profile]
             and lane in ("all", project_lane(project))]
+
+
+def needs_lab(profile, lane="all"):
+    """Only the full profile uses the Kubernetes lab, and only in lanes with Kubernetes or E2E projects."""
+    return profile == "full" and lane in LAB_LANES
 
 
 NON_BEHAVIORAL = {"documentation", "formatting", "template-format"}
@@ -157,24 +167,25 @@ def parse_shard(value):
     return int(match[1]), int(match[2])
 
 
-def ci_matrix(profile, shards=CI_E2E_SHARDS):
+def ci_matrix(profile, shards=None):
     """The backend CI jobs for a profile; check-backend-lanes requires exactly these receipts."""
-    if profile == "full":
-        return [{"name": "all", "profile": profile, "lane": "all", "shard": "1/1", "args": ""}]
+    shards = shards or CI_E2E_SHARDS[profile]
+    lanes = ["fast", "integration", *(["kubernetes", "kubernetes-features"] if profile == "full" else [])]
+    jobs = [(lane, lane, "1/1") for lane in lanes]
+    jobs += [(f"e2e-{index}", "e2e", f"{index}/{shards}") for index in range(1, shards + 1)]
     threads = f"--integration-max-parallel-threads {CI_INTEGRATION_MAX_PARALLEL_THREADS}"
-    return [{"name": "fast", "profile": profile, "lane": "fast", "shard": "1/1", "args": ""},
-            {"name": "integration", "profile": profile, "lane": "integration", "shard": "1/1", "args": threads},
-            *({"name": f"e2e-{index}", "profile": profile, "lane": "e2e", "shard": f"{index}/{shards}", "args": ""}
-              for index in range(1, shards + 1))]
+    return [{"name": name, "profile": profile, "lane": lane, "shard": shard, "lab": needs_lab(profile, lane),
+             "args": threads if lane == "integration" else ""} for name, lane, shard in jobs]
 
 
 def test_class(test):
     return test.rsplit(".", 1)[0]
 
 
-def load_shard_weights(path=None):
+def load_shard_weights(mode, path=None):
+    """Seconds per class for one cluster mode: scenarios that need workloads run only on the lab."""
     data = json.loads(Path(path or SHARD_WEIGHTS).read_text())
-    default, weights = data["defaultSeconds"], data["seconds"]
+    default, weights = data["defaultSeconds"], data["seconds"][mode]
     if any(type(value) is not int or value < 0 for value in (default, *weights.values())):
         raise GateError("E2E shard weights must be non-negative integers")
     return lambda name: weights.get(name, default)
@@ -407,7 +418,7 @@ def write_lane_receipt(directory, destination, profile, lane):
     destination.write_text(json.dumps(receipt, indent=2) + "\n")
 
 
-def check_backend_lanes(directory, root=ROOT, profile="pr", shards=CI_E2E_SHARDS):
+def check_backend_lanes(directory, root=ROOT, profile="pr", shards=None):
     """Every CI backend job of the profile passed once, together covering exactly the selected projects."""
     receipts = [json.loads(path.read_text()) for path in sorted(directory.rglob(LANE_RECEIPT))]
     observed = sorted((receipt.get("lane"), receipt.get("shard")) for receipt in receipts)
@@ -658,7 +669,7 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
             coverage_settings, coverage_evidence = prepare_coverage(directory, steps)
             manifest["coverage_settings"] = coverage_evidence
             manifest["coverage_modules"] = {}
-        capture_headroom(directory, "before-backend", include_lab=profile == "full")
+        capture_headroom(directory, "before-backend", include_lab=needs_lab(profile, lane))
         def run_project(index, project):
             name = f"backend-{index}"
             output = directory / name
@@ -695,7 +706,7 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
                     evidence.update(filter=e2e_lane["filter"], listed=len(listed), excluded=sorted(excluded))
                 planned = listed - excluded
                 if shard_count > 1:
-                    classes = assign_shards({test_class(test) for test in listed}, shard_count, load_shard_weights())[shard_index - 1]
+                    classes = assign_shards({test_class(test) for test in listed}, shard_count, load_shard_weights(e2e_lane["mode"]))[shard_index - 1]
                     planned = {test for test in planned if test_class(test) in classes}
                     if not planned:
                         raise GateError(f"E2E shard {shard} of {project} plans no scenarios")
@@ -718,7 +729,7 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
             if not jobs:
                 continue
             with host_slot(HOST_SLOTS[group], f"{group} tests"):
-                capture_headroom(directory, f"before-{group}", include_lab=profile == "full")
+                capture_headroom(directory, f"before-{group}", include_lab=needs_lab(profile, lane))
                 failures = []
                 with ThreadPoolExecutor(max_workers=limits[group]) as pool:
                     pending = {pool.submit(run_project, index, project): project for index, project in jobs}
@@ -743,7 +754,7 @@ def run_backend(directory, steps=None, tests=None, profile="full", limits=None,
         if manifest["status"] != "passed":
             manifest["status"] = "failed"
         try:
-            capture_headroom(directory, "after-backend" if manifest["status"] == "passed" else "failed-backend", include_lab=profile == "full")
+            capture_headroom(directory, "after-backend" if manifest["status"] == "passed" else "failed-backend", include_lab=needs_lab(profile, lane))
         except OSError:
             # A diagnostic write failure must not replace the failing test command.
             manifest["headroom_unavailable"] = True

@@ -420,15 +420,16 @@ The [Test workflow](../.github/workflows/kubernetes-lab.yml) runs the full lab a
 backend test set, including Kubernetes and Aspire E2E on the lab, on GitHub-hosted Ubuntu every night
 at 00:23 UTC on `master` and on manual `workflow_dispatch`. Pull requests and pushes to `master` run the
 PR profile selected from their diff, without the lab; it runs E2E on stub clusters in three parallel
-class shards beside separate fast and central Integration jobs (see [testing](testing.md)). A full run
+class shards beside separate fast and central Integration jobs. A full run uses two E2E shards and two
+Kubernetes jobs, each with its own lab, beside the same fast and Integration jobs (see [testing](testing.md)). Every job
 removes the unused preinstalled Android SDK to retain enough disk for the nested clusters, restores
-and builds once, then runs the shared `quality_gate.py backend --results-directory` executor with
-coverage and a fresh results directory. The complete local gate uses that same project inventory,
-order and collector. Focused development retains plain `dotnet test` without coverage. The
-worktree-scoped leak audit still runs after test failure. Frontend tests, build and lint run in a
+and builds once, then runs its lane of the shared `quality_gate.py backend --results-directory` executor with
+coverage and a fresh results directory. The complete local gate runs that same project inventory with the same
+collector in one process. Focused development retains plain `dotnet test` without coverage. The
+worktree-scoped leak audit of each job with a lab still runs after test failure. Frontend tests, build and lint run in a
 separate job.
 
-The workflow always publishes a sanitized failure-evidence artifact containing test outcomes,
+Each backend job always publishes a sanitized failure-evidence artifact containing test outcomes,
 bounded phase records and runner headroom summaries. It excludes raw TRX output/exception messages,
 credentials, cookies, headers, arbitrary payloads and workload logs. See [safe failure evidence](testing.md#safe-failure-evidence)
 for recording and redaction contracts.
