@@ -315,8 +315,8 @@ Writes use uncached `useScopedMutation` with an immutable submitted command and 
 before each continuation. Git creation uses `creationWorkflow.ts`; accepted service/config/job
 IDs survive recoverable failures. An unknown initial create is inspect-only because the API has
 no authoritative idempotency/correlation contract; it cannot safely repeat or adopt a matching
-resource automatically. Recipe updates explicitly review an observed baseline; deployment and
-recipe APIs do not currently expose browser expectedRevision fencing.
+resource automatically. Recipe updates explicitly review an observed baseline and send
+its revision; so do redeploy, rollback and retry of a deployment.
 
 A form keeps its state when its request is late, refused or interrupted. Prove the cases that it can meet with UI
 tests:
@@ -328,7 +328,7 @@ tests:
 - The permission is lost while the form has changes. Its actions are off, and nothing asks about changes that can no
   longer be saved.
 - The answer is unknown and the user presses the button again. The write takes effect once: a create that the server
-  cannot recognize is not repeated, and an update carries its expected revision where the API accepts one.
+  cannot recognize is not repeated, and an update carries its expected revision.
 
 Query invalidation replaces global refresh counters. A provider owns its dependent namespaces
 (inventory/detail, group resources, Overview/Search, operations/readiness/endpoints, and related
