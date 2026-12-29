@@ -101,9 +101,11 @@ requests use bearer authentication and `X-Pole-Tenant-ID`. View access and disab
 the user; the server remains authoritative for authorization.
 
 Views remount on user/tenant changes. Cleanup aborts their scoped reads and prevents previous-view
-state from entering the new page. A pending server mutation continues after its view closes;
-completion notifications from a previous tenant are ignored. Neither tokens nor form/secret values
-are persisted by the shell. Theme preference is stored in `pole.console.theme`; the next section
+state from entering the new page. A write that was already sent can still finish on the server
+after its view closes. `useScopedMutation` aborts the signal of its command, and the view gets no answer;
+the command passes that signal on or checks it before each later step, so that no further write is sent.
+Completion notifications from a previous tenant are ignored. Neither tokens nor form/secret
+values are persisted by the shell. Theme preference is stored in `pole.console.theme`; the next section
 explains where the tenant is kept.
 
 The sidebar holds the tenant menu, with the membership role and the default tenant, above the grouped
@@ -315,6 +317,18 @@ IDs survive recoverable failures. An unknown initial create is inspect-only beca
 no authoritative idempotency/correlation contract; it cannot safely repeat or adopt a matching
 resource automatically. Recipe updates explicitly review an observed baseline; deployment and
 recipe APIs do not currently expose browser expectedRevision fencing.
+
+A form keeps its state when its request is late, refused or interrupted. Prove the cases that it can meet with UI
+tests:
+
+- New data arrives while the request runs. The form stays, because closing it aborts its command halfway.
+- The last step is refused after earlier ones were accepted. The form says what exists and why the rest failed.
+- The user opens another section and comes back while the request runs or after it failed. The page still shows
+  that it runs or why it failed.
+- The permission is lost while the form has changes. Its actions are off, and nothing asks about changes that can no
+  longer be saved.
+- The answer is unknown and the user presses the button again. The write takes effect once: a create that the server
+  cannot recognize is not repeated, and an update carries its expected revision.
 
 Query invalidation replaces global refresh counters. A provider owns its dependent namespaces
 (inventory/detail, group resources, Overview/Search, operations/readiness/endpoints, and related
