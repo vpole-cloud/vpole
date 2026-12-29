@@ -6,6 +6,7 @@ using Pole.Features.ResourceGroups.Contracts;
 using Pole.Features.Telemetry.Application.Mongo;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Domain;
+using Pole.Workloads;
 
 namespace Pole.Features.Telemetry.Application.Bindings;
 
@@ -77,6 +78,27 @@ public sealed class EffectiveTelemetryReads(
                         defaults.GetValueOrDefault(resource.ResourceGroupId)?.Delivery));
             }),
         ];
+    }
+
+    /// <summary>What these resources have chosen themselves. One that follows its group is absent.</summary>
+    public async Task<IReadOnlyDictionary<RegisteredResourceIdentity, TelemetryDelivery>> LoadOwnChoicesAsync(
+        string tenantId,
+        IReadOnlyCollection<RegisteredResource> resources,
+        CancellationToken ct)
+    {
+        if (resources.Count == 0)
+            return new Dictionary<RegisteredResourceIdentity, TelemetryDelivery>();
+
+        var own = await bindings
+            .Find(
+                TelemetryBindingFilters.ForResources(
+                    tenantId,
+                    resources.GroupBy(resource => resource.ResourceTypeId.Value, resource => resource.ResourceId)))
+            .Project(binding => new { binding.ResourceType, binding.ResourceId, binding.Delivery })
+            .ToListAsync(ct);
+        return own.ToDictionary(
+            binding => new RegisteredResourceIdentity(ResourceTypeId.Create(binding.ResourceType), binding.ResourceId),
+            binding => binding.Delivery);
     }
 
     /// <summary>The <see cref="LoadEffectiveTelemetryDestinations" /> contract.</summary>

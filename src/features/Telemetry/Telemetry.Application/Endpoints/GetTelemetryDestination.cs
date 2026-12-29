@@ -8,10 +8,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
-using Pole.Features.GitOps.Contracts;
 using Pole.Features.Telemetry.Application.Common;
 using Pole.Features.Telemetry.Application.Destinations;
-using Pole.Features.Telemetry.Application.Exporter;
 using Pole.Features.Telemetry.Domain;
 using Pole.Mediator;
 using Pole.Validation;
@@ -34,23 +32,14 @@ public sealed class GetTelemetryDestinationValidator : AbstractValidator<GetTele
 
 public sealed class GetTelemetryDestinationHandler(
     TelemetryDestinationReads reads,
-    TelemetryDeliveryReads deliveries,
-    IGitOpsMutations git
+    TelemetryDestinationViews views
 ) : IMediatorOutcomeHandler<GetTelemetryDestinationRequest, GetTelemetryDestinationOutcome>
 {
-    public async Task<GetTelemetryDestinationOutcome>
-        HandleAsync(GetTelemetryDestinationRequest request, CancellationToken ct = default) =>
-        await reads.LoadAsync(request.TenantId, request.Id, ct) is { } destination
-            ? TelemetryDestinationDto.From(
-                destination,
-                await git.StatusAsync(
-                    new LoadGitResourceStatusRequest(
-                        request.TenantId,
-                        TelemetryDeclarationKinds.Destination,
-                        destination.Id),
-                    ct),
-                (await deliveries.LoadAsync(request.TenantId, [destination.Id], ct))[destination.Id])
-            : new TelemetryDestinationMissing();
+    public async Task<GetTelemetryDestinationOutcome> HandleAsync(
+        GetTelemetryDestinationRequest request,
+        CancellationToken ct = default) => await reads.LoadAsync(request.TenantId, request.Id, ct) is { } destination
+        ? (await views.LoadAsync(request.TenantId, [destination], ct)).Single()
+        : new TelemetryDestinationMissing();
 }
 
 public static class GetTelemetryDestinationEndpoint

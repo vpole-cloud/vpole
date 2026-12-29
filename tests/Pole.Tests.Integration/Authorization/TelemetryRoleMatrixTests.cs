@@ -49,6 +49,12 @@ public sealed class TelemetryRoleMatrixTests(
                 TelemetryPermissions.DestinationsRead,
                 TenantRole.Viewer),
             new GuardedAction(
+                "read users of destination",
+                "GET",
+                $"{Route}/{DestinationPlaceholder}/users",
+                TelemetryPermissions.DestinationsRead,
+                TenantRole.Viewer),
+            new GuardedAction(
                 "create destination",
                 "POST",
                 Route,
@@ -90,6 +96,12 @@ public sealed class TelemetryRoleMatrixTests(
                 "read group default",
                 "GET",
                 DefaultRoute,
+                TelemetryPermissions.BindingsRead,
+                TenantRole.Viewer),
+            new GuardedAction(
+                "read services of group",
+                "GET",
+                $"{DefaultRoute}/services",
                 TelemetryPermissions.BindingsRead,
                 TenantRole.Viewer),
             new GuardedAction(

@@ -14,6 +14,12 @@ public sealed record TelemetrySignals(
 )
 {
     [BsonIgnore] public bool HasAny => Logs || Metrics || Traces;
+
+    /// <summary>The signals that are in both.</summary>
+    public TelemetrySignals And(TelemetrySignals other) => new(
+        Logs && other.Logs,
+        Metrics && other.Metrics,
+        Traces && other.Traces);
 }
 
 /// <summary>What a resource says about its own telemetry. Without it, the resource follows its group's default.</summary>

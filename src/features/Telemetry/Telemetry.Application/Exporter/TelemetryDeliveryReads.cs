@@ -3,6 +3,7 @@
 
 using MongoDB.Driver;
 using Pole.Features.Telemetry.Application.Common;
+using Pole.Features.Telemetry.Application.Destinations;
 using Pole.Features.Telemetry.Application.Mongo;
 using Pole.Features.Telemetry.Contracts;
 using Pole.Features.Telemetry.Domain;
@@ -14,8 +15,6 @@ public sealed class TelemetryDeliveryReads(
     IMongoCollection<TelemetryDeliveryCheckpoint> checkpoints,
     IMongoCollection<TelemetryDestinationDelivery> deliveries,
     IMongoCollection<TelemetrySenderWithoutHeader> senders,
-    IMongoCollection<TelemetryBinding> bindings,
-    IMongoCollection<TelemetryGroupDefault> groupDefaults,
     TimeProvider time
 )
 {
@@ -23,19 +22,11 @@ public sealed class TelemetryDeliveryReads(
     public async Task<IReadOnlyDictionary<string, TelemetryDeliveryStateDto>> LoadAsync(
         string tenantId,
         IReadOnlyCollection<string> destinationIds,
+        ILookup<string, TelemetryDestinationUser> users,
         CancellationToken ct)
     {
         if (destinationIds.Count == 0)
             return new Dictionary<string, TelemetryDeliveryStateDto>();
-        var used
-            = (await bindings.Find(TelemetryBindingFilters.ToDestinations(tenantId, destinationIds))
-                .Project(binding => binding.Delivery)
-                .ToListAsync(ct)).OfType<DestinationDelivery>()
-            .Concat(
-                await groupDefaults.Find(TelemetryGroupDefaultFilters.ToDestinations(tenantId, destinationIds))
-                    .Project(groupDefault => groupDefault.Delivery)
-                    .ToListAsync(ct))
-            .ToLookup(delivery => delivery.DestinationId, delivery => delivery.Signals, StringComparer.Ordinal);
         var stored = (await deliveries.Find(TelemetryDeliveryFilters.Deliveries(tenantId, destinationIds))
             .ToListAsync(ct)).ToDictionary(delivery => delivery.Id, StringComparer.Ordinal);
         var exporter = await LoadExporterAsync(ct);
@@ -44,22 +35,25 @@ public sealed class TelemetryDeliveryReads(
                 id => id,
                 id => TelemetryDeliveryStateDto.From(
                     new TelemetrySignals(
-                        used[id].Any(signals => signals.Logs),
-                        used[id].Any(signals => signals.Metrics),
-                        used[id].Any(signals => signals.Traces)),
+                        users[id].Any(user => user.Signals.Logs),
+                        users[id].Any(user => user.Signals.Metrics),
+                        users[id].Any(user => user.Signals.Traces)),
                     stored.GetValueOrDefault(id),
                     exporter),
                 StringComparer.Ordinal);
     }
 
-    /// <summary>The state of the signals that one service sends. Its data shares a queue with that of others.</summary>
+    /// <summary>
+    ///     The state of these signals only, such as those that one service sends. Its data shares a queue with that of
+    ///     others.
+    /// </summary>
     public async Task<TelemetryDeliveryStateDto> LoadAsync(
         string tenantId,
-        DestinationDelivery delivery,
+        string destinationId,
+        TelemetrySignals signals,
         CancellationToken ct) => TelemetryDeliveryStateDto.From(
-        delivery.Signals,
-        await deliveries.Find(TelemetryDeliveryFilters.Delivery(tenantId, delivery.DestinationId))
-            .FirstOrDefaultAsync(ct),
+        signals,
+        await deliveries.Find(TelemetryDeliveryFilters.Delivery(tenantId, destinationId)).FirstOrDefaultAsync(ct),
         await LoadExporterAsync(ct));
 
     /// <summary>OTLP that the service sent without the header of vPole. Null when nothing was dropped lately.</summary>
