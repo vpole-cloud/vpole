@@ -23,12 +23,14 @@ workload's operations and permissions.
 
 The `GET /api/v1/domain-zones/{id}/bindings` API returns a bounded page of reservations
 with generic registered-resource names, group IDs and exact persisted deployment apply state.
+The list of zones carries `addressCount`, one grouped count over the same tenant-filtered
+bindings, so it equals the total of that page.
 Zone and binding reads are tenant-filtered; missing registration or placement remains visibly
 unavailable. Provider-owned ResourceGroups and ResourceDeployments read contracts supply that
 metadata without a workload-provider switch. Hostname conflicts disclose no other owner.
 
-The browser separates zone catalog, reservation and ownership details from WebService target
-hostname configuration. Custom-alias replacement uses the existing attach and detach operations
+The console has a list of zones, a page to reserve one and a page for each zone with its addresses.
+Addresses are added and removed in the Configuration of their web service. Custom-alias replacement uses the existing attach and detach operations
 as two durable steps. It reserves the replacement first; a failed detach retains both aliases
 and retries do not duplicate the replacement. Generated reservations remain provider-managed.
 Reservation and Applied ingress state do not establish DNS, TLS or application reachability.

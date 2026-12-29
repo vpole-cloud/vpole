@@ -9,12 +9,10 @@ import {
   matchRoute,
   movedPath,
   pageKey,
-  readWorkspaceSearch,
   reservedSegments,
   resourceRoute,
   routePath,
   viewRoute,
-  workspaceSearch,
 } from './routes'
 
 const view = (id: string, path: string, rest: Partial<AppView> = {}): AppView => ({
@@ -38,11 +36,9 @@ const pages = {
   },
 }
 const databases = view('databases', '/databases', { pages })
-const caches = view('caches', '/caches', { workspace: { defaultSection: 'overview' } })
 const views = [
   view('home', '/'),
   databases,
-  caches,
   view('members', '/members'),
   view('admin-storage', '/admin/storage'),
 ]
@@ -68,10 +64,6 @@ describe('matchRoute and routePath', () => {
         item: 'run 1',
       },
     ],
-    [
-      '/caches/c-1/anything',
-      { kind: 'resource', viewId: 'caches', resourceId: 'c-1', section: 'anything' },
-    ],
     ['/admin/storage', { kind: 'list', viewId: 'admin-storage' }],
   ] as const)('reads %s and writes the same address', (path, route) => {
     expect(matchRoute(views, path)).toEqual(route)
@@ -88,7 +80,6 @@ describe('matchRoute and routePath', () => {
     '/databases/db-1/configuration/more',
     '/databases/db-1/runs/run-1/more',
     '/databases/db-1/runs/%E0%A4%A',
-    '/caches/c-1/anything/more',
     '/databases/%E0%A4%A',
   ])('does not know %s', (path) => {
     expect(matchRoute(views, path)).toEqual({ kind: 'not-found' })
@@ -111,38 +102,12 @@ describe('matchRoute and routePath', () => {
 })
 
 describe('pageKey', () => {
-  const key = (path: string) => pageKey(views, matchRoute(views, path))
+  const key = (path: string) => pageKey(matchRoute(views, path))
   it('is one page for all sections of a resource, and another for each resource', () => {
     expect(key('/databases/a')).toBe(key('/databases/a/configuration'))
     expect(
       new Set(['/databases', '/databases/new', '/databases/a', '/databases/b'].map(key)).size,
     ).toBe(4)
-  })
-  it('is one page for a view that keeps its resources in tabs', () => {
-    expect(key('/caches/a')).toBe(key('/caches/b/configuration'))
-    expect(key('/caches')).toBe(key('/caches/new'))
-  })
-})
-
-describe('selection of a view with tabs', () => {
-  it.each(['/caches', '/caches/new', '/caches/c-1', '/caches/c-1/configuration'])(
-    'keeps %s through its query parameters',
-    (path) => {
-      const search = workspaceSearch(caches, matchRoute(views, path), '?page=2')
-      const read = readWorkspaceSearch(caches, new URLSearchParams(search))
-      expect(routePath(views, read.route) + read.search).toBe(`${path}?page=2`)
-    },
-  )
-  it('does not take a selection or a tenant from the address query', () => {
-    const search = workspaceSearch(
-      caches,
-      matchRoute(views, '/caches/c-1'),
-      '?resource=other&section=x&tenant=beta',
-    )
-    expect(Object.fromEntries(new URLSearchParams(search))).toEqual({
-      resource: 'c-1',
-      section: 'overview',
-    })
   })
 })
 

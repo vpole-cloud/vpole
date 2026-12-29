@@ -21,13 +21,13 @@ public sealed class DomainHandlerOutcomeTests
             receivedTenantId = requestedTenantId;
             return Task.FromResult<IReadOnlyList<TenantDomainZoneSnapshot>>([]);
         };
-        var handler = new GetDomainZonesHandler(loadZones, null!);
+        var handler = new GetDomainZonesHandler(loadZones, null!, null!);
 
         var outcome = await handler.HandleAsync(new GetDomainZonesRequest(tenantId));
 
         var zones = outcome switch
         {
-            IReadOnlyList<DomainZoneDto> value => value,
+            IReadOnlyList<DomainZoneListItemDto> value => value,
             _ => throw new XunitException("Expected the domain-zone list outcome."),
         };
         Assert.Empty(zones);

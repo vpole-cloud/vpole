@@ -514,14 +514,48 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       tenantSecret(`secret-api-${number}`, applications, { name: `api-key-${number}` }),
     ),
   ]
-  const zone = { ...domainZone, domain: 'shop.example.com' }
+  const zone = {
+    ...domainZone,
+    label: 'shop',
+    domain: 'shop.apps.test',
+    technicalName: 'shop',
+  }
   const zones = [
     zone,
+    {
+      ...zone,
+      id: 'zone-campaign',
+      label: 'campaign',
+      domain: 'campaign.apps.test',
+      technicalName: 'campaign',
+    },
+    {
+      ...zone,
+      id: 'zone-partners',
+      label: 'partners',
+      domain: 'partners.apps.test',
+      technicalName: 'partners',
+      gitOps: {
+        sourceId: source.id,
+        sourceUrl: source.repository.displayUrl,
+        blocker: null,
+        pendingRemoval: false,
+        configurationApplied: true,
+      },
+    },
+    {
+      ...zone,
+      id: 'zone-generated',
+      label: 'pole-generated-alpha-6f1c9e',
+      domain: 'pole-generated-alpha-6f1c9e.apps.test',
+      kind: 'generated',
+      technicalName: null,
+    },
     ...more(count(30), (number) => ({
       ...zone,
       id: `zone-customer-${number}`,
       label: `Customer ${number}`,
-      domain: `customer-${number}.example.com`,
+      domain: `customer-${number}.apps.test`,
     })),
   ]
 

@@ -176,6 +176,8 @@ function Instance({
   /** The version that the question about a restore is about. */
   const [restoring, setRestoring] = useState<SeaweedFSInstance | null>(null)
   const [configured, setConfigured] = useState(section === 'configuration')
+  const [bucketDirty, setBucketDirty] = useState(false)
+  const addingBucket = section === 'buckets' && item === newBucket
   const [configurationDirty, setConfigurationDirty] = useState(false)
   if (section === 'configuration' && !configured) setConfigured(true)
   const [detailsOpen, setDetailsOpen] = useState(false)
@@ -336,7 +338,12 @@ function Instance({
       section={section}
       sections={seaweedFSSections
         .filter((entry) => entry.id !== 'credentials' || can.credentialsRead)
-        .map((entry) => ({ ...entry, dirty: entry.id === 'configuration' && configurationDirty }))}
+        .map((entry) => ({
+          ...entry,
+          dirty:
+            (entry.id === 'configuration' && configurationDirty) ||
+            (entry.id === 'buckets' && bucketDirty),
+        }))}
     >
       {section === 'overview' && (
         <>
@@ -384,10 +391,21 @@ function Instance({
           )}
         </>
       )}
+      {/* A typed name survives a look at another section. */}
+      {(addingBucket || bucketDirty) && (
+        <div hidden={!addingBucket}>
+          <NewBucketForm
+            instance={instance}
+            mayWrite={can.write}
+            active={addingBucket}
+            onDirtyChange={setBucketDirty}
+            onChanged={afterWrite}
+          />
+        </div>
+      )}
       {section === 'buckets' &&
-        (item === newBucket ? (
-          <NewBucketForm instance={instance} mayWrite={can.write} onChanged={afterWrite} />
-        ) : item ? (
+        !addingBucket &&
+        (item ? (
           <BucketPage
             key={item}
             instance={instance}

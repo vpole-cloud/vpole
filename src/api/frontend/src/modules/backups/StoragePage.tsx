@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useAppServices } from '../../shell/AppContext'
-import { catalogId } from '../../shell/workspaceState'
+import { catalogId } from '../../shell/resourceIds'
 import { Button, EmptyState, Notice } from '../../ui/components'
 import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
 import { PageHeader, ResourceNotFound } from '../../ui/ResourcePage'

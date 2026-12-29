@@ -6,6 +6,7 @@ import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { accessDenied } from '../../shell/permissions'
 import { publicAddressesArticle } from '../domains/article'
+import { zoneSections } from '../domains/pages'
 import { domainPermissions } from '../domains/permissions'
 import { resourceGroupsArticle } from '../resource-groups/article'
 import { groupSections } from '../resource-groups/pages'
@@ -23,8 +24,14 @@ const ConnectGitHubPage = lazy(() =>
 const StorageView = lazy(() =>
   import('./PlatformViews').then((module) => ({ default: module.StorageView })),
 )
-const DomainsView = lazy(() =>
-  import('../domains/DomainsView').then((module) => ({ default: module.DomainsView })),
+const ZoneListPage = lazy(() =>
+  import('../domains/ZoneListPage').then((module) => ({ default: module.ZoneListPage })),
+)
+const NewZonePage = lazy(() =>
+  import('../domains/NewZonePage').then((module) => ({ default: module.NewZonePage })),
+)
+const ZonePage = lazy(() =>
+  import('../domains/ZonePage').then((module) => ({ default: module.ZonePage })),
 )
 const GroupListPage = lazy(() =>
   import('../resource-groups/GroupListPage').then((module) => ({ default: module.GroupListPage })),
@@ -87,8 +94,8 @@ export const domainsModule: AppModule = {
       label: 'Domains',
       path: '/domains',
       navigation: { group: 'Applications', icon: GlobeIcon },
-      component: DomainsView,
-      workspace: { defaultSection: 'overview' },
+      component: ZoneListPage,
+      pages: { new: NewZonePage, resource: { component: ZonePage, sections: zoneSections } },
       access: 'tenant',
       available: ({ tenant }) => !accessDenied(tenant, domainPermissions.read),
     },

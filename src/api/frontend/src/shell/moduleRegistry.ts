@@ -3,7 +3,7 @@
 
 import type { AppModule, AppRegistry } from './contracts'
 import { reservedSegments } from './routes'
-import { catalogId, createId } from './workspaceState'
+import { catalogId, createId } from './resourceIds'
 
 export function createAppRegistry(modules: readonly AppModule[]): AppRegistry {
   const assertUnique = (category: string, entries: readonly { id: string }[]) => {

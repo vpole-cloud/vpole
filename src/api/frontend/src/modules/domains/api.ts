@@ -3,7 +3,12 @@
 
 import { ApiError, buildHeaders, request } from '../../api/transport'
 import type { PaginatedResponse, WebServiceDeployment } from '../../types'
-import type { TenantDomainZone, DomainZoneBindingUsage, HostnameBinding } from './types'
+import type {
+  DomainZoneBindingUsage,
+  DomainZoneListItem,
+  HostnameBinding,
+  TenantDomainZone,
+} from './types'
 
 export async function fetchDomainZones(
   apiBaseUrl: string,
@@ -11,25 +16,28 @@ export async function fetchDomainZones(
   tenantId?: string,
   signal?: AbortSignal,
 ) {
-  return domainRequest<TenantDomainZone[]>(apiBaseUrl, '/domain-zones', token, tenantId, signal)
+  return domainRequest<DomainZoneListItem[]>(apiBaseUrl, '/domain-zones', token, tenantId, signal)
 }
 
 const domainProblems: Record<string, string> = {
   'domains.hostname.invalid-name': 'This name is not valid, or it is too long for this zone.',
   'domains.hostname.git-owned': 'This address is managed by GitOps. Change its declaration in Git.',
-  'domains.zone.git-owned': 'This reservation is managed by GitOps. Change its managing source.',
-  'domains.zone.name-conflict': 'This technical name is already used in the active tenant.',
+  'domains.zone.git-owned': 'Git manages this zone. Change its declaration in Git.',
+  'domains.zone.name-conflict':
+    'Another zone of this tenant has this technical name. Choose another one.',
   'domains.hostname.name-conflict':
     'Another address of this tenant has this technical name. Choose another one.',
-  'domains.zone.not-found': 'This zone is unavailable in the active tenant. Refresh the catalog.',
-  'domains.zone.already-reserved': 'This zone label is already reserved. Choose another label.',
+  'domains.zone.not-found': 'This zone does not exist any more.',
+  'domains.zone.already-reserved':
+    'This name is taken already. Choose another one. vPole does not say who has it.',
   'domains.zone.delete.generated':
-    'Generated zones are maintained by deployment ownership and cannot be removed here.',
+    'vPole made this zone for the addresses that it generates, so it cannot be removed here.',
   'domains.zone.delete.has-hostname-bindings':
-    'Detach the zone’s hostname aliases from their owning resources before removing the reservation.',
-  'domains.zone.delete.conflict': 'The zone changed. Refresh its ownership before trying again.',
+    'An address uses this zone. Remove its addresses first, in the section Configuration of their web services.',
+  'domains.zone.delete.conflict':
+    'The zone changed at the same moment, so it was not removed. Try again.',
   'domains.zone.delete.reference-removal-rejected':
-    'The cluster could not release this reservation. Refresh and retry.',
+    'The cluster did not accept the removal, so the zone stays. Try again later.',
   'domains.hostname.already-bound':
     'This address is taken already. Choose another name. vPole does not say who has it.',
   'domains.hostname.zone-target-mismatch':
@@ -58,9 +66,9 @@ export class DomainApiError extends ApiError {
     super(
       domainProblems[code] ??
         (status === 403
-          ? 'Your tenant role cannot perform this domain action.'
+          ? 'Your access does not include this action.'
           : status === 400
-            ? 'Check the zone and hostname labels. Use valid DNS labels.'
+            ? 'A name is not valid. Use letters, digits and hyphens.'
             : 'The request failed. Look at the current state before you try again.'),
       status,
     )
@@ -135,14 +143,14 @@ export const fetchDomainZone = (
 export const fetchDomainZoneBindings = (
   base: string,
   id: string,
-  page: number,
+  { pageNumber, pageSize }: { pageNumber: number; pageSize: number },
   token?: string,
   tenantId?: string,
   signal?: AbortSignal,
 ) =>
   domainRequest<PaginatedResponse<DomainZoneBindingUsage>>(
     base,
-    `/domain-zones/${encodeURIComponent(id)}/bindings?pageNumber=${page}&pageSize=25`,
+    `/domain-zones/${encodeURIComponent(id)}/bindings?pageNumber=${pageNumber}&pageSize=${pageSize}`,
     token,
     tenantId,
     signal,

@@ -367,7 +367,7 @@ export const serviceWorkspace = (api: FakePoleApi, group: Group, services: Servi
   api.on('GET', '/api/v1/resource-connections', (request) => ({ body: page(request) }))
   api.json('GET', '/api/v1/secrets', { items: [], nextCursor: null })
   api.json('GET', '/api/v1/secret-bindings', { items: [], nextCursor: null })
-  api.json('GET', '/api/v1/domain-zones', [domainZone])
+  api.json('GET', '/api/v1/domain-zones', [listedZone(domainZone)])
   for (const service of services) {
     api.json('GET', `/api/v1/web-services/${service.id}/hostnames`, [
       { ...hostnameBinding(service, service.placement), gitOps: null },
@@ -514,6 +514,11 @@ export const domainZone = {
   technicalName: 'customer-domains',
   gitOps: null,
 }
+/** A zone as the list has it, with the number of its addresses. */
+export const listedZone = <Zone extends object>(zone: Zone, addressCount = 1) => ({
+  ...zone,
+  addressCount,
+})
 
 /** A hostname a web service placement claims in `domainZone`. */
 export const hostnameBinding = (

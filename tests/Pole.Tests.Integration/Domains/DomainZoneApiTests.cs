@@ -47,18 +47,7 @@ public sealed class DomainZoneApiTests(
             Assert.Equal(HttpStatusCode.Accepted, attach.StatusCode);
         }
 
-        var foreign = HostnameBindingFactory.CreateCustom(
-            OtherTenantId,
-            zone.Id,
-            TestData.DefaultDeploymentTargetId,
-            ResourceTypeId.Create("pole/web-service"),
-            ObjectId.GenerateNewId().ToString(),
-            ObjectId.GenerateNewId().ToString(),
-            "foreign-canary",
-            DnsName.Create(zone.Domain),
-            "binding-" + ObjectId.GenerateNewId(),
-            new HostnameBindingFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow));
-        await Fixture.Database.GetCollection<HostnameBinding>("HostnameBindings").InsertOneAsync(foreign);
+        await InsertBindingAsync(OtherTenantId, zone, "foreign-canary");
         await SetCurrentUserRoleAsync(TenantRole.Viewer);
 
         using var first = await Client.GetAsync($"/api/v1/domain-zones/{zone.Id}/bindings?pageNumber=1&pageSize=1");
@@ -76,6 +65,35 @@ public sealed class DomainZoneApiTests(
         using var second = await Client.GetAsync($"/api/v1/domain-zones/{zone.Id}/bindings?pageNumber=2&pageSize=1");
         var next = (await second.Content.ReadFromJsonAsync<GetDomainZoneBindingsResponse>())!;
         Assert.Equal("beta." + zone.Domain, Assert.Single(next.Items).Binding.Hostname);
+    }
+
+    [Fact]
+    public async Task List_counts_the_same_addresses_that_the_page_of_each_zone_lists()
+    {
+        var used = await CreateZoneAsync("counted");
+        var single = await CreateZoneAsync("single");
+        var unused = await CreateZoneAsync("unused");
+        await InsertBindingAsync(Data.TenantId, used, "alpha");
+        await InsertBindingAsync(Data.TenantId, used, "beta");
+        await InsertBindingAsync(Data.TenantId, single, "alpha");
+        // Neither read may show that somebody else has a hostname in the zone.
+        await InsertBindingAsync(OtherTenantId, used, "foreign");
+        await InsertBindingAsync(OtherTenantId, unused, "foreign");
+        await SetCurrentUserRoleAsync(TenantRole.Viewer);
+
+        using var response = await Client.GetAsync("/api/v1/domain-zones/");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var zones = (await response.Content.ReadFromJsonAsync<IReadOnlyList<DomainZoneListItemDto>>())!;
+        Assert.Equal(
+            [("counted", 2L), ("single", 1L), ("unused", 0L)],
+            zones.Select(zone => (zone.Label, zone.AddressCount)));
+        foreach (var zone in zones)
+        {
+            using var page = await Client.GetAsync($"/api/v1/domain-zones/{zone.Id}/bindings");
+            var addresses = (await page.Content.ReadFromJsonAsync<GetDomainZoneBindingsResponse>())!;
+            Assert.Equal(addresses.TotalCount, zone.AddressCount);
+        }
     }
 
     [Fact]
@@ -424,6 +442,24 @@ public sealed class DomainZoneApiTests(
 
     private Task<HttpResponseMessage> DeleteAsync(string zoneId) =>
         Client.DeleteAsync($"/api/v1/domain-zones/{zoneId}");
+
+    private Task InsertBindingAsync(
+        string tenantId,
+        TenantDomainZoneSnapshot zone,
+        string relativeName) => Fixture.Database
+        .GetCollection<HostnameBinding>("HostnameBindings")
+        .InsertOneAsync(
+            HostnameBindingFactory.CreateCustom(
+                tenantId,
+                zone.Id,
+                TestData.DefaultDeploymentTargetId,
+                ResourceTypeId.Create("pole/web-service"),
+                ObjectId.GenerateNewId().ToString(),
+                ObjectId.GenerateNewId().ToString(),
+                relativeName,
+                DnsName.Create(zone.Domain),
+                "binding-" + ObjectId.GenerateNewId(),
+                new HostnameBindingFactory.CreateOptions(ObjectId.GenerateNewId().ToString(), DateTime.UtcNow)));
 
     private async Task<bool> ZoneExistsAsync(string zoneId) => await Fixture.Database
         .GetCollection<TenantDomainZone>("TenantDomainZones")

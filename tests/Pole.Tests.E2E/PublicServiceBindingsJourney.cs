@@ -443,11 +443,14 @@ public sealed class PublicServiceBindingsJourney(
 
         await page.GotoAsync(fixture.ConsoleUrl("domains"));
         var content = page.Locator("#app-content");
-        await content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Reserve zone", Exact = true })
+        // An empty list repeats the link of its heading.
+        await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Reserve zone", Exact = true })
+            .First
             .ClickAsync();
+        await content.GetByLabel("Name", new LocatorGetByLabelOptions { Exact = true }).FillAsync($"ui-{suffix}");
+        await content.GetByText("More settings", new LocatorGetByTextOptions { Exact = true }).ClickAsync();
         await content.GetByLabel("Technical name", new LocatorGetByLabelOptions { Exact = true })
             .FillAsync(zoneTechnicalName);
-        await content.GetByLabel("Zone label", new LocatorGetByLabelOptions { Exact = true }).FillAsync($"ui-{suffix}");
         await Assertions.Expect(
                 content.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Reserve zone", Exact = true }))
             .ToBeEnabledAsync();
@@ -482,11 +485,7 @@ public sealed class PublicServiceBindingsJourney(
             .WaitForAsync();
         await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = groupName, Exact = true })
             .WaitForAsync();
-        await Assertions.Expect(
-                content.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Remove reservation", Exact = true }))
-            .ToBeDisabledAsync();
+        await AssertZoneRemovalAsync(page, "One address uses this zone.", possible: false);
         await BrowserWorkspaceReadiness.AssertAsync(page, zoneId, domain);
         await content.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = appName, Exact = true })
             .ClickAsync();
@@ -502,11 +501,26 @@ public sealed class PublicServiceBindingsJourney(
         await RemoveAddressAsync(page, "next." + domain, stays: null);
         Assert.Equal(appId, Text(await SendAsync(HttpMethod.Get, $"/api/v1/web-services/{appId}", null, ct), "id"));
         await page.GotoAsync(fixture.ConsoleUrl("domains", zoneId));
+        await AssertZoneRemovalAsync(page, "No address uses this zone.", possible: true);
+    }
+
+    /// <summary>Opens the question about the removal of the open zone, and leaves the zone as it is.</summary>
+    private static async Task AssertZoneRemovalAsync(
+        IPage page,
+        string text,
+        bool possible)
+    {
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "More actions", Exact = true })
+            .ClickAsync();
+        await page.GetByRole(AriaRole.Menuitem, new PageGetByRoleOptions { Name = "Remove zone", Exact = true })
+            .ClickAsync();
+        var dialog = page.GetByRole(AriaRole.Dialog);
+        await dialog.GetByText(text).WaitForAsync();
         await Assertions.Expect(
-                content.GetByRole(
-                    AriaRole.Button,
-                    new LocatorGetByRoleOptions { Name = "Remove reservation", Exact = true }))
-            .ToBeEnabledAsync();
+                dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Remove zone", Exact = true }))
+            .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Enabled = possible });
+        await dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Cancel", Exact = true })
+            .ClickAsync();
     }
 
     private static async Task AddAddressAsync(

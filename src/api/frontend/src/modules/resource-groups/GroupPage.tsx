@@ -98,6 +98,7 @@ function LoadedGroup({
   const [deleting, setDeleting] = useState(false)
   const [visited, setVisited] = useState(section === 'configuration')
   const [dirty, setDirty] = useState(false)
+  const [scopeDirty, setScopeDirty] = useState(false)
   if (section === 'configuration' && !visited) setVisited(true)
   // The message of an empty group offers the same action.
   const empty =
@@ -153,7 +154,7 @@ function LoadedGroup({
       section={section}
       sections={groupSections.map((item) => ({
         ...item,
-        dirty: item.id === 'configuration' && dirty,
+        dirty: (item.id === 'configuration' && dirty) || (item.id === 'isolation' && scopeDirty),
       }))}
     >
       {section === 'overview' && (
@@ -166,7 +167,12 @@ function LoadedGroup({
       {section === 'resources' && (
         <GroupResources groupId={id} contents={contents} scopes={scopes.resource ?? []} />
       )}
-      {section === 'isolation' && <GroupIsolation groupId={id} scopes={scopes} />}
+      {/* A typed name of a new scope survives a look at another section. */}
+      {(section === 'isolation' || scopeDirty) && (
+        <div hidden={section !== 'isolation'}>
+          <GroupIsolation groupId={id} scopes={scopes} onDirtyChange={setScopeDirty} />
+        </div>
+      )}
       {/* Stays mounted, so a draft survives a look at another section. */}
       {visited && (
         <div hidden={section !== 'configuration'}>

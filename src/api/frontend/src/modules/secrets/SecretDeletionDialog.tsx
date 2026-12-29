@@ -4,7 +4,7 @@
 import { deleteSecret } from '../../api'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
 import { useAppServices } from '../../shell/AppContext'
-import { catalogId } from '../../shell/workspaceState'
+import { catalogId } from '../../shell/resourceIds'
 import type { SecretMetadata } from '../../types'
 import { ConfirmationDialog, Notice } from '../../ui/components'
 import type { SecretUser } from './delivery'

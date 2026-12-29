@@ -5,13 +5,13 @@ description: Workflow for Pole's Vite React frontend, feature API/DTO ownership,
 
 # Pole Frontend API
 
-Preserve backend contracts, tenant isolation and the verified query/draft/workspace separation.
+Preserve backend contracts, tenant isolation and the verified separation of queries, drafts and pages.
 
 ## Inspect ownership first
 
 1. Read the relevant backend endpoint and feature-owned frontend API/types/model/hook.
 2. Use `modules/web-services/useWebService.ts`, `WebServiceResourceView.tsx`, and `formModel.ts` as the representative detail/draft slice; `modules/postgres` is the reference for list, creation and resource pages, and its `configurationModel.ts` for explicit concurrent edits. A list uses `ui/ResourceList.tsx` for its rows and for every state without rows; see the README's [lists](../../../src/api/frontend/README.md#lists). New views use `pages` and `ui/ResourcePage.tsx`; see the README's [pages and addresses](../../../src/api/frontend/README.md#pages-and-addresses).
-3. Inspect `data/useScopedQuery.ts`, `data/fetchScopedQuery.ts`, `data/useApiScope.ts`, `data/useProviderInvalidation.ts`, and `shell/useWorkspaceController.ts` before adding lifecycle or navigation mechanics.
+3. Inspect `data/useScopedQuery.ts`, `data/fetchScopedQuery.ts`, `data/useApiScope.ts`, `data/useProviderInvalidation.ts`, and `shell/useConsoleNavigation.ts` before adding lifecycle or navigation mechanics.
 
 ## HTTP and contracts
 
@@ -25,7 +25,7 @@ Preserve backend contracts, tenant isolation and the verified query/draft/worksp
 
 - Server metadata: TanStack Query v5 with session/API/tenant identity, complete endpoint parameters and feature-owned query keys. Use `data/queryKeys.ts` for shared eligibility.
 - Forms: pure baseline/draft/revision models. A background read cannot replace dirty fields. An accepted save adopts current server state after its authoritative read; a conflict requires explicit review/reapply or discard.
-- Pages: the address names the page and `useUnsavedChanges` guards leaving it; nothing is persisted. Views that still use workspace tabs keep `useWorkspaceController` for tabs, labels, URL/history, persistence and dirty close guards. Persist only references. Use explicit destination fragments; ordinary links clear the previous hash.
+- Pages: the address names the page and `useUnsavedChanges` guards leaving it; nothing is persisted. Use explicit destination fragments; ordinary links clear the previous hash.
 
 Use data presence to keep loaded content mounted during background loading/errors. Expose initial loading and background refresh separately. Retries are false; staleTime, gcTime, mount/reconnect/focus behavior and intervals are explicit. Poll only active visible screens and coalesce slow reads with `refresh()`; do not cancel them on each timer tick. `refresh()` returns null on failed current reads while retaining display data. `refreshAfterWrite()` cancels pre-write reads before fetching fresh state.
 
@@ -37,7 +37,7 @@ Imperative metadata reads use `fetchScopedQuery`; never store a different data e
 
 Authorize actions only with `tenant.can(<module>Permissions.x, { resourceGroupId })`, declared with a literal backend ID in the module's `permissions.ts`; never infer permissions from a role name. For an entry point whose form chooses the group use `tenant.can(permission, inAnyGroup)` and offer only the groups that grant it; wrap a view of the whole tenant in `TenantAccessGate`. `can` is false while access loads, so fence permission-dependent mutations and keys on the `can` results.
 
-Account/logout changes cancel and clear the session cache. Tenant/screen changes cancel reads and fence old callbacks. Permission changes separately disable actions and cancel/remove privileged metadata. Credential renewal preserves ordinary drafts and tabs. Keep the tenant of the browser tab (`shell/tabTenant.ts`) discovery-based and out of addresses, build links with `navigation.href` or `resourceHref`, and preserve page-number versus cursor pagination.
+Account/logout changes cancel and clear the session cache. Tenant/screen changes cancel reads and fence old callbacks. Permission changes separately disable actions and cancel/remove privileged metadata. Credential renewal preserves ordinary drafts. Keep the tenant of the browser tab (`shell/tabTenant.ts`) discovery-based and out of addresses, build links with `navigation.href` or `resourceHref`, and preserve page-number versus cursor pagination.
 
 ## Realtime and observation ownership
 

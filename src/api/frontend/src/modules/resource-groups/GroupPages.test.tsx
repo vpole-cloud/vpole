@@ -41,7 +41,13 @@ const provider = (id: string, type: string, label: string) => ({
       path: `/${id}`,
       navigation: inMenu,
       component: () => <p>The list of {label}</p>,
-      workspace: { defaultSection: 'overview' },
+      pages: {
+        new: () => <p>New {label}</p>,
+        resource: {
+          component: () => <p>One {label}</p>,
+          sections: [{ id: 'overview', label: 'Overview' }],
+        },
+      },
       access: 'tenant' as const,
     },
   ],
@@ -790,6 +796,19 @@ it('does not delete a group that still has resources', async () => {
   await click('Delete group', container)
   expect(dialog().textContent).toContain('The group still has 2 resources. Delete them first.')
   expect((action('Delete group', dialog()) as HTMLButtonElement).disabled).toBe(true)
+})
+
+it('keeps the typed name of a new isolation scope over a look at another section', async () => {
+  await open('/resource-groups/group/isolation')
+  await click('New isolation scope')
+  await fill('Name', 'staging')
+  await click('Overview')
+  await click('Isolation ●, unsaved changes')
+  expect(field('Name').value).toBe('staging')
+  await click('Cancel')
+  await click('Overview')
+  await click('Isolation')
+  expect(action('New isolation scope')).toBeDefined()
 })
 
 it('creates and deletes an isolation scope', async () => {

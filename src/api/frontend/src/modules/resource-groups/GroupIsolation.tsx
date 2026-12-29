@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { validationMessage } from '../../api/transport'
 import { canEditDesiredConfiguration } from '../../data/gitOps'
 import { useAppServices } from '../../shell/AppContext'
@@ -31,7 +31,15 @@ const cellFailures: Record<string, string> = {
   NetworkPolicyApplyFailed: 'The network of the namespace could not be closed.',
 }
 
-export function GroupIsolation({ groupId, scopes }: { groupId: string; scopes: IsolationScopes }) {
+export function GroupIsolation({
+  groupId,
+  scopes,
+  onDirtyChange,
+}: {
+  groupId: string
+  scopes: IsolationScopes
+  onDirtyChange: (dirty: boolean) => void
+}) {
   const { api, tenant } = useAppServices()
   const inGroup = { resourceGroupId: groupId }
   const canWrite = tenant.can(resourceGroupPermissions.write, inGroup)
@@ -71,7 +79,13 @@ export function GroupIsolation({ groupId, scopes }: { groupId: string; scopes: I
           scope unless you choose another one. Most groups need only that one; add a scope to keep a
           part apart, such as a test copy.
         </p>
-        {creating && canWrite && <NewScope groupId={groupId} onClose={() => setCreating(false)} />}
+        {creating && canWrite && (
+          <NewScope
+            groupId={groupId}
+            onDirtyChange={onDirtyChange}
+            onClose={() => setCreating(false)}
+          />
+        )}
         {failed.map(({ scope, cell }) => (
           <Notice key={cell.id} tone="error">
             The namespace{' '}
@@ -216,11 +230,24 @@ function ScopeStatus({
   return <StatusBadge tone="success">Ready</StatusBadge>
 }
 
-function NewScope({ groupId, onClose }: { groupId: string; onClose: () => void }) {
+function NewScope({
+  groupId,
+  onDirtyChange,
+  onClose,
+}: {
+  groupId: string
+  onDirtyChange: (dirty: boolean) => void
+  onClose: () => void
+}) {
   const { api, notifications } = useAppServices()
   const writes = useGroupWrites(groupId)
   const [name, setName] = useState('')
-  useUnsavedChanges(Boolean(name), 'New isolation scope')
+  const dirty = Boolean(name)
+  useUnsavedChanges(dirty, 'New isolation scope')
+  useEffect(() => {
+    onDirtyChange(dirty)
+    return () => onDirtyChange(false)
+  }, [dirty, onDirtyChange])
   const id = useId()
   const fieldError = validationMessage(writes.failure, 'name')
   return (

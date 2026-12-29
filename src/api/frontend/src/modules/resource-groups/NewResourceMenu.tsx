@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useAppServices } from '../../shell/AppContext'
-import { createId } from '../../shell/workspaceState'
+import { createId } from '../../shell/resourceIds'
 import { ChevronIcon } from '../../ui/icons'
 import { Menu } from '../../ui/Menu'
 import { postgresPermissions } from '../postgres/permissions'

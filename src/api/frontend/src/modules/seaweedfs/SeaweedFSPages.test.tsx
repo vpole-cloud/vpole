@@ -422,6 +422,48 @@ it('says at the name that a bucket has it already, and opens the created one', a
   expect(container.querySelector('h2')?.textContent).toBe('uploads')
 })
 
+it('keeps the typed name of a new bucket over a look at another section, until Cancel', async () => {
+  await render('Owner', `${bucketsPage}/new`)
+  await type('Bucket name', 'uploads')
+  await follow('Overview')
+  expect(field('Bucket name')).toBeUndefined()
+  await follow('Buckets ●, unsaved changes')
+  await follow('New bucket')
+  expect(field('Bucket name')!.querySelector('input')!.value).toBe('uploads')
+  await follow('Cancel')
+  await follow('New bucket')
+  expect(field('Bucket name')!.querySelector('input')!.value).toBe('')
+})
+
+it('forgets the typed name when the instance does not take a bucket any more', async () => {
+  await render('Owner', `${bucketsPage}/new`)
+  await type('Bucket name', 'uploads')
+  expect(container.textContent).toContain('unsaved changes')
+  instanceOverride = { revision: 2, lifecycle: 'Deleting' }
+  await act(async () => {
+    await querySession.client.refetchQueries({ type: 'active' })
+  })
+  expect(container.textContent).toContain('A bucket needs an active instance.')
+  expect(container.textContent).not.toContain('unsaved changes')
+})
+
+it('announces a bucket that was created while the reader was in another section', async () => {
+  let finish = () => {}
+  newBucket = () =>
+    new Promise((resolve) => {
+      finish = () => resolve(Response.json({ ...assets, id: 'created', name: 'uploads' }))
+    })
+  await render('Owner', `${bucketsPage}/new`)
+  await type('Bucket name', 'uploads')
+  await click('Create bucket')
+  await follow('Overview')
+  const overview = window.location.pathname
+  await act(async () => finish())
+  await vi.waitFor(() => expect(container.textContent).toContain('Bucket uploads was created.'))
+  expect(window.location.pathname).toBe(overview)
+  expect(container.textContent).not.toContain('unsaved changes')
+})
+
 it('defaults to dedicated metadata and clears an existing cluster selection when the mode changes', async () => {
   window.history.replaceState({}, '', '/seaweedfs/new')
   await render('Owner')
@@ -654,6 +696,12 @@ const type = (label: string, value: string) =>
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
+const follow = (label: string) =>
+  act(async () =>
+    [...container.querySelectorAll<HTMLElement>('#app-content a')]
+      .find((item) => item.textContent === label && !item.closest('[hidden]'))!
+      .click(),
+  )
 const openDeletion = async () => {
   await act(async () => button('More actions')!.click())
   await act(async () =>

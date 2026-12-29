@@ -120,20 +120,15 @@ export const namesSection = (url: string) => /^\/[^/]+\/[^/]+\/[^/]+$/.test(url.
 /** After a resize, the current section of a resource is scrolled into its row, not cut off. */
 export async function expectSelectedSectionVisible(page: Page) {
   const main = page.getByRole('main')
-  // A resource page links its sections; the resources that still open in tabs use section tabs.
   const current = main
-    .locator(
-      '[data-testid=section-links] [aria-current], [data-testid=section-tabs] [aria-selected=true]',
-    )
+    .locator('[data-testid=section-links] [aria-current]')
     .filter({ visible: true })
   await expect(current).toHaveCount(1)
   await expect
     .poll(() =>
       current.evaluate((element) => {
         const bounds = element.getBoundingClientRect()
-        const row = element
-          .closest('[data-testid=section-links], [data-testid=section-tabs]')!
-          .getBoundingClientRect()
+        const row = element.closest('[data-testid=section-links]')!.getBoundingClientRect()
         return bounds.left >= row.left - 1 && bounds.right <= row.right + 1
       }),
     )

@@ -7,12 +7,10 @@ import {
   matchRoute,
   movedPath,
   pageKey,
-  readWorkspaceSearch,
   resourceRoute,
   routePath,
   viewIdOf,
   viewRoute,
-  workspaceSearch,
 } from './routes'
 
 interface PendingNavigation {
@@ -44,7 +42,7 @@ export function useConsoleNavigation(
   const [location, setLocation] = useState(readLocation)
   const { route } = location
   const view = views.find(({ id }) => id === viewIdOf(route))
-  const page = pageKey(views, route)
+  const page = pageKey(route)
 
   const [unsavedChanges, setUnsavedChanges] = useState<
     Map<symbol, { label: string; scopeKey: string }>
@@ -116,7 +114,7 @@ export function useConsoleNavigation(
   /** Opens a console address, and asks first when that leaves a page with unsaved changes. */
   const open = (href: string, { replace = false } = {}) => {
     const url = new URL(href, window.location.origin)
-    const leaves = pageKey(views, matchRoute(views, url.pathname, url.search)) !== page
+    const leaves = pageKey(matchRoute(views, url.pathname, url.search)) !== page
     const run = () => {
       if (leaves) onLeave()
       write(href, replace)
@@ -126,16 +124,13 @@ export function useConsoleNavigation(
     else run()
   }
 
-  const search = workspaceSearch(view, route, location.search)
   const setSearch = useCallback(
     (params: URLSearchParams, options?: { replace?: boolean }) => {
       // A completion from a page that is no longer shown cannot change the current URL.
       if (!view || current.current.scopeKey !== scopeKey || current.current.page !== page) return
-      const next = view.workspace
-        ? readWorkspaceSearch(view, params)
-        : { route: current.current.route, search: params.size ? `?${params}` : '' }
+      const search = params.size ? `?${params}` : ''
       write(
-        `${routePath(views, next.route)}${next.search}${window.location.hash}`,
+        `${routePath(views, current.current.route)}${search}${window.location.hash}`,
         options?.replace,
       )
     },
@@ -164,7 +159,7 @@ export function useConsoleNavigation(
       }
       const next = readLocation()
       const index = currentIndex()
-      const leaves = pageKey(views, next.route) !== page
+      const leaves = pageKey(next.route) !== page
       if (
         leaves &&
         dirtyLabels.length &&
@@ -201,12 +196,12 @@ export function useConsoleNavigation(
   const navigation: AppServices['navigation'] = {
     viewId: viewIdOf(route),
     route,
-    search,
+    search: location.search,
     setSearch,
     href,
-    goTo: (viewId, resourceId) => {
+    goTo: (viewId, resourceId, options) => {
       const address = href(viewId, resourceId)
-      if (address !== window.location.pathname) open(address)
+      if (address !== window.location.pathname) open(address, options)
     },
     openResource: (resource, options) => open(resourceHref(resource), options),
     resourceHref,

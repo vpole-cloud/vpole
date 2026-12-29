@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type { AppRegistry, AppView, ResourceIdentity } from './contracts'
-import { catalogId, createId, validResourceId } from './workspaceState'
+import { catalogId, createId, validResourceId } from './resourceIds'
 
 /** What a console path names. A resource route without a section means its first section. */
 export type PageRoute =
@@ -70,9 +70,6 @@ const decode = (segment: string) => {
   }
 }
 
-/** Whether a view has pages below its own path. */
-const hasResources = (view: AppView) => Boolean(view.pages ?? view.workspace)
-
 export function matchRoute(views: readonly AppView[], pathname: string, search = ''): PageRoute {
   if (pathname === unknownTypePath)
     return {
@@ -84,7 +81,7 @@ export function matchRoute(views: readonly AppView[], pathname: string, search =
     const own = segmentsOf(view.path)
     return (
       own.every((segment, index) => segments[index] === segment) &&
-      (own.length === segments.length || (own.length > 0 && hasResources(view)))
+      (own.length === segments.length || (own.length > 0 && Boolean(view.pages)))
     )
   }
   const view = views
@@ -103,14 +100,10 @@ export function matchRoute(views: readonly AppView[], pathname: string, search =
   )
     return { kind: 'not-found' }
   if (resourceId === newSegment)
-    return section === undefined && (view.workspace || view.pages?.new)
+    return section === undefined && view.pages?.new
       ? { kind: 'new', viewId }
       : { kind: 'not-found' }
-  if (
-    section !== undefined &&
-    view.pages &&
-    !view.pages.resource.sections.some(({ id }) => id === section)
-  )
+  if (section !== undefined && !view.pages?.resource.sections.some(({ id }) => id === section))
     return { kind: 'not-found' }
   if (
     item !== undefined &&
@@ -126,19 +119,16 @@ export function matchRoute(views: readonly AppView[], pathname: string, search =
   }
 }
 
-const defaultSection = (view: AppView) =>
-  view.pages?.resource.sections[0].id ?? view.workspace?.defaultSection
-
 export function routePath(views: readonly AppView[], route: PageRoute): string {
   if (route.kind === 'unknown-type')
     return `${unknownTypePath}?${new URLSearchParams({ type: route.resourceTypeId })}`
   if (route.kind === 'not-found') return '/'
   const view = views.find(({ id }) => id === route.viewId)
   if (!view) throw new Error(`Unknown app view: ${route.viewId}`)
-  if (route.kind === 'list' || !hasResources(view)) return view.path
+  if (route.kind === 'list' || !view.pages) return view.path
   if (route.kind === 'new') return `${view.path}/${newSegment}`
   const section =
-    route.section && route.section !== defaultSection(view)
+    route.section && route.section !== view.pages.resource.sections[0].id
       ? `/${encodeURIComponent(route.section)}`
       : ''
   const item = section && route.item ? `/${encodeURIComponent(route.item)}` : ''
@@ -171,44 +161,12 @@ export const viewIdOf = (route: PageRoute) => ('viewId' in route ? route.viewId 
 
 /**
  * Identifies the mounted page. Moving to another key leaves the page, so the console asks about
- * unsaved changes and mounts the next page afresh. Sections of one resource share a key. A view that
- * still keeps its resources in tabs is one page.
+ * unsaved changes and mounts the next page afresh. Sections of one resource share a key.
  */
-export function pageKey(views: readonly AppView[], route: PageRoute): string {
+export function pageKey(route: PageRoute): string {
   if (route.kind === 'unknown-type') return `unknown-type:${route.resourceTypeId}`
   if (route.kind === 'not-found') return 'not-found'
-  const view = views.find(({ id }) => id === route.viewId)
-  if (!view?.pages) return route.viewId
   return route.kind === 'resource'
     ? `${route.viewId}:resource:${route.resourceId}`
     : `${route.viewId}:${route.kind}`
-}
-
-// Views that keep resources in workspace tabs read their selection from query parameters. These two
-// functions translate it to and from the path, until the last such view has pages of its own.
-const selection = ['resource', 'section', 'resourceType', 'view', 'tenant']
-
-export function workspaceSearch(view: AppView | undefined, route: PageRoute, search: string) {
-  if (!view?.workspace) return search
-  const params = new URLSearchParams(search)
-  for (const key of selection) params.delete(key)
-  params.set(
-    'resource',
-    route.kind === 'resource' ? route.resourceId : route.kind === 'new' ? createId : catalogId,
-  )
-  if (route.kind === 'resource')
-    params.set('section', route.section ?? view.workspace.defaultSection)
-  return `?${params}`
-}
-
-export function readWorkspaceSearch(
-  view: AppView,
-  params: URLSearchParams,
-): { route: PageRoute; search: string } {
-  const query = new URLSearchParams(params)
-  const route = view.workspace
-    ? viewRoute(view.id, query.get('resource') ?? undefined, query.get('section') ?? undefined)
-    : viewRoute(view.id)
-  if (view.workspace) for (const key of selection) query.delete(key)
-  return { route, search: query.size ? `?${query}` : '' }
 }

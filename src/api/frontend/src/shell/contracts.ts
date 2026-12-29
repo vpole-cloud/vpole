@@ -52,13 +52,11 @@ export interface AppServices {
     viewId: string
     /** The page that the URL names. */
     route: PageRoute
-    /**
-     * The query of the current page, such as filters and a page number. A view that keeps its
-     * resources in workspace tabs also finds `resource` and `section` here.
-     */
+    /** The query of the current page, such as filters and a page number. */
     search: string
     setSearch: (params: URLSearchParams, options?: { replace?: boolean }) => void
-    goTo: (viewId: string, resourceId?: string) => void
+    /** Opens a view or an entry of it. `replace` means the same as for `openResource`. */
+    goTo: (viewId: string, resourceId?: string, options?: { replace?: boolean }) => void
     /** The address of a view, or of its resource. A plain `<a href>` with it stays in the console. */
     href: (viewId: string, resourceId?: string, section?: string, item?: string) => string
     /**
@@ -124,11 +122,6 @@ export interface AppView {
   component: ComponentType
   /** The creation and resource pages below `path`: `new`, `<id>` and `<id>/<section>`. */
   pages?: ResourcePages
-  /**
-   * The view shows its list, creation form and resources itself, in workspace tabs. The shell then
-   * passes the resource of the path through `navigation.search`. New views use `pages`.
-   */
-  workspace?: { defaultSection: string }
   access: 'authenticated' | 'tenant'
   /** Hides a view from navigation when the reader cannot use it; the view and server still check access. */
   available?: (context: Pick<AppServices, 'auth' | 'tenant'>) => boolean

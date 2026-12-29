@@ -5,9 +5,21 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
-import { Tabs } from './Tabs'
+import { useRevealedItem } from './useRevealedItem'
 
-it('keeps the active section visible when the viewport narrows and removes resize work on close', async () => {
+function Row() {
+  const row = useRevealedItem<HTMLDivElement>('[aria-current]', 'domains')
+  return (
+    <div ref={row}>
+      <a href="/overview">Overview</a>
+      <a href="/domains" aria-current="page">
+        Domains
+      </a>
+    </div>
+  )
+}
+
+it('keeps the current section visible when the viewport narrows and removes resize work on close', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   const container = document.createElement('div')
   document.body.append(container)
@@ -17,27 +29,13 @@ it('keeps the active section visible when the viewport narrows and removes resiz
     .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockImplementation(function (this: HTMLElement) {
       return {
-        left: this.classList.contains('ui-tab') ? 210 : 0,
-        right: this.classList.contains('ui-tab') ? 280 : width,
+        left: this.hasAttribute('aria-current') ? 210 : 0,
+        right: this.hasAttribute('aria-current') ? 280 : width,
       } as DOMRect
     })
   try {
-    await act(async () =>
-      root.render(
-        <Tabs
-          id="service"
-          label="Service sections"
-          variant="section"
-          activeId="domains"
-          onSelect={() => {}}
-          tabs={[
-            { id: 'overview', label: 'Overview' },
-            { id: 'domains', label: 'Domains' },
-          ]}
-        />,
-      ),
-    )
-    const list = container.querySelector<HTMLDivElement>('[role=tablist]')!
+    await act(async () => root.render(<Row />))
+    const list = container.querySelector<HTMLDivElement>('div')!
     expect(list.scrollLeft).toBe(0)
     width = 200
     await act(async () => window.dispatchEvent(new Event('resize')))
