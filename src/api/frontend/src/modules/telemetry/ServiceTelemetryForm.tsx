@@ -129,6 +129,8 @@ function Form({
           (own && own.id === (destinationId || null) ? nameOf(own) : undefined))
         : null
   const sent = target === 'group' ? groupDefault?.signals : signals
+  // Two hidden destinations have the same words, but the data can go to another place.
+  const unknownChange = target === 'group' && own?.visible === false && after === before
 
   return (
     <ChoiceForm
@@ -182,9 +184,11 @@ function Form({
                       : 'None, nothing was sent before'
                     : before === null
                       ? `${sentence(after)}, nothing was sent before`
-                      : before === after
-                        ? `${sentence(after)}, as before`
-                        : `${sentence(after)} instead of ${before}`}
+                      : unknownChange
+                        ? `${sentence(after)}, the default of ${group ?? 'its group'}`
+                        : before === after
+                          ? `${sentence(after)}, as before`
+                          : `${sentence(after)} instead of ${before}`}
             </dd>
           </div>
           {after && sent && (

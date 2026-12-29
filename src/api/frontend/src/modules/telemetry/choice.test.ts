@@ -17,6 +17,7 @@ const main = { id: 'main', destination: 'main-otlp', signals: everySignal }
 const other = { id: 'other', destination: 'payments-otlp', signals: everySignal }
 const hidden = { id: null, destination: 'a destination that is hidden', signals: everySignal }
 const logs = { ...noSignal, logs: true }
+const traces = { ...noSignal, traces: true }
 
 it.each([
   [null, main, '12 services start to send data'],
@@ -34,6 +35,37 @@ it.each([
     { title: '1 keeps its own destination', names: 'payments' },
     { title: '2 stay turned off', names: 'reports, worker' },
   ])
+})
+
+const tracesNote = { title: 'Only web services and functions send traces', names: '' }
+it.each([
+  // Databases send no traces, and the server gives the types of the first ten services only.
+  [null, { ...main, signals: traces }, '12 services follow the new default'],
+  [{ ...main, signals: logs }, { ...main, signals: traces }, '12 services follow the new default'],
+  [{ ...main, signals: traces }, other, '12 services follow the new default'],
+  [main, { ...other, signals: traces }, '12 services follow the new default'],
+  [{ ...main, signals: traces }, null, '12 services have no default from now on'],
+  [
+    { ...main, signals: logs },
+    { ...main, signals: { ...logs, traces: true } },
+    '12 services send logs and traces from now on',
+  ],
+])('claims nothing about traces that is false for a database: %#', (before, after, expected) => {
+  expect(effectOnServices(services, before, after).slice(0, 2)).toEqual([
+    { title: expected, names: 'checkout, storefront, 10 more' },
+    tracesNote,
+  ])
+})
+
+it('says nothing about traces when nothing about them changes', () => {
+  const onlyTraces = { ...main, signals: traces }
+  expect(effectOnServices(services, onlyTraces, onlyTraces)[0].title).toBe(
+    '12 services follow the default',
+  )
+  expect(effectOnServices(services, onlyTraces, onlyTraces)).not.toContainEqual(tracesNote)
+  expect(
+    effectOnServices({ ...services, followDefault: part(0, []) }, null, onlyTraces),
+  ).not.toContainEqual(tracesNote)
 })
 
 it('speaks of one service and of none', () => {

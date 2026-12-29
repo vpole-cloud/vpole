@@ -88,21 +88,33 @@ export interface Default {
   signals: TelemetrySignals
 }
 
-/** What a new default does to the services that follow it. */
+/** Every service sends logs and metrics. Only some types send traces, and the types of all services are not known here. */
+const reachesAll = ({ signals }: Default) => signals.logs || signals.metrics
+
+/** What a new default does to the services that follow it, and whether its text needs the types that send traces. */
 function changeOf(count: number, before: Default | null, after: Default | null | undefined) {
   const one = count === 1
   const who = one ? '1 service' : `${count} services`
   const send = `${who} ${one ? 'sends' : 'send'}`
-  const follow = `${who} ${one ? 'follows' : 'follow'} the default`
-  if (after === undefined) return follow
-  if (!after)
-    return before ? `${who} ${one ? 'stops' : 'stop'} sending data` : `${send} nothing, as before`
-  if (!before) return `${who} ${one ? 'starts' : 'start'} to send data`
-  if (before.id !== after.id)
-    return `${send} to ${after.destination} instead of ${before.destination}`
-  const signals = listOf(chosen(after.signals))
-  if (!signals || signals === listOf(chosen(before.signals))) return follow
-  return `${send} ${signals} from now on`
+  const follow = `${who} ${one ? 'follows' : 'follow'} the`
+  const says = (title: string, dependsOnTraces = false) => ({ title, dependsOnTraces })
+  const signals = after ? listOf(chosen(after.signals)) : ''
+  if (after === undefined || (after && !signals)) return says(`${follow} default`)
+  if (!after) {
+    if (!before) return says(`${send} nothing, as before`)
+    return reachesAll(before)
+      ? says(`${who} ${one ? 'stops' : 'stop'} sending data`)
+      : says(`${who} ${one ? 'has' : 'have'} no default from now on`, true)
+  }
+  const sameDestination = before?.id === after.id
+  if (sameDestination && signals === listOf(chosen(before.signals)))
+    return says(`${follow} default`)
+  if (!reachesAll(after) || (before && !reachesAll(before)))
+    return says(`${follow} new default`, true)
+  if (!before) return says(`${who} ${one ? 'starts' : 'start'} to send data`)
+  return sameDestination
+    ? says(`${send} ${signals} from now on`, after.signals.traces)
+    : says(`${send} to ${after.destination} instead of ${before.destination}`)
 }
 
 /**
@@ -116,10 +128,16 @@ export function effectOnServices(
 ) {
   const own = ownDestination.count
   const off = optedOut.count
+  const change = changeOf(followDefault.count, before, after)
   return [
     followDefault.count
-      ? { title: changeOf(followDefault.count, before, after), names: names(followDefault) }
+      ? { title: change.title, names: names(followDefault) }
       : { title: 'No service follows the default now', names: '' },
+    followDefault.count > 0 &&
+      change.dependsOnTraces && {
+        title: 'Only web services and functions send traces',
+        names: '',
+      },
     own > 0 && {
       title: own === 1 ? '1 keeps its own destination' : `${own} keep their own destination`,
       names: names(ownDestination),

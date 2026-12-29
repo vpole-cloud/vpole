@@ -180,6 +180,20 @@ const requests = strictFetch()
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = true
+      },
+    },
+    close: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = false
+      },
+    },
+  })
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
     window.setTimeout(() => callback(0)),
   )
@@ -604,6 +618,25 @@ it('does not name a hidden destination, and asks for another one', async () => {
   expect(writes()).toEqual([])
 })
 
+it('does not take two hidden destinations for the same one', async () => {
+  telemetry = { ...telemetry, ...own(hidden) }
+  groupDefault = defaultOf({ destination: hidden })
+  await open(form)
+  await press(option('Default of the group'))
+  expect(facts().Destination).toBe(
+    'A destination in a group that you cannot see, the default of Applications',
+  )
+  expect(button('Save')?.disabled).toBe(false)
+})
+
+it('asks before the reader leaves the page with a draft', async () => {
+  await open(form)
+  await press(option('Nowhere'))
+  await press(container.querySelector<HTMLElement>('a[href="/postgres"]'))
+  expect(document.body.textContent).toContain('Discard unsaved changes?')
+  expect(window.location.pathname).toBe(form)
+})
+
 it('keeps a draft while the reader looks at another section', async () => {
   await open(form)
   await press(option('Nowhere'))
@@ -651,6 +684,43 @@ it('asks which choice to keep when somebody else changed it', async () => {
   await reread()
   await press(button('Use the saved choice'))
   expect(select().value).toBe('main')
+  expect(button('Save')?.disabled).toBe(true)
+})
+
+it('asks about a choice that was removed and made again with the same revision', async () => {
+  telemetry = { ...telemetry, ...own(main, all, 1) }
+  await open(form)
+  await press(option('Nowhere'))
+  const again = own(payments, all, 1)
+  telemetry = {
+    ...telemetry,
+    ...again,
+    binding: { ...again.binding, createdAtUtc: ago(1) },
+  }
+  await reread()
+  expect(text()).toContain('Somebody else changed this choice')
+})
+
+it('follows the server when the reader has taken their change back', async () => {
+  telemetry = { ...telemetry, ...own(main) }
+  await open(form)
+  await press(option('Nowhere'))
+  await press(option('Own destination'))
+  expect(link('Form ●')).toBeUndefined()
+  telemetry = { ...telemetry, ...own(payments, all, 5) }
+  await reread()
+  expect(text()).not.toContain('Somebody else changed this choice')
+  expect(select().value).toBe('payments')
+  expect(link('Form ●')).toBeUndefined()
+})
+
+it('keeps the choice of the group open when it is the saved one already', async () => {
+  telemetry = { ...telemetry, effective: { kind: 'NotConfigured' } }
+  groupDefault = null
+  await open(form)
+  await press(option('Default of the group'))
+  await reread()
+  expect(option('Default of the group')?.checked).toBe(true)
   expect(button('Save')?.disabled).toBe(true)
 })
 
@@ -705,6 +775,45 @@ it('says who a new default affects before it is saved', async () => {
     },
   ])
   expect(window.location.pathname).toBe('/resource-groups/apps/configuration')
+})
+
+it('claims no effect of a default that only sends traces', async () => {
+  groupDefault = null
+  await open(groupForm)
+  await pick('main')
+  await press(option('Logs'))
+  await press(option('Metrics'))
+  expect(facts()).toMatchObject({
+    '2 services follow the new default': 'checkout, storefront',
+    'Only web services and functions send traces': '',
+  })
+})
+
+it('asks which default to keep when somebody else changed it', async () => {
+  await open(groupForm)
+  await press(option('Nowhere'))
+  groupDefault = defaultOf({ destination: payments, revision: 8 })
+  await reread()
+  expect(text()).toContain('Somebody else changed this choice')
+  await save()
+  expect(writes()).toEqual([])
+  await press(button('Keep my choice'))
+  await save()
+  expect(writes()).toEqual([
+    { method: 'DELETE', path: '/group-defaults/apps?expectedRevision=8', body: undefined },
+  ])
+})
+
+it('returns to the configuration of the group without a write on Cancel', async () => {
+  await open(groupForm)
+  await press(option('Nowhere'))
+  await press(button('Cancel'))
+  expect(window.location.pathname).toBe('/resource-groups/apps/configuration')
+  expect(document.body.textContent).not.toContain('Discard unsaved changes?')
+  expect(writes()).toEqual([])
+  await press(link('Change default'))
+  expect(option('A destination')?.checked).toBe(true)
+  expect(select().value).toBe('main')
 })
 
 it('removes the default of a group', async () => {
