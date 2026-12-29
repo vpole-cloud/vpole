@@ -86,7 +86,10 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         var cellB = await CreateCellAsync(namespaces, b.TenantId, ct);
 
         await CreateScriptAsync(NamespaceName, "sink.py", ct);
-        await CreatePodAsync(NamespaceName, Pod("sink", null, "sink.py", labels: new() { ["app"] = "sink" }), ct);
+        await CreatePodAsync(
+            NamespaceName,
+            Pod("sink", null, "sink.py", labels: new() { ["app"] = "sink" }, readyPort: 8080),
+            ct);
         await CreateServiceAsync(NamespaceName, "sink", new() { ["app"] = "sink" }, 8080, [], null, ct);
         await WaitForPodsAsync(NamespaceName, "app=sink", 1, ct);
         var sink = $"http://sink.{NamespaceName}.svc:8080";
@@ -538,13 +541,18 @@ public sealed partial class TelemetryCollectorKubernetesTests(
         V1Pod pod,
         CancellationToken ct) => Kubernetes.CoreV1.CreateNamespacedPodAsync(pod, namespaceName, cancellationToken: ct);
 
+    /// <param name="readyPort">
+    ///     The last port that the script opens. The pod is ready only when it listens there, so a test can wait for the pod
+    ///     and then call it once. A script that nobody calls right after its start needs none.
+    /// </param>
     private static V1Pod Pod(
         string name,
         Workload? workload,
         string script,
         string? node = null,
         Dictionary<string, string>? environment = null,
-        Dictionary<string, string>? labels = null) => new()
+        Dictionary<string, string>? labels = null,
+        int? readyPort = null) => new()
     {
         Metadata = new V1ObjectMeta { Name = name, Labels = labels ?? workload?.Labels },
         Spec = new V1PodSpec
@@ -567,6 +575,15 @@ public sealed partial class TelemetryCollectorKubernetesTests(
                         new V1ContainerPort { Name = "p0-8000", ContainerPort = 8000 },
                         new V1ContainerPort { Name = "metrics", ContainerPort = 9090 },
                     ],
+                    // The probe is for the start. Later a busy script must not leave its Service because of one slow answer.
+                    ReadinessProbe = readyPort is { } port
+                        ? new V1Probe
+                        {
+                            TcpSocket = new V1TCPSocketAction { Port = port },
+                            PeriodSeconds = 1,
+                            FailureThreshold = 60,
+                        }
+                        : null,
                     SecurityContext = RestrictedPodSecurity.Container(readOnlyRootFilesystem: true),
                     Resources = Resources("10m", "48Mi", "256Mi"),
                     VolumeMounts =
