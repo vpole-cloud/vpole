@@ -8,4 +8,9 @@ export const telemetryPermissions = {
   read: groupPermission('pole/telemetry.destinations.read'),
   write: groupPermission('pole/telemetry.destinations.write'),
   delete: groupPermission('pole/telemetry.destinations.delete'),
+  /** Choosing the destination for a service or a group, in the group of the destination. */
+  use: groupPermission('pole/telemetry.destinations.use'),
+  /** Seeing and changing the choice, in the group of the service. */
+  readChoice: groupPermission('pole/telemetry.bindings.read'),
+  writeChoice: groupPermission('pole/telemetry.bindings.write'),
 }

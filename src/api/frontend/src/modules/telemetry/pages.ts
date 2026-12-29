@@ -8,6 +8,8 @@ import { telemetryPermissions } from './permissions'
 export const telemetryType = 'pole/telemetry-destination'
 /** The list, as breadcrumbs and links name it. */
 export const telemetryList = 'Telemetry'
+/** The form with the telemetry choice, a section without a tab on the pages of services and groups. */
+export const telemetrySection = 'telemetry'
 export const destinationSections = [
   { id: 'overview', label: 'Overview' },
   { id: 'configuration', label: 'Configuration' },
