@@ -176,6 +176,12 @@ internal static class FunctionInvocationFilters
         Builders<FunctionInvocation>.Filter.And(
             Builders<FunctionInvocation>.Filter.Eq(invocation => invocation.TenantId, tenantId),
             Builders<FunctionInvocation>.Filter.Eq(invocation => invocation.FunctionAppId, functionAppId));
+
+    /// <summary>Runs that finally failed, without those that wait for another attempt.</summary>
+    public static FilterDefinition<FunctionInvocation> FailedOf(string tenantId, string functionAppId) =>
+        ByFunctionApp(tenantId, functionAppId) & Builders<FunctionInvocation>.Filter.Eq(
+            invocation => invocation.State,
+            FunctionInvocationState.Failed);
 }
 
 internal static class FunctionUsageFilters

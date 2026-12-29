@@ -137,7 +137,7 @@ All endpoints require authentication and are tenant-scoped. Normal tenant client
 | `PUT`    | `/api/v1/function-apps/{id}`                                  | Create a pending revision                 |
 | `DELETE` | `/api/v1/function-apps/{id}`                                  | Start app deletion                        |
 | `GET`    | `/api/v1/function-apps/{id}/revisions`                        | List immutable revisions                  |
-| `GET`    | `/api/v1/function-apps/{id}/invocations`                      | Inspect durable timer invocations         |
+| `GET`    | `/api/v1/function-apps/{id}/invocations`                      | List timer runs, or only the failed ones  |
 | `POST`   | `/api/v1/function-apps/{id}/invocations/{invocationId}:retry` | Retry an eligible failed timer invocation |
 | `GET`    | `/api/v1/function-apps/{id}/usage`                            | Read hourly usage buckets                 |
 
@@ -170,6 +170,13 @@ Accepted creation, updates, deletion requests and invocation retries, from the A
 append one `pole/function-app` audit record in the same transaction. Image tag, compute profile
 and instance bounds are stored with values; environment variables, Secret references and
 handlers (including their triggers) are recorded by name only. See the [Audit README](../Audit/README.md).
+
+### Finding failed timer invocations
+
+The list returns the newest timer invocations first, 50 by default and at most 200 (`take`). With `failedOnly=true`
+it returns only runs that finally failed, with the same order and limit. MongoDB applies the filter before the limit,
+so an old failure is found behind any number of newer successful runs. A run that waits for its next attempt or was
+skipped is not included, and a run that a person retries leaves the list. It comes back if it finally fails again.
 
 ### How long timer invocations are kept
 

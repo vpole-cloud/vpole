@@ -38,6 +38,7 @@ public sealed class FunctionsReadScopeContractTests(
         $"{Route}/{resourceId}",
         $"{Route}/{resourceId}/revisions",
         $"{Route}/{resourceId}/invocations?take=10",
+        $"{Route}/{resourceId}/invocations?take=10&failedOnly=true",
         $"{Route}/{resourceId}/usage",
     ];
 
