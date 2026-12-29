@@ -14,7 +14,14 @@ import { fetchFunctionRuns, mostRuns, retryFunctionRun } from './api'
 import { scheduleText } from './cronText'
 import { functionPermissions } from './permissions'
 import { FailureMessage } from './ReleaseProblem'
-import { isUnfinished, retryRefusal, runMessage, runResult, timerOf } from './runModel'
+import {
+  isRetriedFailure,
+  isUnfinished,
+  retryRefusal,
+  runMessage,
+  runResult,
+  timerOf,
+} from './runModel'
 import { plannedAt } from './times'
 import type { FunctionApp, FunctionRelease, FunctionRun } from './types'
 import './functions.css'
@@ -55,12 +62,15 @@ function Runs({ app, releases, onRefresh }: Parameters<typeof FunctionRuns>[0]) 
   const failedOnly = new URLSearchParams(navigation.search).get(filterName) === 'true'
   const section = useRef<HTMLElement>(null)
   const [asked, setAsked] = useState<FunctionRun>()
-  // A new object for each retry, also of the same run.
-  const [retried, setRetried] = useState<{ run: FunctionRun }>()
+  /** The run as it was when its retry was accepted. */
+  const [retried, setRetried] = useState<FunctionRun>()
+  const wasAsked = useRef(false)
   useEffect(() => {
-    // The question is closed now, and the button that opened it goes away with the next read.
-    if (retried) section.current?.focus()
-  }, [retried])
+    // A closed question gives the focus back to its button, which can be gone after a retry or a refusal.
+    if (wasAsked.current && !asked && document.activeElement === document.body)
+      section.current?.focus()
+    wasAsked.current = Boolean(asked)
+  }, [asked])
   const read = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
     key: ['functions', 'runs', id, failedOnly],
@@ -76,6 +86,8 @@ function Runs({ app, releases, onRefresh }: Parameters<typeof FunctionRuns>[0]) 
   const filter = (value: boolean) =>
     navigation.setSearch(new URLSearchParams(value ? { [filterName]: 'true' } : {}))
   const state = listState(read, items.length, { filtered: failedOnly })
+  const again = items.find(({ id }) => id === retried?.id)
+  const endedAgain = again && !isUnfinished(again) && !isRetriedFailure(again, retried)
   const shown = releases?.find((release) => release.id === app.activeRevisionId) ?? releases?.[0]
   const noTimer =
     shown && !shown.spec.handlers.some(({ trigger }) => trigger.type === 'timer')
@@ -98,10 +110,11 @@ function Runs({ app, releases, onRefresh }: Parameters<typeof FunctionRuns>[0]) 
             : 'Only runs of timers. Calls over HTTP are counted on Overview.'}
         </p>
       </div>
-      {retried && (
+      {retried && !endedAgain && (
         <Notice>
-          vPole repeats the run of {retried.run.handlerName} planned for {plannedTime(retried.run)}.
-          {failedOnly && ' It is not in this list any more.'}
+          vPole accepted the retry of the run of {retried.handlerName} planned for{' '}
+          {plannedTime(retried)}.
+          {failedOnly && ' It leaves this list, and comes back only if it fails again.'}
         </Notice>
       )}
       <ResourceList
@@ -146,6 +159,7 @@ function Runs({ app, releases, onRefresh }: Parameters<typeof FunctionRuns>[0]) 
                     {detail && <p className="field__hint function-note">{detail}</p>}
                     {run.state === 'Failed' &&
                       mayRetry &&
+                      !isRetriedFailure(run, retried) &&
                       (run.revisionId === app.activeRevisionId ? (
                         <Button onClick={() => setAsked(run)}>Retry run</Button>
                       ) : (
@@ -160,10 +174,10 @@ function Runs({ app, releases, onRefresh }: Parameters<typeof FunctionRuns>[0]) 
           ],
         }}
       />
-      {state === 'rows' && (
+      {(state === 'rows' || (!noTimer && ['no-match', 'nothing'].includes(state))) && (
         <p className="field__hint function-note">
-          vPole keeps a finished run for 7 days and shows the newest {mostRuns} at most. The times
-          are in your time zone.
+          vPole keeps a finished run for 7 days and then removes it. The list has the newest{' '}
+          {mostRuns} at most, with times in your time zone.
         </p>
       )}
       {asked && (
@@ -174,7 +188,7 @@ function Runs({ app, releases, onRefresh }: Parameters<typeof FunctionRuns>[0]) 
           onClose={() => setAsked(undefined)}
           onRefused={() => Promise.all([read.refreshAfterWrite(), onRefresh()])}
           onAccepted={async () => {
-            setRetried({ run: asked })
+            setRetried(asked)
             setAsked(undefined)
             await read.refreshAfterWrite()
           }}

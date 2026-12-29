@@ -18,8 +18,12 @@ export function timerOf(
 }
 
 /** Whether the server still works on a run. */
-export const isUnfinished = ({ state }: FunctionRun) =>
+export const isUnfinished = ({ state }: Pick<FunctionRun, 'state'>) =>
   ['Pending', 'Dispatching', 'Running', 'RetryScheduled'].includes(state)
+
+/** Whether a row still shows the failure that a person has retried, because the list was not read again yet. */
+export const isRetriedFailure = (run: FunctionRun, retried?: FunctionRun) =>
+  run.id === retried?.id && run.state === 'Failed' && run.attemptNumber === retried.attemptNumber
 
 export interface RunResult {
   label: string
@@ -79,7 +83,8 @@ export function runResult(run: FunctionRun, most?: number): RunResult {
 
 /** Why a run did not succeed. The code of the tenant can write the message, so it is only text. */
 export function runMessage({ state, error }: FunctionRun) {
-  if (!error || (state === 'RetryScheduled' && error.code === 'manual_retry')) return undefined
+  // The server keeps this note until the new attempt ends. It is no reason.
+  if (!error || (isUnfinished({ state }) && error.code === 'manual_retry')) return undefined
   if (state === 'Skipped' && error.code === 'timer_concurrency_forbid')
     return 'The previous run was still going, and the timer allows one run at a time.'
   return error.message
@@ -116,5 +121,9 @@ export function retryRefusal(error: unknown): { text: string; final?: true } | u
       ? error.code.slice(prefix.length)
       : ''
   if (Object.hasOwn(refusals, code)) return refusals[code]
-  return { text: error instanceof Error ? error.message : 'The run could not be retried.' }
+  if (!(error instanceof ApiError))
+    return {
+      text: 'vPole did not answer, so the retry may be accepted already. You can try again: one failure is never retried twice.',
+    }
+  return { text: error.message }
 }

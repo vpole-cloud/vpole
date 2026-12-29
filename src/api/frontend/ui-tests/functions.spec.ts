@@ -328,12 +328,13 @@ test('the counts stay when the hour changes while they cannot be read', async ({
   // Before the page opens, so that the hour of the counts and of the page is the same.
   const nextHour = Math.ceil(Date.now() / 3600000) * 3600000
   const { address } = shopJobs(api, [live], { usage: shopUsage(live) })
-  await page.clock.install({ time: nextHour - 60000 })
+  await page.clock.install({ time: nextHour - 5000 })
   await page.goto(address)
   const attempts = page.getByRole('region', { name: 'Attempts by hour' }).first()
   await expect(attempts.getByRole('img')).toBeVisible()
   api.on('GET', `/api/v1/function-apps/${id}/usage`, () => problem(503, 'No counts now.'))
-  await page.clock.fastForward(70000)
+  // Less than the minute between two reads, so only the new hour can ask for the counts.
+  await page.clock.fastForward(10000)
   await expect(attempts).toContainText('The counts shown may be out of date.')
   await expect(attempts.getByRole('img')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Handlers' })).toContainText('failed attempts')
@@ -563,7 +564,9 @@ test('"Failed only" stays in the address, and a retried run leaves the list', as
   await page.keyboard.press('Enter')
   await expect(question).toHaveCount(0)
   await expect(rows).toHaveCount(1)
-  await expect(page.getByRole('main')).toContainText('vPole repeats the run of nightly-report')
+  await expect(page.getByRole('main')).toContainText(
+    'vPole accepted the retry of the run of nightly-report',
+  )
   await expect(page.getByRole('region', { name: 'Runs', exact: true }).first()).toBeFocused()
 
   await page.goBack()
@@ -610,6 +613,111 @@ for (const [code, text, final] of [
     })
     await expect.poll(reads).toBeGreaterThan(before)
   })
+
+test('the notice of a retry goes away when the run fails again, and the run can be retried again', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { state, address } = shopJobs(api, [live], {
+    runs: [functionRun('run-1', live, shopHandlers.report, 540, 'Failed', { attemptNumber: 3 })],
+  })
+  const next = (runState: 'Dispatching' | 'Failed', attemptNumber: number, code: string) => {
+    state.runs = [
+      functionRun('run-1', live, shopHandlers.report, 540, runState, {
+        attemptNumber,
+        error: { code, message: `Message of ${code}.` },
+      }),
+    ]
+  }
+  api.on('POST', retryOf('run-1'), () => {
+    next('Dispatching', 4, 'manual_retry')
+    return { status: 202, body: { invocationId: 'run-1', nextAttemptNumber: 4 } }
+  })
+  await page.clock.install()
+  await page.goto(`${address}/runs`)
+  const row = page.getByTestId('run-run-1')
+  const accepted = page.getByText('vPole accepted the retry')
+  await row.getByRole('button', { name: 'Retry run' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Retry run' }).click()
+  await expect(row).toContainText('Startingattempt 4')
+  await expect(row).not.toContainText('Message of')
+  await expect(accepted).toBeVisible()
+  next('Failed', 4, 'timeout')
+  await page.clock.runFor(5000)
+  await expect(row).toContainText('after 4 attempts')
+  await expect(row).toContainText('Message of timeout.')
+  await expect(accepted).toHaveCount(0)
+  await expect(row.getByRole('button', { name: 'Retry run' })).toBeVisible()
+})
+
+test('a list that cannot be read after a retry does not offer the same retry again', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { address } = shopJobs(api, [live], { runs: shopRuns(live, old) })
+  api.on('POST', retryOf('run-failed'), () => {
+    api.on('GET', `/api/v1/function-apps/${id}/invocations`, () => problem(503, 'No runs now.'))
+    return { status: 202, body: { invocationId: 'run-failed', nextAttemptNumber: 4 } }
+  })
+  await page.goto(`${address}/runs?failedOnly=true`)
+  await page.getByRole('button', { name: 'Retry run' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Retry run' }).click()
+  const main = page.getByRole('main')
+  await expect(main).toContainText('No runs now.')
+  await expect(main).toContainText('comes back only if it fails again')
+  await expect(page.getByTestId('run-run-failed')).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Retry run' })).toHaveCount(0)
+})
+
+test('a retry without an answer says that it may be accepted', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const { address } = shopJobs(api, [live], { runs: shopRuns(live, old) })
+  await page.goto(`${address}/runs`)
+  await page.route('**/invocations/*:retry', (route) => route.abort())
+  await page.getByRole('button', { name: 'Retry run' }).click()
+  const question = page.getByRole('dialog')
+  await question.getByRole('button', { name: 'Retry run' }).click()
+  await expect(question).toContainText('the retry may be accepted already')
+  await expect(question.getByRole('button', { name: 'Retry run' })).toBeEnabled()
+})
+
+test('a final refusal leaves the focus on the page when its button is gone', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { state, address } = shopJobs(api, [live], {
+    runs: [functionRun('run-1', live, shopHandlers.report, 540, 'Failed')],
+  })
+  api.on('POST', retryOf('run-1'), () => {
+    state.runs = [functionRun('run-1', live, shopHandlers.report, 540, 'Succeeded')]
+    return {
+      ...problem(409, ''),
+      body: { status: 409, title: 'Refused', code: 'function-apps.invocation.not-retryable' },
+    }
+  })
+  await page.goto(`${address}/runs`)
+  await page.getByRole('button', { name: 'Retry run' }).click()
+  const question = page.getByRole('dialog')
+  await question.getByRole('button', { name: 'Retry run' }).click()
+  await expect(question).toContainText('This run is not failed any more')
+  await expect(page.getByTestId('run-run-1')).toContainText('Succeeded')
+  await question.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('region', { name: 'Runs', exact: true }).first()).toBeFocused()
+})
+
+test('a list without failed runs says how long vPole keeps a run', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const { address } = shopJobs(api, [live], {
+    runs: [functionRun('run-1', live, shopHandlers.stock, 60, 'Succeeded')],
+  })
+  await page.goto(`${address}/runs?failedOnly=true`)
+  const main = page.getByRole('main')
+  await expect(main).toContainText('No run that vPole keeps has finally failed.')
+  await expect(main).toContainText('vPole keeps a finished run for 7 days and then removes it.')
+})
 
 test('a reader without the permission for logs sees which one is missing, and nothing is asked', async ({
   page,

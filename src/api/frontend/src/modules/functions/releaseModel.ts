@@ -60,6 +60,15 @@ const same = (one: unknown, other: unknown): boolean => {
   )
 }
 
+const without = (value: object, ...names: string[]) =>
+  Object.fromEntries(Object.entries(value).filter(([name]) => !names.includes(name)))
+/** What a release has beside the parts that `releaseChanges` compares by name. */
+const otherSettings = ({ image, ...spec }: Spec) => ({
+  ...without(spec, 'configuration', 'resources', 'scaling', 'handlers', 'internetAccess'),
+  image: without(image, 'server', 'name', 'tag', 'digest'),
+})
+const scalingRules = ({ scaling }: Spec) => without(scaling, 'minInstances', 'maxInstances')
+
 const instances = ({ minInstances: min, maxInstances: max }: Spec['scaling']) =>
   min === max ? String(min) : `${min} to ${max}`
 
@@ -81,7 +90,8 @@ function handlerChanges(handler: FunctionHandler, before?: FunctionHandler) {
     if (trigger.exposure !== old.exposure)
       changes.push(`handler ${name} is now ${trigger.exposure.toLowerCase()}`)
   } else if (trigger.type === 'timer' && old.type === 'timer') {
-    if (trigger.cron !== old.cron) changes.push(`new schedule of ${name}`)
+    if (trigger.cron !== old.cron || trigger.timeZone !== old.timeZone)
+      changes.push(`new schedule of ${name}`)
     const rules = ({ concurrencyPolicy, misfirePolicy, retry }: typeof trigger) => ({
       concurrencyPolicy,
       misfirePolicy,
@@ -136,13 +146,14 @@ export function releaseChanges({ spec }: FunctionRelease, previous: FunctionRele
     ...(instances(spec.scaling) === instances(before.scaling)
       ? []
       : [`${instances(spec.scaling)} instances instead of ${instances(before.scaling)}`]),
+    ...(same(scalingRules(spec), scalingRules(before)) ? [] : ['new rules for scaling']),
     ...(same(spec.resources, before.resources) ? [] : ['new CPU and memory']),
     ...(spec.internetAccess === before.internetAccess
       ? []
       : [spec.internetAccess ? 'access to the internet' : 'no access to the internet']),
+    ...(same(otherSettings(spec), otherSettings(before)) ? [] : ['other settings']),
   ]
-  if (changes.length) return changes
-  return [same(spec, before) ? 'the same configuration again' : 'other settings']
+  return changes.length ? changes : ['the same configuration again']
 }
 
 /** The heading of a release: at most two of its changes, and how many more there are. */

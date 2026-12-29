@@ -87,6 +87,7 @@ export interface FunctionRelease {
       secretReferences: Record<string, { secretId: string; key: string }>
     }
     resources: { requests: ComputeValues; limits: ComputeValues }
+    /** Also the rules of concurrency and scaling, which no page shows by number. */
     scaling: { minInstances: number; maxInstances: number }
     handlers: FunctionHandler[]
     internetAccess: boolean
@@ -120,7 +121,7 @@ export interface FunctionRun {
   triggerId: string
   handlerName: string
   scheduledForUtc: string
-  /** Planned times before this one that passed while the timer could not start. */
+  /** Planned times after this one that had passed too when the timer could start again. This run stands for them. */
   missedOccurrenceCount: number
   state:
     | 'Pending'

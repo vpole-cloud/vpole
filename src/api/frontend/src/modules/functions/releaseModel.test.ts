@@ -109,6 +109,24 @@ it.each<[string[], Partial<FunctionRelease['spec']>]>([
   [['access to the internet'], { internetAccess: true }],
   [['the same configuration again'], {}],
   [['other settings'], { runtimeProtocolVersion: '2.0' } as object],
+  [
+    ['image 2.0', 'new rules for scaling', 'other settings'],
+    {
+      image: { ...spec.image, tag: '2.0' },
+      scaling: { ...spec.scaling, activationTimeoutSeconds: 60, scaleDownDelaySeconds: 5 },
+      runtimeProtocolVersion: '2.0',
+    } as object,
+  ],
+  [
+    // The server gives new IDs to a trigger that a failed release had removed.
+    ['the same configuration again'],
+    {
+      handlers: [
+        timerHandler('report', '0 3 * * *', { triggerId: 'new', scheduleVersion: 2 }),
+        orders,
+      ],
+    },
+  ],
 ])('names %j', (phrases, changes) => {
   expect(releaseChanges(...pair(changes))).toEqual(phrases)
 })

@@ -62,6 +62,9 @@ it('tells a retry that a person asked for from an automatic one', () => {
     detail: 'after 3 attempts',
   })
   expect(runMessage(value)).toBeUndefined()
+  // The note stays while the new attempt starts and runs.
+  expect(runMessage({ ...value, state: 'Dispatching' })).toBeUndefined()
+  expect(runMessage({ ...value, state: 'Running' })).toBeUndefined()
 })
 
 it('keeps the message of the code, also when it uses a code of the server', () => {
@@ -90,6 +93,8 @@ it.each([
 it('shows another failure as it came', () => {
   expect(retryRefusal(new ApiError('No permission.', 403))).toEqual({ text: 'No permission.' })
   expect(retryRefusal(null)).toBeUndefined()
+  // The request can have arrived although its answer did not.
+  expect(retryRefusal(new TypeError('Failed to fetch'))?.text).toMatch(/may be accepted already/)
 })
 
 it.each([
