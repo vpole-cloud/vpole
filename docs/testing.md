@@ -170,8 +170,9 @@ Prove console behavior at the cheapest level that can show it:
 | Aspire E2E | Journeys that need the real backend, Keycloak and clusters                                    | `tests/Pole.Tests.E2E`                         |
 
 Vitest does not stop a test that passes its time limit, and while its `act` call runs, the next tests render
-nothing. `src/test/setup.ts` therefore waits for that call before the file cleans up, so await every `act` call
-and do asynchronous work of a component test inside one. To move a fake clock by minutes, prefer
+nothing. `src/test/setup.ts` therefore waits for that call before an `afterEach` at the top level of the file
+runs; one inside `describe` runs earlier. Await every `act` call and do asynchronous work of a component test
+inside one. To move a fake clock by minutes, prefer
 `vi.advanceTimersByTime` inside `act` when nothing between the timers waits for an answer: the asynchronous
 version takes a turn of the event loop for each timer.
 

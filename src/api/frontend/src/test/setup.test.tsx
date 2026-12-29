@@ -4,9 +4,14 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { expect, it } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+let cleanedUp = false
+afterEach(() => {
+  cleanedUp = true
+})
 
 it.fails(
   'passes its time limit inside act',
@@ -22,4 +27,19 @@ it('renders after a test that passed its time limit', async () => {
     'shown',
   )
   await act(async () => root.unmount())
+})
+
+it.fails('fails inside act and leaves a render that throws', async () => {
+  cleanedUp = false
+  const Broken = () => {
+    throw new Error('render')
+  }
+  await act(async () => {
+    createRoot(document.createElement('div')).render(<Broken />)
+    throw new Error('test')
+  })
+})
+
+it('cleans up after a test that left a render that throws', () => {
+  expect(cleanedUp, 'actToEnd threw, so the afterEach of the file did not run').toBe(true)
 })

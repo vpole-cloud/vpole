@@ -27,7 +27,11 @@ export async function actToEnd() {
   let free = false
   while (!gaveUp && !(free && isFree())) {
     // Clears what a rejected act call left in the queue, but changes nothing inside a running one.
-    React.act(() => {})
+    try {
+      React.act(() => {})
+    } catch {
+      // A render that the test left threw. The test has failed already, and the file must still clean up.
+    }
     free = isFree()
     // The caller of an act call that just ended goes on now, and can start the next one.
     await new Promise((resolve) => setImmediate(resolve))

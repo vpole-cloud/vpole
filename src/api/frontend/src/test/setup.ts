@@ -11,7 +11,7 @@ notifyManager.setScheduler(queueMicrotask)
 // jsdom has no layout, so the shell's scroll to the top of a new page has nothing to do there.
 if (typeof window !== 'undefined') window.scrollTo = () => {}
 
-// Runs before the cleanup of the file; see sequence.hooks in vite.config.ts.
+// Runs before an afterEach at the top level of the test file; see sequence.hooks in vite.config.ts.
 afterEach(async ({ task }) => {
   if (task.result?.state === 'fail') await actToEnd()
 }, actToEndTimeout)
