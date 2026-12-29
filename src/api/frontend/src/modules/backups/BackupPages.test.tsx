@@ -986,6 +986,19 @@ it('shows a taken policy name at its field, which is closed at first', async () 
   expect(writes.map((item) => item.body.name)).toEqual(['staging-db-backups', 'staging-nightly'])
 })
 
+it('forgets a taken policy name when another database is chosen', async () => {
+  server.clusters.push({ ...server.clusters[1], id: 'third-id', name: 'third' })
+  answers['POST /policies'] = () =>
+    problem('A backup policy with this name exists', 409, 'backups.policy-name-exists')
+  await open('/backups/new?database=staging-id')
+  await fill('Storage', 'offsite')
+  await submit()
+  expect(text()).toContain('Other backups have this name.')
+  await fill('Database', 'third-id')
+  expect((field('Policy name') as HTMLInputElement).value).toBe('third-backups')
+  expect(text()).not.toContain('Other backups have this name.')
+})
+
 it('proposes a policy name that fits the limit, also for a long database name', async () => {
   // The limit falls right after a hyphen, which must not be doubled.
   server.clusters.find((item) => item.id === 'staging-id')!.name = 'orders-of-the-big-web-shop'

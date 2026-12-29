@@ -18,7 +18,7 @@ internal sealed class TestBackupProvider(
 ) : IBackupProvider
 {
     public string ResourceType => TestBackupSource.Type;
-    public string DeclarationKind => "TestDatabase";
+    public string DeclarationKind => TestBackupSource.Kind;
     public bool SupportsPointInTimeRecovery => true;
     public bool SupportsComputeRuntimeClass => false;
 

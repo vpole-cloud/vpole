@@ -39,7 +39,7 @@ public interface ITenantResourceByIdOperation<TResource> : ITenantResourceOperat
 }
 
 /// <summary>
-///     Acts on one existing resource whose type the request names at runtime, such as the source of a backup policy:
+///     Acts on one existing resource whose type the request names at runtime, such as the one of a telemetry binding:
 ///     the operation is authorized in that resource's group. The type resolves through the locators registered with a
 ///     <see cref="NamedResourceType" />. When the request chose the type, a name no feature registered is a 400
 ///     validation problem keyed by <see cref="ResourceTypeField" />; when the server fixes it, an unregistered name is

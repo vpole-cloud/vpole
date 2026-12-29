@@ -82,10 +82,10 @@ in its group), and creation is authorized in the requested group plus `pole/secr
 credential Secret it is granted. The locator is also registered as the named type
 `pole/backup-destination` for Secret bindings. A destination's group is part of its immutable identity.
 Policies, archives and operations each store the group that authorizes them, and it never changes. A
-policy is created in its source resource's group: the body names the source by type and ID, so the
-request is authorized through the named primary target (`ITenantNamedResourceOperation`; the source's
-own 404 when it is hidden or missing, 400 for a type no feature registered) with `pole/backups.write`
-on the destination as an additional target. The source must be registered in the destination's group,
+policy is created in its source resource's group: the body names the source by kind and name, so the
+command is authorized through that primary target (`ITenantResourceByKindOperation`; the source's own
+404 when it is hidden or missing, 400 at `service.kind` for a kind no feature registered) with
+`pole/backups.write` on the destination as an additional target. The source must be registered in the destination's group,
 so the policy's group is both. Updating a policy also needs write access to the destination it names.
 An archive's group is its placement's (`Placement.ResourceGroupId`), copied from the source when the
 policy first created it, and an operation stores its archive's group in the same transaction. Lists of

@@ -7,11 +7,13 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Features.Backups.Application.Commands;
 using Pole.Features.Backups.Application.Common;
 using Pole.Features.Backups.Application.Configuration;
 using Pole.Features.Backups.Application.Endpoints.Destinations;
 using Pole.Features.Backups.Application.Endpoints.Policies;
 using Pole.Features.Backups.Domain;
+using Pole.Features.Core.Multitenancy;
 using Pole.Features.GitOps.Contracts;
 using Pole.Testing;
 using Pole.Workloads;
@@ -228,22 +230,61 @@ public sealed class BackupWriteApiTests(
             await client.GetFromJsonAsync<BackupDestinationDto>($"{Route}/destinations/{destination.Id}"));
     }
 
-    /// <summary>The names of the old request: an ignored one would look accepted.</summary>
+    /// <summary>
+    ///     A user cannot bring the IDs that only a run from Git may use. A field of the old request is refused too: an
+    ///     ignored one would look accepted.
+    /// </summary>
     [Fact]
-    public async Task A_field_that_a_creation_does_not_know_is_refused()
+    public async Task One_unknown_field_refuses_a_creation_that_is_valid_without_it()
     {
         await using var host = await _setup.StartAsync();
         using var client = BackupTestSetup.Client(host, TestPlatformDefaults.TenantId);
+        var storage = await BackupTestSetup.StorageAsync(client);
+        var sourceId = await SeedSourceAsync(host, storage);
 
-        foreach (var (path, body) in new (string, object)[]
-                 {
-                     ("destinations", new { name = "snapshots", accepted = new { destinationId = "chosen" } }),
-                     ("policies", new { name = "daily", resourceId = "chosen" }),
-                 })
+        await AssertUnknownFieldsRefusedAsync(
+            client,
+            "destinations",
+            storage.Creation(),
+            ("accepted",
+                new AcceptedBackupDestinationCreation(
+                    Id(),
+                    storage.ResourceGroupId,
+                    storage.IsolationScopeId,
+                    storage.CredentialSecretId)),
+            ("credentialSecretId", storage.CredentialSecretId));
+        var destination = Assert.Single(
+            (await client.GetFromJsonAsync<BackupDestinationDto[]>($"{Route}/destinations"))!);
+        await AssertUnknownFieldsRefusedAsync(
+            client,
+            "policies",
+            BackupRequests.Policy(sourceId, destination.Name),
+            ("accepted",
+                new AcceptedBackupPolicyCreation(
+                    Id(),
+                    new AuthorizedResource(TestBackupSource.Type, sourceId),
+                    destination.Id)),
+            ("resourceId", sourceId));
+    }
+
+    /// <summary>Sends a valid creation with each of the fields and stores nothing, then without them.</summary>
+    private static async Task AssertUnknownFieldsRefusedAsync(
+        HttpClient client,
+        string path,
+        object creation,
+        params (string Name, object Value)[] fields)
+    {
+        foreach (var (name, value) in fields)
         {
-            using var response = await client.PostAsJsonAsync($"{Route}/{path}", body);
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var body = JsonSerializer.SerializeToNode(creation, JsonSerializerOptions.Web)!.AsObject();
+            body.Add(name, JsonSerializer.SerializeToNode(value, JsonSerializerOptions.Web));
+            using var refused = await client.PostAsJsonAsync($"{Route}/{path}", body);
+            Assert.Equal((name, HttpStatusCode.BadRequest), (name, refused.StatusCode));
         }
+
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement[]>($"{Route}/{path}"))!);
+        using var created = await client.PostAsJsonAsync($"{Route}/{path}", creation);
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -271,17 +312,20 @@ public sealed class BackupWriteApiTests(
     {
         var storage = await BackupTestSetup.StorageAsync(client);
         var destination = await client.ConnectAsync(storage);
-        await using var scope = host.Services.CreateAsyncScope();
-        var type = ResourceTypeId.Create(host.Services.GetRequiredService<TestBackupProvider>().ResourceType);
-        var sourceId = ObjectId.GenerateNewId().ToString();
-        await _setup.SeedSourceAsync(
-            scope.ServiceProvider,
-            storage,
-            type,
-            sourceId,
-            ObjectId.GenerateNewId().ToString());
+        var sourceId = await SeedSourceAsync(host, storage);
         return (destination, await client.BackUpAsync(sourceId, destination));
     }
+
+    private async Task<string> SeedSourceAsync(FeatureTestHost host, BackupDestinationInput storage)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        var type = ResourceTypeId.Create(host.Services.GetRequiredService<TestBackupProvider>().ResourceType);
+        var sourceId = Id();
+        await _setup.SeedSourceAsync(scope.ServiceProvider, storage, type, sourceId, Id());
+        return sourceId;
+    }
+
+    private static string Id() => ObjectId.GenerateNewId().ToString();
 
     private static async Task AssertProblemAsync(
         HttpResponseMessage response,

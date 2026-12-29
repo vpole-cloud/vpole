@@ -117,6 +117,7 @@ export function NewBackupForm({
               onChange={(event) => {
                 setChosen(event.target.value)
                 setInput({ ...input, destinationId: '' })
+                if (nameTaken) writes.clearError()
               }}
             >
               <option value="">{candidates ? 'Select a database' : 'Loading…'}</option>

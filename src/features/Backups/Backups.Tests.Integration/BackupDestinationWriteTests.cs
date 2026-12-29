@@ -190,5 +190,9 @@ public sealed class BackupDestinationWriteTests(
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal(1, await documents.CountDocumentsAsync(_ => true));
+
+        // Nothing but the index refused it.
+        await documents.Indexes.DropOneAsync("UX_tests_Destination_Group");
+        await client.ConnectAsync(input with { Name = "secondary" });
     }
 }
