@@ -58,3 +58,23 @@ it('leaves an optional control unmarked', async () => {
   expect(mark()).toBeNull()
   expect(control().hasAttribute('aria-required')).toBe(false)
 })
+
+it('keeps the control, its focus and the typed text when a suffix arrives or goes away', async () => {
+  const show = (suffix?: string) =>
+    render(
+      <Field label="Name" suffix={suffix}>
+        <input />
+      </Field>,
+    )
+  await show()
+  const input = control() as HTMLInputElement
+  input.focus()
+  input.value = 'shop'
+  for (const suffix of ['.apps.test', undefined]) {
+    await show(suffix)
+    expect(container.textContent).toBe(`Name${suffix ?? ''}`)
+    expect(control()).toBe(input)
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe('shop')
+  }
+})

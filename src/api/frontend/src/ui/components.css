@@ -131,7 +131,8 @@ a.button {
   font-weight: 600;
 }
 .field__control,
-.field > :where(input:not([type='checkbox'], [type='radio']), select, textarea) {
+:is(.field, .field__without-suffix)
+  > :where(input:not([type='checkbox'], [type='radio']), select, textarea) {
   width: 100%;
   min-height: 38px;
   padding: var(--space-2) var(--space-3);
@@ -1246,6 +1247,10 @@ form:not([class]) > * + * {
   }
 }
 
+/* Keeps the place of the control for a suffix that arrives later, without a box of its own. */
+.field__without-suffix {
+  display: contents;
+}
 /* A control with the text that follows what the user types, such as a domain. */
 .field__with-suffix {
   display: flex;
