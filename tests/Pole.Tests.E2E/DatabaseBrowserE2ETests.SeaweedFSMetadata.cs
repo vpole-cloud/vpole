@@ -47,7 +47,9 @@ public sealed partial class DatabaseBrowserE2ETests
                 },
                 ct);
             var postgresId = postgres.GetProperty("id").GetString()!;
-            resources.Defer("delete PostgreSQL host", token => DeleteDatabaseAsync("postgres", postgresId, name + "-pg", token));
+            resources.Defer(
+                "delete PostgreSQL host",
+                token => DeleteDatabaseAsync("postgres", postgresId, name + "-pg", token));
             await fixture.WaitForNamespaceCreationAsync(hostGroup, ct);
             await WaitForAppliedAsync("postgres", postgresId, ct);
             output.WriteLine("Existing metadata host applied synchronous HA configuration.");

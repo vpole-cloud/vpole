@@ -49,7 +49,9 @@ public sealed partial class DatabaseBrowserE2ETests
                 },
                 ct);
             var id = source.GetProperty("id").GetString()!;
-            resources.Defer("delete test source cluster", token => DeleteDatabaseAsync("postgres", id, "before-recovery", token));
+            resources.Defer(
+                "delete test source cluster",
+                token => DeleteDatabaseAsync("postgres", id, "before-recovery", token));
             await fixture.WaitForNamespaceCreationAsync(group, ct);
             await WaitForAppliedAsync("postgres", id, ct);
             await fixture.BackupSqlAsync(group, id, password, "postgres", "CREATE DATABASE user_data;", ct);

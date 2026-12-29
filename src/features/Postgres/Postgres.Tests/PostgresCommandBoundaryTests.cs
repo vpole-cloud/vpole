@@ -107,7 +107,8 @@ public sealed class PostgresCommandBoundaryTests
         .Where(IsService)
         .Distinct();
 
-    private static bool IsService(Type type) => ReachesEverything.Contains(type) || type.Namespace?.StartsWith("Pole.", StringComparison.Ordinal) == true &&
+    private static bool IsService(Type type) => ReachesEverything.Contains(type) ||
+        type.Namespace?.StartsWith("Pole.", StringComparison.Ordinal) == true &&
         (typeof(Delegate).IsAssignableFrom(type) || (type.IsInterface && type != typeof(IDeclarationFailure)) ||
             Registered.Contains(type) || type == typeof(MongoRunTransaction));
 
@@ -144,12 +145,16 @@ public sealed class PostgresCommandBoundaryTests
         public (PostgresProvisioning, IMediator) Services { get; } = (provisioning, mediator);
     }
 
-    private sealed class ByLocator(IServiceProvider services)
+    private sealed class ByLocator(
+        IServiceProvider services
+    )
     {
         public IServiceProvider Services { get; } = services;
     }
 
-    private sealed class ByDatabase(IMongoDatabase database)
+    private sealed class ByDatabase(
+        IMongoDatabase database
+    )
     {
         public IMongoDatabase Database { get; } = database;
     }

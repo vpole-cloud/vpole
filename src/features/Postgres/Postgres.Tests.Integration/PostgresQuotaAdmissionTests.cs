@@ -100,8 +100,7 @@ public sealed class PostgresQuotaAdmissionTests(
 
         async Task AssertRefusedAsync(MediatorResult<PostgresCommandOutcome> result, long requested)
         {
-            var refused = Assert.IsType<PostgresCommandOutcome.PostgresCommandRefused>(
-                result.AssertSuccess());
+            var refused = Assert.IsType<PostgresCommandOutcome.PostgresCommandRefused>(result.AssertSuccess());
             AssertExceeded(
                 new QuotaExceeded(StorageQuota.QuotaKey, 60, requested, 60),
                 Assert.IsType<PostgresCommandError.Quota>(refused.Item).Item);
@@ -118,9 +117,7 @@ public sealed class PostgresQuotaAdmissionTests(
 
         var outcomes = await Task.WhenAll(ChangeAsync(id, 1, storage: 25), ChangeAsync(id, 1, storage: 30));
 
-        Assert.Single(
-            outcomes,
-            result => result.AssertSuccess() is PostgresCommandOutcome.PostgresCommandSaved);
+        Assert.Single(outcomes, result => result.AssertSuccess() is PostgresCommandOutcome.PostgresCommandSaved);
         var saved = await DbContext.Postgres.Find(cluster => cluster.Id == id).SingleAsync();
         Assert.Equal(saved.Spec.Storage, await StorageAsync());
         await AssertNothingReservedAsync();

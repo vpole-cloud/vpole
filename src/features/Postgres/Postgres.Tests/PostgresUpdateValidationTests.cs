@@ -16,8 +16,11 @@ public sealed class PostgresUpdateValidationTests
     [InlineData(0, null, null)]
     [InlineData(null, 0, null)]
     [InlineData(null, null, (PostgresReplicationMode)42)]
-    public void A_value_that_no_cluster_can_have_is_refused(int? instances, int? size, PostgresReplicationMode? mode) =>
-        Assert.False(new ConfigurePostgresValidator().Validate(Request(instances, size, mode).ToCommand()).IsValid);
+    public void A_value_that_no_cluster_can_have_is_refused(
+        int? instances,
+        int? size,
+        PostgresReplicationMode? mode) => Assert.False(
+        new ConfigurePostgresValidator().Validate(Request(instances, size, mode).ToCommand()).IsValid);
 
     /// <summary>Only the handler knows the values that a change leaves out.</summary>
     [Fact]

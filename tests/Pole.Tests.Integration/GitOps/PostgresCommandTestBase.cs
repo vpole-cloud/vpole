@@ -63,7 +63,9 @@ public abstract class PostgresCommandTestBase(
         });
         var apply = services.Last(item => item.ServiceType == typeof(RequestResourceDeploymentSetApply))
             .ImplementationFactory!;
-        services.AddScoped<RequestResourceDeploymentSetApply>(provider => async (request, session, token) =>
+        services.AddScoped<RequestResourceDeploymentSetApply>(provider => async (
+            request, session,
+            token) =>
         {
             var result = await ((RequestResourceDeploymentSetApply)apply(provider))(request, session, token);
             if (!RefuseAfterWrites)

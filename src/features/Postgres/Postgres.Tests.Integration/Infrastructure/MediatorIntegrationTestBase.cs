@@ -125,8 +125,8 @@ public abstract class MediatorIntegrationTestBase(
             FSharpOption<ImmutableHashSet<ResourceVersion>>.Some([new ResourceVersion(id, revision)]),
             null));
 
-    protected async Task<MediatorResult<PostgresCommandOutcome>> DeleteAsync(string id) =>
-        await Mediator.Send(new DeletePostgres(PostgresTestData.TenantId, await NameAsync(id), null, null, null));
+    protected async Task<MediatorResult<PostgresCommandOutcome>> DeleteAsync(string id) => await Mediator.Send(
+        new DeletePostgres(PostgresTestData.TenantId, await NameAsync(id), null, null, null));
 
     private Task<string> NameAsync(string id) =>
         DbContext.Postgres.Find(item => item.Id == id).Project(item => item.Name).SingleAsync();

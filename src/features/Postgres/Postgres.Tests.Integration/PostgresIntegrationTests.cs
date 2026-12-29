@@ -256,7 +256,8 @@ public sealed class PostgresIntegrationTests(
     {
         var (cluster, deployment) = await CreateClusterAsync();
 
-        var outcome = (await ChangeAsync(cluster.Id, cluster.Revision, instances: 3, storage: cluster.Spec.Storage - 1)).AssertSuccess();
+        var outcome = (await ChangeAsync(cluster.Id, cluster.Revision, instances: 3, storage: cluster.Spec.Storage - 1))
+            .AssertSuccess();
 
         var rejected = Assert.IsType<PostgresCommandOutcome.PostgresCommandRefused>(outcome).Item;
         var problem = PostgresHttpMappings.mapCommandError(rejected);
@@ -282,8 +283,7 @@ public sealed class PostgresIntegrationTests(
         Assert.Equal(3, updated.Spec.Instances);
 
         var deleted = await DeleteAsync(cluster.Id);
-        Assert.True(
-            Assert.IsAssignableFrom<PostgresCommandOutcome>(deleted.Value).IsPostgresCommandSaved);
+        Assert.True(Assert.IsAssignableFrom<PostgresCommandOutcome>(deleted.Value).IsPostgresCommandSaved);
     }
 
     [Fact]
@@ -586,7 +586,12 @@ public sealed class PostgresIntegrationTests(
 
         var stale = await ChangeAsync(cluster.Id, cluster.Revision + 5, instances: 3);
         Assert.IsType<PostgresCommandOutcome.PostgresCommandRefused>(stale.Value);
-        _ = (await ChangeAsync(cluster.Id, cluster.Revision, instances: 3, storage: 25, mode: PostgresReplicationMode.SynchronousHa)).AssertSaved();
+        _ = (await ChangeAsync(
+            cluster.Id,
+            cluster.Revision,
+            instances: 3,
+            storage: 25,
+            mode: PostgresReplicationMode.SynchronousHa)).AssertSaved();
         _ = (await Mediator.Send(
             new UpdatePostgresClusterPasswordRequest(
                 cluster.Id,
@@ -610,8 +615,7 @@ public sealed class PostgresIntegrationTests(
         var deleted = await Mediator.Send(
             PostgresTestData.CreatePostgresClusterRequest(cluster.ResourceGroupId, "postgres-deleted"));
         var deletedId = deleted.AssertCreated().Id;
-        _ = (await DeleteAsync(deletedId))
-            .AssertSaved();
+        _ = (await DeleteAsync(deletedId)).AssertSaved();
         _ = await DeleteAsync(deletedId);
         Assert.Equal(
             ["pole/postgresql.created", "pole/postgresql.deletion-requested"],
@@ -710,8 +714,7 @@ public sealed class PostgresIntegrationTests(
     public async Task FinalizeDeletion_IsTenantScoped_AtomicAndIdempotent()
     {
         var (cluster, _) = await CreateClusterAsync();
-        _ = (await DeleteAsync(cluster.Id))
-            .AssertSaved();
+        _ = (await DeleteAsync(cluster.Id)).AssertSaved();
 
         var deployment = await DbContext.ResourceDeployments
             .Find(candidate => candidate.TenantId == PostgresTestData.TenantId &&

@@ -138,10 +138,7 @@ public sealed class PostgresFeatureHostTests(
             HttpMethod.Put,
             name,
             new { placement = new { computeProfile = "unknown" } });
-        await AssertProblemAsync(
-            unknownProfile,
-            HttpStatusCode.UnprocessableEntity,
-            "postgres.reference-unavailable");
+        await AssertProblemAsync(unknownProfile, HttpStatusCode.UnprocessableEntity, "postgres.reference-unavailable");
         const string eventName = "pole.postgres/v1/postgres-cluster-created";
         var outbox = await fixture.Database
             .GetCollection<BsonDocument>("OutboxMessages")
@@ -207,7 +204,11 @@ public sealed class PostgresFeatureHostTests(
 
         await AssertVersionAsync(3);
 
-        async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, string? ifMatch = null)
+        async Task<HttpResponseMessage> SendAsync(
+            HttpMethod method,
+            string path,
+            object? body,
+            string? ifMatch = null)
         {
             using var request = new HttpRequestMessage(method, route + path);
             request.Content = body is null ? null : JsonContent.Create(body);
@@ -216,7 +217,10 @@ public sealed class PostgresFeatureHostTests(
             return await client.SendAsync(request);
         }
 
-        static async Task AssertProblemAsync(HttpResponseMessage answer, HttpStatusCode status, string code)
+        static async Task AssertProblemAsync(
+            HttpResponseMessage answer,
+            HttpStatusCode status,
+            string code)
         {
             var text = await answer.Content.ReadAsStringAsync();
             Assert.True(status == answer.StatusCode, text);
