@@ -48,6 +48,9 @@ export default defineConfig(({ mode, command }) => ({
   plugins: [react(), articles(), ...modePlugins(mode, command)],
   test: {
     setupFiles: ['./src/test/setup.ts'],
+    // The afterEach of the setup file must run before the one of the test file. This also means that
+    // several afterEach hooks at one level run in the order they are written, not in reverse.
+    sequence: { hooks: 'list' },
     // Playwright owns ui-tests; see playwright.config.ts.
     exclude: [...configDefaults.exclude, 'ui-tests/**'],
     coverage: {
