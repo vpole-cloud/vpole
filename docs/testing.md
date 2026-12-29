@@ -76,6 +76,9 @@ The integration suite uses:
 
 MongoDB is started as a **single-node replica set** because the application uses Mongo transactions, and transactions require replica set support.
 
+It does not delete expired records (`ttlMonitorEnabled=false`). Tests use fixed dates, so MongoDB could otherwise remove
+a record between the write and the read of a test. A test of a TTL index checks the index and not the deletion.
+
 The integration fixture uses `mongo:7.0` by default. A developer can override only the local
 Testcontainers image with `POLE_TEST_MONGO_IMAGE`. This makes MongoDB 7 the standard
 integration gate while retaining an explicit MongoDB compatibility check:
