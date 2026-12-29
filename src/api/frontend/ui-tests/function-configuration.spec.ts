@@ -188,6 +188,11 @@ test('one save with the keyboard alone sends everything that the newest release 
     'nightly-report',
     'clean-up',
   ])
+  // One run at a time is usual for a timer.
+  expect(spec.handlers.at(-1)).toMatchObject({
+    maxConcurrencyPerInstance: 1,
+    trigger: { type: 'timer' },
+  })
   expect(spec.handlers[3].trigger).toMatchObject({ type: 'timer', cron: '0 * * * *' })
   expect(spec.handlers[4].trigger).toMatchObject({ type: 'timer', concurrencyPolicy: 'Forbid' })
 })

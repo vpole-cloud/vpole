@@ -131,6 +131,19 @@ function writtenHandler(fields: HandlerFields): FunctionSpec['handlers'][number]
   }
 }
 
+/**
+ * Another trigger for a new handler, with the number of calls or runs at the same time that fits it: a timer
+ * normally has one run at a time. A number that the reader typed stays.
+ */
+export function newTrigger(
+  { trigger: before, concurrency }: HandlerFields,
+  trigger: HandlerFields['trigger'],
+  limit: string,
+): Partial<HandlerFields> {
+  const usual = { http: limit, timer: '1' }
+  return { trigger, ...(concurrency === usual[before] && { concurrency: usual[trigger] }) }
+}
+
 /** The text of a changed handler, or the saved text when the server would get the same handler again. */
 export function changedHandler(saved: string, text: string, change: Partial<HandlerFields>) {
   const next = { ...readHandler(text), ...change }

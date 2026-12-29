@@ -8,6 +8,7 @@ import {
   changedHandler,
   changeTexts,
   newHandlerItem,
+  newTrigger,
   newVariableItems,
   pastedVariables,
   problemsOf,
@@ -340,6 +341,20 @@ describe('the compute profile of an older release', () => {
     expect(showsSettingsOf(newest, changeSetting(newest, draft, 'maxInstances', '9'), saved)).toBe(
       false,
     )
+  })
+})
+
+describe('another trigger for a new handler', () => {
+  const fields = readHandler(newHandlerItem({}, '8')[1])
+
+  it('has one run at a time as a timer, and the limit of the function for calls', () => {
+    const timer = { ...fields, ...newTrigger(fields, 'timer', '8') }
+    expect(timer).toMatchObject({ trigger: 'timer', concurrency: '1' })
+    expect(newTrigger(timer, 'http', '8')).toEqual({ trigger: 'http', concurrency: '8' })
+  })
+
+  it('keeps a number that the reader typed', () => {
+    expect(newTrigger({ ...fields, concurrency: '3' }, 'timer', '8')).toEqual({ trigger: 'timer' })
   })
 })
 

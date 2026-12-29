@@ -6,7 +6,13 @@ import { nextPlannedTime } from '../../data/cronSchedule'
 import { useNow } from '../../hooks/useNow'
 import { Button, Field } from '../../ui/components'
 import { ChevronIcon, ClockIcon, GlobeIcon } from '../../ui/icons'
-import { changedHandler, readHandler, scheduleWords, triggerText } from './configurationModel'
+import {
+  changedHandler,
+  newTrigger,
+  readHandler,
+  scheduleWords,
+  triggerText,
+} from './configurationModel'
 import type { HandlerFields, Item } from './configurationModel'
 import { scheduleText } from './cronText'
 import { plannedAt } from './times'
@@ -97,6 +103,7 @@ export function HandlerCards({
                       address={address}
                       limit={limit}
                       focus={setting === added}
+                      isNew={!saved}
                       wasTimer={Boolean(saved) && readHandler(saved).trigger === 'timer'}
                       problemOf={(field, value) => problemOf(`${setting}.${field}`, value)}
                       onChange={(change) => onChange(setting, changedHandler(saved, text, change))}
@@ -160,6 +167,7 @@ function HandlerForm({
   address,
   limit,
   focus,
+  isNew,
   wasTimer,
   problemOf,
   onChange,
@@ -171,6 +179,7 @@ function HandlerForm({
   limit: string
   /** The reader just added the handler and wants to type its name. */
   focus: boolean
+  isNew: boolean
   /** The server has it as a timer, with a schedule and runs of its own. */
   wasTimer: boolean
   problemOf: (field: keyof HandlerFields, value: string) => string | undefined
@@ -218,7 +227,7 @@ function HandlerForm({
           ['http', 'HTTP'],
           ['timer', 'Timer'],
         ]}
-        onChange={(trigger) => onChange({ trigger })}
+        onChange={(trigger) => onChange(isNew ? newTrigger(fields, trigger, limit) : { trigger })}
       />
       {isHttp ? (
         <>
