@@ -343,7 +343,7 @@ internal sealed class WebServiceDeclarationExecution(
 
         // A new profile changes only the binding, and the release of this change still needs its own revision.
         if (next.ActiveRevision == current.ActiveRevision)
-            next = next.AdvancePlacementDesiredState();
+            next = next.ChangePlacementConfiguration();
 
         var exposure = await ingressPreparation.PrepareIngressAsync(
             new PrepareWebServiceIngressRequest(next, dependencies.Target.Target, placements),

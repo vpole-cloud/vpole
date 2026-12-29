@@ -22,6 +22,7 @@ export const blankService = (mode: CreationMode): WebService => ({
   name: '',
   resourceGroupId: '',
   activeRevision: 0,
+  configurationRevision: 0,
   exposure: { mode: 'Private', generatedHostnameLabelPrefix: '' },
   placement: null,
   spec: {

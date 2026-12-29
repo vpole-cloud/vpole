@@ -9,6 +9,10 @@ using Pole.Multitenancy.Primitives;
 
 namespace Pole.Features.WebServices.Domain;
 
+/// <param name="ConfigurationRevision">
+///     The version that a client reads and sends back with a change. It moves only when the configuration itself changes,
+///     so a finished build, a redeploy, a hostname or a deletion does not refuse a form that somebody has open.
+/// </param>
 /// <param name="RestartRevision">
 ///     The revision that last asked for new pods although the pod itself may be unchanged: a redeploy or an image tag
 ///     update. Other releases leave it alone, so they restart pods only when the pod changes.
@@ -24,6 +28,7 @@ public sealed record WebService(
     WebServiceSpec Spec,
     WebServiceExposure Exposure,
     long ActiveRevision,
+    long ConfigurationRevision,
     ImmutableHashSet<string> Tags,
     ImmutableList<ServiceEvent> Events,
     long Revision,
@@ -60,6 +65,7 @@ public sealed record WebService(
             Exposure = exposure,
             Lifecycle = new ActiveWebServiceLifecycle(),
             ActiveRevision = checked(ActiveRevision + 1),
+            ConfigurationRevision = checked(ConfigurationRevision + 1),
             Revision = checked(Revision + 1),
         };
     }
@@ -88,6 +94,7 @@ public sealed record WebService(
             Exposure = exposure,
             Lifecycle = new AwaitingFirstArtifactWebServiceLifecycle(),
             ActiveRevision = checked(ActiveRevision + 1),
+            ConfigurationRevision = checked(ConfigurationRevision + 1),
             Revision = checked(Revision + 1),
         };
     }
@@ -141,6 +148,7 @@ public sealed record WebService(
                 Exposure = exposure,
                 Tags = normalizedTags,
                 ActiveRevision = checked(ActiveRevision + 1),
+                ConfigurationRevision = checked(ConfigurationRevision + 1),
                 Revision = checked(Revision + 1),
             };
     }
@@ -161,6 +169,14 @@ public sealed record WebService(
         };
     }
 
+    /// <summary>
+    ///     Advances a configuration whose change is stored only in the placement: the replicas or the compute profile.
+    /// </summary>
+    public WebService ChangePlacementConfiguration() => AdvancePlacementDesiredState() with
+    {
+        ConfigurationRevision = checked(ConfigurationRevision + 1),
+    };
+
     public WebService Redeploy()
     {
         EnsureActive();
@@ -178,7 +194,12 @@ public sealed record WebService(
 
         var updated = image with { Tag = tag };
         WebServiceImageFactory.Validate(updated);
-        return RestartPods(AdvancePlacementDesiredState() with { Spec = Spec with { Image = updated } });
+        return RestartPods(
+            AdvancePlacementDesiredState() with
+            {
+                Spec = Spec with { Image = updated },
+                ConfigurationRevision = RevisionOf(Spec with { Image = updated }),
+            });
     }
 
     private static WebService RestartPods(WebService updated) =>
@@ -192,11 +213,13 @@ public sealed record WebService(
         if (Spec.Image is not ImageInfo || spec.Image is not ImageInfo)
             throw new InvalidOperationException("Build artifacts are changed through verified promotion.");
 
+        // Like exposure, network permissions stay current: an old release must not reopen the internet.
+        var restored = spec with { InternetAccess = Spec.InternetAccess };
         return this with
         {
-            // Like exposure, network permissions stay current: an old release must not reopen the internet.
-            Spec = spec with { InternetAccess = Spec.InternetAccess },
+            Spec = restored,
             ActiveRevision = checked(ActiveRevision + 1),
+            ConfigurationRevision = RevisionOf(restored),
             Revision = checked(Revision + 1),
         };
     }
@@ -212,6 +235,10 @@ public sealed record WebService(
             Revision = checked(Revision + 1),
         };
     }
+
+    /// <summary>A release of the same configuration leaves its revision alone.</summary>
+    private long RevisionOf(WebServiceSpec next) =>
+        Spec.HasSameConfiguration(next) ? ConfigurationRevision : checked(ConfigurationRevision + 1);
 
     private void EnsureImageAuthority(WebServiceImage next)
     {
@@ -405,6 +432,7 @@ public static class WebServiceFactory
             spec,
             WebServiceExposure.Create(exposure.Mode, exposure.GeneratedHostnameLabelPrefix),
             Positive(options.ActiveRevision, nameof(options.ActiveRevision)),
+            ConfigurationRevision: 1,
             NormalizeTags(options.Tags),
             options.Events ?? ImmutableList<ServiceEvent>.Empty,
             Positive(options.Revision, nameof(options.Revision)),

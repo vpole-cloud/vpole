@@ -7312,7 +7312,7 @@
       },
       "get": {
         "tags": ["WebServices"],
-        "description": "Gets a web service by its ID.",
+        "description": "Gets a web service by its ID. The ETag is its version.",
         "operationId": "GetWebServiceById",
         "parameters": [
           {
@@ -23637,6 +23637,7 @@
           "resourceGroupId",
           "isolationScopeId",
           "activeRevision",
+          "configurationRevision",
           "lifecycle",
           "spec",
           "exposure",
@@ -23658,6 +23659,11 @@
             "type": "string"
           },
           "activeRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": ["integer", "string"],
+            "format": "int64"
+          },
+          "configurationRevision": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": ["integer", "string"],
             "format": "int64"

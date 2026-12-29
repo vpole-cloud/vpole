@@ -13,12 +13,14 @@ using Pole.Features.WebServices.Domain;
 
 namespace Pole.Features.WebServices.Application.Common;
 
+/// <param name="ConfigurationRevision">The version of the service: it moves when its configuration changes.</param>
 public sealed record WebServiceDto(
     string Id,
     string Name,
     string ResourceGroupId,
     string IsolationScopeId,
     long ActiveRevision,
+    long ConfigurationRevision,
     string Lifecycle,
     WebServiceSpecDto Spec,
     WebServiceExposureDto Exposure,
@@ -193,6 +195,7 @@ public static class WebServiceDtoExtensions
         webService.ResourceGroupId,
         webService.IsolationScopeId,
         webService.ActiveRevision,
+        webService.ConfigurationRevision,
         webService.Lifecycle switch
         {
             PreparedWebServiceLifecycle => "Prepared",

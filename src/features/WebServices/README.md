@@ -18,6 +18,12 @@ releases and events still carry a list with one item.
 | `GET /web-services/{id}/changes/{changeId}`                                                | Reads one change by the ID of its build or release, or the one with the newest release as `current`.                                                                                              |
 | `POST /resource-deployments/{deploymentId}/retry`                                          | Retries a failed apply or deletion, as for every other resource; needs `pole/resource-deployments.write`. The release that waits for the deployment completes, and no new release appears.        |
 
+The reads return the version of a service as `configurationRevision`, and `GET /web-services/{id}` also as an `ETag` with
+the service's ID. It moves when the configuration changes: a change by a user or Git, another image tag, or a rollback to
+another configuration. `activeRevision` moves with every release. The same image tag again, a rollback to an equal
+configuration, a finished build, a redeploy, a hostname, the progress of a rollout, a Git plan and a deletion do not move
+the version, because they change nothing that an open form holds.
+
 MongoDB remains the source of truth, but application consumers do not receive a feature-wide
 database context.
 
