@@ -224,6 +224,8 @@ test('the menu returns to its place', async ({ page, api }) => {
 for (const theme of ['light', 'dark'] as const)
   for (const size of [
     desktop,
+    // Room for all entries of the menu.
+    { width: 1440, height: 1100 },
     mobile,
     { width: 320, height: 568 },
     // A phone on its side, and a window at 400 percent.
@@ -245,11 +247,19 @@ for (const theme of ['light', 'dark'] as const)
       for (const [index, [title, element]] of steps.entries()) {
         await expect(introduction(page).getByRole('heading', { name: title })).toBeVisible()
         await expectFramed(page, element(page))
-        // A menu that has room for the element does not scroll.
-        if (size.height > 500)
-          expect(
-            await page.locator('.app-shell__side-nav .side-nav').evaluate((menu) => menu.scrollTop),
-          ).toBe(0)
+        // The menu stays in its place while its entries fit. Otherwise it scrolls only until the last one is in sight.
+        if (size.height > 500) {
+          const scrolled = await page
+            .locator('.app-shell__side-nav .side-nav')
+            .evaluate((menu) => menu.scrollTop)
+          if (size.height > 1000) expect(scrolled).toBe(0)
+          if (scrolled) {
+            const entries = await steps[1][1](page).boundingBox()
+            expect(Math.abs(entries!.y + entries!.height - (size.height - 8))).toBeLessThanOrEqual(
+              1,
+            )
+          }
+        }
         await expectReadableText(introduction(page).locator('.introduction__card'))
         await expectTextInsideViewport(introduction(page).locator('h2, p, button'))
         await expectFitsViewport(page)
