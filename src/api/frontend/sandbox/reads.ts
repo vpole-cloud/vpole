@@ -553,6 +553,7 @@ export const tenantReads = (
   // Managed services
   api.on('GET', `${v1}/postgres`, (request) => ({ body: listing(request, listed.postgres) }))
   byId(api, `${v1}/postgres`, known.postgres)
+  deletionConnections(api, `${v1}/postgres`, 'pole/postgresql', known.postgres, checkout)
   byId(
     api,
     `${v1}/postgres`,

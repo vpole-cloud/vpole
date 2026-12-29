@@ -2,15 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useEffect, useState } from 'react'
-import {
-  ApiError,
-  fetchAvailableComputeProfiles,
-  updatePostgresCluster,
-  validationMessage,
-} from '../../api'
+import { ApiError, fetchAvailableComputeProfiles, updatePostgresCluster } from '../../api'
 import { hasHealthyCurrentQueryData } from '../../data/hasHealthyCurrentQueryData'
+import { computeQuotas, fieldRefusal } from '../../data/fieldRefusal'
 import { eligibilityKeys } from '../../data/queryKeys'
-import { quotaRefusal } from '../../data/quotaRefusal'
 import { useProviderInvalidation } from '../../data/useProviderInvalidation'
 import { useScopedQuery } from '../../data/useScopedQuery'
 import { useScopedMutation } from '../../hooks/useScopedMutation'
@@ -77,11 +72,8 @@ export function PostgresConfiguration({
   const [discarding, setDiscarding] = useState(false)
   const [reapplying, setReapplying] = useState(false)
   const [validation, setValidation] = useState('')
-  const fieldError = (field: string) => validationMessage(mutation.error, field)
-  const instancesError =
-    fieldError('Instances') || quotaRefusal(mutation.error, ['WorkloadInstances'], 'change')
-  const storageError =
-    fieldError('Storage') || quotaRefusal(mutation.error, ['StorageGb'], 'change')
+  const instancesError = fieldRefusal(mutation.error, 'Instances', ['WorkloadInstances'], 'change')
+  const storageError = fieldRefusal(mutation.error, 'StorageSizeGb', ['StorageGb'], 'change')
   // More instances alone need more disks, and then the refusal is about a size that nobody changed. The sentence goes
   // away with the numbers that it is about.
   const refusal = mutation.error instanceof ApiError ? mutation.error.quota : undefined
@@ -93,14 +85,14 @@ export function PostgresConfiguration({
     refusal.requested === newInstances * storage
       ? `Each new instance needs its own disk of ${storage} GiB.`
       : ''
-  const computeError =
-    fieldError('ComputeProfileId') ||
-    quotaRefusal(mutation.error, ['CpuMillis', 'MemoryMi'], 'change')
+  const computeError = fieldRefusal(
+    mutation.error,
+    'Placement.ComputeProfile',
+    computeQuotas,
+    'change',
+  )
   const conflict =
-    dirty &&
-    (configuration.baseline.revision !== cluster.revision ||
-      (mutation.error instanceof ApiError &&
-        mutation.error.code === 'postgres.update.concurrent-change'))
+    dirty && (configuration.baseline.revision !== cluster.revision || isOutdated(mutation.error))
   const awaitingRefresh =
     configuration.accepted && configuration.baseline.revision === cluster.revision
   const change = (
@@ -166,15 +158,14 @@ export function PostgresConfiguration({
         onSubmit={(event) => {
           event.preventDefault()
           if (mutation.busy || !dirty || conflict || awaitingRefresh) return
+          const profile = compute.resource?.find((item) => item.id === computeProfileId)
           if (
             !Number.isInteger(instances) ||
             instances < 1 ||
             (replicationMode === 'SynchronousHa' && instances < 3) ||
             !Number.isInteger(storage) ||
             storage < cluster.spec.storage ||
-            (computeProfileId &&
-              (!hasHealthyCurrentQueryData(compute) ||
-                !compute.resource.some((profile) => profile.id === computeProfileId)))
+            (computeProfileId && (!hasHealthyCurrentQueryData(compute) || !profile))
           ) {
             setValidation(
               'Choose valid capacity and an available compute profile. Storage cannot shrink.',
@@ -183,13 +174,19 @@ export function PostgresConfiguration({
           }
           setValidation('')
           const submitted = configuration
+          const { instances: count, replicationMode: mode, storage: size } = changes
           void mutation
             .run(
               (signal) =>
                 updatePostgresCluster(
                   api.baseUrl,
-                  cluster.id,
-                  postgresChanges(submitted),
+                  { ...cluster, revision: submitted.baseline.revision },
+                  {
+                    ...(count !== undefined && { instances: count }),
+                    ...(mode && { replicationMode: mode }),
+                    ...(size !== undefined && { storage: { sizeGb: size } }),
+                    ...(profile && { placement: { computeProfile: profile.technicalName } }),
+                  },
                   origin.credential(),
                   api.tenantId,
                   signal,
@@ -202,12 +199,7 @@ export function PostgresConfiguration({
               },
             )
             .catch((error: unknown) => {
-              if (
-                origin.isCurrent() &&
-                error instanceof ApiError &&
-                error.code === 'postgres.update.concurrent-change'
-              )
-                void onRefresh()
+              if (origin.isCurrent() && isOutdated(error)) void onRefresh()
             })
         }}
       >
@@ -308,12 +300,9 @@ export function PostgresConfiguration({
             setReapplying(false)
           }}
         >
-          Only your changed fields (
-          {Object.keys(changes)
-            .filter((field) => field !== 'expectedRevision')
-            .join(', ')}
-          ) will be applied to current revision {cluster.revision}. Unchanged fields keep the
-          current server values. Review the result, then save.
+          Only your changed fields ({Object.keys(changes).join(', ')}) will be applied to current
+          revision {cluster.revision}. Unchanged fields keep the current server values. Review the
+          result, then save.
         </ConfirmationDialog>
       )}
       {discarding && (
@@ -334,3 +323,6 @@ export function PostgresConfiguration({
     </section>
   )
 }
+
+/** The server compares the version that the form started from. */
+const isOutdated = (error: unknown) => error instanceof ApiError && error.status === 412

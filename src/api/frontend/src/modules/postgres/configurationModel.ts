@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import type { PostgresCluster, PostgresUpdateInput } from '../../types'
+import type { PostgresCluster } from '../../types'
 import type { PostgresReplicationMode } from './types'
 
 export const postgresReplicationLabels: Record<PostgresReplicationMode, string> = {
@@ -35,10 +35,9 @@ export function postgresConfiguration(cluster: PostgresCluster): PostgresConfigu
   }
 }
 
-export function postgresChanges(state: PostgresConfigurationState): PostgresUpdateInput {
+export function postgresChanges(state: PostgresConfigurationState): Partial<PostgresDraft> {
   const { baseline, draft } = state
   return {
-    expectedRevision: baseline.revision,
     ...(draft.instances !== baseline.instances ? { instances: draft.instances } : {}),
     ...(draft.replicationMode !== baseline.replicationMode
       ? { replicationMode: draft.replicationMode }
@@ -49,7 +48,7 @@ export function postgresChanges(state: PostgresConfigurationState): PostgresUpda
 }
 
 export function isPostgresDirty(state: PostgresConfigurationState) {
-  return Object.keys(postgresChanges(state)).length > 1
+  return Object.keys(postgresChanges(state)).length > 0
 }
 
 export function reapplyPostgresChanges(

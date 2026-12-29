@@ -49,11 +49,11 @@ export interface PostgresInput {
 }
 
 export interface PostgresUpdateInput {
-  expectedRevision: number
   instances?: number
   replicationMode?: PostgresReplicationMode
-  storage?: number
-  computeProfileId?: string
+  /** The technical name of a compute profile. */
+  placement?: { computeProfile: string }
+  storage?: { sizeGb: number }
 }
 
 export interface PostgresManagedDatabaseCandidate {
