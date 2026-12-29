@@ -103,7 +103,8 @@ type GetPostgresClusterById =
             return
                 result.ToHttpResult(fun outcome ->
                     match outcome with
-                    | PostgresClusterFound value -> Results.Ok(value)
+                    | PostgresClusterFound value ->
+                        Results.Ok(value).WithETag(ResourceVersion(value.Id, value.Revision))
                     | GetPostgresClusterByIdRejected error ->
                         (PostgresHttpMappings.mapGetByIdError error).ToHttpResult())
         }
