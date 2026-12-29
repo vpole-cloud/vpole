@@ -53,6 +53,8 @@ test('services are offered for change only in the groups that allow it', async (
   await expect(group.getByRole('option', { name: 'Billing' })).toHaveCount(0)
 })
 
+const tenantWide =
+  /^\/api\/v1\/(domain-zones|gitops|git-provider|source-|audit-records|tenants\/[^/]+\/(members|invitations))/
 for (const [view, title] of [
   ['domains', 'Domain zones'],
   ['domains/zone-1', 'Domain zones'],
@@ -62,6 +64,8 @@ for (const [view, title] of [
 ]) {
   test(`/${view} explains that it covers the whole tenant`, async ({ page, api }) => {
     api.on('GET', '/api/v1/resource-groups', (request) => ({ body: pageOf(request, [apps]) }))
+    // Until the access of the reader is known, the view loads and the API decides.
+    api.problem('GET', tenantWide, 403, { detail: 'This needs a role in the whole tenant.' })
 
     await page.goto(`/${view}`)
 
@@ -146,7 +150,14 @@ test('builds stay available without the repositories of the whole tenant', async
   api.json('GET', '/api/v1/source-build-configurations', [configuration])
   api.on('GET', '/api/v1/source-build-jobs', (request) => ({ body: pageOf(request) }))
 
-  await page.goto(`/web-services/${service.id}/configuration`)
+  await page.goto('/web-services')
+  // The console offers creation only when it knows the access; before that it may ask for the repositories.
+  await expect(page.getByRole('link', { name: 'New service' })).toBeVisible()
+  await page.getByRole('link', { name: 'checkout' }).click()
+  await page
+    .getByRole('navigation', { name: 'checkout sections' })
+    .getByRole('link', { name: 'Configuration' })
+    .click()
 
   const settings = page.locator('.settings')
   await expect(settings.getByText('Not shown to you')).toHaveCount(2)
