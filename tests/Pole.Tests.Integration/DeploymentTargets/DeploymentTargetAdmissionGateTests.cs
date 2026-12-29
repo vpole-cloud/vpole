@@ -48,7 +48,7 @@ public sealed class DeploymentTargetAdmissionGateTests(
             new CreateFunctionAppRequestBody(
                 "admission-functions",
                 "admission-functions",
-                group.Id,
+                group.Name,
                 CreateFunctionRevision(),
                 ["admission"]));
 
@@ -75,11 +75,11 @@ public sealed class DeploymentTargetAdmissionGateTests(
             .GetCollection<QuotaReservation>("QuotaReservations")
             .CountDocumentsAsync(Builders<QuotaReservation>.Filter.Empty));
 
-    private static FunctionRevisionRequest CreateFunctionRevision() => new(
+    private static FunctionAppSpec CreateFunctionRevision() => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [
@@ -99,6 +99,7 @@ public sealed class DeploymentTargetAdmissionGateTests(
     );
 
     private sealed record ResourceGroupResponse(
-        string Id
+        string Id,
+        string Name
     );
 }

@@ -60,10 +60,14 @@ public sealed class ReplacedFunctionRevisionQuotaTests(
                     DateTime.UtcNow));
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody("drain", $"drain-{Data.TenantId}", group.Id, Revision("v0"), []),
-                Data.TenantId,
-                Data.User))).RequireSuccess();
+                new CreateFunctionApp(
+                    Data.TenantId,
+                    "drain",
+                    $"drain-{Data.TenantId}",
+                    group.Name,
+                    Revision("v0"),
+                    [])))
+            .RequireCreated();
         var time = new ShiftedTime();
         var cluster = new Cluster(answersStatus);
         using var scaler = new FunctionScaler(
@@ -84,13 +88,8 @@ public sealed class ReplacedFunctionRevisionQuotaTests(
         await StartAsync(created.RevisionId);
         for (var update = 1; update <= 3; update++)
         {
-            var updated = (await Mediator.Send(
-                new UpdateFunctionAppRequest(
-                    created.FunctionAppId,
-                    new UpdateFunctionAppRequestBody(Revision($"v{update}"), []),
-                    Data.TenantId,
-                    Data.User))).RequireSuccess();
-            await StartAsync(updated.RevisionId);
+            var updated = (await Mediator.Send(Data.Change("drain", Revision($"v{update}")))).RequireSuccess();
+            await StartAsync(updated.RevisionId!);
         }
 
         Assert.Equal(4, cluster.Pods);
@@ -152,11 +151,11 @@ public sealed class ReplacedFunctionRevisionQuotaTests(
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + Shift;
     }
 
-    private static FunctionRevisionRequest Revision(string tag) => new(
+    private static FunctionAppSpec Revision(string tag) => new(
         new FunctionImageRequest("registry.example", "team/functions", tag),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(1, 1, 4, 8, 0, 30),
         [

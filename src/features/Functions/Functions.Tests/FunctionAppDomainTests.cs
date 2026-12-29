@@ -68,37 +68,34 @@ public sealed class FunctionAppDomainTests
         Assert.DoesNotContain("Kubernetes", json, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void Secret_reference_validation_requires_logical_id_and_key()
+    [Theory]
+    [InlineData("source-token", "token", true)]
+    [InlineData("Not_A_Name", "token", false)]
+    [InlineData("source-token", "not a key", false)]
+    public void Secret_reference_requires_a_name_and_a_key(
+        string secret,
+        string key,
+        bool valid)
     {
-        var validator = new FunctionConfigurationValidator();
-        Assert.True(
-            validator.Validate(
-                    new FunctionConfiguration(
-                        ImmutableDictionary<string, string>.Empty,
-                        ImmutableDictionary<string, FunctionSecretReference>.Empty.Add(
-                            "TOKEN",
-                            new FunctionSecretReference("507f1f77bcf86cd799439099", "token"))))
-                .IsValid);
-        Assert.False(
-            validator.Validate(
-                    new FunctionConfiguration(
-                        ImmutableDictionary<string, string>.Empty,
-                        ImmutableDictionary<string, FunctionSecretReference>.Empty.Add(
-                            "TOKEN",
-                            new FunctionSecretReference("native-kubernetes-secret", "token"))))
-                .IsValid);
+        var configuration = new FunctionAppConfiguration(
+            ImmutableDictionary<string, string>.Empty,
+            ImmutableDictionary<string, FunctionSecretKey>.Empty.Add("TOKEN", new FunctionSecretKey(secret, key)));
+
+        Assert.Equal(valid, new FunctionAppConfigurationValidator().Validate(configuration).IsValid);
     }
 
     [Fact]
     public void Create_owns_runtime_identity_and_reserves_route_without_active_entries()
     {
-        var request = CreateRevisionRequest(
-            new HttpFunctionTriggerRequest("orders/{id}", ["post"], FunctionExposure.Public),
-            new TimerFunctionTriggerRequest(
+        var spec = RevisionSpec(
+            new HttpFunctionTriggerSpec("", "orders/{id}", ["post"], FunctionExposure.Public),
+            new TimerFunctionTriggerSpec(
+                "",
                 "*/5 * * * *",
+                "UTC",
                 TimerConcurrencyPolicy.Forbid,
                 TimerMisfirePolicy.FireOnce,
+                1,
                 new FunctionRetryPolicy(3, [5, 30])));
 
         var result = FunctionAppFactory.Create(
@@ -110,7 +107,7 @@ public sealed class FunctionAppDomainTests
                 "507f1f77bcf86cd799439093"),
             "order-functions",
             "orders",
-            request.ToDomain(),
+            spec,
             [],
             DateTimeOffset.Parse("2026-07-17T10:00:00Z"));
 
@@ -132,8 +129,7 @@ public sealed class FunctionAppDomainTests
     [Fact]
     public void Quota_profile_reserves_maximum_declared_capacity_even_at_scale_to_zero()
     {
-        var spec = CreateRevisionRequest(new HttpFunctionTriggerRequest("hello", ["get"], FunctionExposure.Internal))
-            .ToDomain()
+        var spec = RevisionSpec(new HttpFunctionTriggerSpec("", "hello", ["get"], FunctionExposure.Internal))
             .ToRevisionSpec();
         var allocation = FunctionQuotaAllocation.FromRevision(spec);
         var profile = new FunctionAppQuotaProfile(new FunctionAppCountQuota());
@@ -158,14 +154,16 @@ public sealed class FunctionAppDomainTests
                 "507f1f77bcf86cd799439093"),
             "order-functions",
             "orders",
-            CreateRevisionRequest(
-                    new HttpFunctionTriggerRequest("orders", ["POST"], FunctionExposure.Public),
-                    new TimerFunctionTriggerRequest(
-                        "*/5 * * * *",
-                        TimerConcurrencyPolicy.Forbid,
-                        TimerMisfirePolicy.FireOnce,
-                        new FunctionRetryPolicy(2, [5])))
-                .ToDomain(),
+            RevisionSpec(
+                new HttpFunctionTriggerSpec("", "orders", ["POST"], FunctionExposure.Public),
+                new TimerFunctionTriggerSpec(
+                    "",
+                    "*/5 * * * *",
+                    "UTC",
+                    TimerConcurrencyPolicy.Forbid,
+                    TimerMisfirePolicy.FireOnce,
+                    1,
+                    new FunctionRetryPolicy(2, [5]))),
             [],
             DateTimeOffset.UtcNow);
 
@@ -185,7 +183,7 @@ public sealed class FunctionAppDomainTests
     }
 
     [Fact]
-    public void Revision_dto_serializes_only_its_nested_status_polymorphically()
+    public async Task Revision_dto_serializes_only_its_nested_status_polymorphically()
     {
         var created = FunctionAppFactory.Create(
             "tenant-1",
@@ -196,14 +194,18 @@ public sealed class FunctionAppDomainTests
                 "507f1f77bcf86cd799439093"),
             "order-functions",
             "orders",
-            CreateRevisionRequest(new HttpFunctionTriggerRequest("orders", ["POST"], FunctionExposure.Public))
-                .ToDomain(),
+            RevisionSpec(new HttpFunctionTriggerSpec("", "orders", ["POST"], FunctionExposure.Public)),
             [],
             DateTimeOffset.Parse("2026-07-17T10:00:00Z"));
         var active = created.Revision.MarkReady(DateTimeOffset.Parse("2026-07-17T10:00:10Z")).Activate();
 
+        var describe = new DescribeFunctionRevisions((
+            _, _,
+            _) => Task.FromResult<IReadOnlyDictionary<string, string>>(ImmutableDictionary<string, string>.Empty));
+        var shown = Assert.Single(await describe.InvokeAsync("tenant-1", [active], CancellationToken.None));
+
         using var json = JsonDocument.Parse(
-            JsonSerializer.Serialize(active.ToDto(), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            JsonSerializer.Serialize(shown, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
 
         Assert.False(json.RootElement.TryGetProperty("type", out _));
         Assert.Equal("active", json.RootElement.GetProperty("status").GetProperty("type").GetString());
@@ -231,8 +233,7 @@ public sealed class FunctionAppDomainTests
                 "507f1f77bcf86cd799439093"),
             "order-functions",
             "orders",
-            CreateRevisionRequest(new HttpFunctionTriggerRequest("orders", ["POST"], FunctionExposure.Public))
-                .ToDomain(),
+            RevisionSpec(new HttpFunctionTriggerSpec("", "orders", ["POST"], FunctionExposure.Public)),
             [],
             DateTimeOffset.Parse("2026-07-17T10:00:00Z"));
 
@@ -262,9 +263,7 @@ public sealed class FunctionAppDomainTests
             "tenant-1",
             "507f1f77bcf86cd799439011",
             1,
-            CreateRevisionRequest(new HttpFunctionTriggerRequest("orders", ["POST"], FunctionExposure.Public))
-                .ToDomain()
-                .ToRevisionSpec(),
+            RevisionSpec(new HttpFunctionTriggerSpec("", "orders", ["POST"], FunctionExposure.Public)).ToRevisionSpec(),
             start);
 
         var first = revision.RecordStartFailure(failure, start);
@@ -293,13 +292,14 @@ public sealed class FunctionAppDomainTests
         Assert.Null(Assert.IsType<ProvisioningFunctionRevisionStatus>(status).StartFailures);
     }
 
-    private static FunctionRevisionRequest CreateRevisionRequest(params FunctionTriggerRequest[] triggers) => new(
-        new FunctionImageRequest("registry.example", "team/functions", "v1"),
+    private static FunctionRevisionSpecInput RevisionSpec(params FunctionTriggerSpec[] triggers) => new(
+        new FunctionImage("registry.example", "team/functions", "v1", null, null),
+        "1.0",
         new FunctionConfiguration(
             ImmutableDictionary<string, string>.Empty,
             ImmutableDictionary<string, FunctionSecretReference>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
-        triggers.Select((trigger, index) => new FunctionHandlerRequest($"handler-{index}", 4, trigger))
-            .ToImmutableList());
+        triggers.Select((trigger, index) => new FunctionHandlerSpec($"handler-{index}", 4, trigger)).ToImmutableList(),
+        false);
 }

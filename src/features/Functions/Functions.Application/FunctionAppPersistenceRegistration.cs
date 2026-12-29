@@ -45,8 +45,6 @@ public static class FunctionAppPersistenceRegistration
         services.AddCapability<MongoLoadFunctionInvocations, LoadFunctionInvocations>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<MongoLoadFunctionUsage, LoadFunctionUsage>(implementation => implementation.InvokeAsync);
-        services.AddCapability<MongoPersistCreatedFunctionApp, PersistCreatedFunctionApp>(implementation =>
-            implementation.InvokeAsync);
         services.AddCapability<MongoLoadFunctionAppByName, LoadFunctionAppByName>(implementation =>
             implementation.InvokeAsync);
         services.AddCapability<MongoReloadFunctionApp, ReloadFunctionApp>(implementation => implementation.InvokeAsync);

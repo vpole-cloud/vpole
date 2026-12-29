@@ -23,10 +23,6 @@ public sealed record AcceptedFunctionRemoval(
     IReadOnlyList<ResourceConnectionPlanningVersion> Connections
 );
 
-/// <summary>
-///     Accepts the deletion of an app. The caller confirms the connections that they saw, because the deletion removes
-///     them too.
-/// </summary>
 /// <summary>The app that the authorization of a user's command found by name.</summary>
 internal sealed record AuthorizedFunctionRemoval(
     string FunctionAppId
@@ -37,6 +33,10 @@ internal sealed record AuthorizedFunctionRemoval(
 /// </summary>
 internal union FunctionRemovalBasis(AcceptedFunctionRemoval, AuthorizedFunctionRemoval);
 
+/// <summary>
+///     Accepts the deletion of an app. The caller confirms the connections that they saw, because the deletion removes
+///     them too.
+/// </summary>
 [RequiresTenantPermission(FunctionsPermissions.Delete)]
 public sealed record DeleteFunctionApp(
     string TenantId,

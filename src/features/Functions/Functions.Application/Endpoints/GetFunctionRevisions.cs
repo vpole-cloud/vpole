@@ -51,7 +51,8 @@ public union GetFunctionRevisionsOutcome(IReadOnlyList<FunctionRevisionDto>, Fun
 
 public sealed class GetFunctionRevisionsHandler(
     LoadFunctionAppById loadFunctionAppById,
-    LoadFunctionAppRevisions loadFunctionAppRevisions
+    LoadFunctionAppRevisions loadFunctionAppRevisions,
+    DescribeFunctionRevisions describeRevisions
 ) : IMediatorOutcomeHandler<GetFunctionRevisionsRequest, GetFunctionRevisionsOutcome>
 {
     public async Task<GetFunctionRevisionsOutcome> HandleAsync(
@@ -63,7 +64,8 @@ public sealed class GetFunctionRevisionsHandler(
             return new FunctionAppNotFound(request.Id);
 
         var revisions = await loadFunctionAppRevisions(functionApp, cancellationToken);
-        return revisions.Select(revision => revision.ToDto()).ToArray();
+        return new GetFunctionRevisionsOutcome(
+            await describeRevisions.InvokeAsync(functionApp.TenantId, revisions, cancellationToken));
     }
 }
 

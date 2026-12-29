@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Text.Json;
+using Pole.Features.Functions.Application;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.RedisServices.Application.Common;
 using Pole.Features.ResourceConnections.Contracts;
@@ -92,6 +93,24 @@ public sealed class OperationAccessArchitectureTests
     public void Every_named_resource_type_maps_to_resource_group_permissions()
     {
         Assert.Empty(Locators.Validate(Catalog));
+    }
+
+    /// <summary>
+    ///     A change names every Secret of its consumer, and a read shows these names. So a role that changes or reads the
+    ///     consumer has to read Secrets too, or it could not save what it did not touch.
+    /// </summary>
+    [Theory]
+    [InlineData(FunctionsPermissions.Write)]
+    [InlineData(FunctionsPermissions.Read)]
+    public void Every_role_of_a_secret_consumer_reads_secrets(string permission)
+    {
+        var granted = Enum.GetValues<TenantRole>().Where(role => Find(permission).IsGrantedTo(role)).ToArray();
+
+        Assert.NotEmpty(granted);
+        Assert.All(granted, role => Assert.True(Find(SecretsPermissions.Read).IsGrantedTo(role), $"{role}"));
+        Assert.Equal(Find(SecretsPermissions.Read).Scope, Find(permission).Scope);
+
+        static TenantPermission Find(string id) => Catalog.Permissions.Single(item => item.Id == id);
     }
 
     /// <summary>A Secret binding needs write access to its consumer, so every consumer type must be locatable by name.</summary>

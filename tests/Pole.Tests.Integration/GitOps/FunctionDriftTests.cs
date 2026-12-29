@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Pole.Tests.Integration.FunctionApps;
 using Pole.Features.Audit.Domain;
 using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
@@ -134,9 +135,11 @@ public sealed class FunctionDriftTests(
         var detail = await ActivatorUtilities.CreateInstance<GetFunctionAppByIdHandler>(Services)
             .HandleAsync(new GetFunctionAppByIdRequest(original.Id, original.TenantId));
         Assert.NotNull(Assert.IsType<FunctionAppDetailsDto>(detail.Value).FunctionApp.GitOps);
-        var manualSpec = new FunctionRevisionRequest(
+        var manualSpec = new FunctionAppSpec(
             new FunctionImageRequest("example.test", "function", "manual"),
-            second.Spec.Configuration,
+            new FunctionAppConfiguration(
+                second.Spec.Configuration.EnvironmentVariables,
+                ImmutableDictionary<string, FunctionSecretKey>.Empty),
             second.Spec.Resources,
             second.Spec.Scaling,
             [
@@ -146,17 +149,12 @@ public sealed class FunctionDriftTests(
                     new HttpFunctionTriggerRequest("hello", ["GET"], FunctionExposure.Internal)),
             ]);
         Services.ActAs(Data.User);
-        var updated = await ActivatorUtilities.CreateInstance<UpdateFunctionAppHandler>(Services)
-            .HandleAsync(
-                new UpdateFunctionAppRequest(
-                    original.Id,
-                    new UpdateFunctionAppRequestBody(manualSpec, ["manual"]),
-                    original.TenantId,
-                    Data.User));
-        Assert.IsType<FunctionAppGitOwnedConfiguration>(Assert.IsType<UpdateFunctionAppError>(updated.Value).Value);
-        var deleted = await ActivatorUtilities.CreateInstance<DeleteFunctionAppHandler>(Services)
-            .HandleAsync(new DeleteFunctionAppRequest(original.Id, original.TenantId, Data.User));
-        Assert.IsType<FunctionAppGitOwnedConfiguration>(Assert.IsType<DeleteFunctionAppError>(deleted.Value).Value);
+        var updated = await Mediator.Send(Data.Change(original.Name, manualSpec, ["manual"]));
+        Assert.IsType<FunctionAppGitOwnedConfiguration>(
+            Assert.IsType<FunctionCommandError>(updated.HandlerOutcome().Value).Value);
+        var deleted = await Mediator.Send(Data.Deletion(original.Name));
+        Assert.IsType<FunctionAppGitOwnedConfiguration>(
+            Assert.IsType<FunctionCommandError>(deleted.HandlerOutcome().Value).Value);
 
         // Prepare, the first configuration and the repair each record once; no-op runs and the rejected manual
         // changes record nothing, and the drifted tag value never reaches a record.

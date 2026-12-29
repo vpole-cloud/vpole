@@ -6819,13 +6819,14 @@
         }
       }
     },
-    "/api/v1/function-apps/{Id}": {
+    "/api/v1/function-apps/{Name}": {
       "put": {
         "tags": ["FunctionApps"],
+        "description": "Replaces what a Function App runs, by its name; the change becomes a new revision. With If-Match, only the version that a read returned as its ETag is changed; otherwise the answer is 412.",
         "operationId": "UpdateFunctionApp",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -6836,6 +6837,13 @@
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -6866,10 +6874,11 @@
       },
       "delete": {
         "tags": ["FunctionApps"],
+        "description": "Deletes a Function App with its revisions, runs and connections. When it has connections, confirmedConnections must be the confirmation that GET /function-apps/{name}/deletion returned; a missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag is deleted; otherwise the answer is 412.",
         "operationId": "DeleteFunctionApp",
         "parameters": [
           {
-            "name": "Id",
+            "name": "Name",
             "in": "path",
             "required": true,
             "schema": {
@@ -6880,6 +6889,20 @@
             "name": "X-Pole-Tenant-ID",
             "in": "header",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "confirmedConnections",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -6897,7 +6920,46 @@
             }
           }
         }
-      },
+      }
+    },
+    "/api/v1/function-apps/{Name}/deletion": {
+      "get": {
+        "tags": ["FunctionApps"],
+        "description": "The connections that deleting the Function App removes, and the value that confirms them. Connections of resource groups that the caller cannot read are only counted.",
+        "operationId": "GetFunctionAppDeletion",
+        "parameters": [
+          {
+            "name": "Name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pole-Tenant-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceDeletionConnections"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/function-apps/{Id}": {
       "get": {
         "tags": ["FunctionApps"],
         "description": "Gets a Function App by its ID. The ETag is its version.",
@@ -12647,7 +12709,7 @@
         }
       },
       "CreateFunctionAppRequestBody": {
-        "required": ["name", "functionRoute", "resourceGroupId", "spec", "tags"],
+        "required": ["name", "functionRoute", "resourceGroup", "spec", "tags"],
         "type": "object",
         "properties": {
           "name": {
@@ -12656,11 +12718,11 @@
           "functionRoute": {
             "type": "string"
           },
-          "resourceGroupId": {
+          "resourceGroup": {
             "type": "string"
           },
           "spec": {
-            "$ref": "#/components/schemas/FunctionRevisionRequest"
+            "$ref": "#/components/schemas/FunctionAppSpec"
           },
           "tags": {
             "type": "array",
@@ -12668,20 +12730,18 @@
               "type": "string"
             }
           },
-          "computeProfileId": {
-            "type": ["null", "string"]
-          },
           "placement": {
             "oneOf": [
               {
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/FunctionPlacementRequest"
+                "$ref": "#/components/schemas/FunctionAppPlacementSpec"
               }
             ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateFunctionAppResponse": {
         "required": ["functionAppId", "revisionId", "revisionNumber", "placement"],
@@ -14569,6 +14629,25 @@
         },
         "additionalProperties": false
       },
+      "FunctionAppConfiguration": {
+        "required": ["environmentVariables", "secretReferences"],
+        "type": "object",
+        "properties": {
+          "environmentVariables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "secretReferences": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FunctionSecretKey"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "FunctionAppDesiredState": {
         "enum": ["Enabled", "Suspended", "Deleting", "Prepared"]
       },
@@ -14706,10 +14785,51 @@
           }
         }
       },
+      "FunctionAppPlacementSpec": {
+        "type": "object",
+        "properties": {
+          "isolationScope": {
+            "type": ["null", "string"]
+          },
+          "computeProfile": {
+            "type": ["null", "string"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "FunctionAppSpec": {
+        "required": ["image", "configuration", "resources", "scaling", "handlers"],
+        "type": "object",
+        "properties": {
+          "image": {
+            "$ref": "#/components/schemas/FunctionImageRequest"
+          },
+          "configuration": {
+            "$ref": "#/components/schemas/FunctionAppConfiguration"
+          },
+          "resources": {
+            "$ref": "#/components/schemas/FunctionResources"
+          },
+          "scaling": {
+            "$ref": "#/components/schemas/FunctionScalingPolicy"
+          },
+          "handlers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FunctionHandlerRequest"
+            }
+          },
+          "internetAccess": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
       "FunctionAppStatus": {
         "enum": ["Provisioning", "Ready", "Updating", "Suspended", "Failed", "Deleting", "Prepared"]
       },
-      "FunctionConfiguration": {
+      "FunctionConfigurationDto": {
         "required": ["environmentVariables", "secretReferences"],
         "type": "object",
         "properties": {
@@ -14722,7 +14842,7 @@
           "secretReferences": {
             "type": "object",
             "additionalProperties": {
-              "$ref": "#/components/schemas/FunctionSecretReference"
+              "$ref": "#/components/schemas/FunctionSecretReferenceDto"
             }
           }
         }
@@ -14769,7 +14889,8 @@
           "trigger": {
             "$ref": "#/components/schemas/FunctionTriggerRequest"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FunctionHandlerSpec": {
         "required": ["name", "maxConcurrencyPerInstance", "trigger"],
@@ -14825,7 +14946,8 @@
           "tag": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FunctionInvocationDto": {
         "required": [
@@ -14959,15 +15081,6 @@
           }
         }
       },
-      "FunctionPlacementRequest": {
-        "required": ["isolationScopeId"],
-        "type": "object",
-        "properties": {
-          "isolationScopeId": {
-            "type": ["null", "string"]
-          }
-        }
-      },
       "FunctionQuotaAllocation": {
         "required": ["functionAppCount", "totalCpuMillis", "totalMemoryMi", "workloadInstances"],
         "type": "object",
@@ -15004,7 +15117,8 @@
           "limits": {
             "$ref": "#/components/schemas/FunctionResourceValues"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FunctionResourceValues": {
         "required": ["cpuMillis", "memoryMi"],
@@ -15020,7 +15134,8 @@
             "type": ["integer", "string"],
             "format": "int32"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FunctionRetryPolicy": {
         "required": ["maxAttempts", "backoffSeconds"],
@@ -15039,7 +15154,8 @@
               "format": "int32"
             }
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FunctionRevisionDto": {
         "required": ["id", "functionAppId", "revisionNumber", "spec", "status", "createdAtUtc"],
@@ -15057,7 +15173,7 @@
             "format": "int32"
           },
           "spec": {
-            "$ref": "#/components/schemas/FunctionRevisionSpec"
+            "$ref": "#/components/schemas/FunctionRevisionSpecDto"
           },
           "status": {
             "$ref": "#/components/schemas/FunctionRevisionStatus"
@@ -15080,35 +15196,7 @@
           }
         }
       },
-      "FunctionRevisionRequest": {
-        "required": ["image", "configuration", "resources", "scaling", "handlers"],
-        "type": "object",
-        "properties": {
-          "image": {
-            "$ref": "#/components/schemas/FunctionImageRequest"
-          },
-          "configuration": {
-            "$ref": "#/components/schemas/FunctionConfiguration"
-          },
-          "resources": {
-            "$ref": "#/components/schemas/FunctionResources"
-          },
-          "scaling": {
-            "$ref": "#/components/schemas/FunctionScalingPolicy"
-          },
-          "handlers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FunctionHandlerRequest"
-            }
-          },
-          "internetAccess": {
-            "type": "boolean",
-            "default": false
-          }
-        }
-      },
-      "FunctionRevisionSpec": {
+      "FunctionRevisionSpecDto": {
         "required": [
           "image",
           "runtimeProtocolVersion",
@@ -15127,7 +15215,7 @@
             "type": "string"
           },
           "configuration": {
-            "$ref": "#/components/schemas/FunctionConfiguration"
+            "$ref": "#/components/schemas/FunctionConfigurationDto"
           },
           "resources": {
             "$ref": "#/components/schemas/FunctionResources"
@@ -15332,14 +15420,31 @@
             "type": ["integer", "string"],
             "format": "int32"
           }
-        }
+        },
+        "additionalProperties": false
       },
-      "FunctionSecretReference": {
-        "required": ["secretId", "key"],
+      "FunctionSecretKey": {
+        "required": ["secret", "key"],
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FunctionSecretReferenceDto": {
+        "required": ["secretId", "secret", "key"],
         "type": "object",
         "properties": {
           "secretId": {
             "type": "string"
+          },
+          "secret": {
+            "type": ["null", "string"]
           },
           "key": {
             "type": "string"
@@ -15385,7 +15490,8 @@
           "exposure": {
             "$ref": "#/components/schemas/FunctionExposure"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FunctionTriggerRequestTimerFunctionTriggerRequest": {
         "required": ["cron", "concurrencyPolicy", "misfirePolicy", "retry"],
@@ -15407,7 +15513,8 @@
           "retry": {
             "$ref": "#/components/schemas/FunctionRetryPolicy"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "FunctionTriggerSpec": {
         "required": ["type"],
@@ -22587,20 +22694,40 @@
         },
         "additionalProperties": false
       },
+      "UpdateFunctionAppPlacement": {
+        "type": "object",
+        "properties": {
+          "computeProfile": {
+            "type": ["null", "string"]
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdateFunctionAppRequestBody": {
         "required": ["spec", "tags"],
         "type": "object",
         "properties": {
           "spec": {
-            "$ref": "#/components/schemas/FunctionRevisionRequest"
+            "$ref": "#/components/schemas/FunctionAppSpec"
           },
           "tags": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          },
+          "placement": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UpdateFunctionAppPlacement"
+              }
+            ]
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateFunctionAppResponse": {
         "required": ["functionAppId", "revisionId", "revisionNumber", "placement"],

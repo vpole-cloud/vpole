@@ -33,6 +33,14 @@ internal sealed record FunctionPreparation(
     SelectedFunctionReferences Selected
 );
 
+/// <summary>The placement of an app at the version that a command read or has just created.</summary>
+internal sealed record FunctionPlacementVersion(
+    string DeploymentId,
+    long Revision,
+    string IsolationScopeId,
+    string ComputeProfileId
+);
+
 /// <param name="Current">The app, read again in the transaction.</param>
 /// <param name="PreviousSecrets">Secrets that the running and the newest revision use.</param>
 internal sealed record FunctionConfigurationChange(
@@ -41,7 +49,7 @@ internal sealed record FunctionConfigurationChange(
     ImmutableHashSet<string> Tags,
     FunctionQuotaAllocation AdmittedQuota,
     IReadOnlyList<ConsumerSecretKeyReference> PreviousSecrets,
-    ResourceDeploymentPlanningItem Placement,
+    FunctionPlacementVersion Placement,
     ResourceDeploymentComputeConfiguration Compute
 );
 
@@ -175,7 +183,7 @@ internal sealed class FunctionProvisioning(
                         new ResourceDeploymentSetApplyItem(
                             change.Placement.DeploymentId,
                             change.Placement.Revision,
-                            new ComputeProfileReference(change.Placement.Compute.ComputeProfileId),
+                            new ComputeProfileReference(change.Placement.ComputeProfileId),
                             new PreserveIngress(),
                             change.Compute,
                             FixedReplicas: 1),

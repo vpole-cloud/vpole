@@ -11,6 +11,7 @@ using Pole.Features.Functions.Application.Declarations;
 using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.Functions.Application.Revisions;
 using Pole.Features.Functions.Domain;
+using Pole.Features.GitOps.Contracts;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
 using Pole.Features.Secrets.Contracts;
@@ -46,20 +47,7 @@ public sealed record ConfigureFunctionApp(
     ResourceCommandEffect ITenantResourceCommand.Effect => ResourceCommandEffect.Apply;
     string ITenantResourceByNameOperation.ResourceName => Name;
 
-    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets => SecretNames.Select(SecretTarget);
-
-    internal IEnumerable<string> SecretNames =>
-        Spec?.Configuration
-            ?.SecretReferences
-            ?.Values
-            .Select(reference => reference?.Secret ?? "")
-            .Distinct(StringComparer.Ordinal) ?? [];
-
-    /// <summary>Reading a Secret is enough to name it. Its value still needs a binding for this app.</summary>
-    internal static ResourceTarget SecretTarget(string name) => ResourceTarget.KnownByName(
-        SecretResourceType.Id.Value,
-        name,
-        ResourceAccess.Read);
+    IEnumerable<ResourceTarget> ITenantMultiResourceOperation.AdditionalTargets => NamedFunctionSecrets.TargetsOf(Spec);
 }
 
 public sealed class ConfigureFunctionAppValidator : AbstractValidator<ConfigureFunctionApp>
@@ -80,6 +68,7 @@ internal sealed class ConfigureFunctionAppHandler(
     LoadSinglePlacement loadPlacement,
     FunctionReferenceResolver references,
     FunctionProvisioning provisioning,
+    IGitOpsMutations git,
     FunctionCommandTransaction transaction
 ) : IMediatorOutcomeHandler<ConfigureFunctionApp, FunctionCommandOutcome>
 {
@@ -106,7 +95,12 @@ internal sealed class ConfigureFunctionAppHandler(
         if (app.DesiredState == FunctionAppDesiredState.Deleting)
             return new FunctionCommandError(new FunctionAppIsDeleting(app.Id));
         if (app.PendingRevisionId is not null)
-            return new FunctionCommandError(new FunctionAppHasPendingRevision(app.Id));
+            // Waiting for the revision does not help a user when the app belongs to its repository.
+            return accepted.ByUser && await git.StatusAsync(
+                new LoadGitResourceStatusRequest(app.TenantId, FunctionDeclarations.Kind, app.Id),
+                cancellationToken) is not null
+                ? new FunctionCommandError(new FunctionAppGitOwnedConfiguration(app.Id))
+                : new FunctionCommandError(new FunctionAppHasPendingRevision(app.Id));
 
         if (await loadPlacement(
                 new ResourceDeploymentPlanningRequest(app.TenantId, FunctionResourceDeployment.ResourceType, app.Id),
@@ -156,7 +150,11 @@ internal sealed class ConfigureFunctionAppHandler(
                         command.Tags,
                         quota,
                         PreviousSecrets(revisions),
-                        placement,
+                        new FunctionPlacementVersion(
+                            placement.DeploymentId,
+                            placement.Revision,
+                            placement.IsolationScopeId,
+                            placement.Compute.ComputeProfileId),
                         compute),
                     session,
                     token);
@@ -185,16 +183,14 @@ internal sealed class ConfigureFunctionAppHandler(
     {
         if (authorizedNames.IdOf(command, actor) is { } appId)
             return new ResolvedIds(
+                ByUser: true,
                 appId,
                 null,
-                command.SecretNames.ToImmutableDictionary(
-                    name => name,
-                    name => authorizedNames.TargetIdOf(command, ConfigureFunctionApp.SecretTarget(name), actor)!,
-                    StringComparer.Ordinal));
+                NamedFunctionSecrets.IdsOf(command.Spec, command, authorizedNames, actor));
 
         var accepted = command.Accepted ?? throw new InvalidOperationException(
             "An automation actor configures only an app that it accepted.");
-        return new ResolvedIds(accepted.FunctionAppId, accepted.ComputeProfileId, accepted.SecretIds);
+        return new ResolvedIds(ByUser: false, accepted.FunctionAppId, accepted.ComputeProfileId, accepted.SecretIds);
     }
 
     private static ConsumerSecretKeyReference[] PreviousSecrets(FunctionAppRevisionReferences revisions) =>
@@ -204,6 +200,7 @@ internal sealed class ConfigureFunctionAppHandler(
             .ToArray();
 
     private sealed record ResolvedIds(
+        bool ByUser,
         string FunctionAppId,
         string? ComputeProfileId,
         ImmutableDictionary<string, string> SecretIds

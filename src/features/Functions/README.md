@@ -115,17 +115,17 @@ Updating a Function App creates a new revision. It never mutates the active revi
 The pods get `OTEL_SERVICE_NAME` (the name of the Function App) and `OTEL_RESOURCE_ATTRIBUTES`, unless the configuration sets
 them. The [rules](../WebServices/README.md#metrics-and-opentelemetry) are the same as for web services, also for OTLP.
 
-Secret references use `secretReferences: { ENV_NAME: { secretId, key } }`. Secrets owns authorization,
-key pins and runtime projections; configuration and events never contain native Kubernetes Secret names
-or values. Supply a runtime SecretBinding for the FunctionApp before adding references to an existing
-app. New manual apps can be created without references, bound, then updated. Missing or unauthorized
+Secret references use `secretReferences: { ENV_NAME: { secret, key } }`, with the name of the Secret. Secrets owns
+authorization, key pins and runtime projections; configuration and events never contain native Kubernetes Secret names
+or values. A reference needs a runtime SecretBinding, and a binding needs the app. So create an app without references,
+bind the Secret, then change the app: a creation with a reference is refused. Missing or unauthorized
 references reject the configuration transaction. Runtime provisioning waits until every logical
 reference has an authorized ready projection, for a [limited time](docs/revision-lifecycle.md#temporary-errors).
 Previous keys remain pinned until the new revision is
 active and all earlier revision pods, including terminating pods, are gone.
 
-The create API optionally accepts `placement: { isolationScopeId }`; without it the default scope of the
-group is used. A prepared Function identity has no active or
+A creation names its `resourceGroup` and optionally `placement: { isolationScope, computeProfile }`; without them the app
+gets the default scope of the group and the default profile. A prepared Function identity has no active or
 pending revision and cannot start a deployment, route or timer before configuration is accepted.
 
 ## Control-plane API
@@ -138,12 +138,19 @@ All endpoints require authentication and are tenant-scoped. Normal tenant client
 | `POST`   | `/api/v1/function-apps`                                       | Create an app and its first revision      |
 | `GET`    | `/api/v1/function-apps`                                       | List apps                                 |
 | `GET`    | `/api/v1/function-apps/{id}`                                  | Read an app and current revision details  |
-| `PUT`    | `/api/v1/function-apps/{id}`                                  | Create a pending revision                 |
-| `DELETE` | `/api/v1/function-apps/{id}`                                  | Start app deletion                        |
+| `PUT`    | `/api/v1/function-apps/{name}`                                | Create a pending revision                 |
+| `GET`    | `/api/v1/function-apps/{name}/deletion`                       | Read what a deletion disconnects          |
+| `DELETE` | `/api/v1/function-apps/{name}`                                | Start app deletion                        |
 | `GET`    | `/api/v1/function-apps/{id}/revisions`                        | List immutable revisions                  |
 | `GET`    | `/api/v1/function-apps/{id}/invocations`                      | List timer runs, or only the failed ones  |
 | `POST`   | `/api/v1/function-apps/{id}/invocations/{invocationId}:retry` | Retry an eligible failed timer invocation |
 | `GET`    | `/api/v1/function-apps/{id}/usage`                            | Read hourly usage buckets                 |
+
+A change and a deletion take the version that a read returned as its `ETag` in `If-Match`. A change replaces the whole `spec`
+and the tags; without `placement.computeProfile` the app keeps its profile. It gives each Secret by name, so the reads
+of revisions show the name in `secretReferences.<ENV>.secret`, or `null` when the Secret no longer exists. They read all names
+of an answer at once and check no permission for them: every role that reads or changes an app reads the Secrets of its group
+too, which `OperationAccessArchitectureTests` keeps true.
 
 Reads require `pole/functions.read` (Viewer) and invocation history requires
 `pole/functions.logs.read` (Viewer). Create, update and invocation retry require
@@ -155,9 +162,10 @@ Every permission applies in the app's resource group, following the
 - The list declares `ITenantReadScopedOperation`; `FunctionAppListQuery` takes `ReadScopeFor(request)`,
   narrowed by the optional `resourceGroupId`, for both items and `TotalCount`.
 - Every route under `/{id}`, including revisions, invocations, retries and usage, declares
-  `ITenantResourceByIdOperation<FunctionApp>`. `FunctionAppGroupLocator` answers 404
+  `ITenantResourceByIdOperation<FunctionApp>`, and every route under `/{name}`
+  `ITenantResourceByNameOperation<FunctionApp>`. `FunctionAppGroupLocator` answers 404
   `function-apps.not-found` outside the scope; a missing permission in the app's group is 403.
-  Creation declares `ITenantResourceGroupTarget`.
+  Creation declares `ITenantResourceGroupByNameTarget`.
 - `AddFunctionsAuthorization` registers the locator also under the app's resource type
   `pole/function-app`, so binding a Secret to an app requires `pole/functions.write` in its group.
   Secret references in the configuration need such an existing binding in the app's group.
@@ -267,14 +275,14 @@ architecture](docs/runtime-architecture.md#operations).
 ## Shared commands
 
 `Functions.Application/Commands` holds what a user and a repository can both ask for. The commands name the app, its
-group, its compute profile and its Secrets, as YAML does. Only GitOps sends them today. The endpoints above still have their
-own handlers.
+group, its compute profile and its Secrets, as YAML does.
 
-| Command                | Sent by                   | Result                                                               |
-| ---------------------- | ------------------------- | -------------------------------------------------------------------- |
-| `PrepareFunctionApp`   | GitOps, `Prepare` phase   | The app, its registration, its route and an inactive placement       |
-| `ConfigureFunctionApp` | GitOps, `Configure` phase | A new pending revision, tags and compute profile, a placement to run |
-| `DeleteFunctionApp`    | GitOps removal            | The app, its connections and its placement are deleting              |
+| Command                | Sent by                          | Result                                                               |
+| ---------------------- | -------------------------------- | -------------------------------------------------------------------- |
+| `CreateFunctionApp`    | `POST`                           | An app that is ready to run: `Prepare` and `Configure` in one step   |
+| `PrepareFunctionApp`   | GitOps, `Prepare` phase          | The app, its registration, its route and an inactive placement       |
+| `ConfigureFunctionApp` | `PUT`; GitOps, `Configure` phase | A new pending revision, tags and compute profile, a placement to run |
+| `DeleteFunctionApp`    | `DELETE`; GitOps removal         | The app, its connections and its placement are deleting              |
 
 - A user's command uses only the IDs that its authorization found by name, also for Secrets. A command from GitOps uses only the
   IDs of the accepted plan. Without either it is refused.
@@ -284,12 +292,13 @@ own handlers.
 - A user's deletion confirms the connections of the app, as for [Redis](../RedisServices/README.md#shared-commands). GitOps sends
   the connections of the approved plan instead.
 - A revision that becomes active or fails changes the admitted quota. A user's deletion that meets this change reads the app
-  again, at most three times. Another accepted change of the app refuses the command.
+  again, at most three times. After another accepted change it is refused only when it expects a version; a user's change is
+  refused always.
 - The placement stores no ingress settings, because the public address of a function belongs to the gateway.
 - GitOps orders handlers by name. A command of a user keeps their order, which changes nothing at run time.
 
 `FunctionCommandParityTests` compares the stored state, events, audit records and quota of both routes.
-`ResourceCommandBoundaryTests` rejects a declaration that changes an app without a command.
+`ResourceCommandBoundaryTests` rejects an endpoint or a declaration that changes an app without a command.
 
 ## Repository GitOps
 

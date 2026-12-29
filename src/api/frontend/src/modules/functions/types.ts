@@ -86,7 +86,8 @@ export interface FunctionRelease {
     image: { server: string; name: string; tag: string; digest: string | null }
     configuration: {
       environmentVariables: Record<string, string>
-      secretReferences: Record<string, { secretId: string; key: string }>
+      /** A write takes the name of the secret. It is null when the secret no longer exists. */
+      secretReferences: Record<string, { secretId: string; secret: string | null; key: string }>
     }
     resources: { requests: ComputeValues; limits: ComputeValues }
     /** Also the rules of concurrency and scaling, which no page shows by number. */

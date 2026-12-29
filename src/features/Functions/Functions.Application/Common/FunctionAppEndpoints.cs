@@ -19,6 +19,7 @@ public static class FunctionAppEndpoints
             .MapCreateFunctionAppEndpoint()
             .MapUpdateFunctionAppEndpoint()
             .MapDeleteFunctionAppEndpoint()
+            .MapGetFunctionAppDeletionEndpoint()
             .MapGetFunctionAppByIdEndpoint()
             .MapGetFunctionAppsEndpoint()
             .MapGetFunctionRevisionsEndpoint()

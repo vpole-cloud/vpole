@@ -1,173 +1,67 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Pole.ASP.Helpers;
 using Pole.Features.Core.Multitenancy;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
-using Pole.Features.Functions.Application.FunctionApps;
-using Pole.Features.Functions.Application.Lifecycle;
-using Pole.Features.Functions.Domain;
-using Pole.Features.GitOps.Contracts;
-using Pole.Features.Quotas.Contracts;
-using Pole.Features.Quotas.Contracts.HttpMapping;
-using Pole.Features.ResourceDeployments.Contracts;
-using Pole.Features.ResourceDeployments.Contracts.HttpMapping;
 using Pole.Mediator;
-using Pole.Validation;
-using static Pole.Features.Functions.Application.Common.FunctionAppHttpMappings;
 
 namespace Pole.Features.Functions.Application.Endpoints;
 
-public static class DeleteFunctionApp
+public static class DeleteFunctionAppEndpoint
 {
-    public static IEndpointRouteBuilder MapDeleteFunctionAppEndpoint(this IEndpointRouteBuilder app)
+    extension(IEndpointRouteBuilder app)
     {
-        app.MapDelete(
-                "/{Id}",
-                async (
-                    IMediator mediator, [AsParameters] DeleteFunctionAppRequest request,
-                    CancellationToken cancellationToken) =>
-                {
-                    var result = await mediator.Send(request, cancellationToken);
-                    return result.ToHttpResult(outcome => outcome switch
-                    {
-                        DeleteFunctionAppResponse response => Results.Accepted(value: response),
-                        DeleteFunctionAppError error => MapDeleteError(error),
-                    });
-                })
-            .WithName("DeleteFunctionApp")
-            .WithAuditActions(FunctionAudit.DeletionRequested)
-            .Produces<DeleteFunctionAppResponse>(StatusCodes.Status202Accepted);
-        return app;
-    }
+        public IEndpointRouteBuilder MapDeleteFunctionAppEndpoint()
+        {
+            app.MapDelete(
+                    "/{Name}",
+                    async (
+                            [FromServices] IMediator mediator, [AsParameters] DeleteFunctionAppRequest request,
+                            CancellationToken cancellationToken) =>
+                        (await mediator.Send(request.ToCommand(), cancellationToken)).ToHttpResult(outcome =>
+                            outcome switch
+                            {
+                                FunctionAppSaved saved => Results.Accepted(
+                                    value: new DeleteFunctionAppResponse(saved.FunctionAppId)),
+                                FunctionCommandError error => FunctionAppHttpMappings.MapCommandError(error),
+                            }))
+                .WithName("DeleteFunctionApp")
+                .WithDescription(
+                    "Deletes a Function App with its revisions, runs and connections. When it has connections, " +
+                    "confirmedConnections must be the confirmation that GET /function-apps/{name}/deletion returned; a " +
+                    "missing or outdated one is a 409. With If-Match, only the version that a read returned as its ETag " +
+                    "is deleted; otherwise the answer is 412.")
+                .Sends<DeleteFunctionApp>()
+                .WithAuditActions(FunctionAudit.DeletionRequested)
+                .Produces<DeleteFunctionAppResponse>(StatusCodes.Status202Accepted);
 
-    private static HttpProblem MapDeleteError(DeleteFunctionAppError error) => error switch
-    {
-        FunctionSecretBindingRemovalRequired bindings => MapSecretBindingRemovalRequired(bindings),
-        FunctionAppGitOwnedConfiguration owned => MapGitOwned(owned),
-        FunctionAppNotFound notFound => MapNotFound(notFound),
-        FunctionAppResourceDeploymentMissing missing => MapResourceDeploymentMissing(missing),
-        FunctionAppDeletionChanged changed => MapDeletionChanged(changed),
-        ResourceDeploymentMutationError deployment => ResourceDeploymentContractHttpMappings.MapMutationError(
-            deployment),
-        QuotaExecutionError quota => QuotaContractHttpMappings.MapExecutionError(quota),
-    };
+            return app;
+        }
+    }
 }
 
-[RequiresTenantPermission(FunctionsPermissions.Delete)]
 public sealed record DeleteFunctionAppRequest(
-    [FromRoute] string Id,
+    [FromRoute] string Name,
     [FromTenantHeader] string TenantId,
-    CurrentUser User
-) : IMediatorRequest<DeleteFunctionAppOutcome>, ITenantResourceByIdOperation<FunctionApp>;
+    [FromQuery(Name = "confirmedConnections")]
+    string? ConfirmedConnections = null,
+    [FromHeader(Name = ResourceETag.IfMatch)]
+    string? IfMatch = null
+)
+{
+    public DeleteFunctionApp ToCommand() => new(
+        TenantId,
+        Name,
+        ResourceETag.ParseIfMatch(IfMatch),
+        ConfirmedConnections);
+}
 
 public sealed record DeleteFunctionAppResponse(
     string FunctionAppId
 );
-
-public union DeleteFunctionAppError(
-    FunctionSecretBindingRemovalRequired,
-    FunctionAppNotFound,
-    FunctionAppGitOwnedConfiguration,
-    FunctionAppResourceDeploymentMissing,
-    FunctionAppDeletionChanged,
-    ResourceDeploymentMutationError,
-    QuotaExecutionError);
-
-public union DeleteFunctionAppOutcome(DeleteFunctionAppResponse, DeleteFunctionAppError);
-
-public sealed class DeleteFunctionAppHandler(
-    LoadFunctionAppById loadFunctionAppById,
-    ApplyFunctionAppDeletion deleteWorkflow,
-    LoadExactResourceDeploymentRuntimePlacement loadDeploymentPlacement,
-    IQuotaAdmissionExecutor quotaAdmissionExecutor,
-    IGitOpsMutations git,
-    AppendTenantAuditRecord appendAuditRecord
-) : IMediatorOutcomeHandler<DeleteFunctionAppRequest, DeleteFunctionAppOutcome>
-{
-    public Task<DeleteFunctionAppOutcome> HandleAsync(
-        DeleteFunctionAppRequest request,
-        CancellationToken cancellationToken = default) => ResourceDeploymentRevisionRetry.RunAsync(
-        ct => AttemptAsync(request, ct),
-        outcome => outcome.Value is DeleteFunctionAppError
-        {
-            Value: ResourceDeploymentMutationError { Value: ResourceDeploymentChanged },
-        },
-        cancellationToken);
-
-    private async Task<DeleteFunctionAppOutcome> AttemptAsync(
-        DeleteFunctionAppRequest request,
-        CancellationToken cancellationToken)
-    {
-        var app = await loadFunctionAppById(request.TenantId, request.Id, cancellationToken);
-        if (app is null)
-            return new DeleteFunctionAppError(new FunctionAppNotFound(request.Id));
-        if (app.DesiredState == FunctionAppDesiredState.Deleting)
-            return new DeleteFunctionAppResponse(app.Id);
-
-        if (await git.StatusAsync(
-                new LoadGitResourceStatusRequest(app.TenantId, "FunctionApp", app.Id),
-                cancellationToken) is not null)
-            return new DeleteFunctionAppError(new FunctionAppGitOwnedConfiguration(app.Id));
-
-        var deployment = await loadDeploymentPlacement(
-            new LoadExactResourceDeploymentRuntimePlacementRequest(
-                TenantId: app.TenantId,
-                ResourceType: FunctionResourceDeployment.ResourceType,
-                ResourceId: app.Id,
-                DeploymentId: app.Placement.ResourceDeploymentId),
-            cancellationToken: cancellationToken);
-        if (deployment is null ||
-            !string.Equals(deployment.RuntimeCellId, app.Placement.RuntimeCellId, StringComparison.Ordinal) ||
-            !string.Equals(deployment.DeploymentTargetId, app.Placement.DeploymentTargetId, StringComparison.Ordinal))
-            return new DeleteFunctionAppError(new FunctionAppResourceDeploymentMissing(app.Id));
-
-        return await quotaAdmissionExecutor.ExecuteOutcomeAsync(
-            new ExecuteQuotaAdmissionRequest<FunctionQuotaAllocation, DeleteFunctionAppOutcome>(
-                TenantId: app.TenantId,
-                ResourceKey: FunctionAppQuotaResourceKey.Create(app.Id),
-                Mutation: new DeleteQuotaMutation<FunctionQuotaAllocation>(app.AdmittedQuota),
-                QuotaError: quotaError => new DeleteFunctionAppError(quotaError),
-                MutationCallback: async (transaction, ct) =>
-                {
-                    var deleted = await deleteWorkflow(
-                        new ApplyFunctionAppDeletionRequest(
-                            app,
-                            new ResourceDeploymentExactMutationRequest(
-                                app.TenantId,
-                                FunctionResourceDeployment.ResourceType,
-                                app.Id,
-                                app.Placement.ResourceDeploymentId,
-                                deployment.DeploymentRevision,
-                                new ComputeProfileReference(deployment.Compute.ComputeProfileId),
-                                ResourceRevision: app.NextRevisionNumber)),
-                        transaction.Session,
-                        ct);
-                    if (deleted is FunctionSecretBindingRemovalRequired bindings)
-                        return transaction.Abort(new DeleteFunctionAppError(bindings));
-                    if (deleted is FunctionAppDeletionChanged changed)
-                        return transaction.Abort(new DeleteFunctionAppError(changed));
-                    if (deleted is FunctionAppGitOwnedConfiguration owned)
-                        return transaction.Abort(new DeleteFunctionAppError(owned));
-                    if (deleted is ResourceDeploymentMutationError deploymentError)
-                        return transaction.Abort(new DeleteFunctionAppError(deploymentError));
-
-                    await appendAuditRecord(
-                        FunctionAudit.Record(app, FunctionAudit.DeletionRequested, FunctionAudit.User(request.User)),
-                        transaction.Session,
-                        ct);
-                    return transaction.Commit(new DeleteFunctionAppResponse(app.Id));
-                }),
-            cancellationToken: cancellationToken);
-    }
-}
-
-public sealed class DeleteFunctionAppRequestValidator : AbstractValidator<DeleteFunctionAppRequest>
-{
-    public DeleteFunctionAppRequestValidator() => RuleFor(request => request.Id).MongoObjectId("Function App ID");
-}

@@ -39,7 +39,7 @@ public sealed class PolymorphicRequestBodyTests(
             (HttpMethod.Post, "platform/deployment-targets", networkDestination, "kind"),
             (HttpMethod.Put, $"platform/deployment-targets/{Id}", networkDestination, "kind"),
             (HttpMethod.Post, "function-apps", trigger, "type"),
-            (HttpMethod.Put, $"function-apps/{Id}", trigger, "type"),
+            (HttpMethod.Put, "function-apps/orders", trigger, "type"),
             (HttpMethod.Post, "telemetry/destinations", settings, "kind"),
             (HttpMethod.Put, $"telemetry/destinations/{Id}", settings, "kind"),
             (HttpMethod.Post, "telemetry/destinations", tls, "mode"),

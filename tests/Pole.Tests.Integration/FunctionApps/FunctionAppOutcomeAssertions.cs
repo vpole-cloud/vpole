@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Application.Invocations;
@@ -13,25 +14,22 @@ namespace Pole.Tests.Integration.FunctionApps;
 
 internal static class FunctionAppOutcomeAssertions
 {
-    public static CreateFunctionAppResponse RequireSuccess(this MediatorResult<CreateFunctionAppOutcome> result) =>
-        result.HandlerOutcome() switch
-        {
-            CreateFunctionAppResponse response => response,
-            CreateFunctionAppError error => throw UnexpectedFailure(error),
-        };
+    /// <summary>What the API answers for a created app: it always has a first revision and a placement.</summary>
+    public static CreateFunctionAppResponse RequireCreated(this MediatorResult<FunctionCommandOutcome> result)
+    {
+        var saved = result.RequireSuccess();
+        return new CreateFunctionAppResponse(
+            saved.FunctionAppId,
+            saved.RevisionId!,
+            saved.RevisionNumber,
+            saved.Placement!);
+    }
 
-    public static UpdateFunctionAppResponse RequireSuccess(this MediatorResult<UpdateFunctionAppOutcome> result) =>
+    public static FunctionAppSaved RequireSuccess(this MediatorResult<FunctionCommandOutcome> result) =>
         result.HandlerOutcome() switch
         {
-            UpdateFunctionAppResponse response => response,
-            UpdateFunctionAppError error => throw UnexpectedFailure(error),
-        };
-
-    public static DeleteFunctionAppResponse RequireSuccess(this MediatorResult<DeleteFunctionAppOutcome> result) =>
-        result.HandlerOutcome() switch
-        {
-            DeleteFunctionAppResponse response => response,
-            DeleteFunctionAppError error => throw UnexpectedFailure(error),
+            FunctionAppSaved saved => saved,
+            FunctionCommandError error => throw UnexpectedFailure(error.Value!),
         };
 
     public static RetryFunctionInvocationResponse RequireSuccess(

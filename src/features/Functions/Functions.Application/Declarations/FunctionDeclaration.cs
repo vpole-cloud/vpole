@@ -115,7 +115,7 @@ internal static class FunctionDeclarationJson
             value.Environment
                 .Keys
                 .Concat(value.SecretEnvironment.Keys)
-                .All(FunctionConfigurationValidator.IsAllowedEnvironmentName) &&
+                .All(FunctionAppConfigurationValidator.IsAllowedEnvironmentName) &&
             !value.Environment.Keys.Intersect(value.SecretEnvironment.Keys, StringComparer.OrdinalIgnoreCase).Any(),
             DeclarationFieldPaths.Environment);
         DeclarationJson.Require(

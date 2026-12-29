@@ -45,6 +45,12 @@ public sealed class RuntimeCellVerificationReaderTests(
     MongoReplicaSetFixture fixture
 ) : RuntimeCellLifecycleTestBase(fixture, true), IIsolatedIntegrationTest
 {
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     [Fact]
     public async Task Deployment_is_applied_while_its_cell_is_verified()
     {
@@ -197,13 +203,7 @@ public sealed class RuntimeCellVerificationReaderTests(
             created.RevisionId)).RequireLifecycleSuccess();
         await VerifyFunctionCellAsync(created);
 
-        Services.ActAs(Data.User);
-        (await Mediator.Send(
-            new UpdateFunctionAppRequest(
-                created.FunctionAppId,
-                new UpdateFunctionAppRequestBody(RevisionRequest(), []),
-                Data.TenantId,
-                Data.User))).RequireSuccess();
+        (await Mediator.Send(Data.Change("verified-cell", RevisionRequest()))).RequireSuccess();
 
         var deployment = await DbContext.ResourceDeployments
             .Find(item => item.Id == created.Placement.DeploymentId)
@@ -291,15 +291,13 @@ public sealed class RuntimeCellVerificationReaderTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         return (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "verified-cell",
-                    $"verified-cell-{Data.TenantId}",
-                    group.Id,
-                    RevisionRequest(),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "verified-cell",
+                $"verified-cell-{Data.TenantId}",
+                group.Name,
+                RevisionRequest(),
+                []))).RequireCreated();
     }
 
     private async Task ChangeDeploymentAsync(
@@ -312,11 +310,11 @@ public sealed class RuntimeCellVerificationReaderTests(
         await DbContext.ResourceDeployments.ReplaceOneAsync(item => item.Id == current.Id, change(current));
     }
 
-    private static FunctionRevisionRequest RevisionRequest() => new(
+    private static FunctionAppSpec RevisionRequest() => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [

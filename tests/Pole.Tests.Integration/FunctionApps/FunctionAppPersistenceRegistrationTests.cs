@@ -33,7 +33,6 @@ public sealed class FunctionAppPersistenceRegistrationTests(
         Assert.NotNull(Services.GetRequiredService<LoadFunctionAppRevisionReferences>());
         Assert.NotNull(Services.GetRequiredService<LoadFunctionInvocations>());
         Assert.NotNull(Services.GetRequiredService<LoadFunctionUsage>());
-        Assert.NotNull(Services.GetRequiredService<PersistCreatedFunctionApp>());
         Assert.NotNull(Services.GetRequiredService<PersistFunctionAppRevision>());
         Assert.NotNull(Services.GetRequiredService<BeginFunctionAppDeletion>());
         Assert.NotNull(Services.GetRequiredService<RetryFunctionInvocation>());

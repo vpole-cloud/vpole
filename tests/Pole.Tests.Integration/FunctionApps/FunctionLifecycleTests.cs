@@ -20,6 +20,7 @@ using Pole.Features.GitOps.Application.Jobs;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Quotas.Domain;
+using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceConnections.Domain;
 using Pole.Features.ResourceDeployments.Domain;
 using Pole.Features.Secrets.Domain;
@@ -89,13 +90,12 @@ public sealed class FunctionLifecycleTests(
         if (gitOwned)
             authority.Managed.Add(("SecretBinding", secret.Bindings.Single().Id));
         var before = await State();
-        var deleted = Assert.IsType<DeleteFunctionAppOutcome>(
-            (await Mediator.Send(new DeleteFunctionAppRequest(current.Id, current.TenantId, Data.User))).Value);
+        var deleted = Assert.IsType<FunctionCommandOutcome>((await Mediator.Send(Data.Deletion(current.Name))).Value);
         if (gitOwned)
         {
-            var error = Assert.IsType<DeleteFunctionAppError>(deleted.Value);
-            var required = Assert.IsType<FunctionSecretBindingRemovalRequired>(error.Value);
-            Assert.Equal(409, FunctionAppHttpMappings.MapSecretBindingRemovalRequired(required).StatusCode);
+            var error = Assert.IsType<FunctionCommandError>(deleted.Value);
+            Assert.IsType<FunctionSecretBindingRemovalRequired>(error.Value);
+            Assert.Equal(409, FunctionAppHttpMappings.MapCommandError(error).StatusCode);
             Assert.Equal(before, await State());
             var snapshot = await SnapshotAsync(current);
             Assert.IsType<GitLifecycleDependencyRetained>(
@@ -104,7 +104,7 @@ public sealed class FunctionLifecycleTests(
         }
         else
         {
-            Assert.IsType<DeleteFunctionAppResponse>(deleted.Value);
+            Assert.IsType<FunctionAppSaved>(deleted.Value);
         }
 
         Assert.Single(
@@ -151,6 +151,51 @@ public sealed class FunctionLifecycleTests(
         Assert.Equal(GitLifecyclePresence.Deleting, pending.Presence);
         Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(pending)).Value);
         Assert.Equal(after, await State());
+    }
+
+    /// <summary>The run repeats its removal after an interruption. By then the approved connection is changed or gone.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Repeated_removal_does_not_review_the_connections_again(bool gone)
+    {
+        var current = await CreateApp();
+        var connection = await Fixture.Database.InsertResourceConnectionAsync(
+            current.TenantId,
+            "reviewed",
+            current.Id,
+            "source-group",
+            ObjectId.GenerateNewId().ToString(),
+            "destination-group",
+            sourceType: FunctionResourceDeployment.ResourceType.Value);
+        var approved = await ReviewedAsync(current);
+        authority.Resources =
+        [
+            new GitLifecycleApprovedResource(
+                new GitLifecycleResourceReference(new ResourceAddress("ResourceConnection", "reviewed"), connection.Id),
+                GitLifecycleAction.Remove,
+                new DeclarationVersionToken(
+                [
+                    new DeclarationDocumentVersion(
+                        ResourceConnectionPlanningVersion.RevisionDocumentId(connection.Id),
+                        approved.Revision),
+                    new DeclarationDocumentVersion(
+                        ResourceConnectionPlanningVersion.ReferenceFenceDocumentId(connection.Id),
+                        approved.ReferenceFence),
+                ])),
+        ];
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(await SnapshotAsync(current))).Value);
+        // The removal itself changed the connection, so the approved version does not match it any more.
+        Assert.NotEqual(approved, await ReviewedAsync(current));
+        if (gone)
+            await Fixture.Database
+                .GetCollection<ResourceConnection>("ResourceConnections")
+                .DeleteOneAsync(item => item.Id == connection.Id);
+        var before = await State();
+
+        Assert.IsType<GitLifecycleRemovalRequested>((await RemoveAsync(await SnapshotAsync(current))).Value);
+
+        Assert.Equal(before, await State());
     }
 
     [Fact]
@@ -389,6 +434,20 @@ public sealed class FunctionLifecycleTests(
                 : transaction.Abort(outcome);
         });
 
+    private async Task<ResourceConnectionPlanningVersion> ReviewedAsync(FunctionApp current)
+    {
+        using var session = await Fixture.Client.StartSessionAsync();
+        session.StartTransaction();
+        return Assert.Single(
+            await Services.GetRequiredService<LoadResourceConnectionCascadePlanning>()(
+                new LoadResourceConnectionCascadePlanningRequest(
+                    current.TenantId,
+                    FunctionResourceDeployment.ResourceType,
+                    current.Id),
+                session,
+                default));
+    }
+
     private async Task<GitLifecycleResourceSnapshot> SnapshotAsync(FunctionApp current)
     {
         using var session = await Fixture.Client.StartSessionAsync();
@@ -402,16 +461,13 @@ public sealed class FunctionLifecycleTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var result = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "reviewed-functions",
-                    "reviewed-functions",
-                    group.Id,
-                    Revision(),
-                    [],
-                    Placement: new FunctionPlacementRequest(null)),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "reviewed-functions",
+                "reviewed-functions",
+                group.Name,
+                Revision(),
+                []))).RequireCreated();
         return await Load(result.FunctionAppId);
     }
 
@@ -451,11 +507,11 @@ public sealed class FunctionLifecycleTests(
         return string.Join("\n", result);
     }
 
-    private static FunctionRevisionRequest Revision() => new(
+    private static FunctionAppSpec Revision() => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [

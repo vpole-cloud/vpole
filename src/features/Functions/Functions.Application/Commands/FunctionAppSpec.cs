@@ -34,7 +34,7 @@ public sealed record FunctionAppSpec(
     FunctionScalingPolicy Scaling,
     ImmutableList<FunctionHandlerRequest> Handlers,
     bool InternetAccess = false
-) : IFunctionSpecValues
+)
 {
     /// <param name="secretIds">The ID of every Secret that the spec names.</param>
     /// <param name="handlersOf">The revision whose triggers and schedules go on.</param>
@@ -67,12 +67,14 @@ public sealed record FunctionAppSpec(
     }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FunctionImageRequest(
     string Server,
     string Name,
     string Tag
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FunctionHandlerRequest(
     string Name,
     int MaxConcurrencyPerInstance,
@@ -82,29 +84,23 @@ public sealed record FunctionHandlerRequest(
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(HttpFunctionTriggerRequest), "http")]
 [JsonDerivedType(typeof(TimerFunctionTriggerRequest), "timer")]
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public closed record FunctionTriggerRequest;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record HttpFunctionTriggerRequest(
     string Route,
     ImmutableHashSet<string> Methods,
     FunctionExposure Exposure
 ) : FunctionTriggerRequest;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TimerFunctionTriggerRequest(
     string Cron,
     TimerConcurrencyPolicy ConcurrencyPolicy,
     TimerMisfirePolicy MisfirePolicy,
     FunctionRetryPolicy Retry
 ) : FunctionTriggerRequest;
-
-/// <summary>The part of a spec that a request with Secret IDs and a command with Secret names share.</summary>
-public interface IFunctionSpecValues
-{
-    FunctionImageRequest Image { get; }
-    FunctionResources Resources { get; }
-    FunctionScalingPolicy Scaling { get; }
-    ImmutableList<FunctionHandlerRequest> Handlers { get; }
-}
 
 internal static class FunctionSpecValues
 {
@@ -131,33 +127,36 @@ internal static class FunctionSpecValues
                         timer.Retry),
                 }))
             .ToImmutableList();
+}
 
-    public static void FunctionSpecRules<TSpec>(this AbstractValidator<TSpec> validator)
-        where TSpec : IFunctionSpecValues
+public sealed class FunctionAppSpecValidator : AbstractValidator<FunctionAppSpec>
+{
+    public FunctionAppSpecValidator()
     {
-        validator.RuleFor(spec => spec.Image).NotNull().SetValidator(new FunctionImageRequestValidator());
-        validator.RuleFor(spec => spec.Resources).NotNull().SetValidator(new FunctionResourcesValidator());
-        validator.RuleFor(spec => spec.Scaling).NotNull().SetValidator(new FunctionScalingPolicyValidator());
-        validator.RuleFor(spec => spec.Handlers).NotNull().NotEmpty();
-        validator.When(
+        RuleFor(spec => spec.Configuration).NotNull().SetValidator(new FunctionAppConfigurationValidator());
+        RuleFor(spec => spec.Image).NotNull().SetValidator(new FunctionImageRequestValidator());
+        RuleFor(spec => spec.Resources).NotNull().SetValidator(new FunctionResourcesValidator());
+        RuleFor(spec => spec.Scaling).NotNull().SetValidator(new FunctionScalingPolicyValidator());
+        RuleFor(spec => spec.Handlers).NotNull().NotEmpty();
+        When(
             spec => spec.Handlers is not null,
             () =>
             {
-                validator.RuleFor(spec => spec.Handlers)
+                RuleFor(spec => spec.Handlers)
                     .Must(handlers =>
                         handlers.Select(handler => handler?.Name).Distinct(StringComparer.Ordinal).Count() ==
                         handlers.Count)
                     .WithMessage("Handler names must be unique.");
-                validator.RuleForEach(spec => spec.Handlers).NotNull().SetValidator(new FunctionHandlerSpecValidator());
-                validator.RuleFor(spec => spec.Handlers)
+                RuleForEach(spec => spec.Handlers).NotNull().SetValidator(new FunctionHandlerSpecValidator());
+                RuleFor(spec => spec.Handlers)
                     .Must(HaveNoOverlappingHttpRoutes)
                     .WithMessage("HTTP handler routes and methods must not overlap.");
             });
-        validator.When(
+        When(
             spec => spec.Handlers is not null && spec.Scaling is not null,
             () =>
             {
-                validator.RuleFor(spec => spec)
+                RuleFor(spec => spec)
                     .Must(spec => spec.Handlers.All(handler => handler is not null &&
                         handler.MaxConcurrencyPerInstance <= spec.Scaling.MaxConcurrencyPerInstance))
                     .WithMessage("Handler concurrency cannot exceed app concurrency.");
@@ -178,15 +177,6 @@ internal static class FunctionSpecValues
     }
 }
 
-public sealed class FunctionAppSpecValidator : AbstractValidator<FunctionAppSpec>
-{
-    public FunctionAppSpecValidator()
-    {
-        this.FunctionSpecRules();
-        RuleFor(spec => spec.Configuration).NotNull().SetValidator(new FunctionAppConfigurationValidator());
-    }
-}
-
 public sealed class FunctionAppConfigurationValidator : AbstractValidator<FunctionAppConfiguration>
 {
     public FunctionAppConfigurationValidator()
@@ -196,21 +186,41 @@ public sealed class FunctionAppConfigurationValidator : AbstractValidator<Functi
             .WithMessage("Every environment variable requires a value.");
         RuleFor(configuration => configuration.SecretReferences).NotNull();
         RuleFor(configuration => configuration)
-            .Must(configuration => FunctionConfigurationValidator.HaveAllowedNames(
+            .Must(configuration => HaveAllowedNames(
                 configuration.EnvironmentVariables?.Keys,
                 configuration.SecretReferences?.Keys))
-            .WithMessage(FunctionConfigurationValidator.InvalidNames);
+            .WithMessage(InvalidNames);
         RuleFor(configuration => configuration)
-            .Must(configuration => FunctionConfigurationValidator.HaveNoCommonKey(
+            .Must(configuration => HaveNoCommonKey(
                 configuration.EnvironmentVariables?.Keys,
                 configuration.SecretReferences?.Keys))
-            .WithMessage(FunctionConfigurationValidator.CommonKey);
+            .WithMessage(CommonKey);
         RuleFor(configuration => configuration.SecretReferences)
             .Must(references => references is null || references.Values.All(reference =>
                 reference is not null && ResourceTechnicalName.IsValid(reference.Secret) &&
                 SecretKeyReferenceRules.ValidKey(reference.Key)))
             .WithMessage("Secret references require the name of a Secret and a valid key.");
     }
+
+    private const string InvalidNames
+        = "Configuration keys must be valid environment variable names and cannot override Pole runtime settings.";
+
+    private const string CommonKey = "Environment variables and secret references cannot use the same key.";
+
+    private static bool HaveAllowedNames(IEnumerable<string>? variables, IEnumerable<string>? secrets) =>
+        variables is not null && secrets is not null && variables.Concat(secrets).All(IsAllowedEnvironmentName);
+
+    private static bool HaveNoCommonKey(IEnumerable<string>? variables, IEnumerable<string>? secrets) =>
+        variables is not null && secrets is not null &&
+        !variables.Intersect(secrets, StringComparer.OrdinalIgnoreCase).Any();
+
+    internal static bool IsAllowedEnvironmentName(string name) => !string.IsNullOrWhiteSpace(name) &&
+        (char.IsLetter(name[0]) || name[0] == '_') &&
+        name.All(character => char.IsLetterOrDigit(character) || character == '_') &&
+        !name.StartsWith("PoleFunctions__", StringComparison.OrdinalIgnoreCase) &&
+        !name.Equals("ASPNETCORE_URLS", StringComparison.OrdinalIgnoreCase) && !name.Equals(
+            "DOTNET_EnableDiagnostics",
+            StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed class FunctionImageRequestValidator : AbstractValidator<FunctionImageRequest>

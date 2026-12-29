@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MongoDB.Driver;
+using Pole.Tests.Integration.FunctionApps;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application;
@@ -22,6 +23,9 @@ public sealed class FunctionsReadScopeContractTests(
 {
     private const string Route = "/api/v1/function-apps";
 
+    // Changes and deletions address the app by its name.
+    private readonly Dictionary<string, string> _names = [];
+
     protected override string CollectionRoute => Route;
 
     protected override string ResourceNotFoundCode => "function-apps.not-found";
@@ -29,7 +33,12 @@ public sealed class FunctionsReadScopeContractTests(
     protected override async Task<string> SeedResourceAsync(
         string tenantId,
         string resourceGroupId,
-        string name) => (await Fixture.Database.InsertPreparedFunctionAppAsync(tenantId, resourceGroupId, name)).Id;
+        string name)
+    {
+        var app = await Fixture.Database.InsertPreparedFunctionAppAsync(tenantId, resourceGroupId, name);
+        _names.Add(app.Id, name);
+        return app.Id;
+    }
 
     protected override Task<long> CountResourcesAsync(string tenantId) =>
         Fixture.Database.FunctionApps().CountDocumentsAsync(app => app.TenantId == tenantId);
@@ -56,7 +65,12 @@ public sealed class FunctionsReadScopeContractTests(
     protected override IEnumerable<GuardedAction> Writes(string resourceId) =>
     [
         ProbeWrite(resourceId),
-        new GuardedAction("delete", "DELETE", $"{Route}/{resourceId}", FunctionsPermissions.Delete, TenantRole.Member),
+        new GuardedAction(
+            "delete",
+            "DELETE",
+            $"{Route}/{_names[resourceId]}",
+            FunctionsPermissions.Delete,
+            TenantRole.Member),
         new GuardedAction(
             "retry invocation",
             "POST",
@@ -65,14 +79,16 @@ public sealed class FunctionsReadScopeContractTests(
             TenantRole.Member),
     ];
 
-    // A prepared app is not enabled, so an authorized update is a conflict that changes nothing.
+    // An unknown compute profile is refused once the caller is authorized; it changes nothing.
     protected override GuardedAction ProbeWrite(string resourceId) => new(
         "update",
         "PUT",
-        $"{Route}/{resourceId}",
+        $"{Route}/{_names[resourceId]}",
         FunctionsPermissions.Write,
         TenantRole.Member,
-        Json(new UpdateFunctionAppRequestBody(RevisionRequest(), [])));
+        Json(new UpdateFunctionAppRequestBody(RevisionRequest(), [], new UpdateFunctionAppPlacement("another"))));
+
+    protected override bool CreatesByGroupName => true;
 
     protected override GuardedAction Create(string resourceGroupId) => new(
         "create",
@@ -84,7 +100,7 @@ public sealed class FunctionsReadScopeContractTests(
             new CreateFunctionAppRequestBody(
                 "scoped-create",
                 "scoped-create",
-                resourceGroupId,
+                new[] { VisibleA, Hidden }.Single(group => group.Id == resourceGroupId).Name,
                 RevisionRequest(),
                 [])));
 
@@ -93,11 +109,11 @@ public sealed class FunctionsReadScopeContractTests(
         body,
         new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } });
 
-    private static FunctionRevisionRequest RevisionRequest() => new(
+    private static FunctionAppSpec RevisionRequest() => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [

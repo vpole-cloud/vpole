@@ -481,7 +481,11 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       configuration: {
         environmentVariables: { LOG_LEVEL: 'info' },
         secretReferences: {
-          ORDERS_PASSWORD: { secretId: 'secret-db', key: 'DATABASE_PASSWORD' },
+          ORDERS_PASSWORD: {
+            secretId: 'secret-db',
+            secret: 'payments-database',
+            key: 'DATABASE_PASSWORD',
+          },
         },
       },
     },

@@ -36,7 +36,7 @@ public sealed class FunctionAppApiTests(
             new CreateFunctionAppRequestBody(
                 "api-functions",
                 $"api-functions-{Data.TenantId}",
-                group.Id,
+                group.Name,
                 RevisionRequest(),
                 ["api"]));
 
@@ -63,7 +63,7 @@ public sealed class FunctionAppApiTests(
             new CreateFunctionAppRequestBody(
                 "versioned",
                 $"versioned-{Data.TenantId}",
-                group.Id,
+                group.Name,
                 RevisionRequest(),
                 []));
         var created = (await createResponse.Content.ReadFromJsonAsync<CreateFunctionAppResponse>())!;
@@ -74,9 +74,12 @@ public sealed class FunctionAppApiTests(
         await AssertVersionAsync(1);
 
         using var updateResponse = await Client.PutAsJsonAsync(
-            app,
+            "/api/v1/function-apps/versioned",
             new UpdateFunctionAppRequestBody(
-                RevisionRequest() with { Image = new FunctionImageRequest("registry.example", "team/functions", "v2") },
+                (RevisionRequest() with
+                {
+                    Image = new FunctionImageRequest("registry.example", "team/functions", "v2"),
+                }),
                 []));
         Assert.Equal(HttpStatusCode.Accepted, updateResponse.StatusCode);
         var updated = (await updateResponse.Content.ReadFromJsonAsync<UpdateFunctionAppResponse>())!;
@@ -157,7 +160,7 @@ public sealed class FunctionAppApiTests(
             new CreateFunctionAppRequestBody(
                 "invalid-functions",
                 $"invalid-functions-{Data.TenantId}",
-                group.Id,
+                group.Name,
                 spec,
                 []));
 
@@ -179,7 +182,7 @@ public sealed class FunctionAppApiTests(
             new CreateFunctionAppRequestBody(
                 "null-functions",
                 $"null-functions-{Data.TenantId}",
-                group.Id,
+                group.Name,
                 invalidSpec,
                 []));
 
@@ -200,7 +203,7 @@ public sealed class FunctionAppApiTests(
             new CreateFunctionAppRequestBody(
                 "missing-deployment-functions",
                 $"missing-deployment-functions-{Data.TenantId}",
-                group.Id,
+                group.Name,
                 RevisionRequest(),
                 []));
         Assert.True(
@@ -212,18 +215,18 @@ public sealed class FunctionAppApiTests(
         await Fixture.DbContext.ResourceDeployments.DeleteManyAsync(deployment =>
             deployment.ResourceId == created.FunctionAppId);
 
-        var response = await Client.DeleteAsync($"/api/v1/function-apps/{created.FunctionAppId}");
+        var response = await Client.DeleteAsync("/api/v1/function-apps/missing-deployment-functions");
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("function-apps.resource-deployment.missing", problem.RootElement.GetProperty("code").GetString());
     }
 
-    private static FunctionRevisionRequest RevisionRequest() => new(
+    private static FunctionAppSpec RevisionRequest() => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [
@@ -242,6 +245,7 @@ public sealed class FunctionAppApiTests(
         ]);
 
     private sealed record ResourceGroupResponse(
-        string Id
+        string Id,
+        string Name
     );
 }

@@ -39,6 +39,7 @@ public abstract class FunctionCommandTestBase(
     protected const string Scope = "function-scope";
     protected const string Token = "function-token";
     protected const string Cache = "shared-cache";
+    private const string TokenEnvironment = $"{{ TOKEN: {{ secret: {Token}, key: token }} }}";
 
     private protected readonly SecretLeakProbe Leaks = new();
 
@@ -203,6 +204,20 @@ public abstract class FunctionCommandTestBase(
         confirmation,
         accepted);
 
+    /// <summary>A Secret can be bound only to an app that exists, so a creation with one is refused.</summary>
+    private protected CreateFunctionApp Creation(
+        string name = Requested,
+        string? route = null,
+        string? compute = "small",
+        string? secret = null) => new(
+        Data.TenantId,
+        name,
+        route ?? RouteOf(name),
+        Group,
+        Spec("one", "production", secret),
+        ["functions"],
+        new FunctionAppPlacementSpec(Scope, compute));
+
     /// <summary>The three phases of a declaration, sent by a user.</summary>
     private protected async Task<FunctionApp> CreateAsync(string name = Requested)
     {
@@ -281,7 +296,8 @@ public abstract class FunctionCommandTestBase(
         string tag = "one",
         string mode = "production",
         string compute = "small",
-        string? route = null) =>
+        string? route = null,
+        bool secret = true) =>
     [
         .. Groups(),
         new(
@@ -296,7 +312,7 @@ public abstract class FunctionCommandTestBase(
                 placement: { computeProfile: {{compute}}, isolationScope: {{Scope}} }
                 image: { server: example.test, name: function, tag: {{tag}} }
                 environment: { APP_MODE: {{mode}} }
-                secretEnvironment: { TOKEN: { secret: {{Token}}, key: token } }
+                secretEnvironment: {{(secret ? TokenEnvironment : "{}")}}
                 resources:
                   requests: { cpuMillis: 100, memoryMi: 256 }
                   limits: { cpuMillis: 500, memoryMi: 512 }
@@ -321,17 +337,19 @@ public abstract class FunctionCommandTestBase(
                       retry: { maxAttempts: 2, backoffSeconds: [5] }
                 tags: [functions]
               """),
-        new(
-            "binding.yaml",
-            $$"""
-              apiVersion: gitops.vpole.cloud/v1alpha1
-              kind: SecretBinding
-              metadata: { name: {{Declared}} }
-              spec:
-                secret: {{Token}}
-                consumer: { kind: FunctionApp, name: {{Declared}} }
-              """),
+        .. secret ? new[] { DeclaredBinding() } : [],
     ];
+
+    private static ManifestFile DeclaredBinding() => new(
+        "binding.yaml",
+        $$"""
+          apiVersion: gitops.vpole.cloud/v1alpha1
+          kind: SecretBinding
+          metadata: { name: {{Declared}} }
+          spec:
+            secret: {{Token}}
+            consumer: { kind: FunctionApp, name: {{Declared}} }
+          """);
 
     private static FunctionResources Resources() => new(
         new FunctionResourceValues(100, 256),

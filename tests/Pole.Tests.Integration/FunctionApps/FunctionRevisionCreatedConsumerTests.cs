@@ -64,15 +64,13 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "revoked-functions",
-                    $"revoked-functions-{Data.TenantId}",
-                    group.Id,
-                    RevisionRequest(),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "revoked-functions",
+                $"revoked-functions-{Data.TenantId}",
+                group.Name,
+                RevisionRequest(),
+                []))).RequireCreated();
         var target = DeploymentTargetNetworkPolicyTests.Attest(
             DeploymentTargetNetworkPolicyTests.Target() with { Id = created.Placement.DeploymentTargetId },
             enforcement,
@@ -136,15 +134,13 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "consumer-functions",
-                    $"consumer-functions-{Data.TenantId}",
-                    group.Id,
-                    RevisionRequest(),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "consumer-functions",
+                $"consumer-functions-{Data.TenantId}",
+                group.Name,
+                RevisionRequest(),
+                []))).RequireCreated();
         var manager = new RecordingKubernetesManager(
             new FunctionRevisionKubernetesOperationError(
                 new FunctionRevisionKubernetesOperationRejected("Kubernetes rejected the manifest.")));
@@ -188,15 +184,13 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "unconfigured-runtime-functions",
-                    $"unconfigured-runtime-functions-{Data.TenantId}",
-                    group.Id,
-                    RevisionRequest(),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "unconfigured-runtime-functions",
+                $"unconfigured-runtime-functions-{Data.TenantId}",
+                group.Name,
+                RevisionRequest(),
+                []))).RequireCreated();
         var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
         var consumer = new FunctionRevisionCreatedConsumer(
             new MongoLoadFunctionRevisionProvisioningSubject(DbContext.FunctionApps, DbContext.FunctionRevisions)
@@ -234,15 +228,13 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "ready-redelivery-functions",
-                    $"ready-redelivery-functions-{Data.TenantId}",
-                    group.Id,
-                    RevisionRequest(),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "ready-redelivery-functions",
+                $"ready-redelivery-functions-{Data.TenantId}",
+                group.Name,
+                RevisionRequest(),
+                []))).RequireCreated();
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var fail = Services.GetRequiredService<FailFunctionRevision>();
         (await markReady(Data.TenantId, created.FunctionAppId, created.RevisionId)).RequireLifecycleSuccess();
@@ -280,15 +272,13 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "ready-unconfigured-functions",
-                    $"ready-unconfigured-functions-{Data.TenantId}",
-                    group.Id,
-                    RevisionRequest(),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "ready-unconfigured-functions",
+                $"ready-unconfigured-functions-{Data.TenantId}",
+                group.Name,
+                RevisionRequest(),
+                []))).RequireCreated();
         var markReady = Services.GetRequiredService<MarkFunctionRevisionReady>();
         var fail = Services.GetRequiredService<FailFunctionRevision>();
         (await markReady(Data.TenantId, created.FunctionAppId, created.RevisionId)).RequireLifecycleSuccess();
@@ -330,15 +320,13 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "restored-gateway-functions",
-                    $"restored-gateway-functions-{Data.TenantId}",
-                    group.Id,
-                    RevisionRequest(),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "restored-gateway-functions",
+                $"restored-gateway-functions-{Data.TenantId}",
+                group.Name,
+                RevisionRequest(),
+                []))).RequireCreated();
         FunctionRevisionKubernetesOperationError dependencyFailure = secretProjectionPending
             ? new FunctionRevisionSecretsUnavailable("Secret projection is not ready.")
             : new FunctionRevisionGatewaySourceUnavailable("The Function gateway source is not configured.");
@@ -401,15 +389,13 @@ public sealed class FunctionRevisionCreatedConsumerTests(
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         var created = (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    "stale-gateway-functions",
-                    $"stale-gateway-functions-{Data.TenantId}",
-                    group.Id,
-                    RevisionRequest(),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                "stale-gateway-functions",
+                $"stale-gateway-functions-{Data.TenantId}",
+                group.Name,
+                RevisionRequest(),
+                []))).RequireCreated();
         var manager = new RecordingKubernetesManager(new FunctionRevisionKubernetesMutationCompleted());
         var loadApp = Services.GetRequiredService<LoadFunctionAppById>();
         var consumer = new FunctionRevisionCreatedConsumer(
@@ -424,7 +410,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
             [new RecordingProvisioner()],
             NullLogger<FunctionRevisionCreatedConsumer>.Instance);
 
-        await consumer.HandleAppliedAsync(AppliedEvent(created) with { Generation = 2 });
+        await consumer.HandleAppliedAsync(
+            AppliedEvent(created) with { Generation = created.Placement.DesiredGeneration - 1 });
         await DbContext.FunctionApps.UpdateOneAsync(
             item => item.Id == created.FunctionAppId,
             Builders<FunctionApp>.Update.Set(item => item.DesiredState, inertState));
@@ -601,12 +588,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         Assert.Equal(0, manager.ApplyCalls);
         await AssertFailedAsync(created, "resource-deployment");
         // A pending revision rejects every update, so the app must be free again.
-        (await Mediator.Send(
-            new UpdateFunctionAppRequest(
-                created.FunctionAppId,
-                new UpdateFunctionAppRequestBody(RevisionRequest(), []),
-                Data.TenantId,
-                Data.User))).RequireSuccess();
+        await UpdateAsync(created);
     }
 
     [Fact]
@@ -618,7 +600,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         await ChangeDeploymentAsync(created, deployment => Failed(deployment, retryable: true));
 
         await consumer.HandleFailedAsync(FailedEvent(created, retryable: true));
-        await consumer.HandleFailedAsync(FailedEvent(created, retryable: false) with { Generation = 2 });
+        await consumer.HandleFailedAsync(
+            FailedEvent(created, retryable: false) with { Generation = created.Placement.DesiredGeneration - 1 });
         await consumer.HandleFailedAsync(FailedEvent(created, retryable: false) with { Operation = "Delete" });
         await consumer.HandleFailedAsync(
             FailedEvent(created, retryable: false) with { EventCore = EventCore.Create("other-tenant") });
@@ -1196,25 +1179,19 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         .SingleAsync();
 
     private async Task UpdateAsync(CreateFunctionAppResponse created) => (await Mediator.Send(
-        new UpdateFunctionAppRequest(
-            created.FunctionAppId,
-            new UpdateFunctionAppRequestBody(RevisionRequest(), []),
-            Data.TenantId,
-            Data.User))).RequireSuccess();
+        Data.Change((await AppAsync(created)).Name, RevisionRequest()))).RequireSuccess();
 
-    private async Task<CreateFunctionAppResponse> CreateAsync(string name, FunctionRevisionRequest? spec = null)
+    private async Task<CreateFunctionAppResponse> CreateAsync(string name, FunctionAppSpec? spec = null)
     {
         var group = await DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup());
         return (await Mediator.Send(
-            new CreateFunctionAppRequest(
-                new CreateFunctionAppRequestBody(
-                    name,
-                    $"{name}-{Data.TenantId}",
-                    group.Id,
-                    spec ?? RevisionRequest(),
-                    []),
+            new CreateFunctionApp(
                 Data.TenantId,
-                Data.User))).RequireSuccess();
+                name,
+                $"{name}-{Data.TenantId}",
+                group.Name,
+                spec ?? RevisionRequest(),
+                []))).RequireCreated();
     }
 
     /// <summary>An app with an applied deployment, whose revision keeps at least one instance.</summary>
@@ -1316,7 +1293,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         FunctionResourceDeployment.ResourceType.Value,
         created.FunctionAppId,
         created.Placement.RuntimeCellId,
-        1,
+        created.Placement.DesiredGeneration,
         "Apply",
         "TestFailure",
         retryable)
@@ -1324,11 +1301,11 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         EventCore = EventCore.Create(Data.TenantId),
     };
 
-    private static FunctionRevisionRequest RevisionRequest() => new(
+    private static FunctionAppSpec RevisionRequest() => new(
         new FunctionImageRequest("registry.example", "team/functions", "v1"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [
@@ -1353,8 +1330,8 @@ public sealed class FunctionRevisionCreatedConsumerTests(
                     created.Placement.RuntimeCellId,
                     created.Placement.DeploymentTargetId,
                     "functions",
-                    1,
-                    1,
+                    created.Placement.DesiredGeneration,
+                    created.Placement.DesiredGeneration,
                     null!,
                     ResourceDeploymentStatus.Applied,
                     ResourceDeploymentDesiredOperation.Apply,
@@ -1367,7 +1344,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         FunctionResourceDeployment.ResourceType.Value,
         created.FunctionAppId,
         created.Placement.RuntimeCellId,
-        1)
+        created.Placement.DesiredGeneration)
     {
         EventCore = EventCore.Create(Data.TenantId),
     };

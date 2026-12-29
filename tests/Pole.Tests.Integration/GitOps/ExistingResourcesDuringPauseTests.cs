@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
+using Pole.Tests.Integration.FunctionApps;
 using Pole.Features.DeploymentTargets.Domain;
 using Pole.Features.Domains.Application.DomainZones;
 using Pole.Features.Domains.Application.Endpoints;
@@ -227,14 +228,8 @@ public sealed class ExistingResourcesDuringPauseTests(
                 Data.User))).AssertSuccess();
         var function = await CurrentFunction();
         await FailFunctionRuntime(function);
-        Assert.IsType<UpdateFunctionAppResponse>(
-            (await Mediator.Send(
-                new UpdateFunctionAppRequest(
-                    function.Id,
-                    new UpdateFunctionAppRequestBody(FunctionRevision(change), tags),
-                    Data.TenantId,
-                    Data.User))).AssertHandlerOutcome()
-            .Value);
+        Assert.IsType<FunctionAppSaved>(
+            (await SendAsUserAsync(Data.Change(function.Name, FunctionRevision(change), tags))).Value);
     }
 
     private async Task DeleteAsUserAsync()
@@ -243,21 +238,18 @@ public sealed class ExistingResourcesDuringPauseTests(
         Assert.IsType<SeaweedFSSaved>((await DeleteSeaweedFSAsync("media")).Value);
         (await Mediator.Send(new DeleteWebServiceRequest((await Service()).Id, Data.TenantId, Data.User)))
             .AssertSuccess();
-        Assert.IsType<DeleteFunctionAppResponse>(
-            (await Mediator.Send(new DeleteFunctionAppRequest((await CurrentFunction()).Id, Data.TenantId, Data.User)))
-            .AssertHandlerOutcome()
-            .Value);
+        Assert.IsType<FunctionAppSaved>((await SendAsUserAsync(Data.Deletion((await CurrentFunction()).Name))).Value);
         var zone = await DomainZones.Find(item => item.Domain.StartsWith("company.")).SingleAsync();
         Assert.IsType<ManagedDomainZoneDeleted>(
             (await Mediator.Send(new DeleteDomainZoneRequest(zone.Id, Data.TenantId, Data.User))).AssertHandlerOutcome()
             .Value);
     }
 
-    private static FunctionRevisionRequest FunctionRevision(int change) => new(
+    private static FunctionAppSpec FunctionRevision(int change) => new(
         new FunctionImageRequest("registry.example", "team/functions", $"user-{change}"),
-        new FunctionConfiguration(
+        new FunctionAppConfiguration(
             ImmutableDictionary<string, string>.Empty,
-            ImmutableDictionary<string, FunctionSecretReference>.Empty),
+            ImmutableDictionary<string, FunctionSecretKey>.Empty),
         new FunctionResources(new FunctionResourceValues(100, 128), new FunctionResourceValues(500, 512)),
         new FunctionScalingPolicy(0, 5, 4, 8, 60, 30),
         [

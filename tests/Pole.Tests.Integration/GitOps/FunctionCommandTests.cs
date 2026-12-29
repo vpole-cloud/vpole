@@ -172,6 +172,7 @@ public sealed class FunctionCommandTests(
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(Change("two"), new Automation()));
         await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(Deletion(), new Automation()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(Creation("another-app"), new Automation()));
         Assert.Equal(
             new FunctionAppNameNotFound(Requested),
             Refused(
@@ -230,6 +231,55 @@ public sealed class FunctionCommandTests(
         Saved(await SendAsync(Change(secret: null)));
     }
 
+    /// <summary>The Secret is refused after the app, its route and its placement were written.</summary>
+    [Fact]
+    public async Task A_refused_creation_leaves_nothing()
+    {
+        await PrepareAsync();
+        var before = await CountsAsync();
+        var usage = await UsageAsync();
+
+        Assert.IsType<FunctionSecretReferenceRejected>(Refused(await SendAsync(Creation(secret: Token))));
+        RefuseAfterWrites = true;
+        Assert.IsType<ResourceDeploymentMutationError>(Refused(await SendAsync(Creation())));
+        RefuseAfterWrites = false;
+
+        Assert.Equal(before, await CountsAsync());
+        Assert.Equal(usage, await UsageAsync());
+        Assert.Equal(0, await RevisionCountAsync());
+        // The name and the route are still free.
+        Saved(await SendAsync(Creation()));
+    }
+
+    [Fact]
+    public async Task Two_users_who_create_one_app_get_one_app()
+    {
+        await PrepareAsync();
+
+        var results = await Task.WhenAll(SendAsync(Creation()), SendAsync(Creation()));
+
+        var refused = Assert.Single(
+            results,
+            result => Assert.IsType<FunctionCommandOutcome>(result.Value).Value is FunctionCommandError);
+        Assert.Equal(new FunctionAppNameTaken(Requested), Refused(refused));
+        Assert.Equal(1, await FunctionApps.CountDocumentsAsync(FilterDefinition<FunctionApp>.Empty));
+    }
+
+    [Fact]
+    public async Task Two_apps_that_ask_for_one_route_at_the_same_time_get_it_once()
+    {
+        await PrepareAsync();
+        var route = RouteOf("shared");
+
+        var results = await Task.WhenAll(SendAsync(Creation(route: route)), SendAsync(Creation("another", route)));
+
+        var refused = Assert.Single(
+            results,
+            result => Assert.IsType<FunctionCommandOutcome>(result.Value).Value is FunctionCommandError);
+        Assert.Equal(new FunctionRouteTaken(route), Refused(refused));
+        Assert.Equal(1, await FunctionApps.CountDocumentsAsync(FilterDefinition<FunctionApp>.Empty));
+    }
+
     [Fact]
     public async Task An_app_from_Git_is_changed_only_in_its_repository()
     {
@@ -260,12 +310,17 @@ public sealed class FunctionCommandTests(
         var before = await CountsAsync();
 
         Assert.IsType<DeploymentTargetNewWorkloadAdmissionError>(Refused(await SendAsync(preparation)));
+        // The pause is the answer before the profile, so it does not tell whether a profile with that name exists.
+        foreach (var compute in new[] { "small", "absent" })
+            Assert.IsType<DeploymentTargetNewWorkloadAdmissionError>(
+                Refused(await SendAsync(Creation("another-app", compute: compute))));
 
         Assert.Equal(before, await CountsAsync());
         Saved(await SendAsync(Change("two")));
         Saved(await SendAsync(Deletion()));
         await SetOpenAsync(true);
         Saved(await SendAsync(preparation));
+        Saved(await SendAsync(Creation("another-app")));
 
         Task SetOpenAsync(bool open) => targets.UpdateOneAsync(
             item => item.Id == TestData.DefaultDeploymentTargetId,
@@ -292,6 +347,36 @@ public sealed class FunctionCommandTests(
         Saved(await SendAsync(Deletion(expected: await VersionAsync())));
 
         Assert.Equal(4, raced);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_placement_that_changes_during_every_attempt_refuses_the_user(bool deletion)
+    {
+        await PrepareAsync();
+        var app = await CreateAsync();
+        await PromoteAsync();
+        var (counts, usage) = (await CountsAsync(), await UsageAsync());
+        var attempts = 0;
+        AfterPlacementRead = async () =>
+        {
+            attempts++;
+            await DbContext.ResourceDeployments.UpdateOneAsync(
+                item => item.ResourceId == app.Id,
+                Builders<ResourceDeployment>.Update.Inc(item => item.Revision, 1));
+        };
+
+        var refused = Assert.IsType<ResourceDeploymentMutationError>(
+            Refused(deletion ? await SendAsync(Deletion()) : await SendAsync(Change("two"))));
+
+        Assert.IsType<ResourceDeploymentChanged>(refused.Value);
+        Assert.Equal(3, attempts);
+        Assert.Equal(counts, await CountsAsync());
+        Assert.Equal(usage, await UsageAsync());
+        Assert.Equal(1, (await AppAsync()).Revision);
+        AfterPlacementRead = null;
+        Saved(deletion ? await SendAsync(Deletion()) : await SendAsync(Change("two")));
     }
 
     /// <summary>A promotion and a failure change the quota that the deletion gives back.</summary>

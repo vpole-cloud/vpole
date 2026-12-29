@@ -59,15 +59,6 @@ public sealed record FunctionPlacementDto(
     string RuntimeCellId
 );
 
-public sealed record FunctionRevisionDto(
-    string Id,
-    string FunctionAppId,
-    int RevisionNumber,
-    FunctionRevisionSpec Spec,
-    FunctionRevisionStatus Status,
-    DateTimeOffset CreatedAtUtc
-);
-
 /// <param name="FunctionApp">The app.</param>
 /// <param name="ActiveRevision">The revision that serves, if one does.</param>
 /// <param name="PendingRevision">The revision that starts, if one does.</param>
@@ -102,12 +93,4 @@ public static class FunctionAppDtoExtensions
         app.UpdatedAtUtc,
         GitOps: null,
         HandlerCounts: null);
-
-    public static FunctionRevisionDto ToDto(this FunctionRevision revision) => new(
-        revision.Id,
-        revision.FunctionAppId,
-        revision.RevisionNumber,
-        revision.Spec,
-        revision.Status,
-        revision.CreatedAtUtc);
 }
