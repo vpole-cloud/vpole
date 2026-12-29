@@ -142,14 +142,13 @@ test.describe('in a zone whose day differs from the UTC day', () => {
     const release = functionRelease(id, 1, [timerHandler('weekly', '30 23 * * 0')])
     const { address } = shopJobs(api, [release])
     // A Sunday in UTC, and already Monday in Kyiv.
-    await page.clock.setFixedTime('2026-12-27T23:00:00Z')
+    await page.clock.install({ time: '2026-12-27T23:00:00Z' })
     await page.goto(address)
     const handler = page.getByRole('region', { name: 'Handlers' }).getByRole('listitem')
     await expect(handler).toContainText('Every Sunday at 23:30 UTC. Next: Mon, Dec 28, 01:30')
     await expect(handler).toContainText('your time')
-    await page.clock.setFixedTime('2026-12-27T23:30:01Z')
-    // The page reads the clock every ten seconds.
-    await expect(handler).toContainText('Next: Mon, Jan 4, 01:30', { timeout: 15_000 })
+    await page.clock.fastForward('31:00')
+    await expect(handler).toContainText('Next: Mon, Jan 4, 01:30')
   })
 })
 
@@ -309,17 +308,18 @@ test('a new state reads the releases at once, and a failed read keeps those show
   const next = functionRelease(id, 5, [httpHandler('create-order')], { type: 'provisioning' })
   const { state, address } = shopJobs(api, [next, broken(4, 'Kept message.')])
   const main = page.getByRole('main')
+  await page.clock.install()
   await page.goto(address)
   await expect(main).toContainText('Creating')
-  // The newest release fails: the function changes first, and then the page asks for the releases.
+  // The newest release fails. The page reads the function every 2.5 seconds, and the releases only every 5.
   state.releases = [broken(5, 'New message.'), broken(4)]
   state.app = functionApp(id, group, state.releases, { name: 'shop-jobs' })
-  await expect(main).toContainText('New message.', { timeout: 10_000 })
+  await page.clock.runFor(2500)
+  await expect(main).toContainText('New message.')
   api.on('GET', `/api/v1/function-apps/${id}/revisions`, () => problem(503, 'No releases now.'))
   state.app = functionApp(id, group, state.releases, { name: 'shop-jobs', status: 'Updating' })
-  await expect(main).toContainText('What the page says about them may be out of date.', {
-    timeout: 30_000,
-  })
+  await page.clock.runFor(20000)
+  await expect(main).toContainText('What the page says about them may be out of date.')
   await expect(main).toContainText('New message.')
 })
 
@@ -328,14 +328,13 @@ test('the counts stay when the hour changes while they cannot be read', async ({
   // Before the page opens, so that the hour of the counts and of the page is the same.
   const nextHour = Math.ceil(Date.now() / 3600000) * 3600000
   const { address } = shopJobs(api, [live], { usage: shopUsage(live) })
-  await page.clock.setFixedTime(nextHour - 5000)
+  await page.clock.install({ time: nextHour - 60000 })
   await page.goto(address)
   const attempts = page.getByRole('region', { name: 'Attempts by hour' }).first()
   await expect(attempts.getByRole('img')).toBeVisible()
   api.on('GET', `/api/v1/function-apps/${id}/usage`, () => problem(503, 'No counts now.'))
-  await page.clock.setFixedTime(nextHour + 5000)
-  // The page reads the clock every ten seconds, and a new hour asks for the counts at once.
-  await expect(attempts).toContainText('The counts shown may be out of date.', { timeout: 15_000 })
+  await page.clock.fastForward(70000)
+  await expect(attempts).toContainText('The counts shown may be out of date.')
   await expect(attempts.getByRole('img')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Handlers' })).toContainText('failed attempts')
 })
