@@ -283,16 +283,19 @@ public sealed record FunctionSecretReference(
     string Key
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FunctionResources(
     FunctionResourceValues Requests,
     FunctionResourceValues Limits
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FunctionResourceValues(
     int CpuMillis,
     int MemoryMi
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FunctionScalingPolicy(
     int MinInstances,
     int MaxInstances,
@@ -358,6 +361,7 @@ public enum TimerMisfirePolicy
     FireOnce,
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FunctionRetryPolicy(
     int MaxAttempts,
     ImmutableList<int> BackoffSeconds

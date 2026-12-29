@@ -88,10 +88,13 @@ internal sealed class FunctionDeclarationLifecycle(
         if (scope is StaleGitExecution stale)
             return stale;
         var approved = ((GitLifecycleApprovedScope)scope.Value).Resources;
-        var connections = await loadCascadePlanning(
-            new LoadResourceConnectionCascadePlanningRequest(tenant, ResourceType, current.Id),
-            session,
-            cancellationToken);
+        // Its connections may be gone already, so a removal that has begun is not reviewed again.
+        var connections = current.DesiredState == FunctionAppDesiredState.Deleting
+            ? []
+            : await loadCascadePlanning(
+                new LoadResourceConnectionCascadePlanningRequest(tenant, ResourceType, current.Id),
+                session,
+                cancellationToken);
         foreach (var connection in connections)
         {
             var reviewed = approved.SingleOrDefault(item => item.Resource.Address.Kind == "ResourceConnection" &&

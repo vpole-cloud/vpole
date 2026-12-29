@@ -138,12 +138,19 @@ All endpoints require authentication and are tenant-scoped. Normal tenant client
 | `POST`   | `/api/v1/function-apps`                                       | Create an app and its first revision      |
 | `GET`    | `/api/v1/function-apps`                                       | List apps                                 |
 | `GET`    | `/api/v1/function-apps/{id}`                                  | Read an app and current revision details  |
-| `PUT`    | `/api/v1/function-apps/{id}`                                  | Create a pending revision                 |
-| `DELETE` | `/api/v1/function-apps/{id}`                                  | Start app deletion                        |
+| `PUT`    | `/api/v1/function-apps/{name}`                                | Create a pending revision                 |
+| `GET`    | `/api/v1/function-apps/{name}/deletion`                       | Read what a deletion disconnects          |
+| `DELETE` | `/api/v1/function-apps/{name}`                                | Start app deletion                        |
 | `GET`    | `/api/v1/function-apps/{id}/revisions`                        | List immutable revisions                  |
 | `GET`    | `/api/v1/function-apps/{id}/invocations`                      | List timer runs, or only the failed ones  |
 | `POST`   | `/api/v1/function-apps/{id}/invocations/{invocationId}:retry` | Retry an eligible failed timer invocation |
 | `GET`    | `/api/v1/function-apps/{id}/usage`                            | Read hourly usage buckets                 |
+
+A change and a deletion take the version that a read returned as its `ETag` in `If-Match`. A change replaces the whole `spec`
+and the tags; without `placement.computeProfile` the app keeps its profile. It gives each Secret by name, so the reads
+of revisions show the name in `secretReferences.<ENV>.secret`, or `null` when the Secret no longer exists. They read all names
+of an answer at once and check no permission for them: every role that reads or changes an app reads the Secrets of its group
+too, which `OperationAccessArchitectureTests` keeps true.
 
 Reads require `pole/functions.read` (Viewer) and invocation history requires
 `pole/functions.logs.read` (Viewer). Create, update and invocation retry require
@@ -155,7 +162,8 @@ Every permission applies in the app's resource group, following the
 - The list declares `ITenantReadScopedOperation`; `FunctionAppListQuery` takes `ReadScopeFor(request)`,
   narrowed by the optional `resourceGroupId`, for both items and `TotalCount`.
 - Every route under `/{id}`, including revisions, invocations, retries and usage, declares
-  `ITenantResourceByIdOperation<FunctionApp>`. `FunctionAppGroupLocator` answers 404
+  `ITenantResourceByIdOperation<FunctionApp>`, and every route under `/{name}`
+  `ITenantResourceByNameOperation<FunctionApp>`. `FunctionAppGroupLocator` answers 404
   `function-apps.not-found` outside the scope; a missing permission in the app's group is 403.
   Creation declares `ITenantResourceGroupTarget`.
 - `AddFunctionsAuthorization` registers the locator also under the app's resource type
@@ -267,14 +275,13 @@ architecture](docs/runtime-architecture.md#operations).
 ## Shared commands
 
 `Functions.Application/Commands` holds what a user and a repository can both ask for. The commands name the app, its
-group, its compute profile and its Secrets, as YAML does. Only GitOps sends them today. The endpoints above still have their
-own handlers.
+group, its compute profile and its Secrets, as YAML does. The endpoint that creates an app still has its own handler.
 
-| Command                | Sent by                   | Result                                                               |
-| ---------------------- | ------------------------- | -------------------------------------------------------------------- |
-| `PrepareFunctionApp`   | GitOps, `Prepare` phase   | The app, its registration, its route and an inactive placement       |
-| `ConfigureFunctionApp` | GitOps, `Configure` phase | A new pending revision, tags and compute profile, a placement to run |
-| `DeleteFunctionApp`    | GitOps removal            | The app, its connections and its placement are deleting              |
+| Command                | Sent by                          | Result                                                               |
+| ---------------------- | -------------------------------- | -------------------------------------------------------------------- |
+| `PrepareFunctionApp`   | GitOps, `Prepare` phase          | The app, its registration, its route and an inactive placement       |
+| `ConfigureFunctionApp` | `PUT`; GitOps, `Configure` phase | A new pending revision, tags and compute profile, a placement to run |
+| `DeleteFunctionApp`    | `DELETE`; GitOps removal         | The app, its connections and its placement are deleting              |
 
 - A user's command uses only the IDs that its authorization found by name, also for Secrets. A command from GitOps uses only the
   IDs of the accepted plan. Without either it is refused.
@@ -284,7 +291,8 @@ own handlers.
 - A user's deletion confirms the connections of the app, as for [Redis](../RedisServices/README.md#shared-commands). GitOps sends
   the connections of the approved plan instead.
 - A revision that becomes active or fails changes the admitted quota. A user's deletion that meets this change reads the app
-  again, at most three times. Another accepted change of the app refuses the command.
+  again, at most three times. After another accepted change it is refused only when it expects a version; a user's change is
+  refused always.
 - The placement stores no ingress settings, because the public address of a function belongs to the gateway.
 - GitOps orders handlers by name. A command of a user keeps their order, which changes nothing at run time.
 

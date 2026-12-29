@@ -89,13 +89,12 @@ public sealed class FunctionLifecycleTests(
         if (gitOwned)
             authority.Managed.Add(("SecretBinding", secret.Bindings.Single().Id));
         var before = await State();
-        var deleted = Assert.IsType<DeleteFunctionAppOutcome>(
-            (await Mediator.Send(new DeleteFunctionAppRequest(current.Id, current.TenantId, Data.User))).Value);
+        var deleted = Assert.IsType<FunctionCommandOutcome>((await Mediator.Send(Data.Deletion(current.Name))).Value);
         if (gitOwned)
         {
-            var error = Assert.IsType<DeleteFunctionAppError>(deleted.Value);
-            var required = Assert.IsType<FunctionSecretBindingRemovalRequired>(error.Value);
-            Assert.Equal(409, FunctionAppHttpMappings.MapSecretBindingRemovalRequired(required).StatusCode);
+            var error = Assert.IsType<FunctionCommandError>(deleted.Value);
+            Assert.IsType<FunctionSecretBindingRemovalRequired>(error.Value);
+            Assert.Equal(409, FunctionAppHttpMappings.MapCommandError(error).StatusCode);
             Assert.Equal(before, await State());
             var snapshot = await SnapshotAsync(current);
             Assert.IsType<GitLifecycleDependencyRetained>(
@@ -104,7 +103,7 @@ public sealed class FunctionLifecycleTests(
         }
         else
         {
-            Assert.IsType<DeleteFunctionAppResponse>(deleted.Value);
+            Assert.IsType<FunctionAppSaved>(deleted.Value);
         }
 
         Assert.Single(

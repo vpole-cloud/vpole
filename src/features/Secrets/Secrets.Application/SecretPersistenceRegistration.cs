@@ -75,6 +75,8 @@ internal static class SecretPersistenceRegistration
         services.AddScoped<LoadManagedSecret>(sp => sp.GetRequiredService<MongoLoadManagedSecret>().InvokeAsync);
         services.AddScoped<MongoLoadSecretById>();
         services.AddScoped<LoadSecretById>(sp => sp.GetRequiredService<MongoLoadSecretById>().InvokeAsync);
+        services.AddScoped<MongoLoadSecretNames>();
+        services.AddScoped<LoadSecretNames>(sp => sp.GetRequiredService<MongoLoadSecretNames>().InvokeAsync);
         services.AddScoped<MongoLoadSecretPage>();
         services.AddScoped<LoadSecretPage>(sp => sp.GetRequiredService<MongoLoadSecretPage>().InvokeAsync);
         services.AddScoped<MongoLoadConsumerSecretPage>();

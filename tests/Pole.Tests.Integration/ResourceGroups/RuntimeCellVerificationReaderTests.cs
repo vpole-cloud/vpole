@@ -198,12 +198,7 @@ public sealed class RuntimeCellVerificationReaderTests(
         await VerifyFunctionCellAsync(created);
 
         Services.ActAs(Data.User);
-        (await Mediator.Send(
-            new UpdateFunctionAppRequest(
-                created.FunctionAppId,
-                new UpdateFunctionAppRequestBody(RevisionRequest(), []),
-                Data.TenantId,
-                Data.User))).RequireSuccess();
+        (await Mediator.Send(Data.Change("verified-cell", RevisionRequest()))).RequireSuccess();
 
         var deployment = await DbContext.ResourceDeployments
             .Find(item => item.Id == created.Placement.DeploymentId)

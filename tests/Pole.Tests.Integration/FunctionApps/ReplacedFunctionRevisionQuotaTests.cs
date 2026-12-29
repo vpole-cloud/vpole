@@ -84,13 +84,8 @@ public sealed class ReplacedFunctionRevisionQuotaTests(
         await StartAsync(created.RevisionId);
         for (var update = 1; update <= 3; update++)
         {
-            var updated = (await Mediator.Send(
-                new UpdateFunctionAppRequest(
-                    created.FunctionAppId,
-                    new UpdateFunctionAppRequestBody(Revision($"v{update}"), []),
-                    Data.TenantId,
-                    Data.User))).RequireSuccess();
-            await StartAsync(updated.RevisionId);
+            var updated = (await Mediator.Send(Data.Change("drain", Revision($"v{update}")))).RequireSuccess();
+            await StartAsync(updated.RevisionId!);
         }
 
         Assert.Equal(4, cluster.Pods);

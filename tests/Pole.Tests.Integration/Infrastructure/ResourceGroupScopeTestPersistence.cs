@@ -296,13 +296,14 @@ public static class ResourceGroupScopeTestPersistence
         string sourceGroupId,
         string destinationId,
         string destinationGroupId,
-        string destinationType = "pole/redis")
+        string destinationType = "pole/redis",
+        string sourceType = "pole/web-service")
     {
         var connection = ResourceConnectionFactory.Create(
             ObjectId.GenerateNewId().ToString(),
             tenantId,
             name,
-            ResourceTypeId.Create("pole/web-service"),
+            ResourceTypeId.Create(sourceType),
             sourceId,
             sourceGroupId,
             ResourceTypeId.Create(destinationType),

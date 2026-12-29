@@ -46,6 +46,7 @@ public static class FunctionAppApplicationRegistration
         services.AddScoped<FunctionCommandTransaction>();
         services.AddScoped<FunctionReferenceResolver>();
         services.AddScoped<FunctionProvisioning>();
+        services.AddScoped<DescribeFunctionRevisions>();
         services.AddScoped<FunctionDeclarationPlanning>();
         services.AddScoped<FunctionDeclarationReferences>();
         services.AddScoped<FunctionDeclarationExecution>();

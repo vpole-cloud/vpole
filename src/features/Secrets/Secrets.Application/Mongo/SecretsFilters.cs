@@ -85,6 +85,10 @@ internal static class SecretFilters
         Builders<Secret>.Filter.ForTenant(SecretIdentity.ObjectId(tenantId)) &
         Builders<Secret>.Filter.Eq(x => x.Id, SecretIdentity.ObjectId(id));
 
+    internal static FilterDefinition<Secret> Identities(string tenantId, IEnumerable<string> ids) =>
+        Builders<Secret>.Filter.ForTenant(SecretIdentity.ObjectId(tenantId)) &
+        Builders<Secret>.Filter.In(x => x.Id, ids.Select(SecretIdentity.ObjectId));
+
     /// <summary>The next page of Secrets the caller can see, after the cursor.</summary>
     internal static FilterDefinition<Secret> Page(TenantReadScope scope, string? after) => after is null
         ? Builders<Secret>.Filter.ForReadScope(scope)

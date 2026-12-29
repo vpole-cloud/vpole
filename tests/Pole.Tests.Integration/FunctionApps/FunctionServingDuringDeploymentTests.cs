@@ -53,12 +53,7 @@ public sealed class FunctionServingDuringDeploymentTests(
     {
         var created = await CreatePromotedAsync();
 
-        (await Mediator.Send(
-            new UpdateFunctionAppRequest(
-                created.FunctionAppId,
-                new UpdateFunctionAppRequestBody(RevisionRequest(), []),
-                Data.TenantId,
-                Data.User))).RequireSuccess();
+        (await Mediator.Send(Data.Change("serving", RevisionRequest()))).RequireSuccess();
         // The seeded runtime cell is not ready; with a ready one the update is pending at once.
         await ChangeDeploymentAsync(created, deployment => deployment.MarkRuntimeCellReady(DateTime.UtcNow));
         if (claimed)

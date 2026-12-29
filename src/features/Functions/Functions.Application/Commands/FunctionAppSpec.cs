@@ -67,12 +67,14 @@ public sealed record FunctionAppSpec(
     }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FunctionImageRequest(
     string Server,
     string Name,
     string Tag
 );
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FunctionHandlerRequest(
     string Name,
     int MaxConcurrencyPerInstance,
@@ -82,14 +84,17 @@ public sealed record FunctionHandlerRequest(
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(HttpFunctionTriggerRequest), "http")]
 [JsonDerivedType(typeof(TimerFunctionTriggerRequest), "timer")]
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public closed record FunctionTriggerRequest;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record HttpFunctionTriggerRequest(
     string Route,
     ImmutableHashSet<string> Methods,
     FunctionExposure Exposure
 ) : FunctionTriggerRequest;
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TimerFunctionTriggerRequest(
     string Cron,
     TimerConcurrencyPolicy ConcurrencyPolicy,

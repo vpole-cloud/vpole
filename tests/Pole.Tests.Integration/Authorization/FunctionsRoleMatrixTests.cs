@@ -29,14 +29,21 @@ public sealed class FunctionsRoleMatrixTests(
                 FunctionsPermissions.LogsRead,
                 TenantRole.Viewer),
             new GuardedAction(
+                "read function app deletion",
+                "GET",
+                $"/api/v1/function-apps/{AppName}/deletion",
+                FunctionsPermissions.Delete,
+                TenantRole.Member),
+            new GuardedAction(
                 "delete function app",
                 "DELETE",
-                $"/api/v1/function-apps/{AppPlaceholder}",
+                $"/api/v1/function-apps/{AppName}",
                 FunctionsPermissions.Delete,
                 TenantRole.Member),
         };
 
     private const string AppPlaceholder = "{app}";
+    private const string AppName = "role-matrix";
 
     [Theory]
     [MemberData(nameof(Actions))]
@@ -45,7 +52,7 @@ public sealed class FunctionsRoleMatrixTests(
     protected override async Task<GuardedAction> PrepareAsync(GuardedAction action)
     {
         var group = await Fixture.DbContext.InsertResourceGroupAsync(Data.SeedResourceGroup("role-matrix"));
-        var app = await Fixture.Database.InsertPreparedFunctionAppAsync(Data.TenantId, group.Id, "role-matrix");
+        var app = await Fixture.Database.InsertPreparedFunctionAppAsync(Data.TenantId, group.Id, AppName);
         return action with { Route = action.Route.Replace(AppPlaceholder, app.Id, StringComparison.Ordinal) };
     }
 }

@@ -185,7 +185,7 @@ public sealed class FunctionAppDomainTests
     }
 
     [Fact]
-    public void Revision_dto_serializes_only_its_nested_status_polymorphically()
+    public async Task Revision_dto_serializes_only_its_nested_status_polymorphically()
     {
         var created = FunctionAppFactory.Create(
             "tenant-1",
@@ -202,8 +202,13 @@ public sealed class FunctionAppDomainTests
             DateTimeOffset.Parse("2026-07-17T10:00:00Z"));
         var active = created.Revision.MarkReady(DateTimeOffset.Parse("2026-07-17T10:00:10Z")).Activate();
 
+        var describe = new DescribeFunctionRevisions((
+            _, _,
+            _) => Task.FromResult<IReadOnlyDictionary<string, string>>(ImmutableDictionary<string, string>.Empty));
+        var shown = Assert.Single(await describe.InvokeAsync("tenant-1", [active], CancellationToken.None));
+
         using var json = JsonDocument.Parse(
-            JsonSerializer.Serialize(active.ToDto(), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            JsonSerializer.Serialize(shown, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
 
         Assert.False(json.RootElement.TryGetProperty("type", out _));
         Assert.Equal("active", json.RootElement.GetProperty("status").GetProperty("type").GetString());

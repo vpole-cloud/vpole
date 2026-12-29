@@ -601,12 +601,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         Assert.Equal(0, manager.ApplyCalls);
         await AssertFailedAsync(created, "resource-deployment");
         // A pending revision rejects every update, so the app must be free again.
-        (await Mediator.Send(
-            new UpdateFunctionAppRequest(
-                created.FunctionAppId,
-                new UpdateFunctionAppRequestBody(RevisionRequest(), []),
-                Data.TenantId,
-                Data.User))).RequireSuccess();
+        await UpdateAsync(created);
     }
 
     [Fact]
@@ -1196,11 +1191,7 @@ public sealed class FunctionRevisionCreatedConsumerTests(
         .SingleAsync();
 
     private async Task UpdateAsync(CreateFunctionAppResponse created) => (await Mediator.Send(
-        new UpdateFunctionAppRequest(
-            created.FunctionAppId,
-            new UpdateFunctionAppRequestBody(RevisionRequest(), []),
-            Data.TenantId,
-            Data.User))).RequireSuccess();
+        Data.Change((await AppAsync(created)).Name, RevisionRequest()))).RequireSuccess();
 
     private async Task<CreateFunctionAppResponse> CreateAsync(string name, FunctionRevisionRequest? spec = null)
     {

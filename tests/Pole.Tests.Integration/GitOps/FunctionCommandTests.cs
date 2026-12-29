@@ -294,6 +294,36 @@ public sealed class FunctionCommandTests(
         Assert.Equal(4, raced);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_placement_that_changes_during_every_attempt_refuses_the_user(bool deletion)
+    {
+        await PrepareAsync();
+        var app = await CreateAsync();
+        await PromoteAsync();
+        var (counts, usage) = (await CountsAsync(), await UsageAsync());
+        var attempts = 0;
+        AfterPlacementRead = async () =>
+        {
+            attempts++;
+            await DbContext.ResourceDeployments.UpdateOneAsync(
+                item => item.ResourceId == app.Id,
+                Builders<ResourceDeployment>.Update.Inc(item => item.Revision, 1));
+        };
+
+        var refused = Assert.IsType<ResourceDeploymentMutationError>(
+            Refused(deletion ? await SendAsync(Deletion()) : await SendAsync(Change("two"))));
+
+        Assert.IsType<ResourceDeploymentChanged>(refused.Value);
+        Assert.Equal(3, attempts);
+        Assert.Equal(counts, await CountsAsync());
+        Assert.Equal(usage, await UsageAsync());
+        Assert.Equal(1, (await AppAsync()).Revision);
+        AfterPlacementRead = null;
+        Saved(deletion ? await SendAsync(Deletion()) : await SendAsync(Change("two")));
+    }
+
     /// <summary>A promotion and a failure change the quota that the deletion gives back.</summary>
     [Theory]
     [InlineData(true)]

@@ -783,7 +783,10 @@ test('deployments name what a release changed, why it failed, and no value', asy
 }) => {
   memberOf(api, alpha)
   const now = functionRelease(id, 4, Object.values(shopHandlers), undefined, {
-    configuration: { environmentVariables: { LEVEL: 'private-value' }, secretReferences: {} },
+    configuration: {
+      environmentVariables: { LEVEL: 'private-value' },
+      secretReferences: { TOKEN: { secretId: 'secret-shop', secret: 'shop-token', key: 'token' } },
+    },
   })
   const { address } = shopJobs(api, [broken(5), now, old])
   await page.goto(`${address}/deployments`)
@@ -791,7 +794,7 @@ test('deployments name what a release changed, why it failed, and no value', asy
   await expect(release(5)).toContainText('Failed')
   await expect(release(5)).toContainText('The container did not become ready.')
   await expect(release(5)).toContainText('The container answered nothing.')
-  await expect(release(4)).toContainText('Image 1.4.0, new variable LEVEL')
+  await expect(release(4)).toContainText('Image 1.4.0, new variable LEVEL and 1 more change')
   await expect(release(4)).toContainText('Live')
   await expect(release(3)).toContainText('Replaced')
   await release(4).getByRole('button', { name: 'Details' }).focus()
@@ -799,6 +802,7 @@ test('deployments name what a release changed, why it failed, and no value', asy
   await expect(release(4)).toContainText('registry.example.com/shop/fn-shop-jobs:1.4.0')
   await expect(release(4)).toContainText('nightly-report: 0 3 * * *. Every day at 03:00 UTC.')
   await expect(release(4)).toContainText('Changes since release 3')
+  await expect(release(4)).toContainText('new variable TOKEN')
   await expect(page.getByText('private-value')).toHaveCount(0)
   await release(4).getByRole('button', { name: 'Hide details' }).click()
   await expect(release(4)).not.toContainText('nightly-report')

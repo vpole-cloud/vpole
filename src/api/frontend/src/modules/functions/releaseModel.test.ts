@@ -78,7 +78,7 @@ const pair = (
   ]
 }
 const { spec } = functionRelease('fn', 1, [report, orders])
-const secret = { secretId: 'secret-1', key: 'PASSWORD' }
+const secret = { secretId: 'secret-1', secret: 'orders', key: 'PASSWORD' }
 
 it.each<[string[], Partial<FunctionRelease['spec']>]>([
   [['image 2.0'], { image: { ...spec.image, tag: '2.0' } }],

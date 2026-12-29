@@ -74,9 +74,12 @@ public sealed class FunctionAppApiTests(
         await AssertVersionAsync(1);
 
         using var updateResponse = await Client.PutAsJsonAsync(
-            app,
+            "/api/v1/function-apps/versioned",
             new UpdateFunctionAppRequestBody(
-                RevisionRequest() with { Image = new FunctionImageRequest("registry.example", "team/functions", "v2") },
+                (RevisionRequest() with
+                {
+                    Image = new FunctionImageRequest("registry.example", "team/functions", "v2"),
+                }).WithoutSecrets(),
                 []));
         Assert.Equal(HttpStatusCode.Accepted, updateResponse.StatusCode);
         var updated = (await updateResponse.Content.ReadFromJsonAsync<UpdateFunctionAppResponse>())!;
@@ -212,7 +215,7 @@ public sealed class FunctionAppApiTests(
         await Fixture.DbContext.ResourceDeployments.DeleteManyAsync(deployment =>
             deployment.ResourceId == created.FunctionAppId);
 
-        var response = await Client.DeleteAsync($"/api/v1/function-apps/{created.FunctionAppId}");
+        var response = await Client.DeleteAsync("/api/v1/function-apps/missing-deployment-functions");
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

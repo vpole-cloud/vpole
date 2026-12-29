@@ -195,7 +195,8 @@ Bootstrap grants authorize one-time credential preparation and do not grant runt
 the tenant/group/scope and selected keys. A selected key without a value is refused as `ConsumerSecretKeysMissing`, which
 names the keys, so that the consumer can say what to correct. `ReadConsumerSecretValues` requires that purpose-specific
 grant and returns only the requested current values, with a redacted string representation. Ordinary
-runtime consumers have projection-only access. Protocol-specific interpretation, such as pairing S3
+runtime consumers have projection-only access. `LoadSecretNames` gives the names of Secrets that a consumer stored by ID, so that
+its reads show what its writes take; the consumer decides who may see them. Protocol-specific interpretation, such as pairing S3
 access-key fields, belongs to the consumer feature. Secret values never enter events or metadata DTOs.
 
 ## Mutation and lifecycle flows

@@ -3,26 +3,38 @@
 
 using System.Net;
 using Pole.ASP.Helpers;
+using Pole.Actors;
+using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.ComputeProfiles.Contracts.HttpMapping;
+using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.DeploymentTargets.Contracts.HttpMapping;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.Functions.Application.Invocations;
 using Pole.Features.Functions.Application.Lifecycle;
 using Pole.Features.Functions.Application.Revisions;
+using Pole.Features.Quotas.Contracts;
+using Pole.Features.Quotas.Contracts.HttpMapping;
+using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceDeployments.Contracts.HttpMapping;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Features.ResourceGroups.Contracts.HttpMapping;
 
 namespace Pole.Features.Functions.Application.Common;
 
 public static class FunctionAppHttpMappings
 {
-    public static HttpProblem MapSecretBindingRemovalRequired(FunctionSecretBindingRemovalRequired error) => Conflict(
+    private static HttpProblem MapSecretBindingRemovalRequired(FunctionSecretBindingRemovalRequired error) => Conflict(
         "function-apps.secret-bindings-removal-required",
         "Remove Git-owned Secret bindings before deleting the Function App",
         error.FunctionAppId);
 
-    public static HttpProblem MapGitOwned(FunctionAppGitOwnedConfiguration error) => Conflict(
+    private static HttpProblem MapGitOwned(FunctionAppGitOwnedConfiguration error) => Conflict(
         "function-apps.git-owned",
         "Function App configuration is managed by GitOps",
         error.FunctionAppId);
 
-    public static HttpProblem MapConfigurationUnavailable(FunctionAppConfigurationUnavailable error) => Conflict(
+    private static HttpProblem MapConfigurationUnavailable(FunctionAppConfigurationUnavailable error) => Conflict(
         "function-apps.configuration-unavailable",
         "The latest accepted Function configuration is unavailable",
         error.FunctionAppId);
@@ -43,30 +55,98 @@ public static class FunctionAppHttpMappings
             [FunctionAppGroupLocator.NotFound.ResourceIdName] = error.FunctionAppId,
         });
 
-    public static HttpProblem MapPendingRevision(FunctionAppHasPendingRevision error) => Conflict(
+    private static HttpProblem MapPendingRevision(FunctionAppHasPendingRevision error) => Conflict(
         "function-apps.pending-revision.exists",
         "Function App already has a pending revision",
         error.FunctionAppId);
 
-    public static HttpProblem MapNotEnabled(FunctionAppIsNotEnabled error) => Conflict(
-        "function-apps.not-enabled",
-        "Function App is not enabled",
-        error.FunctionAppId);
-
-    public static HttpProblem MapResourceDeploymentMissing(FunctionAppResourceDeploymentMissing error) => Conflict(
+    private static HttpProblem MapResourceDeploymentMissing(FunctionAppResourceDeploymentMissing error) => Conflict(
         "function-apps.resource-deployment.missing",
         "Function App resource deployment is unavailable",
         error.FunctionAppId);
 
-    public static HttpProblem MapRevisionChanged(FunctionAppRevisionChanged error) => Conflict(
+    private static HttpProblem MapRevisionChanged(FunctionAppRevisionChanged error) => Conflict(
         "function-apps.revision-changed",
         "Function App revision changed concurrently",
         error.FunctionAppId);
 
-    public static HttpProblem MapDeletionChanged(FunctionAppDeletionChanged error) => Conflict(
+    private static HttpProblem MapDeletionChanged(FunctionAppDeletionChanged error) => Conflict(
         "function-apps.deletion-changed",
         "Function App state changed concurrently",
         error.FunctionAppId);
+
+    public static HttpProblem MapCommandError(FunctionCommandError error) => error switch
+    {
+        FunctionAppNameNotFound missing => Problem(
+            HttpStatusCode.NotFound,
+            FunctionAppGroupLocator.NotFound.Code,
+            FunctionAppGroupLocator.NotFound.Title,
+            ("name", missing.Name)),
+        FunctionAppNameTaken taken => Problem(
+            HttpStatusCode.Conflict,
+            "function-apps.name-already-exists",
+            "Function App name already exists in this tenant",
+            ("name", taken.Name)),
+        FunctionRouteTaken taken => Problem(
+            HttpStatusCode.Conflict,
+            "function-apps.route-already-exists",
+            "Function route is already used",
+            ("functionRoute", taken.FunctionRoute)),
+        FunctionReferenceUnavailable unavailable => MapReferenceUnavailable(unavailable),
+        FunctionSecretReferenceRejected rejected => MapSecretReferenceRejected(rejected),
+        DeploymentTargetNewWorkloadAdmissionError target => DeploymentTargetContractHttpMappings
+            .MapNewWorkloadAdmissionError(target),
+        ComputeProfileResolutionError compute => ComputeProfileContractHttpMappings.MapResolutionError(compute),
+        ResourceRegistrationMutationError registration =>
+            ResourceGroupContractHttpMappings.MapRegistrationMutationError(registration),
+        CreateResourceDeploymentError placement => ResourceDeploymentContractHttpMappings.MapDeploymentError(placement),
+        ResourceDeploymentMutationError placement => ResourceDeploymentContractHttpMappings.MapMutationError(placement),
+        FunctionAppVersionChanged changed => Problem(
+            HttpStatusCode.PreconditionFailed,
+            "function-apps.version-changed",
+            "Function App changed after you read it",
+            ("functionAppId", changed.FunctionAppId)),
+        FunctionAppRevisionChanged changed => MapRevisionChanged(changed),
+        FunctionAppHasPendingRevision pending => MapPendingRevision(pending),
+        FunctionAppIsDeleting deleting => Conflict(
+            "function-apps.not-enabled",
+            "Function App is being deleted",
+            deleting.FunctionAppId),
+        FunctionAppConfigurationUnavailable unavailable => MapConfigurationUnavailable(unavailable),
+        FunctionAppResourceDeploymentMissing missing => MapResourceDeploymentMissing(missing),
+        FunctionAppGitOwnedConfiguration owned => MapGitOwned(owned),
+        FunctionAppConnectionsNotConfirmed unconfirmed => Conflict(
+            "function-apps.connections-not-confirmed",
+            "Read and confirm the connections that this deletion removes",
+            unconfirmed.FunctionAppId),
+        FunctionSecretBindingRemovalRequired bindings => MapSecretBindingRemovalRequired(bindings),
+        FunctionAppDeletionChanged changed => MapDeletionChanged(changed),
+        QuotaExecutionError quota => QuotaContractHttpMappings.MapExecutionError(quota),
+        ActorDeclined declined => ActorHttpProblemMappings.MapActorDeclined(declined),
+    };
+
+    private static HttpProblem MapReferenceUnavailable(FunctionReferenceUnavailable unavailable) => Problem(
+        HttpStatusCode.UnprocessableEntity,
+        "function-apps.reference-unavailable",
+        "The Function App refers to something that does not exist or that it cannot use",
+        ("field", unavailable.Reference switch
+        {
+            FunctionReference.IsolationScope => "placement.isolationScope",
+            FunctionReference.ComputeProfile => "placement.computeProfile",
+            _ => throw new ArgumentOutOfRangeException(nameof(unavailable)),
+        }),
+        ("name", unavailable.Name));
+
+    private static HttpProblem Problem(
+        HttpStatusCode status,
+        string code,
+        string title,
+        params (string Name, object Value)[] extensions) => new(
+        (int)status,
+        PoleProblemTypeId.FromCode(code),
+        title,
+        code,
+        extensions: extensions.ToDictionary(extension => extension.Name, extension => extension.Value));
 
     private static HttpProblem Conflict(
         string code,
