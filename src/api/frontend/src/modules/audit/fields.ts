@@ -114,7 +114,7 @@ const fields: Record<string, readonly [name: string, format?: Format]> = {
   lastName: ['last name'],
   'limits.cpu': ['CPU limit', cpu],
   'limits.cpuMillis': ['CPU', limit(cpu)],
-  'limits.functionAppCount': ['function apps', limit(plain)],
+  'limits.functionAppCount': ['functions', limit(plain)],
   'limits.memory': ['memory limit', memory],
   'limits.memoryMi': ['memory', limit(memory)],
   'limits.postgresClusterCount': ['databases', limit(plain)],

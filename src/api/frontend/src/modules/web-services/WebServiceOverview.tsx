@@ -4,12 +4,12 @@
 import { useAppServices } from '../../shell/AppContext'
 import { CopyButton } from '../../ui/CopyButton'
 import { ResourceEndpoints } from '../../ui/ResourceEndpoints'
+import { UsedResources } from '../../ui/UsedResources'
 import { RecentChanges } from '../audit/RecentChanges'
+import { resourceConnectionPermissions } from '../operations/permissions'
 import { webServiceType } from './pages'
-import { resourceConnectionPermissions } from './permissions'
 import { RunningNow } from './RunningNow'
 import type { WebService } from './types'
-import { UsedResources } from './UsedResources'
 import { WithPods } from './WithPods'
 
 /** What runs now, where it answers and what it uses. */
@@ -24,7 +24,7 @@ export function WebServiceOverview({
   onRefresh: () => Promise<unknown>
 }) {
   const { navigation, tenant } = useAppServices()
-  const { id, placement, resourceGroupId } = service
+  const { id, placement, resourceGroupId, spec } = service
   return (
     <>
       <Address service={service} canConfigure={canConfigure} />
@@ -33,7 +33,20 @@ export function WebServiceOverview({
           {(pods) => <RunningNow service={service} pods={pods} onRefresh={onRefresh} />}
         </WithPods>
         {tenant.can(resourceConnectionPermissions.read, { resourceGroupId }) && (
-          <UsedResources service={service} canConfigure={canConfigure} />
+          <UsedResources
+            resourceType={webServiceType}
+            resourceId={id}
+            resourceGroupId={resourceGroupId}
+            secretIds={Object.values(spec.config.secretEnvironmentReferences ?? {}).map(
+              ({ secretId }) => secretId,
+            )}
+            nothing="This service uses no other resource."
+            action={
+              <a href={navigation.href('web-services', id, 'connections')}>
+                {canConfigure ? 'Connect a resource' : 'All connections'}
+              </a>
+            }
+          />
         )}
       </div>
       <RecentChanges

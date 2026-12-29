@@ -22,6 +22,7 @@ const commit = (short: string) => short.padEnd(40, '3f9a1c7e')
 
 const resourceTypes: Record<string, string> = {
   WebService: 'pole/web-service',
+  FunctionApp: 'pole/function-app',
   PostgresCluster: 'pole/postgresql',
   RedisService: 'pole/redis',
   Secret: 'pole/secret',
@@ -215,6 +216,7 @@ const plan = (
 const synced = (): Example => {
   const id = 'source-platform'
   const payments = identity('WebService', 'payments-gateway', 'svc-payments')
+  const mail = identity('FunctionApp', 'invoice-mail', 'fn-invoice-mail')
   const secret = identity('Secret', 'stripe-keys', 'secret-stripe')
   const storage = identity('BackupDestination', 'archive-eu', 'dest-git')
   const connection = identity('ResourceConnection', 'payments-orders')
@@ -226,7 +228,7 @@ const synced = (): Example => {
     source: source(id, 'platform', {
       directory: 'clusters/production',
       commits: ['c0ffee1', 'c0ffee1', 'c0ffee1'],
-      inventory: { owned: 4, pendingRemoval: 0, revision: 4 },
+      inventory: { owned: 5, pendingRemoval: 0, revision: 4 },
       latestRun: latest,
     }),
     runs: [
@@ -247,7 +249,7 @@ const synced = (): Example => {
         operations: counts({ create: 3 }),
       }),
     ],
-    resources: [storage, connection, secret, payments].map((item) => managed(item, 'run-7')),
+    resources: [storage, connection, mail, secret, payments].map((item) => managed(item, 'run-7')),
     operations: {
       'run-7': [
         operation(connection, 'Create'),

@@ -32,6 +32,7 @@ export function PlacementFailure({
   onRetry,
   failure,
   newAttempt = 'Change the configuration to start a new attempt.',
+  retryLabel = 'Retry now',
   busy = false,
 }: {
   placement: ResourcePlacement
@@ -40,6 +41,8 @@ export function PlacementFailure({
   failure?: string
   /** What the reader can do after a failure that vPole does not retry. */
   newAttempt?: string
+  /** The action of `onRetry`, where the page has another retry beside it. */
+  retryLabel?: string
   busy?: boolean
 }) {
   const { kind, tone } = deploymentStatus(placement)
@@ -68,7 +71,7 @@ export function PlacementFailure({
         <>
           {' '}
           <Button disabled={busy} onClick={onRetry}>
-            Retry now
+            {retryLabel}
           </Button>
         </>
       )}

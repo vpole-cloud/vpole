@@ -18,6 +18,7 @@ import {
   runtimeCell,
   storageProfile,
 } from '../ui-tests/support/resources'
+import { functionDetails } from '../ui-tests/support/functions'
 import { member } from '../ui-tests/support/members'
 import { runtimeDiagnostics, runtimeInstance, runtimeLogStream } from '../ui-tests/support/runtime'
 import { seaweedFSStorageProfile } from '../ui-tests/support/seaweedfs'
@@ -414,6 +415,24 @@ export const tenantReads = (
     ),
   }))
 
+  // Functions
+  const functions = `${v1}/function-apps`
+  api.on('GET', functions, (request) => ({
+    body: listing(
+      request,
+      listed.functions.map(({ app }) => app),
+    ),
+  }))
+  byId(api, functions, known.functions, ({ app, releases }) => functionDetails(app, releases))
+  byId(api, functions, known.functions, ({ releases }) => releases, '/revisions')
+  byId(
+    api,
+    functions,
+    known.functions,
+    ({ usage }) => ({ aggregatedThroughUtc: usage.length ? now : null, buckets: usage }),
+    '/usage',
+  )
+
   // Web services
   const services = `${v1}/web-services`
   api.on('GET', services, (request) => ({ body: listing(request, listed.services) }))
@@ -623,10 +642,18 @@ export const tenantReads = (
   })
   byId(api, `${v1}/secrets`, known.secrets)
   const [database, , unsupplied, managed] = known.secrets
+  const [shopJobs] = known.functions
   // Each delivery follows the selected state of the deployments.
   const usedBy = (id: string) =>
     id === database.id
-      ? [secretUsage(checkout, 'ORDERS_PASSWORD')]
+      ? [
+          secretUsage(checkout, 'ORDERS_PASSWORD'),
+          secretUsage(shopJobs, 'ORDERS_PASSWORD', {
+            id: 'binding-shop-jobs',
+            name: 'shop-jobs-database',
+            consumerType: 'pole/function-app',
+          }),
+        ]
       : id === unsupplied.id
         ? [secretUsage(checkout)]
         : id === managed.id
@@ -641,7 +668,8 @@ export const tenantReads = (
   const projectionsOf = (secret: (typeof known.secrets)[number]) =>
     usedBy(secret.id).map(({ binding }) =>
       secretProjection(
-        binding.consumerId === checkout.id ? checkout.placement : known.postgres[0].placement,
+        [checkout, shopJobs].find(({ id }) => id === binding.consumerId)?.placement ??
+          known.postgres[0].placement,
         {
           bindingId: binding.id,
           ...(secret.currentVersion

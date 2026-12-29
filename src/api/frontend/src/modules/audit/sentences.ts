@@ -58,10 +58,10 @@ const templates: Record<string, Template> = {
   'pole/web-service.deployment-token-created': 'created the deployment token {tokenName}[ for {0}]',
   'pole/web-service.deployment-token-revoked': 'revoked the deployment token {tokenName}[ of {0}]',
 
-  'pole/function-app.created': 'created the function app[ {0}]',
-  'pole/function-app.updated': changed('the function app'),
-  'pole/function-app.deletion-requested': 'started the deletion of {0:the function app}',
-  'pole/function-app.invocation-retried': 'repeated an invocation of {0:the function app}',
+  'pole/function-app.created': 'created the function[ {0}]',
+  'pole/function-app.updated': changed('the function'),
+  'pole/function-app.deletion-requested': 'started the deletion of {0:the function}',
+  'pole/function-app.invocation-retried': 'repeated an invocation of {0:the function}',
 
   'pole/postgresql.created': 'created the database[ {0}]',
   'pole/postgresql.updated': changed('the database'),

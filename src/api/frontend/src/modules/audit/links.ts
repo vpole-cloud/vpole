@@ -8,6 +8,7 @@ const activitySection = 'activity'
 /** The resource types whose page has the section Activity; the others have no "All changes". */
 export const typesWithActivity: readonly string[] = [
   'pole/web-service',
+  'pole/function-app',
   'pole/postgresql',
   'pole/redis',
   'pole/seaweedfs',

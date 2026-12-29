@@ -12,12 +12,11 @@ export function actionLabel(actionId: string) {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-// Subjects without a registered console resource type. Function Apps have no console module yet, domain zones
-// open from their own Domains view and connections from their resources. Platform subjects have no console
+// Subjects without a registered console resource type. Domain zones open from their own Domains
+// view and connections from their resources. Platform subjects have no console
 // resource type.
 const subjectLabels: Record<string, string> = {
   'pole/resource-deployment': 'deployment',
-  'pole/function-app': 'function app',
   'pole/function-invocation': 'invocation',
   'pole/isolation-scope': 'isolation scope',
   'pole/runtime-cell': 'runtime cell',
@@ -48,7 +47,7 @@ interface TypeChoice {
 /** What the filter of a tenant's Activity offers: everything with a name that people know. */
 export const tenantSubjectTypes: readonly TypeChoice[] = [
   { id: 'pole/web-service', label: 'Web services' },
-  { id: 'pole/function-app', label: 'Function apps' },
+  { id: 'pole/function-app', label: 'Functions' },
   { id: 'pole/postgresql', label: 'PostgreSQL' },
   { id: 'pole/redis', label: 'Redis' },
   { id: 'pole/seaweedfs', label: 'SeaweedFS' },

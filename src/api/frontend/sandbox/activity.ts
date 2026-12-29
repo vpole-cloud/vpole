@@ -86,7 +86,8 @@ const record = (
 export function tenantActivity(resources: SandboxResources): AuditRecord[] {
   const [checkout, , storefront] = resources.services
   const [orders] = resources.postgres
-  if (!checkout || !storefront || !orders) return []
+  const [shopJobs] = resources.functions
+  if (!checkout || !storefront || !orders || !shopJobs) return []
   const service = (item: Named) => subject('pole/web-service', item)
   const database = subject('pole/postgresql', orders)
   const gitOps: AuditRecord['actor'] = {
@@ -104,6 +105,16 @@ export function tenantActivity(resources: SandboxResources): AuditRecord[] {
     record('instances', 34, 'pole/web-service.updated', gitOps, [service(checkout)], {
       changes: [set('replicas', '2', '3')],
     }),
+    record(
+      'function',
+      41,
+      'pole/function-app.updated',
+      ada,
+      [subject('pole/function-app', shopJobs)],
+      {
+        changes: [set('image.tag', '1.3.0', '1.4.0')],
+      },
+    ),
     record('connection-string', 58, 'pole/postgresql.connection-string-read', vera, [database], {
       visibility: 'Administrators',
     }),

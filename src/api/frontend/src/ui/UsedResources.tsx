@@ -1,15 +1,14 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { useApiScope } from '../../data/useApiScope'
-import { useScopedQuery } from '../../data/useScopedQuery'
-import { groupContentInterests } from '../../realtime/resourceInterests'
-import { useAppServices } from '../../shell/AppContext'
-import { Button, Notice, StatusBadge } from '../../ui/components'
-import { fetchGroupConnections } from '../resource-groups/api'
-import type { GroupConnectionDto } from '../resource-groups/types'
-import { webServiceType } from './pages'
-import type { WebService } from './types'
+import type { ReactNode } from 'react'
+import { useApiScope } from '../data/useApiScope'
+import { useScopedQuery } from '../data/useScopedQuery'
+import { groupContentInterests } from '../realtime/resourceInterests'
+import { useAppServices } from '../shell/AppContext'
+import { fetchGroupConnections } from '../modules/resource-groups/api'
+import type { GroupConnectionDto } from '../modules/resource-groups/types'
+import { Button, Notice, StatusBadge } from './components'
 
 const states = {
   Applied: { tone: 'done', label: 'Connected' },
@@ -18,17 +17,26 @@ const states = {
   Deleting: { tone: 'neutral', label: 'Disconnecting' },
 } as const satisfies Record<GroupConnectionDto['status'], object>
 
-/** The resources and secrets that a service uses, with the state of the connection to each. */
+/** The resources and secrets that an application uses, with the state of the connection to each. */
 export function UsedResources({
-  service,
-  canConfigure,
+  resourceType: type,
+  resourceId: id,
+  resourceGroupId,
+  secretIds,
+  nothing,
+  action,
 }: {
-  service: WebService
-  canConfigure: boolean
+  resourceType: string
+  resourceId: string
+  resourceGroupId: string
+  /** The secrets whose values it reads; the same one can come several times. Undefined while nobody knows them. */
+  secretIds: readonly string[] | undefined
+  /** Says that it uses nothing. */
+  nothing: string
+  action?: ReactNode
 }) {
   const { api, navigation, resourceTypes } = useAppServices()
   const { credential } = useApiScope(api)
-  const { resourceGroupId } = service
   // The same read as on the page of the group: it names both ends, which the list of connections does not.
   const read = useScopedQuery({
     scope: [api.baseUrl, api.tenantId],
@@ -41,17 +49,14 @@ export function UsedResources({
   })
   const page = read.resource
   const used = (page?.items ?? []).filter(
-    ({ source }) => source.resourceType === webServiceType && source.resourceId === service.id,
+    ({ source }) => source.resourceType === type && source.resourceId === id,
   )
-  const references = Object.values(service.spec.config.secretEnvironmentReferences ?? {})
-  const secrets = new Set(references.map(({ secretId }) => secretId)).size
+  const secrets = new Set(secretIds).size
   return (
     <section className="panel" aria-label="Uses">
       <div className="panel__header">
         <h2 className="panel__title">Uses</h2>
-        <a href={navigation.href('web-services', service.id, 'connections')}>
-          {canConfigure ? 'Connect a resource' : 'All connections'}
-        </a>
+        {action}
       </div>
       {read.failure && (
         <Notice tone="error">
@@ -68,19 +73,19 @@ export function UsedResources({
         <ul className="used-resources">
           {used.map(({ id, destination, status }) => {
             const { resourceType, resourceId, name } = destination
-            const type = resourceTypes.find((item) => item.id === resourceType)
+            const registered = resourceTypes.find((item) => item.id === resourceType)
             const { tone, label } = states[status]
             return (
               <li key={id}>
                 <div>
-                  {type ? (
+                  {registered ? (
                     <a href={navigation.resourceHref({ resourceTypeId: resourceType, resourceId })}>
                       {name ?? resourceId}
                     </a>
                   ) : (
                     (name ?? resourceId)
                   )}
-                  <p className="field__hint">{type?.label ?? resourceType}</p>
+                  <p className="field__hint">{registered?.label ?? resourceType}</p>
                 </div>
                 <StatusBadge tone={tone}>{label}</StatusBadge>
               </li>
@@ -93,9 +98,8 @@ export function UsedResources({
           )}
         </ul>
       )}
-      {page && used.length + secrets === 0 && (
-        <p className="field__hint">This service uses no other resource.</p>
-      )}
+      {!secretIds && <p className="field__hint">It is not known yet which secrets it uses.</p>}
+      {page && secretIds && used.length + secrets === 0 && <p className="field__hint">{nothing}</p>}
     </section>
   )
 }

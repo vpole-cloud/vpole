@@ -1,0 +1,249 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { fetchResourceDeploymentSet, fetchResourceGroup } from '../../api'
+import { useApiScope } from '../../data/useApiScope'
+import { useScopedQuery } from '../../data/useScopedQuery'
+import { useScopedMutation } from '../../hooks/useScopedMutation'
+import { useVisibleRefresh } from '../../hooks/useVisibleRefresh'
+import { groupInterests } from '../../realtime/resourceInterests'
+import { useAppServices } from '../../shell/AppContext'
+import { Button, EmptyState, Notice } from '../../ui/components'
+import { GitOwnershipNotice } from '../../ui/GitOwnershipNotice'
+import { PlacementFailure } from '../../ui/PlacementSummary'
+import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePage'
+import { ResourceActivity } from '../audit/ResourceActivity'
+import { isUnsettled } from '../operations/deploymentStatus'
+import { resourceDeploymentPermissions } from '../operations/permissions'
+import { useDeploymentRetry } from '../operations/useDeploymentRetry'
+import { fetchFunction, fetchFunctionReleases } from './api'
+import { FunctionOverview } from './FunctionOverview'
+import { FunctionStatus } from './FunctionStatus'
+import { handlersText, isChanging, servingRelease } from './model'
+import { functionSections, functionsTitle, functionType } from './pages'
+import { ReleaseProblem } from './ReleaseProblem'
+import type { FunctionDetails } from './types'
+import { useRefreshOn } from './useRefreshOn'
+
+export function FunctionPage({ id, section }: { id: string; section: string }) {
+  const { api, navigation } = useAppServices()
+  const { credential, identity } = useApiScope(api)
+  const read = useScopedQuery<FunctionDetails>({
+    scope: [api.baseUrl, api.tenantId],
+    key: ['functions', 'detail', id],
+    // The server sends no events about functions.
+    interval: 20000,
+    resourceGroupId: (value) => value.functionApp.resourceGroupId,
+    load: (signal) => fetchFunction(api.baseUrl, id, credential(), api.tenantId, signal),
+  })
+  const details = read.resource
+  // A malformed ID is refused before it is looked up; for the reader it is the same missing page.
+  const missing = read.errorStatus === 404 || (!details && read.errorStatus === 400)
+  useVisibleRefresh(
+    Boolean(!missing && details && isChanging(details.functionApp)),
+    read.refresh,
+    2500,
+  )
+  const parent = { label: functionsTitle, href: navigation.href('functions') }
+  if (missing)
+    return (
+      <ResourceNotFound
+        kind="function"
+        parent={parent}
+        deleted={details?.functionApp.status === 'Deleting'}
+      />
+    )
+  if (!details)
+    return (
+      <div className="page">
+        <PageHeader parent={parent} title="Function" />
+        <EmptyState
+          title={read.failure ? 'Unable to open this function.' : 'Loading function…'}
+          error={Boolean(read.failure)}
+        >
+          {read.failure && (
+            <>
+              <p>{read.failure}</p>
+              <Button onClick={() => void read.refresh()}>Try again</Button>
+            </>
+          )}
+        </EmptyState>
+      </div>
+    )
+  return (
+    <OpenFunction
+      key={`${identity}:${id}`}
+      details={details}
+      section={section}
+      parent={parent}
+      failure={read.failure}
+      onRefresh={read.refresh}
+    />
+  )
+}
+
+function OpenFunction({
+  details,
+  section,
+  parent,
+  failure,
+  onRefresh,
+}: {
+  details: FunctionDetails
+  section: string
+  parent: { label: string; href: string }
+  /** Why the last read failed. It stays until a read succeeds. */
+  failure: string
+  onRefresh: () => Promise<unknown>
+}) {
+  const { api, tenant, navigation } = useAppServices()
+  const { credential } = useApiScope(api)
+  const { functionApp } = details
+  const { id, resourceGroupId, handlerCounts, status } = functionApp
+  const changing = isChanging(functionApp)
+  const releases = useScopedQuery({
+    scope: [api.baseUrl, api.tenantId],
+    key: ['functions', 'releases', id],
+    interval: changing ? 5000 : 20000,
+    resourceGroupId,
+    load: (signal) => fetchFunctionReleases(api.baseUrl, id, credential(), api.tenantId, signal),
+  })
+  // A release appeared, became live or failed.
+  useRefreshOn(
+    [status, functionApp.activeRevisionId, functionApp.pendingRevisionId].join(),
+    releases.refreshAfterWrite,
+  )
+  const group = useScopedQuery({
+    scope: [api.baseUrl, api.tenantId],
+    key: ['resource-groups', 'detail', resourceGroupId],
+    realtime: groupInterests(api.tenantId, resourceGroupId),
+    resourceGroupId,
+    load: (signal) =>
+      fetchResourceGroup(api.baseUrl, resourceGroupId, credential(), api.tenantId, signal),
+  })
+  return (
+    <ResourcePage
+      id={id}
+      parent={parent}
+      title={functionApp.name}
+      description={
+        <>
+          {handlerCounts &&
+            `${handlersText(handlerCounts)}${handlerCounts.isActive ? '' : ` in release ${handlerCounts.revisionNumber}, which is not live`}. `}
+          Resource group{' '}
+          <a
+            href={navigation.resourceHref({
+              resourceTypeId: 'pole/resource-group',
+              resourceId: resourceGroupId,
+            })}
+          >
+            {group.resource?.name ?? resourceGroupId}
+          </a>
+        </>
+      }
+      status={<FunctionStatus status={status} />}
+      notices={
+        <>
+          <GitOwnershipNotice status={functionApp.gitOps} />
+          {failure && (
+            <Notice tone="error">
+              {failure} The function shown may be out of date.{' '}
+              <Button onClick={() => void onRefresh()}>Try again</Button>
+            </Notice>
+          )}
+          {status === 'Deleting' && (
+            <Notice>This function is being deleted. Wait for the cleanup to complete.</Notice>
+          )}
+          {tenant.can(resourceDeploymentPermissions.read, { resourceGroupId }) && (
+            <DeploymentProblem id={id} resourceGroupId={resourceGroupId} changing={changing} />
+          )}
+          {releases.failure && (
+            <Notice tone="error">
+              The releases could not be read. {releases.failure}{' '}
+              {releases.resource
+                ? 'What the page says about them may be out of date. '
+                : 'The page cannot say if the newest one failed. '}
+              <Button onClick={() => void releases.refresh()}>Try again</Button>
+            </Notice>
+          )}
+          {status !== 'Deleting' && (
+            <ReleaseProblem
+              releases={releases.resource}
+              live={servingRelease(details)?.revisionNumber}
+            />
+          )}
+        </>
+      }
+      section={section}
+      sections={functionSections}
+    >
+      {section === 'overview' && <FunctionOverview details={details} releases={releases} />}
+      {section === 'activity' && (
+        <ResourceActivity
+          resourceType={functionType}
+          resourceId={id}
+          resourceGroupId={resourceGroupId}
+        />
+      )}
+    </ResourcePage>
+  )
+}
+
+/** Why the function may not answer although its release is live. */
+function DeploymentProblem({
+  id,
+  resourceGroupId,
+  changing,
+}: {
+  id: string
+  resourceGroupId: string
+  changing: boolean
+}) {
+  const { api, tenant } = useAppServices()
+  const { credential, identity } = useApiScope(api)
+  const read = useScopedQuery({
+    scope: [api.baseUrl, api.tenantId],
+    key: ['functions', 'deployment', id],
+    interval: 20000,
+    resourceGroupId,
+    load: (signal) =>
+      fetchResourceDeploymentSet(api.baseUrl, functionType, id, credential(), api.tenantId, signal),
+  })
+  const placement = read.resource?.[0]
+  useVisibleRefresh(changing || Boolean(placement && isUnsettled(placement)), read.refresh, 2500)
+  const mayRetry = tenant.can(resourceDeploymentPermissions.write, { resourceGroupId })
+  const mutation = useScopedMutation(`${identity}:${id}:${mayRetry}`)
+  const retryDeployment = useDeploymentRetry()
+  return (
+    <>
+      {read.failure && (
+        <Notice tone="error">
+          The state of the deployment could not be read. {read.failure}{' '}
+          <Button onClick={() => void read.refresh()}>Try again</Button>
+        </Notice>
+      )}
+      {placement && (
+        <PlacementFailure
+          placement={placement}
+          newAttempt="A new release starts a new attempt."
+          retryLabel="Retry deployment"
+          busy={mutation.busy}
+          onRetry={
+            mayRetry
+              ? () =>
+                  void mutation
+                    .run(
+                      (signal) => retryDeployment(placement.deploymentId, placement, signal),
+                      async () => {
+                        await read.refreshAfterWrite()
+                      },
+                    )
+                    .catch(() => {})
+              : undefined
+          }
+        />
+      )}
+      {mutation.error instanceof Error && <Notice tone="error">{mutation.error.message}</Notice>}
+    </>
+  )
+}
