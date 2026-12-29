@@ -315,8 +315,8 @@ function TimerFields({
   const attempts = input('attempts')
   const waits = input('waits')
   const [rulesOpen, setRulesOpen] = useState(false)
-  // A field with a problem must not stay hidden.
-  const showRules = rulesOpen || Boolean(attempts.problem || waits.problem)
+  // A field with a problem must not stay hidden. The part stays open when the reader corrects it.
+  if (!rulesOpen && (attempts.problem || waits.problem)) setRulesOpen(true)
   return (
     <>
       <Field
@@ -340,11 +340,11 @@ function TimerFields({
           </Button>
         ))}
       </div>
-      <details open={showRules} className="function-card__rules">
+      <details open={rulesOpen} className="function-card__rules">
         <summary
           onClick={(event) => {
             event.preventDefault()
-            setRulesOpen(!showRules)
+            setRulesOpen(!rulesOpen)
           }}
         >
           Overlap, missed runs and retries

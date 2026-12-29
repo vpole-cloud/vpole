@@ -144,11 +144,22 @@ export function newTrigger(
   return { trigger, ...(concurrency === usual[before] && { concurrency: usual[trigger] }) }
 }
 
-/** The text of a changed handler, or the saved text when the server would get the same handler again. */
+/** The fields that the page shows for this trigger. */
+function shownFields(fields: HandlerFields) {
+  const { route, methods, exposure, cron, overlap, missed, attempts, waits, ...common } = fields
+  return fields.trigger === 'http'
+    ? { ...common, route, methods, exposure }
+    : { ...common, cron, overlap, missed, attempts, waits }
+}
+
+/**
+ * The text of a changed handler, or the saved text when all its fields show the same again. It compares what the
+ * reader typed and not what the server would get: a comma that is typed first means nothing yet, and must stay.
+ */
 export function changedHandler(saved: string, text: string, change: Partial<HandlerFields>) {
   const next = { ...readHandler(text), ...change }
   return saved &&
-    JSON.stringify(writtenHandler(next)) === JSON.stringify(writtenHandler(readHandler(saved)))
+    JSON.stringify(shownFields(next)) === JSON.stringify(shownFields(readHandler(saved)))
     ? saved
     : JSON.stringify(next)
 }
@@ -283,11 +294,15 @@ export function pastedVariables(text: string): VariableFields[] | undefined {
   return pairs.map((pair) => ({ name: pair![1], value: pair![2] }))
 }
 
-/** What to change to get the settings of another release. */
-export const settingsOf = (saved: FunctionSettings, wanted: FunctionSettings) =>
-  [...new Set([...Object.keys(saved), ...Object.keys(wanted)])]
+/** What to change to get the settings of another release. The changes so far go away with it. */
+export const settingsOf = (
+  saved: FunctionSettings,
+  changed: FunctionDraft,
+  wanted: FunctionSettings,
+) =>
+  [...new Set([...Object.keys(saved), ...Object.keys(changed), ...Object.keys(wanted)])]
     .map((name) => [name, savedValue(wanted, name)] as const)
-    .filter(([name, value]) => value !== savedValue(saved, name))
+    .filter(([name, value]) => changed[name] || value !== savedValue(saved, name))
 
 /**
  * The same for an older release. It records its CPU and memory, but not the profile they came from, and a save
@@ -296,12 +311,14 @@ export const settingsOf = (saved: FunctionSettings, wanted: FunctionSettings) =>
  */
 export const restoredSettings = (
   saved: FunctionSettings,
+  changed: FunctionDraft,
   older: FunctionSettings,
   profiles: readonly AvailableComputeProfile[],
 ) =>
-  settingsOf(saved, older).map(([name, value]) => {
+  settingsOf(saved, changed, older).map(([name, value]) => {
+    if (name !== 'compute' || value === saved.compute) return [name, value] as const
     const same = profiles.map(chosenProfile).filter((text) => text.startsWith(value))
-    return [name, name === 'compute' && same.length === 1 ? same[0] : value] as const
+    return [name, same.length === 1 ? same[0] : value] as const
   })
 
 /** Whether the form shows the settings of this release, whichever profile was chosen for its CPU and memory. */
@@ -347,6 +364,16 @@ const routeKey = (route: string) =>
     .replace(/\{[^/]*\}/g, '{}')
     .toLowerCase()
 
+/** The most that the server takes after a slash: minutes, hours, days, months and days of the week. */
+const longestSteps = [60, 24, 31, 12, 8]
+const hasLongStep = (cron: string) =>
+  cron
+    .trim()
+    .split(/\s+/)
+    .some((field, index) =>
+      field.split(',').some((part) => Number(part.split('/')[1]) > longestSteps[index]),
+    )
+
 function handlerProblems(
   fields: HandlerFields,
   before: readonly HandlerFields[],
@@ -388,6 +415,9 @@ function handlerProblems(
       problems.cron = fields.cron.trim()
         ? 'This is no schedule. Use five fields: minute, hour, day of the month, month, day of the week.'
         : 'Give the timer a schedule.'
+    else if (hasLongStep(fields.cron))
+      problems.cron =
+        'A number after a slash is too large. The most is 60 for minutes, 24 for hours, 31 for days, 12 for months and 8 for days of the week.'
     if (!isWhole(fields.attempts, 1, 10)) problems.attempts = 'Use a whole number from 1 to 10.'
     if (!list(fields.waits).every((wait) => isWhole(wait, 0, 86400)))
       problems.waits = 'Use seconds from 0 to 86400, with commas between them.'
@@ -552,7 +582,11 @@ export function settingText(
   text: string,
   computeName: (text: string) => string,
 ): string {
-  if (setting.startsWith(handlerPrefix)) return triggerText(readHandler(text))
+  if (setting.startsWith(handlerPrefix)) {
+    const fields = readHandler(text)
+    // The line of the trigger can be the same when only the rules are new.
+    return `${triggerText(fields)}. ${rulesText(fields)}`.replace(/\.$/, '')
+  }
   if (setting.startsWith(variablePrefix)) {
     const { name, value } = readVariable(text)
     return `${name}=${value}`

@@ -46,6 +46,7 @@ const shopJobs = (
 ) => {
   const { state } = functionPages(api, group, { app: appOf(releases, changes), releases })
   return {
+    state,
     /** What the next reads answer. */
     now: (...next: Release[]) => {
       state.releases = next
@@ -297,7 +298,10 @@ test('after a failed release the page says whose settings it shows, and can go b
   ).toBeVisible()
   await expect(image(page)).toHaveValue(/1\.5\.0$/)
   const restore = page.getByRole('button', { name: 'Use the settings of release 4' })
+  // The changes so far go away with it, also of a setting that both releases have.
+  await page.getByLabel('Max instances').fill('50')
   await restore.click()
+  await expect(page.getByLabel('Max instances')).toHaveValue('5')
   await expect(
     page.getByText('The form has the settings of release 4 now. Nothing is saved yet.'),
   ).toBeVisible()
@@ -528,6 +532,150 @@ test('a change by somebody else is taken over, and only the same handler asks', 
   const { spec } = api.requestsTo('PUT', put)[2].body as { spec: FunctionSpec }
   expect(spec.handlers[3].trigger).toMatchObject({ cron: '0 4 * * *' })
   expect(spec.internetAccess).toBe(true)
+})
+
+test('a change of the rules of a timer alone is named in the question', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const { now } = shopJobs(api)
+  const { create, status, stock } = shopHandlers
+  const report = live.spec.handlers.find(({ name }) => name === 'nightly-report')!
+  if (report.trigger.type !== 'timer') throw new Error('The report is a timer')
+  const { trigger } = report
+  api.on('PUT', put, () => {
+    const retry = { ...trigger.retry, maxAttempts: 7 }
+    now(
+      functionRelease(
+        id,
+        5,
+        [create, status, stock, { ...report, trigger: { ...trigger, retry } }],
+        undefined,
+        { configuration, image: live.spec.image },
+      ),
+    )
+    return refused(412, 'function-apps.version-changed')
+  })
+  await page.goto(settingsPage)
+  const card5 = await openCard(page, 'nightly-report')
+  await card5.getByLabel('Cron, UTC').fill('0 4 * * *')
+  await save(page).click()
+  await expect(card(page, 'nightly-report').getByRole('alert')).toContainText('7 attempts')
+})
+
+test('what is typed into the rules of a timer stays, key by key', async ({ page, api }) => {
+  memberOf(api, alpha)
+  shopJobs(api)
+  api.on('PUT', put, () => accepted(5))
+  await page.goto(settingsPage)
+  const report = await openCard(page, 'nightly-report')
+  await report.getByText('Overlap, missed runs and retries').click()
+  const waits = report.getByLabel('Wait between attempts, s')
+  const before = await waits.inputValue()
+  await waits.press('End')
+  await page.keyboard.type(', 120')
+  await expect(waits).toHaveValue(`${before}, 120`)
+
+  const attempts = report.getByLabel('Attempts', { exact: true })
+  await attempts.fill('')
+  await report.getByText('Overlap, missed runs and retries').click()
+  await expect(attempts).toBeHidden()
+  await save(page).click()
+  await expect(attempts).toBeFocused()
+  await page.keyboard.type('10')
+  await expect(attempts).toHaveValue('10')
+  await save(page).click()
+  await expect.poll(() => api.requestsTo('PUT', put).length).toBe(1)
+  const { spec } = api.requestsTo('PUT', put)[0].body as { spec: FunctionSpec }
+  expect(spec.handlers.find(({ name }) => name === 'nightly-report')!.trigger).toMatchObject({
+    retry: { maxAttempts: 10, backoffSeconds: [...before.split(',').map(Number), 120] },
+  })
+})
+
+test('a save that is refused behind another section says so after the return', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  shopJobs(api)
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  api.on('PUT', put, async () => {
+    await answered
+    return refused(409, 'function-apps.secret-reference-unavailable')
+  })
+  await page.goto(settingsPage)
+  await page.getByLabel('Max instances').fill('6')
+  await save(page).click()
+  const sections = page.getByTestId('section-links')
+  await sections.getByRole('link', { name: 'Runs' }).click()
+  await sections.getByRole('link', { name: 'Configuration' }).click()
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeDisabled()
+  await expect(page.getByLabel('Max instances')).toBeDisabled()
+  await sections.getByRole('link', { name: 'Runs' }).click()
+  answer()
+  await expect(sections.getByRole('link', { name: 'Configuration' })).toContainText(
+    'unsaved changes',
+  )
+  await sections.getByRole('link', { name: 'Configuration' }).click()
+  await expect(bar(page)).toContainText('The function has no access to a secret')
+  await expect(page.getByLabel('Max instances')).toHaveValue('6')
+  await expect(save(page)).toBeEnabled()
+})
+
+test('a second save after a lost answer cannot take effect twice', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const { now } = shopJobs(api)
+  await page.goto(settingsPage)
+  await page.getByLabel('Max instances').fill('6')
+  await page.route(`**${put}`, (route) => route.abort(), { times: 1 })
+  await save(page).click()
+  await expect(bar(page)).toContainText('the changes may be saved already')
+  api.on('PUT', put, () => {
+    // The first save arrived after all.
+    now(
+      functionRelease(id, 5, live.spec.handlers, starting, {
+        configuration,
+        image: live.spec.image,
+        scaling: { ...live.spec.scaling, maxInstances: 6 },
+      }),
+      live,
+    )
+    return refused(412, 'function-apps.version-changed')
+  })
+  await save(page).click()
+  await expect(bar(page)).toHaveCount(0)
+  await expect(page.getByLabel('Max instances')).toHaveValue('6')
+  expect(api.requestsTo('PUT', put).map(({ headers }) => headers['if-match'])).toEqual([
+    `"${id}.4"`,
+  ])
+})
+
+test('when Git takes the function over, the draft goes away and nothing asks about it', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const next = functionRelease(id, 5, live.spec.handlers, starting, { configuration })
+  // The page reads often while a release starts.
+  const { state } = shopJobs(api, [next, live])
+  await page.goto(settingsPage)
+  await page.getByLabel('Max instances').fill('6')
+  await expect(bar(page)).toBeVisible()
+  state.app = appOf([next, live], {
+    gitOps: {
+      sourceId: 'source-1',
+      sourceUrl: 'https://git.example.com/shop',
+      blocker: null,
+      pendingRemoval: false,
+      configurationApplied: true,
+    },
+  })
+  await expect(page.getByText('Git manages this configuration')).toBeVisible()
+  await expect(bar(page)).toHaveCount(0)
+  await expect(page.locator('.settings').locator('input, select, button')).toHaveCount(0)
+  await page.getByTestId('section-links').getByRole('link', { name: 'Runs' }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Functions' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/functions$/)
 })
 
 test('a variable whose secret is gone must be removed before a save', async ({ page, api }) => {

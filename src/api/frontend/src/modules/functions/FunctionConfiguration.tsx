@@ -325,7 +325,7 @@ function Settings({
   }
   const restore = (older: FunctionSettings) => {
     mutation.clearError()
-    for (const [setting, value] of restoredSettings(saved, older, profiles))
+    for (const [setting, value] of restoredSettings(saved, changed, older, profiles))
       draft.change(setting, value)
   }
 

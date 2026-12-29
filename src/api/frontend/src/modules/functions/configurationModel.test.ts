@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../api/transport'
-import { changeSetting } from '../../data/settingsDraft'
+import { changeSetting, withoutSettled } from '../../data/settingsDraft'
 import {
   changedHandler,
   changeTexts,
@@ -172,6 +172,13 @@ describe('what a save sends', () => {
     })
   })
 
+  it('keeps every character of a handler that is typed, also one that changes nothing yet', () => {
+    const text = saved['handler:report']
+    for (const change of [{ waits: '30, 60,' }, { cron: '0 3 * * * ' }, { attempts: '03' }])
+      expect(readHandler(changedHandler(text, text, change))).toMatchObject(change)
+    expect(changedHandler(text, text, { waits: '30, 60' })).toBe(text)
+  })
+
   it('knows a handler that is the same again, also after a look at the other trigger', () => {
     const text = saved['handler:orders']
     const timer = changedHandler(text, text, { trigger: 'timer', cron: '1 1 * * *' })
@@ -206,6 +213,7 @@ describe('what the server would refuse', () => {
     ['concurrency', { concurrency: '0' }],
     ['concurrency', { concurrency: '9' }],
     ['cron', { trigger: 'timer', cron: '0 24 * * *' }],
+    ['cron', { trigger: 'timer', cron: '*/61 * * * *' }],
     ['cron', { trigger: 'timer', cron: '0 0 31 2 *' }],
     ['attempts', { trigger: 'timer', attempts: '11' }],
     ['waits', { trigger: 'timer', waits: '30; 60' }],
@@ -279,7 +287,7 @@ describe('the settings of another release', () => {
       resources: { ...spec.resources, requests: { cpuMillis: 200, memoryMi: 128 } },
     }
     const now = savedSettings(newest)
-    const draft = settingsOf(now, saved).reduce<FunctionDraft>(
+    const draft = settingsOf(now, {}, saved).reduce<FunctionDraft>(
       (changes, [name, to]) => changeSetting(now, changes, name, to),
       {},
     )
@@ -313,11 +321,35 @@ describe('the compute profile of an older release', () => {
     isDefault: false,
     resources,
   })
-  const restored = (profiles: Parameters<typeof restoredSettings>[2]) =>
-    restoredSettings(newest, saved, profiles).reduce<FunctionDraft>(
-      (draft, [name, value]) => changeSetting(newest, draft, name, value),
-      {},
+  const restored = (
+    profiles: Parameters<typeof restoredSettings>[3],
+    changed: FunctionDraft = {},
+    from = newest,
+  ) =>
+    restoredSettings(from, changed, saved, profiles).reduce<FunctionDraft>(
+      (draft, [name, value]) => changeSetting(from, draft, name, value),
+      changed,
     )
+
+  it('replaces the changes that the reader made before', () => {
+    const [added, addedText] = newHandlerItem({}, '8')
+    const changed = Object.entries({
+      maxInstances: '50',
+      compute: '500/512/600/700/medium',
+      [added]: addedText,
+      'variable:LOG_LEVEL': '',
+    }).reduce<FunctionDraft>((draft, [name, to]) => changeSetting(newest, draft, name, to), {})
+    const draft = restored([profile('small')], changed)
+    expect(showsSettingsOf(newest, draft, saved)).toBe(true)
+    expect(Object.keys(withoutSettled(newest, draft))).toEqual(['compute'])
+  })
+
+  it('is not chosen when the newest release has the same CPU and memory', () => {
+    const larger = savedSettings({ ...spec, internetAccess: !spec.internetAccess })
+    const changed = changeSetting(larger, {}, 'compute', '500/512/600/700/medium')
+    const draft = restored([profile('small')], changed, larger)
+    expect(Object.keys(withoutSettled(larger, draft))).toEqual(['internetAccess'])
+  })
 
   it('is the only one with the same CPU and memory', () => {
     const larger = profile('large', {
