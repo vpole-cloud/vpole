@@ -114,6 +114,55 @@ public sealed class FunctionInvocationHistoryTests(
         Assert.InRange(explained["executionStats"]["totalDocsExamined"].ToInt32(), 20, 40);
     }
 
+    [Fact]
+    public async Task Accepted_retry_names_the_next_attempt_and_leaves_the_filter()
+    {
+        var app = await CreateAppAsync("cleanup");
+        await ActivateAsync(app, "revision-1");
+        var failed = Failed(app, minutesAgo: 5);
+        await Invocations.InsertOneAsync(failed);
+
+        using var response = await RetryAsync(app, failed.Id);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(failed.Id, body.GetProperty("invocationId").GetString());
+        Assert.Equal(2, body.GetProperty("nextAttemptNumber").GetInt32());
+        Assert.Empty(await ListAsync(app, "?take=200&failedOnly=true"));
+        var listed = Assert.Single((await Client.GetFromJsonAsync<JsonElement[]>(Uri(app, "?take=200")))!);
+        Assert.Equal("RetryScheduled", listed.GetProperty("state").GetString());
+        Assert.Equal("manual_retry", listed.GetProperty("error").GetProperty("code").GetString());
+    }
+
+    /// <summary>The console explains each code in its own words.</summary>
+    [Theory]
+    [InlineData("not-found", HttpStatusCode.NotFound)]
+    [InlineData("not-retryable", HttpStatusCode.Conflict)]
+    [InlineData("revision-not-active", HttpStatusCode.Conflict)]
+    [InlineData("timer-not-active", HttpStatusCode.Conflict)]
+    [InlineData("concurrency-forbidden", HttpStatusCode.Conflict)]
+    public async Task Refused_retry_names_its_reason_and_changes_nothing(string reason, HttpStatusCode status)
+    {
+        var app = await CreateAppAsync("cleanup");
+        await ActivateAsync(
+            app,
+            reason == "revision-not-active" ? "revision-2" : "revision-1",
+            withTimer: reason != "timer-not-active");
+        var run = reason == "not-retryable" ? Succeeded(app, minutesAgo: 5) : Failed(app, minutesAgo: 5);
+        if (reason != "not-found")
+            await Invocations.InsertOneAsync(run);
+        if (reason == "concurrency-forbidden")
+            await Invocations.InsertOneAsync(Pending(app, minutesAgo: 1));
+
+        using var response = await RetryAsync(app, run.Id);
+
+        Assert.Equal(status, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal($"function-apps.invocation.{reason}", problem.GetProperty("code").GetString());
+        var stored = await Invocations.Find(candidate => candidate.Id == run.Id).SingleOrDefaultAsync();
+        Assert.Equal(reason == "not-found" ? null : run.State, stored?.State);
+    }
+
     /// <summary>Records the query that the API sends to the collection of invocations.</summary>
     protected override void ConfigureTestServices(IServiceCollection services) => services.AddSingleton(_ =>
     {
@@ -141,6 +190,35 @@ public sealed class FunctionInvocationHistoryTests(
         (await Client.GetFromJsonAsync<JsonElement[]>(Uri(app, query)))!
         .Select(item => item.GetProperty("id").GetString()!)
         .ToArray();
+
+    private Task<HttpResponseMessage> RetryAsync(FunctionApp app, string invocationId) =>
+        Client.PostAsync(Uri(app, $"/{invocationId}:retry"), content: null);
+
+    /// <summary>Makes a revision live, with the timer that <see cref="Pending" /> uses.</summary>
+    private async Task ActivateAsync(
+        FunctionApp app,
+        string revisionId,
+        bool withTimer = true)
+    {
+        await Fixture.DbContext.FunctionApps.UpdateOneAsync(
+            candidate => candidate.Id == app.Id,
+            Builders<FunctionApp>.Update.Set(candidate => candidate.ActiveRevisionId, revisionId));
+        if (withTimer)
+            await Fixture.DbContext.FunctionTimerStates.InsertOneAsync(
+                FunctionTimerState.Create(
+                    app.TenantId,
+                    app.Id,
+                    revisionId,
+                    $"trigger-{app.Id}",
+                    "cleanup",
+                    "0 3 * * *",
+                    1,
+                    TimerConcurrencyPolicy.Forbid,
+                    TimerMisfirePolicy.Skip,
+                    new FunctionRetryPolicy(3, [5, 30]),
+                    _now.AddHours(1),
+                    _now));
+    }
 
     private async Task<FunctionApp> CreateAppAsync(string name)
     {
