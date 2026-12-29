@@ -317,6 +317,98 @@ test('after a failed release the page says whose settings it shows, and can go b
   )
 })
 
+test('a failed release can be tried again without a change, and a refusal says why it was not', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const broken = functionRelease(id, 5, Object.values(shopHandlers), failed, { configuration })
+  const { now } = shopJobs(api, [broken, live])
+  api.on('PUT', put, () => refused(409, 'function-apps.pending-revision.exists'))
+  await page.goto(settingsPage)
+  const again = page.getByRole('button', { name: 'Try again' })
+  await image(page).fill('registry.example.com/shop/jobs:3')
+  // With a change the normal save is the way.
+  await expect(again).toHaveCount(0)
+  await bar(page).getByRole('button', { name: 'Discard' }).click()
+  await page.getByRole('button', { name: 'Discard changes' }).click()
+  await expect(save(page)).toHaveCount(0)
+  await again.click()
+  await expect(
+    page.getByText('Another release started before this attempt, so no new release started.'),
+  ).toBeVisible()
+
+  api.on('PUT', put, () => {
+    now(
+      functionRelease(id, 6, broken.spec.handlers, starting, {
+        configuration,
+        image: broken.spec.image,
+      }),
+      broken,
+      live,
+    )
+    return accepted(6)
+  })
+  await again.press('Enter')
+  await expect(
+    page.getByText('Release 6 of shop-jobs starts now, with the settings of release 5.'),
+  ).toBeVisible()
+  await expect(again).toHaveCount(0)
+  const [, { headers, body }] = api.requestsTo('PUT', put)
+  expect(headers['if-match']).toBe(`"${id}.5"`)
+  const { spec } = body as { spec: FunctionSpec }
+  expect(spec.image).toEqual({
+    server: 'registry.example.com',
+    name: broken.spec.image.name,
+    tag: '1.5.0',
+  })
+  expect(spec.scaling).toEqual(broken.spec.scaling)
+  expect(spec.handlers.map(({ name }) => name)).toEqual(broken.spec.handlers.map((h) => h.name))
+  expect(body).not.toHaveProperty('placement')
+})
+
+test('only somebody who may change the function can try a failed release again', async ({
+  page,
+  api,
+}) => {
+  groupMemberOf(api, alpha, { [group.id]: 'Viewer' })
+  shopJobs(api, [
+    functionRelease(id, 5, Object.values(shopHandlers), failed, { configuration }),
+    live,
+  ])
+  await page.goto(settingsPage)
+  await expect(page.getByText('Release 5 did not start. Release 4 is live.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+})
+
+test('a save of equal values keeps the release, and the form can still save another change', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  shopJobs(api)
+  api.on('PUT', put, ({ body }) =>
+    accepted((body as { spec: FunctionSpec }).spec.scaling.maxInstances === 5 ? 4 : 5),
+  )
+  await page.goto(settingsPage)
+  const most = page.getByLabel('Max instances')
+  await most.fill('05')
+  await save(page).click()
+  await expect(
+    page.getByText(
+      'These are the settings that shop-jobs has already. Release 4 stays, and no new one starts.',
+    ),
+  ).toBeVisible()
+  await expect(most).toHaveValue('5')
+  await expect(save(page)).toHaveCount(0)
+  await most.fill('9')
+  await save(page).click()
+  await expect(
+    page.getByText('The changes of shop-jobs are saved. Release 5 starts now.'),
+  ).toBeVisible()
+  expect(api.requestsTo('PUT', put)).toHaveLength(2)
+})
+
 test('the settings of the live release come with a profile, because the server would keep the new one', async ({
   page,
   api,

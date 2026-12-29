@@ -609,22 +609,32 @@ export function changeTexts(
   ]
 }
 
-const kept = 'so nothing was saved. Your changes are kept.'
-const outdated = `Somebody else changed the function, ${kept} Look at the page and save again.`
-const refusals: Record<string, string> = {
-  'function-apps.version-changed': outdated,
-  'function-apps.revision-changed': outdated,
-  'function-apps.pending-revision.exists': `Another release started before this save, ${kept}`,
-  'function-apps.secret-reference-unavailable': `The function has no access to a secret of one of its variables, ${kept} Remove that variable, or give the function access to the secret again.`,
-  // The server does not say which one.
-  'secrets.not-found': `A secret of one of the variables no longer exists, ${kept} Look at the variables from secrets.`,
+const refusals = (attempt: string, kept: string, next: string): Record<string, string> => {
+  const outdated = `Somebody else changed the function, ${kept} Look at the page ${next}.`
+  return {
+    'function-apps.version-changed': outdated,
+    'function-apps.revision-changed': outdated,
+    'function-apps.pending-revision.exists': `Another release started before this ${attempt}, ${kept}`,
+    'function-apps.secret-reference-unavailable': `The function has no access to a secret of one of its variables, ${kept} Remove that variable, or give the function access to the secret again.`,
+    // The server does not say which one.
+    'secrets.not-found': `A secret of one of the variables no longer exists, ${kept} Look at the variables from secrets.`,
+  }
 }
-/** Why the server did not save the settings. */
-export function saveRefusal(error: unknown) {
+const saveRefusals = refusals(
+  'save',
+  'so nothing was saved. Your changes are kept.',
+  'and save again',
+)
+const repeatRefusals = refusals('attempt', 'so no new release started.', 'before you try again')
+/** Why the server did not save the settings, or did not try the same ones again. */
+export function saveRefusal(error: unknown, repeated = false) {
   if (!(error instanceof Error)) return undefined
-  if (error instanceof ApiError && Object.hasOwn(refusals, error.code)) return refusals[error.code]
+  const known = repeated ? repeatRefusals : saveRefusals
+  if (error instanceof ApiError && Object.hasOwn(known, error.code)) return known[error.code]
   // A gateway in front of vPole can also lose the answer after the request arrived.
   if (!(error instanceof ApiError) || [502, 504].includes(error.status))
-    return 'vPole did not answer, so the changes may be saved already. Your changes are kept here. Look at Deployments for a new release before you save again.'
+    return repeated
+      ? 'vPole did not answer, so a new release may be starting already. Look at Deployments before you try again.'
+      : 'vPole did not answer, so the changes may be saved already. Your changes are kept here. Look at Deployments for a new release before you save again.'
   return error.message
 }

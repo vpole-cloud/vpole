@@ -28,7 +28,13 @@ import {
 import type { FunctionRelease } from './types'
 
 const spec: FunctionRelease['spec'] = {
-  image: { server: 'ghcr.io', name: 'shop/jobs', tag: '1.4.0', digest: 'sha256:1' },
+  image: {
+    server: 'ghcr.io',
+    name: 'shop/jobs',
+    tag: '1.4.0',
+    digest: 'sha256:1',
+    reference: 'ghcr.io/shop/jobs@sha256:1',
+  },
   configuration: {
     environmentVariables: { LOG_LEVEL: 'info', EMPTY: '' },
     secretReferences: { DB_PASSWORD: { secretId: 'id-1', secret: 'orders-db', key: 'password' } },
@@ -430,6 +436,17 @@ describe('why a save was refused', () => {
     expect(refusal(404, 'secrets.not-found')).toContain('A secret of one of the variables')
     expect(refusal(409, 'function-apps.git-owned')).toBe('The words of the server.')
     expect(saveRefusal(null)).toBeUndefined()
+  })
+  it('mentions no changes when the same settings were sent again', () => {
+    for (const [status, code] of [
+      [412, 'function-apps.version-changed'],
+      [409, 'function-apps.pending-revision.exists'],
+      [504, ''],
+    ] as const) {
+      const text = saveRefusal(new ApiError('', status, {}, code), true)
+      expect(text).toContain('new release')
+      expect(text).not.toContain('Your changes')
+    }
   })
   it('does not claim that nothing was saved when the answer got lost', () => {
     for (const error of [refusal(502, ''), refusal(504, ''), saveRefusal(new TypeError('x'))])

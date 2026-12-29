@@ -51,6 +51,7 @@ const functionRelease = (
       name: 'shop/fn',
       tag: `1.${revisionNumber}.0`,
       digest: null,
+      reference: `registry.example.com/shop/fn:1.${revisionNumber}.0`,
     },
     configuration: { environmentVariables: {}, secretReferences: {} },
     resources: {
@@ -88,9 +89,12 @@ const { spec } = functionRelease('fn', 1, [report, orders])
 const secret = { secretId: 'secret-1', secret: 'orders', key: 'PASSWORD' }
 
 it.each<[string[], Partial<FunctionRelease['spec']>]>([
-  [['image 2.0'], { image: { ...spec.image, tag: '2.0' } }],
+  [['image 2.0'], { image: { ...spec.image, tag: '2.0', reference: 'shop/fn:2.0' } }],
   [['image shop/other:1.1.0'], { image: { ...spec.image, name: 'shop/other' } }],
-  [['image 1.1.0 with a new digest'], { image: { ...spec.image, digest: 'sha256:1' } }],
+  [
+    ['image 1.1.0 with a new digest'],
+    { image: { ...spec.image, digest: 'sha256:1', reference: 'shop/fn@sha256:1' } },
+  ],
   [['new handler mail'], { handlers: [report, orders, httpHandler('mail')] }],
   [['removed handler orders'], { handlers: [report] }],
   [['new schedule of report'], { handlers: [timerHandler('report', '0 4 * * *'), orders] }],

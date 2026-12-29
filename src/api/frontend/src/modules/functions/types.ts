@@ -84,7 +84,14 @@ export interface FunctionRelease {
   status: ReleaseStatus
   createdAtUtc: string
   spec: {
-    image: { server: string; name: string; tag: string; digest: string | null }
+    image: {
+      server: string
+      name: string
+      tag: string
+      digest: string | null
+      /** The server joins it from the other parts. */
+      reference: string
+    }
     configuration: {
       environmentVariables: Record<string, string>
       /** A write takes the name of the secret. It is null when the secret no longer exists. */

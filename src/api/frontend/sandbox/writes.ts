@@ -9,6 +9,7 @@ import {
   runtimeCell,
   storageProfile,
 } from '../ui-tests/support/resources'
+import type { Release } from '../ui-tests/support/functions'
 import { member } from '../ui-tests/support/members'
 import type { ResourceIdentity } from '../src/modules/gitops/types'
 import { blockedBy } from './gitOps'
@@ -24,6 +25,23 @@ export type SandboxWrite = readonly [
 ]
 
 const sent = (request: RecordedRequest) => (request.body ?? {}) as Record<string, unknown>
+
+/** Whether `current` has every value of `next`, which can leave out what only the server sets. */
+const covers = (current: unknown, next: unknown): boolean =>
+  typeof next === 'object' && next !== null
+    ? typeof current === 'object' &&
+      current !== null &&
+      (!Array.isArray(next) || (current as unknown[]).length === next.length) &&
+      Object.entries(next).every(([key, value]) =>
+        covers((current as Record<string, unknown>)[key], value),
+      )
+    : current === next
+/** Whether a save sent the settings that the function has already. */
+const isSaved = (current: Release['spec'], next: unknown) => {
+  const names = (spec: Release['spec']) =>
+    Object.values(spec.configuration).flatMap((variables) => Object.keys(variables)).length
+  return covers(current, next) && names(current) === names(next as Release['spec'])
+}
 
 /** What the creation of a backup destination or policy answers. */
 const savedBackup = ({ id, revision }: { id: string; revision: number }) => ({ id, revision })
@@ -235,8 +253,11 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       '/function-apps/*',
       202,
       (r) => {
-        const { app } = at(known.functions, r)
-        const revisionNumber = app.revision + 1
+        const { app, releases } = at(known.functions, r)
+        const [{ spec, status }] = releases
+        // Equal settings start a new release only as a new attempt after a failed one.
+        const same = !sent(r).placement && isSaved(spec, sent(r).spec)
+        const revisionNumber = same && status.type !== 'failed' ? app.revision : app.revision + 1
         return {
           functionAppId: app.id,
           revisionId: `${app.id}-release-${revisionNumber}`,

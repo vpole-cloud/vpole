@@ -59,6 +59,11 @@ export const timerHandler = (
   },
 })
 
+const releaseImage = <T extends Omit<FunctionRelease['spec']['image'], 'reference'>>(image: T) => {
+  const { server, name, tag, digest } = image
+  return { ...image, reference: `${server}/${name}${digest ? `@${digest}` : `:${tag}`}` }
+}
+
 /** One release of a function, as the server sends it. */
 export const functionRelease = (
   functionAppId: string,
@@ -67,8 +72,12 @@ export const functionRelease = (
   status: ReleaseStatus = { type: 'active', readyAtUtc: created },
   {
     createdAtUtc = created,
+    image,
     ...spec
-  }: Partial<FunctionRelease['spec']> & { createdAtUtc?: string } = {},
+  }: Partial<Omit<FunctionRelease['spec'], 'image'>> & {
+    createdAtUtc?: string
+    image?: Partial<FunctionRelease['spec']['image']>
+  } = {},
 ) => ({
   id: `${functionAppId}-release-${revisionNumber}`,
   functionAppId,
@@ -76,13 +85,14 @@ export const functionRelease = (
   createdAtUtc,
   status,
   spec: {
-    image: {
+    image: releaseImage({
       server: 'registry.example.com',
       name: `shop/${functionAppId}`,
       tag: `1.${revisionNumber}.0`,
       digest: null,
       pullSecretName: null,
-    },
+      ...image,
+    }),
     runtimeProtocolVersion: '1.0',
     configuration: { environmentVariables: {}, secretReferences: {} },
     resources: {

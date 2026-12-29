@@ -175,6 +175,8 @@ function Settings({
   const [openHandlers, setOpenHandlers] = useState<ReadonlySet<string>>(new Set())
   /** After the first try to save, a field that is still empty shows its problem too. */
   const [tried, setTried] = useState(false)
+  /** Whether the last save was a new attempt with the same settings. */
+  const [repeated, setRepeated] = useState(false)
 
   const profiles = profilesRead.resource ?? []
   const chosen = changed.compute && readCompute(changed.compute.to).profile
@@ -275,8 +277,10 @@ function Settings({
       ?.querySelector<HTMLElement>('[aria-invalid="true"], .setting-conflict button')
       ?.focus()
   }
-  const save = () => {
-    if (!dirty || mutation.busy || waiting) return
+  /** Without a change it sends the settings of a failed release again, which is a new attempt. */
+  const save = (repeat = false) => {
+    if (dirty === repeat || mutation.busy || waiting || accepted) return
+    setRepeated(repeat)
     if (conflicts.length || gone || Object.keys(problems).length) {
       showProblem()
       return
@@ -298,13 +302,21 @@ function Settings({
             signal,
           ),
         async (answer) => {
-          draft.accept(revisionNumber)
+          // The server keeps the release when the values are the same, for example 010 instead of 10. No newer
+          // release comes then, so the form must not wait for one.
+          const isNew = answer.revisionNumber > revisionNumber
+          if (isNew) draft.accept(revisionNumber)
+          else draft.discard()
           setTried(false)
           setOpenHandlers(new Set())
           await onSaved()
           if (origin.isCurrent())
             notifications.publish(
-              `The changes of ${app.name} are saved. Release ${answer.revisionNumber} starts now.`,
+              !isNew
+                ? `These are the settings that ${app.name} has already. Release ${answer.revisionNumber} stays, and no new one starts.`
+                : repeat
+                  ? `Release ${answer.revisionNumber} of ${app.name} starts now, with the settings of release ${revisionNumber}.`
+                  : `The changes of ${app.name} are saved. Release ${answer.revisionNumber} starts now.`,
             )
         },
       )
@@ -361,7 +373,10 @@ function Settings({
     <div className="ui-stack">
       {/* The notice above the sections already says that Git manages the function. */}
       {!mayWrite && !app.gitOps && <p>Your access does not allow changing these settings.</p>}
-      {accepted && <Notice>The changes are saved. This page is loading the new release.</Notice>}
+      {accepted && <Notice>The new release is saved. This page is loading it.</Notice>}
+      {repeated && !dirty && Boolean(mutation.error) && (
+        <Notice tone="error">{saveRefusal(mutation.error, true)}</Notice>
+      )}
       {release.status.type === 'failed' && !accepted && (
         <Notice announce={false}>
           Release {release.revisionNumber} did not start.{' '}
@@ -371,11 +386,18 @@ function Settings({
             : dirty
               ? `The form started with the settings of release ${release.revisionNumber}, and your changes are not saved yet.`
               : `These are the settings of release ${release.revisionNumber}.`}
-          {canConfigure && liveSettings && !showsLive && (
+          {canConfigure && (!dirty || (liveSettings && !showsLive)) && (
             <div className="row-actions function-restore">
-              <Button onClick={() => restore(liveSettings)}>
-                Use the settings of release {live}
-              </Button>
+              {!dirty && (
+                <Button disabled={mutation.busy || Boolean(waiting)} onClick={() => save(true)}>
+                  Try again
+                </Button>
+              )}
+              {liveSettings && !showsLive && (
+                <Button disabled={mutation.busy} onClick={() => restore(liveSettings)}>
+                  Use the settings of release {live}
+                </Button>
+              )}
             </div>
           )}
         </Notice>
