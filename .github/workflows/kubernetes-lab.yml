@@ -255,6 +255,10 @@ jobs:
         if: always() && matrix.lab
         run: ./infrastructure/kubernetes-lab/lab.sh audit-tests
 
+      - name: Reject leaked test containers without a lab
+        if: always() && matrix.profile == 'full' && !matrix.lab
+        run: ./infrastructure/kubernetes-lab/lab.sh audit-containers
+
       - name: Snapshot failed runner headroom
         if: failure()
         run: python3 scripts/quality_gate.py headroom --results-directory .artifacts/coverage/backend/raw --phase failed-run

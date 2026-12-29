@@ -54,11 +54,13 @@ public sealed class KubernetesLabCiContractTests
         // Every full-only step must use the shared output or the matrix, or nightly runs would skip it.
         Assert.DoesNotContain("if: github.event_name", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain("&& github.event_name", workflow, StringComparison.Ordinal);
+        // One lane runs the source, script and shell checks, so a wrong name here would skip them all.
+        Assert.Contains("CHECKS_LANE: ${{ matrix.lane == 'fast' }}\n", workflow, StringComparison.Ordinal);
         Assert.Contains("shell-tests --profile \"$GATE_PROFILE\"", workflow, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Github_workflow_checks_every_job_that_starts_a_lab()
+    public void Github_workflow_checks_every_job_of_a_full_run()
     {
         var workflow = ReadRepositoryFile(".github", "workflows", "kubernetes-lab.yml");
 
@@ -66,6 +68,7 @@ public sealed class KubernetesLabCiContractTests
                  {
                      "- name: Start and verify the full lab\n        if: matrix.lab\n",
                      "- name: Reject leaked test resources\n        if: always() && matrix.lab\n",
+                     "- name: Reject leaked test containers without a lab\n        if: always() && matrix.profile == 'full' && !matrix.lab\n",
                      "- name: Lab diagnostics\n        if: failure() && matrix.lab\n",
                      "- name: Export safe test evidence\n        if: always()\n",
                      "- name: Upload safe test evidence\n        if: always()\n",

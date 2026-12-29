@@ -416,7 +416,7 @@ unique per case; a different TenantId does not partition those indexes.
 
 Catalog mutations, schema/migration tests and database-wide processors use four explicit Global
 collections with a dedicated database per case. Their class assignments balance measured setup and
-case costs; global work has the same four-local/two-CI worker cap. Process environment mutation uses
+case costs; global work has the same cap of four workers. Process environment mutation uses
 an exclusive collection. `MongoIntegrationTestBase` starts with an empty database; isolated
 API/Mediator bases prepare an explicitly selected immutable schema profile. Profiles apply complete
 owner migration assemblies with the normal ordering and history, and cannot upgrade after creation.
@@ -699,7 +699,7 @@ a disjoint slice: `fast` (fast and feature Integration projects), `integration` 
 request runs `fast`, `integration` and three E2E shards on stub clusters. A full run, manual or nightly, runs `fast`,
 `integration`, `kubernetes`, `kubernetes-features` and two E2E shards with every scenario. Only its Kubernetes and
 E2E jobs need the lab. Each of them starts its own, checks it for leaked test resources and prints diagnostics
-after a failure. `--shard INDEX/COUNT` splits the E2E lane by whole test classes: it lists the suite,
+after a failure. `fast` and `integration` check the container runtime for leaked test containers. `--shard INDEX/COUNT` splits the E2E lane by whole test classes: it lists the suite,
 assigns classes deterministically by the approximate durations in
 `scripts/e2e_shard_weights.json`, which differ for stub clusters and the lab (weights only balance shards; unknown classes use the default),
 combines the class filter with the stub filter of the `pr` profile and fails unless the shard executed exactly its
