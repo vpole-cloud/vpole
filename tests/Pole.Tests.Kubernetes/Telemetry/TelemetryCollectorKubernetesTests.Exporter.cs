@@ -102,7 +102,8 @@ public sealed partial class TelemetryCollectorKubernetesTests
                     null,
                     "endpoint.py",
                     environment: new() { ["REDIRECTS"] = string.Join(',', redirects), ["REFUSED"] = WrongToken },
-                    labels: new() { ["app"] = name }),
+                    labels: new() { ["app"] = name },
+                    readyPort: 8081),
                 ct);
             foreach (var port in (int[])[8080, 8081])
                 await CreateServiceAsync(NamespaceName, $"{name}-{port}", new() { ["app"] = name }, port, [], null, ct);
@@ -434,8 +435,8 @@ public sealed partial class TelemetryCollectorKubernetesTests
             cell,
             cancellationToken: ct);
         await CreateScriptAsync(cell, "endpoint.py", ct);
-        var name = (await CreatePodAsync(cell, Pod("workload", Workload.Create(tenantId), "endpoint.py"), ct)).Metadata
-            .Name;
+        var pod = Pod("workload", Workload.Create(tenantId), "endpoint.py", readyPort: 8081);
+        var name = (await CreatePodAsync(cell, pod, ct)).Metadata.Name;
         await WaitForPodsAsync(cell, $"{PoleMetadataKeys.TenantId}={tenantId}", 1, ct);
         return await Kubernetes.CoreV1.ReadNamespacedPodAsync(name, cell, cancellationToken: ct);
     }
@@ -457,7 +458,8 @@ public sealed partial class TelemetryCollectorKubernetesTests
                 "endpoint.py",
                 node.Metadata.Name,
                 new Dictionary<string, string> { ["PORTS"] = MetadataPort.ToString(CultureInfo.InvariantCulture) },
-                new Dictionary<string, string> { ["app"] = "metadata" });
+                new Dictionary<string, string> { ["app"] = "metadata" },
+                MetadataPort);
             pod.Spec.HostNetwork = true;
             pod.Spec.TerminationGracePeriodSeconds = 10;
             pod.Spec.SecurityContext = null;
