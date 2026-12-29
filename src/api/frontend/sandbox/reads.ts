@@ -794,6 +794,23 @@ export const tenantReads = (
     '/backups',
   )
 
+  // Telemetry
+  const telemetry = `${v1}/telemetry/destinations`
+  api.on('GET', telemetry, (request) => ({
+    body: listing(request, listed.telemetry.destinations),
+  }))
+  byId(api, telemetry, known.telemetry.destinations)
+  byId(
+    api,
+    telemetry,
+    known.telemetry.destinations,
+    ({ id, usedBy }, request) => ({
+      visible: listing(request, known.telemetry.users[id]),
+      hiddenUsers: usedBy?.hiddenUsers ?? false,
+    }),
+    '/users',
+  )
+
   // Members
   // Their requests name the tenant in the path and send no tenant header.
   api.json('GET', `${v1}/tenants/${alpha.id}/members`, listed.members)
