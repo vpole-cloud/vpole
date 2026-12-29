@@ -1,0 +1,267 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import type {
+  FunctionHandler,
+  FunctionRelease,
+  HttpTrigger,
+  ReleaseStatus,
+  TimerTrigger,
+} from '../../src/modules/functions/types'
+import type { GitOpsStatus } from '../../src/data/gitOps'
+import type { FakePoleApi } from './fakePoleApi'
+import { auditPage, placement, type resourceGroup } from './resources'
+import { page } from './world'
+
+const created = '2026-11-01T09:00:00Z'
+const hour = 3600000
+type Group = Pick<ReturnType<typeof resourceGroup>, 'id' | 'defaultIsolationScopeId'>
+
+export const httpHandler = (name: string, trigger: Partial<HttpTrigger> = {}): FunctionHandler => ({
+  name,
+  maxConcurrencyPerInstance: 8,
+  trigger: {
+    type: 'http',
+    triggerId: `trigger-${name}`,
+    route: name,
+    methods: ['POST'],
+    exposure: 'Public',
+    ...trigger,
+  },
+})
+
+export const timerHandler = (
+  name: string,
+  cron: string,
+  trigger: Partial<TimerTrigger> = {},
+): FunctionHandler => ({
+  name,
+  maxConcurrencyPerInstance: 1,
+  trigger: {
+    type: 'timer',
+    triggerId: `trigger-${name}`,
+    cron,
+    timeZone: 'UTC',
+    concurrencyPolicy: 'Forbid',
+    misfirePolicy: 'Skip',
+    scheduleVersion: 1,
+    retry: { maxAttempts: 3, backoffSeconds: [30, 60] },
+    ...trigger,
+  },
+})
+
+/** One release of a function, as the server sends it. */
+export const functionRelease = (
+  functionAppId: string,
+  revisionNumber: number,
+  handlers: FunctionHandler[],
+  status: ReleaseStatus = { type: 'active', readyAtUtc: created },
+  {
+    createdAtUtc = created,
+    ...spec
+  }: Partial<FunctionRelease['spec']> & { createdAtUtc?: string } = {},
+) => ({
+  id: `${functionAppId}-release-${revisionNumber}`,
+  functionAppId,
+  revisionNumber,
+  createdAtUtc,
+  status,
+  spec: {
+    image: {
+      server: 'registry.example.com',
+      name: `shop/${functionAppId}`,
+      tag: `1.${revisionNumber}.0`,
+      digest: null,
+      pullSecretName: null,
+    },
+    runtimeProtocolVersion: '1.0',
+    configuration: { environmentVariables: {}, secretReferences: {} },
+    resources: {
+      requests: { cpuMillis: 100, memoryMi: 128 },
+      limits: { cpuMillis: 500, memoryMi: 512 },
+    },
+    scaling: {
+      minInstances: 0,
+      maxInstances: 5,
+      targetConcurrencyPerInstance: 4,
+      maxConcurrencyPerInstance: 8,
+      scaleDownDelaySeconds: 60,
+      activationTimeoutSeconds: 30,
+    },
+    handlers,
+    internetAccess: false,
+    ...spec,
+  },
+})
+export type Release = ReturnType<typeof functionRelease>
+
+/** A function with its releases, newest first; its status and live release follow from them. */
+export const functionApp = (
+  id: string,
+  group: Group,
+  releases: Release[],
+  changes: { name?: string; status?: string; gitOps?: GitOpsStatus | null } = {},
+) => {
+  const name = changes.name ?? id
+  const active = releases.find(({ status }) => status.type === 'active') ?? null
+  const pending =
+    releases.find(({ status }) => ['provisioning', 'ready'].includes(status.type)) ?? null
+  const counted = active ?? releases[0]
+  const count = (type: string) =>
+    counted.spec.handlers.filter(({ trigger }) => trigger.type === type).length
+  return {
+    id,
+    tenantId: 'tenant-a',
+    resourceGroupId: group.id,
+    placement: { resourceDeploymentId: `${id}-deployment`, runtimeCellId: 'cell-1' },
+    name,
+    functionRoute: name,
+    activeRevisionId: active?.id ?? null,
+    pendingRevisionId: pending?.id ?? null,
+    nextRevisionNumber: (releases[0]?.revisionNumber ?? 0) + 1,
+    desiredState: releases.length ? 'Enabled' : 'Prepared',
+    status:
+      changes.status ??
+      (!releases.length
+        ? 'Prepared'
+        : pending
+          ? active
+            ? 'Updating'
+            : 'Provisioning'
+          : active
+            ? 'Ready'
+            : 'Failed'),
+    admittedQuota: {
+      functionAppCount: 1,
+      totalCpuMillis: 500,
+      totalMemoryMi: 640,
+      workloadInstances: 5,
+    },
+    tags: [] as string[],
+    createdAtUtc: created,
+    updatedAtUtc: created,
+    gitOps: changes.gitOps ?? null,
+    handlerCounts: counted
+      ? {
+          revisionNumber: counted.revisionNumber,
+          isActive: counted === active,
+          http: count('http'),
+          timer: count('timer'),
+        }
+      : null,
+  }
+}
+export type FunctionAppFixture = ReturnType<typeof functionApp>
+
+export const functionDetails = (
+  app: FunctionAppFixture,
+  releases: Release[],
+  /** The setting of the installation; null when nobody set it. */
+  address: string | null = 'https://functions.example.com',
+) => ({
+  functionApp: app,
+  activeRevision: releases.find(({ id }) => id === app.activeRevisionId) ?? null,
+  pendingRevision: releases.find(({ id }) => id === app.pendingRevisionId) ?? null,
+  publicUrl: address && `${address}/functions/${app.functionRoute}`,
+})
+
+/** What one handler did in the hour that began `hoursAgo` full hours before the current one. */
+export const usageBucket = (
+  release: Release,
+  handler: FunctionHandler,
+  hoursAgo: number,
+  counts: { invocations: number; failed?: number; retried?: number; skipped?: number },
+) => {
+  const { invocations, failed = 0, retried = 0, skipped = 0 } = counts
+  const attempts = invocations + retried
+  return {
+    hourUtc: new Date((Math.floor(Date.now() / hour) - hoursAgo) * hour).toISOString(),
+    revisionId: release.id,
+    triggerId: handler.trigger.triggerId,
+    handlerName: handler.name,
+    triggerKind: handler.trigger.type === 'http' ? 'Http' : 'Timer',
+    invocationCount: invocations,
+    attemptCount: attempts,
+    succeededAttemptCount: attempts - failed,
+    failedAttemptCount: failed,
+    skippedCount: skipped,
+    executionDurationMilliseconds: attempts * 40,
+  }
+}
+
+/** The four handlers of the mockup. */
+export const shopHandlers = {
+  create: httpHandler('create-order', { route: 'orders' }),
+  status: httpHandler('order-status', { route: 'orders/{id}', methods: ['GET'] }),
+  stock: timerHandler('sync-stock', '0 * * * *'),
+  report: timerHandler('nightly-report', '0 3 * * *'),
+}
+
+/** A day of `shopHandlers`: quiet at night, with failures in a few hours. */
+export const shopUsage = (release: Release) => {
+  const calls = [
+    42, 30, 18, 12, 9, 16, 14, 36, 72, 110, 130, 142, 143, 150, 160, 151, 132, 118, 110, 124, 132,
+    125, 88, 60,
+  ]
+  const failed: Record<number, number> = { 5: 5, 9: 5, 12: 4, 15: 11, 16: 4, 21: 6 }
+  return calls.flatMap((invocations, index) => {
+    const ago = 23 - index
+    const reads = Math.floor(invocations / 8)
+    return [
+      usageBucket(release, shopHandlers.create, ago, {
+        invocations: invocations - reads,
+        failed: failed[index],
+      }),
+      usageBucket(release, shopHandlers.status, ago, { invocations: reads }),
+      usageBucket(release, shopHandlers.stock, ago, {
+        invocations: 1,
+        // The first attempt failed, and the second one succeeded.
+        ...(index === 9 && { retried: 1, failed: 1 }),
+      }),
+      ...(index === 11
+        ? [
+            usageBucket(release, shopHandlers.report, ago, {
+              invocations: 1,
+              retried: 2,
+              failed: 3,
+            }),
+          ]
+        : []),
+    ]
+  })
+}
+
+/**
+ * Declares what the pages of one function read. The fake reads `state` for each answer, so a test can change it
+ * while a page is open.
+ */
+export const functionPages = (
+  api: FakePoleApi,
+  group: ReturnType<typeof resourceGroup>,
+  state: {
+    app: FunctionAppFixture
+    releases: Release[]
+    address?: string | null
+    usage?: ReturnType<typeof usageBucket>[]
+    deployment?: Record<string, unknown>
+    connections?: unknown[]
+  },
+) => {
+  const root = `/api/v1/function-apps/${state.app.id}`
+  api.on('GET', '/api/v1/function-apps', (request) => ({ body: page(request, [state.app]) }))
+  api.on('GET', root, () => ({ body: functionDetails(state.app, state.releases, state.address) }))
+  api.on('GET', `${root}/revisions`, () => ({ body: state.releases }))
+  api.on('GET', `${root}/usage`, () => ({
+    body: { aggregatedThroughUtc: null, buckets: state.usage ?? [] },
+  }))
+  api.on('GET', '/api/v1/resource-deployments', () => ({
+    body: [placement(state.app.id, group, state.deployment)],
+  }))
+  api.on('GET', '/api/v1/resource-groups', (request) => ({ body: page(request, [group]) }))
+  api.json('GET', `/api/v1/resource-groups/${group.id}`, group)
+  api.on('GET', `/api/v1/resource-groups/${group.id}/connections`, (request) => ({
+    body: page(request, state.connections ?? []),
+  }))
+  api.json('GET', '/api/v1/audit-records/resource', auditPage([]))
+  return { state, address: `/functions/${state.app.id}` }
+}

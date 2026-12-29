@@ -81,6 +81,10 @@
   --color-attention: #ad3420;
   --color-attention-surface: #ffeeea;
 
+  /* The parts of a chart, always with a legend and the same numbers as text. */
+  --color-chart-succeeded: #3f78b5;
+  --color-chart-failed: #d8563b;
+
   /* An instance that runs, starts or has a problem. The tiles look the same in both themes. */
   --color-tile-text: #122641;
   --color-tile-ready: #79d7c4;
@@ -132,6 +136,9 @@
   --color-updating: #a9cdf5;
   --color-attention: #ff9d89;
   --color-attention-surface: #3b2632;
+
+  --color-chart-succeeded: #5b93cf;
+  --color-chart-failed: #e2674c;
 
   --color-sidebar: #0f1f36;
 }

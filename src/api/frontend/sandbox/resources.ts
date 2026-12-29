@@ -8,6 +8,15 @@ import {
   backupOperation,
   backupPolicy,
 } from '../ui-tests/support/backups'
+import {
+  functionApp,
+  functionRelease,
+  httpHandler,
+  shopHandlers,
+  shopUsage,
+  timerHandler,
+  type Release,
+} from '../ui-tests/support/functions'
 import { gitOpsSource } from '../ui-tests/support/gitops'
 import { invitation, member } from '../ui-tests/support/members'
 import {
@@ -435,7 +444,115 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
   }
   const storefront = services[2]
   const checkoutDatabase = postgres.find((item) => item.id === 'pg-checkout')!
+  const functionOf = (
+    id: string,
+    releases: Release[],
+    {
+      usage = [],
+      ...changes
+    }: Parameters<typeof functionApp>[3] & {
+      usage?: ReturnType<typeof shopUsage>
+    } = {},
+  ) => {
+    const app = functionApp(id, applications, releases, changes)
+    return {
+      id,
+      name: app.name,
+      resourceGroupId: applications.id,
+      placement: at(id, applications),
+      app,
+      releases,
+      usage,
+    }
+  }
+  const agoUtc = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString()
+  const readyAtUtc = agoUtc(48)
+  const shopJobs = functionRelease(
+    'fn-shop-jobs',
+    4,
+    Object.values(shopHandlers),
+    { type: 'active', readyAtUtc },
+    {
+      createdAtUtc: readyAtUtc,
+      configuration: {
+        environmentVariables: { LOG_LEVEL: 'info' },
+        secretReferences: {
+          ORDERS_PASSWORD: { secretId: 'secret-db', key: 'DATABASE_PASSWORD' },
+        },
+      },
+    },
+  )
+  const functions = [
+    functionOf('fn-shop-jobs', [shopJobs], { name: 'shop-jobs', usage: shopUsage(shopJobs) }),
+    // The update failed, and the release before it stays live.
+    functionOf(
+      'fn-webhooks',
+      [
+        functionRelease(
+          'fn-webhooks',
+          5,
+          [httpHandler('payment-event')],
+          {
+            type: 'failed',
+            failure: {
+              code: 'agent-metadata',
+              message: 'The container does not define the handler "payment-event".',
+            },
+          },
+          { createdAtUtc: agoUtc(3) },
+        ),
+        functionRelease('fn-webhooks', 4, [
+          httpHandler('payment'),
+          httpHandler('cache-reset', { exposure: 'Internal' }),
+        ]),
+      ],
+      { name: 'webhooks' },
+    ),
+    functionOf(
+      'fn-invoice-mail',
+      [
+        functionRelease('fn-invoice-mail', 3, [timerHandler('send-invoices', '30 6 * * 1-5')], {
+          type: 'provisioning',
+          startFailures: null,
+        }),
+        functionRelease('fn-invoice-mail', 2, [timerHandler('send-invoices', '0 6 * * 1-5')]),
+      ],
+      { name: 'invoice-mail', gitOps: payments.gitOps },
+    ),
+    functionOf(
+      'fn-image-resize',
+      [
+        functionRelease('fn-image-resize', 1, [httpHandler('resize')], {
+          type: 'failed',
+          failure: {
+            code: 'start-retries-exhausted',
+            message: 'The container exited before it answered. Exit code 1.',
+          },
+        }),
+      ],
+      { name: 'image-resize' },
+    ),
+    functionOf('fn-nightly-jobs', [], { name: 'nightly-jobs' }),
+    ...more(count(30), (number) =>
+      functionOf(
+        `fn-task-${number}`,
+        [functionRelease(`fn-task-${number}`, 1, [timerHandler('run', '*/15 * * * *')])],
+        { name: `task-${number}` },
+      ),
+    ),
+  ]
   const connections = [
+    {
+      ...connectionOf(checkout, 'pole/postgresql', checkoutDatabase),
+      id: 'connection-shop-jobs',
+      name: 'shop-jobs-orders',
+      source: {
+        resourceType: 'pole/function-app',
+        resourceId: functions[0].id,
+        name: functions[0].name,
+        resourceGroupId: functions[0].resourceGroupId,
+      },
+    },
     connectionOf(checkout, 'pole/postgresql', checkoutDatabase),
     connectionOf(checkout, 'pole/redis', redis[0]),
     connectionOf(checkout, 'pole/postgresql', postgres[0]),
@@ -757,6 +874,7 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
   return {
     groups,
     services,
+    functions,
     postgres,
     redis,
     seaweedFS,
@@ -793,6 +911,7 @@ export const deployedResources = (resources: SandboxResources) => [
   })),
   ...(
     [
+      ['pole/function-app', resources.functions],
       ['pole/postgresql', resources.postgres],
       ['pole/redis', resources.redis],
       ['pole/seaweedfs', resources.seaweedFS],

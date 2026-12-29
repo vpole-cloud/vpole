@@ -14,6 +14,7 @@ import {
   storageModule,
 } from './platform/PlatformModules'
 import { webServicesModule } from './web-services/WebServicesModule'
+import { functionsModule } from './functions/FunctionsModule'
 import { postgresModule } from './postgres/PostgresModule'
 import { seaweedFSModule } from './seaweedfs/SeaweedFSModule'
 import { redisModule } from './redis/RedisModule'
@@ -26,6 +27,7 @@ export const appRegistry = createAppRegistry([
   tenantsModule,
   resourceGroupsModule,
   webServicesModule,
+  functionsModule,
   postgresModule,
   redisModule,
   seaweedFSModule,

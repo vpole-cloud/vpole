@@ -46,6 +46,13 @@ export const ApplicationIcon = icon(
     <path d="M3.5 9h17M7 6.8h.01M9.5 6.8h.01" />
   </>,
 )
+export const FunctionIcon = icon(<path d="M13 3.5 5.5 13.5h6L11 20.5l7.5-10h-6z" />)
+export const ClockIcon = icon(
+  <>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5V12l3 2" />
+  </>,
+)
 export const KeyIcon = icon(
   <>
     <circle cx="8" cy="15.5" r="4" />

@@ -1,0 +1,178 @@
+.function-handlers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.function-handlers > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(120px, auto);
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding-block: var(--space-3);
+}
+.function-handlers > li + li {
+  border-top: 1px solid var(--color-line);
+}
+.function-handlers__icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--corner-inner);
+  background: var(--color-selected);
+}
+.function-handlers__trigger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+  color: var(--color-text-soft);
+}
+.function-handlers__trigger > * {
+  min-width: 0;
+}
+.function-handlers__methods {
+  font-weight: 500;
+}
+.function-handlers__exposure {
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner-inner);
+}
+.function-handlers__usage {
+  display: grid;
+}
+.function-handlers__usage span {
+  color: var(--color-text-soft);
+}
+.function-text,
+.function-message {
+  overflow-wrap: anywhere;
+}
+.function-message {
+  margin: var(--space-2) 0 0;
+  white-space: pre-wrap;
+}
+
+.attempts-legend {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-text-soft);
+}
+.attempts-legend li::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: var(--space-2);
+  border-radius: var(--corner-inner);
+  background: var(--color-chart-succeeded);
+}
+.attempts-legend .attempts-legend__failed::before {
+  background: var(--color-chart-failed);
+}
+.attempts-chart {
+  position: relative;
+  height: 140px;
+  margin: var(--space-3) 0 calc(var(--space-6) + var(--space-3)) 48px;
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
+}
+.attempts-chart__line {
+  position: absolute;
+  inset-inline: 0;
+  border-top: 1px solid var(--color-line);
+}
+.attempts-chart__line > span {
+  position: absolute;
+  right: 100%;
+  padding-right: var(--space-2);
+  transform: translateY(-50%);
+  font-variant-numeric: tabular-nums;
+}
+.attempts-chart__columns {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+}
+.attempts-chart__column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.attempts-chart__succeeded,
+.attempts-chart__failed {
+  width: min(24px, 100% - 2px);
+  min-height: 2px;
+  background: var(--color-chart-succeeded);
+}
+.attempts-chart__failed {
+  background: var(--color-chart-failed);
+}
+.attempts-chart__column > :first-child {
+  border-radius: var(--corner-inner) var(--corner-inner) 0 0;
+}
+.attempts-chart__column:hover > :not(.attempts-chart__hour) {
+  opacity: 0.75;
+}
+.attempts-chart__hour {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  white-space: nowrap;
+}
+.attempts-chart__tip {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  margin-inline: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--corner-inner);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.attempts-chart__tip strong {
+  color: var(--color-text);
+}
+.attempts-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+.attempts-footer p {
+  flex: 1 1 280px;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .function-handlers > li {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .function-handlers__usage {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+    grid-column: 2;
+  }
+}
+
+/* A small line that belongs to the value above it. */
+.field__hint.function-note {
+  margin: 0;
+  font-weight: 400;
+}

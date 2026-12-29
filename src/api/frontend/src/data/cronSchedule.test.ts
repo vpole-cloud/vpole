@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, it } from 'vitest'
-import { lastPlannedTime } from './cronSchedule'
+import { lastPlannedTime, nextPlannedTime } from './cronSchedule'
 
 const last = (schedule: string, now: string) => {
   const time = lastPlannedTime(schedule, Date.parse(now))
@@ -35,4 +35,21 @@ it.each(['', '0 3 * *', '0 3 * * * *', '60 * * * *', '20-10 * * * *', '1,,2 * * 
 
 it('says nothing about a date that does not exist', () => {
   expect(last('0 0 31 2 *', '2026-07-18T00:00:00Z')).toBeUndefined()
+})
+
+it.each([
+  ['0 3 * * *', '2026-07-18T03:00:00Z', '2026-07-19T03:00'],
+  ['0 3 * * *', '2026-07-18T02:59:59Z', '2026-07-18T03:00'],
+  ['*/15 * * * *', '2026-07-18T23:50:00Z', '2026-07-19T00:00'],
+  // Either the 21st or a Monday, which is the 20th.
+  ['0 9 21 * 1', '2026-07-19T00:00:00Z', '2026-07-20T09:00'],
+  ['0 9 * * 7', '2026-07-18T00:00:00Z', '2026-07-19T09:00'],
+  ['0 0 29 2 *', '2026-07-18T00:00:00Z', '2028-02-29T00:00'],
+])('finds the next planned time of %s after %s', (schedule, now, expected) => {
+  const time = nextPlannedTime(schedule, Date.parse(now))
+  expect(new Date(time!).toISOString().slice(0, 16)).toBe(expected)
+})
+
+it.each(['0 0 31 2 *', '60 * * * *', ''])('names no next time for "%s"', (schedule) => {
+  expect(nextPlannedTime(schedule, Date.parse('2026-07-18T00:00:00Z'))).toBeUndefined()
 })

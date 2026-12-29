@@ -89,6 +89,7 @@ const resources = sandboxResources({ content: 'typical', deployments: 'healthy' 
 const examples: Record<string, string> = {
   'pole/resource-group': resources.groups[0].id,
   'pole/web-service': resources.services[0].id,
+  'pole/function-app': resources.functions[0].id,
   'pole/postgresql': resources.postgres[0].id,
   'pole/redis': resources.redis[0].id,
   'pole/seaweedfs': resources.seaweedFS[0].id,
@@ -218,7 +219,8 @@ test('every create form opens with its choices', async ({ page }) => {
   test.setTimeout(90_000)
   await page.goto('/')
   const { views, resourceTypes } = await catalog(page)
-  for (const { id, viewId } of resourceTypes) {
+  // The console cannot create a function yet (#534).
+  for (const { id, viewId } of resourceTypes.filter(({ id }) => id !== 'pole/function-app')) {
     await page.goto(`${views.find((view) => view.id === viewId)!.path}/new`)
     await expectLoaded(page, `create ${id}`)
     await expectReadableInBothThemes(page, `create ${id}`)

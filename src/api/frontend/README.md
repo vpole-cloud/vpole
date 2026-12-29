@@ -391,6 +391,20 @@ draft survives a look at another section, and leaving the service with a draft a
 A created service opens on its page, one built from Git on its deployments. `Deployed` reports reconciliation, not
 observed application readiness, so the page of a service says "Ready" only from a fresh observation.
 
+Functions have a list and one page per function (`pole/function-app`) with the sections Overview and Activity. The
+console calls a revision of a function a release. `modules/functions` holds:
+
+- `model.ts`: the words for a state and a failure, and the sums of the usage. A function is "Ready" again after a
+  failed update, so only its newest release tells about the failure. The server counts failed attempts, not failed
+  runs, and the page says so.
+- `cronText.ts`: a schedule in words, or nothing when the words could be wrong. `data/cronSchedule.ts` finds the last
+  and the next planned time. A schedule works in its own zone, and the page names that zone.
+- `AttemptsChart.tsx`: the attempts of 24 hours as columns, with the same numbers as a table.
+
+Functions have no realtime topic, so an open page asks the server again. The message of a failure can come from the
+code of the tenant: show it as plain text. The API returns the public address only when the installation has one;
+without it the page shows the path and says who can set the address.
+
 Resource groups have a list, a creation page and one page per group (`pole/resource-group`) with the sections
 Overview, Resources, Isolation, Configuration and Activity. `modules/resource-groups` holds:
 

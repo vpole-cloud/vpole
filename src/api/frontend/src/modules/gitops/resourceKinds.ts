@@ -18,7 +18,7 @@ const manifestKinds: Record<string, Kind> = {
   PostgresCluster: { label: { type: 'pole/postgresql' } },
   RedisService: { label: { type: 'pole/redis' } },
   SeaweedFSService: { label: { type: 'pole/seaweedfs' } },
-  FunctionApp: { label: 'Function app' },
+  FunctionApp: { label: { type: 'pole/function-app' } },
   ResourceConnection: { label: 'Connection' },
   DomainZone: { label: 'Domain zone' },
   HostnameBinding: { label: 'Hostname' },

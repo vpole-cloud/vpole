@@ -18,6 +18,7 @@ import {
   runtimeCell,
   storageProfile,
 } from '../ui-tests/support/resources'
+import { functionDetails } from '../ui-tests/support/functions'
 import { member } from '../ui-tests/support/members'
 import { runtimeDiagnostics, runtimeInstance, runtimeLogStream } from '../ui-tests/support/runtime'
 import { seaweedFSStorageProfile } from '../ui-tests/support/seaweedfs'
@@ -413,6 +414,24 @@ export const tenantReads = (
       'StreamEnded',
     ),
   }))
+
+  // Functions
+  const functions = `${v1}/function-apps`
+  api.on('GET', functions, (request) => ({
+    body: listing(
+      request,
+      listed.functions.map(({ app }) => app),
+    ),
+  }))
+  byId(api, functions, known.functions, ({ app, releases }) => functionDetails(app, releases))
+  byId(api, functions, known.functions, ({ releases }) => releases, '/revisions')
+  byId(
+    api,
+    functions,
+    known.functions,
+    ({ usage }) => ({ aggregatedThroughUtc: usage.length ? now : null, buckets: usage }),
+    '/usage',
+  )
 
   // Web services
   const services = `${v1}/web-services`
