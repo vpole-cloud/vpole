@@ -83,7 +83,7 @@ The state of the telemetry does not change the status of the service.
 - The name, the group and the isolation scope of a destination cannot be changed later.
 - A destination that a service or a group uses cannot be deleted. Its page shows where it is used,
   and says when some of these places are in groups that you cannot see.
-- The page of a function app does not show its telemetry. It follows the default of its group.
+- The page of a function does not show its telemetry. It follows the default of its group.
 - The default of a group cannot be declared in Git.
 - Git cannot declare the telemetry of a service that has a choice made in the console. Set it back to
   **Default of the group** first.
