@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Declarations;
 using Pole.Features.Functions.Application.Endpoints;
@@ -30,6 +31,23 @@ public sealed class FunctionDriftTests(
     MongoReplicaSetFixture fixture
 ) : DeclarativePipelineTestBase(fixture)
 {
+    private Func<ResourceDeploymentSetApplyRequest, IClientSessionHandle, ResourceDeploymentSetMutationOutcome,
+        Task<ResourceDeploymentSetMutationOutcome>>? afterApply;
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        var apply = services.Last(item => item.ServiceType == typeof(RequestResourceDeploymentSetApply))
+            .ImplementationFactory!;
+        services.AddScoped<RequestResourceDeploymentSetApply>(provider => async (
+            request, session,
+            ct) =>
+        {
+            var result = await ((RequestResourceDeploymentSetApply)apply(provider))(request, session, ct);
+            return afterApply is null ? result : await afterApply(request, session, result);
+        });
+    }
+
     [Fact]
     public async Task FunctionSameShaRepairsManagedFieldsThenNoOpsWithoutNewRevisionOrTriggerIdentity()
     {
@@ -127,6 +145,7 @@ public sealed class FunctionDriftTests(
                     10,
                     new HttpFunctionTriggerRequest("hello", ["GET"], FunctionExposure.Internal)),
             ]);
+        Services.ActAs(Data.User);
         var updated = await ActivatorUtilities.CreateInstance<UpdateFunctionAppHandler>(Services)
             .HandleAsync(
                 new UpdateFunctionAppRequest(
@@ -360,41 +379,20 @@ public sealed class FunctionDriftTests(
     {
         await SeedFunctionPlanningCatalog();
         var called = false;
-        var original = Services.GetRequiredService<RequestResourceDeploymentSetApply>();
-        RequestResourceDeploymentSetApply rejectAfterApply = async (
+        afterApply = async (
             request, session,
-            ct) =>
+            applied) =>
         {
-            var result = await original(request, session, ct);
-            Assert.IsType<MutatedResourceDeployments>(result.Value);
-            var app = await FunctionApps.Find(session, item => item.Id == request.ResourceId).SingleAsync(ct);
+            Assert.IsType<MutatedResourceDeployments>(applied.Value);
+            var app = await FunctionApps.Find(session, item => item.Id == request.ResourceId).SingleAsync();
             Assert.NotNull(app.PendingRevisionId);
-            Assert.Equal(
-                1,
-                await FunctionRevisions.CountDocumentsAsync(
-                    session,
-                    item => item.FunctionAppId == app.Id,
-                    cancellationToken: ct));
+            Assert.Equal(1, await FunctionRevisions.CountDocumentsAsync(session, item => item.FunctionAppId == app.Id));
             called = true;
             return new ResourceDeploymentMutationError(
                 new ResourceDeploymentPlacementUnavailable(request.ResourceId, app.Placement.ResourceDeploymentId));
         };
-        var providers = Services.GetServices<IDeclarativeResourceProvider>().ToArray();
-        var provider = providers.Single(item => item.Kind == "FunctionApp");
-        var executionType = provider.GetType()
-            .Assembly
-            .GetType(
-                "Pole.Features.Functions.Application.Declarations.FunctionDeclarationExecution",
-                throwOnError: true)!;
-        var execution = ActivatorUtilities.CreateInstance(Services, executionType, rejectAfterApply);
-        var failing = (IDeclarativeResourceProvider)ActivatorUtilities.CreateInstance(
-            Services,
-            provider.GetType(),
-            execution);
-        var registry = new DeclarativeProviderRegistry(
-            providers.Select(item => item.Kind == "FunctionApp" ? failing : item));
-        var result = await new RepositoryPipelineDriver(Services, Fixture, Data, repository, customProviders: registry)
-            .SubmitAsync(new GitSourceIdentity(Data.TenantId, source), FunctionSnapshot());
+        var result = await Apply(FunctionSnapshot());
+        afterApply = null;
         Assert.True(called);
         Assert.Equal(RepositoryPipelineStatus.Blocked, result.Status);
         var prepared = await CurrentFunction();

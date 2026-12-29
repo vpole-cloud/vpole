@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Pole.Features.DeploymentTargets.Application.Endpoints;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.GitOps.Application.Endpoints.Sources.Previews;
 using Pole.Features.Telemetry.Application.Common;

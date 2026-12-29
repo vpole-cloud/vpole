@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Domain;

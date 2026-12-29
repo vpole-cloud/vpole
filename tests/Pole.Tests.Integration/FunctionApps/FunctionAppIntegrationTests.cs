@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Pole.Features.Audit.Domain;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Endpoints;
 using Pole.Features.Functions.Application.Lifecycle;
@@ -28,6 +29,12 @@ public sealed class FunctionAppIntegrationTests(
     MongoReplicaSetFixture fixture
 ) : MediatorIntegrationTestBase(fixture)
 {
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        Services.ActAs(Data.User);
+    }
+
     [Fact]
     public async Task Latest_accepted_configuration_survives_failed_runtime_and_cleared_pointers()
     {

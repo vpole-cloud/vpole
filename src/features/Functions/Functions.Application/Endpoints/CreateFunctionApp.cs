@@ -15,6 +15,7 @@ using Pole.Features.ComputeProfiles.Contracts.HttpMapping;
 using Pole.Features.Core.Multitenancy;
 using Pole.Features.DeploymentTargets.Contracts;
 using Pole.Features.DeploymentTargets.Contracts.HttpMapping;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.FunctionApps;
 using Pole.Features.Functions.Domain;
@@ -101,7 +102,7 @@ public sealed record FunctionRevisionRequest(
     FunctionScalingPolicy Scaling,
     ImmutableList<FunctionHandlerRequest> Handlers,
     bool InternetAccess = false
-)
+) : IFunctionSpecValues
 {
     public FunctionRevisionSpecInput ToDomain() => new(
         new FunctionImage(Image.Server, Image.Name, Image.Tag, Digest: null, PullSecretName: null),
@@ -109,60 +110,9 @@ public sealed record FunctionRevisionRequest(
         Configuration,
         Resources,
         Scaling,
-        Handlers.Select(handler => new FunctionHandlerSpec(
-                handler.Name,
-                handler.MaxConcurrencyPerInstance,
-                handler.Trigger switch
-                {
-                    HttpFunctionTriggerRequest http => new HttpFunctionTriggerSpec(
-                        TriggerId: "",
-                        http.Route,
-                        http.Methods
-                            .Select(method => method.ToUpperInvariant())
-                            .ToImmutableHashSet(StringComparer.Ordinal),
-                        http.Exposure),
-                    TimerFunctionTriggerRequest timer => new TimerFunctionTriggerSpec(
-                        TriggerId: "",
-                        timer.Cron,
-                        "UTC",
-                        timer.ConcurrencyPolicy,
-                        timer.MisfirePolicy,
-                        ScheduleVersion: 1,
-                        timer.Retry),
-                }))
-            .ToImmutableList(),
+        Handlers.ToDomain(),
         InternetAccess);
 }
-
-public sealed record FunctionImageRequest(
-    string Server,
-    string Name,
-    string Tag
-);
-
-public sealed record FunctionHandlerRequest(
-    string Name,
-    int MaxConcurrencyPerInstance,
-    FunctionTriggerRequest Trigger
-);
-
-[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
-[JsonDerivedType(typeof(HttpFunctionTriggerRequest), "http")]
-[JsonDerivedType(typeof(TimerFunctionTriggerRequest), "timer")]
-public closed record FunctionTriggerRequest;
-
-public sealed record HttpFunctionTriggerRequest(
-    string Route,
-    ImmutableHashSet<string> Methods,
-    FunctionExposure Exposure
-) : FunctionTriggerRequest;
-
-public sealed record TimerFunctionTriggerRequest(
-    string Cron,
-    TimerConcurrencyPolicy ConcurrencyPolicy,
-    TimerMisfirePolicy MisfirePolicy,
-    FunctionRetryPolicy Retry
-) : FunctionTriggerRequest;
 
 public sealed record CreateFunctionAppResponse(
     string FunctionAppId,
@@ -366,88 +316,7 @@ public sealed class FunctionRevisionSpecInputValidator : AbstractValidator<Funct
 {
     public FunctionRevisionSpecInputValidator()
     {
-        RuleFor(spec => spec.Image).NotNull().SetValidator(new FunctionImageRequestValidator());
+        this.FunctionSpecRules();
         RuleFor(spec => spec.Configuration).NotNull().SetValidator(new FunctionConfigurationValidator());
-        RuleFor(spec => spec.Resources).NotNull().SetValidator(new FunctionResourcesValidator());
-        RuleFor(spec => spec.Scaling).NotNull().SetValidator(new FunctionScalingPolicyValidator());
-        RuleFor(spec => spec.Handlers).NotNull().NotEmpty();
-        When(
-            spec => spec.Handlers is not null,
-            () =>
-            {
-                RuleFor(spec => spec.Handlers)
-                    .Must(handlers =>
-                        handlers.Select(handler => handler?.Name).Distinct(StringComparer.Ordinal).Count() ==
-                        handlers.Count)
-                    .WithMessage("Handler names must be unique.");
-                RuleForEach(spec => spec.Handlers).NotNull().SetValidator(new FunctionHandlerSpecValidator());
-                RuleFor(spec => spec.Handlers)
-                    .Must(HaveNoOverlappingHttpRoutes)
-                    .WithMessage("HTTP handler routes and methods must not overlap.");
-            });
-        When(
-            spec => spec.Handlers is not null && spec.Scaling is not null,
-            () =>
-            {
-                RuleFor(spec => spec)
-                    .Must(spec => spec.Handlers.All(handler => handler is not null &&
-                        handler.MaxConcurrencyPerInstance <= spec.Scaling.MaxConcurrencyPerInstance))
-                    .WithMessage("Handler concurrency cannot exceed app concurrency.");
-            });
-    }
-
-    private static bool HaveNoOverlappingHttpRoutes(ImmutableList<FunctionHandlerRequest> handlers)
-    {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        return handlers.Where(handler => handler?.Trigger is HttpFunctionTriggerRequest)
-            .SelectMany(handler =>
-            {
-                var trigger = (HttpFunctionTriggerRequest)handler.Trigger;
-                return trigger.Methods?.Select(method =>
-                    $"{FunctionTriggerRules.CanonicalizeRoute(trigger.Route)}:{method}") ?? [];
-            })
-            .All(seen.Add);
-    }
-}
-
-public sealed class FunctionImageRequestValidator : AbstractValidator<FunctionImageRequest>
-{
-    public FunctionImageRequestValidator()
-    {
-        RuleFor(image => image.Server).NotEmpty();
-        RuleFor(image => image.Name).NotEmpty();
-        RuleFor(image => image.Tag).NotEmpty();
-    }
-}
-
-public sealed class FunctionHandlerSpecValidator : AbstractValidator<FunctionHandlerRequest>
-{
-    public FunctionHandlerSpecValidator()
-    {
-        RuleFor(handler => handler.Name).NotEmpty().Matches("^[a-z][a-z0-9-]{0,62}$");
-        RuleFor(handler => handler.MaxConcurrencyPerInstance).GreaterThan(0);
-        RuleFor(handler => handler)
-            .Custom((handler, context) =>
-            {
-                switch (handler.Trigger)
-                {
-                    case HttpFunctionTriggerRequest http when !FunctionTriggerRules.IsValidHttpRoute(http.Route) ||
-                        http.Methods is null || http.Methods.Count == 0 || http.Methods.Any(method =>
-                            !FunctionTriggerRules.AllowedHttpMethods.Contains(method)):
-                        context.AddFailure(
-                            nameof(handler.Trigger),
-                            "HTTP route and at least one supported method are required.");
-                        break;
-                    case TimerFunctionTriggerRequest timer when !FunctionCronExpression.IsValid(timer.Cron) ||
-                        timer.Retry is null || timer.Retry.MaxAttempts is <= 0 or > 10 ||
-                        timer.Retry.BackoffSeconds is null ||
-                        timer.Retry.BackoffSeconds.Any(delay => delay is < 0 or > 86400):
-                        context.AddFailure(nameof(handler.Trigger), "Timer trigger requires cron and retry attempts.");
-                        break;
-                    case null:
-                        context.AddFailure(nameof(handler.Trigger), "Trigger is required.");
-                        break;
-                }
-            });
     }
 }

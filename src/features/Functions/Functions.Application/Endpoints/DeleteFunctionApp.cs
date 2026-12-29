@@ -86,7 +86,8 @@ public sealed class DeleteFunctionAppHandler(
     ApplyFunctionAppDeletion deleteWorkflow,
     LoadExactResourceDeploymentRuntimePlacement loadDeploymentPlacement,
     IQuotaAdmissionExecutor quotaAdmissionExecutor,
-    IGitOpsMutations git
+    IGitOpsMutations git,
+    AppendTenantAuditRecord appendAuditRecord
 ) : IMediatorOutcomeHandler<DeleteFunctionAppRequest, DeleteFunctionAppOutcome>
 {
     public Task<DeleteFunctionAppOutcome> HandleAsync(
@@ -144,8 +145,7 @@ public sealed class DeleteFunctionAppHandler(
                                 app.Placement.ResourceDeploymentId,
                                 deployment.DeploymentRevision,
                                 new ComputeProfileReference(deployment.Compute.ComputeProfileId),
-                                ResourceRevision: app.NextRevisionNumber),
-                            FunctionAudit.User(request.User)),
+                                ResourceRevision: app.NextRevisionNumber)),
                         transaction.Session,
                         ct);
                     if (deleted is FunctionSecretBindingRemovalRequired bindings)
@@ -157,6 +157,10 @@ public sealed class DeleteFunctionAppHandler(
                     if (deleted is ResourceDeploymentMutationError deploymentError)
                         return transaction.Abort(new DeleteFunctionAppError(deploymentError));
 
+                    await appendAuditRecord(
+                        FunctionAudit.Record(app, FunctionAudit.DeletionRequested, FunctionAudit.User(request.User)),
+                        transaction.Session,
+                        ct);
                     return transaction.Commit(new DeleteFunctionAppResponse(app.Id));
                 }),
             cancellationToken: cancellationToken);

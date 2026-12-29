@@ -11,7 +11,9 @@ using Pole.Features.Secrets.Contracts;
 
 namespace Pole.Features.Functions.Application.Lifecycle;
 
-public sealed record FunctionAppDeletionApplied;
+public sealed record FunctionAppDeletionApplied(
+    PlacementSummaryDto Placement
+);
 
 public sealed record FunctionSecretBindingRemovalRequired(
     string FunctionAppId
@@ -27,8 +29,6 @@ public union ApplyFunctionAppDeletionOutcome(
 public sealed record ApplyFunctionAppDeletionRequest(
     FunctionApp Current,
     ResourceDeploymentExactMutationRequest Deployment,
-    AuditActor Actor,
-    GitLifecycleAuthority? Lifecycle = null,
     IReadOnlyList<ResourceConnectionPlanningVersion>? ReviewedConnections = null
 );
 
@@ -37,13 +37,12 @@ public delegate Task<ApplyFunctionAppDeletionOutcome> ApplyFunctionAppDeletion(
     IClientSessionHandle session,
     CancellationToken cancellationToken);
 
-// Quota admission/release is owned by the caller in this same transaction.
+// The caller changes the quota and writes the audit record in this same transaction.
 internal sealed class FunctionAppDeletionWorkflow(
     BeginFunctionAppDeletion beginDeletion,
     RequestExactResourceDeploymentDeletion deleteDeployment,
     TimeProvider clock,
-    EnsureConsumerSecretBindingRemoval ensureBindingsRemovable,
-    AppendTenantAuditRecord appendAuditRecord
+    EnsureConsumerSecretBindingRemoval ensureBindingsRemovable
 )
 {
     public async Task<ApplyFunctionAppDeletionOutcome> ExecuteAsync(
@@ -52,6 +51,15 @@ internal sealed class FunctionAppDeletionWorkflow(
         CancellationToken cancellationToken)
     {
         var current = request.Current;
+        var started = await beginDeletion(
+            new BeginFunctionAppDeletionRequest(current, clock.GetUtcNow(), request.ReviewedConnections),
+            session,
+            cancellationToken);
+        if (started is FunctionAppDeletionChanged changed)
+            return changed;
+        if (started is FunctionAppGitOwnedConfiguration owned)
+            return owned;
+
         var bindings = await ensureBindingsRemovable(
             new EnsureConsumerSecretBindingRemovalRequest(
                 current.TenantId,
@@ -64,27 +72,10 @@ internal sealed class FunctionAppDeletionWorkflow(
         if (bindings is ConsumerSecretBindingDeletionChanged)
             return new FunctionAppDeletionChanged(current.Id);
 
-        var started = await beginDeletion(
-            new BeginFunctionAppDeletionRequest(
-                request.Current,
-                clock.GetUtcNow(),
-                request.Lifecycle,
-                request.ReviewedConnections),
-            session,
-            cancellationToken);
-        if (started is FunctionAppDeletionChanged changed)
-            return changed;
-        if (started is FunctionAppGitOwnedConfiguration owned)
-            return owned;
-
         var deleted = await deleteDeployment(request.Deployment, session, cancellationToken);
         if (deleted is ResourceDeploymentMutationError rejected)
             return rejected;
 
-        await appendAuditRecord(
-            FunctionAudit.Record(current, FunctionAudit.DeletionRequested, request.Actor),
-            session,
-            cancellationToken);
-        return new FunctionAppDeletionApplied();
+        return new FunctionAppDeletionApplied((PlacementSummaryDto)deleted.Value);
     }
 }

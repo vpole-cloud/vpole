@@ -76,7 +76,7 @@ internal sealed class FunctionDeclarationAdoption(
             secrets.Add(key, new FunctionSecretReference(found.ResourceId, secret.Key));
         }
 
-        var spec = FunctionDeclarationJson.Spec(declaration, secrets.ToImmutable(), current.Latest?.Spec.Image);
+        var spec = FunctionDeclarationJson.RevisionSpec(declaration, secrets.ToImmutable());
         var projected = Project(
             DeclarationPhase.Configure,
             new FunctionProjectionState(

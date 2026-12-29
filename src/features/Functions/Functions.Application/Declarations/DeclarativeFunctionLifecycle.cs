@@ -2,15 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using MongoDB.Driver;
+using Pole.Actors;
+using Pole.Features.ComputeProfiles.Contracts;
+using Pole.Features.DeploymentTargets.Contracts;
+using Pole.Features.Functions.Application.Commands;
 using Pole.Features.Functions.Application.Common;
 using Pole.Features.Functions.Application.Lifecycle;
 using Pole.Features.Functions.Application.Mongo;
+using Pole.Features.Functions.Application.Revisions;
 using Pole.Features.Functions.Domain;
 using Pole.Features.GitOps.Contracts;
 using Pole.Features.GitOps.Primitives;
 using Pole.Features.Quotas.Contracts;
 using Pole.Features.ResourceConnections.Contracts;
 using Pole.Features.ResourceDeployments.Contracts;
+using Pole.Features.ResourceGroups.Contracts;
+using Pole.Mediator;
 using Pole.Workloads;
 using static Pole.Features.Functions.Application.Declarations.FunctionDeclarations;
 
@@ -24,13 +31,11 @@ internal sealed class FunctionDeclarationLifecycle(
     IMongoCollection<FunctionApp> resources,
     IMongoCollection<FunctionRevision> revisions,
     IMongoCollection<FunctionRouteBinding> routes,
-    IGitOpsMutations git,
     LoadResourceDeploymentPlanningSnapshot loadPlacements,
     FenceResourceDeploymentPlanningSnapshot fencePlacements,
-    IQuotaUsageRelease releaseQuota,
     IGitLifecyclePlanGuard lifecycleGuard,
     LoadResourceConnectionCascadePlanning loadCascadePlanning,
-    ApplyFunctionAppDeletion deleteWorkflow
+    IMediator mediator
 )
 {
     public ResourceTypeId ResourceType => FunctionResourceDeployment.ResourceType;
@@ -79,25 +84,6 @@ internal sealed class FunctionDeclarationLifecycle(
         var state = await ReadLifecycleStateAsync(current, session, cancellationToken);
         if (!SameLifecycleVersions(LifecycleVersions(state), request.Expected.Documents))
             return new DeclarationPreconditionsChanged();
-        if (!await git.AuthorizeAsync(
-                new AuthorizeGitResourceMutationRequest(
-                    tenant,
-                    Kind,
-                    current.Id,
-                    Lifecycle: request.Authority,
-                    LifecycleEffect: GitLifecycleMutationEffect.Remove),
-                session,
-                cancellationToken))
-            return new StaleGitExecution();
-        if (current.DesiredState == FunctionAppDesiredState.Deleting)
-            return new GitLifecycleRemovalRequested();
-        if (state.Placements is not [var placement] ||
-            placement.DeploymentId != current.Placement.ResourceDeploymentId ||
-            placement.DeploymentTargetId != current.Placement.DeploymentTargetId ||
-            placement.ResourceGroupId != current.ResourceGroupId ||
-            placement.State == ResourceDeploymentPlanningState.Deleting)
-            return Blocked(FunctionDeclarationError.PlacementUnavailable);
-
         var scope = await lifecycleGuard.ReadScopeAsync(request.Authority, session, cancellationToken);
         if (scope is StaleGitExecution stale)
             return stale;
@@ -120,36 +106,39 @@ internal sealed class FunctionDeclarationLifecycle(
                 return new DeclarationPreconditionsChanged();
         }
 
-        await releaseQuota.ReleaseAsync(
-            new ReleaseQuotaUsageRequest<FunctionQuotaAllocation>(tenant, current.AdmittedQuota),
-            session,
-            cancellationToken);
-        var result = await deleteWorkflow(
-            new ApplyFunctionAppDeletionRequest(
-                current,
-                new ResourceDeploymentExactMutationRequest(
+        return await mediator.Send(
+                new DeleteFunctionApp(
                     tenant,
-                    ResourceType,
-                    current.Id,
-                    placement.DeploymentId,
-                    placement.Revision,
-                    new ComputeProfileReference(placement.Compute.ComputeProfileId),
-                    ResourceRevision: current.NextRevisionNumber),
-                FunctionAudit.GitOps(request.Authority.SourceId, request.Authority.RunId),
-                request.Authority,
-                connections),
-            session,
-            cancellationToken);
-        return result switch
-        {
-            FunctionAppDeletionApplied => new GitLifecycleRemovalRequested(),
-            FunctionSecretBindingRemovalRequired => new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
-            FunctionAppGitOwnedConfiguration => new StaleGitExecution(),
-            FunctionAppDeletionChanged => new DeclarationPreconditionsChanged(),
-            ResourceDeploymentMutationError rejected => new DeclarationReadBlocked(
-                new FunctionLifecycleDeploymentRejected(rejected)),
-        };
+                    request.Resource.Address.Name,
+                    Accepted: new AcceptedFunctionRemoval(current.Id, connections)),
+                cancellationToken) switch
+            {
+                FunctionCommandOutcome outcome => outcome switch
+                {
+                    FunctionAppSaved => new GitLifecycleRemovalRequested(),
+                    FunctionCommandError error => Refused(error),
+                },
+                // The removal's actor covers exactly this command, so the pipeline has no reason to refuse it.
+                PipelineRejected => Blocked(FunctionDeclarationError.UnexpectedOperation),
+            };
     }
+
+    private static RemoveLifecycleResourceOutcome Refused(FunctionCommandError error) => error switch
+    {
+        ActorDeclined or FunctionAppGitOwnedConfiguration => new StaleGitExecution(),
+        FunctionSecretBindingRemovalRequired => new DeclarationReadBlocked(new GitLifecycleDependencyRetained()),
+        FunctionAppResourceDeploymentMissing => Blocked(FunctionDeclarationError.PlacementUnavailable),
+        ResourceDeploymentMutationError rejected => new DeclarationReadBlocked(
+            new FunctionLifecycleDeploymentRejected(rejected)),
+        FunctionAppNameNotFound or FunctionAppVersionChanged or FunctionAppDeletionChanged
+            or FunctionAppConnectionsNotConfirmed => new DeclarationPreconditionsChanged(),
+        // Only a creation or a change has these answers.
+        FunctionAppNameTaken or FunctionRouteTaken or FunctionReferenceUnavailable or FunctionSecretReferenceRejected
+            or DeploymentTargetNewWorkloadAdmissionError or ComputeProfileResolutionError
+            or ResourceRegistrationMutationError or CreateResourceDeploymentError or FunctionAppRevisionChanged
+            or FunctionAppHasPendingRevision or FunctionAppIsDeleting or FunctionAppConfigurationUnavailable
+            or QuotaExecutionError => Blocked(FunctionDeclarationError.UnexpectedOperation),
+    };
 
     internal async Task<FunctionLifecycleState> ReadLifecycleStateAsync(
         FunctionApp current,

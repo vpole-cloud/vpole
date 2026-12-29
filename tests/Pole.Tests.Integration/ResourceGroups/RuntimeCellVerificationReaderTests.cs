@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 using System.Collections.Immutable;
+using Pole.Features.Functions.Application.Commands;
 using k8s;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -196,6 +197,7 @@ public sealed class RuntimeCellVerificationReaderTests(
             created.RevisionId)).RequireLifecycleSuccess();
         await VerifyFunctionCellAsync(created);
 
+        Services.ActAs(Data.User);
         (await Mediator.Send(
             new UpdateFunctionAppRequest(
                 created.FunctionAppId,

@@ -20,6 +20,9 @@ public sealed class ResourceCommandBoundaryTests
     private static readonly string[] Features =
         ["RedisServices", "SeaweedFS", "ResourceConnections", "Secrets", "Backups"];
 
+    /// <summary>Features whose declarations already send the shared commands while their endpoints do not yet (#348).</summary>
+    private static readonly string[] FeaturesOfDeclarations = ["Functions"];
+
     /// <summary>
     ///     Endpoints of operations that only a user has: Git declares neither buckets nor credentials, and it neither makes
     ///     nor restores a copy, nor forgets the archive of a stopped policy.
@@ -58,6 +61,23 @@ public sealed class ResourceCommandBoundaryTests
             Assert.Contains(
                 entries,
                 source => source.RelativePath.Contains("/Declarations/", StringComparison.Ordinal));
+            var own = DeclaredTypes(entries);
+            Assert.Empty(entries.SelectMany(entry => Violations(entry, own)));
+        }
+    }
+
+    [Fact]
+    public void Declarations_change_resources_only_through_commands()
+    {
+        foreach (var feature in FeaturesOfDeclarations)
+        {
+            var entries = ArchitectureSources.ProductionCSharp()
+                .Where(source => source.RelativePath.StartsWith(
+                    $"src/features/{feature}/{feature}.Application/Declarations/",
+                    StringComparison.Ordinal))
+                .ToArray();
+
+            Assert.NotEmpty(entries);
             var own = DeclaredTypes(entries);
             Assert.Empty(entries.SelectMany(entry => Violations(entry, own)));
         }
