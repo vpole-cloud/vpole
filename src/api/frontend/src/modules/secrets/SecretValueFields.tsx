@@ -10,12 +10,17 @@ export function SecretValueFields({
   onChange,
   cleared,
   fixedKeys = false,
+  single = false,
+  valueHint,
 }: {
   rows: ValueRow[]
   onChange: (rows: ValueRow[]) => void
   cleared: ClearReason | null
   /** The keys are declared elsewhere; only their values can be entered. */
   fixedKeys?: boolean
+  /** The form is for exactly one key, and an empty value makes no sense there. */
+  single?: boolean
+  valueHint?: string
 }) {
   const change = (index: number, value: Partial<ValueRow>) =>
     onChange(rows.map((row, i) => (i === index ? { ...row, ...value } : row)))
@@ -23,17 +28,17 @@ export function SecretValueFields({
     <div className="secret-values">
       {cleared && (
         <Notice>
-          The values were cleared because{' '}
+          The {single ? 'value was' : 'values were'} cleared because{' '}
           {cleared === 'away'
             ? 'you were away from this window for 5 minutes.'
             : 'you left the form.'}{' '}
-          Enter all of them again.
+          Enter {single ? 'it' : 'all of them'} again.
         </Notice>
       )}
       {rows.map((row, index) => (
         <div className="secret-value-row" key={index}>
           {!fixedKeys && (
-            <Field label={`Key ${index + 1}`}>
+            <Field label={single ? 'Key' : `Key ${index + 1}`}>
               <input
                 className="field__control"
                 required
@@ -45,7 +50,11 @@ export function SecretValueFields({
               />
             </Field>
           )}
-          <Field label={fixedKeys ? row.key : `Value ${index + 1}`} required>
+          <Field
+            label={fixedKeys ? row.key : single ? 'Value' : `Value ${index + 1}`}
+            hint={valueHint}
+            required
+          >
             <input
               className="field__control"
               type="password"
@@ -53,11 +62,13 @@ export function SecretValueFields({
               value={row.value}
               onChange={(event) => change(index, { value: event.target.value, confirmed: true })}
             />
-            <Button variant="link" onClick={() => change(index, { value: '', confirmed: true })}>
-              {row.confirmed && !row.value ? 'Empty value selected' : 'Use empty value'}
-            </Button>
+            {!single && (
+              <Button variant="link" onClick={() => change(index, { value: '', confirmed: true })}>
+                {row.confirmed && !row.value ? 'Empty value selected' : 'Use empty value'}
+              </Button>
+            )}
           </Field>
-          {!fixedKeys && (
+          {!fixedKeys && !single && (
             <FieldAction>
               <Button
                 aria-label={`Remove key ${index + 1}`}
@@ -70,7 +81,7 @@ export function SecretValueFields({
           )}
         </div>
       ))}
-      {!fixedKeys && (
+      {!fixedKeys && !single && (
         <Button
           className="secret-values__add"
           disabled={rows.length >= 64}

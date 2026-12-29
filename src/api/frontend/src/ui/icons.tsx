@@ -131,3 +131,4 @@ export const AttentionIcon = icon(
     <path d="M12 7.5v5.5M12 16.4h.01" />
   </>,
 )
+export const TelemetryIcon = icon(<path d="M4.5 19.5v-4M9.5 19.5v-7M14.5 19.5v-10M19.5 19.5v-15" />)

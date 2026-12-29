@@ -104,7 +104,10 @@ export const telemetryExamples = ({
         ...elsewhere,
         name: 'archive-otlp',
         settings: settings('https://archive.example.net/otlp'),
-        delivery: deliveryState({ logs: delivering() }, minutesAgo(45)),
+        delivery: deliveryState(
+          { logs: { ...delivering(), lastAcceptedAtUtc: minutesAgo(45) } },
+          minutesAgo(45),
+        ),
         gitOps: {
           sourceId: source.id,
           sourceUrl: source.repository.displayUrl,

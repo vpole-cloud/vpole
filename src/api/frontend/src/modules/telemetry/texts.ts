@@ -72,7 +72,7 @@ export const reasonTexts: Record<TelemetryReason, ReasonTexts> = {
   DestinationError: {
     title: 'The destination has an error',
     help: 'It answers, but cannot take the data. vPole tries again. If this lasts, check the destination.',
-    short: 'Destination error',
+    short: 'Has an error',
   },
   RequestRefused: {
     title: 'The destination refuses the data',
@@ -83,7 +83,7 @@ export const reasonTexts: Record<TelemetryReason, ReasonTexts> = {
   SettingsUnusable: {
     title: 'The collector cannot use these settings',
     help: 'Check the header values and the certificate authority. Nothing is sent until this is fixed.',
-    short: 'Settings not usable',
+    short: 'Settings cannot be used',
     action: 'edit',
   },
   CollectorUnavailable: {
@@ -108,6 +108,19 @@ const missingCredentials: ReasonTexts = {
 
 export const textsOf = (reason: TelemetryReason, sendsHeaders: boolean) =>
   reason === 'CredentialsRejected' && !sendsHeaders ? missingCredentials : reasonTexts[reason]
+
+/** What to do, with the names when one secret is concerned and the reader may see it. */
+export function helpOf(
+  reason: TelemetryReason,
+  sendsHeaders: boolean,
+  secret?: { name: string; key: string },
+) {
+  if (secret && sendsHeaders && reason === 'CredentialsRejected')
+    return `Check the key ${secret.key} of the secret ${secret.name}. Data can be lost until this is fixed.`
+  if (secret && reason === 'SecretNotReadable')
+    return `The access of this destination to ${secret.name} was removed.`
+  return textsOf(reason, sendsHeaders).help
+}
 
 const old = 10 * 60 * 1000
 
