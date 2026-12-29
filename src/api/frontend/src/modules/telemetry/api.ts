@@ -1,14 +1,30 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { buildHeaders, fetchJson, sendJson, sendWithoutResponse } from '../../api/transport'
+import {
+  ApiError,
+  buildHeaders,
+  fetchJson,
+  sendJson,
+  sendWithoutResponse,
+} from '../../api/transport'
 import type { PaginatedResponse } from '../../types'
 import type {
   NewTelemetryDestination,
+  ResourceTelemetry,
   TelemetryDestination,
+  TelemetryDestinationChoice,
   TelemetryDestinationSettings,
   TelemetryDestinationUsers,
+  TelemetryGroupDefault,
+  TelemetryGroupServices,
 } from './types'
+
+/** The service that a choice belongs to. */
+export interface TelemetryService {
+  resourceType: string
+  resourceId: string
+}
 
 type Read = Pick<TelemetryDestination, 'id' | 'revision'>
 
@@ -28,6 +44,15 @@ export function telemetryApi(
       body: JSON.stringify(body),
       signal,
     })
+  const remove = (path: string, signal: AbortSignal) =>
+    sendWithoutResponse(url(path), {
+      method: 'DELETE',
+      headers: buildHeaders(credential(), tenantId),
+      signal,
+    })
+  const groupDefault = (groupId: string) => `group-defaults/${encodeURIComponent(groupId)}`
+  const binding = ({ resourceType, resourceId }: TelemetryService) =>
+    `bindings?${new URLSearchParams({ resourceType, resourceId })}`
   return {
     destinations: (pageNumber: number, pageSize: number, signal: AbortSignal) =>
       read<PaginatedResponse<TelemetryDestination>>(
@@ -46,10 +71,51 @@ export function telemetryApi(
     update: ({ id, revision }: Read, settings: TelemetryDestinationSettings, signal: AbortSignal) =>
       write<TelemetryDestination>(one(id), 'PUT', { expectedRevision: revision, settings }, signal),
     remove: ({ id, revision }: Read, signal: AbortSignal) =>
-      sendWithoutResponse(url(`${one(id)}?expectedRevision=${revision}`), {
-        method: 'DELETE',
-        headers: buildHeaders(credential(), tenantId),
+      remove(`${one(id)}?expectedRevision=${revision}`, signal),
+    choice: (service: TelemetryService, signal: AbortSignal) =>
+      read<ResourceTelemetry>(binding(service), signal),
+    /** Without a destination the service sends nothing. The revision is 0 without an earlier choice. */
+    choose: (
+      { resourceType, resourceId }: TelemetryService,
+      expectedRevision: number,
+      choice: TelemetryDestinationChoice | null,
+      signal: AbortSignal,
+    ) =>
+      write<ResourceTelemetry>(
+        'bindings',
+        'PUT',
+        {
+          resourceType,
+          resourceId,
+          expectedRevision,
+          delivery: choice ? { kind: 'Destination', ...choice } : { kind: 'OptedOut' },
+        },
         signal,
+      ),
+    followGroup: (service: TelemetryService, expectedRevision: number, signal: AbortSignal) =>
+      remove(`${binding(service)}&expectedRevision=${expectedRevision}`, signal),
+    /** Null for a group without a default. */
+    groupDefault: (groupId: string, signal: AbortSignal) =>
+      read<TelemetryGroupDefault>(groupDefault(groupId), signal).catch((error: unknown) => {
+        if (error instanceof ApiError && error.code === 'telemetry.group-default-not-found')
+          return null
+        throw error
       }),
+    groupServices: (groupId: string, signal: AbortSignal) =>
+      read<TelemetryGroupServices>(`${groupDefault(groupId)}/services`, signal),
+    setGroupDefault: (
+      groupId: string,
+      expectedRevision: number,
+      delivery: TelemetryDestinationChoice,
+      signal: AbortSignal,
+    ) =>
+      write<TelemetryGroupDefault>(
+        groupDefault(groupId),
+        'PUT',
+        { expectedRevision, delivery },
+        signal,
+      ),
+    removeGroupDefault: (groupId: string, expectedRevision: number, signal: AbortSignal) =>
+      remove(`${groupDefault(groupId)}?expectedRevision=${expectedRevision}`, signal),
   }
 }

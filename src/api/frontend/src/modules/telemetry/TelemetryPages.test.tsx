@@ -488,8 +488,21 @@ it('says how to use a destination that nobody uses', async () => {
   destination = { ...destination, usedBy: free, delivery: unused }
   await open('/telemetry/main')
   expect(text()).toContain('Who should send data here?')
+  expect(control('Make it the default of Applications')?.getAttribute('href')).toBe(
+    '/resource-groups/apps/telemetry',
+  )
+  expect(control('Choose it on the page of the service')?.getAttribute('href')).toBe(
+    '/web-services',
+  )
   expect(main().querySelector('[aria-label="Delivery"]')).toBeNull()
   expect(main().querySelector('[aria-label="Used by"]')).toBeNull()
+})
+
+it('offers no link to the default of the group to a reader who may not change it', async () => {
+  destination = { ...destination, usedBy: free, delivery: unused }
+  await open('/telemetry/main', 'Viewer')
+  expect(text()).toContain('Make it the default of the group.')
+  expect(control('Make it the default of Applications')).toBeUndefined()
 })
 
 it('keeps the last known data when a later read fails', async () => {
@@ -771,6 +784,29 @@ it('says at the certificate authority that its secret is not available', async (
   const [, headers, certificates] = main().querySelectorAll('.settings-section')
   expect(certificates.textContent).toContain('is not available any more')
   expect(headers.textContent).not.toContain('is not available any more')
+})
+
+it('keeps the certificates open while the reader corrects a refused one', async () => {
+  await open('/telemetry/new')
+  await fill('Name', 'new-otlp')
+  await fill('OTLP endpoint', 'https://otlp.example.net')
+  await fill('Resource group', 'apps')
+  const more = () =>
+    [...main().querySelectorAll('details')].find((item) =>
+      item.textContent?.includes('More settings'),
+    )!
+  const toggle = () => act(async () => more().querySelector('summary')!.click())
+  await toggle()
+  await choose('Own certificate authority')
+  await fill('Secret', 'token')
+  await toggle()
+  refusal = { status: 409, body: { code: 'telemetry.destination-secret-unavailable' } }
+  await create()
+  expect(more().open).toBe(true)
+  expect(more().textContent).toContain('is not available any more')
+  await fill('Secret', 'other')
+  expect(more().textContent).not.toContain('is not available any more')
+  expect(more().open).toBe(true)
 })
 
 it('links no secret that the reader cannot see', async () => {

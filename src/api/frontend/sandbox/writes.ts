@@ -417,6 +417,10 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
       }),
     ],
     ['DELETE', '/telemetry/destinations/*', 204],
+    ['PUT', '/telemetry/bindings', 200, () => known.telemetry.choices[0]],
+    ['DELETE', '/telemetry/bindings', 204],
+    ['PUT', '/telemetry/group-defaults/*', 200, () => known.telemetry.defaults[0]],
+    ['DELETE', '/telemetry/group-defaults/*', 204],
 
     ['POST', '/gitops/sources', 201, () => source],
     ['PUT', '/gitops/sources/*', 200, (r) => updated(at(known.sources, r))],

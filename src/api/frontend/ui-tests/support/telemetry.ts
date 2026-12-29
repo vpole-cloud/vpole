@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import type {
+  ResourceTelemetry,
+  TelemetryBinding,
   TelemetryDeliveryState,
   TelemetryDestination,
   TelemetryDestinationUser,
+  TelemetryGroupDefault,
   TelemetryReason,
+  TelemetryReference,
   TelemetrySignal,
   TelemetrySignals,
   TelemetrySignalState,
@@ -118,3 +122,56 @@ export const usageOf = (users: readonly TelemetryDestinationUser[], hiddenUsers 
     hiddenUsers,
   }
 }
+
+export const hiddenDestination: TelemetryReference = { visible: false, id: null, name: null }
+export const seen = ({ id, name }: { id: string; name: string }): TelemetryReference => ({
+  visible: true,
+  id,
+  name,
+})
+/** What a service of a type can send. */
+export const signalsOf = (resourceType: string): TelemetrySignals => ({
+  logs: true,
+  metrics: true,
+  traces: resourceType === 'pole/web-service',
+})
+
+/** A service in a group without a default and without its own choice, unless `changes` say more. */
+export const serviceTelemetry = (
+  resourceType: string,
+  resourceId: string,
+  changes: Partial<ResourceTelemetry> = {},
+): ResourceTelemetry => ({
+  resourceType,
+  resourceId,
+  canSend: signalsOf(resourceType),
+  binding: null,
+  effective: { kind: 'NotConfigured' },
+  droppedWithoutHeader: null,
+  ...changes,
+})
+export const telemetryBinding = (
+  delivery: TelemetryBinding['delivery'],
+  changes: Partial<TelemetryBinding> = {},
+): TelemetryBinding => ({
+  delivery,
+  revision: 1,
+  createdAtUtc: created,
+  updatedAtUtc: created,
+  gitOps: null,
+  ...changes,
+})
+export const groupDefault = (
+  resourceGroupId: string,
+  destination: TelemetryReference,
+  changes: Partial<TelemetryGroupDefault> = {},
+): TelemetryGroupDefault => ({
+  resourceGroupId,
+  destination,
+  signals: { logs: true, metrics: true, traces: true },
+  delivery: deliveryState({ logs: delivering(), metrics: delivering(), traces: noData() }),
+  revision: 1,
+  createdAtUtc: created,
+  updatedAtUtc: created,
+  ...changes,
+})

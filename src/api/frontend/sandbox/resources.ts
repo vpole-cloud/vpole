@@ -776,7 +776,16 @@ export const sandboxResources = (state: Pick<SandboxState, 'content' | 'deployme
       operations,
       copies,
     },
-    telemetry: telemetryExamples({ applications, data, services, postgres, source, many }),
+    telemetry: telemetryExamples({
+      applications,
+      data,
+      services,
+      postgres,
+      redis,
+      seaweedFS,
+      source,
+      many,
+    }),
     members,
     invitations,
   }

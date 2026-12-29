@@ -155,6 +155,12 @@ function NewDestinationForm() {
   const nameError = isNameTaken(writes.error)
     ? 'This tenant already has a destination with this name.'
     : ''
+  // It stays open while the reader corrects the refused part.
+  const [shownError, setShownError] = useState<unknown>(null)
+  if (writes.error !== shownError) {
+    setShownError(writes.error)
+    if (refused.authority) setMoreOpen(true)
+  }
   const shownBeside = Boolean(nameError || Object.values(refused).some(Boolean))
   const read = [...sent.headers, ...(sent.authority ? [sent.authority] : [])].filter(
     (item) => item.secretId && item.key,
@@ -300,7 +306,7 @@ function NewDestinationForm() {
                   }. Isolation scope: ${activeScopes.find((item) => item.id === isolation)?.name}.`
                 : undefined
             }
-            open={moreOpen || Boolean(refused.authority)}
+            open={moreOpen}
             onToggle={setMoreOpen}
           >
             <div className="telemetry-stack">

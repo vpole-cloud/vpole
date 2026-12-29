@@ -39,7 +39,16 @@ const nothing = (resources: SandboxResources): SandboxResources => ({
     Object.keys(resources).map((name) => [name, []]),
   ) as unknown as SandboxResources),
   backups: { destinations: [], policies: [], archives: [], operations: [], copies: {} },
-  telemetry: { destinations: [], users: {} },
+  telemetry: {
+    destinations: [],
+    users: {},
+    defaults: [],
+    choices: [],
+    servicesOf: () => {
+      const none = { count: 0, first: [] }
+      return { followDefault: none, ownDestination: none, optedOut: none }
+    },
+  },
 })
 
 /**

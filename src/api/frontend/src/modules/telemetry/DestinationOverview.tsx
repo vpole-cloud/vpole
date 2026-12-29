@@ -12,6 +12,8 @@ import { systemAuthority } from './ConnectionFields'
 import { protocolNames } from './connection'
 import { deliveryMeaning, FailureReason, StateBadge } from './DeliveryState'
 import { DestinationUsers } from './DestinationUsers'
+import { telemetrySection } from './pages'
+import { telemetryPermissions } from './permissions'
 import { SecretName } from './SecretName'
 import './telemetry.css'
 import { helpOf, isOld, signalNames, textsOf } from './texts'
@@ -37,6 +39,7 @@ export function DestinationOverview({
   /** Saves the same settings again, which gives the destination its secrets back. */
   onRestore: () => void
 }) {
+  const { navigation, tenant } = useAppServices()
   const { settings, delivery, usedBy } = destination
   const edit = editHref && (
     <a className="button" href={editHref}>
@@ -70,11 +73,29 @@ export function DestinationOverview({
           <dl className="create-summary">
             <div>
               <dt>All services of a group</dt>
-              <dd>Make it the default of the group.</dd>
+              <dd>
+                {tenant.can(telemetryPermissions.writeChoice, {
+                  resourceGroupId: destination.resourceGroupId,
+                }) ? (
+                  <a
+                    href={navigation.resourceHref({
+                      resourceTypeId: 'pole/resource-group',
+                      resourceId: destination.resourceGroupId,
+                      section: telemetrySection,
+                    })}
+                  >
+                    Make it the default of {groupName(destination.resourceGroupId) ?? 'its group'}
+                  </a>
+                ) : (
+                  'Make it the default of the group.'
+                )}
+              </dd>
             </div>
             <div>
               <dt>One service</dt>
-              <dd>Choose it on the page of the service.</dd>
+              <dd>
+                <a href={navigation.href('web-services')}>Choose it on the page of the service</a>
+              </dd>
             </div>
           </dl>
         </section>

@@ -817,6 +817,26 @@ export const tenantReads = (
     }),
     '/users',
   )
+  const choices = `${v1}/telemetry/bindings`
+  api.on('GET', choices, ({ query }) => {
+    const choice = known.telemetry.choices.find(
+      ({ resourceType, resourceId }) =>
+        resourceType === query.get('resourceType') && resourceId === query.get('resourceId'),
+    )
+    return choice ? { body: choice } : notFound
+  })
+  const defaults = `${v1}/telemetry/group-defaults`
+  api.on('GET', new RegExp(`^${defaults}/[^/]+$`), (request) => {
+    const id = request.path.split('/').at(-1)
+    const current = known.telemetry.defaults.find((item) => item.resourceGroupId === id)
+    return current
+      ? { body: current }
+      : {
+          ...notFound,
+          body: { ...notFound.body, code: 'telemetry.group-default-not-found' },
+        }
+  })
+  byId(api, defaults, known.groups, ({ id }) => known.telemetry.servicesOf(id), '/services')
 
   // Choices in create forms
   api.json('GET', `${v1}/compute-profiles/available`, [

@@ -8,7 +8,7 @@ import { telemetryApi } from './api'
 import type { TelemetryDestination } from './types'
 
 /** No event announces a new delivery state. vPole reads the collector this often, so a page does too. */
-const interval = 30000
+export const stateInterval = 30000
 
 /** The requests of the module in the scope of the signed-in user and the active tenant. */
 export function useTelemetryClient() {
@@ -25,7 +25,7 @@ export function useDestinationsPage(pageNumber: number, pageSize: number) {
   return useScopedQuery({
     scope,
     key: ['telemetry', 'destinations', 'page', pageNumber, pageSize],
-    interval,
+    interval: stateInterval,
     keepPrevious: true,
     load: (signal) => client.destinations(pageNumber, pageSize, signal),
   })
@@ -36,7 +36,7 @@ export function useDestination(id: string) {
   return useScopedQuery<TelemetryDestination>({
     scope,
     key: ['telemetry', 'destinations', 'one', id],
-    interval,
+    interval: stateInterval,
     resourceGroupId: (destination) => destination.resourceGroupId,
     load: (signal) => client.destination(id, signal),
   })
