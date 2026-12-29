@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, it } from 'vitest'
+import { ApiError } from '../../api/transport'
 import {
   axisTop,
+  deletionRefusal,
   failedRelease,
   firstHour,
   handlersText,
@@ -97,4 +99,21 @@ it.each([
   [{ http: 0, timer: 0 }, 'None'],
 ])('says %o as "%s"', (counts, text) => {
   expect(handlersText({ revisionNumber: 1, isActive: true, ...counts })).toBe(text)
+})
+
+it.each([
+  ['version-changed', /got a new release/],
+  ['connections-not-confirmed', /connections changed/],
+  ['deletion-changed', /changed at the same moment/],
+  ['secret-bindings-removal-required', /in the Git repository first/],
+])('says why a function was not deleted: %s', (code, text) => {
+  expect(deletionRefusal(new ApiError('Server title', 409, {}, `function-apps.${code}`))).toMatch(
+    text,
+  )
+})
+
+it('shows another failure of a deletion as it came', () => {
+  expect(deletionRefusal(new ApiError('No permission.', 403))).toBe('No permission.')
+  expect(deletionRefusal(new TypeError('Failed to fetch'))).toBe('Failed to fetch')
+  expect(deletionRefusal(null)).toBeUndefined()
 })

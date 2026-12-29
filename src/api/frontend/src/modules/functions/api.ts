@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { buildHeaders, fetchJson } from '../../api/transport'
+import { buildHeaders, fetchJson, sendWithoutResponse } from '../../api/transport'
+import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import type { PaginatedResponse } from '../../types'
 import type {
   FunctionApp,
@@ -12,7 +13,8 @@ import type {
 } from './types'
 
 const root = (base: string) => `${base}/api/v1/function-apps`
-const one = (base: string, id: string) => `${root(base)}/${encodeURIComponent(id)}`
+/** Reads and runs take the ID of the function; commands take its name. */
+const one = (base: string, idOrName: string) => `${root(base)}/${encodeURIComponent(idOrName)}`
 
 export function fetchFunctions(
   base: string,
@@ -99,4 +101,43 @@ export const retryFunctionRun = (
   fetchJson<{ invocationId: string; nextAttemptNumber: number }>(
     `${one(base, id)}/invocations/${encodeURIComponent(runId)}:retry`,
     { method: 'POST', headers: buildHeaders(token, tenantId), signal },
+  )
+
+type ReadFunction = Pick<FunctionApp, 'id' | 'name' | 'revision'>
+
+/**
+ * Lets a command change the function with this name only while it is still the given one, at the given release;
+ * otherwise the server answers 412. The value is the `ETag` that a read returns.
+ */
+const ifUnchanged = ({ id, revision }: ReadFunction) => ({ 'If-Match': `"${id}.${revision}"` })
+
+/** What the user must confirm before the function is deleted. */
+export const fetchFunctionDeletion = (
+  base: string,
+  name: string,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  fetchJson<ResourceDeletionConnections>(`${one(base, name)}/deletion`, {
+    headers: buildHeaders(token, tenantId),
+    signal,
+  })
+
+/** The server answers 409 when `confirmedConnections` no longer covers exactly the connections of the function. */
+export const deleteFunction = (
+  base: string,
+  app: ReadFunction,
+  confirmedConnections: string | null,
+  token?: string,
+  tenantId?: string,
+  signal?: AbortSignal,
+) =>
+  sendWithoutResponse(
+    `${one(base, app.name)}${confirmedConnections ? `?${new URLSearchParams({ confirmedConnections })}` : ''}`,
+    {
+      method: 'DELETE',
+      headers: { ...buildHeaders(token, tenantId), ...ifUnchanged(app) },
+      signal,
+    },
   )

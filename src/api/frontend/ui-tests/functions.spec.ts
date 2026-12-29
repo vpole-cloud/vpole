@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Victor Shnaider and vPole contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import type { Page } from '@playwright/test'
 import { groupAccessFor } from '../src/test/permissionCatalog'
 import { expect, test } from './support/fixtures'
 import type { FakePoleApi } from './support/fakePoleApi'
@@ -442,6 +443,7 @@ test('a reader of one group sees the function, but no action and no promise of o
   const main = page.getByRole('main')
   await expect(main).toContainText('The last attempt failed: TargetUnavailable.')
   await expect(main.getByRole('button', { name: 'Retry deployment' })).toHaveCount(0)
+  await expect(main.getByRole('button', { name: 'More actions' })).toHaveCount(0)
   await expect(main.getByText(/Run now|New function|Configuration/)).toHaveCount(0)
 })
 
@@ -671,17 +673,26 @@ test('a list that cannot be read after a retry does not offer the same retry aga
   await expect(main.getByRole('button', { name: 'Retry run' })).toHaveCount(0)
 })
 
-test('a retry without an answer says that it may be accepted', async ({ page, api }) => {
-  memberOf(api, alpha)
-  const { address } = shopJobs(api, [live], { runs: shopRuns(live, old) })
-  await page.goto(`${address}/runs`)
-  await page.route('**/invocations/*:retry', (route) => route.abort())
-  await page.getByRole('button', { name: 'Retry run' }).click()
-  const question = page.getByRole('dialog')
-  await question.getByRole('button', { name: 'Retry run' }).click()
-  await expect(question).toContainText('the retry may be accepted already')
-  await expect(question.getByRole('button', { name: 'Retry run' })).toBeEnabled()
-})
+for (const [what, answer] of [
+  ['without an answer', undefined],
+  ['that a gateway answers with 504', 504],
+] as const)
+  test(`a retry ${what} says that it may be accepted`, async ({ page, api }) => {
+    memberOf(api, alpha)
+    const { address } = shopJobs(api, [live], { runs: shopRuns(live, old) })
+    await page.goto(`${address}/runs`)
+    await page.route('**/invocations/*:retry', (route) =>
+      answer
+        ? route.fulfill({ status: answer, body: '<html>Gateway Timeout</html>' })
+        : route.abort(),
+    )
+    await page.getByRole('button', { name: 'Retry run' }).click()
+    const question = page.getByRole('dialog')
+    await question.getByRole('button', { name: 'Retry run' }).click()
+    await expect(question).toContainText('the retry may be accepted already')
+    await expect(question).not.toContainText('html')
+    await expect(question.getByRole('button', { name: 'Retry run' })).toBeEnabled()
+  })
 
 test('a final refusal leaves the focus on the page when its button is gone', async ({
   page,
@@ -806,4 +817,184 @@ test('deployments name what a release changed, why it failed, and no value', asy
   await expect(page.getByText('private-value')).toHaveCount(0)
   await release(4).getByRole('button', { name: 'Hide details' }).click()
   await expect(release(4)).not.toContainText('nightly-report')
+})
+
+const removal = '/api/v1/function-apps/shop-jobs'
+const usedDatabase = (name: string) => ({
+  id: name,
+  name,
+  source: { resourceType: 'pole/function-app', resourceId: id, name: 'shop-jobs' },
+  destination: { resourceType: 'pole/postgresql', resourceId: 'pg-orders', name: 'orders' },
+})
+const openDeletion = async (page: Page) => {
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Delete function' }).click()
+  return page.getByRole('dialog', { name: 'Delete shop-jobs?' })
+}
+
+for (const theme of ['light', 'dark'] as const)
+  test(`the deletion dialog is readable and fits the screen, ${theme}`, async ({ page, api }) => {
+    memberOf(api, alpha)
+    const { address } = shopJobs(api, [live], {
+      deletion: {
+        confirmation: 'reviewed',
+        visible: Array.from({ length: 12 }, (_, index) =>
+          usedDatabase(`${'orders-data-'.repeat(4)}${index}`),
+        ),
+        hiddenCount: 3,
+      },
+    })
+    await useTheme(page, theme)
+    await page.goto(address)
+    const dialog = await openDeletion(page)
+    await expect(dialog).toContainText('and 3 connections in groups you cannot see.')
+    for (const size of [mobile, desktop]) {
+      await page.setViewportSize(size)
+      await expectFitsViewport(page)
+      await expectReadableText(dialog)
+    }
+  })
+
+test('a function is deleted by keyboard on a phone, at the release and with the list that the page showed', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  await page.setViewportSize(mobile)
+  const { state, address } = shopJobs(api, [live], {
+    deletion: { confirmation: 'reviewed', visible: [usedDatabase('orders-data')], hiddenCount: 0 },
+  })
+  api.on('DELETE', removal, () => {
+    state.app = functionApp(id, group, [live], { name: 'shop-jobs', status: 'Deleting' })
+    return { status: 202, body: { functionAppId: id } }
+  })
+  await page.clock.install()
+  await page.goto(address)
+  const actions = page.getByRole('button', { name: 'More actions' })
+  await actions.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Delete function' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Delete shop-jobs?' })
+  await expect(dialog).toContainText('Its calls and timers stop at once.')
+  await expect(dialog).toContainText('orders-data · shop-jobs → orders')
+  // The focus begins on "Cancel", so Enter alone deletes nothing.
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main')).toContainText('This function is being deleted.')
+  await expect(dialog).toHaveCount(0)
+  await expect(actions).toHaveCount(0)
+  const [sent, ...more] = api.requestsTo('DELETE', removal)
+  expect(more).toHaveLength(0)
+  expect(sent.headers['if-match']).toBe(`"${id}.4"`)
+  expect(sent.query.get('confirmedConnections')).toBe('reviewed')
+
+  await page.reload()
+  await expect(page.getByRole('main')).toContainText('This function is being deleted.')
+  await expect(actions).toHaveCount(0)
+  api.on('GET', `/api/v1/function-apps/${id}`, () => problem(404, 'Not found.'))
+  await page.clock.runFor(2500)
+  await expect(page.getByRole('main')).toContainText('was deleted')
+})
+
+test('a changed list or a new release is shown before the function is deleted', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { state, address } = shopJobs(api, [live], {
+    deletion: { confirmation: 'first', visible: [usedDatabase('orders-data')], hiddenCount: 0 },
+  })
+  const refuse = (status: number, code: string) => ({
+    ...problem(status, ''),
+    body: { status, title: 'Server title', code: `function-apps.${code}` },
+  })
+  api.on('DELETE', removal, ({ headers, query }) => {
+    if (query.get('confirmedConnections') !== 'second') {
+      state.deletion = {
+        confirmation: 'second',
+        visible: [usedDatabase('orders-data'), usedDatabase('reports-data')],
+        hiddenCount: 0,
+      }
+      return refuse(409, 'connections-not-confirmed')
+    }
+    if (headers['if-match'] !== `"${id}.5"`) {
+      state.releases = [broken(5), live]
+      state.app = functionApp(id, group, state.releases, { name: 'shop-jobs' })
+      return refuse(412, 'version-changed')
+    }
+    return { status: 202, body: { functionAppId: id } }
+  })
+  await page.goto(address)
+  const dialog = await openDeletion(page)
+  const confirm = dialog.getByRole('button', { name: 'Delete function' })
+  await confirm.click()
+  await expect(dialog).toContainText('Its connections changed, so nothing was deleted.')
+  await expect(dialog).toContainText('reports-data')
+  await confirm.click()
+  await expect(dialog).toContainText('The function got a new release')
+  await expect(dialog).not.toContainText('Server title')
+  await expect(page.getByRole('main')).toContainText('Release 5 did not start')
+  await confirm.click()
+  await expect(dialog).toHaveCount(0)
+  expect(api.requestsTo('DELETE', removal)).toHaveLength(3)
+})
+
+test('a secret binding that Git owns is explained, and the function stays', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { address } = shopJobs(api)
+  api.on('DELETE', removal, () => ({
+    ...problem(409, ''),
+    body: {
+      status: 409,
+      title: 'Server title',
+      code: 'function-apps.secret-bindings-removal-required',
+    },
+  }))
+  await page.goto(address)
+  const dialog = await openDeletion(page)
+  await expect(dialog).toContainText('No connections use it.')
+  await dialog.getByRole('button', { name: 'Delete function' }).click()
+  await expect(dialog).toContainText('Remove that binding in the Git repository first')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'More actions' })).toBeVisible()
+})
+
+test('without its connections a function cannot be deleted, and they can be read again', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const { address } = shopJobs(api)
+  api.on('GET', `${removal}/deletion`, () => problem(503, 'Busy.'))
+  await page.goto(address)
+  const dialog = await openDeletion(page)
+  await expect(dialog).toContainText('Unable to load its connections. Busy.')
+  await expect(dialog.getByRole('button', { name: 'Delete function' })).toBeDisabled()
+  api.json('GET', `${removal}/deletion`, { confirmation: null, visible: [], hiddenCount: 0 })
+  await dialog.getByRole('button', { name: 'Retry connections' }).click()
+  await expect(dialog).toContainText('No connections use it.')
+  await expect(dialog.getByRole('button', { name: 'Delete function' })).toBeEnabled()
+})
+
+test('a function that Git manages offers no deletion', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const gitOps = {
+    sourceId: 'source-1',
+    sourceUrl: 'https://git.example.com/shop',
+    blocker: null,
+    pendingRemoval: false,
+    configurationApplied: true,
+  }
+  const { address } = shopJobs(api, [live], {
+    app: functionApp(id, group, [live], { name: 'shop-jobs', gitOps }),
+  })
+  await page.goto(address)
+  await expect(page.getByRole('region', { name: 'Handlers' })).toContainText('create-order')
+  await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0)
 })

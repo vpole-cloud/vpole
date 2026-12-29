@@ -121,7 +121,8 @@ export function retryRefusal(error: unknown): { text: string; final?: true } | u
       ? error.code.slice(prefix.length)
       : ''
   if (Object.hasOwn(refusals, code)) return refusals[code]
-  if (!(error instanceof ApiError))
+  // A gateway in front of vPole can also lose the answer after the request arrived.
+  if (!(error instanceof ApiError) || [502, 504].includes(error.status))
     return {
       text: 'vPole did not answer, so the retry may be accepted already. You can try again: one failure is never retried twice.',
     }

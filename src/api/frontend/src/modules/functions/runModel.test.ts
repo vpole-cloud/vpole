@@ -97,6 +97,12 @@ it('shows another failure as it came', () => {
   expect(retryRefusal(new TypeError('Failed to fetch'))?.text).toMatch(/may be accepted already/)
 })
 
+it.each([502, 504])('says that the result is unknown after a %i of a gateway', (status) => {
+  const refusal = retryRefusal(new ApiError('<html>Bad gateway</html>', status))
+  expect(refusal?.text).toMatch(/may be accepted already/)
+  expect(refusal?.final).toBeUndefined()
+})
+
 it.each([
   [400, 'less than 1 s'],
   [38_000, '38 s'],
