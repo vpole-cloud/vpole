@@ -1,0 +1,107 @@
+// Copyright (C) 2026 Victor Shnaider and vPole contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { expect, it } from 'vitest'
+import { ApiError } from '../../api/transport'
+import { retryRefusal, runMessage, runResult } from './runModel'
+import { clockAt, duration } from './times'
+import type { FunctionRun } from './types'
+
+const at = '2026-12-29T03:00:00Z'
+const run = (state: FunctionRun['state'], values: Partial<FunctionRun> = {}): FunctionRun => ({
+  id: 'run',
+  revisionId: 'release-4',
+  triggerId: 'trigger',
+  handlerName: 'report',
+  scheduledForUtc: at,
+  missedOccurrenceCount: 0,
+  state,
+  attemptNumber: 1,
+  attemptStartedAtUtc: null,
+  completedAtUtc: null,
+  nextAttemptAtUtc: null,
+  error: null,
+  ...values,
+})
+const failed = { code: 'timeout', message: 'No answer.' }
+
+it.each([
+  [run('Pending'), 'Waiting', ''],
+  [run('Pending', { nextAttemptAtUtc: at, error: failed }), 'Waiting', `next at ${clockAt(at)}`],
+  [run('Dispatching', { attemptNumber: 2 }), 'Starting', 'attempt 2'],
+  [run('Running', { attemptStartedAtUtc: at }), 'Running', `since ${clockAt(at)}`],
+  [
+    run('RetryScheduled', { attemptNumber: 2, nextAttemptAtUtc: at, error: failed }),
+    'Retrying',
+    `attempt 2 of 3 failed, next at ${clockAt(at)}`,
+  ],
+  [
+    run('Succeeded', { attemptStartedAtUtc: at, completedAtUtc: '2026-12-29T03:00:38Z' }),
+    'Succeeded',
+    'in 38 s',
+  ],
+  [run('Failed', { error: failed }), 'Failed', 'after 1 attempt'],
+  [run('Failed', { attemptNumber: 3, error: failed }), 'Failed', 'after 3 attempts'],
+])('says the state of a run in words', (value, label, detail) => {
+  expect(runResult(value, 3)).toMatchObject({ label, detail })
+})
+
+it('does not count a fourth attempt out of three after a person retried the run', () => {
+  const value = run('RetryScheduled', { attemptNumber: 4, nextAttemptAtUtc: at, error: failed })
+  expect(runResult(value, 3).detail).toMatch(/^attempt 4 failed/)
+})
+
+it('tells a retry that a person asked for from an automatic one', () => {
+  const value = run('RetryScheduled', {
+    attemptNumber: 3,
+    nextAttemptAtUtc: at,
+    error: { code: 'manual_retry', message: 'The invocation was queued for a manual retry.' },
+  })
+  expect(runResult(value, 3)).toMatchObject({
+    label: 'Retry requested',
+    detail: 'after 3 attempts',
+  })
+  expect(runMessage(value)).toBeUndefined()
+  // The note stays while the new attempt starts and runs.
+  expect(runMessage({ ...value, state: 'Dispatching' })).toBeUndefined()
+  expect(runMessage({ ...value, state: 'Running' })).toBeUndefined()
+})
+
+it('keeps the message of the code, also when it uses a code of the server', () => {
+  const skipped = { code: 'timer_concurrency_forbid', message: 'Out of stock.' }
+  expect(runMessage(run('Skipped', { error: skipped }))).toMatch(/one run at a time/)
+  expect(runMessage(run('Failed', { error: skipped }))).toBe('Out of stock.')
+})
+
+it.each([
+  ['not-retryable', true],
+  ['revision-not-active', true],
+  ['timer-not-active', true],
+  ['not-found', true],
+  ['concurrency-forbidden', undefined],
+  ['timer-changed', undefined],
+  ['app-changed', undefined],
+  ['changed', undefined],
+])('explains the refusal %s in its own words', (code, final) => {
+  const refusal = retryRefusal(
+    new ApiError('Title of the server', 409, {}, `function-apps.invocation.${code}`),
+  )
+  expect(refusal?.text).not.toBe('Title of the server')
+  expect(refusal?.final).toBe(final)
+})
+
+it('shows another failure as it came', () => {
+  expect(retryRefusal(new ApiError('No permission.', 403))).toEqual({ text: 'No permission.' })
+  expect(retryRefusal(null)).toBeUndefined()
+  // The request can have arrived although its answer did not.
+  expect(retryRefusal(new TypeError('Failed to fetch'))?.text).toMatch(/may be accepted already/)
+})
+
+it.each([
+  [400, 'less than 1 s'],
+  [38_000, '38 s'],
+  [120_000, '2 min'],
+  [125_000, '2 min 5 s'],
+])('writes %i ms as "%s"', (milliseconds, text) => {
+  expect(duration(milliseconds)).toBe(text)
+})

@@ -226,6 +226,13 @@ export const sandboxWrites = (known: SandboxResources): readonly SandboxWrite[] 
 
     [
       'POST',
+      '/function-apps/*/invocations/*:retry',
+      202,
+      () => ({ invocationId: 'run-failed', nextAttemptNumber: 4 }),
+    ],
+
+    [
+      'POST',
       '/web-services',
       202,
       () => ({ webServiceId: service.id, placement: pending(service.id) }),

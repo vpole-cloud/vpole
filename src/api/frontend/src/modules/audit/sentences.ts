@@ -61,7 +61,7 @@ const templates: Record<string, Template> = {
   'pole/function-app.created': 'created the function[ {0}]',
   'pole/function-app.updated': changed('the function'),
   'pole/function-app.deletion-requested': 'started the deletion of {0:the function}',
-  'pole/function-app.invocation-retried': 'repeated an invocation of {0:the function}',
+  'pole/function-app.invocation-retried': 'retried a run of {0:the function}',
 
   'pole/postgresql.created': 'created the database[ {0}]',
   'pole/postgresql.updated': changed('the database'),

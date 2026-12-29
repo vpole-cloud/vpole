@@ -5,8 +5,9 @@ import { nextPlannedTime } from '../../data/cronSchedule'
 import { useNow } from '../../hooks/useNow'
 import { CopyButton } from '../../ui/CopyButton'
 import { ClockIcon, GlobeIcon } from '../../ui/icons'
-import { cronText } from './cronText'
+import { scheduleText } from './cronText'
 import type { HandlerUsage, usageByHandler } from './model'
+import { plannedAt } from './times'
 import type { FunctionRelease, HttpTrigger, TimerTrigger } from './types'
 
 /** Every handler of a release: what starts it, and what it did in the last day. */
@@ -102,27 +103,14 @@ function HttpAddress({
   )
 }
 
-const plannedAt = new Intl.DateTimeFormat(undefined, {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-})
-
 function Schedule({ trigger: { cron, timeZone }, live }: { trigger: TimerTrigger; live: boolean }) {
   const now = useNow()
-  const words = cronText(cron)
   const next = live && timeZone === 'UTC' ? nextPlannedTime(cron, now) : undefined
   return (
     <p className="function-handlers__trigger">
       <code>{cron}</code>
       <span>
-        {!words
-          ? `The schedule is in ${timeZone}.`
-          : words.includes(':')
-            ? `${words} ${timeZone}.`
-            : `${words}, in ${timeZone}.`}
+        {scheduleText(cron, timeZone)}
         {next !== undefined && (
           <>
             {' '}

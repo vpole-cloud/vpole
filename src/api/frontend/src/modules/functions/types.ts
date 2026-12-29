@@ -89,6 +89,7 @@ export interface FunctionRelease {
       secretReferences: Record<string, { secretId: string; key: string }>
     }
     resources: { requests: ComputeValues; limits: ComputeValues }
+    /** Also the rules of concurrency and scaling, which no page shows by number. */
     scaling: { minInstances: number; maxInstances: number }
     handlers: FunctionHandler[]
     internetAccess: boolean
@@ -113,4 +114,30 @@ export interface UsageBucket {
   succeededAttemptCount: number
   failedAttemptCount: number
   skippedCount: number
+}
+
+/** One start of a timer handler, with all its attempts. The API calls it an invocation. */
+export interface FunctionRun {
+  id: string
+  revisionId: string
+  triggerId: string
+  handlerName: string
+  scheduledForUtc: string
+  /** Planned times after this one that had passed too when the timer could start again. This run stands for them. */
+  missedOccurrenceCount: number
+  state:
+    | 'Pending'
+    | 'Dispatching'
+    | 'Running'
+    | 'RetryScheduled'
+    | 'Succeeded'
+    | 'Failed'
+    | 'Skipped'
+    | 'Cancelled'
+  attemptNumber: number
+  attemptStartedAtUtc: string | null
+  completedAtUtc: string | null
+  nextAttemptAtUtc: string | null
+  /** Both texts can come from the code of the tenant, so they are only text. */
+  error: { code: string; message: string } | null
 }

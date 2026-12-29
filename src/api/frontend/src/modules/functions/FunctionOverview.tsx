@@ -6,8 +6,6 @@ import { useApiScope } from '../../data/useApiScope'
 import { useNow } from '../../hooks/useNow'
 import { useAppServices } from '../../shell/AppContext'
 import { Button, Notice } from '../../ui/components'
-import { Facts } from '../../ui/Facts'
-import { RelativeTime } from '../../ui/RelativeTime'
 import { UsedResources } from '../../ui/UsedResources'
 import { RecentChanges } from '../audit/RecentChanges'
 import { resourceConnectionPermissions } from '../operations/permissions'
@@ -16,6 +14,7 @@ import { AttemptsChart } from './AttemptsChart'
 import { Handlers } from './Handlers'
 import { firstHour, servingRelease, usageByHandler, usageByHour } from './model'
 import { functionType } from './pages'
+import { ReleaseFacts } from './ReleaseFacts'
 import type { FunctionDetails, FunctionRelease } from './types'
 import { useRefreshOn } from './useRefreshOn'
 import './functions.css'
@@ -130,47 +129,10 @@ function LiveRelease({ release }: { release: FunctionRelease | null }) {
         <p className="field__hint">No release is live, so nothing starts the handlers.</p>
       </section>
     )
-  const { image, scaling, resources } = release.spec
-  const { minInstances: min, maxInstances: max } = scaling
   return (
     <section className="panel" aria-label="Live release">
       <h2 className="panel__title">Live release</h2>
-      <Facts
-        facts={[
-          [
-            'Release',
-            <>
-              {release.revisionNumber}, created <RelativeTime at={release.createdAtUtc} />
-            </>,
-          ],
-          [
-            'Image',
-            <code className="function-text">
-              {image.server}/{image.name}:{image.tag}
-            </code>,
-          ],
-          [
-            'Instances',
-            <>
-              {min === max ? min : `${min} to ${max}`}
-              {min === 0 && (
-                <p className="field__hint function-note">
-                  Scale to zero: without work it stops, and the next call or timer starts it again.
-                </p>
-              )}
-            </>,
-          ],
-          [
-            'Each instance',
-            <>
-              {resources.requests.cpuMillis} mCPU, {resources.requests.memoryMi} MiB
-              <p className="field__hint function-note">
-                At most {resources.limits.cpuMillis} mCPU, {resources.limits.memoryMi} MiB
-              </p>
-            </>,
-          ],
-        ]}
-      />
+      <ReleaseFacts release={release} />
     </section>
   )
 }

@@ -4,10 +4,12 @@
 import type {
   FunctionHandler,
   FunctionRelease,
+  FunctionRun,
   HttpTrigger,
   ReleaseStatus,
   TimerTrigger,
 } from '../../src/modules/functions/types'
+import { lastPlannedTime } from '../../src/data/cronSchedule'
 import type { GitOpsStatus } from '../../src/data/gitOps'
 import type { FakePoleApi } from './fakePoleApi'
 import { auditPage, placement, type resourceGroup } from './resources'
@@ -232,6 +234,79 @@ export const shopUsage = (release: Release) => {
   })
 }
 
+type RunState = FunctionRun['state']
+const minute = 60000
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * minute).toISOString()
+
+/** The last run of a timer handler that was planned `ago` minutes before now or earlier, with what its state requires. */
+export const functionRun = (
+  id: string,
+  release: Release,
+  handler: FunctionHandler,
+  ago: number,
+  state: RunState,
+  changes: Partial<FunctionRun> = {},
+) => {
+  const ended = ['Succeeded', 'Failed', 'Skipped', 'Cancelled'].includes(state)
+  const started = ['Succeeded', 'Failed', 'Running'].includes(state)
+  const { trigger } = handler
+  if (trigger.type !== 'timer') throw new Error(`${handler.name} has no timer.`)
+  const planned = new Date(lastPlannedTime(trigger.cron, Date.now() - ago * minute)!).toISOString()
+  const { nextAttemptAtUtc = state === 'RetryScheduled' ? minutesAgo(-1) : null } = changes
+  return {
+    id,
+    revisionId: release.id,
+    triggerId: handler.trigger.triggerId,
+    handlerName: handler.name,
+    scheduleVersion: 1,
+    scheduledForUtc: planned,
+    isPastDue: Boolean(changes.missedOccurrenceCount),
+    missedOccurrenceCount: 0,
+    state,
+    attemptNumber: 1,
+    createdAtUtc: planned,
+    updatedAtUtc: planned,
+    attemptStartedAtUtc: started ? planned : null,
+    completedAtUtc: ended ? new Date(Date.parse(planned) + 38000).toISOString() : null,
+    ...changes,
+    nextAttemptAtUtc,
+    error: changes.error ? { retryable: state === 'RetryScheduled', ...changes.error } : null,
+  }
+}
+export type RunFixture = ReturnType<typeof functionRun>
+
+/** The runs of the mockup: every result, and one failed run of a release that was replaced. */
+export const shopRuns = (release: Release, replaced: Release) => {
+  const { stock, report } = shopHandlers
+  const failure = { code: 'connection', message: 'Could not connect to checkout-db.' }
+  return [
+    functionRun('run-running', release, stock, 0, 'Running'),
+    functionRun('run-stock-ok', release, stock, 60, 'Succeeded'),
+    functionRun('run-retrying', release, report, 0, 'RetryScheduled', {
+      attemptNumber: 2,
+      error: { code: 'timeout', message: 'The supplier did not answer in 30 s.' },
+    }),
+    functionRun('run-failed', release, report, 1440, 'Failed', {
+      attemptNumber: 3,
+      error: failure,
+    }),
+    functionRun('run-skipped', release, stock, 1500, 'Skipped', {
+      error: {
+        code: 'timer_concurrency_forbid',
+        message: 'The previous Timer invocation is still active.',
+      },
+    }),
+    functionRun('run-late', release, report, 2880, 'Succeeded', { missedOccurrenceCount: 2 }),
+    functionRun('run-replaced', replaced, report, 4320, 'Failed', {
+      attemptNumber: 3,
+      error: failure,
+    }),
+  ]
+}
+/** What the server answers with `failedOnly`. */
+export const runsOf = (runs: readonly RunFixture[], failedOnly: string | null) =>
+  failedOnly === 'true' ? runs.filter(({ state }) => state === 'Failed') : runs
+
 /**
  * Declares what the pages of one function read. The fake reads `state` for each answer, so a test can change it
  * while a page is open.
@@ -246,12 +321,16 @@ export const functionPages = (
     usage?: ReturnType<typeof usageBucket>[]
     deployment?: Record<string, unknown>
     connections?: unknown[]
+    runs?: RunFixture[]
   },
 ) => {
   const root = `/api/v1/function-apps/${state.app.id}`
   api.on('GET', '/api/v1/function-apps', (request) => ({ body: page(request, [state.app]) }))
   api.on('GET', root, () => ({ body: functionDetails(state.app, state.releases, state.address) }))
   api.on('GET', `${root}/revisions`, () => ({ body: state.releases }))
+  api.on('GET', `${root}/invocations`, ({ query }) => ({
+    body: runsOf(state.runs ?? [], query.get('failedOnly')),
+  }))
   api.on('GET', `${root}/usage`, () => ({
     body: { aggregatedThroughUtc: null, buckets: state.usage ?? [] },
   }))
