@@ -343,6 +343,21 @@ test('a metrics port that everyone can open comes with a warning', async ({ page
   await page.getByLabel('Metrics port').fill('9100')
   await expect(warning).toBeHidden()
   await expect(page.getByText('Metrics from port 9100, path /metrics')).toBeVisible()
+
+  // The fake API refuses a field that the contract does not have, as the server does.
+  api.json(
+    'PUT',
+    `/api/v1/web-services/${checkout.id}`,
+    { id: checkout.id, resourceRevision: 2, placement: checkout.placement },
+    202,
+  )
+  await page.getByRole('button', { name: /^Save/ }).click()
+  await expect
+    .poll(() => api.requestsTo('PUT', `/api/v1/web-services/${checkout.id}`).length)
+    .toBe(1)
+  expect(api.requestsTo('PUT', `/api/v1/web-services/${checkout.id}`)[0].body).toMatchObject({
+    spec: { metrics: { port: 9100, path: '/metrics' } },
+  })
 })
 
 test('dropped data leads to the section of the Guide about the header', async ({ page, api }) => {
