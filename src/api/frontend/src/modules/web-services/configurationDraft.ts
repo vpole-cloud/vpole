@@ -26,6 +26,9 @@ export interface Settings {
   livenessPort: string
   readinessPath: string
   readinessPort: string
+  /** Empty for an application without metrics. */
+  metricsPort: string
+  metricsPath: string
 }
 export type SettingName = keyof Settings
 
@@ -57,6 +60,10 @@ export interface ConfigurationDraft {
 
 export const emptyDraft: ConfigurationDraft = { settings: {}, ownPorts: [], variables: [] }
 
+const defaultMetricsPath = '/metrics'
+/** As the server checks it: the whole value is a path, so it has no query. */
+const metricsPathPattern = /^\/[A-Za-z0-9\-._~!$&'()*+,;=:@%/]{0,199}$/
+
 export function savedSettings({ spec, exposure, placement }: WebService): Settings {
   const port = spec.config.portMappings.at(0)
   const { startup, liveness, readiness } = spec.probes
@@ -77,6 +84,8 @@ export function savedSettings({ spec, exposure, placement }: WebService): Settin
     livenessPort: liveness.port,
     readinessPath: readiness.path,
     readinessPort: readiness.port,
+    metricsPort: String(spec.metrics?.port ?? ''),
+    metricsPath: spec.metrics?.path ?? defaultMetricsPath,
   }
 }
 
@@ -292,11 +301,20 @@ export function problemsOf(service: WebService, draft: ConfigurationDraft): Prob
     const name = key as SettingName
     if (name === 'instances' && !isWholeNumber(String(to), 1, 1000))
       settings[name] = 'Use a whole number from 1 to 1000.'
-    else if (name === 'servicePort' && !isWholeNumber(String(to), 1, 65535))
+    else if (name === 'metricsPort' && !String(to).trim()) continue
+    else if (
+      (name === 'servicePort' || name === 'metricsPort') &&
+      !isWholeNumber(String(to), 1, 65535)
+    )
       settings[name] = 'Use a port from 1 to 65535.'
+    else if (name === 'metricsPath' && !metricsPathPattern.test(String(to).trim()))
+      settings[name] = 'Use a path that starts with / and has no query, up to 200 characters.'
     else if (name !== 'portName' && typeof to === 'string' && !to.trim())
       settings[name] = 'This cannot be empty.'
   }
+  // Without a port nothing reads the path, so a new path alone would be lost.
+  if ('metricsPath' in draft.settings && !editedSettings(service, draft).metricsPort.trim())
+    settings.metricsPort = 'Enter the port that answers on this path.'
   const { connectionEnvironmentReferences, secretEnvironmentReferences } = service.spec.config
   const bound = new Set([
     ...Object.keys(connectionEnvironmentReferences ?? {}),
@@ -340,6 +358,9 @@ export function specOf(service: WebService, draft: ConfigurationDraft): WebServi
       tag: text('imageTag'),
     },
     internetAccess: settings.internetAccess,
+    metrics: text('metricsPort')
+      ? { port: Number(text('metricsPort')), path: text('metricsPath') }
+      : null,
     config: {
       ...spec.config,
       environmentVariables: Object.fromEntries(
@@ -385,6 +406,8 @@ const names: Record<SettingName, string> = {
   livenessPort: 'Liveness check port',
   readinessPath: 'Readiness check path',
   readinessPort: 'Readiness check port',
+  metricsPort: 'Metrics port',
+  metricsPath: 'Metrics path',
 }
 export const settingLabel = (name: SettingName) => names[name]
 
@@ -413,6 +436,12 @@ export function describeChanges(
     if (!(name in draft.settings)) return []
     // Three equal checks are one field, so they are one change.
     if (oneCheck && /^(startup|liveness)/.test(name)) return []
+    // The port and the path are one place.
+    if (name === 'metricsPath' && 'metricsPort' in draft.settings) return []
+    if (name === 'metricsPort' || name === 'metricsPath')
+      return after.metricsPort.trim()
+        ? [`Metrics from port ${after.metricsPort}, path ${after.metricsPath}`]
+        : ['no metrics of the application']
     const label = oneCheck ? names[name].replace('Readiness', 'Health') : names[name]
     const [from, to] = [saved[name], after[name]].map((value) =>
       settingText(name, value, profileName),

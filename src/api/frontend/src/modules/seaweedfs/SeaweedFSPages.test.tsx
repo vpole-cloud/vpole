@@ -11,6 +11,7 @@ import { TestAppShell } from '../../test/tenantAccess'
 import type { ResourceDeletionConnections } from '../../data/resourceDeletion'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
+import { withoutTelemetry } from '../../test/telemetryFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { webService } from '../../test/fixtures'
 import { resourceNameRule } from '../../data/resourceName'
@@ -233,7 +234,7 @@ beforeEach(() => {
       })
     return requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', withTenantAccess(requests.fetch))
+  vi.stubGlobal('fetch', withTenantAccess(withoutTelemetry(requests.fetch)))
 })
 afterEach(async () => {
   await act(async () => root.unmount())

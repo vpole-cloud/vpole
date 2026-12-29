@@ -17,7 +17,6 @@ const DestinationPage = lazy(() =>
   import('./DestinationPage').then((module) => ({ default: module.DestinationPage })),
 )
 
-/** Not in `modules/index.ts` yet: it becomes available with the pages of the services (#198). */
 export const telemetryModule: AppModule = {
   id: 'telemetry',
   views: [

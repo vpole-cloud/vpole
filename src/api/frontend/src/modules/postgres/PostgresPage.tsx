@@ -26,6 +26,9 @@ import { ResourceActivity } from '../audit/ResourceActivity'
 import { isUnsettled } from '../operations/deploymentStatus'
 import { computeText, restarts } from '../operations/instanceFacts'
 import { resourceDeploymentPermissions } from '../operations/permissions'
+import { telemetrySection } from '../telemetry/pages'
+import { ServiceTelemetry } from '../telemetry/ServiceTelemetry'
+import { ServiceTelemetryForm } from '../telemetry/ServiceTelemetryForm'
 import { useDeploymentRetry } from '../operations/useDeploymentRetry'
 import { useObservedPods } from '../operations/useObservedPods'
 import { postgresReplicationLabels } from './configurationModel'
@@ -137,6 +140,7 @@ function Database({
   const [visited, setVisited] = useState(section === 'configuration')
   const [configurationDirty, setConfigurationDirty] = useState(false)
   const [credentialsDirty, setCredentialsDirty] = useState(false)
+  const [telemetryDirty, setTelemetryDirty] = useState(false)
   if (section === 'configuration' && !visited) setVisited(true)
   const afterWrite = async () => {
     await Promise.all([
@@ -163,6 +167,13 @@ function Database({
   const canReadCredentials = can.credentialsRead && operable
   const canRotateCredentials = can.credentialsRotate && operable
   const credentials = can.credentialsRead || can.credentialsRotate
+  const telemetry = {
+    resourceType: postgresType,
+    resourceId: id,
+    resourceGroupId,
+    name: cluster.name,
+    deleting: cluster.lifecycle === 'Deleting',
+  }
   return (
     <ResourcePage
       id={id}
@@ -235,12 +246,13 @@ function Database({
           )}
         </>
       }
-      section={section}
+      section={section === telemetrySection ? 'overview' : section}
       sections={postgresSections
         .filter((item) => item.id !== 'credentials' || credentials)
         .map((item) => ({
           ...item,
           dirty:
+            (item.id === 'overview' && telemetryDirty) ||
             (item.id === 'configuration' && configurationDirty) ||
             (item.id === 'credentials' && credentialsDirty),
         }))}
@@ -270,6 +282,7 @@ function Database({
               allHref={navigation.href('postgres', id, 'activity')}
             />
           </div>
+          <ServiceTelemetry service={telemetry} />
           <Disclosure title="Deployment details" open={detailsOpen} onToggle={setDetailsOpen}>
             <DeploymentDetails
               resourceType={postgresType}
@@ -298,6 +311,11 @@ function Database({
           )}
         </div>
       )}
+      <ServiceTelemetryForm
+        service={telemetry}
+        shown={section === telemetrySection}
+        onDirtyChange={setTelemetryDirty}
+      />
       {section === 'credentials' && (canReadCredentials || canRotateCredentials) && (
         <PostgresCredentials
           key={scopeKey}

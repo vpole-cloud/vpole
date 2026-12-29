@@ -85,6 +85,17 @@ describe('the specification to send', () => {
     ])
   })
 
+  it('has metrics only with a port, on the usual path unless the reader names another', () => {
+    const none = { ...service, spec: { ...spec, metrics: null } }
+    expect(specOf(none, emptyDraft).metrics).toBeNull()
+    const port = changeSettings(none, emptyDraft, { metricsPort: ' 9100 ' })
+    expect(specOf(none, port).metrics).toEqual({ port: 9100, path: '/metrics' })
+    const path = changeSettings(none, port, { metricsPath: '/stats' })
+    expect(specOf(none, path).metrics).toEqual({ port: 9100, path: '/stats' })
+    const off = changeSettings(service, emptyDraft, { metricsPort: '' })
+    expect(specOf(service, off).metrics).toBeNull()
+  })
+
   it('changes, renames, removes and adds variables, and keeps spaces and line breaks', () => {
     let draft = changeVariable(service, emptyDraft, idOf(emptyDraft, 'GREETING'), {
       name: 'WELCOME',
@@ -260,6 +271,21 @@ describe('what the server would refuse', () => {
     ])
   })
 
+  it.each([
+    ['0', '/metrics', ['metricsPort']],
+    ['65536', '/metrics', ['metricsPort']],
+    ['9100', 'metrics', ['metricsPath']],
+    ['9100', '/metrics?all=1', ['metricsPath']],
+    ['9100', `/${'a'.repeat(200)}`, ['metricsPath']],
+    ['9100', `/${'a'.repeat(199)}`, []],
+    ['', '/metrics', []],
+    // Without a port the new path would be lost without a word.
+    ['', '/stats', ['metricsPort']],
+  ])('is said for metrics on port %j and path %j', (metricsPort, metricsPath, refused) => {
+    const draft = changeSettings(service, emptyDraft, { metricsPort, metricsPath })
+    expect(Object.keys(problemsOf(service, draft).settings)).toEqual(refused)
+  })
+
   it('is said at the variable', () => {
     const draft = addVariables(emptyDraft, [
       { id: 'used', name: 'GREETING', value: '' },
@@ -296,6 +322,16 @@ it('names every change without the values of variables', () => {
     'new variable KEY',
   ])
   expect(changes.join()).not.toMatch(/value/)
+})
+
+it.each([
+  [{ metricsPort: '9100' }, 'Metrics from port 9100, path /metrics'],
+  [{ metricsPath: '/stats' }, 'Metrics from port 9090, path /stats'],
+  [{ metricsPort: '9100', metricsPath: '/stats' }, 'Metrics from port 9100, path /stats'],
+  [{ metricsPort: '' }, 'no metrics of the application'],
+])('names the port and the path of metrics as one change: %j', (settings, change) => {
+  const draft = changeSettings(service, emptyDraft, settings)
+  expect(describeChanges(service, draft, profile)).toEqual([change])
 })
 
 it('makes variables only of lines that all look like them', () => {

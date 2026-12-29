@@ -15,7 +15,7 @@ import './telemetry.css'
 import { clockTime } from './times'
 import type { ResourceTelemetry, TelemetrySignal } from './types'
 import { useServiceTelemetry } from './useChoices'
-import { useGroupNames } from './useGroupNames'
+import { useGroupName } from './useGroupNames'
 
 /** A service as its page knows it. */
 export interface TelemetryServiceOnPage {
@@ -91,7 +91,7 @@ function Effective({
   telemetry: ResourceTelemetry
 }) {
   const { navigation } = useAppServices()
-  const groupName = useGroupNames()(service.resourceGroupId)
+  const groupName = useGroupName(service.resourceGroupId)
   const group = (
     <a
       href={navigation.resourceHref({

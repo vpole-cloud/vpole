@@ -15,6 +15,7 @@ import { requiredLabels } from '../../test/requiredLabels'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestAppShell } from '../../test/tenantAccess'
 import { overrideTenantAccess, withTenantAccess } from '../../test/tenantAccessFetch'
+import { withoutTelemetry } from '../../test/telemetryFetch'
 import { accessFor } from '../../test/permissionCatalog'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { guideModule } from '../guide/GuideModule'
@@ -220,7 +221,7 @@ beforeEach(() => {
       })
     return requests.unhandled(url, init)
   })
-  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
+  vi.stubGlobal('fetch', withTenantAccess(withoutTelemetry(fetchMock)))
 })
 afterEach(async () => {
   await act(async () => {
@@ -1671,6 +1672,33 @@ describe('a service that was made through the API', () => {
       { servicePort: 80, targetPort: '3000', protocol: 'TCP', name: 'web' },
       spec.config.portMappings[1],
     ])
+  })
+})
+
+describe('the metrics of the application', () => {
+  const warning = 'Anyone on the internet can read these metrics.'
+
+  it('are saved with the port and the usual path', async () => {
+    created = true
+    await openService()
+    await fill(setting('Metrics port'), '9100')
+    await click('Save and roll out')
+    expect(JSON.parse(puts()[0][1]!.body as string).spec.metrics).toEqual({
+      port: 9100,
+      path: '/metrics',
+    })
+  })
+
+  it('come with a warning only on the port that everyone can open', async () => {
+    created = true
+    await openService()
+    await fill(setting('Application port'), '8080')
+    await fill(setting('Metrics port'), '8080')
+    expect(visibleText()).not.toContain(warning)
+    await fill(setting('Who can open it'), 'Public')
+    expect(visibleText()).toContain(warning)
+    await fill(setting('Metrics port'), '9100')
+    expect(visibleText()).not.toContain(warning)
   })
 })
 

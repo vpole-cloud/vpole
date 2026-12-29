@@ -250,6 +250,7 @@ beforeEach(() => {
           { id: 'payments', name: 'payments-otlp', resourceGroupId: 'data' },
         ]),
       )
+    if (path === '/resource-groups/apps') return jsonResponse({ id: 'apps', name: 'Applications' })
     if (path === '/resource-groups' || path === '/resource-groups/')
       return jsonResponse(
         paged([

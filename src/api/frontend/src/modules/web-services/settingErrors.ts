@@ -22,6 +22,8 @@ const serverFields: Partial<Record<SettingName, string[]>> = {
   livenessPort: ['spec.probes.liveness.port'],
   readinessPath: ['spec.probes.readiness.path'],
   readinessPort: ['spec.probes.readiness.port'],
+  metricsPort: ['spec.metrics.port'],
+  metricsPath: ['spec.metrics.path'],
 }
 const quotas: Partial<Record<SettingName, string[]>> = {
   instances: ['WorkloadInstances'],

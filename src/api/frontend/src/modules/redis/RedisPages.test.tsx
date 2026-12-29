@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { strictFetch } from '../../test/http'
 import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
+import { withoutTelemetry } from '../../test/telemetryFetch'
 import { createAppRegistry } from '../../shell/moduleRegistry'
 import { useQuerySession, type QuerySession } from '../../data/querySession'
 import type { RedisService } from '../../types'
@@ -316,7 +317,7 @@ beforeEach(() => {
       return json({ items: [], totalCount: 0, pageNumber: 1, pageSize: 8 })
     return requests.unhandled(input, init)
   })
-  vi.stubGlobal('fetch', withTenantAccess(fetchMock))
+  vi.stubGlobal('fetch', withTenantAccess(withoutTelemetry(fetchMock)))
 })
 afterEach(async () => {
   await act(async () => root.unmount())

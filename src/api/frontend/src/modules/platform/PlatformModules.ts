@@ -10,6 +10,7 @@ import { zoneSections } from '../domains/pages'
 import { domainPermissions } from '../domains/permissions'
 import { resourceGroupsArticle } from '../resource-groups/article'
 import { groupSections } from '../resource-groups/pages'
+import { telemetryForm } from '../telemetry/pages'
 import { resourceGroupPermissions } from '../resource-groups/permissions'
 import { gitProviderPermissions } from './permissions'
 const OverviewView = lazy(() =>
@@ -65,7 +66,10 @@ export const resourceGroupsModule: AppModule = {
       path: '/resource-groups',
       navigation: { group: 'General', icon: FolderIcon },
       component: GroupListPage,
-      pages: { new: NewGroupPage, resource: { component: GroupPage, sections: groupSections } },
+      pages: {
+        new: NewGroupPage,
+        resource: { component: GroupPage, sections: [...groupSections, telemetryForm] },
+      },
       access: 'tenant',
     },
   ],

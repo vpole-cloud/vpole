@@ -19,6 +19,7 @@ import { postgresModule } from './postgres/PostgresModule'
 import { seaweedFSModule } from './seaweedfs/SeaweedFSModule'
 import { redisModule } from './redis/RedisModule'
 import { secretModule } from './secrets/SecretModule'
+import { telemetryModule } from './telemetry/TelemetryModule'
 import { auditModule } from './audit/AuditModule'
 
 // All modules are trusted, statically bundled contributions. This is the only composition root.
@@ -36,6 +37,7 @@ export const appRegistry = createAppRegistry([
   integrationsModule,
   gitOpsModule,
   backupsModule,
+  telemetryModule,
   auditModule,
   storageModule,
   guideModule,

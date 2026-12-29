@@ -11,6 +11,7 @@ import { resourceGroup, webService } from '../../test/fixtures'
 import { createTestApp } from '../../test/TestApp'
 import { TestAppShell } from '../../test/tenantAccess'
 import { withTenantAccess } from '../../test/tenantAccessFetch'
+import { withoutTelemetry } from '../../test/telemetryFetch'
 import type { TenantRole, WebService } from '../../types'
 import type { ObservedWorkloadPod } from '../operations/types'
 import type { GroupConnectionDto } from '../resource-groups/types'
@@ -257,7 +258,7 @@ beforeEach(() => {
   })
   requests.reset()
   requests.fetch.mockImplementation(respond)
-  vi.stubGlobal('fetch', withTenantAccess(requests.fetch))
+  vi.stubGlobal('fetch', withTenantAccess(withoutTelemetry(requests.fetch)))
   ;({ root: app, container } = createTestApp())
 })
 afterEach(async () => {

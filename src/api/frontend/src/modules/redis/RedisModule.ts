@@ -6,6 +6,7 @@ import type { AppModule } from '../../shell/contracts'
 import { lazy } from 'react'
 import { inAnyGroup } from '../../shell/permissions'
 import { redisSections } from './pages'
+import { telemetryForm } from '../telemetry/pages'
 import { redisPermissions } from './permissions'
 const RedisListPage = lazy(() =>
   import('./RedisListPage').then((module) => ({ default: module.RedisListPage })),
@@ -28,7 +29,7 @@ export const redisModule: AppModule = {
       component: RedisListPage,
       pages: {
         new: NewRedisPage,
-        resource: { component: RedisPage, sections: redisSections },
+        resource: { component: RedisPage, sections: [...redisSections, telemetryForm] },
       },
       access: 'tenant',
     },

@@ -70,7 +70,7 @@ export interface WebServiceSpec {
     }
   } | null
   internetAccess: boolean
-  /** Off when absent. The console has no field for it yet, but must send it back on every save. */
+  /** Off when absent. */
   metrics?: { port: number; path: string } | null
 }
 

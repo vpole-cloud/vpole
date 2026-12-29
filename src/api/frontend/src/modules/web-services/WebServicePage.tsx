@@ -26,6 +26,8 @@ import { PageHeader, ResourceNotFound, ResourcePage } from '../../ui/ResourcePag
 import { ResourceActivity } from '../audit/ResourceActivity'
 import { isUnsettled } from '../operations/deploymentStatus'
 import { resourceDeploymentPermissions } from '../operations/permissions'
+import { telemetrySection } from '../telemetry/pages'
+import { ServiceTelemetryForm } from '../telemetry/ServiceTelemetryForm'
 import { startSourceBuild } from './buildApi'
 import { ChangeList } from './ChangeList'
 import { failedRelease } from './changeModel'
@@ -177,6 +179,7 @@ function Service({
   if (section === 'connections' && connectionItem !== item) setConnectionItem(item)
   const [settingsDirty, setSettingsDirty] = useState(false)
   const [connectionsDirty, setConnectionsDirty] = useState(false)
+  const [telemetryDirty, setTelemetryDirty] = useState(false)
   useUnsavedChanges(settingsDirty || connectionsDirty, service.name)
   const dirtySections = [
     ...(settingsDirty ? ['Configuration'] : []),
@@ -228,6 +231,14 @@ function Service({
       )
       .catch(() => {})
   const hostname = placement?.ingress?.hostnames[0]
+  const { metrics } = service.spec
+  const telemetry = {
+    resourceType: webServiceType,
+    resourceId: id,
+    resourceGroupId,
+    name: service.name,
+    deleting: deleting,
+  }
   return (
     <ResourcePage
       id={id}
@@ -362,16 +373,23 @@ function Service({
           )}
         </>
       }
-      section={section}
+      section={section === telemetrySection ? 'overview' : section}
       sections={webServiceSections.map(({ id, label }) => ({
         id,
         label,
         dirty:
-          (id === 'configuration' && settingsDirty) || (id === 'connections' && connectionsDirty),
+          (id === 'overview' && telemetryDirty) ||
+          (id === 'configuration' && settingsDirty) ||
+          (id === 'connections' && connectionsDirty),
       }))}
     >
       {section === 'overview' && (
-        <WebServiceOverview service={service} canConfigure={canConfigure} onRefresh={onRefresh} />
+        <WebServiceOverview
+          service={service}
+          telemetry={telemetry}
+          canConfigure={canConfigure}
+          onRefresh={onRefresh}
+        />
       )}
       {section === 'deployments' && (
         <WithPods placement={placement}>
@@ -427,6 +445,24 @@ function Service({
           />
         </div>
       )}
+      <ServiceTelemetryForm
+        service={telemetry}
+        shown={section === telemetrySection}
+        metricsHint={
+          metrics
+            ? `, and the metrics of the application on port ${metrics.port}, path ${metrics.path}`
+            : canConfigure && (
+                <>
+                  . For metrics of the application,{' '}
+                  <a href={navigation.href('web-services', id, 'configuration')}>
+                    add a metrics port
+                  </a>
+                  .
+                </>
+              )
+        }
+        onDirtyChange={setTelemetryDirty}
+      />
       {section === 'activity' && (
         <ResourceActivity
           resourceType={webServiceType}
