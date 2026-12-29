@@ -3,7 +3,7 @@
 
 import type { StatusTone } from '../../ui/components'
 import type { PostgresCluster } from '../postgres/types'
-import { lastPlannedTime } from './schedule'
+import { lastPlannedTime } from '../../data/cronSchedule'
 import type { BackupArchive, BackupOperation, BackupPolicy } from './types'
 
 export type ProtectionState =

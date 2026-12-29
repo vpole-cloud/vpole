@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { expect, it } from 'vitest'
-import { lastPlannedTime } from './schedule'
+import { lastPlannedTime } from './cronSchedule'
 
 const last = (schedule: string, now: string) => {
   const time = lastPlannedTime(schedule, Date.parse(now))
