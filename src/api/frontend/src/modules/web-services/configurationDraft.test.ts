@@ -279,8 +279,12 @@ describe('what the server would refuse', () => {
     ['9100', `/${'a'.repeat(200)}`, ['metricsPath']],
     ['9100', `/${'a'.repeat(199)}`, []],
     ['', '/metrics', []],
-    // Without a port the new path would be lost without a word.
+    // Without a port nothing reads the path, so an empty one is no mistake.
+    ['', '', []],
+    ['', ' ', []],
+    // A new path would be lost without a word.
     ['', '/stats', ['metricsPort']],
+    ['9100', '', ['metricsPath']],
   ])('is said for metrics on port %j and path %j', (metricsPort, metricsPath, refused) => {
     const draft = changeSettings(service, emptyDraft, { metricsPort, metricsPath })
     expect(Object.keys(problemsOf(service, draft).settings)).toEqual(refused)

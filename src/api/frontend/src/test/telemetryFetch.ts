@@ -5,8 +5,8 @@ import type { ResourceTelemetry } from '../modules/telemetry/types'
 import { jsonResponse } from './http'
 
 /**
- * Answers what the pages of services and groups read about telemetry in a tenant where nobody has chosen a
- * destination, and passes every other request to `fetch`.
+ * Answers what the pages of services and groups read about telemetry in a tenant without destinations, and
+ * passes every other request to `fetch`.
  */
 export function withoutTelemetry(
   fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
@@ -25,6 +25,8 @@ export function withoutTelemetry(
       } satisfies ResourceTelemetry)
     if (/\/telemetry\/group-defaults\/[^/]+$/.test(url.pathname))
       return jsonResponse({ code: 'telemetry.group-default-not-found' }, 404)
+    if (url.pathname.endsWith('/telemetry/destinations'))
+      return jsonResponse({ items: [], totalCount: 0, pageNumber: 1, pageSize: 100 })
     return fetch(input, init)
   }
 }

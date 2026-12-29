@@ -297,11 +297,13 @@ const isWholeNumber = (text: string, least: number, most: number) =>
 /** What the server would refuse, only for what the reader changed. */
 export function problemsOf(service: WebService, draft: ConfigurationDraft): Problems {
   const settings: Problems['settings'] = {}
+  const hasMetrics = Boolean(editedSettings(service, draft).metricsPort.trim())
   for (const [key, { to }] of Object.entries(draft.settings)) {
     const name = key as SettingName
     if (name === 'instances' && !isWholeNumber(String(to), 1, 1000))
       settings[name] = 'Use a whole number from 1 to 1000.'
-    else if (name === 'metricsPort' && !String(to).trim()) continue
+    // Without a port there are no metrics, so an empty path is no mistake either.
+    else if (/^metrics/.test(name) && !hasMetrics && !String(to).trim()) continue
     else if (
       (name === 'servicePort' || name === 'metricsPort') &&
       !isWholeNumber(String(to), 1, 65535)
@@ -312,8 +314,8 @@ export function problemsOf(service: WebService, draft: ConfigurationDraft): Prob
     else if (name !== 'portName' && typeof to === 'string' && !to.trim())
       settings[name] = 'This cannot be empty.'
   }
-  // Without a port nothing reads the path, so a new path alone would be lost.
-  if ('metricsPath' in draft.settings && !editedSettings(service, draft).metricsPort.trim())
+  // Nothing would read a new path without a port, so it would be lost.
+  if (!hasMetrics && draft.settings.metricsPath?.to.trim())
     settings.metricsPort = 'Enter the port that answers on this path.'
   const { connectionEnvironmentReferences, secretEnvironmentReferences } = service.spec.config
   const bound = new Set([

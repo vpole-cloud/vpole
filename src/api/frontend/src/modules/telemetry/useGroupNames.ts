@@ -29,6 +29,8 @@ export function useGroupName(id: string) {
     key: ['resource-groups', 'detail', id],
     realtime: groupInterests(api.tenantId, id),
     resourceGroupId: id,
+    // The block opens after the page around it, which has just read the group.
+    freshFor: 300000,
     load: (signal) => fetchResourceGroup(api.baseUrl, id, credential(), api.tenantId, signal),
   }).resource?.name
 }
