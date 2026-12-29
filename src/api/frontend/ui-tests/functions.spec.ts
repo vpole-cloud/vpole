@@ -354,6 +354,16 @@ test('a function that is being deleted shows no address and no next run', async 
   await expect(main.getByRole('region', { name: 'Live release' })).toContainText(
     'No release is live',
   )
+  await page.goto(`${address}/deployments`)
+  await expect(page.getByTestId('release-4')).toContainText('Not live')
+})
+
+test('releases that cannot be read are reported once on Deployments', async ({ page, api }) => {
+  memberOf(api, alpha)
+  const { address } = shopJobs(api)
+  api.on('GET', `/api/v1/function-apps/${id}/revisions`, () => problem(503, 'No releases now.'))
+  await page.goto(`${address}/deployments`)
+  await expect(page.getByText('No releases now.')).toHaveCount(1)
 })
 
 test('an interrupted read keeps the function with a notice, and "Try again" removes it', async ({

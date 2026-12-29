@@ -25,8 +25,11 @@ const deployments: ListKind = {
 /** Every release, newest first, with what it changed and why it failed. */
 export function FunctionDeployments({
   releases,
+  serving,
 }: {
   releases: ReturnType<typeof useScopedQuery<FunctionRelease[]>>
+  /** Whether the active release works now. It does not while the function is being deleted. */
+  serving: boolean
 }) {
   const items = releases.resource ?? []
   return (
@@ -40,7 +43,7 @@ export function FunctionDeployments({
         <ol className="panel function-releases">
           {items.map((release, index) => (
             <li key={release.id} data-testid={`release-${release.revisionNumber}`}>
-              <Release release={release} previous={items[index + 1]} />
+              <Release release={release} previous={items[index + 1]} serving={serving} />
             </li>
           ))}
         </ol>
@@ -49,11 +52,19 @@ export function FunctionDeployments({
   )
 }
 
-function Release({ release, previous }: { release: FunctionRelease; previous?: FunctionRelease }) {
+function Release({
+  release,
+  previous,
+  serving,
+}: {
+  release: FunctionRelease
+  previous?: FunctionRelease
+  serving: boolean
+}) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const { status, revisionNumber } = release
-  const { label, tone, detail } = releaseState(status)
+  const { label, tone, detail } = releaseState(status, serving)
   const failure =
     status.type === 'failed'
       ? status.failure
@@ -115,7 +126,7 @@ function Details({ release, previous }: { release: FunctionRelease; previous?: F
                 <li key={name}>
                   {name}:{' '}
                   {trigger.type === 'http'
-                    ? `${trigger.methods.join(', ')} ${trigger.route}, ${trigger.exposure.toLowerCase()}`
+                    ? `${[...trigger.methods].sort().join(', ')} ${trigger.route}, ${trigger.exposure.toLowerCase()}`
                     : `${trigger.cron}. ${scheduleText(trigger.cron, trigger.timeZone)}`}
                 </li>
               ))}

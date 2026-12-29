@@ -159,7 +159,8 @@ function OpenFunction({
           {tenant.can(resourceDeploymentPermissions.read, { resourceGroupId }) && (
             <DeploymentProblem id={id} resourceGroupId={resourceGroupId} changing={changing} />
           )}
-          {releases.failure && (
+          {/* The list on Deployments says it itself. */}
+          {releases.failure && section !== 'deployments' && (
             <Notice tone="error">
               The releases could not be read. {releases.failure}{' '}
               {releases.resource
@@ -183,7 +184,9 @@ function OpenFunction({
       {section === 'runs' && (
         <FunctionRuns app={functionApp} releases={releases.resource} onRefresh={onRefresh} />
       )}
-      {section === 'deployments' && <FunctionDeployments releases={releases} />}
+      {section === 'deployments' && (
+        <FunctionDeployments releases={releases} serving={Boolean(servingRelease(details))} />
+      )}
       {section === 'activity' && (
         <ResourceActivity
           resourceType={functionType}

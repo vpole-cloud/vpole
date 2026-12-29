@@ -170,3 +170,17 @@ it('counts the failed checks of a release that starts', () => {
     }),
   ).toMatchObject({ label: 'Retrying', detail: 'Check 2 of 3 failed. vPole tries again.' })
 })
+
+it('does not take another order of the same methods for a change', () => {
+  const [now, before] = pair(
+    { handlers: [httpHandler('orders', { methods: ['GET', 'POST'] })] },
+    { handlers: [httpHandler('orders', { methods: ['POST', 'GET'] })] },
+  )
+  expect(releaseChanges(now, before)).toEqual(['the same configuration again'])
+})
+
+it('calls a release live only while the function serves', () => {
+  const status = { type: 'active', readyAtUtc: '2026-12-29T03:00:00Z' } as const
+  expect(releaseState(status).label).toBe('Live')
+  expect(releaseState(status, false).label).toBe('Not live')
+})

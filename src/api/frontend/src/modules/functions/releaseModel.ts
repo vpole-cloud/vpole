@@ -7,8 +7,11 @@ import type { FunctionHandler, FunctionRelease, ReleaseStatus } from './types'
 /** After how many failed checks in a row the server gives up a release that starts. */
 export const startChecks = 3
 
-/** The state of a release in words. Only one release is live. */
-export function releaseState(status: ReleaseStatus): {
+/** The state of a release in words. Only one release is live, and none while the function does not serve. */
+export function releaseState(
+  status: ReleaseStatus,
+  serving = true,
+): {
   label: string
   tone: StatusTone
   detail?: string
@@ -25,7 +28,7 @@ export function releaseState(status: ReleaseStatus): {
     case 'ready':
       return { label: 'Starting', tone: 'info' }
     case 'active':
-      return { label: 'Live', tone: 'done' }
+      return serving ? { label: 'Live', tone: 'done' } : { label: 'Not live', tone: 'neutral' }
     case 'draining':
       return {
         label: 'Finishing',
@@ -41,10 +44,14 @@ export function releaseState(status: ReleaseStatus): {
 
 type Spec = FunctionRelease['spec']
 
-// The server may order the keys of a map differently in two answers.
+const isWords = (value: object): value is string[] =>
+  Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === 'string')
+
+// The server may order the keys of a map and a set of words, such as HTTP methods, differently in two answers.
 const same = (one: unknown, other: unknown): boolean => {
   if (one === other) return true
   if (!one || !other || typeof one !== 'object' || typeof other !== 'object') return false
+  if (isWords(one) && isWords(other)) return [...one].sort().join() === [...other].sort().join()
   const [left, right] = [one, other] as Record<string, unknown>[]
   const keys = Object.keys(left)
   return (
