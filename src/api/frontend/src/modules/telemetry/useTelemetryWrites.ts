@@ -34,13 +34,16 @@ export function useTelemetryWrites(resourceGroupId?: string) {
     clearError: mutation.clearError,
     run<T>(
       command: (signal: AbortSignal) => Promise<T>,
-      { message, accepted }: { message: string; accepted?: (value: T) => void },
+      {
+        message,
+        accepted,
+      }: { message: string | ((value: T) => string); accepted?: (value: T) => void },
     ) {
       void mutation
         .run(command, async (value) => {
           accepted?.(value)
           // Opening a page removes an earlier message.
-          notifications.publish(message)
+          notifications.publish(typeof message === 'string' ? message : message(value))
           await invalidate(affected)
         })
         // A refusal often means that the shown data is old.

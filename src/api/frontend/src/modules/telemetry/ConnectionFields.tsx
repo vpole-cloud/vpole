@@ -167,6 +167,7 @@ export function HeaderFields({
   secrets,
   error,
   created,
+  onCreatedShown,
   onNewSecret,
 }: {
   rows: HeaderRow[]
@@ -175,15 +176,18 @@ export function HeaderFields({
   error?: string
   /** The row that just got a new secret; it takes the focus back from the dialog. */
   created: { index: number } | null
+  /** Called when it has the focus, which must not come back when these fields are shown again. */
+  onCreatedShown: () => void
   /** Missing while the name of the group is not known. */
   onNewSecret?: () => void
 }) {
   const list = useRef<HTMLDivElement>(null)
   const errorId = useId()
   useEffect(() => {
-    if (created)
-      list.current?.children[created.index]?.querySelector<HTMLElement>('select')?.focus()
-  }, [created])
+    if (!created) return
+    list.current?.children[created.index]?.querySelector<HTMLElement>('select')?.focus()
+    onCreatedShown()
+  }, [created, onCreatedShown])
   const change = (index: number, value: Partial<HeaderRow>) =>
     onChange(rows.map((row, i) => (i === index ? { ...row, ...value } : row)))
   return (

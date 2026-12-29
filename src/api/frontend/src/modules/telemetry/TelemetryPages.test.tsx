@@ -209,11 +209,10 @@ beforeEach(() => {
         return jsonResponse(destination, 201)
       }
       if (method === 'PUT' && path === '/telemetry/destinations/main') {
-        destination = {
-          ...destination,
-          settings: body.settings,
-          revision: destination.revision + 1,
-        }
+        // As the server does it: one way to write an address, and no new version without a change.
+        const settings = { ...body.settings, endpoint: body.settings.endpoint.replace(/\/$/, '') }
+        if (JSON.stringify(settings) !== JSON.stringify(destination.settings))
+          destination = { ...destination, settings, revision: destination.revision + 1 }
         return jsonResponse(destination)
       }
       if (method === 'DELETE' && path === '/telemetry/destinations/main') {
@@ -557,6 +556,18 @@ it('asks which value to keep when somebody else changed the same setting', async
   })
 })
 
+it('stays usable when the server finds nothing changed', async () => {
+  await open('/telemetry/main/configuration')
+  await fill('OTLP endpoint', 'https://otlp.example.net/otlp/')
+  await save()
+  expect(writes()).toHaveLength(1)
+  expect(container.textContent).toContain('Nothing changed. main-otlp already has these settings.')
+  expect(text()).not.toContain('This page is loading the new version')
+  expect(field('OTLP endpoint').value).toBe('https://otlp.example.net/otlp')
+  expect(field('OTLP endpoint').matches(':disabled')).toBe(false)
+  expect(main().querySelector('.save-bar')).toBeNull()
+})
+
 it('keeps the changes when the server has a newer version', async () => {
   await open('/telemetry/main/configuration')
   await choose('gRPC')
@@ -719,6 +730,57 @@ it('forgets the chosen secrets with another group, and keeps the names of the he
   expect(options('Secret')).toEqual(['No secret here yet'])
 })
 
+it('creates a destination without headers in a group where the reader may use no secrets', async () => {
+  const member = accessFor('alpha', 'Member')
+  const granted = member.resourceGroups.all
+  overrideTenantAccess('alpha', {
+    ...member,
+    resourceGroups: {
+      all: [],
+      groups: { apps: granted, data: granted.filter((id) => id !== 'pole/secrets.write') },
+    },
+  })
+  await open('/telemetry/new')
+  await fill('Name', 'eu-otlp')
+  await fill('OTLP endpoint', 'https://otlp.example.net')
+  await click('Add header')
+  await fill('Resource group', 'data')
+  expect(text()).toContain('your access does not allow using the secrets of this group')
+  await create()
+  expect(writes()).toHaveLength(1)
+  expect(writes()[0].body).toMatchObject({
+    resourceGroupId: 'data',
+    settings: { headers: [], tls: { mode: 'SystemTrust' } },
+  })
+})
+
+it('says at the certificate authority that its secret is not available', async () => {
+  destination.settings = {
+    ...destination.settings,
+    headers: [],
+    tls: { mode: 'CustomCa', certificate: { secretId: 'token', key: 'authorization' } },
+  }
+  await open('/telemetry/main/configuration')
+  await fill('Secret', 'other')
+  await fill('Key', 'one')
+  refusal = {
+    status: 409,
+    body: { code: 'telemetry.destination-secret-unavailable', title: 'Unavailable' },
+  }
+  await save()
+  const [, headers, certificates] = main().querySelectorAll('.settings-section')
+  expect(certificates.textContent).toContain('is not available any more')
+  expect(headers.textContent).not.toContain('is not available any more')
+})
+
+it('links no secret that the reader cannot see', async () => {
+  destination.delivery = failing('CredentialsRejected')
+  secrets = []
+  await open('/telemetry/main')
+  expect(text()).toContain(reasonTexts.CredentialsRejected.title)
+  expect(control('Open secret')).toBeUndefined()
+})
+
 it('offers the secrets of the chosen isolation scope', async () => {
   await open('/telemetry/new')
   await click('Add header')
@@ -734,7 +796,7 @@ it('says beside the name that it is taken', async () => {
   refusal = { status: 409, body: { code: 'telemetry.destination-name-exists', title: 'Exists' } }
   await create()
   expect(field('Name').closest('label')!.textContent).toContain(
-    'This group already has a destination with this name.',
+    'This tenant already has a destination with this name.',
   )
   await fill('Name', 'second-otlp')
   expect(text()).not.toContain('already has a destination')
@@ -774,6 +836,17 @@ it('creates a secret without leaving the form, and selects it', async () => {
   expect(field('Key').value).toBe('authorization')
   expect(document.activeElement).toBe(field('Secret'))
   expect(container.innerHTML).not.toContain('Bearer something')
+})
+
+it('moves the focus to a new secret only once', async () => {
+  await openSecretDialog()
+  await submit('dialog form')
+  expect(document.activeElement).toBe(field('Secret'))
+  await act(async () => field('OTLP endpoint').focus())
+  await fill('OTLP endpoint', 'http://otlp.example.net')
+  await fill('OTLP endpoint', 'https://otlp.example.net')
+  expect(field('Secret')).toBeDefined()
+  expect(document.activeElement).toBe(field('OTLP endpoint'))
 })
 
 it('asks for the value of a secret, and keeps the dialog after a refusal', async () => {

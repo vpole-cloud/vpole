@@ -153,7 +153,8 @@ function FailureNotice({
   const button = {
     edit,
     // With several secrets it is not known which one is wrong; the card below links to each.
-    'open-secret': headerSecrets.length === 1 && (
+    // A secret that the reader cannot see has no page for them.
+    'open-secret': headerSecrets.length === 1 && secrets.nameOf(headerSecrets[0]) && (
       <a
         className="button"
         href={navigation.resourceHref({

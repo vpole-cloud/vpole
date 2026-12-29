@@ -80,7 +80,7 @@ function NewDestinationForm() {
   const [name, setName] = useState('')
   const [groupId, setGroupId] = useState('')
   const [scopeId, setScopeId] = useState('')
-  const [connection, setConnection] = useState(nothing)
+  const [entered, setEntered] = useState(nothing)
   const [checked, setChecked] = useState(false)
   const [saved, setSaved] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -128,30 +128,32 @@ function NewDestinationForm() {
 
   const secrets = useSecretChoices(selectedGroup, isolation)
   const mayUseSecrets = tenant.can(secretPermissions.write, { resourceGroupId: selectedGroup })
+  // Without the fields for secrets nobody could complete or remove what was entered in them.
+  const connection = mayUseSecrets ? entered : { ...entered, headers: [], authority: null }
   const change = (values: Partial<Connection>) => {
     // A refusal is about the values that were sent.
     writes.clearError()
-    setConnection((before) => ({ ...before, ...values }))
+    setEntered((before) => ({ ...before, ...values }))
   }
   /** Another group or scope has other secrets. */
   const forgetSecrets = () =>
     change({
-      headers: connection.headers.map((row) => ({ ...row, ...noSecretKey })),
-      authority: connection.authority && noSecretKey,
+      headers: entered.headers.map((row) => ({ ...row, ...noSecretKey })),
+      authority: entered.authority && noSecretKey,
     })
   useUnsavedChanges(
-    !saved && Boolean(name || groupId || scopeId || connection !== nothing),
+    !saved && Boolean(name || groupId || scopeId || entered !== nothing),
     'New destination',
   )
 
   const sent = effective(connection)
   const plain = isPlain(connection.endpoint)
   const problems = problemsOf(connection)
-  const refused = refusedConnection(writes.error)
+  const refused = refusedConnection(writes.error, connection)
   const errorOf = (field: keyof Connection) =>
     (checked && problems[field]) || refused[field] || undefined
   const nameError = isNameTaken(writes.error)
-    ? 'This group already has a destination with this name.'
+    ? 'This tenant already has a destination with this name.'
     : ''
   const shownBeside = Boolean(nameError || Object.values(refused).some(Boolean))
   const read = [...sent.headers, ...(sent.authority ? [sent.authority] : [])].filter(
@@ -277,6 +279,7 @@ function NewDestinationForm() {
                   secrets={secrets}
                   error={errorOf('headers')}
                   created={created}
+                  onCreatedShown={() => setCreated(null)}
                   onNewSecret={() => setCreatingSecret(true)}
                 />
               </>
@@ -297,7 +300,7 @@ function NewDestinationForm() {
                   }. Isolation scope: ${activeScopes.find((item) => item.id === isolation)?.name}.`
                 : undefined
             }
-            open={moreOpen}
+            open={moreOpen || Boolean(refused.authority)}
             onToggle={setMoreOpen}
           >
             <div className="telemetry-stack">

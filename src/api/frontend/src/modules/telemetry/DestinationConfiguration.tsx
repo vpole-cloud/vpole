@@ -102,8 +102,9 @@ export function DestinationConfiguration({
   const connection: Connection = {
     endpoint: draft.valueOf('endpoint'),
     protocol: draft.valueOf('protocol') as OtlpProtocol,
-    headers: JSON.parse(draft.valueOf('headers')),
-    authority: JSON.parse(draft.valueOf('authority')),
+    // Without the fields for secrets nobody could complete or remove what was entered in them.
+    headers: mayUseSecrets ? JSON.parse(draft.valueOf('headers')) : [],
+    authority: mayUseSecrets ? JSON.parse(draft.valueOf('authority')) : null,
   }
   const [checked, setChecked] = useState(false)
   const [discarding, setDiscarding] = useState(false)
@@ -122,7 +123,7 @@ export function DestinationConfiguration({
     draft.change(name, typeof value === 'string' ? value : JSON.stringify(value))
   }
   const problems = problemsOf(connection)
-  const refused = refusedConnection(writes.error)
+  const refused = refusedConnection(writes.error, connection)
   const errorOf = (name: SettingName) => (checked && problems[name]) || refused[name] || undefined
   const plain = isPlain(connection.endpoint)
   // What changes on the server: a plain address also drops the headers and the certificate authority.
@@ -163,6 +164,8 @@ export function DestinationConfiguration({
       />
     )
 
+  /** The server writes an address and header names in one way, so a change can turn out to be none. */
+  const isNewer = ({ revision }: TelemetryDestination) => revision > destination.revision
   const save = () => {
     if (!dirty || writes.busy) return
     setChecked(true)
@@ -171,10 +174,15 @@ export function DestinationConfiguration({
       return
     }
     writes.run((signal) => client.update(destination, settingsOf(connection), signal), {
-      message: `The changes of ${destination.name} are saved.`,
-      accepted: () => {
+      message: (saved) =>
+        isNewer(saved)
+          ? `The changes of ${destination.name} are saved.`
+          : `Nothing changed. ${destination.name} already has these settings.`,
+      accepted: (saved) => {
         setChecked(false)
-        draft.accept(destination.revision)
+        // Without a new version there is nothing to wait for.
+        if (isNewer(saved)) draft.accept(destination.revision)
+        else draft.discard()
       },
     })
   }
@@ -247,6 +255,7 @@ export function DestinationConfiguration({
                     secrets={secrets}
                     error={errorOf('headers')}
                     created={created}
+                    onCreatedShown={() => setCreated(null)}
                     onNewSecret={group && (() => setCreatingSecret(true))}
                   />
                 ) : (
