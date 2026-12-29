@@ -304,7 +304,12 @@ export function ConfirmationDialog({
   const dialog = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const titleId = useId()
-  useModalDialog(dialog, cancel)
+  // Hidden with its section while nothing runs, the question is canceled. While a request runs it only closes: its owner
+  // stays, and the question is shown again with the section, also with a refusal that came meanwhile.
+  const onHidden = () => {
+    if (!busy) onCancel()
+  }
+  useModalDialog(dialog, onHidden, cancel)
   useEffect(() => {
     // A button that is disabled while the action runs loses the focus, and the next Tab would leave the page.
     if (!busy && !dialog.current!.contains(document.activeElement)) cancel.current?.focus()

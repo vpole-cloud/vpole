@@ -106,7 +106,7 @@ export function Introduction({
     return () => menus.forEach(({ menu, top }) => (menu.scrollTop = top))
   }, [])
   const placement = usePlacement(part, card)
-  useModalDialog(dialog, next)
+  useModalDialog(dialog, onClose, next)
   useEffect(
     () => () => {
       // The control that started the introduction is gone, such as the offer after the last step.

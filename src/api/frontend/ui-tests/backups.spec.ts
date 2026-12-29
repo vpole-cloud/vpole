@@ -262,6 +262,51 @@ test('restoring asks for another profile when the original one is gone', async (
   expect(request.body).not.toHaveProperty('storageProfileId')
 })
 
+test('Back while the question about restoring is open keeps the form and restores only once', async ({
+  page,
+  api,
+}) => {
+  memberOf(api, alpha)
+  const archive = backupArchive('archive-orders', { active: true })
+  world(api, { archives: [archive] })
+  const restores = `${root}/archives/${archive.id}/restores`
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  api.on('POST', restores, async () => {
+    await held
+    return { status: 202, body: backupOperation('restore', { kind: 'Restore' }) }
+  })
+  const section = (name: string) =>
+    page.getByTestId('section-links').getByRole('link', { name: new RegExp(`^${name}`) })
+  const name = page.getByRole('main').getByLabel('Name', { exact: true })
+  const question = page.getByRole('dialog', { name: 'Restore to orders-copy?' })
+  const ask = () => page.getByRole('button', { name: 'Restore to a new database' }).click()
+
+  await page.goto('/backups/pg-orders')
+  await section('Restore').click()
+  await name.fill('orders-copy')
+  await ask()
+  await expect(question).toBeVisible()
+  await page.goBack()
+  await section('Configuration').click()
+  await expect(page).toHaveURL('/backups/pg-orders/configuration')
+  await section('Restore').click()
+  await expect(name).toHaveValue('orders-copy')
+  await expect(question).toHaveCount(0)
+  expect(api.requestsTo('POST', restores)).toHaveLength(0)
+
+  await ask()
+  await question.getByRole('button', { name: 'Create and restore' }).click()
+  await expect.poll(() => api.requestsTo('POST', restores)).toHaveLength(1)
+  await page.goBack()
+  await section('Overview').click()
+  await expect(page).toHaveURL('/backups/pg-orders')
+  answer()
+  await expect(page.getByText('vPole is restoring orders to orders-copy.')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(api.requestsTo('POST', restores)).toHaveLength(1)
+})
+
 test('one failed list is reported while the others remain usable', async ({ page, api }) => {
   memberOf(api, alpha)
   world(api, { operations: [backupOperation('op-1')] })
